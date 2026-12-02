@@ -4,7 +4,7 @@ import type { CampoSerie, Suceso, VistaMundoFotograma, VistaPaginaFotograma, Vis
 import type { ChronicleEvent, RuntimeStats, Tile, WorldView } from '../../shared/types.js';
 import { chronicleSerial } from '../../world/chronicle-journal.js';
 import { ctxSi, type CtxF0, type CtxLeyMateria } from '../../world/motor/acceso.js';
-import { Clase, REF_NULA } from '../../world/motor/contratos.js';
+import { Clase } from '../../world/motor/contratos.js';
 import type { FotogramaEnCurso, FuenteFotograma, SucesoFotograma } from '../../world/motor/fotograma.js';
 import {
   CAMPOS_TEXTO_OPCIONALES, estadisticasCarasDesdeTerreno,

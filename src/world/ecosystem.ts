@@ -142,7 +142,6 @@ export const closeGpuBridges = (): Promise<void> => ecosystemKernel.closeGpuBrid
 export const ecosystemWorkerDiagnostics = () => ecosystemKernel.parallelDiagnostics;
 export const ecosystemGpuDiagnostics = () => ecosystemKernel.gpuDiagnostics;
 export const killGpuSubprocessForTest = (): void => ecosystemKernel.killGpuSubprocessForTest();
-export const ecosystemKernelForTest = ecosystemKernel;
 
 /**
  * Soft neighbor rule inspired by cellular automata, not an implementation of Conway or Lenia.

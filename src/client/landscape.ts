@@ -124,8 +124,6 @@ const PERSON_HIT = 0.65;
 /** V18 capa 1.5: cuánto hay que mover (tiles) o acercar (ln del zoom) la cámara a mano para vaciar el colchón de reproducción. */
 const PLAYBACK_PAN_TILES = 3;
 const PLAYBACK_ZOOM_LOG = .15;
-/** Margen (en tiles) de mar visible alrededor de la isla al encuadrar. */
-const FIT_PADDING = 1.4;
 const FOCUS_MS = 380;
 /** Teselas que recorre un cuerpo entre dos medios pasos de su zancada (andar sereno, ligado a la distancia real). */
 const STRIDE_TILES = .3;
@@ -673,7 +671,6 @@ export class Landscape {
 
   private prev: WorldView | null = null;
   private curr: WorldView | null = null;
-  private prevAt = 0;
   private currAt = 0;
   private interval = 500;
   /** V18: cadencia real del servidor, trayectorias visuales de personas y animales, luz/lluvia suavizadas. */
@@ -893,7 +890,6 @@ export class Landscape {
         for (const a of this.curr.animals ?? []) this.prevAnimals.set(a.id, a);
       }
       this.prev = this.curr && world.tick > this.curr.tick ? this.curr : null;
-      this.prevAt = this.currAt;
       this.currAt = now;
     }
     const newAccents = newEventAccents(this.curr, world, now);

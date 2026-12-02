@@ -14,7 +14,7 @@
 import { deserialize, serialize } from 'node:v8';
 import { enlaceCinta, type DescriptorEnlace, type EnlaceCinta, type SucesoVisible } from '../../shared/fotograma.js';
 import { NE, NU, R } from '../../shared/naturaleza.js';
-import type { ChronicleEvent, CommunityView, Gesture, GestureResult, PlaceView, Tile } from '../../shared/types.js';
+import type { ChronicleEvent, CommunityView, Gesture, PlaceView, Tile } from '../../shared/types.js';
 import type { StructureView } from '../../shared/life.js';
 import { applyGesture } from '../actuar/gestos.js';
 import { deshacerCruce, olvidarCruce } from '../actuar/frontera.js';

@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { dirname, resolve, extname, sep } from 'node:path';
 import { isIP, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
@@ -51,7 +51,7 @@ import { chronicleSerial } from '../world/chronicle-journal.js';
 import { fuenteFotograma, serieDeCinta } from './cinta/fuente.js';
 import { captureReplayChange, type SnapshotReplayChange } from './snapshot.js';
 import type { Chunk } from '../world/terrain.js';
-import { GrabadorCinta, createTileObserver, demografiaDeCinta, fijarBaseDemograficaCinta, projectMirrorTile,
+import { GrabadorCinta, createTileObserver, demografiaDeCinta, fijarBaseDemograficaCinta,
   projectMirrorWorld, projectTapeFrame, teselasParaEmision, TURBO_MIRROR_MS, vistaParaEmision } from './sim-worker.js';
 import { parseWhisperRequest, whisperView } from '../world/whispers.js';
 import { buildWorldDirectory, encodeChunkMinimapCells, WorldMapCache } from './worldmap-service.js';

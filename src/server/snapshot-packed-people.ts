@@ -60,11 +60,6 @@ export function retainPackedPersonWeights(row: PackedPersonRow): PackedPersonWei
   return retained;
 }
 
-/** Asocia una copia directa desde una base F64 publicada en SAB sin materializar buffers ni arrays intermedios. */
-export function conservarPesosDesdeBase(row: PackedPersonRow, copiar: (destino: Buffer, offset: number) => void): void {
-  binaryWeights.set(row, { copiar });
-}
-
 /** Marca una política diferida respaldada por la base F64 publicada (uso exclusivo del persistidor). */
 export function marcarPoliticaBasePesos(
   policy: object,

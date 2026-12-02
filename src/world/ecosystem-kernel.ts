@@ -5,6 +5,7 @@ import { StaticWorkerPool, type StaticWorkerDiagnostics, type StaticWorkerHandle
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { CLIMATE_STRIDE, runParallelEcology, type ParallelEcologyParams } from './ecology-kernel.js';
+import { EVAPORACION_LUZ, EVAPORACION_OSCURIDAD } from './ecologia-constantes.js';
 import { regionalClimateFactor } from './clima.js';
 import type { SharedTerrain } from './soa/terreno.js';
 import type { WorldParams } from './params.js';
@@ -365,7 +366,7 @@ export class EcosystemKernel {
       const reservoir = reservoirSource && (terrain === 'water' || enCuenca(seed, tile.x, tile.y, cuencas));
       tile.drinkingWater = biome === 'ocean' ? 0 : clamp(drinkingWater
         + (reservoir && weather === 'rain' ? 0.008 * (0.4 + fertility * 0.6) : 0)
-        + (reservoir && feature === 'spring' ? 0.002 : 0) - (light ? 0.00015 : 0.00003));
+        + (reservoir && feature === 'spring' ? 0.002 : 0) - (light ? EVAPORACION_LUZ : EVAPORACION_OSCURIDAD));
       if (terrain === 'water') tile.moisture = clamp(moisture + (biome === 'ocean' ? 0.003 : 0) + (weather === 'rain' ? 0.008 : 0));
       // Wood consumes local growth; feature changes still use this tile's old growth.
       if (tick % 100 === 0 && TREE_FEATURES.has(feature ?? 'none') && growth > 0.65
@@ -458,7 +459,7 @@ export function runParallelEcosystem(job: StaticWorkerHandlerJob<ParallelEcosyst
     const reservoir = reservoirSource && (localTerrain === 1 || enCuenca(seed, pageX[slot]! * 16 + lx, pageY[slot]! * 16 + ly, cuencas));
     drinkingBack[cell] = localBiome === 6 ? 0 : clamp(drinkingWater
       + (reservoir && weather === 'rain' ? 0.008 * (0.4 + fertility * 0.6) : 0)
-      + (reservoir && localFeature === 11 ? 0.002 : 0) - (light ? 0.00015 : 0.00003));
+      + (reservoir && localFeature === 11 ? 0.002 : 0) - (light ? EVAPORACION_LUZ : EVAPORACION_OSCURIDAD));
     moistureBack[cell] = localTerrain === 1 ? clamp(moisture + (localBiome === 6 ? 0.003 : 0) + (weather === 'rain' ? 0.008 : 0)) : moisture;
     woodBack[cell] = woodFront[cell]!; featureBack[cell] = localFeature;
     terrainBack[cell] = localTerrain; biomeBack[cell] = localBiome;

@@ -258,10 +258,6 @@ export function residentTopologyToken(tiles: Tile[]): ResidentTopologyToken | un
   const state = observedArrays.get(tiles);
   return state?.owner.token(state);
 }
-export function residentTerrainRevision(tiles: Tile[]): object | undefined {
-  const state = observedArrays.get(tiles);
-  return state?.owner.token(state) ? state.owner.terrainToken() : undefined;
-}
 /** Revisión de escrituras/borrados en posiciones existentes (`< oldLength`); un `push` puro al final no la cambia. */
 export function residentInPlaceRevision(tiles: Tile[]): object | undefined {
   const state = observedArrays.get(tiles);

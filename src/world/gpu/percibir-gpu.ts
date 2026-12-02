@@ -8,7 +8,7 @@ import { CanalGpuOcupado, DespachoGpuDescartado, enviarOrden, recibirRespuesta, 
 const RADIO = 7;
 const LADO = 2 * RADIO + 1, CENTRO = RADIO * LADO + RADIO;
 export const CELDAS_VENTANA_GPU = LADO * LADO;
-const CENTRO_FUERA = 253, SIN_RUTA_GPU = 254, FUERA_GPU = 255;
+const CENTRO_FUERA = 253, SIN_RUTA_GPU = 254;
 const PESOS_RED = COLUMNAS_CEREBRO.politica;
 const PALABRAS_CABECERA = 16, PALABRAS_ACTOR = 9, PALABRAS_PLAN = 8;
 const PALABRAS_CELDA = 7, PALABRAS_ORGANISMO = 6;
@@ -566,7 +566,7 @@ export class PercibidorGpu implements Percibidor {
     if (this.pendiente) throw new Error('Ya hay un lote GPU de percepción pendiente');
     const { frente, terreno, binario: b } = this;
     const sesion = preparar(lote, planes, frente, terreno);
-    const { campos, q, v, a } = sesion, n = lote.slots.length;
+    const { q, v, a } = sesion, n = lote.slots.length;
     const columnasTerreno = sesion.indicesCampos.join(',');
     const bajada = tamanoResultado(n, q, v, a) + (this.v23 ? n * CELDAS_VENTANA_GPU : 0);
     if (n === 0) {

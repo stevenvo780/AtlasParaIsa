@@ -1,12 +1,12 @@
 import { makeFloatingPanel, type FloatingPanel } from './panel-manager.js';
 import { GRAPHICS_STORAGE_KEY, loadGraphicsSettings, saveGraphicsSettings, sanitizeGraphicsSettings, applyPreset, renderGraphicsSettingsHtml, minZoomLabel, GRAPHICS_PRESETS, type GraphicsPreset, type GraphicsSettings } from './graphics-settings.js';
-import { isMapLayerId, toggleLayer, clearLayers, activeLayersSummary, renderLayersPopoverHtml, capasV23Disponibles, capasDelMapa, type MapLayerId } from './layers-control.js';
+import { isMapLayerId, toggleLayer, clearLayers, activeLayersSummary, renderLayersPopoverHtml, capasV23Disponibles, capasDelMapa } from './layers-control.js';
 import { mountMinimap, type MinimapController } from './minimap.js';
 import { SpatialSoundscape } from './soundscape.js';
 import { fetchJson, modoDeAjustes, validDirectory, validMap, validWhisperResult, validWhispers } from './ui-guards.js';
 import { renderMundoDeepStats } from './mundo-dashboard.js';
 import type { WorldMapResponse, WorldDirectoryResponse, DivineWhisper, DivineWhisperIntent, DivineWhisperRequest } from '../shared/worldmap.js';
-import type { AnimalView, BlueprintView, ChronicleEvent, Gesture, Order, PersonDetail, PersonView, StructureView, TechnologyRecipe, Tile, Viewport, WorldView } from '../shared/types.js';
+import type { AnimalView, ChronicleEvent, Gesture, Order, PersonDetail, PersonView, TechnologyRecipe, Tile, Viewport, WorldView } from '../shared/types.js';
 import { validWorldInstanceId } from '../shared/world-instance.js';
 import { Connection, type ConnectionStatus } from './connection.js';
 import { Landscape, type Selection, type VinculoMapa } from './landscape.js';

@@ -71,14 +71,6 @@ export function materializarRefugioInicial(c: CtxLeyMateria, tile: Tile, silice:
   c.propio.marcar(c.terreno.chunkDe(celda), true);
 }
 
-export function loteReservadoObra(c: CtxLey, ref: LoteRef): boolean {
-  if (ref < 0) return false;
-  return c.mundo.structures.some(s => {
-    const obra = estadoObra(s);
-    return obra && (obra.agua === ref || obra.comida === ref || obra.pendiente?.lote === ref);
-  });
-}
-
 export function celdaObra(c: CtxLey, p: Punto): number {
   const celda = c.terreno.celda(p.x, p.y);
   return celda >= 0 && c.terreno.duenoChunk[c.terreno.chunkDe(celda)] === c.hilo ? celda : -1;

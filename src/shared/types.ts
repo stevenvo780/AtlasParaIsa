@@ -1,4 +1,4 @@
-import type { AnimalView, AnimalMorphology, AnimalDynamics, BlueprintView, StructureView, InventionDynamics } from './life.js';
+import type { AnimalView, AnimalDynamics, BlueprintView, StructureView, InventionDynamics } from './life.js';
 import type { TechnologyRecipe, TechnologyView } from './technology.js';
 import type { OrganizationSummary } from './organization.js';
 export type { AnimalView, AnimalMorphology, AnimalDynamics, BlueprintView, StructureView, InventionDynamics } from './life.js';

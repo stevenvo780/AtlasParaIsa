@@ -2,7 +2,6 @@ import { Worker } from 'node:worker_threads';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { SharedTerrain } from '../soa/terreno.js';
-import type { WorldParams } from '../params.js';
 import {
   ErrorDispositivo, type Dispositivo, type FrentePublico, type LotePercepcion,
   type Percepcion, type Percibidor, type Plan, type Terreno,

@@ -156,5 +156,3 @@ export class GPUParitySession {
     }
   }
 }
-
-export const gpuParitySession = new GPUParitySession();

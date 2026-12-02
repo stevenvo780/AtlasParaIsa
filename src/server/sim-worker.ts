@@ -1,6 +1,6 @@
 import { aplicarVistasV23, teselasV23DelCorte, progresoConstruccion, projectChemistry, projectPaving } from '../world/proyeccion.js';
 import { publicGeologyKey } from '../shared/chemistry.js';
-import { PROTOCOL_VERSION, type PersonDetail, type PersonView, type Tile, type Viewport, type WorldView } from '../shared/types.js';
+import { PROTOCOL_VERSION, type PersonView, type Tile, type Viewport, type WorldView } from '../shared/types.js';
 import type { TechnologyState } from '../shared/technology.js';
 import { phaseAt, TICKS_PER_DAY, type Person, type World, type WorldContext } from '../world/index.js';
 import { bindWorldContext, projectTerrain, worldContext } from '../world/spatial.js';

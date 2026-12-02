@@ -739,12 +739,6 @@ export function residentPolicyRegistry(devices: readonly number[]): ResidentPoli
   return registry;
 }
 
-/** Diagnóstico de los batchers GPU de políticas actualmente abiertos (solo lectura). */
-export function policyGpuBatcherStatus(devices: readonly number[]): { backend: 'cpu' | 'gpu'; fallbackReason: string | null } | null {
-  const batcher = cachedPolicyBatchers.get(devices.join(','));
-  return batcher ? { backend: batcher.backend, fallbackReason: batcher.fallbackReason } : null;
-}
-
 /** Diagnóstico residente (tabla de pesos y registro) del batcher de `devices`, si existe. */
 export function policyGpuResidentStatus(devices: readonly number[]): {
   backend: 'cpu' | 'gpu'; fallbackReason: string | null; table: PolicyResidentStats; registry: ResidentPolicyRegistryStats | null;

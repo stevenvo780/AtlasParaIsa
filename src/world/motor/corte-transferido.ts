@@ -12,7 +12,7 @@ import { bindWorldContext } from '../spatial.js';
 import { recordSample } from '../statistics.js';
 import type { Migrante } from './contexto.js';
 import type { TipoId } from './contadores.js';
-import { TipoIntento, type Instantanea, type Intento } from './contratos.js';
+import { TipoIntento, type Intento } from './contratos.js';
 import { crearCorteGuardado } from './corte-sellado.js';
 import { faunaCorteDe, faunaVerificadaDe, vincularFaunaCorte, vincularFaunaVerificada,
   type TramoFaunaCorte, type TramoFaunaVerificada } from './fauna-corte.js';

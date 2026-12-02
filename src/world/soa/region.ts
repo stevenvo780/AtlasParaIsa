@@ -25,8 +25,6 @@ export const admissibleCoordinate = (v: number): boolean => (v | 0) === v && v >
 export const pageOf = (v: number): number => v >> 4;
 /** Offset de la celda dentro de su página, fila mayor. */
 export const pageOffset = (x: number, y: number): number => ((y & 15) << 4) | (x & 15);
-/** Offset de la celda dentro de su región de 256 × 256, fila mayor. */
-export const regionOffset = (x: number, y: number): number => ((y & 255) << 8) | (x & 255);
 /** Clave numérica e inyectiva de la región que contiene el chunk `(pageX, pageY)`. */
 const REGION_BIAS = 2 ** 23, REGION_SPAN = 2 ** 24;
 export const regionKey = (pageX: number, pageY: number): number => ((pageX >> 4) + REGION_BIAS) * REGION_SPAN + ((pageY >> 4) + REGION_BIAS);

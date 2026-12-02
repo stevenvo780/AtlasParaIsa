@@ -8,8 +8,7 @@ import type { ChronicleEvent, Tile } from '../shared/types.js';
 import type { Person, World } from './index.js';
 import { localRandom } from './genetics.js';
 import { tileAt } from './spatial.js';
-import { tileLookup } from './tile-index.js';
-import { residentFastAccess, type ResidentFastAccess } from './soa/terreno.js';
+import { residentFastAccess } from './soa/terreno.js';
 import { CHUNK_SIZE, chunkKey } from './terrain.js';
 import { INTERVALO_ECOLOGIA_TICKS, SED_POR_UNIDAD } from './ecologia-constantes.js';
 import { algunoCerca, filtrarCerca } from './indice-puntos.js';
@@ -370,38 +369,6 @@ export function blueprintAffordances(components: readonly StructureComponent[]) 
     catchment: cistern ? roof * 0.012 : 0, irrigation: garden * 0.008,
     restQuality: clamp(0.82 + (roof - 1) * 0.09 + (frame - 1) * 0.03),
     hearths: hearth, durability: 1 + (frame - 1) * 0.5 };
-}
-
-function restQualityOf(components: readonly StructureComponent[]): number {
-  let frame = 0, roof = 0;
-  for (let i = 0; i < components.length; i++) {
-    const c = components[i];
-    if (c === 'frame') frame++;
-    else if (c === 'roof') roof++;
-  }
-  return clamp(0.82 + (roof - 1) * 0.09 + (frame - 1) * 0.03);
-}
-
-const SOA_SAFE_COORD = 1_073_741_800; // 2^30 - 24: x ± 7 siempre en el dominio admisible SoA
-
-function isShelterAt(
-  tileIn: (x: number, y: number) => Tile | undefined,
-  fast: ResidentFastAccess | undefined,
-  x: number,
-  y: number,
-): boolean {
-  if (fast) {
-    const exact = fast.exact;
-    if (exact) {
-      const cell = exact.cellAt(x, y);
-      return cell >= 0 && fast.terrainArr[cell] === fast.TERRAIN_SHELTER;
-    }
-    const tile = tileIn(x, y);
-    if (!tile) return false;
-    const cell = fast.cellOf(tile);
-    return cell >= 0 ? fast.terrainArr[cell] === fast.TERRAIN_SHELTER : tile.terrain === 'shelter';
-  }
-  return tileIn(x, y)?.terrain === 'shelter';
 }
 
 function blueprintName(components: readonly StructureComponent[]): string {
@@ -1613,10 +1580,6 @@ function cobijoCercano(c: CtxLeyMateria, p: Point): { estructura: StructureView 
     if (valor > calidad) { estructura = s; calidad = valor; }
   }
   return { estructura, calidad };
-}
-
-export function cobijoEnObra(c: CtxLeyMateria, p: Point): boolean {
-  return cobijoCercano(c, p).calidad > 0;
 }
 
 function restFacility(world: World, person: Person): StructureView | undefined {

@@ -333,21 +333,6 @@ export function notifyResidentSubset(prevTiles: Tile[], nextTiles: Tile[], retir
   return store?.syncRetiredSubset(prevTiles, nextTiles, retiredTiles) ?? false;
 }
 
-/** Copia los 6 campos de fauna de una tesela residente directo desde SAB (1 lookup, 0 getters/allocs),
- * incluso entre cambios de topología (`maintainRegions` antes del próximo paso de ecología). */
-export function copyResidentFaunaTile(
-  tile: Tile, celda: number, flags: Uint8Array, crecimiento: Float64Array, vegetacion: Float64Array,
-  humedad: Float64Array, aguaPotable: Float64Array,
-  presentBit: number, waterBit: number, shelterBit: number, oceanBit: number, growthBit: number,
-): boolean {
-  const binding = bindings.get(tile);
-  if (!binding) return false;
-  return binding.store.copyFaunaBinding(
-    binding, celda, flags, crecimiento, vegetacion, humedad, aguaPotable,
-    presentBit, waterBit, shelterBit, oceanBit, growthBit,
-  );
-}
-
 type ReaderNumbers = { readonly [K in 'growth' | 'vegetation' | 'moisture' | 'drinkingWater' | 'food' | 'wood']: Float64Array };
 /** Vista de solo lectura para una fase síncrona sin cambios de topología ni barreras worker.
  * No expone buffers escribibles. Los setters residentes siguen escribiendo en estos mismos arrays;
@@ -367,7 +352,7 @@ export class ResidentTileReader {
   readonly woodArr: Float64Array;
   constructor(private readonly regions: RegionTable, readonly stampsArr: Uint32Array,
     readonly versionStamp: number, readonly terrainArr: Uint8Array, readonly biomeArr: Uint8Array,
-    private readonly numbers: ReaderNumbers) {
+    numbers: ReaderNumbers) {
     this.growthArr = numbers.growth;
     this.vegetationArr = numbers.vegetation;
     this.moistureArr = numbers.moisture;
@@ -1013,27 +998,6 @@ export class TileStore {
     );
     this.cachedFast = { generation: this.residentGeneration, parity: this.parity, exact, fast };
     return fast;
-  }
-  copyFaunaBinding(
-    binding: ResidentBinding, celda: number, flags: Uint8Array, crecimiento: Float64Array, vegetacion: Float64Array,
-    humedad: Float64Array, aguaPotable: Float64Array,
-    presentBit: number, waterBit: number, shelterBit: number, oceanBit: number, growthBit: number,
-  ): boolean {
-    if (this.residentBusy || this.residentModified.size > 0) return false;
-    if (this.residentGeneration !== this.arena.generation) this.refreshResident();
-    const cell = binding.cell, cur = this.residentCur;
-    const tcode = (cur[TERRAIN_IDX] as Uint8Array)[cell]!;
-    const bcode = (cur[BIOME_IDX] as Uint8Array)[cell]!;
-    const growth = (cur[GROWTH_IDX] as Float64Array)[cell]!;
-    const hasGrowth = growth === growth;
-    flags[celda] = presentBit | (tcode === WATER_CODE ? waterBit : 0) | (tcode === SHELTER_CODE ? shelterBit : 0)
-      | (bcode === OCEAN_CODE ? oceanBit : 0) | (hasGrowth ? growthBit : 0);
-    crecimiento[celda] = hasGrowth ? growth : 0;
-    vegetacion[celda] = (cur[VEGETATION_IDX] as Float64Array)[cell]!;
-    humedad[celda] = (cur[MOISTURE_IDX] as Float64Array)[cell]!;
-    const dw = (cur[DRINKING_WATER_IDX] as Float64Array)[cell]!;
-    aguaPotable[celda] = dw === dw ? dw : 0;
-    return true;
   }
   faunaCapacityMixed(tiles: readonly Tile[]): number | undefined {
     if (this.residentBusy || this.residentModified.size > 0) return undefined;

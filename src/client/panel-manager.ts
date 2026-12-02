@@ -108,7 +108,12 @@ export function makeFloatingPanel(panel: HTMLElement, options: FloatingPanelOpti
   let destroyed = false;
   let active: HTMLElement | null = null;
   const cleanups: (() => void)[] = [];
-  const on = (target: EventTarget | null | undefined, type: string, handler: (event: any) => void, capture = false): void => {
+  const on = <K extends keyof GlobalEventHandlersEventMap>(
+    target: GlobalEventHandlers | null | undefined,
+    type: K,
+    handler: (event: GlobalEventHandlersEventMap[K]) => void,
+    capture = false,
+  ): void => {
     if (!target) return;
     target.addEventListener(type, handler, capture);
     cleanups.push(() => target.removeEventListener(type, handler, capture));

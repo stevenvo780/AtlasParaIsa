@@ -50,8 +50,6 @@ export class OrganismosMundo {
 
 const registros = new WeakMap<object, OrganismosMundo>();
 
-export function organismosRegistrados(mundo: object): OrganismosMundo | undefined { return registros.get(mundo); }
-
 export function organismosDe(mundo: MundoOrganismos): OrganismosMundo {
   let registro = registros.get(mundo);
   if (!registro) {

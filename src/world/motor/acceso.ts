@@ -152,6 +152,3 @@ export function ctxMateriaDe(mundo: World): CtxLeyMateria {
 
 /** `Ref` de una persona o animal propio en el frente, por su uid. REF_NULA si no vive. */
 export const refDeOrganismo = (c: CtxLey, o: { uid?: number }): Ref => o.uid === undefined ? -1 : c.ref(o.uid);
-
-/** Para los esqueletos de las interfaces puente: lo sustituye el carril dueño del fichero. */
-export function sinImplementar(que: string): never { throw new Error(`sin implementar: ${que}`); }

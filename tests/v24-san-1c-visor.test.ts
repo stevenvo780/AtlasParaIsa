@@ -96,7 +96,14 @@ test('1C: seguirBorde drena un hueco medio sin discontinuidad (Turbo) y salta so
     assert.equal(e.info.discontinuity, false, `tick ${e.tick} sin discontinuidad`);
   }
   assert.equal(player.currentTick, player.snapshot().maxTick - DVR_LIMITS.liveMargin);
-  // Hueco grande (>120 ticks): un solo salto con discontinuidad, no un pase de horas.
+  // Hueco de un bloque L0 entero (128 ticks): también se drena en orden, sin discontinuidad.
+  emitted.length = 0;
+  cinta.crecer(player.snapshot().maxTick + 128);
+  await player.pollMeta();
+  for (let i = 0; i < 60 && player.currentTick < player.snapshot().maxTick - DVR_LIMITS.liveMargin; i++) { player.advance(3_000 + i * 50); await flush(); }
+  assert.ok(emitted.length > 1 && emitted.every(e => e.info.reason === 'play' && e.info.discontinuity === false),
+    'un bloque L0 de 128 ticks se drena sin saltos');
+  // Hueco grande (>300 ticks): un solo salto con discontinuidad, no un pase de horas.
   emitted.length = 0;
   cinta.crecer(player.snapshot().maxTick + 2000);
   await player.pollMeta();
@@ -121,13 +128,11 @@ test('1C: accionActiva sigue con la cinta en marcha y se apaga al pausar, en cor
   assert.equal(accionActiva({ ...cinta, cutArchive: true }), false, 'un corte apaga');
 });
 
-test('1C: con items vacío la técnica V23 o el oficio muestran la herramienta; descansar no', () => {
-  const base = { hayVistaInventario: true, productoReal: false, inventarioVacio: true, usaTecnica: false, accionDeOficio: 'rest' as string };
-  assert.equal(muestraHerramientaEnMano({ ...base, usaTecnica: true }), true, 'técnica V23 grabada');
-  assert.equal(muestraHerramientaEnMano({ ...base, accionDeOficio: 'farm' }), true, 'oficio');
-  assert.equal(muestraHerramientaEnMano({ ...base, accionDeOficio: 'hunt' }), true, 'caza');
-  assert.equal(muestraHerramientaEnMano({ ...base, accionDeOficio: 'build' }), true, 'construcción');
-  assert.equal(muestraHerramientaEnMano(base), false, 'descansar sin técnica no inventa útil');
+test('1C: con items vacío solo la técnica V23 activa o la carga física muestran herramienta; sin pruebas no', () => {
+  const base = { hayVistaInventario: true, productoReal: false, inventarioVacio: true, usaTecnica: false, llevaCarga: false };
+  assert.equal(muestraHerramientaEnMano({ ...base, usaTecnica: true }), true, 'técnica V23 activa');
+  assert.equal(muestraHerramientaEnMano({ ...base, llevaCarga: true }), true, 'carga física real');
+  assert.equal(muestraHerramientaEnMano(base), false, 'sin carga ni técnica no inventa útil');
   assert.equal(muestraHerramientaEnMano({ ...base, inventarioVacio: false }), false, 'con inventario no vacío y sin útil no se dibuja');
   assert.equal(muestraHerramientaEnMano({ ...base, hayVistaInventario: false }), true, 'sin vista de inventario se mantiene lo anterior');
   assert.equal(muestraHerramientaEnMano({ ...base, productoReal: true }), true, 'útil real en mano se mantiene');

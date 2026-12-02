@@ -423,14 +423,12 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
       const reaccionObservada = resumenes.flatMap(r => r.reaccionObservada ? [r.reaccionObservada] : [])
         .sort((a, b) => b.tick - a.tick)[0];
       const lotes = resumenes.flatMap(r => r.mundoV23?.lotes ?? []);
-      const sustancias = new Map(resumenes.flatMap(r => r.mundoV23?.sustancias ?? []).map(s => [s.id, s]));
       const aire = Object.assign({}, ...resumenes.map(r => r.mundoV23?.aire));
       const cabeceraMundo: VistaMundoFotograma = {
         geologyKey: publicGeologyKey(m.seed),
         width: 40, height: 28, originX: 0, originY: 0, infinite: true,
         activeChunks: lote.clavesActivas.size, discoveredChunks, settlementCount,
         regionesVivas: [...lote.clavesActivas].sort(),
-        lotes, sustancias: [...sustancias.values()], aire,
         stats,
         ...(chemistry ? { chemistry } : {}),
         ...(reaccionObservada ? { reaccionObservada } : {}),
@@ -449,6 +447,7 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
       }
 
       emitirGlobal('mundo', '', cabeceraMundo);
+      emitirGlobal('materiaMundo', '', { lotes, aire });
       emitirGlobal('cronicaVista', '', events);
       emitirGlobal('clima', '', m.weather);
       emitirGlobal('tecnologia', '', technology);

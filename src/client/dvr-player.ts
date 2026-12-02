@@ -45,8 +45,8 @@ export const DVR_LIMITS = {
   liveMargin: 30,
   /** «Presente» = a lo sumo estos ticks por detrás del último grabado (ticks). */
   liveEdgeTicks: 60,
-  /** En «Borde vivo» solo un hueco mayor que esto (ticks) merece un `jump()` con discontinuidad; si no, la cola se drena en orden. */
-  bordeJumpTicks: 120,
+  /** En «Borde vivo» solo un hueco mayor que esto (ticks, o 2 bloques L0) merece un `jump()` con discontinuidad; si no, la cola se drena en orden. */
+  bordeJumpTicks: 300,
   /** Sondeo de `/api/cinta/meta` y fusión de cambios de cámara (ms). */
   metaPollMs: 2000, viewportCoalesceMs: 200,
   /** Cada cuánto de reproducción se guarda el marcador (ms). */
@@ -437,10 +437,11 @@ export class DvrPlayer {
     if (this.currentTick >= objetivo) return;
     const siguiente = this.frames[0];
     const paso = Math.max(1, siguiente?.paso ?? this.paso ?? 1);
-    // Hueco contenido (p. ej. los ~37 ticks de cada sondeo en Turbo): se drena en orden y sin
+    const umbralSalto = Math.max(DVR_LIMITS.bordeJumpTicks, paso * 64);
+    // Hueco contenido (hasta 2 bloques L0 completos): se drena en orden y sin
     // discontinuidad a 60 avances/s. Un hueco grande no se drena: salta de un golpe (abajo).
     if (siguiente && siguiente.tick <= objetivo && siguiente.tick - this.currentTick <= paso * 2
-      && objetivo - this.currentTick <= DVR_LIMITS.bordeJumpTicks) {
+      && objetivo - this.currentTick <= umbralSalto) {
       const next = this.frames.shift()!;
       const cambio = this.nivel !== null && next.nivel !== this.nivel;
       this.deliver([next], 'play', 0, cambio);
@@ -448,7 +449,7 @@ export class DvrPlayer {
     }
     // Sin el fotograma siguiente a mano solo un hueco grande merece un salto; si no, se espera al trozo
     // en vuelo en vez de meter una discontinuidad en cada sondeo de la meta.
-    if (objetivo - this.currentTick <= DVR_LIMITS.bordeJumpTicks) return;
+    if (objetivo - this.currentTick <= umbralSalto) return;
     this.snapEnCurso = true;
     void this.jump(objetivo, 'seek', 1).finally(() => { this.snapEnCurso = false; });
   }

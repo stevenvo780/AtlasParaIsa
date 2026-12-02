@@ -127,6 +127,26 @@ export class Muestreador {
     this.fichero = join(opciones.directorio, 'diagnostico', 'invariantes.jsonl');
   }
 
+  /** Acredita el tiempo de un paso saltado (varios dueños sin visor) sin reunir el mundo. */
+  acumularPaso(stepMs: number): void {
+    if (!Number.isFinite(stepMs) || stepMs < 0) throw new RangeError('stepMs debe ser finito y no negativo.');
+    this.pasosMs += stepMs;
+    this.creditoMs = Math.min(MAX_CREDITO_MS, this.creditoMs + stepMs * this.fraccionPaso);
+  }
+
+  /** Indica si ya hay crédito y al menos un invariante vencido para `tick` (evita reuniones en vacío). */
+  quiereMuestra(tick: number, stepMsActual = 0): boolean {
+    if (this.pendientes >= MAX_PENDIENTES) return false;
+    const credito = Math.min(MAX_CREDITO_MS, this.creditoMs + Math.max(0, stepMsActual) * this.fraccionPaso);
+    if (credito <= 0) return false;
+    for (const inv of listaInvariantes()) {
+      if (tick < (this.siguientes.get(inv.id) ?? 0)) continue;
+      const estimado = this.costes.get(inv.id) ?? 0.05;
+      if (Math.min(estimado, MAX_CREDITO_MS / 2) <= credito) return true;
+    }
+    return false;
+  }
+
   paso(mundo: World, stepMs: number): Violacion[] {
     if (!Number.isFinite(stepMs) || stepMs < 0) throw new RangeError('stepMs debe ser finito y no negativo.');
     const inicio = performance.now();

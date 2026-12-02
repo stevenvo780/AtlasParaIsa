@@ -854,7 +854,7 @@ class MotorDuenos implements Motor {
     const canales = this.#canalesCorte;
     const coordinador = this.#mundo;
     if (!this.#piscina || !canales || !paramsOf(coordinador).v23.guardadoCompleto) return undefined;
-    const opciones = this.#opcionesCorteGuardado();
+    const opciones: OpcionesReunionCorte = { ...this.#opcionesCorteGuardado(), incluirVistasV23: false };
     try {
       const epoca = this.#epoca, { tick, eventCounter } = coordinador;
       const comprobarTecnologia = this.#config.confirmarGuardadoVivo === true;
@@ -913,9 +913,9 @@ class MotorDuenos implements Motor {
     }
   }
 
-  #barreraCorte({ prepararFauna, prepararTeselas, prepararPersonas }: OpcionesReunionCorte,
+  #barreraCorte({ prepararFauna, prepararTeselas, prepararPersonas, incluirVistasV23 = true }: OpcionesReunionCorte,
     comprobarSolape = false, usarBasePesos = false): bigint | undefined {
-    const solicitud = this.#canalesCorte?.pedir(prepararFauna, prepararTeselas, prepararPersonas, comprobarSolape, usarBasePesos);
+    const solicitud = this.#canalesCorte?.pedir(prepararFauna, prepararTeselas, prepararPersonas, comprobarSolape, usarBasePesos, incluirVistasV23);
     this.#buzones.fijarFase(0);
     this.#piscina!.ejecutar(TRAMO.reunir);
     this.#recoger();

@@ -388,6 +388,44 @@ function esCompatRemoto(
   return false;
 }
 
+const SELLO_IDS = new Uint32Array(32);
+const SELLO_Q = new Float64Array(32);
+
+function selloLote(c: CtxLeyMateria, lote: number): string {
+  if (lote < 0 || !c.materia.propio(lote)) return `${lote}:-`;
+  const n = c.materia.especies(lote, SELLO_IDS, SELLO_Q);
+  let s = `${lote}:${c.materia.calor(lote)}#${n}:`;
+  for (let i = 0; i < n && i < SELLO_IDS.length; i++) s += `${SELLO_IDS[i]}=${SELLO_Q[i]},`;
+  return s;
+}
+
+function selloCuerpoPersona(c: CtxLey, p: Person): string {
+  let s = '';
+  if (p.cuerpo && 'materia' in c && (c as CtxLeyMateria).materia) {
+    const m = c as CtxLeyMateria, cu = p.cuerpo;
+    s += `${cu.plantilla}|${selloLote(m, cu.tejido)}|${selloLote(m, cu.reserva)}|${selloLote(m, cu.digestivo)}`;
+    if (cu.gestacion) s += `|g:${cu.gestacion.otro}:${selloLote(m, cu.gestacion.embrion)}`;
+    if (p.carga?.length) {
+      s += `|c:${p.carga.length}`;
+      for (const l of p.carga) s += `:${selloLote(m, l)}`;
+    }
+  }
+  if (p.crianza) s += `|cr:${p.crianza.madurez}:${p.crianza.cuidadores.join(',')}`;
+  return s;
+}
+
+function selloCuerpoAnimal(c: CtxLey, a: World['animals'][number]): string {
+  let s = '';
+  if (a.cuerpo && 'materia' in c && (c as CtxLeyMateria).materia) {
+    const m = c as CtxLeyMateria, cu = a.cuerpo;
+    s += `${cu.plantilla}|${selloLote(m, cu.tejido)}|${selloLote(m, cu.reserva)}|${selloLote(m, cu.digestivo)}`;
+    if (cu.gestacion) s += `|g:${cu.gestacion.otro}:${selloLote(m, cu.gestacion.embrion)}`;
+  }
+  const fa = a.fauna;
+  if (fa) s += `|f:${fa.miedo}:${fa.persigue}:${fa.huyeDe}:${fa.extraido?.que ?? ''}:${fa.extraido?.tick ?? -1}:${fa.extraido?.por ?? -1}`;
+  return s;
+}
+
 export class EmisorFotoDueno {
   readonly #limiteBytes: number;
   readonly #tecnologiaInicial: unknown;
@@ -408,6 +446,10 @@ export class EmisorFotoDueno {
   #tentativo: TentativoDueno | null = null;
   /** Piezas ya proyectadas. El sello solo mira los lotes de esa obra; si no cambia, no se vuelve a leer la vista. */
   #obras = new Map<string, { sello: string; condition: number; water: number; food: number; uses: number; vista: StructureView }>();
+  /** Vistas V23 cacheadas por uid (sello por lotes sin llamar a `materia.vista` si el cuerpo no cambió). */
+  #personasV23 = new Map<number, { sello: string; vista: ReturnType<typeof proyectarPersonaV23> }>();
+  #animalesV23 = new Map<number, { sello: string; vista: ReturnType<typeof proyectarAnimalV23> }>();
+  #mundoV23Cache: { tick: number; valor: MundoV23 } | null = null;
   #resyncVisto = 0;
   #trasFallback = false;
 
@@ -436,6 +478,9 @@ export class EmisorFotoDueno {
       this.#confirmado.estructuras.clear();
       this.#confirmado.paginas.clear();
       this.#obras.clear();
+      this.#personasV23.clear();
+      this.#animalesV23.clear();
+      this.#mundoV23Cache = null;
       this.#tentativo = null;
       this.#resyncVisto = resync;
       this.#trasFallback = false;
@@ -583,7 +628,11 @@ export class EmisorFotoDueno {
         const uid = p.uid!;
         uidsPersonasVivas.add(uid);
         const { vista, textos } = proyectarPersonaLenta(m, p, cuerpo);
-        Object.assign(vista, proyectarPersonaV23(c, p));
+        const selloP = selloCuerpoPersona(c, p);
+        const cacheP = this.#personasV23.get(uid);
+        const v23P = cacheP && cacheP.sello === selloP ? cacheP.vista : proyectarPersonaV23(c, p);
+        if (!cacheP || cacheP.sello !== selloP) this.#personasV23.set(uid, { sello: selloP, vista: v23P });
+        Object.assign(vista, v23P);
         if (p.technology.tecnica) vista.tecnicaVista = tecnicaVisible(p.technology.tecnica, id => leerReceta(c.globales.registro, id));
         const suceso: SucesoFotograma = { tipo: 'persona', id: String(uid), vista };
         const bytes = serialize(suceso);
@@ -623,6 +672,8 @@ export class EmisorFotoDueno {
       }
     }
 
+    for (const uid of this.#personasV23.keys()) if (!uidsPersonasVivas.has(uid)) this.#personasV23.delete(uid);
+
     // 3. Animales + texto `reason`
     const uidsAnimalesVivos = new Set<number>();
     if (!presupuesto.desbordado) {
@@ -630,7 +681,11 @@ export class EmisorFotoDueno {
         const uid = a.uid!;
         uidsAnimalesVivos.add(uid);
         const { vista, reason } = proyectarAnimalLento(a, m.tick);
-        Object.assign(vista, proyectarAnimalV23(c, a));
+        const selloA = selloCuerpoAnimal(c, a);
+        const cacheA = this.#animalesV23.get(uid);
+        const v23A = cacheA && cacheA.sello === selloA ? cacheA.vista : proyectarAnimalV23(c, a);
+        if (!cacheA || cacheA.sello !== selloA) this.#animalesV23.set(uid, { sello: selloA, vista: v23A });
+        Object.assign(vista, v23A);
         const suceso: SucesoFotograma = { tipo: 'animal', id: String(uid), vista };
         const bytes = serialize(suceso);
         const firmaVista = firmaDeBytes(bytes);
@@ -649,6 +704,8 @@ export class EmisorFotoDueno {
         if (!uidsAnimalesVivos.has(uid)) tentativo.animales.set(uid, null);
       }
     }
+
+    for (const uid of this.#animalesV23.keys()) if (!uidsAnimalesVivos.has(uid)) this.#animalesV23.delete(uid);
 
     // 4. Páginas escritas en `f.paginas` por este dueño (conservando en `#confirmado.paginas` las no sucias;
     //    la baja `pagina: null` la decide el coordinador según `mundo.chunks` / claves activas).
@@ -747,7 +804,8 @@ export class EmisorFotoDueno {
       };
     }
 
-    const resumen = this.#resumenDueno(c, personasVivas, animalesVivos, estructurasVivas, retiraPos, conCaras);
+    const renovarMundoV23 = emitirTodo || chunksEscritos.length > 0 || !this.#mundoV23Cache || c.tick - this.#mundoV23Cache.tick >= 20;
+    const resumen = this.#resumenDueno(c, personasVivas, animalesVivos, estructurasVivas, retiraPos, conCaras, renovarMundoV23);
     // También los lotes visibles y la atmósfera están sujetos al presupuesto de transferencia.
     presupuesto.usados += serialize(resumen).byteLength;
     if (presupuesto.usados > presupuesto.limite) return {
@@ -776,10 +834,15 @@ export class EmisorFotoDueno {
     estructurasVivas: readonly StructureView[],
     retiraPos: (x: number, y: number) => boolean,
     conCaras: boolean,
+    renovarMundoV23: boolean,
   ): ResumenFotoDueno {
     const m = c.mundo, cuerpo = paramsOf(m).cuerpo;
-    // Las piezas de estructuras ya usan la caché #obras; este pase solo obtiene lotes y aire.
-    const { lotes, sustancias, aire } = proyectarMundoV23(c, []);
+    // Las piezas de estructuras ya usan la caché #obras; este pase solo obtiene lotes y aire cuando hubo cambios o en el refresco periódico.
+    if (renovarMundoV23 || !this.#mundoV23Cache) {
+      const { lotes, sustancias, aire } = proyectarMundoV23(c, []);
+      this.#mundoV23Cache = { tick: c.tick, valor: { lotes, sustancias, aire } };
+    }
+    const { lotes, sustancias, aire } = this.#mundoV23Cache.valor;
     const actions: Record<string, number> = {}, biomes: Record<string, number> = {}, features: Record<string, number> = {};
     const generations: Record<string, number> = {}, wildlife: Record<string, number> = {}, structures: Record<string, number> = {};
     const materials = { wood: 0, stone: 0 };

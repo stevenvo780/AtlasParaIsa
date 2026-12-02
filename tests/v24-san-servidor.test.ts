@@ -96,12 +96,12 @@ test('B1: con dueños y cero clientes se muestrea; la serie no reúne cada 200 t
     for (let i = 0; i < 205; i++) await app.stepOnce();
     assert.equal(app.failed, false);
     const ticks = muestras.mock.calls.map(c => c.arguments[0].tick);
-    assert.ok(ticks.length >= 4);
+    assert.ok(ticks.length >= 3, `muestrea periódicamente sin clientes (${ticks.length})`);
     const muestreador = muestras.mock.calls.at(-1)!.this;
     assert.ok(muestreador instanceof Muestreador);
     assert.ok(muestreador.resumen().comprobaciones > 0, 'ejecuta invariantes reales');
     assert.ok(ticks.length < 10, 'no muestrea/reúne todos los ticks');
-    assert.ok(app.vistasMotor - vistasIniciales <= 4, 'la serie no fuerza reunión adicional en tick 200');
+    assert.ok(app.vistasMotor - vistasIniciales <= 3, 'la serie no fuerza reunión adicional en tick 200');
     await app.flushTape();
     const db = new DatabaseSync(join(dir, 'cinta', INDICE_CINTA), { readOnly: true });
     try {

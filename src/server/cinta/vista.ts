@@ -27,7 +27,7 @@ type TipoLento = Exclude<keyof VistasLentas, SucesoVistaAdicional['tipo']>;
 type Lentas = { [K in TipoLento]: Map<string, VistasLentas[K]> };
 const lentas = (): Lentas => ({
   lugar: new Map(), comunidad: new Map(), estructura: new Map(), plano: new Map(), recuerdo: new Map(),
-  tecnologia: new Map(), organizacion: new Map(), clima: new Map(), susurro: new Map(),
+  tecnologia: new Map(), organizacion: new Map(), clima: new Map(), susurro: new Map(), materiaMundo: new Map(),
 });
 
 /** Lo que el hilo de la cinta recuerda entre fotogramas. Uno por época. */
@@ -220,7 +220,7 @@ export function fotogramaAVista(estado: EstadoVista, f: Fotograma, sucesos: read
   const reparto = estado.reparto ?? mundo.reparto;
   const serie = Object.fromEntries(SERIE_CAMPOS.map((k, i) => [k, f.serie[i]])) as Corte['serie'];
   const vista: WorldView = {
-    ...mundo, version: PROTOCOL_VERSION, sequence: f.tick, tick: f.tick, day: Math.floor(f.tick / TICKS_PER_DAY) + 1,
+    ...mundo, ...(lento.materiaMundo.get('') ?? {}), version: PROTOCOL_VERSION, sequence: f.tick, tick: f.tick, day: Math.floor(f.tick / TICKS_PER_DAY) + 1,
     phase: phaseAt(f.tick), weather, tiles: f.completo ? cambiadas : [], people, animals,
     places: [...lento.lugar.values()], events: estado.eventos.slice(), memories: [...lento.recuerdo.values()],
     communities: [...lento.comunidad.values()], structures: [...lento.estructura.values()], blueprints: [...lento.plano.values()],

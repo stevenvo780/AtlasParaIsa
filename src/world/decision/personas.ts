@@ -97,7 +97,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     if (c < 0) return undefined;
     const local = terreno.vistaLocal(c >> 8);
     if (local) return local.teselas[c & 255];
-    return esCeldaAjena(frontera, c) ? teselaAjena(terreno, c) : undefined;
+    return esCeldaAjena(frontera, c) ? teselaAjena(terreno, c, world.tick) : undefined;
   };
   /** Celda del SoA residente de lo percibido en `consulta` (−1 sin SoA): para leer en vivo el campo que la ley mira. */
   const soaPercibida = (consulta: number): number => {
@@ -130,7 +130,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     // compartido (sin SoA propio: los escalares salen de la vista); la materia ajena no se lee (`celdaEsPropia`).
     const pagina = terreno.vistaLocal(c >> 8);
     const o = c & 255;
-    const t = pagina ? pagina.teselas[o] : esCeldaAjena(frontera, c) ? teselaAjena(terreno, c) : undefined;
+    const t = pagina ? pagina.teselas[o] : esCeldaAjena(frontera, c) ? teselaAjena(terreno, c, world.tick) : undefined;
     if (!t) continue;
     const st = ventana[base + k]!, d = DISTANCIA_VENTANA[k]!, cell = fast && pagina ? pagina.soa[o]! : -1;
     const i = nearbyTiles.length;
@@ -615,7 +615,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   if (obra && materia) vistaMateriales(materia, person);
   const cost = constructionCost(world,person);
   const modularWorks = !obra && params.construccion.modular;
-  const cultivoValido = (tile: Tile, cell: number) => !isShelterOf(tile, cell) && (tile.cultivation ?? 0) < 0.95
+  const cultivoValido = (tile: Tile, cell: number) => !isShelterOf(tile, cell) && (!obra || (tile.cultivation ?? 0) < 0.95)
     && moistureOf(tile, cell) > UMBRAL.humedadCultivo && vegetationOf(tile, cell) < UMBRAL.vegetacionCultivo;
   const cultivoPercibido = obra || person.materials.wood >= 1 ? percibida(CONSULTA.cultivo) : undefined;
   const needWood = person.materials.wood < 12, needStone = person.materials.stone < 8, preferWood = person.materials.wood < 6;

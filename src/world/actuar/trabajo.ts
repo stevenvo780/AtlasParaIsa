@@ -71,8 +71,10 @@ export function performWork(world: World, person: Person, tile: Tile): void {
     success = gatherResources(world, person, tile);
   } else if (person.action === 'forage') {
     success = forageFood(world, person, tile);
-  } else if (person.action === 'farm' && tile.terrain !== 'shelter' && tile.terrain !== 'water'
-    && tile.moisture > 0.25 && tile.vegetation < 0.9 && (tile.cultivation ?? 0) < 0.95) {
+  } else if (person.action === 'farm' && tile.terrain !== 'shelter' && tile.vegetation < 0.9
+    && (ley(world, 'obra')
+      ? tile.terrain !== 'water' && tile.moisture > 0.25 && (tile.cultivation ?? 0) < 0.95
+      : person.materials.wood >= 1 && tile.moisture > 0.2)) {
     const c = ley(world, 'obra') ? ctxMateriaDe(world) : undefined;
     const pagado = c ? gastarMaderaEnSuelo(c, person, c.terreno.celda(tile.x, tile.y)) : person.materials.wood >= 1;
     if (pagado && cultivateTile(tile)) {

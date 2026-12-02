@@ -81,14 +81,11 @@ export function accionActiva(args: { cutArchive: boolean; paused: boolean | unde
   return args.ahoraMs - args.ultimoFotogramaMs < Math.max(1200, args.intervaloMs * 2);
 }
 
-/** Acciones que usan herramienta en mano aunque la cinta no traiga inventario forjado. */
-const ACCIONES_DE_OFICIO = new Set(['hunt', 'gather', 'forage', 'farm', 'build', 'repair', 'invent', 'research', 'craft']);
-
-/** V24-1C: con `technology.items` vacío la CNT2 no trae herramienta forjada, pero el habitante que usa técnica V23
- * (`tecnicaVista` con recetas, proceso o intentos) o está en acción de oficio sí trabaja con útil: se le dibuja. */
-export function muestraHerramientaEnMano(args: { hayVistaInventario: boolean; productoReal: boolean; inventarioVacio: boolean; usaTecnica: boolean; accionDeOficio: string | undefined }): boolean {
+/** V24-1C/Ola 4: con `technology.items` vacío la CNT2 no trae herramienta forjada, pero el habitante con carga real
+ * (`cuerpoVisto.carga > 0`) o técnica V23 activa (`recetas` o `proceso`) sí lleva útil; sin pruebas no se inventa. */
+export function muestraHerramientaEnMano(args: { hayVistaInventario: boolean; productoReal: boolean; inventarioVacio: boolean; usaTecnica: boolean; llevaCarga: boolean }): boolean {
   if (!args.hayVistaInventario || args.productoReal) return true;
-  return args.inventarioVacio && (args.usaTecnica || (args.accionDeOficio !== undefined && ACCIONES_DE_OFICIO.has(args.accionDeOficio)));
+  return args.inventarioVacio && (args.llevaCarga || args.usaTecnica);
 }
 
 const tintBucket = (tint: string | undefined): string => chemicalColor(tint)?.replace(/[\da-f]/gi, c => Math.floor(parseInt(c, 16) / 4).toString(16)) ?? '';
@@ -3365,7 +3362,7 @@ export class Landscape {
       const key = `${p.seed}|${view.color ?? ''}|${view.role}|${view.lifeStage ?? ''}|${view.action}|${p.moving ? 1 : 0}|${step}|${beat}|${community ?? ''}`
         + `|${craft ? `${craft.tint ?? ''},${craft.packTint ?? ''},${craft.lightPack ? 1 : 0},${craft.glint && glint ? 1 : 0}` : ''}`
         + `|${this.carriedProducts.get(view.id) ?? ''}|${this.secondaryProducts.get(view.id) ?? ''}|${this.carriedWater.get(view.id) ? 1 : 0}`
-        + `|${this.curr?.technology?.items !== undefined ? 1 : 0}|${(this.curr?.technology?.items?.length ?? 0) === 0 ? 1 : 0}|${view.tecnicaVista !== undefined ? 1 : 0}|${(view.materials?.stone ?? 0) > 0 ? 1 : 0}|${(view.foodReserve ?? 0) > 0 ? 1 : 0}`
+        + `|${this.curr?.technology?.items !== undefined ? 1 : 0}|${(this.curr?.technology?.items?.length ?? 0) === 0 ? 1 : 0}|${(view.tecnicaVista?.recetas.length ?? 0) > 0 || view.tecnicaVista?.proceso ? 1 : 0}|${(view.cuerpoVisto?.carga ?? 0) > 0 ? 1 : 0}|${(view.materials?.stone ?? 0) > 0 ? 1 : 0}|${(view.foodReserve ?? 0) > 0 ? 1 : 0}`
         + `|${view.controlMode === 'directed' ? 1 : 0}|${(view.thirst ?? 0) >= .82 ? 1 : (view.hunger ?? 0) >= .82 ? 2 : 0}|${health}`;
       const cache = this.personSprites ??= new BoundedCache<HTMLCanvasElement>(PERSON_SPRITE_LIMIT, canvas => { canvas.width = canvas.height = 0; });
       let sprite = cache.get(key);
@@ -3681,10 +3678,11 @@ export class Landscape {
     const items = this.curr?.technology?.items;
     const hasInventoryView = items !== undefined;
     const hasRealTool = product !== undefined && product !== 'material';
-    // CNT2 manda `technology.items: []`: sin esto ningún habitante mostraría su útil. Con inventario vacío,
-    // la técnica V23 grabada o una acción de oficio bastan para dibujar la herramienta correspondiente.
-    const usaTecnica = view.tecnicaVista !== undefined;
-    const showActionTool = muestraHerramientaEnMano({ hayVistaInventario: hasInventoryView, productoReal: hasRealTool, inventarioVacio: hasInventoryView && items!.length === 0, usaTecnica, accionDeOficio: view.action });
+    // CNT2 manda `technology.items: []`: con inventario vacío solo se dibuja útil cuando hay pruebas
+    // reales en la vista (carga física en `cuerpoVisto` o técnica V23 con recetas/proceso).
+    const usaTecnica = Boolean(view.tecnicaVista && (view.tecnicaVista.recetas.length > 0 || view.tecnicaVista.proceso !== null));
+    const llevaCarga = (view.cuerpoVisto?.carga ?? 0) > 0;
+    const showActionTool = muestraHerramientaEnMano({ hayVistaInventario: hasInventoryView, productoReal: hasRealTool, inventarioVacio: hasInventoryView && items!.length === 0, usaTecnica, llevaCarga });
     const beat = pose.beat;
     const cropWork = cropWorkMode(view.action, view.working === true || (view.working === undefined && (view.target ? Math.hypot(view.x - view.target.x, view.y - view.target.y) < .5 : false)), p.moving, this.tileAt(Math.round(p.x), Math.round(p.y)));
 

@@ -389,6 +389,12 @@ export function metabolizar(c: CtxLeyMateria, cuerpo: Cuerpo, celda: number, dt:
     const sintetiza = p === humanas.get(c.globales.registro) && (masa < p.masaAdulta || cuerpo.gestacion !== undefined);
     pasoLote(pasoDe(c), cuerpo.digestivo, dt, sintetiza ? KAPPA_ASIMILACION_HUMANA : p.kappa);
     absorber(c, cuerpo, p, dt);
+  } else {
+    // El tubo vacío también intercambia agua libre por ósmosis (`aguaBasalPorTick`), igual que con alimento.
+    const H2O = entorno.sustancias(c).H2O;
+    if (a.cuantos(cuerpo.reserva, H2O) > 0) {
+      fluir(pasoDe(c), cuerpo.digestivo, cuerpo.reserva, H2O, ABSORCION_AGUA * REPARTO_AGUA_TUBO, REPARTO_AGUA_TUBO, 1, 0, dt);
+    }
   }
   if (aire >= 0) respirar(c, cuerpo, aire, masa, dt);
   pagar(c, cuerpo, BASAL_J_KG_TICK * masa * dt);

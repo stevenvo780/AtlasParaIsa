@@ -52,11 +52,24 @@ export const esTeselaAjena = (tile: Tile | undefined): boolean => tile !== undef
 
 const numero = (v: number | undefined): number => v !== undefined && v === v ? v : 0;
 
+const cacheAjenas = new WeakMap<Terreno, { tick: number; vistas: Map<number, Tile> }>();
+
 /**
  * Vista de solo lectura de una celda ajena con lo que su dueño publicó: terreno, alimento, agua potable, madera, piedra,
  * humedad y vegetación (los mismos escalares que percibe F2). Sin fauna, bioma ni tráfico: eso no viaja en las páginas.
+ * Cuando se pasa `tick`, reutiliza la misma vista por celda durante ese tick para evitar presión de GC en las fronteras.
  */
-export function teselaAjena(terreno: Terreno, celda: number): Tile {
+export function teselaAjena(terreno: Terreno, celda: number, tick?: number): Tile {
+  let entrada = tick !== undefined ? cacheAjenas.get(terreno) : undefined;
+  if (tick !== undefined) {
+    if (!entrada || entrada.tick !== tick) {
+      entrada = { tick, vistas: new Map() };
+      cacheAjenas.set(terreno, entrada);
+    } else {
+      const cacheada = entrada.vistas.get(celda);
+      if (cacheada) return cacheada;
+    }
+  }
   const chunk = terreno.chunkDe(celda), o = celda & 255;
   const x = (terreno.paginaX[chunk]! << 4) + (o & 15), y = (terreno.paginaY[chunk]! << 4) + (o >> 4);
   const codigo = numero(terreno.campo('terreno')[celda]);
@@ -69,6 +82,7 @@ export function teselaAjena(terreno: Terreno, celda: number): Tile {
     moisture: numero(terreno.campo('humedad')[celda]), vegetation: numero(terreno.campo('vegetacion')[celda]),
   };
   ajenas.add(tile);
+  entrada?.vistas.set(celda, tile);
   return tile;
 }
 

@@ -43,14 +43,19 @@ export function sinCheckpointTecnologia(tech: World['technology'] | undefined): 
 }
 
 /** Selecciona lo que se reúne en el coordinador sin copiar los valores que serializará V8. */
-export function parteCorteDe(mundo: World): ParteMundo {
+export function parteCorteDeConVistas(mundo: World, incluirVistasV23: boolean): ParteMundo {
   const parte: ParteMundo = Object.fromEntries(CAMPOS_PARTE
     .filter(campo => Object.hasOwn(mundo, campo))
     .map(campo => [campo, mundo[campo]])) as Omit<ParteMundo, 'vistasV23'>;
   const tecnologia = sinCheckpointTecnologia(mundo.technology);
   if (tecnologia) parte.technology = tecnologia;
-  parte.vistasV23 = capturarVistasV23(mundo);
+  if (incluirVistasV23) parte.vistasV23 = capturarVistasV23(mundo);
   return parte;
+}
+
+/** Variante de 1 argumento (compatible con `.map(parteCorteDe)`), siempre con vistas V23. */
+export function parteCorteDe(mundo: World): ParteMundo {
+  return parteCorteDeConVistas(mundo, true);
 }
 
 /** La base que usa el guardado se toma en el tick del corte: el F0 poda invitaciones y recordatorios. */
@@ -121,7 +126,7 @@ export function fundir(base: unknown, valores: readonly unknown[]): unknown {
  * Un coordinador deserializado exclusivamente para este corte ya es del receptor y sus arrays se pueden adoptar.
  */
 export function reunir(coordinador: World, cabecera: BaseReunion, partes: readonly ParteMundo[], siguientes: Record<TipoId, number>,
-  adoptarCoordinador = false): World {
+  adoptarCoordinador = false, incluirVistasV23 = true): World {
   const todos = [coordinador, ...partes];
   const copia = <T>(v: T): T => adoptarCoordinador ? v : structuredClone(v);
   const mundo: World = { ...coordinador };
@@ -153,6 +158,8 @@ export function reunir(coordinador: World, cabecera: BaseReunion, partes: readon
   const params = boundParamsOf(coordinador);
   if (params) setParams(mundo, params);
   bindWorldContext(mundo, worldContext(coordinador));
-  conservarVistasV23(mundo, [structuredClone(capturarVistasV23(coordinador)), ...partes.map(p => p.vistasV23)]);
+  if (incluirVistasV23) {
+    conservarVistasV23(mundo, [structuredClone(capturarVistasV23(coordinador)), ...partes.map(p => p.vistasV23)]);
+  }
   return mundo;
 }

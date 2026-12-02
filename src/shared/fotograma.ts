@@ -105,6 +105,7 @@ export interface VistasLentas {
   recuerdo: MemoryView; tecnologia: TechnologyView; organizacion: OrganizationSummary;
   clima: WorldView['weather']; susurro: DivineWhisper;
   mundo: VistaMundoFotograma;
+  materiaMundo: Pick<WorldView, 'lotes' | 'aire'>;
   cronicaVista: readonly ChronicleEvent[];
   persona: VistaPersonaFotograma;
   animal: VistaAnimalFotograma;

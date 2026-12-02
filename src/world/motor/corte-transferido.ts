@@ -32,6 +32,7 @@ export interface OpcionesReunionCorte {
   readonly prepararFauna: boolean | 'directa';
   readonly prepararTeselas: boolean;
   readonly prepararPersonas: boolean;
+  readonly incluirVistasV23?: boolean;
 }
 
 interface DatosLocales {
@@ -179,12 +180,12 @@ export function materializarCorteTransferido(
  */
 export function reunirCorte(coordinador: World, cabecera: BaseReunion, partes: readonly ParteMundo[],
   siguientes: Record<TipoId, number>, migrantes: readonly Uint8Array[], bajasPrevias: readonly LegacyRecord[],
-  { prepararFauna, prepararTeselas, prepararPersonas }: OpcionesReunionCorte, adoptarCoordinador = false):
+  { prepararFauna, prepararTeselas, prepararPersonas, incluirVistasV23 = true }: OpcionesReunionCorte, adoptarCoordinador = false):
   { world: World; bajas: LegacyRecord[] } {
   let desdeFauna = coordinador.animals.length;
   let desdePersonas = coordinador.people.length;
   let desdeTeselas = coordinador.tiles.length;
-  const world = reunir(coordinador, cabecera, partes, siguientes, adoptarCoordinador);
+  const world = reunir(coordinador, cabecera, partes, siguientes, adoptarCoordinador, incluirVistasV23);
   if (prepararFauna) {
     const tramos: TramoFaunaCorte[] = [];
     const verificados: TramoFaunaVerificada[] = [];

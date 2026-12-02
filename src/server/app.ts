@@ -890,10 +890,13 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       ultimoGuardado: ultimoGuardadoEn, gpu, recargas, diagnostico, operacion: null, epoca, ultimoTickGuardado };
   }
   let muestreoFallido = false;
-  let ultimoTickMuestreado = -Infinity;
+  let ultimoTickMuestreado = world?.tick ?? 0;
+  let ultimaMuestraParedMs = relojReal();
+  let bucleActivo = !gateway && !options.manual;
   /** El diagnóstico observa el paso ya confirmado: un fallo suyo no puede saltarse la difusión ni la telemetría. */
   function muestrear(mundo = world): void {
     ultimoTickMuestreado = mundo.tick;
+    ultimaMuestraParedMs = relojReal();
     try {
       if (options.onEstadoCinta && grabador?.activo && baseDemografia) fijarBaseDemograficaCinta(mundo, baseDemografia);
       muestreador?.paso(mundo, runtime.stepMs);
@@ -1074,8 +1077,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   }
   async function detallePersona(id: string): Promise<PersonDetail | null> {
     if (gateway) return gateway.person(id);
-    if (stopped || failed) throw new HttpError(503, 'El mundo está en pausa.');
     const mundo = mundoConsultable();
+    if (stopped || failed) throw new HttpError(503, 'El mundo está en pausa.');
     if (!motor) return enriquecerPersona(mundo, id) ?? null;
     const uid = mundo.people.find(persona => persona.id === id)?.uid;
     if (uid === undefined) return null;
@@ -1382,6 +1385,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       pasoEnCurso = undefined;
       if (!reaperturaCintaPendiente || stopped) return;
       reaperturaCintaPendiente = false;
+      // Si aún sigue un `guardadoEnVuelo`, `prepararCinta()` vuelve a omitirse sin error y el siguiente `acabarPaso()` la reintenta.
       try { prepararCinta(); leerDuranteGuardado(grabarCinta); }
       catch (error) { recuperarPaso(error, false, tickMotor); }
     });
@@ -1655,10 +1659,17 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       catch (error) { recuperarPaso(error, false, tick); return; }
       runtime.stepMs = monotonicNow() - stepStarted;
       if (!conDuenos) muestrear();
-      else if (muestreador && (tickMotor < ultimoTickMuestreado || tickMotor - ultimoTickMuestreado >= 60
-        || lecturaMotor?.tick === tickMotor && tickMotor !== ultimoTickMuestreado)) {
-        // Muestra periódica incluso sin clientes; jamás reúne por cada paso o punto de serie.
-        muestrear(mundoParaEmision(true));
+      else if (muestreador) {
+        const yaReunido = lecturaMotor?.tick === tickMotor && tickMotor !== ultimoTickMuestreado;
+        const retroceso = tickMotor < ultimoTickMuestreado;
+        // Sin clientes: acredita el tiempo de los pasos saltados y solo reúne con crédito real para una ronda
+        // (y al menos cada 5 s de pared con el bucle activo, para no disparar `motor.vista()` en ráfaga).
+        const periodoParedCumplido = !bucleActivo || relojReal() - ultimaMuestraParedMs >= 5_000;
+        const tocaPeriodica = tickMotor - ultimoTickMuestreado >= 60 && periodoParedCumplido
+          && muestreador.quiereMuestra(tickMotor, runtime.stepMs);
+        if (yaReunido) muestrear(lecturaMotor!);
+        else if (retroceso || tocaPeriodica) muestrear(mundoParaEmision(true));
+        else muestreador.acumularPaso(runtime.stepMs);
       }
       runtime.p95StepMs = registrarPaso(runtime.stepMs);
       if (!conDuenos && (tick % CADA_PASOS === 0 || !runtime.natalidad && !ley(world, 'natalidad'))) Object.assign(runtime, resumenVivo(world));
@@ -2214,7 +2225,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     get susurrosEnUltimoPaso() { return susurrosEnUltimoPaso; },
     get respaldo() { return respaldo; },
     /** Arranca el bucle de pasos cuando `createApp` se creó con `manual: true` (p. ej. tras la autoprueba GPU). */
-    start() { if (!gateway && !stopped && !timer && !bucleTurbo) { next = monotonicNow() + tickMs; citar(Math.max(0, next - monotonicNow())); } },
+    start() { if (!gateway && !stopped && !timer && !bucleTurbo) { bucleActivo = true; next = monotonicNow() + tickMs; citar(Math.max(0, next - monotonicNow())); } },
     get world() { return world; }, get failed() { return failed; },
     /** Gestos aceptados que esperan su paso (bancos y pruebas: saber que un gesto ya está en el lote
      * del paso siguiente sin adivinarlo por tiempo). */

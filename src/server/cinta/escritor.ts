@@ -70,6 +70,7 @@ export class EscritorCinta {
   private ultimaSecuencia = -1;
   private fallo: { causa: unknown } | undefined;
   private ultimoCorteEn = -Infinity;
+  private l0AbiertoEn = -Infinity;
 
   constructor(private readonly opciones: OpcionesEscritor) {
     this.tope = opciones.topeBytes ?? CINTA.topeBytes;
@@ -220,6 +221,7 @@ export class EscritorCinta {
       try {
         const codificador = crearCodificadorBloque(nivel, base, parte => cuerpo.agregar(parte));
         this.bloques[nivel] = { cuerpo, codificador, previo: vista, cabe, fotogramas: 1 };
+        if (nivel === 0) this.l0AbiertoEn = performance.now();
       } catch (error) {
         try { cuerpo.cerrar(); } catch { /* conserva el fallo de codificación */ }
         throw error;
@@ -248,6 +250,7 @@ export class EscritorCinta {
     podar(this.catalogo, this.tope, nivel, bytes, { margen: this.margen });
     this.catalogo.escribirBloqueLeido(this.epoca, cuerpo.lector(indice, bytes), bytes, segmento);
     this.bloques[nivel] = undefined;
+    if (nivel === 0) this.l0AbiertoEn = -Infinity;
     cuerpo.cerrar();
   }
 
@@ -266,10 +269,15 @@ export class EscritorCinta {
     }
   }
 
-  /** El reloj confirma flujos; solo una pausa real cierra bloques incompletos. */
-  confirmarPorInactividad(ahora = performance.now(), inactividadMs = 30_000): void {
+  /** El reloj confirma flujos; L0 parcial cierra tras unos segundos para que Borde vivo no quede atrás,
+   * y solo una pausa real (`inactividadMs`) cierra bloques L1–L4 incompletos. */
+  confirmarPorInactividad(ahora = performance.now(), inactividadMs = 30_000, inactividadL0Ms = 3_000): void {
     this.confirmarFlujos();
-    if (ahora - this.ultimoCorteEn >= inactividadMs) this.flush();
+    if (ahora - this.ultimoCorteEn >= inactividadMs) {
+      this.flush();
+    } else if (this.bloques[0] && (ahora - this.l0AbiertoEn >= inactividadL0Ms || ahora - this.ultimoCorteEn >= inactividadL0Ms)) {
+      try { this.escribir(0); } catch (error) { this.abortar(error); }
+    }
   }
 
   flush(): void {

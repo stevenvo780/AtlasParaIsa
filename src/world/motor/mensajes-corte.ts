@@ -15,12 +15,12 @@ import {
   prepararPersonasDirectas, recibirPersonasDirectas, reconstruirBloquesPersonasFull, RechazoBasePesosError,
   validarBloquesPersonasPreDecode, type BasePesosActiva, type BloquePersonasCorte,
 } from './personas-corte.js';
-import { parteCorteDe, type ParteMundo } from './reunir.js';
+import { parteCorteDeConVistas, type ParteMundo } from './reunir.js';
 import { prepararTeselasDirectas, recibirTeselasDirectas, type BloqueTeselasCorte } from './teselas-corte.js';
 
 export type SolicitudCorte = BigUint64Array<SharedArrayBuffer>;
 const SOLICITUD = 0, PREPARAR_FAUNA = 1, PREPARAR_TESELAS = 2, PREPARAR_PERSONAS = 3, COMPROBAR_SOLAPE = 4;
-const CUSTODIA_SOLICITUD = 5, CUSTODIA_EPOCA = 6, CUSTODIA_TICK = 7, USAR_BASE_PESOS = 8;
+const CUSTODIA_SOLICITUD = 5, CUSTODIA_EPOCA = 6, CUSTODIA_TICK = 7, USAR_BASE_PESOS = 8, INCLUIR_VISTAS_V23 = 9;
 const SIN_FAUNA = 0n, FAUNA_SOMBRA = 1n, FAUNA_DIRECTA = 2n;
 
 interface ParteCorte {
@@ -193,7 +193,8 @@ export function recibirBasePesosEnDueno(
 export function enviarParteCorte(puerto: MessagePort, solicitud: SolicitudCorte, epoca: number, dueno: number, mundo: World,
   legadoSolape?: (token: TokenLegadoCorte) => readonly LegacyRecord[] | undefined,
   basePesos?: BasePesosActiva): void {
-  const contenido = parteCorteDe(mundo);
+  const incluirVistasV23 = Atomics.load(solicitud, INCLUIR_VISTAS_V23) !== 0n;
+  const contenido = parteCorteDeConVistas(mundo, incluirVistasV23);
   const modo = Atomics.load(solicitud, PREPARAR_FAUNA);
   const fauna = modo === FAUNA_DIRECTA ? prepararFaunaDirecta(contenido) : undefined;
   const pideTeselas = Atomics.load(solicitud, PREPARAR_TESELAS) === 1n;
@@ -440,7 +441,7 @@ export function leerCustodiaLegado(memoria: SolicitudCorte): TokenLegadoCorte {
 
 /** Un canal por dueño remoto, nuevo en cada apertura. Solo se elige F0 antes de abrir la piscina. */
 export class CanalesCorte {
-  readonly solicitud = new BigUint64Array(new SharedArrayBuffer(9 * BigUint64Array.BYTES_PER_ELEMENT));
+  readonly solicitud = new BigUint64Array(new SharedArrayBuffer(10 * BigUint64Array.BYTES_PER_ELEMENT));
   private readonly entradas: MessagePort[] = [];
   readonly puertosRemotos: MessagePort[] = [];
   private ultimaRecepcionTeselas?: DiagnosticoTeselasCorte;
@@ -473,12 +474,13 @@ export class CanalesCorte {
   }
 
   pedir(prepararFauna: boolean | 'directa' = false, prepararTeselas = false, prepararPersonas = false,
-    comprobarSolape = false, usarBasePesos = false): bigint {
+    comprobarSolape = false, usarBasePesos = false, incluirVistasV23 = true): bigint {
     Atomics.store(this.solicitud, PREPARAR_FAUNA, prepararFauna === 'directa' ? FAUNA_DIRECTA : prepararFauna ? FAUNA_SOMBRA : SIN_FAUNA);
     Atomics.store(this.solicitud, PREPARAR_TESELAS, prepararTeselas ? 1n : 0n);
     Atomics.store(this.solicitud, PREPARAR_PERSONAS, prepararPersonas ? 1n : 0n);
     Atomics.store(this.solicitud, COMPROBAR_SOLAPE, comprobarSolape ? 1n : 0n);
     Atomics.store(this.solicitud, USAR_BASE_PESOS, usarBasePesos ? 1n : 0n);
+    Atomics.store(this.solicitud, INCLUIR_VISTAS_V23, incluirVistasV23 ? 1n : 0n);
     return BigInt.asUintN(64, Atomics.add(this.solicitud, SOLICITUD, 1n) + 1n);
   }
 

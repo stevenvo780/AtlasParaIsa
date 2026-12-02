@@ -79,14 +79,29 @@ type RespuestaMarcador = { id: number; valor?: Marcador[]; error?: string };
 /** Cola acotada: SQLite puede esperar al escritor, pero nunca en el event loop HTTP. */
 export class ColaMarcadores {
   private hilo?: Worker;
+  private inactivo?: NodeJS.Timeout;
   private cerrado = false;
   private secuencia = 0;
   private readonly pendientes = new Map<number, {
     resolver(valor: Marcador[] | undefined): void; rechazar(error: Error): void; timer: NodeJS.Timeout;
   }>();
-  constructor(private readonly directorio: string) {}
+  constructor(private readonly directorio: string, private readonly inactividadMs = 30_000) {}
+
+  private programarCierreInactivo(): void {
+    if (this.inactivo) clearTimeout(this.inactivo);
+    if (!this.hilo || this.pendientes.size > 0 || !(this.inactividadMs > 0)) return;
+    this.inactivo = setTimeout(() => {
+      this.inactivo = undefined;
+      if (!this.hilo || this.pendientes.size > 0) return;
+      const hilo = this.hilo;
+      this.hilo = undefined;
+      void hilo.terminate();
+    }, this.inactividadMs);
+    this.inactivo.unref();
+  }
 
   private iniciar(): Worker {
+    if (this.inactivo) { clearTimeout(this.inactivo); this.inactivo = undefined; }
     if (this.hilo) return this.hilo;
     const fuente = import.meta.url.endsWith('.ts');
     const hilo = new Worker(`
@@ -107,10 +122,11 @@ export class ColaMarcadores {
       clearTimeout(pendiente.timer);
       if (m.error) pendiente.rechazar(new Error(m.error));
       else pendiente.resolver(m.valor);
-      if (!this.pendientes.size) hilo.unref();
+      if (!this.pendientes.size) { hilo.unref(); this.programarCierreInactivo(); }
     });
     const fallar = (error: Error) => {
       if (this.hilo !== hilo) return;
+      if (this.inactivo) { clearTimeout(this.inactivo); this.inactivo = undefined; }
       this.hilo = undefined;
       for (const p of this.pendientes.values()) { clearTimeout(p.timer); p.rechazar(error); }
       this.pendientes.clear();
@@ -146,6 +162,7 @@ export class ColaMarcadores {
     await this.revocar(error);
   }
   private async revocar(error: Error): Promise<void> {
+    if (this.inactivo) { clearTimeout(this.inactivo); this.inactivo = undefined; }
     for (const p of this.pendientes.values()) { clearTimeout(p.timer); p.rechazar(error); }
     this.pendientes.clear();
     const hilo = this.hilo;

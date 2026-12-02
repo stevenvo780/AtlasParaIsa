@@ -8,15 +8,15 @@
  * Por tesela: Suelo (κ del suelo), Agua si es un vaso (charca, manantial, humedal) y Vida (hoja, fruto y tronco en un solo
  * lote, ver vistas.ts). Por página de 16 × 16: un lote de Aire (la columna de gases; el vapor solo cabe en su capa límite)
  * y dos depósitos de agua finitos, que son lotes y por eso están en el libro: el cielo (la atmósfera libre con sus gases
- * y su vapor) y el mar (el agua que escurre y la reserva que alimenta láminas abiertas y manantiales donde existen).
+ * y su vapor) y el mar (la reserva que alimenta láminas abiertas y manantiales donde existen).
  * La roca es una reserva latente (cuantos de SiO₂ fuera de la arena y del libro) que solo entra como fuente declarada
  * cuando algo la saca.
  *
  * Un paso de página (cada K ticks, con dt = K) reparte sus operadores así (Strang): media ventana de vida (sol,
  * crecimiento y caída), la química de cada lote (`pasoLote`; la descomposición y la respiración del suelo salen de ahí),
  * el intercambio de gases suelo–aire, la filtración charca–suelo, el ciclo del agua (evaporación, mezcla con el cielo,
- * lluvia, escorrentía al mar y manantiales), la otra media ventana de vida y el termostato (radiación). El vapor que el
- * viento lleva a una página vecina va directo si la vecina es del mismo dueño y, si no, sale en vuelo (`garantizar`).
+ * lluvia, escorrentía y manantiales), la otra media ventana de vida y el termostato (radiación). El vapor y la escorrentía
+ * que pasan de un dueño a otro salen con su calor en una garantía de materia.
  *
  * Fuentes y sumideros declarados: la materia de un chunk nuevo (`materializar`), el sol (calor que paga la síntesis), la
  * radiación (termostato, en los dos sentidos), la ignición de un fuego, la roca que se materializa y lo que las leyes aún
@@ -33,7 +33,7 @@ import { phaseAt } from '../mundo/crear.js';
 import { DEFAULT_PARAMS } from '../params.js';
 import {
   CRECIMIENTO_COMIDA, HAMBRE_POR_PASO, HAMBRE_POR_UNIDAD, INTERVALO_ECOLOGIA_TICKS, INTERVALO_TIEMPO_TICKS, LUZ_CREPSCULO,
-  PROB_LLUVIA, RECARGA_LLUVIA, RECARGA_MANANTIAL, SED_POR_PASO, SED_POR_UNIDAD,
+  PROB_LLUVIA, RECARGA_MANANTIAL, SED_POR_PASO, SED_POR_UNIDAD,
 } from '../ecologia-constantes.js';
 import { ArenaLotes, LOTES_POR_BLOQUE } from './arena.js';
 import { indiceTipoEnlace, esGasA } from './quimica.js';
@@ -111,6 +111,7 @@ const T_IGNICION = 1100, TICKS_FUEGO = 60, O2_FUEGO = 2;
 
 /** Clausius–Clapeyron con la regla de Trouton (ΔH_vap = 88 J/(mol·K)·T_eb), con la T de ebullición del modelo. */
 const TROUTON = 88 / 8.314;
+const fraccionVaporSaturado = (T: number, tEb: number): number => Math.min(0.99, Math.exp(-TROUTON * (tEb / T - 1)));
 
 /** Los depósitos de una página (mar y cielo) no tienen rol propio en el contrato (se pide `Rol.Mar` y `Rol.Cielo` al
  * integrador): mientras, son lotes de rol Roca —que nadie más crea, porque la roca del mundo es latente— anclados en dos
@@ -133,6 +134,8 @@ export const FISICA = {
   alturaCapaLimite: 1000,
   /** Conductancia aerodinámica del vapor sobre la superficie, C_E·U (m/s): 1,3·10⁻³ × 7,7 m/s. [0,001–0,1: todo pasa] */
   conductanciaSuperficie: 0.01,
+  /** Días de evapotranspiración de referencia almacenables en la zona radicular a capacidad de campo. */
+  diasReservaRadicular: 5,
   /** Velocidad de arrastre con que el cielo entra en la capa límite (m/s). Real: 0,5–5 cm/s. [0,001–0,1: todo pasa] */
   arrastreSeco: 0.01,
   /** Viento que mezcla el aire de páginas vecinas (teselas por tick: el mundo no fija metros por tesela). [0,01–1: todo pasa] */
@@ -306,8 +309,8 @@ export function liebig(fN: number, fP: number, fijacion: number): { suelo: numbe
  * Las constantes de escala y de tasa, derivadas de las leyes escalares de hoy en la tesela de referencia:
  * - alimento: 1 unidad calma HAMBRE_POR_UNIDAD de hambre; una persona gasta HAMBRE_POR_PASO por tick, así que come
  *   HAMBRE_POR_PASO·2.400/HAMBRE_POR_UNIDAD unidades al día ↔ 8,4 MJ: unidades de fruto = esa energía / J por unidad;
- * - agua: igual con la sed (2,5 L al día); humedad: la misma lluvia (en cuantos por tesela) sube la humedad 0,012 y el
- *   agua potable RECARGA_LLUVIA·(0,4 + 0,6·f) por paso de ecología, así que sus escalas están en esa razón;
+ * - agua potable: igual con la sed (2,5 L al día); humedad: capacidad de campo de la zona radicular, expresada
+ *   en días de demanda evaporativa y estomática de referencia por tesela. La lluvia y el viento mueven la misma agua;
  * - vegetación: la planta de la caja validada (2.000 unidades de hoja sobre su suelo) es vegetación 0,5; la captura de
  *   luz es la de Beer–Lambert con el índice foliar de la cobertura;
  * - madera: 1 unidad = 1 kg de madera (CH₂O); piedra: 1 unidad = 1 kg de SiO₂;
@@ -327,7 +330,12 @@ export function calibrar(q: Pick<ServicioQuimico, 'sustancia'>, S: BaseMundo, fi
   const partes = (o: Organo) => PARTES[o].map(([k, nu]) => ({ id: S[k], nu }));
   const comidaDia = HAMBRE_POR_PASO * TICKS_PER_DAY / HAMBRE_POR_UNIDAD;
   const aguaDia = SED_POR_PASO * TICKS_PER_DAY / SED_POR_UNIDAD;
-  const lluviaAgua = RECARGA_LLUVIA * (0.4 + 0.6 * REFERENCIA.fertilidad), lluviaHumedad = 0.012;
+  const tRef = (T_DIA + T_NOCHE) / 2, alturaEscala = R_MOL * tRef / (masaMolarAire(q, S) * GRAVEDAD);
+  const tauVapor = h / conductanciaSuperficie / SEGUNDOS_TICK;
+  const xAgua = fraccionVaporSaturado(tRef, q.sustancia(S.H2O).prop.tEbullicion);
+  const columnaSeca = GASES_COLUMNA.reduce((total, id) => total + AIRE_COLUMNA[id], 0);
+  const intercambioDiario = FISICA.conductanciaSuperficie * SEGUNDOS_TICK * TICKS_PER_DAY / alturaEscala;
+  const demandaEvaporativa = columnaSeca * (xAgua / (1 - xAgua)) * intercambioDiario;
   const escalas: Escalas = {
     alimento: Math.round(J_PERSONA_DIA / comidaDia / energiaOxidacion(q, S, partes('fruto'))),
     agua: Math.round(MMOL_AGUA_PERSONA_DIA / aguaDia),
@@ -336,7 +344,6 @@ export function calibrar(q: Pick<ServicioQuimico, 'sustancia'>, S: BaseMundo, fi
     madera: Math.round(1e6 / q.sustancia(S.madera).masa),
     piedra: Math.round(1e6 / q.sustancia(S.SiO2).masa),
   };
-  escalas.humedad = Math.round(escalas.agua * lluviaAgua / lluviaHumedad);
   const { capacidad: K, humedad: m, fertilidad: f } = REFERENCIA, pasosDia = TICKS_PER_DAY / 10, pasosLuz = LUZ_MEDIA * pasosDia;
   // Rebrote escalar por día a media capacidad (ecologia.ts y ecosystem-kernel.ts, con la tesela de referencia).
   const decae = DEFAULT_PARAMS.recursos.decaimientoComida * pasosDia;
@@ -359,10 +366,16 @@ export function calibrar(q: Pick<ServicioQuimico, 'sustancia'>, S: BaseMundo, fi
     fruto: caida.fruto * K * escalas.alimento / produce,
     tronco: caida.tronco * REFERENCIA.madera * escalas.madera / produce,
   };
+  const carbonoDia = ORGANOS.reduce((total, o) => {
+    const carbono = partes(o).reduce((n, t) => n + t.nu * q.sustancia(t.id).atomos[E('C')]!, 0);
+    return total + carbono * crecimiento[o] * produce * TICKS_PER_DAY;
+  }, 0);
+  const co2 = (1 - xAgua) * AIRE_COLUMNA.CO2 / columnaSeca;
+  const demandaEstomas = carbonoDia * fisica.difusionRelativaVaporCO2 * xAgua * (1 - m) / (fisica.caidaCO2Foliar * co2);
+  escalas.humedad = Math.round(fisica.diasReservaRadicular * (demandaEvaporativa + demandaEstomas));
   // P de una tesela de referencia a su capacidad: una unidad de orgP por unidad de hoja y por unidad de fruto.
   const pVegetacion = K * (escalas.vegetacion + escalas.alimento);
   const suelo = SUELO_POR_VEGETACION * pVegetacion / (H3PO4_FERTIL * f);
-  const tRef = (T_DIA + T_NOCHE) / 2, alturaEscala = R_MOL * tRef / (masaMolarAire(q, S) * GRAVEDAD);
   const tauMar = Math.max(1, alturaEscala - h) / conductanciaSuperficie / SEGUNDOS_TICK;
   const tauLluvia = fisica.residenciaLluvia / SEGUNDOS_TICK;
   const evapora = 1 / tauMar, llueve = PROB_LLUVIA * -Math.expm1(-INTERVALO_TIEMPO_TICKS / tauLluvia) / INTERVALO_TIEMPO_TICKS;
@@ -372,7 +385,7 @@ export function calibrar(q: Pick<ServicioQuimico, 'sustancia'>, S: BaseMundo, fi
     gManantial: RECARGA_MANANTIAL / INTERVALO_ECOLOGIA_TICKS * escalas.agua,
     kmN: fisica.semisaturacionN * NH3_FERTIL * suelo,
     kmP: fisica.semisaturacionP * H3PO4_FERTIL * suelo,
-    tauVapor: h / conductanciaSuperficie / SEGUNDOS_TICK,
+    tauVapor,
     tauSeco: h / arrastreSeco / SEGUNDOS_TICK,
     tauLluvia, tauMar,
     tauViento: 16 / viento,
@@ -381,7 +394,7 @@ export function calibrar(q: Pick<ServicioQuimico, 'sustancia'>, S: BaseMundo, fi
     porque: {
       alimento: `${comidaDia.toFixed(3)} u/día de comida ↔ 8,4 MJ; ${energiaOxidacion(q, S, partes('fruto')).toFixed(0)} J por unidad de fruto`,
       agua: `${aguaDia.toFixed(3)} u/día de agua ↔ 2,5 L`,
-      humedad: `misma lluvia: +${lluviaHumedad} de humedad ↔ +${lluviaAgua.toFixed(4)} de agua potable`,
+      humedad: `${fisica.diasReservaRadicular} días a ${tRef} K: ${(demandaEvaporativa + demandaEstomas).toFixed(0)} mmol diarios por tesela`,
       vegetacion: 'la planta de la caja validada (2.000 unidades) es vegetación 0,5',
       madera: '1 unidad = 1 kg de CH₂O', piedra: '1 unidad = 1 kg de SiO₂',
       caida: `rebrote escalar a media capacidad por día: fruto ${rebroteFruto.toFixed(4)}, tronco ${rebroteTronco.toFixed(4)}; vegetación ${rebroteHoja.toFixed(4)} en el escalar y ${(TICKS_PER_DAY * caida.hoja * K * (cMedia / cRef - 0.5)).toFixed(4)} en el material (hojas de ${(1 / caida.hoja / TICKS_PER_DAY).toFixed(0)} días)`,
@@ -500,7 +513,7 @@ export function intercambioBruto(c: CtxPaso, l: LoteRef, aire: LoteRef, id: Sust
  */
 const SOL = 0, RAD_ENTRA = 1, RAD_SALE = 2, IGNICION = 3, CAIDA = 4, CIELO_ENTRA = 5, CIELO_SALE = 6, DESAGUE = 7, EXTERIOR_J = 8,
   LLUVIA = 9, EVAPORA_MAR = 10, MANANTIAL = 11, CHUNK_J = 12, CHUNK_AT = 13, USO_J = 14, USO_AT = 15, APORTE_J = 16, APORTE_AT = 17,
-  ROCA_J = 18, ROCA_AT = 19, TRANSPIRACION = 20, EXTERIOR_AT = 21, CUENTAS = EXTERIOR_AT + NE;
+  ROCA_J = 18, ROCA_AT = 19, TRANSPIRACION = 20, ESCORRENTIA = 21, EXTERIOR_AT = 22, CUENTAS = EXTERIOR_AT + NE;
 const LIBRO = 3 * (NE + 1);
 
 /** Nombre y unidad de cada cuenta escalar (las de `EXTERIOR_AT` van por elemento y no figuran aquí). */
@@ -510,11 +523,12 @@ export const NOMBRE_CUENTA: readonly string[] = [
   'neto con el exterior (J)', 'lluvia (mmol de H₂O)', 'evaporación del mar (mmol de H₂O)', 'manantiales (mmol de H₂O)',
   'chunk nuevo (J)', 'chunk nuevo (mmol de átomos)', 'uso heredado (J)', 'uso heredado (mmol de átomos)',
   'aporte heredado (J)', 'aporte heredado (mmol de átomos)', 'roca (J)', 'roca (mmol de átomos)', 'transpiración (mmol de H₂O)',
+  'escorrentía superficial (mmol de H₂O)',
 ];
 
-type ClaveTesela = 'suelo' | 'agua' | 'vida' | 'latente' | 'celda' | 'x' | 'y' | 'manantial';
+type ClaveTesela = 'suelo' | 'agua' | 'vida' | 'latente' | 'celda' | 'x' | 'y' | 'cota' | 'manantial';
 type ClavePagina = 'inicio' | 'fin' | 'aire' | 'mar' | 'cielo' | 'superficieMar' | 'cuenca' | 'dueno' | 'activa' | 'azar' | 'dT' | 'vecinas' | 'transito' | 'lluvia'
-  | 'desague' | 'cobertura';
+  | 'desague' | 'cobertura' | 'transitoSuperficie';
 
 export interface DescriptorMundo {
   n: number; np: number; hilos: number;
@@ -544,20 +558,23 @@ export interface AnfitrionMotor {
   fisica?: Partial<Fisica>;
   cultivo?(i: number): number;
   enCuenca?(t: Tile): boolean;
+  /** Celda y cota de un suelo materializable en una página vecina ya activa. */
+  sueloVecino?(x: number, y: number): { celda: number; cota: number } | null;
   /** Página vecina de `p` en la dirección `dir` (x−1, x+1, y−1, y+1), o −1 si no es residente. */
   vecina(p: number, dir: number): number;
-  /** Entrega a la página ajena `q` una garantía de vapor ya debitada del aire de `p` (va en vuelo hasta que su dueño la abone). */
-  exportar(p: number, q: number, garantia: Float64Array): void;
+  /** Entrega una garantía al aire de la página vecina, o al suelo si se especifica su celda. */
+  exportar(p: number, q: number, garantia: Float64Array, celdaSuelo?: number): void;
 }
 
 type Memorias = { lotes: PageArena; desborde: PageArena; paginas: PageArena };
 type Tabla = Float64Array | Int32Array | Int16Array | Uint8Array | Uint32Array;
 interface Tablas {
   suelo: Float64Array; agua: Float64Array; vida: Float64Array; latente: Float64Array; celda: Int32Array; x: Int32Array; y: Int32Array;
+  cota: Float64Array;
   manantial: Uint8Array;
   inicio: Int32Array; fin: Int32Array; aire: Float64Array; mar: Float64Array; cielo: Float64Array; dueno: Int16Array; activa: Uint8Array;
   azar: Uint32Array; dT: Float64Array; vecinas: Int32Array; transito: Float64Array; lluvia: Float64Array; desague: Float64Array;
-  cobertura: Float64Array;
+  cobertura: Float64Array; transitoSuperficie: Float64Array;
   superficieMar: Int16Array;
   cuenca: Int16Array;
 }
@@ -588,6 +605,10 @@ function agrandar<A extends Tabla>(a: A, largo: number, relleno = 0): A {
 }
 
 const local = (t: { x: number; y: number }) => (((t.y % 16) + 16) % 16) * 16 + (((t.x % 16) + 16) % 16);
+const DX = [-1, 1, 0, 0], DY = [0, 0, -1, 1];
+const casilla = (x: number, y: number): number => (y & 15) * 16 + (x & 15);
+const bordeLocal = (dir: number, pos: number): number => dir < 2 ? pos * 16 + dir * 15 : pos + (dir - 2) * 240;
+const sitioEnVuelo = (p: number, dir: number, pos: number): number => 2 * ((4 * p + dir) * 16 + pos);
 const rocaLatenteDe = (t: Tile, escala: number): number => t.rocaLatente ?? Math.round((t.stone ?? 0) * escala);
 const esVaso = (t: Tile) => t.terrain !== 'water' && ((t.drinkingWater ?? 0) > 0 || t.feature === 'pool' || t.feature === 'spring' || t.biome === 'wetland');
 const esAguaAbierta = (t: Tile, enCuenca: boolean) => t.terrain === 'water' && (t.biome === 'ocean' || enCuenca);
@@ -608,6 +629,7 @@ export class MundoMaterial {
   celda: Int32Array;
   x: Int32Array;
   y: Int32Array;
+  private cota: Float64Array;
   manantial: Uint8Array;
   inicio: Int32Array;
   fin: Int32Array;
@@ -621,6 +643,7 @@ export class MundoMaterial {
   dT: Float64Array;
   vecinas: Int32Array;
   transito: Float64Array;
+  private readonly transitoSuperficie: Float64Array;
   lluvia: Float64Array;
   desague: Float64Array;
   cobertura: Float64Array;
@@ -672,6 +695,7 @@ export class MundoMaterial {
     this.lab = k.laboratorio; this.motor = k.motor; this.registro = k.registro;
     const t = k.tablas;
     this.suelo = t.suelo; this.agua = t.agua; this.vida = t.vida; this.latente = t.latente; this.celda = t.celda; this.x = t.x; this.y = t.y;
+    this.cota = t.cota; this.transitoSuperficie = t.transitoSuperficie;
     this.manantial = t.manantial; this.inicio = t.inicio; this.fin = t.fin; this.aire = t.aire; this.mar = t.mar; this.cielo = t.cielo;
     this.superficieMar = t.superficieMar; this.cuenca = t.cuenca;
     this.dueno = t.dueno; this.activa = t.activa; this.estadoAzar = t.azar; this.dT = t.dT; this.vecinas = t.vecinas;
@@ -714,12 +738,13 @@ export class MundoMaterial {
   private static tablasDe(s: DescriptorMundo['sab']): Tablas {
     return {
       suelo: new Float64Array(s.suelo), agua: new Float64Array(s.agua), vida: new Float64Array(s.vida), latente: new Float64Array(s.latente),
-      celda: new Int32Array(s.celda), x: new Int32Array(s.x), y: new Int32Array(s.y), manantial: new Uint8Array(s.manantial),
+      celda: new Int32Array(s.celda), x: new Int32Array(s.x), y: new Int32Array(s.y), cota: new Float64Array(s.cota), manantial: new Uint8Array(s.manantial),
       inicio: new Int32Array(s.inicio), fin: new Int32Array(s.fin), aire: new Float64Array(s.aire), mar: new Float64Array(s.mar),
       cielo: new Float64Array(s.cielo), dueno: new Int16Array(s.dueno), activa: new Uint8Array(s.activa), azar: new Uint32Array(s.azar),
       superficieMar: new Int16Array(s.superficieMar), cuenca: new Int16Array(s.cuenca),
       dT: new Float64Array(s.dT), vecinas: new Int32Array(s.vecinas), transito: new Float64Array(s.transito),
       lluvia: new Float64Array(s.lluvia), desague: new Float64Array(s.desague), cobertura: new Float64Array(s.cobertura),
+      transitoSuperficie: new Float64Array(s.transitoSuperficie),
     };
   }
 
@@ -767,7 +792,7 @@ export class MundoMaterial {
       lotes: undefined as never, desborde: undefined as never, paginas: undefined as never,
       sab: {
         suelo: sab(8 * n), agua: sab(8 * n), vida: sab(8 * n), latente: sab(8 * n), celda: sab(4 * n), x: sab(4 * n), y: sab(4 * n),
-        manantial: sab(n),
+        manantial: sab(n), cota: sab(8 * n), transitoSuperficie: sab(8 * 2 * 4 * 16 * np),
         inicio: sab(4 * (np + 1)), fin: sab(4 * np), aire: sab(8 * np), mar: sab(8 * np), cielo: sab(8 * np), dueno: sab(2 * np),
         superficieMar: sab(2 * np), cuenca: sab(2 * np),
         activa: sab(np), azar: sab(4 * np), dT: sab(8 * np), vecinas: sab(4 * 4 * np), transito: sab(8 * 2 * 4 * np),
@@ -808,12 +833,12 @@ export class MundoMaterial {
       plantillas: plantillasMundo(a.quimica, S, registro), params: calibrar(a.quimica, S, { ...FISICA, ...a.fisica }),
       tablas: {
         suelo: new Float64Array(0), agua: new Float64Array(0), vida: new Float64Array(0), latente: new Float64Array(0),
-        celda: new Int32Array(0), x: new Int32Array(0), y: new Int32Array(0), manantial: new Uint8Array(0),
+        celda: new Int32Array(0), x: new Int32Array(0), y: new Int32Array(0), cota: new Float64Array(0), manantial: new Uint8Array(0),
         inicio: new Int32Array(0), fin: new Int32Array(0), aire: new Float64Array(0), mar: new Float64Array(0),
         cielo: new Float64Array(0), dueno: new Int16Array(0), activa: new Uint8Array(0), azar: new Uint32Array(0),
         superficieMar: new Int16Array(0), cuenca: new Int16Array(0),
         dT: new Float64Array(0), vecinas: new Int32Array(0), transito: new Float64Array(0), lluvia: new Float64Array(0),
-        desague: new Float64Array(0), cobertura: new Float64Array(0),
+        desague: new Float64Array(0), cobertura: new Float64Array(0), transitoSuperficie: new Float64Array(0),
       },
       n: 0, np: 0, registro, laboratorio: null, motor: a,
     });
@@ -835,7 +860,7 @@ export class MundoMaterial {
     }
     this.suelo = agrandar(this.suelo, nTeselas, -1); this.agua = agrandar(this.agua, nTeselas, -1); this.vida = agrandar(this.vida, nTeselas, -1);
     this.latente = agrandar(this.latente, nTeselas); this.celda = agrandar(this.celda, nTeselas); this.x = agrandar(this.x, nTeselas);
-    this.y = agrandar(this.y, nTeselas); this.manantial = agrandar(this.manantial, nTeselas);
+    this.y = agrandar(this.y, nTeselas); this.cota = agrandar(this.cota, nTeselas); this.manantial = agrandar(this.manantial, nTeselas);
     this.inicio = agrandar(this.inicio, nPaginas); this.fin = agrandar(this.fin, nPaginas); this.aire = agrandar(this.aire, nPaginas, -1);
     this.mar = agrandar(this.mar, nPaginas, -1); this.cielo = agrandar(this.cielo, nPaginas, -1); this.dueno = agrandar(this.dueno, nPaginas);
     this.superficieMar = agrandar(this.superficieMar, nPaginas); this.cuenca = agrandar(this.cuenca, nPaginas);
@@ -882,7 +907,7 @@ export class MundoMaterial {
     this.n = Math.max(this.n, fin); this.np = Math.max(this.np, p + 1);
     for (let j = 0; j < tiles.length; j++) {
       const t = tiles[j]!;
-      this.celda[i0 + j] = p * 256 + local(t); this.x[i0 + j] = t.x; this.y[i0 + j] = t.y;
+      this.celda[i0 + j] = p * 256 + local(t); this.x[i0 + j] = t.x; this.y[i0 + j] = t.y; this.cota[i0 + j] = t.elevation ?? 0;
     }
     this.inicio[p] = i0; this.fin[p] = fin;
     this.indexar(i0, fin);
@@ -897,7 +922,7 @@ export class MundoMaterial {
       const manantial = enCuenca && t.terrain !== 'water' && t.feature === 'spring';
       this.manantial[this.inicio[p]! + j] = manantial ? 1 : 0;
       if (esAguaAbierta(t, enCuenca)) abierta++;
-      else if (enCuenca && (manantial || t.biome === 'wetland')) acuifero++;
+      else if (manantial) acuifero++;
     }
     this.superficieMar[p] = abierta;
     this.cuenca[p] = abierta + acuifero;
@@ -922,7 +947,10 @@ export class MundoMaterial {
   materializar(p: number, tiles: readonly Tile[], luz: number, en = -1): void {
     const i0 = en >= 0 ? en : this.abrir(p, tiles), nT = tiles.length, S = this.S, e = this.params.escalas, f = this.params.fisica;
     if (en >= 0) {
-      for (let j = 0; j < nT; j++) { const t = tiles[j]!; this.celda[i0 + j] = p * 256 + local(t); this.x[i0 + j] = t.x; this.y[i0 + j] = t.y; }
+      for (let j = 0; j < nT; j++) {
+        const t = tiles[j]!, i = i0 + j;
+        this.celda[i] = p * 256 + local(t); this.x[i] = t.x; this.y[i] = t.y; this.cota[i] = t.elevation ?? 0;
+      }
       this.inicio[p] = i0; this.fin[p] = i0 + nT;
       this.indexar(i0, i0 + nT);
     }
@@ -1047,7 +1075,7 @@ export class MundoMaterial {
   /** Cuantos de vapor por cuanto de gas seco de un aire saturado a T (Raoult–Dalton). */
   razonVapor(T: number): number {
     const tEb = this.quimica.sustancia(this.S.H2O).prop.tEbullicion;
-    const x = Math.min(0.99, Math.exp(-TROUTON * (tEb / T - 1)));
+    const x = fraccionVaporSaturado(T, tEb);
     return x / (1 - x);
   }
 
@@ -1131,7 +1159,8 @@ export class MundoMaterial {
   prepararPaso(): void {
     const { memorias, d } = this.laboratorio;
     memorias.lotes.prepararF0(256 * d.hilos, LOTES_POR_BLOQUE);
-    memorias.desborde.prepararF0(4096 + 8 * this.n);
+    // Las dos medias ventanas de vida pueden agotar y reponer especies de desborde en cada suelo.
+    memorias.desborde.prepararF0(4096 + 16 * this.n);
   }
 
   // ── Paso ──
@@ -1149,18 +1178,26 @@ export class MundoMaterial {
     for (let p = 0; p < this.np; p++) if (this.dueno[p] === this.hilo) this.pasarPagina(p, f);
   }
 
-  /** Segunda fase (laboratorio): cada página de este hilo abona el vapor que le mandaron sus vecinas. */
+  /** Segunda fase (laboratorio): cada página abona el vapor y la escorrentía que le mandaron sus vecinas. */
   recibir(): void {
-    const H2O = this.S.H2O, tr = this.transito;
+    const H2O = this.S.H2O, tr = this.transito, superficie = this.transitoSuperficie;
     for (let p = 0; p < this.np; p++) {
       if (this.dueno[p] !== this.hilo) continue;
       for (let dir = 0; dir < 4; dir++) {
         const q = this.vecinas[4 * p + dir]!;
         if (q < 0) continue;
         const k = 2 * (4 * q + (dir ^ 1)), n = tr[k]!, calor = tr[k + 1]!;
-        if (n === 0 && calor === 0) continue;
-        this.arena.abonar(this.aire[p]!, Float64Array.of(H2O, n, 0, calor), this.libro);
-        tr[k] = 0; tr[k + 1] = 0;
+        if (n > 0 || calor > 0) {
+          this.arena.abonar(this.aire[p]!, Float64Array.of(H2O, n, 0, calor), this.libro);
+          tr[k] = 0; tr[k + 1] = 0;
+        }
+        for (let pos = 0; pos < 16; pos++) {
+          const sitio = sitioEnVuelo(q, dir ^ 1, pos), agua = superficie[sitio]!;
+          if (agua === 0) continue;
+          const i = this.indiceDe(p * 256 + bordeLocal(dir, pos));
+          this.arena.abonar(this.suelo[i]!, Float64Array.of(H2O, agua, 0, superficie[sitio + 1]!), this.libro);
+          superficie[sitio] = 0; superficie[sitio + 1] = 0;
+        }
       }
     }
   }
@@ -1414,31 +1451,94 @@ export class MundoMaterial {
     }
   }
 
-  /**
-   * Escorrentía: el agua de un suelo por encima de su capacidad de campo (humedad 1) corre a las charcas de la página que
-   * no están llenas (agua potable 1 es el vaso lleno), por orden de tesela; lo que no cabe, y lo que rebosa de una charca,
-   * desagua en el mar de la página.
-   */
+  /** Por encima de capacidad de campo hay una lámina superficial. Primero llena los vasos locales; lo que rebosa
+   * desagua a una reserva con retorno o sigue el relieve. Una depresión sin salida conserva la lámina en su suelo. */
   private escurrir(p: number): void {
     const H2O = this.S.H2O, A = this.arena, e = this.params.escalas, i0 = this.inicio[p]!, i1 = this.fin[p]!, mar = this.mar[p]!;
+    const retorno = this.cuenca[p]! > 0;
+    // Un guardado anterior podía haber acumulado agua en un depósito interior sin retorno.
+    const embalsada = retorno ? 0 : A.cuantos(mar, H2O);
+    if (embalsada > 0) {
+      let baja = i0;
+      for (let i = i0 + 1; i < i1; i++) if (this.cota[i]! < this.cota[baja]!) baja = i;
+      A.moverParte(mar, this.suelo[baja]!, this.pide(H2O, embalsada));
+    }
     let j = i0, fuera = 0;
     const hueco = (i: number) => this.agua[i]! >= 0 ? e.agua - A.cuantos(this.agua[i]!, H2O) : 0;
     for (let i = i0; i < i1; i++) {
       const suelo = this.suelo[i]!;
       let sobra = A.cuantos(suelo, H2O) - e.humedad;
       while (sobra > 0 && j < i1) {
-        const k = Math.min(sobra, hueco(j));
-        if (k > 0) { A.moverParte(suelo, this.agua[j]!, this.pide(H2O, k)); sobra -= k; }
-        if (hueco(j) <= 0) j++;
+        const libre = hueco(j), k = Math.min(sobra, libre);
+        const movido = k > 0 ? A.moverParte(suelo, this.agua[j]!, this.pide(H2O, k)) : 0;
+        sobra -= movido;
+        if (movido < k || movido >= libre) j++;
       }
-      if (sobra > 0) fuera += A.moverParte(suelo, mar, this.pide(H2O, sobra));
+      if (retorno && sobra > 0) fuera += A.moverParte(suelo, mar, this.pide(H2O, sobra));
     }
     for (let i = i0; i < i1; i++) {
       const h = this.agua[i]! >= 0 ? hueco(i) : 0;
-      if (h < 0) fuera += A.moverParte(this.agua[i]!, mar, this.pide(H2O, -h));
+      if (h < 0) {
+        const movido = A.moverParte(this.agua[i]!, retorno ? mar : this.suelo[i]!, this.pide(H2O, -h));
+        if (retorno) fuera += movido;
+      }
     }
-    this.desague[p] = fuera;
+    const superficial = retorno ? 0 : this.escurrirSuperficie(p);
+    this.desague[p] = fuera + superficial;
     this.cuentas[DESAGUE]! += fuera;
+    this.cuentas[ESCORRENTIA]! += superficial;
+  }
+
+  /** Una arista por ventana, hacia la cardinal materializada más baja. Se mide antes de trasladar para que el orden
+   * de las teselas no haga atravesar varias celdas a la misma lámina en una sola ventana. */
+  private escurrirSuperficie(p: number): number {
+    const { arena, S: { H2O }, params: { escalas: { humedad } } } = this;
+    const flujos: { i: number; celda: number; direccion: number; cuantos: number }[] = [];
+    for (let i = this.inicio[p]!, fin = this.fin[p]!; i < fin; i++) {
+      const cuantos = arena.cuantos(this.suelo[i]!, H2O) - humedad;
+      if (cuantos <= 0) continue;
+      const x = this.x[i]!, y = this.y[i]!;
+      let cota = this.cota[i]!, celda = -1, direccion = -1;
+      for (let dir = 0; dir < 4; dir++) {
+        const vx = x + DX[dir]!, vy = y + DY[dir]!;
+        const local = (x >> 4) === (vx >> 4) && (y >> 4) === (vy >> 4);
+        if (!local && this.motor) {
+          const vecino = this.motor.sueloVecino?.(vx, vy);
+          if (!vecino || vecino.cota >= cota) continue;
+          celda = vecino.celda; cota = vecino.cota; direccion = dir;
+          continue;
+        }
+        const q = local ? p : this.vecinaDe(p, dir);
+        if (q < 0) continue;
+        const destino = q * 256 + casilla(vx, vy), indice = this.indiceDe(destino);
+        if (indice < 0 || this.cota[indice]! >= cota) continue;
+        celda = destino; cota = this.cota[indice]!; direccion = local ? -1 : dir;
+      }
+      if (celda >= 0) flujos.push({ i, celda, direccion, cuantos });
+    }
+    let total = 0;
+    for (const { i, celda, direccion, cuantos } of flujos) {
+      const suelo = this.suelo[i]!, pedido = this.pide(H2O, cuantos);
+      if (direccion < 0) {
+        total += arena.moverParte(suelo, this.suelo[this.indiceDe(celda)]!, pedido);
+        continue;
+      }
+      const garantia = arena.garantizar(suelo, pedido, this.libro);
+      if (garantia.length === 0) continue;
+      let agua = 0, calor = 0;
+      for (let j = 0; j < garantia.length; j += 2) {
+        if (garantia[j] === H2O) agua += garantia[j + 1]!;
+        else if (garantia[j] === 0) calor += garantia[j + 1]!;
+      }
+      if (this.motor) this.motor.exportar(p, celda >> 8, garantia, celda);
+      else {
+        const pos = (direccion < 2 ? this.y[i]! : this.x[i]!) & 15;
+        const k = sitioEnVuelo(p, direccion, pos);
+        this.transitoSuperficie[k] = agua; this.transitoSuperficie[k + 1] = calor;
+      }
+      total += agua;
+    }
+    return total;
   }
 
   /** Manantiales: del mar mana agua hacia cada manantial en proporción a lo que su nivel (sobre el de referencia) supera
@@ -1788,7 +1888,7 @@ export class MundoMaterial {
 
 export const CUENTA = {
   SOL, RAD_ENTRA, RAD_SALE, IGNICION, CAIDA, CIELO_ENTRA, CIELO_SALE, DESAGUE, EXTERIOR_J, LLUVIA, EVAPORA_MAR, MANANTIAL,
-  CHUNK_J, CHUNK_AT, USO_J, USO_AT, APORTE_J, APORTE_AT, ROCA_J, ROCA_AT, EXTERIOR_AT, TRANSPIRACION,
+  CHUNK_J, CHUNK_AT, USO_J, USO_AT, APORTE_J, APORTE_AT, ROCA_J, ROCA_AT, EXTERIOR_AT, TRANSPIRACION, ESCORRENTIA,
 } as const;
 export const N_CUENTAS = CUENTAS;
 export const totalesVacios = () => ({ esperado: Array<bigint>(NE + 1).fill(0n), cuentas: Array<bigint>(CUENTAS).fill(0n) });

@@ -25,7 +25,7 @@ import {
   gestar, herir, ingerirSelecto, lotesDe, masaDe, metabolizar, morir, pagar, parir, plantillaDe, reservaJ, vistaCuerpo,
   type CausaDesgasteFauna,
 } from './materia/cuerpo.js';
-import { aguaAbiertaDeCelda, hojaEnUnidadesDeFruto, lotesDeCelda, sustanciasDe, type LotesCelda } from './materia/ley-mundo.js';
+import { aguaAbiertaDeCelda, aguaPotableDeCelda, hojaEnUnidadesDeFruto, lotesDeCelda, sustanciasDe, type LotesCelda } from './materia/ley-mundo.js';
 import { Parte, Rol, type Cuerpo, type Kappa, type LoteRef, type Plantilla, type VistaCuerpo } from './materia/tipos.js';
 import { ctxMateriaDe, type Aplicado, type CtxLey, type CtxLeyMateria, type Ley } from './motor/acceso.js';
 import {
@@ -97,6 +97,7 @@ interface Estado {
   ocupacion: Map<number, number>;
   /** Agua bebible desde una celda de tierra por tener una vecina de agua, por tick. */
   aguaVecina: Map<number, number>;
+  aguaPotable: Map<number, number>;
   aguaAbierta: Map<number, number>;
   partos: Fila[];
   mordiscos: Intento[];
@@ -112,7 +113,7 @@ function estado(c: CtxLey): Estado {
   let e = estados.get(c.mundo);
   if (!e) estados.set(c.mundo, e = {
     filas: new Map(), muertes: muertesFaunaVacias(), porSlot: new Map(), plantillas: new Map(), jPorComida: 0, hojaPorFruto: 0, ocupacion: new Map(), aguaVecina: new Map(),
-    aguaAbierta: new Map(), partos: [], mordiscos: [], cruces: [], paginasFauna: new Set(), orden: [],
+    aguaPotable: new Map(), aguaAbierta: new Map(), partos: [], mordiscos: [], cruces: [], paginasFauna: new Set(), orden: [],
     lotes: { suelo: REF_NULA, agua: REF_NULA, vida: REF_NULA, aire: REF_NULA },
     buf: new Float64Array(16), campos: null,
   });
@@ -196,7 +197,7 @@ const morfologiaDe = (g: readonly number[]): NonNullable<Animal['morphology']> =
 
 const estadoNuevo = (genoma: number[], habituacion: number): EstadoFauna => ({
   genoma, habituacion, miedo: 0, sobresalto: 0, sobresaltoDesde: 0, avance: 0, persigue: 0, huyeDe: 0, pareja: 0,
-  heridoPor: 0, heridoEn: -1, extraido: null,
+  heridoPor: 0, heridoEn: -1, extraido: null, oxidacion: { respiracion: 0, basal: 0 },
 });
 
 /** El fundador cuyos genes se parecen más a los de un animal heredado (y que vive en su mismo medio). Sin leer especie. */
@@ -321,15 +322,25 @@ function distanciaGeneticaCol(g: readonly number[], col: Col, base: number): num
   return d;
 }
 
+/** El vaso propio se lee en F2 del lote vivo. Para destinos ajenos queda la vista publicada por su dueño. */
+function aguaPotable(c: CtxLeyMateria, e: Estado, cols: Campos, celda: number): number {
+  if (!propia(c, celda)) return cols.agua?.[celda] ?? 0;
+  const hecha = e.aguaPotable.get(celda);
+  if (hecha !== undefined) return hecha;
+  const agua = aguaPotableDeCelda(c, celda);
+  e.aguaPotable.set(celda, agua);
+  return agua;
+}
+
 /** Mayor stock bebible de las cardinales del dueño de la celda, para el mismo alcance que usa beberAqui. */
-function aguaVecina(c: CtxLey, e: Estado, cols: Campos, x: number, y: number, celda: number): number {
+function aguaVecina(c: CtxLeyMateria, e: Estado, cols: Campos, x: number, y: number, celda: number): number {
   const hecha = e.aguaVecina.get(celda);
   if (hecha !== undefined) return hecha;
   let agua = 0;
   const terreno = c.terreno, dueno = terreno.duenoChunk[terreno.chunkDe(celda)];
-  if (cols.agua) for (const [dx, dy] of VECINAS) {
+  for (const [dx, dy] of VECINAS) {
     const v = c.terreno.celda(x + dx, y + dy);
-    if (v >= 0 && terreno.duenoChunk[terreno.chunkDe(v)] === dueno) agua = Math.max(agua, cols.agua[v]!);
+    if (v >= 0 && terreno.duenoChunk[terreno.chunkDe(v)] === dueno) agua = Math.max(agua, aguaPotable(c, e, cols, v));
   }
   e.aguaVecina.set(celda, agua);
   return agua;
@@ -379,7 +390,7 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
       cv.celda = celda; cv.x = x; cv.y = y; cv.d = Math.sqrt(d2);
       cv.habitable = habitableEn(codigo, acuatico);
       cv.comida = pastoEn(cols, e, celda);
-      cv.agua = cv.habitable ? Math.max(cols.agua?.[celda] ?? 0, aguaVecina(c, e, cols, x, y, celda)) : 0;
+      cv.agua = cv.habitable ? Math.max(aguaPotable(c, e, cols, celda), aguaVecina(c, e, cols, x, y, celda)) : 0;
       if (acuatico && cv.habitable) cv.agua = Math.max(cv.agua, aguaAbierta(c, e, celda));
       cv.libre = AREA_CELDA - (e.ocupacion.get(celda) ?? 0) + (celda === miCelda ? miHuella : 0);
     }
@@ -605,7 +616,9 @@ function actuar(c: CtxLeyMateria, e: Estado, f: Fila): void {
   const a = f.animal, fa = a.fauna!, cu = a.cuerpo!, d = f.decision, fr = c.frente;
   f.celda = c.terreno.celda(a.x, a.y); f.destino = -1;
   if (f.causaLetal) return;
-  const desgaste = metabolizar(c, cu, f.celda, 1, a.age);
+  const oxidacion = fa.oxidacion ??= { respiracion: 0, basal: 0 };
+  const desgaste = metabolizar(c, cu, f.celda, 1, a.age,
+    { pelaje: fa.genoma[GEN.pelaje] ?? 0, acuatico: (fa.genoma[GEN.acuatico] ?? 0) > 0.5, oxidacion });
   a.age++;
   if (desgaste && !funcionVitalFauna(c, cu)) {
     f.causaLetal = desgaste;
@@ -889,7 +902,7 @@ export const leyFauna: Ley = {
   },
   F2(cl) {
     const c = ctxMateriaDe(cl.mundo), e = estado(c);
-    e.ocupacion.clear(); e.aguaVecina.clear();
+    e.ocupacion.clear(); e.aguaVecina.clear(); e.aguaPotable.clear();
     e.aguaAbierta.clear();
     for (const f of e.filas.values()) {
       vistaCuerpo(c, f.animal.cuerpo!, f.vista);

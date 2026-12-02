@@ -22,6 +22,7 @@ import { iniciarPerfilPasoMateria } from '../motor/perfil-materia.js';
 import { INTERVALO_TIEMPO_TICKS } from '../ecologia-constantes.js';
 import { climaMaterial } from '../clima.js';
 import { enCuenca } from '../agua.js';
+import { generateTile } from '../terrain.js';
 import { asentarHuella, enlazarMateria, rasgoPorMadera, rasgoPorPiedra, type PuenteMaterial } from '../ecosystem.js';
 import { marcarTesela } from '../soa/barrera-percepcion.js';
 import { tileLookup } from '../tile-index.js';
@@ -143,22 +144,37 @@ function estado(c: CtxLey): Estado {
 function crear(c0: CtxLeyMateria): Estado {
   const caja = { c: c0 };
   const teselas: Estado['teselas'] = [];
-  const m = MundoMaterial.sobre({
+  const loteVecino = new Float64Array(1);
+  const m: MundoMaterial = MundoMaterial.sobre({
     arena: c0.materia, quimica: c0.quimica, libro: c0.libro, hilo: c0.hilo, registro: c0.globales.registro,
     azar: () => caja.c.azar(),
     cultivo: i => teselas[i]?.cultivation ?? 0,
     enCuenca: t => enCuenca(caja.c.mundo.seed, t.x, t.y, caja.c.params.agua.cuencas),
+    sueloVecino(x, y) {
+      const c = caja.c, celda = c.terreno.celda(x, y);
+      if (celda < 0) return null;
+      const indice = m.indiceDe(celda);
+      if (indice < 0 && !c.params.v23.intentos) return null;
+      if (c.materia.lotes(celda, Rol.Suelo, loteVecino) === 0) return null;
+      const tile = teselas[indice] ?? generateTile(c.mundo.seed, x, y, c.params.agua.cuencas);
+      return { celda, cota: tile.elevation ?? 0 };
+    },
     vecina(p, dir) {
       const t = caja.c.terreno, celda = t.celda((t.paginaX[p]! + DX[dir]!) * 16, (t.paginaY[p]! + DY[dir]!) * 16);
       return celda < 0 ? -1 : t.chunkDe(celda);
     },
-    // El vapor que cruza a una página de otro dueño (o a una propia aún sin materializar) va por intento, con garantía.
-    exportar(_p, q, garantia) {
+    // La garantía llega al aire para el viento y a la celda receptora para la lámina superficial.
+    exportar(_p, q, garantia, celdaSuelo) {
       const c = caja.c;
       if (garantia.length === 0) return;
+      if (celdaSuelo !== undefined && !c.params.v23.intentos) {
+        const indice = m.indiceDe(celdaSuelo);
+        c.materia.abonar(m.suelo[indice]!, garantia, c.libro);
+        return;
+      }
       c.buzon.enviar(c.terreno.duenoChunk[q]!, {
-        tipo: TipoIntento.Depositar, de: REF_NULA, a: REF_NULA, celda: q * 256, lote: REF_NULA, nonce: c.id('nonce'),
-        materia: garantia, dato: Float64Array.of(Rol.Aire, 0), bytes: null,
+        tipo: TipoIntento.Depositar, de: REF_NULA, a: REF_NULA, celda: celdaSuelo ?? q * 256, lote: REF_NULA, nonce: c.id('nonce'),
+        materia: garantia, dato: Float64Array.of(celdaSuelo === undefined ? Rol.Aire : Rol.Suelo, 0), bytes: null,
       });
     },
   });
@@ -667,6 +683,12 @@ function sustanciaVista(c: CtxLeyMateria, id: SustanciaId): SustanciaVista {
 /** Ids de las sustancias con nombre del mundo (agua, O₂, CO₂, N₂, madera, proteína…), internadas al crear la materia.
  * Nadie escribe un id de sustancia a mano: se leen de aquí o de Q. */
 export function sustanciasDe(c: CtxLeyMateria): BaseMundo { return estado(c).m.S; }
+
+/** Stock potable actual de un vaso propio, en la misma escala que la vista del terreno. */
+export function aguaPotableDeCelda(c: CtxLeyMateria, celda: number): number {
+  const m = estado(c).m, i = m.indiceDe(celda), agua = i >= 0 ? m.agua[i]! : REF_NULA;
+  return agua >= 0 ? Math.min(1, c.materia.cuantos(agua, m.S.H2O) / m.params.escalas.agua) : 0;
+}
 
 /** Peso de una unidad de la vista de hojas en unidades de fruto, según su contenido de lípido (CH₂). */
 export function hojaEnUnidadesDeFruto(c: CtxLeyMateria): number {

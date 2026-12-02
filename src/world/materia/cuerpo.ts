@@ -38,16 +38,16 @@ import type { Aplicado, CtxLey, CtxLeyMateria, Ley } from '../motor/acceso.js';
 import { CAMPOS_CUERPO, CUERPO_ANCHO, REF_NULA, TipoIntento, slotDe, type Intento, type Registro } from '../motor/contratos.js';
 import { necesidadesDeVista } from '../needs.js';
 import { PAGE_CELLS, pageOf, pageOffset } from '../soa/region.js';
-import { copiar, crearPlantilla, leerPlantilla } from './copiar.js';
+import { balanceada, copiar, crearPlantilla, leerPlantilla } from './copiar.js';
 import { fluir } from './fluir.js';
-import { conservacion, lotesDeCelda, sustanciasDe, temperaturaDe, type LotesCelda } from './ley-mundo.js';
+import { aguaAbiertaDeCelda, conservacion, lotesDeCelda, sustanciasDe, temperaturaDe, type LotesCelda } from './ley-mundo.js';
 import { rearmarMuestraReaccion } from './reaccion-observada.js';
 import { pasoLote, type CtxPaso } from './paso.js';
-import { esGasA } from './quimica.js';
+import { esGasA, favorableA } from './quimica.js';
 import { puedeQuemar, quemar, romper } from './romper.js';
 import {
   Parte, Rol, barreraEfectiva, nivelDeLote,
-  type ArenaMateria, type Cuerpo, type Gestacion, type Kappa, type LoteRef, type Pedido, type Plantilla, type ServicioQuimico,
+  type ArenaMateria, type Cuerpo, type Gestacion, type Kappa, type LoteRef, type Pedido, type Plantilla, type Reaccion, type ServicioQuimico,
   type Sustancia, type VistaCuerpo,
 } from './tipos.js';
 
@@ -63,7 +63,7 @@ export {
 
 /** Lo que el cuerpo lee del mundo material (carril w). Es un objeto para que una prueba unitaria pueda poner el suyo. */
 export const entorno = {
-  sustancias: sustanciasDe, lotes: lotesDeCelda, temperatura: temperaturaDe, conservacion,
+  sustancias: sustanciasDe, lotes: lotesDeCelda, aguaAbierta: aguaAbiertaDeCelda, temperatura: temperaturaDe, conservacion,
 };
 
 const E_H = ELEMENTOS.indexOf('H'), E_C = ELEMENTOS.indexOf('C'), E_O = ELEMENTOS.indexOf('O');
@@ -204,6 +204,7 @@ interface Datos {
   jPorO2: number;            // J que libera por cuanto de O₂ al quemarla (escala de la vista de energía)
   fibra: SustanciaId;        // su parte estructural (ni agua ni combustible) de más masa: lo que se esquila (0: ninguna)
   jSintesis: number;          // J por unidad de tejido: trabajo de enlaces y combustible integrado
+  grasa: number;             // kg de lípido estructural por kg de tejido de la plantilla
   escalaSenescencia: number;  // ticks de la escala alométrica de desgaste
   maduracion: number;        // ticks para alcanzar la masa adulta desde m0 al ritmo máximo de síntesis
 }
@@ -233,8 +234,10 @@ function datosDe(c: CtxLeyMateria, p: Plantilla): Datos {
     const s = q.sustancia(id);
     if (limpio(s)) jSintesis += nu * s.prop.qOxidacion;
   }
+  const nuGrasa = p.partes.find(({ id }) => id === combustible)?.nu ?? 0;
   datos.set(p, d = { masaMg, atomos, masaSecaMg: cuantosSecos > 0 ? seca / cuantosSecos : masaMg, combustible, jCombustible,
-    jPorO2, fibra, jSintesis, escalaSenescencia: VIDA_L0 * p.masaAdulta ** VIDA_EXPONENTE,
+    jPorO2, fibra, jSintesis, grasa: combustible ? nuGrasa * q.sustancia(combustible).masa / masaMg : 0,
+    escalaSenescencia: VIDA_L0 * p.masaAdulta ** VIDA_EXPONENTE,
     maduracion: Math.log(p.masaAdulta / p.m0) / G_SINTESIS });
   return d;
 }
@@ -251,6 +254,7 @@ function unidades(a: ArenaMateria, l: LoteRef, p: Plantilla): number {
 /** T del aire que vio cada cuerpo en su último `metabolizar` (para `basalJ`, que no recibe la celda). Solo acelera:
  * si falta (cuerpo recién llegado a este dueño), `basalJ` devuelve el mantenimiento sin el coste del frío. */
 const ambiente = new WeakMap<Cuerpo, number>();
+const ambienteFauna = new WeakMap<Cuerpo, AmbienteFauna>();
 /** Contexto del dueño de cada cuerpo, para las funciones heredadas de `body.ts`, que solo reciben el cuerpo escalar. */
 const contextos = new WeakMap<Cuerpo, CtxLeyMateria>();
 
@@ -355,8 +359,11 @@ export function energiaObjetivoJ(c: CtxLeyMateria, cuerpo: Cuerpo): number {
  * con la piel cerrada, que sube cuanto más frío está el aire que el cuerpo vio en su último paso. */
 export function basalJ(c: CtxLeyMateria, cuerpo: Cuerpo, dt: number, edadActiva?: number): number {
   const masa = masaLote(c, cuerpo.tejido), aire = ambiente.get(cuerpo);
-  const carga = edadActiva === undefined ? 0 : cargaSenescente(datosDe(c, plantillaDe(c, cuerpo)), edadActiva);
-  const mantenimiento = BASAL_J_KG_TICK * masa * (1 + 0.25 * carga) * dt;
+  if (edadActiva !== undefined) {
+    const datos = datosDe(c, plantillaDe(c, cuerpo));
+    return gastoFauna(c, cuerpo, masa, datos, dt, cargaSenescente(datos, edadActiva), ambienteFauna.get(cuerpo)).total;
+  }
+  const mantenimiento = BASAL_J_KG_TICK * masa * dt;
   if (aire === undefined) return mantenimiento;
   const frio = CONDUCTANCIA_PIEL_MIN * masa ** (2 / 3) * (T_CUERPO - aire) * dt;
   return Math.max(mantenimiento, FRACCION_EVAPORATIVA * mantenimiento + frio);
@@ -391,6 +398,59 @@ const CELDA: LotesCelda = { suelo: REF_NULA, agua: REF_NULA, vida: REF_NULA, air
 const KAPPA_ASIMILACION_HUMANA: Kappa = [KAPPA_HUMANA[0], KAPPA0, KAPPA_HUMANA[2], KAPPA_HUMANA[3]];
 
 export type CausaDesgasteFauna = 'inanición' | 'deshidratación' | 'exposición' | 'senescencia';
+/** Fracciones de integración pendientes. Los átomos y J se mueven únicamente al completar el cuanto o la reacción. */
+export interface OxidacionFauna { respiracion: number; basal: number }
+export interface TermicaFauna { pelaje: number; acuatico: boolean; oxidacion?: OxidacionFauna }
+interface AmbienteFauna { aire: LoteRef; contacto: LoteRef; T: number; sumergido: boolean; pelaje: number }
+
+const TERMICA_FAUNA: TermicaFauna = { pelaje: 0, acuatico: false };
+const oxidacionesPrueba = new WeakMap<Cuerpo, OxidacionFauna>();
+
+function oxidacionDe(cuerpo: Cuerpo, termica: TermicaFauna): OxidacionFauna {
+  if (termica.oxidacion) return termica.oxidacion;
+  let estado = oxidacionesPrueba.get(cuerpo);
+  if (!estado) oxidacionesPrueba.set(cuerpo, estado = { respiracion: 0, basal: 0 });
+  return estado;
+}
+
+function ambienteDeFauna(c: CtxLeyMateria, celda: number, lotes: LotesCelda, perfil: TermicaFauna): AmbienteFauna {
+  const agua = perfil.acuatico ? lotes.agua >= 0 ? lotes.agua : entorno.aguaAbierta(c, celda) : REF_NULA;
+  const sumergido = agua >= 0 && c.materia.cuantos(agua, entorno.sustancias(c).H2O) > 0;
+  const contacto = sumergido ? agua : lotes.aire;
+  const T = sumergido ? temperaturaLote(c, agua) : lotes.aire >= 0 ? entorno.temperatura(c, celda) : T_CUERPO;
+  return { aire: lotes.aire, contacto, T, sumergido, pelaje: clamp01(perfil.pelaje) };
+}
+
+/** Las resistencias térmicas de la capa exterior y del tejido se suman en serie. El agua evacua calor con
+ * más facilidad que el aire inmóvil y apenas deja la capa de aire que aísla en el pelaje seco. */
+function pielFauna(masa: number, grasa: number, lugar: AmbienteFauna, abierta: boolean): number {
+  const medio = 1 / (lugar.sumergido ? CONDUCTANCIA_PIEL_MAX : CONDUCTANCIA_PIEL_MIN);
+  const pelaje = lugar.pelaje * (lugar.sumergido ? 0.1 : 1) / CONDUCTANCIA_PIEL_MIN;
+  // Las branquias perfundidas del cuerpo sumergido intercambian calor por la capa vascular abierta.
+  const tejido = grasa / CONDUCTANCIA_PIEL_MIN + 1 / (abierta || lugar.sumergido ? CONDUCTANCIA_PIEL_MAX : CONDUCTANCIA_PIEL_MIN);
+  return masa ** (2 / 3) / (medio + pelaje + tejido);
+}
+
+interface GastoFauna { mantenimiento: number; total: number; evaporacion: number }
+function gastoFauna(c: CtxLeyMateria, cuerpo: Cuerpo, masa: number, d: Datos, dt: number,
+  senescencia: number, lugar: AmbienteFauna | undefined): GastoFauna {
+  const mantenimiento = BASAL_J_KG_TICK * masa * (1 + 0.25 * senescencia) * dt;
+  // El linaje acuático de la plantilla actual es ectotermo. En el agua su cuerpo intercambia calor con el medio
+  // y su metabolismo no intenta sostener los 310 K de una piel terrestre.
+  if (!lugar || lugar.contacto < 0 || lugar.sumergido) return { mantenimiento, total: mantenimiento, evaporacion: 0 };
+  const evaporacion = FRACCION_EVAPORATIVA * mantenimiento;
+  const conductancia = pielFauna(masa, d.grasa, lugar, false);
+  const salida = conductancia * (T_CUERPO - lugar.T) * dt + evaporacion;
+  // La oxidación basal ya genera calor. Cubre primero ese coste y solo tirita por la diferencia que falta,
+  // descontando el calor que el cuerpo ya tenía por encima de su temperatura de referencia.
+  const lotes = lotesDe(cuerpo, []);
+  let capacidad = 0;
+  for (const lote of lotes) capacidad += CAPACIDAD_ATOMO * atomosDe(c, lote);
+  // Se recupera temperatura en la escala térmica del cuerpo. El gradiente acumulado no se exige de golpe en un tick.
+  const recuperacion = capacidad > 0
+    ? (T_CUERPO * capacidad - calorDe(c.materia, lotes)) * -Math.expm1(-conductancia * dt / capacidad) : 0;
+  return { mantenimiento, total: Math.max(mantenimiento, salida + recuperacion), evaporacion };
+}
 
 /** El tiempo de crecimiento mínimo desde m0 fija el final de la maduración. Después cae la eficiencia de reparación. */
 const cargaSenescente = (d: Datos, edad: number): number => (Math.max(0, edad - d.maduracion) / d.escalaSenescencia) ** 2;
@@ -411,26 +471,60 @@ export function funcionVitalFauna(c: CtxLeyMateria, cuerpo: Cuerpo): boolean {
   return capacidad >= marco && completas * d.masaMg * MG >= p.m0 * 0.5;
 }
 
-/** Moviliza lípidos estructurales solo si la oxidación pendiente puede ejecutarse con el O₂ disponible. */
-function catabolizar(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, falta: number): { pagado: number; unidades: number } {
-  const a = c.materia, q = c.quimica, O2 = entorno.sustancias(c).O2, combustible = datosDe(c, p).combustible;
-  if (!combustible || a.cuantos(cuerpo.reserva, O2) === 0) return { pagado: 0, unidades: 0 };
-  const T = temperaturaLote(c, cuerpo.reserva);
-  const reaccion = q.reaccion(combustible, O2, nivelDeLote(T, CATALIZADO));
-  if (!reaccion || reaccion.dH >= 0) return { pagado: 0, unidades: 0 };
-  const nuO2 = reaccion.entradas.find((e) => e.id === O2)?.nu ?? 1;
-  const nuCombustible = reaccion.entradas.find((e) => e.id === combustible)?.nu ?? 1;
-  const veces = Math.min(Math.ceil(falta / -reaccion.dH), Math.floor(a.cuantos(cuerpo.reserva, O2) / nuO2));
-  const n = Math.max(0, veces * nuCombustible - a.cuantos(cuerpo.reserva, combustible));
-  const movido = n > 0 ? a.moverParte(cuerpo.tejido, cuerpo.reserva, exacta(combustible, n)) : 0;
-  const pagado = movido > 0 ? pagar(c, cuerpo, falta) : 0;
-  const parte = p.partes.find((t) => t.id === combustible)!;
-  return { pagado, unidades: movido / parte.nu };
+interface Oxidacion {
+  reaccion: Reaccion;
+  oxigeno: number;
+  combustible: number;
+}
+
+function reaccionOxidativa(q: ServicioQuimico, id: SustanciaId, O2: SustanciaId, T: number): Oxidacion | undefined {
+  if (!id || id === O2 || !limpio(q.sustancia(id))) return undefined;
+  const reaccion = q.reaccion(id, O2, nivelDeLote(T, CATALIZADO));
+  if (!reaccion || reaccion.dH >= 0 || reaccion.entradas.length !== 2 || !balanceada(q, reaccion)
+    || !favorableA(reaccion, T, (esp) => q.sustancia(esp))) return undefined;
+  const oxigeno = reaccion.entradas.find((e) => e.id === O2)?.nu ?? 0;
+  const combustible = reaccion.entradas.find((e) => e.id === id)?.nu ?? 0;
+  return oxigeno > 0 && combustible > 0 ? { reaccion, oxigeno, combustible } : undefined;
+}
+
+/** El integrador solo ejecuta reacciones completas. Si el presupuesto ni siquiera pide una reacción todavía, esa
+ * fracción queda pendiente; cuando sí la pide y los reactivos faltan, el déficit es fisiológico y no se posterga. */
+function oxidarBasal(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, d: Datos, aire: LoteRef, gasto: number,
+  estado: OxidacionFauna): { deuda: number; catabolismo: number } {
+  const a = c.materia, O2 = entorno.sustancias(c).O2, T = temperaturaLote(c, cuerpo.reserva), r = cuerpo.reserva;
+  const puedeRespirar = aire >= 0 && a.cuantos(aire, O2) > 0;
+  let pendiente = gasto + estado.basal, quantum = Infinity, catabolismo = 0;
+  const aplicar = (id: SustanciaId, ox: Oxidacion, estructural: boolean): void => {
+    const j = -ox.reaccion.dH;
+    const existencias = a.cuantos(r, id) + (estructural ? a.cuantos(cuerpo.tejido, id) : 0);
+    const n = Math.min(Math.floor(pendiente / j), Math.floor(existencias / ox.combustible),
+      Math.floor(a.cuantos(r, O2) / ox.oxigeno));
+    if (estructural && n > 0) {
+      const deficit = n * ox.combustible - a.cuantos(r, id);
+      if (deficit > 0) catabolismo = a.moverParte(cuerpo.tejido, r, exacta(id, deficit))
+        / (p.partes.find((t) => t.id === id)?.nu ?? 1);
+    }
+    if (n > 0) pendiente -= a.aplicar(r, ox.reaccion, n) * j;
+    const resto = a.cuantos(r, id) + (estructural ? a.cuantos(cuerpo.tejido, id) : 0);
+    if (resto >= ox.combustible && (puedeRespirar || a.cuantos(r, O2) >= ox.oxigeno)) quantum = Math.min(quantum, j);
+  };
+  for (const id of especiesDe(a, r)) {
+    const ox = reaccionOxidativa(c.quimica, id, O2, T);
+    if (ox) aplicar(id, ox, false);
+  }
+  if (quantum === Infinity && pendiente > 0) {
+    // Cataboliza lípido de tejido solo si la reserva ya no puede aportar otro bloque de combustible.
+    const ox = reaccionOxidativa(c.quimica, d.combustible, O2, T);
+    if (ox) aplicar(d.combustible, ox, true);
+  }
+  estado.basal = quantum < Infinity ? pendiente % quantum : 0;
+  return { deuda: pendiente - estado.basal, catabolismo };
 }
 
 /** Un paso de `dt` ticks del cuerpo: digestión (`pasoLote` del digestivo con la κ de su plantilla), absorción hacia la
  * reserva y el tejido, basal pagado, intercambio de gases y calor con el aire de `celda` y excreción a su Suelo. */
-export function metabolizar(c: CtxLeyMateria, cuerpo: Cuerpo, celda: number, dt: number, edadActiva?: number): CausaDesgasteFauna | undefined {
+export function metabolizar(c: CtxLeyMateria, cuerpo: Cuerpo, celda: number, dt: number, edadActiva?: number,
+  termica: TermicaFauna = TERMICA_FAUNA): CausaDesgasteFauna | undefined {
   if (!(dt > 0)) return;
   const a = c.materia, p = plantillaDe(c, cuerpo);
   const lotes = entorno.lotes(c, celda, CELDA), aire = lotes.aire, suelo = lotes.suelo;
@@ -447,17 +541,29 @@ export function metabolizar(c: CtxLeyMateria, cuerpo: Cuerpo, celda: number, dt:
       fluir(pasoDe(c), cuerpo.digestivo, cuerpo.reserva, H2O, ABSORCION_AGUA * REPARTO_AGUA_TUBO, REPARTO_AGUA_TUBO, 1, 0, dt);
     }
   }
-  if (aire >= 0) respirar(c, cuerpo, aire, masa, dt);
-  const senescencia = edadActiva === undefined ? 0 : cargaSenescente(datosDe(c, p), edadActiva);
-  const gasto = BASAL_J_KG_TICK * masa * (1 + 0.25 * senescencia) * dt;
-  const falta = gasto - pagar(c, cuerpo, gasto);
-  const activo = edadActiva !== undefined;
-  const catabolismo = activo && falta > 0 ? catabolizar(c, cuerpo, p, falta) : undefined;
-  const aguaTisular = termorregular(c, cuerpo, aire, aire >= 0 ? entorno.temperatura(c, celda) : T_CUERPO, masa, dt, activo);
-  const causa = activo ? degradarTejido(c, cuerpo, p, suelo, dt, {
-    deficit: gasto > 0 ? (falta - (catabolismo?.pagado ?? 0)) / gasto : 0,
-    aguaTisular, catabolismo: catabolismo?.unidades ?? 0, senescencia,
-  }) : undefined;
+  let causa: CausaDesgasteFauna | undefined;
+  if (edadActiva === undefined) {
+    if (aire >= 0) respirar(c, cuerpo, aire, masa, dt);
+    pagar(c, cuerpo, BASAL_J_KG_TICK * masa * dt);
+    termorregular(c, cuerpo, aire, aire >= 0 ? entorno.temperatura(c, celda) : T_CUERPO, masa, dt);
+  } else {
+    const d = datosDe(c, p), senescencia = cargaSenescente(d, edadActiva);
+    const estado = oxidacionDe(cuerpo, termica);
+    if (aire >= 0) respirar(c, cuerpo, aire, masa, dt, estado, d.combustible);
+    const lugar = ambienteDeFauna(c, celda, lotes, termica);
+    ambienteFauna.set(cuerpo, lugar);
+    const gasto = gastoFauna(c, cuerpo, masa, d, dt, senescencia, lugar);
+    const { deuda, catabolismo } = oxidarBasal(c, cuerpo, p, d, aire, gasto.total, estado);
+    // Una reacción que no pudo completarse representa la fracción que se acumuló en varios ticks.
+    const deficitBasal = deuda > gasto.total && gasto.total > 0 ? deuda * gasto.mantenimiento / gasto.total
+      : Math.max(0, gasto.mantenimiento - (gasto.total - deuda));
+    const aguaTisular = regularCalorFauna(c, cuerpo, lugar, masa, d.grasa, gasto.evaporacion, dt);
+    causa = degradarTejido(c, cuerpo, p, suelo, dt, {
+      deficitBasal: gasto.total > 0 ? deficitBasal / gasto.total : 0,
+      deficitTermico: gasto.total > 0 ? (deuda - deficitBasal) / gasto.total : 0,
+      aguaTisular, catabolismo, senescencia,
+    });
+  }
   if (suelo >= 0) excretar(c, cuerpo, suelo, dt);
   return causa;
 }
@@ -465,13 +571,16 @@ export function metabolizar(c: CtxLeyMateria, cuerpo: Cuerpo, celda: number, dt:
 /** Las células sin ATP o fuera de su banda térmica pierden proteína funcional. Las proteínas degradadas llegan al
  * Suelo, o al tubo si la celda carece de suelo local, donde quedan disponibles para las reacciones existentes. */
 function degradarTejido(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, suelo: LoteRef, dt: number,
-  flujo: { deficit: number; aguaTisular: number; catabolismo: number; senescencia: number }): CausaDesgasteFauna | undefined {
+  flujo: { deficitBasal: number; deficitTermico: number; aguaTisular: number; catabolismo: number; senescencia: number }): CausaDesgasteFauna | undefined {
   const a = c.materia, { H2O, proteina } = entorno.sustancias(c);
   const agua = p.partes.find((t) => t.id === H2O)?.nu ?? 1;
   const proteinaPorUnidad = p.partes.find((t) => t.id === proteina)?.nu ?? 1;
-  // Sin ATP, vida media de proteína medida en días. Desnaturalización por desviación de temperatura real del tejido.
-  const faltaATP = flujo.deficit / (4 * DEMOGRAPHY_TICKS_PER_DAY);
-  const exposicion = Math.max(0, Math.abs(temperaturaLote(c, cuerpo.tejido) - T_CUERPO) - 2) / (8 * DEMOGRAPHY_TICKS_PER_DAY);
+  const T = temperaturaLote(c, cuerpo.tejido);
+  // El frío degrada por insuficiencia energética; la desnaturalización directa solo aumenta por encima de la banda.
+  const deudaTermica = flujo.deficitTermico / (4 * DEMOGRAPHY_TICKS_PER_DAY);
+  const danoFrio = T < T_CUERPO - 2 ? deudaTermica : 0;
+  const faltaATP = flujo.deficitBasal / (4 * DEMOGRAPHY_TICKS_PER_DAY) + deudaTermica - danoFrio;
+  const exposicion = danoFrio + Math.max(0, T - (T_CUERPO + 2)) / (8 * DEMOGRAPHY_TICKS_PER_DAY);
   const senescencia = flujo.senescencia / datosDe(c, p).escalaSenescencia;
   const total = faltaATP + exposicion + senescencia;
   const perdidas = entero(a.cuantos(cuerpo.tejido, proteina) * -Math.expm1(-total * dt), pasoDe(c).azar);
@@ -544,15 +653,31 @@ function cruzaPulmon(c: CtxLeyMateria, id: SustanciaId, O2: SustanciaId, agua: S
 }
 
 /** Gases entre la reserva y el aire de la página: cada uno hacia el equilibrio con su fracción molar en el aire. */
-function respirar(c: CtxLeyMateria, cuerpo: Cuerpo, aire: LoteRef, masa: number, dt: number): void {
+function respirar(c: CtxLeyMateria, cuerpo: Cuerpo, aire: LoteRef, masa: number, dt: number,
+  estado?: OxidacionFauna, combustible = 0): void {
   const a = c.materia, S = entorno.sustancias(c), total = cuantosTotales(a, aire), capacidad = CAPACIDAD_GAS_KG * masa;
   if (!(total > 0 && capacidad > 0)) return;
+  if (estado) {
+    // El O₂ ligado al transportador circulatorio no vuelve por difusión. Se acumula la fracción de una
+    // inspiración hasta poder retirar un cuanto del aire, aun si un cuerpo pequeño necesita varias.
+    const O2 = a.cuantos(aire, S.O2), saturacion = capacidad * O2 / total;
+    const bloque = reaccionOxidativa(c.quimica, combustible, S.O2, temperaturaLote(c, cuerpo.reserva))?.oxigeno ?? 0;
+    const cabida = Math.max(0, Math.max(bloque, Math.ceil(saturacion)) - a.cuantos(cuerpo.reserva, S.O2));
+    if (cabida > 0 && O2 > 0) {
+      const previsto = estado.respiracion + saturacion * -Math.expm1(-VENTILACION * dt);
+      const n = Math.min(cabida, O2, Math.floor(previsto));
+      if (n > 0) a.moverParte(aire, cuerpo.reserva, exacta(S.O2, n));
+      estado.respiracion = previsto % 1;
+    }
+  }
   const paso = pasoDe(c), g = VENTILACION * capacidad;
   for (const id of especiesDe(a, aire)) {
+    if (estado && id === S.O2) continue;
     if (cruzaPulmon(c, id, S.O2, S.H2O)) fluir(paso, aire, cuerpo.reserva, id, g, total, capacidad, 0, dt);
   }
   // Lo que solo está en la reserva (el CO₂ recién quemado en un aire sin CO₂) también sale.
   for (const id of especiesDe(a, cuerpo.reserva)) {
+    if (estado && id === S.O2) continue;
     if (a.cuantos(aire, id) === 0 && cruzaPulmon(c, id, S.O2, S.H2O)) fluir(paso, cuerpo.reserva, aire, id, g, capacidad, total, 0, dt);
   }
 }
@@ -593,34 +718,21 @@ function calorDe(a: ArenaMateria, lotes: readonly LoteRef[]): number {
  * libre que se lleva su calor de vaporización al aire) y lo que falta se tirita (quemar reserva). Todo son traslados
  * entre lotes: el calor del cuerpo acaba en el aire de la página, que es de W.
  */
-function termorregular(c: CtxLeyMateria, cuerpo: Cuerpo, aire: LoteRef, tAire: number, masa: number, dt: number, fauna: boolean): number {
+function termorregular(c: CtxLeyMateria, cuerpo: Cuerpo, aire: LoteRef, tAire: number, masa: number, dt: number): void {
   const a = c.materia, q = c.quimica, S = entorno.sustancias(c), azar = pasoDe(c).azar;
   const lotes = lotesDe(cuerpo, []);
   let atomos = 0;
   for (const l of lotes) atomos += atomosDe(c, l);
-  if (!(atomos > 0)) return 0;
-  let capacidad = CAPACIDAD_ATOMO * atomos;
-  let objetivo = T_CUERPO * capacidad;
-  let aguaTisular = 0;
+  if (!(atomos > 0)) return;
+  const capacidad = CAPACIDAD_ATOMO * atomos, objetivo = T_CUERPO * capacidad;
   if (aire >= 0 && a.calor(cuerpo.tejido) > 0) {
     ambiente.set(cuerpo, tAire);
     const vapor = TROUTON_J * q.sustancia(S.H2O).prop.tEbullicion; // J por cuanto de agua evaporada
     const evaporar = (julios: number): void => {
-      const demanda = entero(julios / vapor, azar), n = Math.min(demanda, a.cuantos(cuerpo.reserva, S.H2O));
-      let salio = n > 0 ? a.moverParte(cuerpo.reserva, aire, exacta(S.H2O, n)) : 0;
-      if (fauna && salio < demanda) {
-        // El agua libre se agota antes de que el gradiente evaporativo alcance el agua de los tejidos.
-        const tisular = Math.min(demanda - salio, a.cuantos(cuerpo.tejido, S.H2O), Math.floor(a.calor(cuerpo.tejido) / vapor));
-        const movido = tisular > 0 ? a.moverParte(cuerpo.tejido, aire, exacta(S.H2O, tisular)) : 0;
-        aguaTisular += movido;
-        salio += movido;
-      }
-      if (salio === 0) return;
+      const n = Math.min(entero(julios / vapor, azar), a.cuantos(cuerpo.reserva, S.H2O));
+      if (n <= 0) return;
+      const salio = a.moverParte(cuerpo.reserva, aire, exacta(S.H2O, n));
       a.moverCalor(cuerpo.tejido, aire, Math.round(salio * vapor));
-      if (fauna) {
-        capacidad -= CAPACIDAD_ATOMO * atomosDeSustancia(q.sustancia(S.H2O)) * salio;
-        objetivo = T_CUERPO * capacidad;
-      }
     };
     evaporar(FRACCION_EVAPORATIVA * BASAL_J_KG_TICK * masa * dt);
     let calor = calorDe(a, lotes);
@@ -635,6 +747,50 @@ function termorregular(c: CtxLeyMateria, cuerpo: Cuerpo, aire: LoteRef, tAire: n
   }
   const falta = objetivo - calorDe(a, lotes);
   if (falta >= 1) quemar(a, q, cuerpo.reserva, S.O2, falta);
+  repartirCalor(c, lotes);
+}
+
+/** La oxidación ya ocurrió. Intercambia calor y agua con el medio sin volver a pagar por la misma pérdida térmica. */
+function regularCalorFauna(c: CtxLeyMateria, cuerpo: Cuerpo, lugar: AmbienteFauna, masa: number, grasa: number,
+  obligatoria: number, dt: number): number {
+  const a = c.materia, H2O = entorno.sustancias(c).H2O, agua = c.quimica.sustancia(H2O), azar = pasoDe(c).azar;
+  const lotes = lotesDe(cuerpo, []);
+  let capacidad = 0;
+  for (const lote of lotes) capacidad += CAPACIDAD_ATOMO * atomosDe(c, lote);
+  if (!(capacidad > 0)) return 0;
+  let aguaTisular = 0;
+  const vapor = TROUTON_J * agua.prop.tEbullicion, capacidadAgua = CAPACIDAD_ATOMO * atomosDeSustancia(agua);
+  const evaporar = (q: number): void => {
+    const demanda = entero(q / vapor, azar);
+    const n = Math.min(demanda, a.cuantos(cuerpo.reserva, H2O), Math.floor(a.calor(cuerpo.tejido) / vapor));
+    const libre = n > 0 ? a.moverParte(cuerpo.reserva, lugar.aire, exacta(H2O, n)) : 0;
+    const costeTisular = vapor + capacidadAgua * temperaturaLote(c, cuerpo.tejido);
+    const nTisular = Math.min(demanda - libre, a.cuantos(cuerpo.tejido, H2O),
+      Math.floor((a.calor(cuerpo.tejido) - libre * vapor) / costeTisular));
+    const tisular = nTisular > 0 ? a.moverParte(cuerpo.tejido, lugar.aire, exacta(H2O, nTisular)) : 0;
+    const salio = libre + tisular;
+    if (salio <= 0) return;
+    a.moverCalor(cuerpo.tejido, lugar.aire, Math.round(salio * vapor));
+    aguaTisular += tisular;
+    capacidad -= capacidadAgua * salio;
+  };
+  if (!lugar.sumergido && lugar.aire >= 0 && obligatoria > 0) evaporar(obligatoria);
+  if (lugar.contacto >= 0 && capacidad > 0) {
+    const T = calorDe(a, lotes) / capacidad, salto = T - lugar.T;
+    const capacidadMedio = CAPACIDAD_ATOMO * atomosDe(c, lugar.contacto);
+    if (capacidadMedio > 0 && salto !== 0) {
+      const reducida = capacidad * capacidadMedio / (capacidad + capacidadMedio);
+      const equilibrio = Math.abs(salto) * reducida;
+      const fria = pielFauna(masa, grasa, lugar, false), caliente = pielFauna(masa, grasa, lugar, true);
+      const conductancia = !lugar.sumergido && salto > 0 && T > T_CUERPO
+        ? acotar((T - T_CUERPO) * capacidad / (salto * dt), fria, caliente) : fria;
+      const flujo = Math.min(Math.floor(equilibrio), entero(equilibrio * -Math.expm1(-conductancia * dt / reducida), azar));
+      if (salto > 0) a.moverCalor(cuerpo.tejido, lugar.contacto, flujo);
+      else a.moverCalor(lugar.contacto, cuerpo.tejido, flujo);
+    }
+  }
+  const sobra = calorDe(a, lotes) - T_CUERPO * capacidad;
+  if (!lugar.sumergido && lugar.aire >= 0 && sobra > 0) evaporar(sobra);
   repartirCalor(c, lotes);
   return aguaTisular;
 }
@@ -1066,7 +1222,7 @@ export function morir(c: CtxLeyMateria, cuerpo: Cuerpo, celda: number): LoteRef 
   }
   for (const l of lotes) a.liberar(l);
   cuerpo.gestacion = undefined;
-  ambiente.delete(cuerpo); contextos.delete(cuerpo);
+  ambiente.delete(cuerpo); ambienteFauna.delete(cuerpo); oxidacionesPrueba.delete(cuerpo); contextos.delete(cuerpo);
   return cadaver;
 }
 

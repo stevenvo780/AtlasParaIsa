@@ -9,6 +9,7 @@ import { MAX_COORDINATE } from './terrain.js';
 import { ley, paramsOf } from './params.js';
 import { ctxMateriaDe, ctxSi, type CtxLeyMateria } from './motor/acceso.js';
 import { extraerEscalar } from './materia/ley-mundo.js';
+import type { OxidacionFauna } from './materia/cuerpo.js';
 import { matarAnimal } from './ley-fauna.js';
 import { tileLookup, verifiedChunkBlocks } from './tile-index.js';
 import { residentFaunaCapacity, residentFastAccess, residentTileReader, type ResidentFastAccess, type ResidentTileReader } from './soa/terreno.js';
@@ -87,6 +88,8 @@ export interface EstadoFauna {
   sobresalto: number; sobresaltoDesde: number;
   /** Celdas de movimiento acumuladas y aún no andadas (la velocidad es fraccionaria). */
   avance: number;
+  /** Fracciones aún no transferidas del pulmón y del gasto basal. Persisten al dormir o cambiar de dueño. */
+  oxidacion?: OxidacionFauna;
   persigue: number; huyeDe: number; pareja: number;
   heridoPor: number; heridoEn: number;
   extraido: { que: 'reserva' | 'fibra'; tick: number; por: number } | null;
@@ -1244,6 +1247,9 @@ export function assertAnimal(value: unknown, tick: number, faunaV23 = false): as
   if (!value || typeof value !== 'object') fail();
   const a = value as Animal, time = (n: number, lower = 0): boolean => Number.isSafeInteger(n) && n >= lower && n <= tick;
   const edadFundadoraMax = MATURITY + (faunaV23 || a.cuerpo ? VENTANA_EDAD_FUNDADORA - 1 : 0);
+  const oxidacion = a.fauna?.oxidacion;
+  if (oxidacion !== undefined && (!oxidacion || !Number.isFinite(oxidacion.respiracion)
+    || oxidacion.respiracion < 0 || oxidacion.respiracion >= 1 || !Number.isFinite(oxidacion.basal) || oxidacion.basal < 0)) fail();
   assertAnimalTraits(a, tick);
   if (typeof a.id !== 'string' || !/^animal-[a-zA-Z0-9-]{1,110}$/.test(a.id) || !(faunaV23 ? typeof a.species === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(a.species) : especieHeredada(a.species)) || !ACTIONS.includes(a.action)
     || !point(a) || !point(a.target) || typeof a.reason !== 'string' || a.reason.length > 240

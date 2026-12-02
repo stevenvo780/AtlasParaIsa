@@ -244,9 +244,9 @@ export const TAU_RECETA_BASE = 1;
 export const TAU_RECETA_APRENDIZAJE = 4;
 /** Fuerza por debajo de la cual se olvida una receta. */
 export const OLVIDO_RECETA = 0.05;
-/** Ticks: vida máxima L = VIDA_L0·masa^VIDA_EXPONENTE con la masa en kg (≈ las edades de hoy de liebre, ciervo y lobo). */
+/** Ticks: escala característica de desgaste L = VIDA_L0·masa^VIDA_EXPONENTE, con masa adulta en kg. */
 export const VIDA_L0 = 12500;
-/** Exponente alométrico de la vida máxima. */
+/** Exponente alométrico de la escala de desgaste. */
 export const VIDA_EXPONENTE = 0.25;
 /** α: habituación junto a agentes grandes sin alarma, h += ALFA_HABITUACION·(1 − cautela)·(1 − h). */
 export const ALFA_HABITUACION = 0.01;

@@ -240,7 +240,7 @@ export { HUELLA_FORMA, AREA_CELDA, VELOCIDAD_L0, VELOCIDAD_EXPONENTE, RADIO_VIST
 
 const sat01 = (n: number): number => n < 0 ? 0 : n > 1 ? 1 : n;
 
-/** Vida máxima en ticks por alometría: L = VIDA_L0·masa^VIDA_EXPONENTE. */
+/** Horizonte alométrico de recuperación que usa la valoración de la extracción no letal. */
 export const vidaMaxima = (masaAdultaKg: number): number => VIDA_L0 * Math.max(masaAdultaKg, 0) ** VIDA_EXPONENTE;
 /** m² que ocupa un cuerpo de `masaKg`. */
 export const huella = (masaKg: number): number => HUELLA_FORMA * Math.max(masaKg, 0) ** (2 / 3);
@@ -407,7 +407,10 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
   const vBeber = agua >= 0 ? yo.sed : -1;
   const vComer = pasto >= 0 || presa >= 0 || jCarrona > 0 ? yo.hambre : -1;
   const vCriar = pareja >= 0 ? yo.reservaRel - Math.max(yo.hambre, yo.sed) : -1;
-  if (vBeber > 0 && vBeber >= vComer && vBeber >= vCriar) {
+  if (agua < 0 && yo.sed > Math.max(1 - yo.sed, yo.hambre) && yo.sed >= vCriar) {
+    explorar(yo, p, miHuella, azar, out);
+    out.razon = 'La sed lo lleva a buscar agua fuera de lo que percibe.';
+  } else if (vBeber > 0 && vBeber >= vComer && vBeber >= vCriar) {
     const cv = p.celdas[agua]!;
     out.accion = 'drink'; out.tx = cv.x; out.ty = cv.y;
     out.razon = 'La sed lo lleva al agua que percibe.';

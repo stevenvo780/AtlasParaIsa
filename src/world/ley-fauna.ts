@@ -5,26 +5,27 @@
  * paga moverse y morder quemando reserva, cría con `concebir`/`gestar`/`parir` y al morir deja un cadáver. Las reglas no
  * leen especie: presa, amenaza, pareja y dieta salen de la masa y de genes continuos (`decision/fauna.ts`, `GEN`); la
  * especie (`Animal.species`) es solo el linaje fundador con que se pinta. Sin topes: la densidad la acotan el alimento,
- * el coste de moverse y la huella de cada cuerpo en su celda; la vida máxima sale por alometría de la masa adulta.
+ * el coste de moverse y la huella de cada cuerpo en su celda. El desgaste se paga con materia y energía del cuerpo.
  *
  * Fases: F1 adopta lo nuevo (cuerpo para quien no lo tenga); F2 percibe (solo lectura: frente, terreno y sus celdas);
  * F3 elige (función pura); F4 actúa (metabolismo, gestación, morder, concebir, moverse por huella, comer y beber);
  * F5 muertes y partos; F6 publica sus filas. A los demás se les escribe por intento (`Golpear`, `Tomar`).
  */
 import type { AnimalView } from '../shared/life.js';
-import { C_MOVER, DIAS_ABORTO, KAPPA0, KAPPA_HUMANA, M0, SALUD_FERTIL } from '../shared/naturaleza.js';
+import { C_MOVER, G_SINTESIS, KAPPA0, KAPPA_HUMANA, M0, SALUD_FERTIL } from '../shared/naturaleza.js';
 import { ACTIONS, SPECIES, syncFauna, type Animal, type EstadoFauna } from './animals.js';
 import {
   AREA_CELDA, DISTANCIA_CRUCE, GEN, GENES_FAUNA, HUELLA_FORMA, decisionVacia, elegirFaunaV23, huella, radioVista, velocidadDe,
-  vidaMaxima, type AgenteVisto, type CeldaVista, type DecisionFaunaV23, type PercepcionFaunaV23, type YoFauna,
+  type AgenteVisto, type CeldaVista, type DecisionFaunaV23, type PercepcionFaunaV23, type YoFauna,
 } from './decision/fauna.js';
 import type { Violacion } from './invariantes.js';
 import { crearPlantilla } from './materia/copiar.js';
 import {
-  abortar, basalJ, beber, celdaDeMuerte, concebir, costeGestacionJ, crearCuerpo, crecer, depositar, extraer, gestar,
-  herir, ingerirSelecto, lotesDe, masaDe, metabolizar, morir, pagar, parir, plantillaDe, reservaJ, vistaCuerpo,
+  basalJ, beber, celdaDeMuerte, concebir, costeGestacionJ, crecer, depositar, extraer, fundarCuerpo, funcionVitalFauna,
+  gestar, herir, ingerirSelecto, lotesDe, masaDe, metabolizar, morir, pagar, parir, plantillaDe, reservaJ, vistaCuerpo,
+  type CausaDesgasteFauna,
 } from './materia/cuerpo.js';
-import { lotesDeCelda, sustanciasDe, type LotesCelda } from './materia/ley-mundo.js';
+import { aguaAbiertaDeCelda, aguaPotableDeCelda, hojaEnUnidadesDeFruto, lotesDeCelda, sustanciasDe, type LotesCelda } from './materia/ley-mundo.js';
 import { Parte, Rol, type Cuerpo, type Kappa, type LoteRef, type Plantilla, type VistaCuerpo } from './materia/tipos.js';
 import { ctxMateriaDe, type Aplicado, type CtxLey, type CtxLeyMateria, type Ley } from './motor/acceso.js';
 import {
@@ -32,7 +33,7 @@ import {
   genDe, refDe, slotDe, type ChunkId, type Col, type Intento, type Ref,
 } from './motor/contratos.js';
 import { cercanos } from './motor/vecinos.js';
-import { TICKS_PER_DAY, type World } from './mundo/tipos.js';
+import type { World } from './mundo/tipos.js';
 import { alarmaEn, alarmaPorAtaque, podarAlarmaLocal, subirAlarma, TAU_ALARMA } from './soa/alarma.js';
 import { COLUMNA_FAUNA, escribirFilaFaunaV23, FAUNA_ANCHO } from './soa/fauna-v23.js';
 import { faunaRegistrada } from './soa/organismos-mundo.js';
@@ -65,6 +66,12 @@ const ID_ANIMAL = /^animal-[a-zA-Z0-9-]{1,110}$/;
  * efectivo (1,7 g por mordisco de lobo); se calibra la superficie de la rotura en ≈20 kJ/kg. */
 const FRACTURA_TEJIDO = 1e-3;
 
+type CausaMuerteFauna = CausaDesgasteFauna | 'depredación' | 'caza humana';
+type MuertesFauna = Record<CausaMuerteFauna, number>;
+const muertesFaunaVacias = (): MuertesFauna => ({
+  'inanición': 0, 'deshidratación': 0, 'exposición': 0, senescencia: 0, 'depredación': 0, 'caza humana': 0,
+});
+
 // ── Estado del dueño ───────────────────────────────────────────────────────────────────────────────────────
 
 interface Fila {
@@ -73,20 +80,25 @@ interface Fila {
   /** Celda al empezar F4 y celda propuesta para el movimiento (−1 = se queda). */
   celda: number; destino: number; dx: number; dy: number;
   fertil: boolean;
+  causaLetal: CausaMuerteFauna | undefined;
   /** m² con que este animal cuenta ahora en `Estado.ocupacion` de su celda (la de su masa en F2, o la de después de comer). */
   huellaContada: number;
 }
-interface Campos { terreno: Col | null; comida: Col | null; agua: Col | null }
+interface Campos { terreno: Col | null; comida: Col | null; agua: Col | null; vegetacion: Col | null }
 interface Estado {
   filas: Map<Animal, Fila>;
+  muertes: MuertesFauna;
   porSlot: Map<number, Fila>;
   plantillas: Map<string, Plantilla>;
   /** J de oxidación por unidad del campo `comida`, medidos en las celdas propias donde hay fauna (media del último F2). */
   jPorComida: number;
+  hojaPorFruto: number;
   /** m² ocupados por celda propia (Σ huellas de los animales de este dueño). */
   ocupacion: Map<number, number>;
   /** Agua bebible desde una celda de tierra por tener una vecina de agua, por tick. */
   aguaVecina: Map<number, number>;
+  aguaPotable: Map<number, number>;
+  aguaAbierta: Map<number, number>;
   partos: Fila[];
   mordiscos: Intento[];
   cruces: { de: Ref; celda: number; nonce: number; huella: number; tickOrigen?: number }[];
@@ -100,18 +112,24 @@ const estados = new WeakMap<World, Estado>();
 function estado(c: CtxLey): Estado {
   let e = estados.get(c.mundo);
   if (!e) estados.set(c.mundo, e = {
-    filas: new Map(), porSlot: new Map(), plantillas: new Map(), jPorComida: 0, ocupacion: new Map(), aguaVecina: new Map(),
-    partos: [], mordiscos: [], cruces: [], paginasFauna: new Set(), orden: [],
+    filas: new Map(), muertes: muertesFaunaVacias(), porSlot: new Map(), plantillas: new Map(), jPorComida: 0, hojaPorFruto: 0, ocupacion: new Map(), aguaVecina: new Map(),
+    aguaPotable: new Map(), aguaAbierta: new Map(), partos: [], mordiscos: [], cruces: [], paginasFauna: new Set(), orden: [],
     lotes: { suelo: REF_NULA, agua: REF_NULA, vida: REF_NULA, aire: REF_NULA },
     buf: new Float64Array(16), campos: null,
   });
   return e;
 }
+/** Bajas de este dueño desde que se abrió su mundo, independientes de la retención de sucesos. */
+export function muertesFaunaPorCausa(mundo: World): Readonly<MuertesFauna> {
+  return { ...(estados.get(mundo)?.muertes ?? muertesFaunaVacias()) };
+}
 function campos(c: CtxLey, e: Estado): Campos {
   const nombres = c.terreno.campos;
   const col = (n: string): Col | null => nombres.includes(n) ? c.terreno.campo(n) : null;
   // Los campos del terreno pueden registrarse tarde (al encender una ley): se resuelven de nuevo si cambió su número.
-  if (!e.campos || (e.campos.terreno === null && nombres.includes('terreno'))) e.campos = { terreno: col('terreno'), comida: col('comida'), agua: col('aguaPotable') };
+  if (!e.campos || (e.campos.terreno === null && nombres.includes('terreno'))) {
+    e.campos = { terreno: col('terreno'), comida: col('comida'), agua: col('aguaPotable'), vegetacion: col('vegetacion') };
+  }
   return e.campos;
 }
 const propia = (c: CtxLey, celda: number): boolean => celda >= 0 && c.terreno.duenoChunk[c.terreno.chunkDe(celda)] === c.hilo;
@@ -179,7 +197,7 @@ const morfologiaDe = (g: readonly number[]): NonNullable<Animal['morphology']> =
 
 const estadoNuevo = (genoma: number[], habituacion: number): EstadoFauna => ({
   genoma, habituacion, miedo: 0, sobresalto: 0, sobresaltoDesde: 0, avance: 0, persigue: 0, huyeDe: 0, pareja: 0,
-  heridoPor: 0, heridoEn: -1, extraido: null,
+  heridoPor: 0, heridoEn: -1, extraido: null, oxidacion: { respiracion: 0, basal: 0 },
 });
 
 /** El fundador cuyos genes se parecen más a los de un animal heredado (y que vive en su mismo medio). Sin leer especie. */
@@ -213,7 +231,7 @@ function convertir(c: CtxLeyMateria, a: Animal): void {
   }
   genoma[GEN.acuatico] = acuatico ? 1 : 0;
   const plantilla = plantillaFauna(c, genoma, k);
-  const cuerpo = crearCuerpo(c, plantilla.id, plantilla.masaAdulta);
+  const cuerpo = fundarCuerpo(c, plantilla.id, plantilla.masaAdulta, 1 - a.hunger, 1 - a.thirst);
   const habituacion = a.habituation ?? 0;
   // En el mismo objeto: la tabla de la fauna (`FaunaSoA`) lleva la ranura del animal por identidad; un objeto nuevo
   // la perdía (baja de la vieja y alta de otra en F6) y la fila de esta ley quedaba apuntando a una ranura muerta.
@@ -252,7 +270,7 @@ function cruzar(c: CtxLey, madre: readonly number[], genoma: Col, base: number):
 
 function nuevaFila(e: Estado, animal: Animal, ref: Ref): Fila {
   const f: Fila = { animal, ref, vista: vistaVacia(), percepcion: percepcionVacia(), yo: yoVacio(), decision: decisionVacia(),
-    celda: -1, destino: -1, dx: 0, dy: 0, fertil: false, huellaContada: 0 };
+    celda: -1, destino: -1, dx: 0, dy: 0, fertil: false, causaLetal: undefined, huellaContada: 0 };
   e.filas.set(animal, f);
   e.porSlot.set(slotDe(ref), f);
   return f;
@@ -304,19 +322,40 @@ function distanciaGeneticaCol(g: readonly number[], col: Col, base: number): num
   return d;
 }
 
-/** Agua que se bebe desde una celda de tierra por tener vecinas de agua (lagos, ríos): la mayor de las vecinas. */
-function aguaVecina(c: CtxLey, e: Estado, cols: Campos, x: number, y: number, celda: number): number {
+/** El vaso propio se lee en F2 del lote vivo. Para destinos ajenos queda la vista publicada por su dueño. */
+function aguaPotable(c: CtxLeyMateria, e: Estado, cols: Campos, celda: number): number {
+  if (!propia(c, celda)) return cols.agua?.[celda] ?? 0;
+  const hecha = e.aguaPotable.get(celda);
+  if (hecha !== undefined) return hecha;
+  const agua = aguaPotableDeCelda(c, celda);
+  e.aguaPotable.set(celda, agua);
+  return agua;
+}
+
+/** Mayor stock bebible de las cardinales del dueño de la celda, para el mismo alcance que usa beberAqui. */
+function aguaVecina(c: CtxLeyMateria, e: Estado, cols: Campos, x: number, y: number, celda: number): number {
   const hecha = e.aguaVecina.get(celda);
   if (hecha !== undefined) return hecha;
   let agua = 0;
-  if (cols.terreno) for (const [dx, dy] of VECINAS) {
+  const terreno = c.terreno, dueno = terreno.duenoChunk[terreno.chunkDe(celda)];
+  for (const [dx, dy] of VECINAS) {
     const v = c.terreno.celda(x + dx, y + dy);
-    if (v >= 0 && cols.terreno[v] === T_AGUA) agua = Math.max(agua, cols.agua?.[v] || 1);
+    if (v >= 0 && terreno.duenoChunk[terreno.chunkDe(v)] === dueno) agua = Math.max(agua, aguaPotable(c, e, cols, v));
   }
   e.aguaVecina.set(celda, agua);
   return agua;
 }
 const VECINAS: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+function aguaAbierta(c: CtxLeyMateria, e: Estado, celda: number): number {
+  const hecha = e.aguaAbierta.get(celda);
+  if (hecha !== undefined) return hecha;
+  const lote = aguaAbiertaDeCelda(c, celda);
+  const hay = lote !== REF_NULA && c.materia.cuantos(lote, sustanciasDe(c).H2O) > 0 ? 1 : 0;
+  e.aguaAbierta.set(celda, hay);
+  return hay;
+}
+const pastoEn = (cols: Campos, e: Estado, celda: number): number =>
+  (cols.comida?.[celda] ?? 0) + (cols.vegetacion?.[celda] ?? 0) * e.hojaPorFruto;
 
 function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
   const a = f.animal, g = a.fauna!.genoma, p = f.percepcion, fr = c.frente, cols = campos(c, e);
@@ -350,8 +389,9 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
       p.nCeldas++;
       cv.celda = celda; cv.x = x; cv.y = y; cv.d = Math.sqrt(d2);
       cv.habitable = habitableEn(codigo, acuatico);
-      cv.comida = cols.comida?.[celda] ?? 0;
-      cv.agua = acuatico ? (codigo === T_AGUA ? 1 : 0) : Math.max(cols.agua?.[celda] ?? 0, aguaVecina(c, e, cols, x, y, celda));
+      cv.comida = pastoEn(cols, e, celda);
+      cv.agua = cv.habitable ? Math.max(aguaPotable(c, e, cols, celda), aguaVecina(c, e, cols, x, y, celda)) : 0;
+      if (acuatico && cv.habitable) cv.agua = Math.max(cv.agua, aguaAbierta(c, e, celda));
       cv.libre = AREA_CELDA - (e.ocupacion.get(celda) ?? 0) + (celda === miCelda ? miHuella : 0);
     }
   }
@@ -367,18 +407,18 @@ const agenteVacio = (): AgenteVisto => ({ ref: REF_NULA, uid: 0, persona: false,
   velocidad: 0, defensa: 0, pareja: false });
 const celdaVacia = (): CeldaVista => ({ celda: -1, x: 0, y: 0, d: 0, comida: 0, agua: 0, habitable: false, libre: 0 });
 
-/** J de oxidación por unidad de `comida`. `digerible` usa κ₀, que deja la carne en ≈ 1 J/kg antes de ponderar la dieta
- * y hace que perseguir incluso a una presa contigua cueste más que comerla. */
+/** J químicos por unidad de pasto, muestreados en celdas ocupadas. La percepción incluye la hoja y el fruto del halo. */
 function medirPasto(c: CtxLeyMateria, e: Estado): void {
   const cols = campos(c, e);
   if (!cols.comida) return;
+  if (e.hojaPorFruto === 0) e.hojaPorFruto = hojaEnUnidadesDeFruto(c);
   let j = 0, comida = 0;
   const vistas = new Set<number>();
   for (const f of e.filas.values()) {
     const celda = c.terreno.celda(f.animal.x, f.animal.y);
     if (vistas.has(celda) || !propia(c, celda)) continue;
     vistas.add(celda);
-    const q = cols.comida[celda] ?? 0;
+    const q = pastoEn(cols, e, celda);
     if (!(q > 0)) continue;
     const vida = lotesDeCelda(c, celda, e.lotes).vida;
     if (vida === REF_NULA || !c.materia.vivo(vida)) continue;
@@ -388,6 +428,11 @@ function medirPasto(c: CtxLeyMateria, e: Estado): void {
 }
 
 // ── F3: elegir ────────────────────────────────────────────────────────────────────────────────────────────
+
+function provisionGestacion(c: CtxLeyMateria, cu: Cuerpo, edad: number): number {
+  // Coste de síntesis más mantenimiento durante el tiempo mínimo que exige esa síntesis.
+  return costeGestacionJ(c, cu) + basalJ(c, cu, 1 / G_SINTESIS, edad);
+}
 
 function prepararYo(c: CtxLeyMateria, f: Fila): void {
   const a = f.animal, fa = a.fauna!, cu = a.cuerpo!, yo = f.yo, v = f.vista;
@@ -399,12 +444,12 @@ function prepararYo(c: CtxLeyMateria, f: Fila): void {
   yo.jPorKgCarne = vt.masa > 0 ? vt.energia / vt.masa : 0;
   const pl = plantillaDe(c, cu), g = cu.gestacion;
   f.fertil = false;
-  if (g || (v.salud >= SALUD_FERTIL && v.masa >= MADUREZ_MASA * pl.masaAdulta)) {
+  if (g || (v.salud >= SALUD_FERTIL && vt.masa >= MADUREZ_MASA * pl.masaAdulta)) {
     const pendiente = g ? sat01(1 - c.materia.vista(g.embrion).masa / pl.m0) : 1;
-    // La proteína y el hueso llegan del digestivo. La reserva solo cubre su parte de la síntesis y el basal que exige gestar.
-    const provision = pendiente * costeGestacionJ(c, cu) + basalJ(c, cu, TICKS_PER_DAY);
+    const provision = pendiente * provisionGestacion(c, cu, a.age);
     f.fertil = !g && provision > 0 && yo.reservaJ >= provision;
     if (provision > 0) yo.hambre = Math.max(yo.hambre, 1 - yo.reservaJ / provision);
+    // Buscar también los átomos que faltan: el combustible por sí solo no sintetiza al embrión.
     if (g) yo.hambre = Math.max(yo.hambre, pendiente);
   }
   yo.fertil = f.fertil;
@@ -471,6 +516,10 @@ function beberAqui(c: CtxLeyMateria, e: Estado, f: Fila, celda: number, tope: nu
   if (!(kg > 0)) return;
   const aqui = lotesDeCelda(c, celda, e.lotes).agua;
   let bebido = aqui !== REF_NULA ? beber(c, cu, aqui, kg) : 0;
+  if (bebido < kg && (f.animal.fauna!.genoma[GEN.acuatico] ?? 0) > 0.5) {
+    const abierta = aguaAbiertaDeCelda(c, celda);
+    if (abierta !== REF_NULA) bebido += beber(c, cu, abierta, kg - bebido);
+  }
   for (const [dx, dy] of VECINAS) {
     if (bebido >= kg) break;
     const v = c.terreno.celda(f.animal.x + dx, f.animal.y + dy);
@@ -566,16 +615,22 @@ function aplicarAdmitido(cl: CtxLey, i: Intento): Aplicado {
 function actuar(c: CtxLeyMateria, e: Estado, f: Fila): void {
   const a = f.animal, fa = a.fauna!, cu = a.cuerpo!, d = f.decision, fr = c.frente;
   f.celda = c.terreno.celda(a.x, a.y); f.destino = -1;
-  metabolizar(c, cu, f.celda, 1);
-  if (cu.gestacion) {
-    const masa = gestar(c, cu, 1), g = cu.gestacion;
-    if (g && masa >= plantillaDe(c, cu).m0) e.partos.push(f);
-    // El aborto devuelve el embrión al digestivo de la madre: espera a que su masa quepa en la celda.
-    else if (g && g.bajoBasalDesde >= 0 && c.tick - g.bajoBasalDesde >= DIAS_ABORTO * TICKS_PER_DAY
-      && c.materia.vista(g.embrion).masa <= margenKg(c, e, f, f.celda)) { abortar(c, cu); contarHuella(e, f, f.celda, masaDe(c, cu)); }
+  if (f.causaLetal) return;
+  const oxidacion = fa.oxidacion ??= { respiracion: 0, basal: 0 };
+  const desgaste = metabolizar(c, cu, f.celda, 1, a.age,
+    { pelaje: fa.genoma[GEN.pelaje] ?? 0, acuatico: (fa.genoma[GEN.acuatico] ?? 0) > 0.5, oxidacion });
+  a.age++;
+  if (desgaste && !funcionVitalFauna(c, cu)) {
+    f.causaLetal = desgaste;
+    if (cu.gestacion && c.materia.vista(cu.gestacion.embrion).masa >= plantillaDe(c, cu).m0) e.partos.push(f);
+    return;
   }
-  // El mantenimiento ya se pagó. Si el tejido adulto sintetiza primero, puede acaparar toda la proteína del tubo.
-  crecer(c, cu, 1, false);
+  if (cu.gestacion) {
+    const masa = gestar(c, cu, 1, a.age, margenKg(c, e, f, f.celda));
+    if (cu.gestacion && masa >= plantillaDe(c, cu).m0) e.partos.push(f);
+  }
+  crecer(c, cu, 1, false, a.age);
+  contarHuella(e, f, f.celda, masaDe(c, cu));
   fa.miedo = d.miedo; fa.habituacion = d.habituacion; fa.huyeDe = d.huyeDe; fa.persigue = d.presaUid; fa.pareja = d.pareja;
   // Contacto con la presa (posiciones del frente): muerde y no se mueve este tick.
   if (d.accion === 'hunt' && d.presa !== REF_NULA) {
@@ -588,8 +643,10 @@ function actuar(c: CtxLeyMateria, e: Estado, f: Fila): void {
   // Concebir con una pareja adyacente que consiente; la madre es quien concibe (las dos pueden, si las dos lo deciden).
   if (d.pareja > 0 && f.fertil && !cu.gestacion) {
     const pr = c.ref(d.pareja), s = pr === REF_NULA ? -1 : slotDe(pr);
-    if (s >= 0 && fr.pareja[s] === 0 && Math.hypot(fr.x[s]! - a.x, fr.y[s]! - a.y) <= 1.5) {
+    if (s >= 0 && fr.pareja[s] === 0 && Math.hypot(fr.x[s]! - a.x, fr.y[s]! - a.y) <= 1.5
+      && reservaJ(c, cu) >= provisionGestacion(c, cu, a.age)) {
       concebir(c, cu, { otro: d.pareja, genoma: cruzar(c, fa.genoma, fr.genoma, s * GENOMA_ANCHO), inicio: c.tick });
+      f.fertil = false;
       a.lastBirth = c.tick;
     }
   }
@@ -634,7 +691,7 @@ function alimentarse(c: CtxLeyMateria, e: Estado, f: Fila): void {
 function reflejar(c: CtxLey, f: Fila): void {
   const a = f.animal, v = f.vista, d = f.decision;
   a.hunger = sat01(v.hambre); a.thirst = sat01(v.sed); a.energy = sat01(v.energia); a.health = sat01(v.salud);
-  a.fatigue = 0; a.age = Math.max(0, c.tick - a.bornAt); a.habituation = a.fauna!.habituacion;
+  a.fatigue = 0; a.habituation = a.fauna!.habituacion;
   a.action = d.accion; a.reason = d.razon; a.target.x = d.tx; a.target.y = d.ty; a.lastDecision = c.tick; a.work = 0;
   const id = d.presaUid > 0 ? c.idDe(d.presaUid) : undefined;
   a.preyId = id !== undefined && id !== a.id && ID_ANIMAL.test(id) ? id : null;
@@ -644,19 +701,20 @@ function reflejar(c: CtxLey, f: Fila): void {
 
 /** Muerte de un animal propio: su cuerpo pasa a un cadáver en su celda, la tabla lo da de baja y, si fue violenta, la
  * alarma sube alrededor. `por` es el id de quien lo mató, si lo hubo. Lo usa también la caza heredada (`harvestAt`). */
-export function matarAnimal(c: CtxLeyMateria, animal: Animal, causa: string, por?: string): void {
+export function matarAnimal(c: CtxLeyMateria, animal: Animal, causa: CausaMuerteFauna, por?: string): void {
   const e = estado(c), f = e.filas.get(animal), cu = animal.cuerpo;
   if (!cu || !f) return;
   const celda = celdaDeMuerte(c, animal.x, animal.y);
   const masa = masaDe(c, cu);
   morir(c, cu, celda);
-  const violenta = por !== undefined || (animal.fauna !== undefined && c.tick - animal.fauna.heridoEn <= 2);
+  const violenta = causa === 'caza humana' || causa === 'depredación';
   if (violenta && propia(c, celda)) alarmaPorAtaque(c, animal.x, animal.y, 1);
   c.baja(f.ref);
   olvidar(e, f);
   animal.health = 0;
   const dyn = c.mundo.animalDynamics;
   dyn.deaths++;
+  e.muertes[causa]++;
   if (causa === 'caza humana') {
     dyn.humanHunts++;
     if (c.params.v23.fauna) count(c.mundo, 'hunts');
@@ -665,19 +723,6 @@ export function matarAnimal(c: CtxLeyMateria, animal: Animal, causa: string, por
   c.suceso({ kind: 'animal', actors: actores, x: animal.x, y: animal.y, text: `Muere un animal de ${Math.round(masa * 10) / 10} kg por ${causa}.`,
     cause: causa, source: 'simulation' });
   c.mundo.animals = c.mundo.animals.filter(x => x !== animal);
-}
-
-function causaDeMuerte(c: CtxLeyMateria, f: Fila): string {
-  const a = f.animal, cu = a.cuerpo!;
-  vistaCuerpo(c, cu, f.vista);
-  if (f.vista.salud <= 0) {
-    if (c.tick - a.fauna!.heridoEn <= 2) {
-      const s = slotDe(c.ref(a.fauna!.heridoPor));
-      return a.fauna!.heridoPor > 0 && c.frente.clase[s] === Clase.Persona ? 'caza humana' : 'depredación';
-    }
-    return f.vista.sed >= f.vista.hambre ? 'deshidratación' : 'inanición';
-  }
-  return c.tick - a.bornAt > vidaMaxima(plantillaDe(c, cu).masaAdulta) ? 'senescencia' : '';
 }
 
 const AQUI_Y_VECINAS: readonly (readonly [number, number])[] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -704,7 +749,7 @@ function nacer(c: CtxLeyMateria, e: Estado, f: Fila): void {
   if (donde < 0) return;
   const genoma = g.genoma.slice(), otro = g.otro, linaje = plantillaDe(c, cu).linaje;
   const cria = parir(c, cu);
-  contarHuella(e, f, c.terreno.celda(madre.x, madre.y), masaDe(c, cu));
+  if (!f.causaLetal) contarHuella(e, f, c.terreno.celda(madre.x, madre.y), masaDe(c, cu));
   e.ocupacion.set(donde, (e.ocupacion.get(donde) ?? 0) + huella(masaDe(c, cria)));
   // El embrión se sintetizó con la plantilla de la madre (el mismo tejido para toda la fauna); su masa adulta y su κ
   // son las de su propio genoma.
@@ -713,7 +758,7 @@ function nacer(c: CtxLeyMateria, e: Estado, f: Fila): void {
   const padre = c.idDe(otro);
   const parents = [madre.id, padre !== undefined && padre !== madre.id && ID_ANIMAL.test(padre) ? padre : `animal-u${otro}`];
   const hijo = animalNuevo(c, { uid, x, y, genoma, cuerpo: cria, linaje, generation: madre.generation + 1, parents });
-  madre.lastBirth = c.tick; madre.lastBirthAge = Math.max(0, c.tick - madre.bornAt);
+  madre.lastBirth = c.tick; madre.lastBirthAge = madre.age;
   c.mundo.animals.push(hijo);
   c.mundo.animalDynamics.births++;
   c.suceso({ kind: 'animal', actors: [...parents, hijo.id], x: hijo.x, y: hijo.y,
@@ -755,7 +800,11 @@ function aplicarGolpear(cl: CtxLey, i: Intento): Aplicado {
       c.materia.liberar(carne);
     }
   }
-  fa.heridoPor = c.frente.uid[slotDe(i.de)] ?? 0; fa.heridoEn = c.tick;
+  if (arrancado > 0 && !f.causaLetal) {
+    const atacante = slotDe(i.de);
+    fa.heridoPor = c.frente.uid[atacante] ?? 0; fa.heridoEn = c.tick;
+    if (!funcionVitalFauna(c, cu)) f.causaLetal = c.frente.clase[atacante] === Clase.Persona ? 'caza humana' : 'depredación';
+  }
   const susto = masa > 0 ? arrancado / masa : 0;
   fa.sobresalto = sobresaltoActual(fa, c.tick) + susto; fa.sobresaltoDesde = c.tick;
   if (propia(c, celda)) subirAlarma(c, celda, susto);
@@ -853,7 +902,8 @@ export const leyFauna: Ley = {
   },
   F2(cl) {
     const c = ctxMateriaDe(cl.mundo), e = estado(c);
-    e.ocupacion.clear(); e.aguaVecina.clear();
+    e.ocupacion.clear(); e.aguaVecina.clear(); e.aguaPotable.clear();
+    e.aguaAbierta.clear();
     for (const f of e.filas.values()) {
       vistaCuerpo(c, f.animal.cuerpo!, f.vista);
       const celda = c.terreno.celda(f.animal.x, f.animal.y);
@@ -882,8 +932,9 @@ export const leyFauna: Ley = {
     e.partos.length = 0;
     for (const f of orden) actuar(c, e, f);
     barajar(c, orden);
-    for (const f of orden) moverse(c, e, f);
+    for (const f of orden) if (!f.causaLetal) moverse(c, e, f);
     for (const f of orden) {
+      if (f.causaLetal) continue;
       alimentarse(c, e, f);
       vistaCuerpo(c, f.animal.cuerpo!, f.vista);
       reflejar(c, f);
@@ -896,14 +947,18 @@ export const leyFauna: Ley = {
     // Antes de encender intentos, F5 resuelve los mordiscos locales que no pasan por la cola A.
     for (const i of e.mordiscos) aplicarGolpear(c, i);
     e.mordiscos.length = 0;
+    for (const f of e.filas.values()) if (f.causaLetal) {
+      contarHuella(e, f, c.terreno.celda(f.animal.x, f.animal.y), 0);
+    }
+    for (const f of e.partos) if (f.causaLetal !== 'depredación' && f.causaLetal !== 'caza humana'
+      && e.filas.get(f.animal) === f) nacer(c, e, f);
+    e.partos.length = 0;
     for (const f of [...e.filas.values()]) {
-      const causa = causaDeMuerte(c, f);
+      const causa = f.causaLetal;
       if (!causa) continue;
       const por = causa === 'caza humana' || causa === 'depredación' ? c.idDe(f.animal.fauna!.heridoPor) : undefined;
       matarAnimal(c, f.animal, causa, por);
     }
-    for (const f of e.partos) if (e.filas.get(f.animal) === f) nacer(c, e, f);
-    e.partos.length = 0;
     admitirCruces(c, e);
     syncFauna(c.mundo.tiles, c.mundo.animals, (x, y) => marcarFauna(c, e, c.terreno.celda(x, y)));
   },

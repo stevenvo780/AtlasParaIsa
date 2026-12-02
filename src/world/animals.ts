@@ -1,4 +1,5 @@
 import type { AnimalAction, AnimalDynamics, AnimalGenes, AnimalMorphology, AnimalSpecies, AnimalView } from '../shared/life.js';
+import { DEMOGRAPHY_TICKS_PER_DAY } from '../shared/demography.js';
 import type { ChronicleEvent, Tile } from '../shared/types.js';
 import { FOOD_PER_ANIMAL } from './ecosystem.js';
 import { SED_POR_UNIDAD } from './ecologia-constantes.js';
@@ -8,6 +9,7 @@ import { MAX_COORDINATE } from './terrain.js';
 import { ley, paramsOf } from './params.js';
 import { ctxMateriaDe, ctxSi, type CtxLeyMateria } from './motor/acceso.js';
 import { extraerEscalar } from './materia/ley-mundo.js';
+import type { OxidacionFauna } from './materia/cuerpo.js';
 import { matarAnimal } from './ley-fauna.js';
 import { tileLookup, verifiedChunkBlocks } from './tile-index.js';
 import { residentFaunaCapacity, residentFastAccess, residentTileReader, type ResidentFastAccess, type ResidentTileReader } from './soa/terreno.js';
@@ -23,6 +25,8 @@ export const MAX_ACTIVE_ANIMALS = 8192;
 export const MAX_ANIMAL_MEMORY = 12;
 export const MEMORY_TTL = 480;
 const MATURITY = 600;
+/** Los fundadores materiales representan adultos de distintas edades ya presentes en la región. */
+const VENTANA_EDAD_FUNDADORA = 2 * DEMOGRAPHY_TICKS_PER_DAY;
 /** V19/R: biomasa que cada progenitor aporta a la cría (0,03 + 0,03 = los 0,06 de la biomasa natal histórica). */
 export const RESERVA_POR_PROGENITOR = 0.03;
 /** V19/R: cota de la reserva de un animal; permite cuatro aportes y es lo que `assertAnimal` valida. */
@@ -57,6 +61,8 @@ interface Point { x: number; y: number; }
 export interface AnimalMemory extends Point { tick: number; food: number; water: number; visited: boolean; }
 export interface Animal extends Omit<AnimalView, 'species'> {
   species: string;
+  /** En fauna material, edad inicial más ticks de metabolismo residente. */
+  age: number;
   bornAt: number; lastBirth: number; lastBirthAge: number; lastDecision: number; lastMove: number;
   target: Point; memory: AnimalMemory[]; work: number; preyId: string | null;
   /** V19/R (`fauna.reservaReproductiva`): biomasa de la dieta apartada para la cría, en [0, `RESERVA_MAXIMA`]. Ausente = 0. */
@@ -82,6 +88,8 @@ export interface EstadoFauna {
   sobresalto: number; sobresaltoDesde: number;
   /** Celdas de movimiento acumuladas y aún no andadas (la velocidad es fraccionaria). */
   avance: number;
+  /** Fracciones aún no transferidas del pulmón y del gasto basal. Persisten al dormir o cambiar de dueño. */
+  oxidacion?: OxidacionFauna;
   persigue: number; huyeDe: number; pareja: number;
   heridoPor: number; heridoEn: number;
   extraido: { que: 'reserva' | 'fibra'; tick: number; por: number } | null;
@@ -257,17 +265,18 @@ export function materializeAnimals(seed: number, tiles: Tile[], tick: number, fa
       || population > 0 && !SPECIES.includes(tile.species!)) throw new Error('Existencias de fauna inválidas.');
     for (let n = 0; n < population; n++) {
       const id = `animal-${seed >>> 0}-${tile.x}-${tile.y}-${n}`;
+      const age = faunaV23 ? MATURITY + hash(seed, `${id}:edad`) % VENTANA_EDAD_FUNDADORA : MATURITY;
       animals.push({ id, species: tile.species!, x: tile.x, y: tile.y, action: 'roam', reason: 'Explora su hábitat con percepción local.',
         hunger: 0.24 + (hash(seed, `${id}:hunger`) % 18) / 100, thirst: 0.2, energy: 0.8, fatigue: 0.12, health: 1,
-        generation: 0, parents: [], genes: genes(seed, id, tile.species!), age: MATURITY, bornAt: tick - MATURITY,
-        lastBirth: tick - MATURITY, lastBirthAge: 0, lastDecision: tick - 12, lastMove: tick - 12,
+        generation: 0, parents: [], genes: genes(seed, id, tile.species!), age, bornAt: tick - age,
+        lastBirth: tick - age, lastBirthAge: 0, lastDecision: tick - 12, lastMove: tick - 12,
         target: { x: tile.x, y: tile.y }, memory: [], work: 0, preyId: null,
         ...(faunaV23 ? { cuerpo: undefined, fauna: undefined, uid: undefined, morphology: undefined, habituation: undefined,
           tends: undefined, lastTended: undefined, lastHunted: undefined } : {}) });
     }
   }
   animals.sort(canonical);
-  assertAnimals(animals, tick, tiles);
+  assertAnimals(animals, tick, tiles, Number.MAX_SAFE_INTEGER, faunaV23);
   return animals;
 }
 
@@ -1237,6 +1246,10 @@ export function assertAnimal(value: unknown, tick: number, faunaV23 = false): as
   const fail = (): never => { throw new Error('Animal individual inválido.'); };
   if (!value || typeof value !== 'object') fail();
   const a = value as Animal, time = (n: number, lower = 0): boolean => Number.isSafeInteger(n) && n >= lower && n <= tick;
+  const edadFundadoraMax = MATURITY + (faunaV23 || a.cuerpo ? VENTANA_EDAD_FUNDADORA - 1 : 0);
+  const oxidacion = a.fauna?.oxidacion;
+  if (oxidacion !== undefined && (!oxidacion || !Number.isFinite(oxidacion.respiracion)
+    || oxidacion.respiracion < 0 || oxidacion.respiracion >= 1 || !Number.isFinite(oxidacion.basal) || oxidacion.basal < 0)) fail();
   assertAnimalTraits(a, tick);
   if (typeof a.id !== 'string' || !/^animal-[a-zA-Z0-9-]{1,110}$/.test(a.id) || !(faunaV23 ? typeof a.species === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(a.species) : especieHeredada(a.species)) || !ACTIONS.includes(a.action)
     || !point(a) || !point(a.target) || typeof a.reason !== 'string' || a.reason.length > 240
@@ -1245,7 +1258,7 @@ export function assertAnimal(value: unknown, tick: number, faunaV23 = false): as
     || !(a.generation === 0 ? a.parents.length === 0 : a.parents.length === 2) || new Set(a.parents).size !== a.parents.length
     || a.parents.some(id => typeof id !== 'string' || !/^animal-[a-zA-Z0-9-]{1,110}$/.test(id) || id === a.id)
     || !a.genes || Object.keys(a.genes).length !== 6 || !['speed','perception','metabolism','carnivory','waterEfficiency','camouflage'].every(k => unit(a.genes[k as keyof AnimalGenes]))
-    || !time(a.bornAt, -MATURITY) || !time(a.lastBirth, a.bornAt) || !time(a.lastDecision, Math.max(-12, a.bornAt)) || !time(a.lastMove, Math.max(-12, a.bornAt))
+    || !time(a.bornAt, -edadFundadoraMax) || !time(a.lastBirth, a.bornAt) || !time(a.lastDecision, Math.max(-12, a.bornAt)) || !time(a.lastMove, Math.max(-12, a.bornAt))
     || !Number.isSafeInteger(a.age) || a.age < 0 || a.age > tick - a.bornAt || !Number.isSafeInteger(a.lastBirthAge) || a.lastBirthAge < 0 || a.lastBirthAge > a.age
     || !Number.isSafeInteger(a.work) || a.work < 0 || a.work > 4
     || !(a.preyId === null || typeof a.preyId === 'string' && /^animal-[a-zA-Z0-9-]{1,110}$/.test(a.preyId) && a.preyId !== a.id)

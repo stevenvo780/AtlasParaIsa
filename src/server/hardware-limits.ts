@@ -308,8 +308,10 @@ export function hostFullHardwareParams(base: WorldParams = DEFAULT_PARAMS, probe
  */
 export function hostOpenWorldParams(base: WorldParams = DEFAULT_PARAMS, probe?: HostHardwareProbe): WorldParams {
   const full = hostFullHardwareParams(base, probe);
+  const { v23 } = full;
   return parseParams({
-    recursos: {
+    // La materia tiene su propio integrador. Cuencas, estaciones y caminos aún alimentan las leyes V23.
+    recursos: v23.materia ? full.recursos : {
       ...full.recursos,
       capacidadBosque: 0.74,
       capacidadPastizal: 0.52,
@@ -318,17 +320,21 @@ export function hostOpenWorldParams(base: WorldParams = DEFAULT_PARAMS, probe?: 
       decaimientoFertilidad: 0.0022,
     },
     agua: { ...full.agua, cuencas: 0.36, memoria: 1 },
-    poblacion: { ...full.poblacion, natalidadVecindad: true, radioVecindadNatalidad: 16 },
-    social: { ...full.social, radioConvivencia: 12, disolucion: 1, maxComunidades: 0, derivaCultural: 1, vinculoEncuentro: 1,
+    // Sin obra, openWorldCaps todavía usa natalidadVecindad como marca del perfil abierto.
+    poblacion: { ...full.poblacion, natalidadVecindad: !v23.natalidad || !v23.obra, radioVecindadNatalidad: 16 },
+    // El grafo V23 sustituye afiliación y disolución. Los actos sociales conservan sus propios parámetros.
+    social: { ...full.social, radioConvivencia: v23.comunidades ? 0 : 12, disolucion: v23.comunidades ? 0 : 1,
+      maxComunidades: 0, derivaCultural: 1, vinculoEncuentro: 1,
       acuerdosMateriales: true, memoriaResultadosDias: 10 },
     conducta: { ...full.conducta, aptitud: 0.85, politicaPeso: 0.8, politicaAutonomia: 0.65,
       aprendizajeCausal: true, memoriaResultadoTicks: 2400 },
-    // V19+V20 completo (`RULES_VERSION 14`): L, S, F, R, M, B, T, E + caminos físicos, poliominós/sinergia y química emergente.
-    fauna: { ...full.fauna, contactoContinuo: true, reservaReproductiva: true, fraccionReservaCria: 0.15, encuentroFertil: true },
-    construccion: { ...full.construccion, modular: true, poliminosYSinergia: true },
+    fauna: { ...full.fauna, contactoContinuo: !v23.fauna, reservaReproductiva: !v23.fauna, fraccionReservaCria: 0.15, encuentroFertil: !v23.fauna },
+    construccion: { ...full.construccion, modular: !v23.obra, poliminosYSinergia: !v23.obra },
     terreno: { ...full.terreno, caminosFisicos: true },
-    quimica: { ...full.quimica, emergente: true },
+    // La química escalar todavía aporta caza y compuestos en los escalones parciales.
+    quimica: { ...full.quimica, emergente: !(v23.obra && v23.fauna) },
     ecologia: { ...full.ecologia, amplitudEstacional: 0.25, periodoEstacionalDias: 20, escalaClimaticaCeldas: 64 },
-    tecnologia: { ...full.tecnologia, evitarNoOp: true, dosisCuanto: 100, mejoraLocal: 0.08, enfriamiento: 240, efectosHerramientas: true, obrasPorPropiedades: true },
+    tecnologia: { ...full.tecnologia, evitarNoOp: !v23.tecnica, dosisCuanto: 100, mejoraLocal: 0.08,
+      enfriamiento: 240, efectosHerramientas: !v23.tecnica, obrasPorPropiedades: !v23.obra },
   }, full);
 }

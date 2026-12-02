@@ -21,6 +21,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hostOpenWorldParams } from '../src/server/hardware-limits.js';
+import { escalon } from '../src/shared/interruptores.js';
 import { digestoCanonico } from '../src/world/digesto.js';
 import { closeEcosystemWorkers } from '../src/world/ecosystem.js';
 import { cloneWorld, createWorld, RULES_VERSION, stepWorld, type World } from '../src/world/index.js';
@@ -215,4 +217,32 @@ test('T171 lente 3: paridad serie/SoA en la semilla 51926', () => {
   const serie = mundoTras(51926);
   const soa = mundoTras(51926, 'motor.soaTerreno=true');
   assert.equal(digestoNormalizado(soa), digestoNormalizado(serie));
+});
+
+test('el perfil abierto V23 conserva los ajustes compartidos y desactiva las leyes sustituidas', () => {
+  const probe = { cpuThreads: () => 4, nvrtcAvailable: () => false };
+  const legado = hostOpenWorldParams(DEFAULT_PARAMS, probe);
+  assert.equal(legado.poblacion.natalidadVecindad, true);
+  assert.equal(legado.social.radioConvivencia, 12);
+  assert.equal(legado.construccion.modular, true);
+  assert.equal(legado.tecnologia.efectosHerramientas, true);
+  assert.equal(legado.quimica.emergente, true);
+
+  const v23 = hostOpenWorldParams(parseParams({ v23: escalon('intentos') }), probe);
+  assert.equal(v23.poblacion.natalidadVecindad, false);
+  assert.equal(v23.social.radioConvivencia, 0);
+  assert.equal(v23.social.disolucion, 0);
+  assert.equal(v23.fauna.contactoContinuo, false);
+  assert.equal(v23.fauna.reservaReproductiva, false);
+  assert.equal(v23.fauna.encuentroFertil, false);
+  assert.equal(v23.construccion.modular, false);
+  assert.equal(v23.construccion.poliminosYSinergia, false);
+  assert.equal(v23.tecnologia.efectosHerramientas, false);
+  assert.equal(v23.tecnologia.obrasPorPropiedades, false);
+  assert.equal(v23.quimica.emergente, false);
+
+  assert.equal(v23.social.acuerdosMateriales, true);
+  assert.equal(v23.agua.cuencas, 0.36);
+  assert.equal(v23.terreno.caminosFisicos, true);
+  assert.equal(v23.ecologia.amplitudEstacional, 0.25);
 });

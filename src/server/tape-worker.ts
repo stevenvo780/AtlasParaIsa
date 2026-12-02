@@ -53,7 +53,7 @@ export function ajustarCadencia(enlace: EnlaceCinta, leidos: bigint, ahora: numb
   return ultimoAtraso;
 }
 
-export type TapeWorkerRequest = { type: 'abrir'; apertura: Apertura; hitosPrevios: readonly Hito[] } | { type: 'corte'; corte: Corte }
+export type TapeWorkerRequest = { type: 'abrir'; apertura: Apertura; hitosPrevios: readonly Hito[]; serieInicial?: SeriePunto } | { type: 'corte'; corte: Corte }
   | { type: 'serie'; epoca: number; punto: SeriePunto }
   | { type: 'flush' | 'close'; id: number } | SucesosFotogramaDirectos;
 export type TapeWorkerReply = { type: 'reply'; id: number; frames: number; latestTick: number; error?: string };
@@ -115,13 +115,13 @@ if (!isMainThread && workerData?.role === 'carta-tape') {
         const disponible = leerFotograma(enlace, leidos, (f, sucesos) => ejecutar(() => {
           if (!escritor || f.epoca !== actual.epoca || f.tick < actual.tMundo) return;
           if (!vista && !f.completo) return;
-          if (f.completo) vista = estadoVista(f.epoca);
+          if (!vista) vista = estadoVista(f.epoca);
           const corte = fotogramaAVista(vista!, f, sucesos, Number(leidos + 1n));
           if (previoBinario >= 0 && f.completo) corte.tilesCambiadas = corte.vista.tiles;
           if (previoBinario >= 0 && f.saltados && corte.t - previoBinario <= PASO_MAXIMO) {
             corte.hitos.push({ t: corte.t, importancia: 1, tipo: 'laguna', laguna: { t0: previoBinario, t1: corte.t } });
           }
-          escritor.registrar(corte, false);
+          escritor.registrar(corte);
           previoBinario = corte.t;
         }), lote);
         if (!disponible || enlaceRoto) break;
@@ -144,7 +144,7 @@ if (!isMainThread && workerData?.role === 'carta-tape') {
   }
   if (cabeceras.length) bucle();
   const timer = setInterval(() => ejecutar(() => {
-    escritor?.flush();
+    escritor?.confirmarPorInactividad();
     ultimoAtraso = ajustarCadencia(enlace, leidos, performance.now(), ultimoAtraso);
   }), FLUSH_MS);
 
@@ -163,6 +163,7 @@ if (!isMainThread && workerData?.role === 'carta-tape') {
       const hitosPrevios = escritor ? message.hitosPrevios : [];
       escritor ??= new EscritorCinta(opciones);
       const epoca = escritor.abrir(apertura, hitosPrevios);
+      if (message.serieInicial) escritor.registrarSerie(apertura.epoca, message.serieInicial);
       previoBinario = -1;
       vista = undefined;
       ultimoError = undefined;

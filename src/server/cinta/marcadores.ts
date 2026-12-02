@@ -6,6 +6,7 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { CINTA, type Marcador, type Nivel } from '../../shared/cinta.js';
 import { TICKS_PER_DAY } from '../../world/mundo/tipos.js';
 import { INDICE_CINTA, type SegmentoCinta } from './catalogo.js';
@@ -70,6 +71,100 @@ export function abrirMarcadores(directorioCinta: string): MarcadoresCinta {
     fijados: ahoraMs => db ? fijadosEn(db, ahoraMs) : [],
     cerrar: () => db?.close(),
   };
+}
+
+type PeticionMarcador = { id: number; perfil: string } | { id: number; marcador: Marcador };
+type RespuestaMarcador = { id: number; valor?: Marcador[]; error?: string };
+
+/** Cola acotada: SQLite puede esperar al escritor, pero nunca en el event loop HTTP. */
+export class ColaMarcadores {
+  private hilo?: Worker;
+  private cerrado = false;
+  private secuencia = 0;
+  private readonly pendientes = new Map<number, {
+    resolver(valor: Marcador[] | undefined): void; rechazar(error: Error): void; timer: NodeJS.Timeout;
+  }>();
+  constructor(private readonly directorio: string) {}
+
+  private iniciar(): Worker {
+    if (this.hilo) return this.hilo;
+    const fuente = import.meta.url.endsWith('.ts');
+    const hilo = new Worker(`
+      const { workerData } = require('node:worker_threads');
+      (async () => {
+        if (workerData.loader) (await import(workerData.loader)).register();
+        await import(workerData.modulo);
+      })().catch(error => setImmediate(() => { throw error; }));
+    `, { eval: true, execArgv: [], name: 'carta-marcadores', workerData: {
+      role: 'carta-marcadores', directorio: this.directorio, modulo: import.meta.url,
+      loader: fuente ? import.meta.resolve('tsx/esm/api') : undefined,
+    } });
+    this.hilo = hilo;
+    hilo.on('message', (m: RespuestaMarcador) => {
+      const pendiente = this.pendientes.get(m.id);
+      if (!pendiente) return;
+      this.pendientes.delete(m.id);
+      clearTimeout(pendiente.timer);
+      if (m.error) pendiente.rechazar(new Error(m.error));
+      else pendiente.resolver(m.valor);
+      if (!this.pendientes.size) hilo.unref();
+    });
+    const fallar = (error: Error) => {
+      if (this.hilo !== hilo) return;
+      this.hilo = undefined;
+      for (const p of this.pendientes.values()) { clearTimeout(p.timer); p.rechazar(error); }
+      this.pendientes.clear();
+      void hilo.terminate();
+    };
+    hilo.on('error', fallar);
+    hilo.on('exit', () => fallar(new Error('El hilo de marcadores terminó.')));
+    return hilo;
+  }
+
+  private pedir(datos: { perfil: string } | { marcador: Marcador }): Promise<Marcador[] | undefined> {
+    if (this.cerrado) return Promise.reject(new Error('La cola de marcadores está cerrada.'));
+    if (this.pendientes.size >= 32) return Promise.reject(new Error('La cola de marcadores está ocupada.'));
+    return new Promise((resolver, rechazar) => {
+      const hilo = this.iniciar(), id = ++this.secuencia;
+      const timer = setTimeout(() => {
+        // Revoca el worker y toda la cola; ningún solicitante queda esperando una respuesta perdida.
+        void this.revocar(new Error('La cola de marcadores no respondió a tiempo.'));
+      }, 10_000);
+      this.pendientes.set(id, { resolver, rechazar, timer });
+      hilo.ref();
+      try { hilo.postMessage({ id, ...datos } satisfies PeticionMarcador); }
+      catch (error) {
+        clearTimeout(timer); this.pendientes.delete(id); rechazar(error);
+        if (!this.pendientes.size) hilo.unref();
+      }
+    });
+  }
+  async leer(perfil: string): Promise<Marcador[]> { return await this.pedir({ perfil }) ?? []; }
+  async guardar(marcador: Marcador): Promise<void> { await this.pedir({ marcador }); }
+  async cerrar(error = new Error('La cola de marcadores está cerrada.')): Promise<void> {
+    this.cerrado = true;
+    await this.revocar(error);
+  }
+  private async revocar(error: Error): Promise<void> {
+    for (const p of this.pendientes.values()) { clearTimeout(p.timer); p.rechazar(error); }
+    this.pendientes.clear();
+    const hilo = this.hilo;
+    this.hilo = undefined;
+    if (hilo) await hilo.terminate();
+  }
+}
+
+if (!isMainThread && workerData?.role === 'carta-marcadores') {
+  parentPort!.on('message', (peticion: PeticionMarcador) => {
+    let marcadores: MarcadoresCinta | undefined;
+    try {
+      marcadores = abrirMarcadores(workerData.directorio);
+      const valor = 'perfil' in peticion ? marcadores.leer(peticion.perfil) : marcadores.guardar(peticion.marcador);
+      parentPort!.postMessage({ id: peticion.id, ...(valor ? { valor } : {}) } satisfies RespuestaMarcador);
+    } catch (error) {
+      parentPort!.postMessage({ id: peticion.id, error: error instanceof Error ? error.message : String(error) } satisfies RespuestaMarcador);
+    } finally { marcadores?.cerrar(); }
+  });
 }
 
 /** Valida un cuerpo de `PUT /api/cinta/marcador`; lanza con un mensaje claro si no es un `Marcador`. */

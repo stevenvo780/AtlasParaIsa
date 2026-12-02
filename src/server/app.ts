@@ -7,7 +7,7 @@ import type { Duplex } from 'node:stream';
 import { gzip, gzipSync } from 'node:zlib';
 import { promisify } from 'node:util';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
-import { TICKS_PER_DAY, createWorld, stepWorld, submitWhisper, validateWhisper, projectWorld, normalizeViewport, cloneWorld, puntoDeRestauracion, fraccionSerial, bindWorldContext, worldContext, closePolicyGpuBatchers, type PuntoDeRestauracion, type World, type FaseMedicion } from '../world/index.js';
+import { TICKS_PER_DAY, createWorld, stepWorld, submitWhisper, validateWhisper, projectWorld, normalizeViewport, cloneWorld, puntoDeRestauracion, fraccionSerial, bindWorldContext, worldContext, closePolicyGpuBatchers, type PuntoDeRestauracion, type World, type Person, type FaseMedicion } from '../world/index.js';
 import { closeEcosystemWorkers } from '../world/ecosystem.js';
 // Registra los percibidores del proceso: con motor.hilos > 1 o motor.gpu, F2 se reparte por la piscina y las tarjetas.
 import { cerrarPercibidores } from '../world/decision/despacho.js';
@@ -18,6 +18,7 @@ import { calcularFraccionSerialReal } from '../world/paralelo/piscina.js';
 export { aceleracionAmdahlTeorica } from '../world/paralelo/piscina.js';
 import { ley, paramsOf, setParams, type WorldParams } from '../world/params.js';
 import { crearMotor } from '../world/motor/coordinador.js';
+import { ctxSi } from '../world/motor/acceso.js';
 import type { Instantanea, TelemetriaMotor } from '../world/motor/contratos.js';
 import { motorConfig } from './hardware-limits.js';
 import { deploymentParams } from './deployment-params.js';
@@ -44,7 +45,7 @@ import { clavesVivasEn } from './regiones-vivas.js';
 
 import { cintaDeMundo } from './cinta/escritor.js';
 import { LectoresCinta, type PeticionCinta, type RespuestaCinta } from './cinta/lector-worker.js';
-import { abrirMarcadores, leerMarcador } from './cinta/marcadores.js';
+import { ColaMarcadores, leerMarcador } from './cinta/marcadores.js';
 import { CINTA, type ChunkReq, type CintaMeta, type Corte, type Hito, type Nivel } from '../shared/cinta.js';
 import { chronicleSerial } from '../world/chronicle-journal.js';
 import { fuenteFotograma, serieDeCinta } from './cinta/fuente.js';
@@ -56,6 +57,33 @@ import { parseWhisperRequest, whisperView } from '../world/whispers.js';
 import { buildWorldDirectory, encodeChunkMinimapCells, WorldMapCache } from './worldmap-service.js';
 import type { DivineWhisper, DivineWhisperRequest, WorldDirectoryResponse, WorldMapChunkSummary, WorldMapResponse } from '../shared/worldmap.js';
 export class HttpError extends Error { constructor(readonly status: number, message: string) { super(message); } }
+/** La consulta puede quedar esperando un dueño pausado; libera siempre el temporizador y el cliente. */
+export async function conPlazoDetalle<T>(consulta: Promise<T>, timeoutMs = 5000): Promise<T> {
+  let temporizador: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([consulta, new Promise<never>((_resolve, reject) => {
+      temporizador = setTimeout(() => reject(new HttpError(503, 'El detalle de la persona no respondió a tiempo.')), timeoutMs);
+    })]);
+  } finally { clearTimeout(temporizador); }
+}
+/** Un dueño parado conserva como máximo 32 solicitudes; los reintentos comparten también el timeout. */
+export class ConsultasDetalle<T> {
+  private epoca = -1;
+  private readonly pendientes = new Map<number, Promise<T>>();
+  constructor(private readonly timeoutMs = 5000, private readonly limite = 32) {}
+  pedir(uid: number, epoca: number, consultar: () => Promise<T>): Promise<T> {
+    if (epoca !== this.epoca) { this.pendientes.clear(); this.epoca = epoca; }
+    const anterior = this.pendientes.get(uid);
+    if (anterior) return anterior;
+    if (this.pendientes.size >= this.limite) return Promise.reject(new HttpError(503, 'Hay demasiados detalles pendientes.'));
+    const consulta = consultar(), resultado = conPlazoDetalle(consulta, this.timeoutMs);
+    this.pendientes.set(uid, resultado);
+    const liberar = () => { if (this.pendientes.get(uid) === resultado) this.pendientes.delete(uid); };
+    // Un timeout no añade otro resolver al motor ni otro listener a su promesa pendiente.
+    void consulta.then(liberar, liberar);
+    return resultado;
+  }
+}
 export interface AppOptions {
   store: Store; password?: string; credentialPath?: string; origin: string;
   commit?: string;
@@ -630,6 +658,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     if (!ley(world, 'guardadoCompleto')) cambiosPendientes.push(captureReplayChange(world, ['events']));
   }
   const motor = config && crearMotor(world, config);
+  const consultasDetalle = new ConsultasDetalle<Person | null>();
   let vistasGlobalesMotor = 0;
   function mundoParaEmision(forzar = false): World {
     if (!motor || !conDuenos) return world;
@@ -646,6 +675,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   let ultimoGuardadoEn: number | null = gateway ? null : loaded?.savedAt ?? null;
   let persistidor: PersistidorGuardado | undefined;
   let pasoEnCurso: Promise<void> | undefined;
+  let reaperturaCintaPendiente = false;
   let guardadoEnVuelo: {
     tick: number;
     fin: Promise<undefined>;
@@ -755,6 +785,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     else if (error) console.warn(`La cinta dejó de grabar: ${error}.`);
   }, () => {
     if (stopped) return;
+    if (pasoEnCurso) { reaperturaCintaPendiente = true; return; }
     try { prepararCinta(); grabarCinta(); }
     catch (error) { recuperarPaso(error, false, tickMotor); }
   }) : undefined;
@@ -859,8 +890,10 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       ultimoGuardado: ultimoGuardadoEn, gpu, recargas, diagnostico, operacion: null, epoca, ultimoTickGuardado };
   }
   let muestreoFallido = false;
+  let ultimoTickMuestreado = -Infinity;
   /** El diagnóstico observa el paso ya confirmado: un fallo suyo no puede saltarse la difusión ni la telemetría. */
   function muestrear(mundo = world): void {
+    ultimoTickMuestreado = mundo.tick;
     try {
       if (options.onEstadoCinta && grabador?.activo && baseDemografia) fijarBaseDemograficaCinta(mundo, baseDemografia);
       muestreador?.paso(mundo, runtime.stepMs);
@@ -926,6 +959,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   }
   function prepararCinta(): void {
     // Reabrir la cinta puede enlazar otra época. El escritor debe haber soltado el corte anterior.
+    if (pasoEnCurso) { reaperturaCintaPendiente = true; return; }
     if (!grabador || failed || aMedioPaso || guardadoEnVuelo) return;
     grabador.comprobarCredito(options.tapeSinCreditoMs);
     const arranque = grabador.iniciar();
@@ -942,14 +976,16 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       }
       epoca = nuevaEpoca;
     }
+    const muestra = mundoParaEmision(true);
+    const baseInicial = demografiaDeCinta(muestra);
     try {
       const motivo = epocaCinta < 0 && respaldo ? 'restauracion' : 'reinicio';
       grabador.abrir({ instanciaId: instanceId!, epoca, tMundo: motor ? tickMotor : world.tick, motivo },
-        epocaCinta < 0 || arranque ? [] : hitosCinta);
+        epocaCinta < 0 || arranque ? [] : hitosCinta,
+        binario ? { t: motor ? tickMotor : world.tick, ...serieDeCinta(muestra, baseInicial, simHz, ctxSi(world)) } : undefined);
     } catch (error) { grabador.fallar(error); return; }
     epocaCinta = epoca;
-    const muestra = mundoParaEmision(true);
-    baseDemografia = demografiaDeCinta(muestra);
+    baseDemografia = baseInicial;
     ultimoPuntoSerie = -1;
     if (binario && motor) {
       try {
@@ -980,6 +1016,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   function grabarCinta(forzar = false): void {
     const enlace = grabador?.activo;
     if (!grabador || !enlace || failed || aMedioPaso || !baseDemografia) return;
+    // Las ranuras ya traen la serie del corte, calculada con la química real de sus dueños.
+    if (binario) return;
     const tick = motor ? tickMotor : world.tick;
     const completo = ultimoCorte < 0;
     const punto = ultimoPuntoSerie < 0 || tick > ultimoPuntoSerie && tick % CINTA.seriePaso === 0;
@@ -1027,6 +1065,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       fondo: { seed: world.seed, cuencas: paramsOf(world).agua.cuencas } }, senal),
   };
   const servicioCinta = () => gateway ? gateway.cinta : cintaDirecta;
+  let colaMarcadores: ColaMarcadores | undefined;
   const reservaVieja = () => world.tick - Math.max(ultimaVista?.tick ?? 0, intentoReserva) >= VISTA_RESERVA_PASOS;
   /** Consultas de solo lectura sobre `world` (biografías, recetas): nunca sobre un mundo a medio paso. */
   function mundoConsultable(): World {
@@ -1035,12 +1074,13 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   }
   async function detallePersona(id: string): Promise<PersonDetail | null> {
     if (gateway) return gateway.person(id);
+    if (stopped || failed) throw new HttpError(503, 'El mundo está en pausa.');
     const mundo = mundoConsultable();
     if (!motor) return enriquecerPersona(mundo, id) ?? null;
     const uid = mundo.people.find(persona => persona.id === id)?.uid;
     if (uid === undefined) return null;
     const epocaConsulta = epoca;
-    const persona = await motor.detalle(uid);
+    const persona = await consultasDetalle.pedir(uid, epocaConsulta, () => motor.detalle(uid));
     return epocaConsulta === epoca && persona
       ? leerDuranteGuardado(() => enriquecerPersona(mundoConsultable(), id, persona) ?? null) : null;
   }
@@ -1338,7 +1378,13 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     let tramo;
     try { tramo = avance.next(); } finally { enPaso = false; anotarOcupado(desde); }
     if (tramo.done) { acabarPaso(); return; }
-    pasoEnCurso = seguirTrasPausa(tramo.value).finally(() => { pasoEnCurso = undefined; });
+    pasoEnCurso = seguirTrasPausa(tramo.value).finally(() => {
+      pasoEnCurso = undefined;
+      if (!reaperturaCintaPendiente || stopped) return;
+      reaperturaCintaPendiente = false;
+      try { prepararCinta(); leerDuranteGuardado(grabarCinta); }
+      catch (error) { recuperarPaso(error, false, tickMotor); }
+    });
     return pasoEnCurso;
 
     function seguirTrasPausa(pausa: Promise<GuardadoConfirmado | ResultadoAutorizacionTicket | undefined>): Promise<void> {
@@ -1609,6 +1655,11 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       catch (error) { recuperarPaso(error, false, tick); return; }
       runtime.stepMs = monotonicNow() - stepStarted;
       if (!conDuenos) muestrear();
+      else if (muestreador && (tickMotor < ultimoTickMuestreado || tickMotor - ultimoTickMuestreado >= 60
+        || lecturaMotor?.tick === tickMotor && tickMotor !== ultimoTickMuestreado)) {
+        // Muestra periódica incluso sin clientes; jamás reúne por cada paso o punto de serie.
+        muestrear(mundoParaEmision(true));
+      }
       runtime.p95StepMs = registrarPaso(runtime.stepMs);
       if (!conDuenos && (tick % CADA_PASOS === 0 || !runtime.natalidad && !ley(world, 'natalidad'))) Object.assign(runtime, resumenVivo(world));
       if (!conDuenos) runtime.activeTiles = world.tiles.length;
@@ -1633,7 +1684,6 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
             runtime.activeTiles = lectura.tiles.length;
           } else {
             // Sin clientes WS directos (incluido dentro de sim-worker): evita reunir todo el mundo cada 250 ms.
-            if (lecturaMotor?.tick === tickMotor) muestrear(lecturaMotor);
             if (ley(world, 'natalidad')) Object.assign(runtime, resumenVivo(world));
             runtime.activeTiles = (motor?.reparto()?.paginas.length ?? 0) * 256;
           }
@@ -1886,16 +1936,16 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
           if (req.method === 'GET') {
             const perfil = url.searchParams.get('perfil');
             if (!perfil || !PERFIL_CINTA.test(perfil)) throw new HttpError(400, 'Perfil de cinta no válido.');
-            const marcadores = abrirMarcadores(directorio);
-            try { return json(res, 200, marcadores.leer(perfil)); } finally { marcadores.cerrar(); }
+            const marcadores = colaMarcadores ??= new ColaMarcadores(directorio);
+            return json(res, 200, await marcadores.leer(perfil));
           }
           const crudo = await body(req);
           let marcador: ReturnType<typeof leerMarcador>;
           try { marcador = leerMarcador(crudo); }
           catch (error) { throw new HttpError(400, error instanceof Error ? error.message : 'Marcador no válido.'); }
           if (!sessions.sessionValid(hash)) throw new HttpError(401, 'La sesión terminó.');
-          const marcadores = abrirMarcadores(directorio);
-          try { marcadores.guardar(marcador); } finally { marcadores.cerrar(); }
+          const marcadores = colaMarcadores ??= new ColaMarcadores(directorio);
+          await marcadores.guardar(marcador);
           return json(res, 200, { ok: true });
         }
         // Cinta: solo lectura, en los hilos lectores (nunca una RPC a la simulación). `/api/tape/*` es el alias del
@@ -2207,7 +2257,9 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
             }
           } finally {
             try {
-              try { await cerrarCinta(); } finally { await lectores?.close(); }
+              try { await cerrarCinta(); } finally {
+                try { await lectores?.close(); } finally { await colaMarcadores?.cerrar(); }
+              }
             } finally {
               try { await muestreador?.vaciar(); }
               catch (error) { console.warn(`La bitácora de invariantes no se pudo escribir: ${error instanceof Error ? error.message : String(error)}`); }

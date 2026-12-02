@@ -3,13 +3,40 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { CatalogoCinta } from '../src/server/cinta/catalogo.js';
-import { abrirMarcadores, leerMarcador, segmentoFijado } from '../src/server/cinta/marcadores.js';
+import { abrirMarcadores, ColaMarcadores, leerMarcador, segmentoFijado } from '../src/server/cinta/marcadores.js';
 import { TICKS_PER_DAY } from '../src/world/mundo/tipos.js';
 
 const PERFIL = 'b2de73dd-8efd-434d-b876-d8ec6084ae46';
 const DIA_MS = 86400_000;
 const AHORA = 20 * DIA_MS;
 const BASE = { perfil: PERFIL, epoca: 0, t: 123, nivel: 2, velocidad: 1, en: AHORA };
+
+test('B1: la espera de BEGIN IMMEDIATE ocurre fuera del hilo HTTP y la cola se cierra limpia', async t => {
+  const ruta = mkdtempSync('/tmp/v24-marcadores-');
+  const catalogo = new CatalogoCinta(ruta), cola = new ColaMarcadores(ruta);
+  t.after(async () => { await cola.cerrar(); catalogo.db.close(); rmSync(ruta, { recursive: true, force: true }); });
+  catalogo.abrir({ instanciaId: 'async', epoca: 0, tMundo: 0, motivo: 'reinicio' });
+  assert.deepEqual(await cola.leer(PERFIL), []);
+  catalogo.db.exec('BEGIN IMMEDIATE');
+  const inicio = performance.now();
+  const escritura = cola.guardar(leerMarcador(BASE));
+  await new Promise<void>(resolve => setTimeout(resolve, 100));
+  const latencia = performance.now() - inicio;
+  catalogo.db.exec('COMMIT');
+  await escritura;
+  assert.ok(latencia < 2000, `el temporizador HTTP respondió en ${latencia} ms con SQLite bloqueado`);
+  assert.deepEqual(await cola.leer(PERFIL), [BASE]);
+  catalogo.db.exec('BEGIN IMMEDIATE');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const vencida = assert.rejects(cola.guardar(leerMarcador({ ...BASE, en: AHORA + 1 })), /no respondió/);
+  t.mock.timers.tick(10_001);
+  await vencida;
+  t.mock.timers.reset();
+  catalogo.db.exec('COMMIT');
+  assert.ok((await cola.leer(PERFIL)).length >= 1, 'un timeout permite abrir un worker nuevo');
+  await cola.cerrar();
+  await assert.rejects(cola.leer(PERFIL), /cerrada/);
+});
 
 test('valida la forma del marcador de navegador', () => {
   assert.deepEqual(leerMarcador({ ...BASE, sobra: true }), BASE);

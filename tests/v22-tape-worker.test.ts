@@ -4,6 +4,8 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { Worker } from 'node:worker_threads';
+import { DatabaseSync } from 'node:sqlite';
+import { INDICE_CINTA } from '../src/server/cinta/catalogo.js';
 import { LectorCinta } from '../src/server/cinta/lector.js';
 import { crearEnlaceCortes, type TapeWorkerMessage, type TapeWorkerReply, type TapeWorkerRequest } from '../src/server/tape-worker.js';
 import type { ChunkResp, Corte } from '../src/shared/cinta.js';
@@ -62,6 +64,12 @@ test('el hilo por puerto devuelve créditos, revoca el enlace al fallar y reabre
   abrir(0, 0);
   assert.deepEqual(await recibir(), { type: 'estado', estado: 'ok', epoca: 0 });
   registrar(corte(1, 0, 0, true));
+  await new Promise<void>(resolve => setTimeout(resolve, 1200));
+  const db = new DatabaseSync(join(directorio, INDICE_CINTA), { readOnly: true });
+  try {
+    assert.equal(db.prepare('SELECT count(*) AS n FROM bloques').get()?.n, 0, 'el reloj de 1 s no cierra bloques incompletos');
+    assert.equal(db.prepare('SELECT count(*) AS n FROM serie').get()?.n, 1, 'el reloj sí confirma los flujos');
+  } finally { db.close(); }
   enviar({ type: 'flush', id: 1 });
   assert.deepEqual(await reply(1), { type: 'reply', id: 1, frames: 1, latestTick: 0 });
   assert.equal(Atomics.load(enlace.creditos, 0), creditos);

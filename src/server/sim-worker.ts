@@ -21,6 +21,16 @@ import { leyesActivas } from '../world/motor/leyes.js';
 const clamp = (n: number, max = 1): number => Math.max(0, Math.min(max, n));
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** Revoca antes de soltar el SAB; ambos hilos dejan de retener sesiones caducadas. */
+export function podarSesiones(sesiones: Map<string, { expires: number; flag: Int32Array }>,
+  validas?: Set<string>, ahora = Date.now()): void {
+  for (const [id, sesion] of sesiones) if (sesion.expires <= ahora) {
+    Atomics.store(sesion.flag, 0, 0);
+    sesiones.delete(id);
+    validas?.delete(id);
+  }
+}
+
 function specialty(person: Person): string {
   const names: Record<string, string> = { explore: 'exploración', eat: 'recolección de alimento', forage: 'cosecha y provisión', drink: 'búsqueda de agua', hunt: 'caza', rest: 'recuperación', share: 'cuidado', gather: 'materiales', farm: 'cultivo', build: 'construcción', cooperate: 'cooperación' };
   const practiced = Object.entries(person.activity).filter(([, count]) => count >= 3).sort((a, b) => b[1] - a[1]).slice(0, 2);
@@ -228,7 +238,7 @@ import { readWorldInstance } from './world-instance.js';
 import { projectAnimal } from '../world/animals.js';
 import { crearEnlaceCortes, type TapeWorkerMessage, type TapeWorkerRequest, type TapeWorkerReply } from './tape-worker.js';
 import { enlaceCinta, regionesRanura, type DescriptorEnlace } from '../shared/fotograma.js';
-import type { Apertura, Hito } from '../shared/cinta.js';
+import type { Apertura, Hito, SeriePunto } from '../shared/cinta.js';
 import { registrar } from '../world/invariantes.js';
 import { enlazarSucesosDirectos } from '../world/motor/fotograma.js';
 import type { AppOptions, SaludServidor } from './app.js';
@@ -595,8 +605,8 @@ export class GrabadorCinta {
     } catch (error) { this.fallar(error); }
   }
 
-  abrir(apertura: Apertura, hitosPrevios: readonly Hito[]): void {
-    this.enviar({ type: 'abrir', apertura, hitosPrevios });
+  abrir(apertura: Apertura, hitosPrevios: readonly Hito[], serieInicial?: SeriePunto): void {
+    this.enviar({ type: 'abrir', apertura, hitosPrevios, serieInicial });
   }
 
   private confirmarApertura(): void {
@@ -728,11 +738,17 @@ async function runSimulation(options: SimWorkerOptions) {
   const cpuPersistidor = process.env.CARTA_GUARDADO_CPU_PERSISTIDOR?.trim();
   const store = new Store(options.worldPath, opcionesStore);
   let closing = false;
-  const sessionFlags = new Map<string, Int32Array>();
+  const sessionFlags = new Map<string, { expires: number; flag: Int32Array }>();
+  const limpiarSesiones = setInterval(() => podarSesiones(sessionFlags), 60_000);
+  limpiarSesiones.unref();
+  port.once('close', () => clearInterval(limpiarSesiones));
   const realSessionValid = store.sessionValid.bind(store);
-  store.sessionValid = hash => (!sessionFlags.has(hash) || Atomics.load(sessionFlags.get(hash)!, 0) === 1) && realSessionValid(hash);
+  store.sessionValid = hash => {
+    podarSesiones(sessionFlags);
+    return (!sessionFlags.has(hash) || Atomics.load(sessionFlags.get(hash)!.flag, 0) === 1) && realSessionValid(hash);
+  };
   const initialSessions = (store.db.prepare('SELECT hash,expires FROM sessions WHERE expires>?').all(Date.now()) as { hash: string; expires: number }[])
-    .map(row => { const validity = new SharedArrayBuffer(4); const flag = new Int32Array(validity); flag[0] = 1; sessionFlags.set(row.hash, flag); return { ...row, validity }; });
+    .map(row => { const validity = new SharedArrayBuffer(4); const flag = new Int32Array(validity); flag[0] = 1; sessionFlags.set(row.hash, { expires: row.expires, flag }); return { ...row, validity }; });
   let observer: ReturnType<typeof createTileObserver> | undefined;
   const turbo = !!options.turbo || options.tickMs === 0;
   const espejoSiempre = options.espejoSiempre ?? process.env.CARTA_ESPEJO_SIEMPRE === '1';
@@ -925,6 +941,7 @@ async function runSimulation(options: SimWorkerOptions) {
     port.on('message', (message: SimRpc | SimControl) => { void handle(message); });
     publicarOperacion(null);
     port.postMessage({ type: 'ready', sessions: initialSessions });
+    initialSessions.length = 0;
   } catch (error) {
     try { await app?.close(); } finally { store.close(); }
     throw error;
@@ -957,7 +974,7 @@ async function runSimulation(options: SimWorkerOptions) {
         case 'start': app!.start(); break;
         case 'login': {
           const [hash, expires, validity] = args as [string, number, SharedArrayBuffer];
-          await despuesDeGuardados(() => { store.addSession(hash, expires); sessionFlags.set(hash, new Int32Array(validity)); });
+          await despuesDeGuardados(() => { store.addSession(hash, expires); podarSesiones(sessionFlags); sessionFlags.set(hash, { expires, flag: new Int32Array(validity) }); });
           break;
         }
         case 'logout': {

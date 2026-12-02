@@ -15,10 +15,19 @@ import { clavesVivasEn } from './regiones-vivas.js';
 import { cintaDeMundo } from './cinta/escritor.js';
 import { LectoresCinta } from './cinta/lector-worker.js';
 import { CINTA } from '../shared/cinta.js';
-import { projectMirrorTile, TURBO_MIRROR_MS, type MirrorUpdate, type OperacionWorker, type PulsoWorker, type SessionMirror, type SimControl, type SimReply, type SimRpc, type SimWorkerOptions, type TrazaObservador } from './sim-worker.js';
+import { podarSesiones, projectMirrorTile, TURBO_MIRROR_MS, type MirrorUpdate, type OperacionWorker, type PulsoWorker, type SessionMirror, type SimControl, type SimReply, type SimRpc, type SimWorkerOptions, type TrazaObservador } from './sim-worker.js';
 import type { RuntimeStats, Tile, Viewport, WorldView } from '../shared/types.js';
 import type { TelemetriaMotor } from '../world/motor/contratos.js';
 import type { World } from '../world/index.js';
+
+export function estructuraVisible(s: NonNullable<WorldView['structures']>[number], v: Viewport): boolean {
+  const visible = (p: { x: number; y: number }) => p.x >= v.x - 1 && p.y >= v.y - 1
+    && p.x < v.x + v.width + 1 && p.y < v.y + v.height + 1;
+  if (visible(s) || s.cells?.some(visible)) return true;
+  const huella = s.footprint;
+  return !!huella && s.x < v.x + v.width + 1 && s.y < v.y + v.height + 1
+    && s.x + huella.width > v.x - 1 && s.y + huella.height > v.y - 1;
+}
 
 export interface WorkerGatewayOptions extends GatewayAppOptions, SimWorkerOptions {
   /** Solo pruebas: demora asíncrona dentro de `applyMirror` para verificar contrapresión de 1 espejo en vuelo. */
@@ -160,6 +169,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
     for (const call of calls.values()) call.reject(error);
     calls.clear();
     for (const session of sessions.values()) Atomics.store(session.flag, 0, 0);
+    sessions.clear();
     validSessionHashes.clear();
     events.emit('workerError', error);
     if (mirror) transport.broadcast();
@@ -167,7 +177,8 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
   function valid(hash: string) {
     const session = sessions.get(hash);
     if (fatal || !validSessionHashes.has(hash) || !session || session.expires <= Date.now() || Atomics.load(session.flag, 0) !== 1) {
-      validSessionHashes.delete(hash); return false;
+      if (session) Atomics.store(session.flag, 0, 0);
+      sessions.delete(hash); validSessionHashes.delete(hash); return false;
     }
     return true;
   }
@@ -222,7 +233,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
     const visible = (p: { x: number; y: number }, margin = 0) => p.x >= v.x - margin && p.y >= v.y - margin
       && p.x < v.x + v.width + margin && p.y < v.y + v.height + margin;
     const people = source.people.filter(p => visible(p, 1)), visibleIds = new Set(people.map(p => p.id));
-    const structures = [...source.structures ?? [], ...[...chunks.values()].flatMap(c => c.structures ?? legacyStructures(c.tiles, c.lastTick))].filter(s => visible(s, 1));
+    const structures = [...source.structures ?? [], ...[...chunks.values()].flatMap(c => c.structures ?? legacyStructures(c.tiles, c.lastTick))].filter(s => estructuraVisible(s, v));
     const blueprintIds = new Set(structures.map(s => s.blueprintId));
     return { ...source, width: v.width, height: v.height, originX: v.x, originY: v.y, tiles, people,
       ...(source.lotes && { lotes: source.lotes.filter(l => visible(l)) }),
@@ -241,6 +252,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
       addSession(hash, expires) {
         if (!isReady || closing || fatal) throw new HttpError(503, 'El mundo todavía no está disponible.');
         const flag = new Int32Array(new SharedArrayBuffer(4)); flag[0] = 1;
+        podarSesiones(sessions, validSessionHashes);
         sessions.set(hash, { expires, flag }); validSessionHashes.add(hash);
         sessionWrite('login', hash, expires, flag.buffer);
       },
@@ -317,7 +329,10 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
         observerOnly: options.observerOnly,
         espejoSiempre: options.espejoSiempre } satisfies SimWorkerOptions } });
   let workerExited = false;
+  const limpiarSesiones = setInterval(() => podarSesiones(sessions, validSessionHashes), 60_000);
+  limpiarSesiones.unref();
   const exited = new Promise<void>(resolve => worker.once('exit', code => {
+    clearInterval(limpiarSesiones);
     workerExited = true;
     if (!closing || calls.size) fail(new Error(`Simulation worker exited (code ${code}).`));
     resolve();
@@ -437,6 +452,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
     close() {
       if (closePromise) return closePromise;
       closing = true;
+      clearInterval(limpiarSesiones);
       closePromise = (async () => {
         try {
           await transport.close();

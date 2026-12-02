@@ -1,9 +1,7 @@
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import { CINTA, type ChunkReq, type ChunkResp, type Nivel } from '../../src/shared/cinta.js';
-import type { WorldView } from '../../src/shared/types.js';
 import { normalizeViewport } from '../../src/world/spatial.js';
 
 const USO = 'Uso: node --import tsx scripts/lab/servir-demo.mts <directorio-de-demo> [puerto=3130] [cliente-compilado=dist/client]';
@@ -18,16 +16,6 @@ interface Demo {
   descripcion: string;
   api(url: URL): RespuestaApi | undefined;
   cerrar?(): void;
-}
-
-interface LoteCorte { id: string; sustancia: string; masaKg: number }
-interface Corte {
-  tick: number;
-  slot: number;
-  pavimento: number;
-  lotes: LoteCorte[];
-  digest: string;
-  digestGuardado: string;
 }
 
 function json(status: number, cuerpo: unknown): RespuestaApi {
@@ -79,83 +67,6 @@ function abrirCliente(raiz: string, pathname: string): { mime: string; contenido
   }
 }
 
-function objeto(valor: unknown): valor is Record<string, unknown> {
-  return valor !== null && typeof valor === 'object' && !Array.isArray(valor);
-}
-
-function huella(valor: unknown): valor is string {
-  return typeof valor === 'string' && /^[a-f0-9]{64}$/.test(valor);
-}
-
-function esLote(valor: unknown): valor is LoteCorte {
-  return objeto(valor) && typeof valor.id === 'string' && /^\d+$/.test(valor.id)
-    && typeof valor.sustancia === 'string' && valor.sustancia.trim().length > 0
-    && typeof valor.masaKg === 'number' && Number.isFinite(valor.masaKg) && valor.masaKg > 0;
-}
-
-function esCorte(valor: unknown): valor is Corte {
-  return objeto(valor) && typeof valor.tick === 'number' && Number.isSafeInteger(valor.tick) && valor.tick >= 0
-    && (valor.slot === 0 || valor.slot === 1 || valor.slot === 2)
-    && typeof valor.pavimento === 'number' && valor.pavimento >= 0 && valor.pavimento <= 1
-    && huella(valor.digest) && huella(valor.digestGuardado)
-    && Array.isArray(valor.lotes) && valor.lotes.every(esLote)
-    && new Set(valor.lotes.map(lote => lote.id)).size === valor.lotes.length;
-}
-
-function leerCorte(raiz: string, nombre: string): Buffer {
-  const real = realpathSync(join(raiz, nombre));
-  if (!real.startsWith(raiz + sep) || !statSync(real).isFile()) throw new Error(`Archivo inválido: ${nombre}.`);
-  return readFileSync(real);
-}
-
-function verificarVista(cuerpo: Buffer, corte: Corte, x: number, y: number): void {
-  if (createHash('sha256').update(cuerpo).digest('hex') !== corte.digest) {
-    throw new Error(`La huella del corte ${corte.tick} no coincide.`);
-  }
-  const vista = JSON.parse(cuerpo.toString('utf8')) as WorldView | null;
-  if (vista?.tick !== corte.tick || !Array.isArray(vista.tiles)) throw new Error(`Vista inválida para el corte ${corte.tick}.`);
-
-  const foco = vista.tiles.filter(tile => tile?.x === x && tile.y === y);
-  if (foco.length !== 1 || foco[0]!.paved !== corte.pavimento) {
-    throw new Error(`El pavimento del foco no coincide en el corte ${corte.tick}.`);
-  }
-  if (!corte.lotes.length) return;
-  if (!Array.isArray(vista.lotes) || !Array.isArray(vista.sustancias)) {
-    throw new Error(`Faltan los lotes o su catálogo en el corte ${corte.tick}.`);
-  }
-  const catalogo = new Set(vista.sustancias.map(sustancia => sustancia?.id));
-  const piezas = vista.lotes.filter(lote => lote?.rol === 'pieza' && lote.x === x && lote.y === y && catalogo.has(lote.principal));
-  for (const lote of corte.lotes) {
-    const indice = piezas.findIndex(pieza => pieza.masa === lote.masaKg);
-    if (indice < 0) throw new Error(`La masa de un lote del foco no coincide en el corte ${corte.tick}.`);
-    piezas.splice(indice, 1);
-  }
-}
-
-function abrirCortes(directorio: string): Demo {
-  const manifiesto: unknown = JSON.parse(leerCorte(directorio, 'cortes.json').toString('utf8'));
-  if (!objeto(manifiesto) || manifiesto.version !== 1 || !huella(manifiesto.fuenteSha256)
-    || !objeto(manifiesto.foco) || typeof manifiesto.foco.x !== 'number' || !Number.isSafeInteger(manifiesto.foco.x)
-    || typeof manifiesto.foco.y !== 'number' || !Number.isSafeInteger(manifiesto.foco.y)
-    || !Array.isArray(manifiesto.cortes) || manifiesto.cortes.length !== 2) {
-    throw new Error('El manifiesto de cortes es inválido.');
-  }
-  const { x, y } = manifiesto.foco;
-  const [antes, despues] = manifiesto.cortes;
-  if (!esCorte(antes) || !esCorte(despues) || antes.tick >= despues.tick || antes.slot === despues.slot) {
-    throw new Error('El manifiesto debe contener dos cortes ordenados de distintos slots.');
-  }
-  const rutas = new Map<string, RespuestaApi>();
-  rutas.set('/api/session', json(200, { authenticated: true, observerOnly: true, archiveMode: true, archiveCuts: true }));
-  rutas.set('/api/cortes', json(200, { version: 1, foco: { x, y }, cortes: [antes, despues], fuenteSha256: manifiesto.fuenteSha256 }));
-  for (const corte of [antes, despues]) {
-    const cuerpo = leerCorte(directorio, `${corte.tick}.json`);
-    verificarVista(cuerpo, corte, x, y);
-    rutas.set(`/api/cortes/${corte.tick}`, { status: 200, cuerpo });
-  }
-  return { descripcion: `cortes ${antes.tick} y ${despues.tick}`, api: url => rutas.get(url.pathname) };
-}
-
 async function abrirCinta(directorio: string): Promise<Demo> {
   const manifiesto = JSON.parse(readFileSync(join(directorio, 'demo.json'), 'utf8')) as { version?: number; epoca?: number; t0?: number; t1?: number };
   const { LectorCinta } = await import('../../src/server/cinta/lector.js');
@@ -202,8 +113,7 @@ async function abrirCinta(directorio: string): Promise<Demo> {
 async function servir(directorio: string, puerto: number, cliente: string): Promise<void> {
   const raiz = realpathSync(cliente);
   if (!abrirCliente(raiz, '/')) throw new Error('Falta el index.html del cliente compilado.');
-  const cortes = existsSync(join(directorio, 'cortes.json'));
-  const demo = cortes ? abrirCortes(directorio) : await abrirCinta(directorio);
+  const demo = await abrirCinta(directorio);
   try {
     const host = `127.0.0.1:${puerto}`;
     const origen = `http://${host}`;
@@ -223,10 +133,6 @@ async function servir(directorio: string, puerto: number, cliente: string): Prom
         if (respuesta) return responderApi(respuesta);
         const estatico = abrirCliente(raiz, url.pathname);
         if (estatico) return responder(req, res, 200, estatico.mime, estatico.contenido);
-        if (cortes && url.pathname === '/favicon.ico') {
-          res.writeHead(204);
-          return res.end();
-        }
         return responderApi(json(404, { error: 'Ruta no encontrada.' }));
       } catch (error) {
         if (error instanceof URIError) return responderApi(json(400, { error: 'URL inválida.' }));

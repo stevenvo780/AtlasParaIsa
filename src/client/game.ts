@@ -12,12 +12,12 @@ import { Connection, type ConnectionStatus } from './connection.js';
 import { Landscape, type Selection, type VinculoMapa } from './landscape.js';
 import { ClientTileCache } from './tile-cache.js';
 import { actions, phases, terrains, biomes, deathCauses, icon, esc, number, percentage } from './ui-catalog.js';
-import { meter, deathHistory, animalSilhouette, blueprintCard, personBlueprint, structureCard, resourceQuantity, inheritedAndLearned, destinationLink, faunaFicha, materiaTeselaFicha, lotesFicha, lotesDeCelda, fichaMateriales, necesidadesPersona, necesidadesAnimal } from './inspector-view.js';
+import { aPaleta, rgbDeEntero } from './terrain-field.js';
+import { meter, deathHistory, animalSilhouette, blueprintCard, personBlueprint, structureCard, resourceQuantity, inheritedAndLearned, destinationLink, faunaFicha, materiaTeselaFicha, lotesFicha, lotesDeCelda, fichaMateriales, necesidadesPersona, necesidadesAnimal, lineaNivel, formulaDe, datoAusente } from './inspector-view.js';
 import { applyObserverOnly, OBSERVER_NOTE, worldShell } from './world-shell.js';
 import { DvrPlayer, PerfilCinta, crearRedCinta, leerEscenaArchivo, type DvrFrameInfo, type DvrState } from './dvr-player.js';
-import { DetalleCinta, personaDeDetalleExactoParaContexto, personaYaCompleta, type ContextoDetalle } from './detalle-cinta.js';
+import { DetalleCinta, personaDeDetalleExactoParaContexto, personaYaCompleta, sePuedePedir, type ContextoDetalle } from './detalle-cinta.js';
 import { mountDvrBar, type DvrBarController } from './dvr-bar.js';
-import { mountArchiveCuts } from './archivo-cortes.js';
 import { telemetryKpis, viewportCensusText, renderLifeTelemetry, renderLandTelemetry, renderCommunityTelemetry, renderPersonTelemetry, renderAnimalTelemetry, renderTileTelemetry, renderChemistryTelemetry, luzMundo, datosGrafo, grafoComunidades, histogramaTamanos, type GrafoDibujado, type HudNav } from './telemetry-hud.js';
 import { anotarCiclo, cicloVacio, leerMateria, renderPanelMateria } from './panel-materia.js';
 import { firmaMotor, luzMotor, pedirTelemetria, renderPanelMotor, vistaMotor, type LuzSalud, type TelemetriaRecibida } from './panel-motor.js';
@@ -63,7 +63,7 @@ const detalleCinta = new DetalleCinta({
   },
   contexto: () => contextoDetalle(),
   avisar: texto => message(texto),
-  alCambiar: () => { inspectorSignature = ''; if (world && selected.kind === 'person') renderInspector(); },
+  alCambiar: () => { inspectorSignature = ''; if (world) renderInspector(); },
 });
 let dvrBar: DvrBarController | null = null;
 let dvrResize: ResizeObserver | null = null;
@@ -72,10 +72,10 @@ let tapeRetry: ReturnType<typeof setTimeout> | null = null;
 let tapeStartup: 'idle' | 'loading' | 'unavailable' = 'idle';
 let tapeViewport: Viewport | null = null;
 let lastTapeHudAt = 0;
-let archiveCuts: ReturnType<typeof mountArchiveCuts> | null = null;
 /** V21: el servidor sólo deja observar (sin órdenes ni gestos): la UI de dirección e intervención no existe. */
 let observerOnly = false;
-interface SessionFlags { tapeEnabled?: boolean; observerOnly?: boolean; archiveMode?: boolean; archiveCuts?: boolean }
+let agencyEnabled = false;
+interface SessionFlags { tapeEnabled?: boolean; observerOnly?: boolean; archiveMode?: boolean; agencyEnabled?: boolean }
 let landscape: Landscape | null = null;
 /** V18: última verdad de teselas recibida (256 trozos); la cámara pinta lo ya visitado sin esperar al servidor. Se vacía al salir o cambiar de mundo. */
 // V24: 640 trozos de 16×16 (≈ 164 k teselas): alejar al zoom mínimo (≈ 480×270 teselas a 1080p) cabe sin expulsar lo visible.
@@ -203,7 +203,7 @@ function registrarVisitaPresente(current: WorldView): void {
   }
 }
 function stopSound(): void { soundEnabled = false; soundBusy = false; soundscape.stop(); document.getElementById('sound-toggle')?.setAttribute('aria-pressed', 'false'); }
-function clean(): void { archiveCuts?.destroy(); archiveCuts = null; stopClientUi(); stopTape(); observerOnly = false; tileCache.clear(); activeLayers = clearLayers(); saveVisit(); connection?.stop(); landscape?.destroy(); stopSound(); connection = null; landscape = null; world = null; pending = false; following = false; control = 'inspect'; populationSignature = ''; capasV23Firma = ''; inspectorSignature = ''; statsSignature = ''; if (statsTrailing) { clearTimeout(statsTrailing); statsTrailing = null; } focusedCommunity = null; statsTab = 'life'; populationKind = 'people'; }
+function clean(): void { stopClientUi(); stopTape(); observerOnly = false; agencyEnabled = false; tileCache.clear(); activeLayers = clearLayers(); saveVisit(); connection?.stop(); landscape?.destroy(); stopSound(); connection = null; landscape = null; world = null; pending = false; following = false; control = 'inspect'; populationSignature = ''; capasV23Firma = ''; inspectorSignature = ''; statsSignature = ''; if (statsTrailing) { clearTimeout(statsTrailing); statsTrailing = null; } focusedCommunity = null; statsTab = 'life'; populationKind = 'people'; }
 
 function loginScreen(message = ''): void {
   clean(); root.innerHTML = `<main class="entry-page"><div class="entry-monogram">${icon.leaf}<span>UN MUNDO PRIVADO POR DESCUBRIR</span></div><section class="entry-card" aria-labelledby="entry-title"><div class="letter-stamp" aria-hidden="true">I<span>PARA TI</span></div><p class="eyebrow">UN LUGAR PARA ENCONTRARNOS</p><h1 id="entry-title">Una carta<br>para <em>Isa.</em></h1><p class="entry-intro">Un mundo que crece.<br>Muchas vidas. Tu forma de recorrerlo.</p><form id="login-form"><label for="password">Contraseña privada</label><input id="password" name="password" type="password" autocomplete="current-password" required placeholder="La llave de este lugar"><button class="button primary entry-submit" type="submit">Entrar a la carta ${icon.arrow}</button><p id="login-error" class="form-message" role="status">${esc(message)}</p></form><div class="entry-footnote">${icon.leaf}<span>Lo pequeño también puede contener un mundo.</span></div></section><p class="entry-footer">UNA CARTA PARA ISA · ACCESO PRIVADO</p></main>`;
@@ -239,7 +239,6 @@ function enterWorld(flags: SessionFlags = {}): void {
   clean();
   tapeViewport = null;
   personaInspeccionada = null;
-  if (flags.archiveCuts) flags = { ...flags, archiveMode: true };
   sessionFlags = flags;
   visita = null; status = 'connecting'; cronica.clear(); evidenceDirty = true; hitosGuardados = []; journalFilter = 'todo';
   root.innerHTML = worldShell();
@@ -253,23 +252,18 @@ function enterWorld(flags: SessionFlags = {}): void {
     tapeViewport = viewport;
     connection?.setViewport(viewport);
     dvr?.setViewport(viewport);
-  }, () => { following = false; renderControls(); }, { modo, cutArchive: !!flags.archiveCuts });
+  }, () => { following = false; renderControls(); }, { modo });
   landscape.setTileCache(tileCache);
   // T036(a): en observador el mundo llega cada 5 s (el servidor acota a 1000 ms) y el terreno se
   // dibuja en Canvas 2D: ni WebGL2 ni una cadencia que un móvil lento no puede sostener.
   if (modo === 'observador') connection?.suscribir(5000);
   startClientUi(); wire(); wireClientUi();
-  observerOnly = !!(flags.observerOnly || flags.archiveMode); applyObserverOnly(document, observerOnly);
+  agencyEnabled = !!flags.agencyEnabled && !flags.archiveMode;
+  observerOnly = !!((flags.observerOnly && !agencyEnabled) || flags.archiveMode); applyObserverOnly(document, observerOnly);
   if (flags.archiveMode) {
     for (const control of ['logout-button', 'world-minimap', 'whisper-toggle', 'salud-chip', 'salud-indicador']) el(control).hidden = true;
   }
-  if (flags.archiveCuts) {
-    el('game').setAttribute('aria-label', 'Cortes guardados del mundo');
-    el('map-loading').hidden = true;
-    el('sound-toggle').hidden = true;
-    archiveCuts = mountArchiveCuts(el('dvr-bar'), receiveArchiveCut, () => loginScreen('La sesión terminó. Vuelve a entrar para ver la carta.'));
-    renderStatus();
-  } else if (flags.tapeEnabled || flags.archiveMode) startTape(!flags.archiveMode);
+  if (flags.tapeEnabled || flags.archiveMode) startTape(!flags.archiveMode);
   connection?.start();
 }
 
@@ -432,7 +426,10 @@ function tapeShortcut(event: KeyboardEvent): void {
 type Drawer = NotebookPage;
 function drawer(name: Drawer, open?: boolean): void {
   const next = notebook?.show(name, open) ?? false;
-  if (name === 'inspector') { if (next) refrescarDetalleCinta(); else detalleCinta.olvidarVista(); }
+  if (name === 'inspector') {
+    if (next) { renderInspector(); refrescarDetalleCinta(); }
+    else detalleCinta.olvidarVista();
+  }
   if (next && mobile()) { el('layers-popover').hidden = true; el('layers-toggle').setAttribute('aria-expanded', 'false'); }
   if (name === 'whisper' && !next && pickingWhisper) setPickingWhisper(false);
   syncPickingMode();
@@ -510,6 +507,9 @@ function pick(selection: Selection): void {
   inspectorSignature = ''; renderInspector(); drawer('inspector', true);
 }
 function person(): PersonView | undefined { return world?.people.find(p => p.id === activePersonId); }
+function direccionBloqueada(): boolean {
+  return observerOnly || esHistoria() || !world || !!world.paused || status !== 'live' || pending || selected.kind !== 'person' || !person();
+}
 function focusTile(x: number, y: number): void {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
   following = false; control = 'inspect'; landscape?.focusTile(x, y); renderControls();
@@ -552,7 +552,15 @@ function wire(): void {
       pick({ kind: 'tile', x: Math.floor(x), y: Math.floor(y) });
     }
   });
-  el('inhabitant-card').addEventListener('click', event => { const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-parent]'); if (button) choosePerson(button.dataset.parent!); });
+  el('inhabitant-card').addEventListener('click', event => {
+    const agenciaBtn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-agency]');
+    if (agenciaBtn && agencyEnabled && !direccionBloqueada()) {
+      if (agenciaBtn.dataset.agency === 'dirigir') { control = 'direct'; renderControls(); message('Dirigiendo: toca un destino en el mapa o usa las tareas.'); }
+      else sendCommand('auto');
+      return;
+    }
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-parent]'); if (button) choosePerson(button.dataset.parent!);
+  });
   for (const tab of root.querySelectorAll<HTMLButtonElement>('[data-stats]')) {
     tab.addEventListener('click', () => selectStatsTab(tab.dataset.stats as typeof statsTab));
     tab.addEventListener('keydown', event => { const names = ['life', 'land', 'communities', 'technology', 'materia', 'performance'] as const; const index = names.indexOf(statsTab); let next = index; if (event.key === 'ArrowRight') next = (index + 1) % names.length; else if (event.key === 'ArrowLeft') next = (index + names.length - 1) % names.length; else if (event.key === 'Home') next = 0; else if (event.key === 'End') next = names.length - 1; else return; event.preventDefault(); selectStatsTab(names[next]!); el(`stats-tab-${statsTab}`).focus(); });
@@ -725,7 +733,7 @@ function startClientUi(): void {
         if (!whisperPicked && !el('whisper-drawer').hidden) followWhisperTile(); // lo que se ve en el formulario es lo que se envía
       }
       // Con el mundo en pausa (o la cinta detenida) el paisaje conserva sus camas pero no repite golpes sobre un fotograma congelado.
-      if (!sessionFlags.archiveCuts && !world.paused && !(dvr?.enabled && !dvr.playing)) soundscape.update(world, { ...viewport, zoom: camera.zoom });
+      if (!world.paused && !(dvr?.enabled && !dvr.playing)) soundscape.update(world, { ...viewport, zoom: camera.zoom });
     } catch { /* La cámara visible manda; el minimapa y el sonido son accesorios. */ }
   };
   uiRaf = requestAnimationFrame(frame);
@@ -865,7 +873,21 @@ function renderWhispers(): void {
   const intents: Record<DivineWhisperIntent, string> = { travel: 'Viajar', explore: 'Explorar', gather: 'Recolectar', build: 'Construir', craft: 'Crear', tend: 'Cuidar fauna' };
   el('whisper-list').innerHTML = [...whispers.values()].sort((a, b) => b.createdTick - a.createdTick).map(w => `<article class="whisper-card"><span class="whisper-state">${esc(labels[w.status] ?? w.status)}</span><strong>${esc(w.personName ?? w.personId ?? 'Quien pase por el lugar')}</strong><p>${esc(w.note)}</p><button type="button" data-whisper-x="${esc(w.x)}" data-whisper-y="${esc(w.y)}">${esc(w.x)}, ${esc(w.y)} · ${esc(intents[w.intent] ?? w.intent)}</button></article>`).join('') || '<p class="drawer-note">Aún no hay susurros recibidos.</p>';
 }
-function renderLayers(): void {
+function leyendaSustancias(vista: WorldView | null): string {
+  const masas = new Map<number, number>();
+  for (const lote of vista?.lotes ?? []) {
+    if (lote.masa > 0 && Number.isFinite(lote.masa)) masas.set(lote.principal, (masas.get(lote.principal) ?? 0) + lote.masa);
+  }
+  if (!masas.size) return '';
+  const top = [...masas].sort(([a, ma], [b, mb]) => mb - ma || a - b).slice(0, 5);
+  const chips = top.map(([id, masa]) => {
+    const ficha = vista?.sustancias?.find(s => s.id === id);
+    const color = ficha ? aPaleta(rgbDeEntero(ficha.prop.color)) : [136, 128, 120];
+    return `<span class="sustancia-chip"><i style="background:rgb(${color.join(',')})" aria-hidden="true"></i>${esc(ficha ? formulaDe(ficha.atomos) : `sustancia nº ${id}`)} · ${resourceQuantity(masa)} kg</span>`;
+  }).join('');
+  return `<div class="sustancias-leyenda" data-sustancias-leyenda aria-label="Masa de lotes visibles por sustancia principal"><small>Lotes en vista · masa por sustancia principal</small>${chips}</div>`;
+}
+function renderLayers(chipsSustancias = leyendaSustancias(world)): void {
   const options = el('layers-options'), focused = (document.activeElement as HTMLElement | null)?.dataset?.layer;
   const disponibles = capasV23Disponibles(world);
   const catalogo = capasDelMapa(disponibles);
@@ -874,8 +896,9 @@ function renderLayers(): void {
   options.innerHTML = renderLayersPopoverHtml(visibles, disponibles);
   if (focused) options.querySelector<HTMLElement>(`[data-layer="${focused}"]`)?.focus({ preventScroll: true });
   const summary = el('layers-summary'); summary.hidden = !visibles.size; summary.textContent = activeLayersSummary(visibles);
-  const legend = el('heat-legend'); legend.hidden = !visibles.size;
-  legend.innerHTML = catalogo.filter(layer => visibles.has(layer.id)).map(layer => `<p class="layer-legend-row"><i class="layer-swatch" style="background:${layer.color}"></i><span><strong>${esc(layer.label)}</strong> · ${esc(layer.description)}</span><button type="button" data-remove-layer="${layer.id}" aria-label="Quitar ${esc(layer.label)}">×</button></p>`).join('') + (visibles.size ? '<button type="button" data-action="clear-layers">Limpiar</button>' : '');
+  const legend = el('heat-legend');
+  legend.hidden = !visibles.size && !chipsSustancias;
+  legend.innerHTML = catalogo.filter(layer => visibles.has(layer.id)).map(layer => `<p class="layer-legend-row"><i class="layer-swatch" style="background:${layer.color}"></i><span><strong>${esc(layer.label)}</strong> · ${esc(layer.description)}</span><button type="button" data-remove-layer="${layer.id}" aria-label="Quitar ${esc(layer.label)}">×</button></p>`).join('') + (visibles.size ? '<button type="button" data-action="clear-layers">Limpiar</button>' : '') + chipsSustancias;
 }
 function toggleLayers(): void {
   const panel = el('layers-popover'); panel.hidden = !panel.hidden;
@@ -940,25 +963,6 @@ function wireClientUi(): void {
   });
 }
 
-function receiveArchiveCut(next: WorldView, foco: { x: number; y: number }): void {
-  const first = world === null;
-  tileCache.clear();
-  cronica.clear(); evidenceDirty = true; cicloMateria = cicloVacio();
-  recipeDetails.clear(); personaDetails.clear(); personaVivo.clear(); olvidarVistos();
-  focusedRecipe = null; focusedCommunity = null; buscando = null; grafo = null;
-  populationSignature = ''; inspectorSignature = ''; statsSignature = '';
-  inspectorTab = 'now';
-  activePersonId = next.people.find(p => p.role === 'S')?.id ?? next.people[0]?.id ?? 's';
-  following = false; control = 'inspect';
-  landscape?.setHome(null);
-  landscape?.setArchiveFocus(foco.x, foco.y);
-  landscape?.focusTile(foco.x, foco.y);
-  selected = { kind: 'tile', ...foco };
-  landscape?.select(selected);
-  receiveWorld(next);
-  // El encuadre inicial del paisaje usa S. En el archivo fija la casilla al terminar de cargar.
-  if (first) landscape?.focusTile(foco.x, foco.y);
-}
 
 function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.tiles, changedTiles?: readonly Tile[]): void {
   if (!world || next.tick < world.tick) cicloMateria = cicloVacio();
@@ -973,9 +977,11 @@ function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.til
   const first = world === null; world = next; landscape?.update(next, changedTiles); el('map-loading').hidden = true; el('world-day').textContent = `Día ${next.day}`; el('world-phase').textContent = `${phases[next.phase]}${next.weather === 'rain' ? ' · lluvia' : ''}`;
   const territorio = rotuloTerritorio(next); el('world-extent').textContent = territorio.texto; el('world-extent').title = territorio.ayuda;
   renderTelemetryHud(next); renderSaludIndicador();
-  const firmaCapas = [...capasV23Disponibles(next)].join(); if (firmaCapas !== capasV23Firma) { capasV23Firma = firmaCapas; renderLayers(); }
+  const leyenda = leyendaSustancias(next);
+  const firmaCapas = [...capasV23Disponibles(next)].join() + '|' + leyenda;
+  if (firmaCapas !== capasV23Firma) { capasV23Firma = firmaCapas; renderLayers(leyenda); }
   acumularCronica(next.events);
-  if (first && !sessionFlags.archiveCuts) {
+  if (first) {
     if (!sessionFlags.archiveMode) {
       try { hitosGuardados = readHitos(localStorage, next); } catch { hitosGuardados = []; }
     }
@@ -1000,6 +1006,7 @@ function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.til
 }
 /** V21: en observación pura toda ayuda de la lista se completa con la nota única (sin «dar una orden»). */
 function observerNote(text: string): string { return observerOnly ? `${OBSERVER_NOTE} ${text}` : text; }
+const causaNivel = (detalleRecibido = false): 'nivel-resumido' | 'no-grabado' => (dvr?.nivel ?? 0) > 0 && !detalleRecibido ? 'nivel-resumido' : 'no-grabado';
 function renderTelemetryHud(current: WorldView): void {
   for (const kpi of telemetryKpis(current, !!(sessionFlags.tapeEnabled || sessionFlags.archiveMode), dvr?.nivel ?? null)) {
     const button = el('hud-telemetry').querySelector<HTMLButtonElement>(`[data-hud-nav="${kpi.nav}"]`)!;
@@ -1044,7 +1051,7 @@ function renderPopulation(): void {
   const found = `${number(matches.length)} coincidencias${matches.length > shown.length ? ` · se muestran ${number(shown.length)}` : ''}`;
   // Sin directorio global, el recuento honesto de siempre: lo recibido por la cámara frente al censo del mundo.
   el('population-count').textContent = !directorio && populationKind === 'people' ? `${rotuloRecuento(world)}${query ? ` · ${found}` : ''}` : `${number(totals ?? rows.length)}${directorio ? ' en el mundo' : ' recibidos'} · ${found}`;
-  el('population-note').textContent = esHistoria() ? (sessionFlags.archiveCuts ? 'Habitantes, fauna y obras guardados en este corte.' : `Datos grabados en la cámara · paso ${number(world.tick)}.`) : observerNote(directorio ? `Directorio global en vivo · paso ${directorio.tick}${directoryState === 'failed' ? ' (no se pudo actualizar; se reintenta solo)' : ''}.${fauna ? ' La fauna está agrupada en rebaños; toca uno para inspeccionar el lugar y sus individuos recibidos.' : ''}` : directoryState === 'loading' ? 'Cargando el directorio global… mientras tanto se muestra lo recibido por la cámara.' : 'Directorio global no disponible. Se muestra solo la instantánea recibida por la cámara; se reintenta solo.');
+  el('population-note').textContent = esHistoria() ? `Datos grabados en la cámara · paso ${number(world.tick)}.` : observerNote(directorio ? `Directorio global en vivo · paso ${directorio.tick}${directoryState === 'failed' ? ' (no se pudo actualizar; se reintenta solo)' : ''}.${fauna ? ' La fauna está agrupada en rebaños; toca uno para inspeccionar el lugar y sus individuos recibidos.' : ''}` : directoryState === 'loading' ? 'Cargando el directorio global… mientras tanto se muestra lo recibido por la cámara.' : 'Directorio global no disponible. Se muestra solo la instantánea recibida por la cámara; se reintenta solo.');
   const html = shown.map(row => `<button type="button" class="population-person${row.kind === 'animal' ? ' animal-row' : ''}"${row.kind === 'person' && row.id ? ` data-person="${esc(row.id)}" aria-pressed="${row.id === activePersonId && selected.kind === 'person'}"` : row.kind === 'animal' && row.id ? ` data-animal="${esc(row.id)}" aria-pressed="${selected.kind === 'animal' && selected.id === row.id}"` : ''} data-directory-kind="${row.kind}" data-directory-species="${esc(row.species ?? '')}" data-directory-id="${esc(row.id ?? '')}" data-directory-x="${esc(row.x)}" data-directory-y="${esc(row.y)}"><span><strong>${esc(row.name)}${row.tame ? ' <b class="tame-badge">Habituado / manso</b>' : ''}</strong><small>${esc(row.detail)}</small><small>${esc(row.x)}, ${esc(row.y)}</small></span>${icon.arrow}</button>`).join('') + (matches.length > shown.length ? '<p class="drawer-note">Hay más resultados: escribe un nombre, oficio, comunidad o coordenadas para afinar la búsqueda.</p>' : '') || '<p class="drawer-note">No hay coincidencias en la información recibida.</p>';
   if (populationSignature !== html) { populationSignature = html; el('population-list').innerHTML = html; }
 }
@@ -1058,15 +1065,33 @@ function replacePersonCard(html: string): void {
   refrescarDetalleCinta();
 }
 /** Contexto del habitante en pantalla. Null si el cajón está cerrado, no hay fotograma o el mundo no es ese instante. */
+function obrasEnCelda(vista: WorldView, x: number, y: number): NonNullable<WorldView['structures']> {
+  return vista.structures?.filter(s => s.cells?.length
+    ? s.cells.some(c => c.x === x && c.y === y)
+    : x >= s.x && x < s.x + (s.footprint?.width ?? 1) && y >= s.y && y < s.y + (s.footprint?.height ?? 1)) ?? [];
+}
 function contextoDetalle(): ContextoDetalle | null {
   const cajon = document.getElementById('inspector-drawer');
-  if (!cajon || cajon.hidden || !dvr?.enabled || dvr.epocaFotograma == null || !world || selected.kind !== 'person') return null;
-  const id = selected.id;
+  if (!cajon || cajon.hidden || !dvr?.enabled || dvr.epocaFotograma == null || !world) return null;
+  const sel = selected;
+  if (sel.kind === 'animal') {
+    const animal = world.animals?.find(a => a.id === sel.id);
+    if (!animal) return null;
+    return { id: animal.id, instancia: world.instanceId, x: animal.x, y: animal.y, tick: world.tick, cabezal: dvr.currentTick,
+      epoca: dvr.epocaFotograma, nivel: dvr.nivel, niveles: dvr.niveles, completa: false, kind: 'animal' };
+  }
+  if (sel.kind === 'tile') {
+    const obra = obrasEnCelda(world, sel.x, sel.y)[0];
+    return { id: obra ? `obra:${obra.id}` : `tile:${sel.x},${sel.y}`, instancia: world.instanceId, x: sel.x, y: sel.y, tick: world.tick, cabezal: dvr.currentTick,
+      epoca: dvr.epocaFotograma, nivel: dvr.nivel, niveles: dvr.niveles, completa: false, kind: 'tile' };
+  }
+  if (sel.kind !== 'person') return null;
+  const id = sel.id;
   const persona = world.people.find(p => p.id === id);
   if (!persona) return null;
   return {
     id: persona.id, instancia: world.instanceId, x: persona.x, y: persona.y, tick: world.tick, cabezal: dvr.currentTick,
-    epoca: dvr.epocaFotograma, nivel: dvr.nivel, niveles: dvr.niveles, completa: personaYaCompleta(persona),
+    epoca: dvr.epocaFotograma, nivel: dvr.nivel, niveles: dvr.niveles, completa: personaYaCompleta(persona), kind: 'person',
   };
 }
 /** Tras pintar la tarjeta, un fotograma o abrir el cajón. Cerrado: no se recorre `people`. */
@@ -1110,35 +1135,44 @@ function vinculosEnMapa(trust: PersonDetail['trust']): VinculoMapa[] {
 }
 function renderInspector(): void {
   if (!world) return;
+  const contexto = contextoDetalle();
+  const detalleCelda = detalleCinta.detalleCeldaSiCoincide(contexto);
+  const detallePersona = personaDeDetalleExactoParaContexto(detalleCinta, contexto);
+  const linea = lineaNivel(dvr?.nivel ?? null, sePuedePedir(contexto), !!(detallePersona || detalleCelda));
+  const fuente = detalleCelda ? {
+    ...world, sustancias: detalleCelda.sustancias ?? world.sustancias, blueprints: detalleCelda.blueprints ?? world.blueprints,
+  } : world;
   if (selected.kind !== 'person') landscape?.setVinculos(null);
   el('direct-toggle').hidden = selected.kind !== 'person';
   el('inspector-tabs').hidden = selected.kind === 'tile';
   el('inspector-tab-kit').hidden = selected.kind !== 'person';
   if (selected.kind === 'animal') {
-    const animalId = selected.id, animal = world.animals?.find(a => a.id === animalId);
+    const animalId = selected.id;
+    const animal = detalleCelda?.animal ?? world.animals?.find(a => a.id === animalId);
     el('person-controls').hidden = true; el('person-primary').hidden = !animal;
     el('person-primary').classList.toggle('animal-primary', true);
     if (!animal) {
       el('inspector-tabs').hidden = true;
       el('inspector-title').textContent = 'Fuera de esta vista';
-      replacePersonCard('<p class="drawer-note">Este individuo ya no aparece en la región recibida. Puede haber salido de la cámara o terminado su vida; la crónica conserva los episodios registrados.</p>');
+      const causa = (dvr?.nivel ?? 0) >= 2 ? 'nivel-resumido' : 'fuera-de-camara';
+      replacePersonCard(`${linea}<p class="drawer-note">${datoAusente(causa, 'Ficha de este animal')}</p>`);
       if (following) { following = false; landscape?.follow(null); }
       inspectorSignature = ''; return;
     }
     const evidencia = evidenciaVisible(world.tick);
-    const signature = JSON.stringify([animal, evidencia.key]); if (signature === inspectorSignature) return; inspectorSignature = signature;
+    const signature = JSON.stringify([animal, evidencia.key, linea, fuente.sustancias]); if (signature === inspectorSignature) return; inspectorSignature = signature;
     el('inspector-title').textContent = speciesNames[animal.species];
     const huellas = evidencia.events.filter(evento => evento.actors.includes(animal.id)).slice(-4).reverse();
     const historiaAnimal = huellas.length
       ? huellas.map(evento => `<article class="chronicle-event"><p>${esc(enClaro(evento.text, { world }))}</p><span class="event-tick">${esc(momento(evento.tick))}</span></article>`).join('')
       : '<p class="drawer-note">No se han recibido episodios de este animal.</p>';
-    replacePersonCard(`<section id="inspector-section-now" role="tabpanel" aria-labelledby="inspector-tab-now"><div class="game-person-heading"><div class="animal-avatar animal-portrait" style="--animal-color:${animalColors[animal.species]}" aria-hidden="true">${animalSilhouette(animal.species)}</div><div><strong>Una vida del paisaje</strong><span class="agency-state">${esc(animal.id)}${Number.isFinite(animal.generation) ? ` · generación ${esc(animal.generation)}` : ''}</span></div></div><p class="game-current-action">${animalActions[animal.action] ?? ''} <span>· ${number(animal.x, 1)}, ${number(animal.y, 1)}</span></p>${animal.reason ? `<p class="game-reason">${esc(animal.reason)}</p>` : ''}${necesidadesAnimal(animal)}${renderAnimalTelemetry(animal)}${faunaFicha(animal, world)}<p class="drawer-note">Observas un animal autónomo. Su actividad y sus desplazamientos llegan del mundo.</p></section><section id="inspector-section-story" role="tabpanel" aria-labelledby="inspector-tab-story">${historiaAnimal}</section>`);
+    replacePersonCard(`${linea}<section id="inspector-section-now" role="tabpanel" aria-labelledby="inspector-tab-now"><div class="game-person-heading"><div class="animal-avatar animal-portrait" style="--animal-color:${animalColors[animal.species]}" aria-hidden="true">${animalSilhouette(animal.species)}</div><div><strong>Una vida del paisaje</strong><span class="agency-state">${esc(animal.id)}${Number.isFinite(animal.generation) ? ` · generación ${esc(animal.generation)}` : ''}</span></div></div><p class="game-current-action">${animalActions[animal.action] ?? ''} <span>· ${number(animal.x, 1)}, ${number(animal.y, 1)}</span></p>${animal.reason ? `<p class="game-reason">${esc(animal.reason)}</p>` : ''}${necesidadesAnimal(animal, causaNivel(!!detalleCelda))}${renderAnimalTelemetry(animal, causaNivel(!!detalleCelda))}${faunaFicha(animal, fuente, causaNivel(!!detalleCelda))}<p class="drawer-note">Observas un animal autónomo. Su actividad y sus desplazamientos llegan del mundo.</p></section><section id="inspector-section-story" role="tabpanel" aria-labelledby="inspector-tab-story">${historiaAnimal}</section>`);
     return;
   }
   el('person-primary').classList.toggle('animal-primary', false);
   if (selected.kind === 'person') {
     const id = selected.id;
-    const p = personaDeDetalleExactoParaContexto(detalleCinta, contextoDetalle()) ?? world.people.find(p => p.id === id);
+    const p = detallePersona ?? world.people.find(p => p.id === id);
     if (!p) {
       const legacy = world.demography?.recent.find(entry=>entry.id===id);
       // M1: estar fuera de `people` no es morir. Solo `demography.recent` acredita una muerte; si no,
@@ -1176,40 +1210,41 @@ function renderInspector(): void {
     const currentTick = world.tick;
     const visible = evidenciaVisible(currentTick);
     const visibleEvents = visible.events;
-    const signature = JSON.stringify([p, persona ?? null, visible.key, world.events.map(event => event.id), ownCommunity, world.blueprints, world.technology?.items.filter(item=>item.ownerId===p.id), world.technology?.knowledge?.find(entry=>entry.actorId===p.id) ?? null, world.technology?.recipes, world.sustancias?.map(s => s.id), world.people.filter(q => q.role !== 'neighbor').map(q => [q.role, q.x, q.y])]); if (signature === inspectorSignature) return; inspectorSignature = signature;
+    const signature = JSON.stringify([linea, esHistoria(), p, persona ?? null, visible.key, world.events.map(event => event.id), ownCommunity, world.blueprints, world.technology?.items.filter(item=>item.ownerId===p.id), world.technology?.knowledge?.find(entry=>entry.actorId===p.id) ?? null, world.technology?.recipes, world.sustancias?.map(s => s.id), world.people.filter(q => q.role !== 'neighbor').map(q => [q.role, q.x, q.y])]); if (signature === inspectorSignature) return; inspectorSignature = signature;
     el('inspector-title').textContent = p.name; el('person-controls').hidden = false; el('person-primary').hidden = false; const source = world.memories.find(m => m.text === p.recentMemory)?.source;
     // The progress meter is rendered by the always-visible telemetry below.
-    const sections = inheritedAndLearned(persona ? { ...p, working: false, experiences: persona.experiences, trust: persona.trust } : { ...p, working: false }, world, persona?.recipeIds, persona ?? null, id => { const event = cronica.get(id) ?? world?.events.find(event => event.id === id); return event && event.tick <= currentTick ? event : undefined; }, visibleEvents, { repertorio: historical ? 'no-grabado' : 'cargando' });
+    const sections = inheritedAndLearned(persona ? { ...p, working: false, experiences: persona.experiences, trust: persona.trust } : { ...p, working: false }, world, persona?.recipeIds, persona ?? null, id => { const event = cronica.get(id) ?? world?.events.find(event => event.id === id); return event && event.tick <= currentTick ? event : undefined; }, visibleEvents, { repertorio: historical ? 'no-grabado' : 'cargando', ausencia: (dvr?.nivel ?? 0) >= 2 ? causaNivel(!!detallePersona) : 'no-grabado' });
     const color = /^#[\da-f]{3,8}$/i.test(p.color) ? p.color : '#a4805b';
-    replacePersonCard(`<section id="inspector-section-now" role="tabpanel" aria-labelledby="inspector-tab-now"><div class="game-person-heading"><div class="pixel-portrait ${p.role === 'I' ? 'portrait-i' : ''}" style="--person-color:${color}" aria-hidden="true"><span class="pixel-body"></span></div><div><strong>${esc(p.specialty ? enClaro(p.specialty, {}, 'especialidad') : 'Su camino está tomando forma')}</strong><span class="agency-state ${p.controlMode === 'directed' ? 'is-directed' : ''}">${p.controlMode === 'directed' ? 'Siguiendo una orden' : 'Actuando por su cuenta'}</span></div></div><p class="game-current-action">${actions[p.action]} <span>· ${esc(p.x)}, ${esc(p.y)}</span></p><p class="game-reason">${esc(enClaro(p.reason, { world }))}</p>${necesidadesPersona(p)}${renderPersonTelemetry(p)}${destinationLink(p)}${sections.now}</section><section id="inspector-section-kit" role="tabpanel" aria-labelledby="inspector-tab-kit"><h3 class="section-title">Lo que lleva y sabe hacer</h3>${fichaMateriales(p)}${personBlueprint(p, world) ? `<details class="person-detail" data-detail="blueprint"><summary>Proyecto que sabe construir</summary>${blueprintCard(personBlueprint(p, world)!, world)}</details>` : ''}${sections.kit}</section><section id="inspector-section-story" role="tabpanel" aria-labelledby="inspector-tab-story"><h3 class="section-title">Una vida entre otras</h3>${sections.story}${recentEvidence(world, p.id, visibleEvents)}${p.recentMemory ? `<details class="person-detail memory-detail" data-detail="memory"><summary>Algo que lleva consigo</summary><p>${esc(source ? p.recentMemory : enClaro(p.recentMemory, { world }))}</p><small>${source === 'sample' ? 'RECUERDO DE PRUEBA · NO ES BIOGRAFÍA' : source === 'approved' ? 'RECUERDO APROBADO' : 'EXPERIENCIA DEL MUNDO SIMULADO'}</small></details>` : ''}</section>`);
+    const agencia = agencyEnabled && !vistaGrabada() ? `<div class="agency-controls" data-agency-controls><span>${p.controlMode === undefined ? datoAusente(causaNivel(), 'El modo de control') : p.controlMode === 'directed' ? 'Dirigido ahora' : 'Autónomo ahora'}</span><button type="button" class="button secondary" data-agency="dirigir"${direccionBloqueada() ? ' disabled' : ''}>Dirigir</button><button type="button" class="button secondary" data-agency="auto"${direccionBloqueada() ? ' disabled' : ''}>Devolver autonomía</button></div>` : '';
+    replacePersonCard(`${linea}${agencia}<section id="inspector-section-now" role="tabpanel" aria-labelledby="inspector-tab-now"><div class="game-person-heading"><div class="pixel-portrait ${p.role === 'I' ? 'portrait-i' : ''}" style="--person-color:${color}" aria-hidden="true"><span class="pixel-body"></span></div><div><strong>${esc(p.specialty ? enClaro(p.specialty, {}, 'especialidad') : 'Su camino está tomando forma')}</strong><span class="agency-state ${p.controlMode === 'directed' ? 'is-directed' : ''}">${p.controlMode === 'directed' ? 'Siguiendo una orden' : p.controlMode === 'auto' ? 'Actuando por su cuenta' : datoAusente(causaNivel(!!detallePersona), 'Modo de control')}</span></div></div><p class="game-current-action">${actions[p.action]} <span>· ${esc(p.x)}, ${esc(p.y)}</span></p><p class="game-reason">${esc(enClaro(p.reason, { world }))}</p>${necesidadesPersona(p)}${renderPersonTelemetry(p)}${destinationLink(p)}${sections.now}</section><section id="inspector-section-kit" role="tabpanel" aria-labelledby="inspector-tab-kit"><h3 class="section-title">Lo que lleva y sabe hacer</h3>${fichaMateriales(p, causaNivel(!!detallePersona))}${personBlueprint(p, world) ? `<details class="person-detail" data-detail="blueprint"><summary>Proyecto que sabe construir</summary>${blueprintCard(personBlueprint(p, world)!, world)}</details>` : ''}${sections.kit}</section><section id="inspector-section-story" role="tabpanel" aria-labelledby="inspector-tab-story"><h3 class="section-title">Una vida entre otras</h3>${sections.story}${recentEvidence(world, p.id, visibleEvents)}${p.recentMemory ? `<details class="person-detail memory-detail" data-detail="memory"><summary>Algo que lleva consigo</summary><p>${esc(source ? p.recentMemory : enClaro(p.recentMemory, { world }))}</p><small>${source === 'sample' ? 'RECUERDO DE PRUEBA · NO ES BIOGRAFÍA' : source === 'approved' ? 'RECUERDO APROBADO' : 'EXPERIENCIA DEL MUNDO SIMULADO'}</small></details>` : ''}</section>`);
   } else {
-    const position = selected, tile = world.tiles.find(t => t.x === position.x && t.y === position.y); el('person-controls').hidden = true; el('person-primary').hidden = true;
+    const position = selected;
+    const tile = detalleCelda?.tesela ?? world.tiles.find(t => t.x === position.x && t.y === position.y); el('person-controls').hidden = true; el('person-primary').hidden = true;
     const { x, y } = position;
-    const structures = world.structures?.filter(s => s.cells?.length
-      ? s.cells.some(c => c.x === x && c.y === y)
-      : x >= s.x && x < s.x + (s.footprint?.width ?? 1) && y >= s.y && y < s.y + (s.footprint?.height ?? 1)) ?? [];
+    const structures = detalleCelda?.estructuras ?? obrasEnCelda(world, x, y);
     if (!tile) {
       const resumido = (dvr?.nivel ?? 0) >= 3;
-      const firma = JSON.stringify(['sin-tesela', position, resumido, structures]);
+      const firma = JSON.stringify(['sin-tesela', position, linea, structures, fuente.blueprints]);
       if (firma === inspectorSignature) return;
       inspectorSignature = firma;
       el('inspector-title').textContent = structures[0]?.name ?? 'Otra región';
-      const detalle = structures.map(structure => structureCard(structure, world!)).join('');
-      const aviso = resumido ? 'Este tramo no conserva esta casilla.' : 'Esperando esta parte del paisaje.';
-      replacePersonCard(detalle + `<p class="drawer-note">${aviso}</p>`);
+      const detalle = structures.map(structure => structureCard(structure, fuente)).join('');
+      const aviso = datoAusente(resumido ? 'nivel-resumido' : 'fuera-de-camara', 'Tesela');
+      replacePersonCard(linea + detalle + `<p class="drawer-note">${aviso}</p>`);
       return;
     }
-    const place = world.places.find(p => Math.hypot(p.x - tile.x, p.y - tile.y) < 1.5); const reposo = enReposo(world, tile.x, tile.y) === true; const sustanciasVista = world.sustancias; const signature = JSON.stringify([dvr?.nivel, tile, place, structures, world.blueprints, world.animals?.filter(a => a.x === tile.x && a.y === tile.y), reposo, lotesDeCelda(world.lotes, tile.x, tile.y), tile.mat?.map(([id]) => sustanciasVista?.some(s => s.id === id))]); if (signature === inspectorSignature) return; inspectorSignature = signature; el('inspector-title').textContent = place?.name ?? (reposo ? biomes[tile.biome ?? ''] ?? terrains[tile.terrain] : terrains[tile.terrain]);
-    replacePersonCard(`<p class="tile-biome">${esc(biomes[tile.biome ?? ''] ?? terrains[tile.terrain])} <span>· ${esc(tile.x)}, ${esc(tile.y)}</span></p>${reposo ? '<p class="rest-zone-note" data-rest-zone>Zona en reposo: el servidor no simula esta región ahora; lo que ves es su estado guardado o una vista previa generada con la semilla. Cambiará cuando alguien llegue.</p>' : ''}${structures.map(structure=>structureCard(structure, world)).join('')}${structures.length ? '<details class="person-detail" data-detail="structure-ground"><summary>Suelo y recursos del lugar</summary>' : ''}<p class="game-reason">${esc((structures.length ? undefined : place?.description) ?? 'El terreno y los recursos abren posibilidades distintas para cada habitante.')}</p><div class="game-needs"><h3>Recursos del lugar</h3>${meter('Humedad', tile.moisture)}${meter('Vegetación', tile.vegetation)}${meter('Alimento', tile.food)}</div>${tile.wood !== undefined || tile.stone !== undefined ? `<div class="material-pouch">${tile.wood !== undefined ? `<span>${icon.leaf}<strong>${resourceQuantity(tile.wood)}</strong> madera</span>` : ''}${tile.stone !== undefined ? `<span>${icon.hammer}<strong>${resourceQuantity(tile.stone)}</strong> piedra</span>` : ''}</div>` : ''}${renderTileTelemetry(tile, world.geologyKey)}${materiaTeselaFicha(tile, world.sustancias)}${lotesFicha(world.lotes, world.sustancias, tile.x, tile.y)}<div class="tile-facts">${tile.drinkingWater !== undefined ? `<span>Agua en el terreno<strong>${resourceQuantity(tile.drinkingWater)} u.</strong></span>` : ''}${world.animals === undefined && tile.species && tile.fauna !== undefined ? `<span>${esc(({ hare: 'Liebres', deer: 'Venados', boar: 'Jabalíes', fish: 'Peces' } as Record<string, string>)[tile.species] ?? tile.species)}<strong>${number(tile.fauna)} animales</strong></span>` : ''}${tile.cultivation !== undefined ? `<span>Cultivo<strong>${percentage(tile.cultivation)}</strong></span>` : ''}${tile.fertility !== undefined ? `<span>Fertilidad<strong>${percentage(tile.fertility)}</strong></span>` : ''}${tile.traffic !== undefined ? `<span>Huellas de paso<strong>${number(tile.traffic, 1)}</strong></span>` : ''}</div>${structures.length ? '</details>' : ''}${world.animals ? `<p class="drawer-note">${world.animals.filter(a => a.x === tile.x && a.y === tile.y).length} animales individuales en esta casilla.</p>` : ''}${place ? `<p class="drawer-note" data-place-gatherings>${place.gatherings ? `Aquí se compartió comida ${number(place.gatherings)} ${place.gatherings === 1 ? 'vez' : 'veces'}.` : 'Aquí todavía no se ha compartido comida.'}</p>` : ''}<p class="drawer-note">${observerOnly ? OBSERVER_NOTE : 'Selecciona un habitante para dar una orden; puedes compartir un susurro desde Susurros.'}</p>`);
+    const place = world.places.find(p => Math.hypot(p.x - tile.x, p.y - tile.y) < 1.5); const reposo = enReposo(world, tile.x, tile.y) === true; const sustanciasVista = fuente.sustancias; const lotes = detalleCelda?.lotes ?? world.lotes; const signature = JSON.stringify([linea, tile, place, structures, fuente.blueprints, world.animals?.filter(a => a.x === tile.x && a.y === tile.y), reposo, lotesDeCelda(lotes, tile.x, tile.y), tile.mat?.map(([id]) => sustanciasVista?.some(s => s.id === id))]); if (signature === inspectorSignature) return; inspectorSignature = signature; el('inspector-title').textContent = place?.name ?? (reposo ? biomes[tile.biome ?? ''] ?? terrains[tile.terrain] : terrains[tile.terrain]);
+    replacePersonCard(`${linea}<p class="tile-biome">${esc(biomes[tile.biome ?? ''] ?? terrains[tile.terrain])} <span>· ${esc(tile.x)}, ${esc(tile.y)}</span></p>${reposo ? '<p class="rest-zone-note" data-rest-zone>Zona en reposo: el servidor no simula esta región ahora; lo que ves es su estado guardado o una vista previa generada con la semilla. Cambiará cuando alguien llegue.</p>' : ''}${structures.map(structure=>structureCard(structure, fuente)).join('')}${structures.length ? '<details class="person-detail" data-detail="structure-ground"><summary>Suelo y recursos del lugar</summary>' : ''}<p class="game-reason">${esc((structures.length ? undefined : place?.description) ?? 'El terreno y los recursos abren posibilidades distintas para cada habitante.')}</p><div class="game-needs"><h3>Recursos del lugar</h3>${meter('Humedad', tile.moisture, causaNivel(!!detalleCelda?.tesela))}${meter('Vegetación', tile.vegetation, causaNivel(!!detalleCelda?.tesela))}${meter('Alimento', tile.food, causaNivel(!!detalleCelda?.tesela))}</div>${tile.wood !== undefined || tile.stone !== undefined ? `<div class="material-pouch">${tile.wood !== undefined ? `<span>${icon.leaf}<strong>${resourceQuantity(tile.wood)}</strong> madera</span>` : ''}${tile.stone !== undefined ? `<span>${icon.hammer}<strong>${resourceQuantity(tile.stone)}</strong> piedra</span>` : ''}</div>` : ''}${renderTileTelemetry(tile, world.geologyKey, !detalleCelda?.tesela && (dvr?.nivel ?? 0) >= 2 ? 'nivel-resumido' : 'no-grabado')}${materiaTeselaFicha(tile, sustanciasVista)}${lotesFicha(lotes, sustanciasVista, tile.x, tile.y)}<div class="tile-facts">${tile.drinkingWater !== undefined ? `<span>Agua en el terreno<strong>${resourceQuantity(tile.drinkingWater)} u.</strong></span>` : ''}${world.animals === undefined && tile.species && tile.fauna !== undefined ? `<span>${esc(({ hare: 'Liebres', deer: 'Venados', boar: 'Jabalíes', fish: 'Peces' } as Record<string, string>)[tile.species] ?? tile.species)}<strong>${number(tile.fauna)} animales</strong></span>` : ''}${tile.cultivation !== undefined ? `<span>Cultivo<strong>${percentage(tile.cultivation)}</strong></span>` : ''}${tile.fertility !== undefined ? `<span>Fertilidad<strong>${percentage(tile.fertility)}</strong></span>` : ''}${tile.traffic !== undefined ? `<span>Huellas de paso<strong>${number(tile.traffic, 1)}</strong></span>` : ''}</div>${structures.length ? '</details>' : ''}${world.animals ? `<p class="drawer-note">${world.animals.filter(a => a.x === tile.x && a.y === tile.y).length} animales individuales en esta casilla.</p>` : ''}${place ? `<p class="drawer-note" data-place-gatherings>${place.gatherings ? `Aquí se compartió comida ${number(place.gatherings)} ${place.gatherings === 1 ? 'vez' : 'veces'}.` : 'Aquí todavía no se ha compartido comida.'}</p>` : ''}<p class="drawer-note">${observerOnly ? OBSERVER_NOTE : 'Selecciona un habitante para dar una orden; puedes compartir un susurro desde Susurros.'}</p>`);
   }
 }
 function renderControls(): void {
   syncPickingMode();
   const selection = selected;
-  if (!document.getElementById('direct-toggle')) return; const blocked = esHistoria() || status !== 'live' || !!world?.paused || pending || !world || !person() || selected.kind !== 'person';
+  if (!document.getElementById('direct-toggle')) return; const blocked = direccionBloqueada();
+  if (blocked && esHistoria()) { control = 'inspect'; syncPickingMode(); }
   el<HTMLButtonElement>('direct-toggle').disabled = blocked; el('direct-toggle').setAttribute('aria-pressed', String(control === 'direct')); el('follow-toggle').setAttribute('aria-pressed', String(following));
   el<HTMLButtonElement>('task-toggle').disabled = blocked;
-  for (const button of root.querySelectorAll<HTMLButtonElement>('[data-order]')) button.disabled = blocked;
+  for (const button of root.querySelectorAll<HTMLButtonElement>('[data-order], [data-agency]')) button.disabled = blocked;
   el('mode-indicator').hidden = control !== 'direct' && !following; el('mode-indicator').textContent = control === 'direct' ? `Dirigir a ${person()?.name ?? ''}: toca un destino · WASD mueve una casilla · Esc sale` : `Siguiendo a ${selected.kind === 'animal' ? (world?.animals?.find(a=>a.id===(selection.kind==='animal'?selection.id:'')) ? speciesNames[world.animals.find(a=>a.id===(selection.kind==='animal'?selection.id:''))!.species] : 'un animal') : person()?.name ?? ''} · arrastra para liberar la cámara`;
   el('control-help').textContent = observerOnly ? OBSERVER_NOTE : esHistoria() ? 'Estás viendo un fotograma guardado.' : pending ? 'Esperando confirmación del mundo.' : world?.paused ? 'Mundo en pausa · las tareas esperan.' : status !== 'live' ? 'Sin conexión para dar tareas.' : control === 'direct' ? 'Toca un destino · WASD camina · Esc sale.' : 'Una tarea cambia su actividad. Sus necesidades siguen contando.';
   el('game').classList.toggle('direct-mode', control === 'direct');
@@ -1217,8 +1252,8 @@ function renderControls(): void {
 function renderStatus(): void {
   if (!document.getElementById('connection-label')) return;
   if (sessionFlags.archiveMode) {
-    el('connection-label').textContent = sessionFlags.archiveCuts ? 'Cortes guardados' : 'Grabación';
-    el('connection-notice').hidden = !!sessionFlags.archiveCuts || world !== null;
+    el('connection-label').textContent = 'Grabación';
+    el('connection-notice').hidden = world !== null;
     el('connection-notice').textContent = 'Cargando la grabación…';
     renderControls(); if (!el('stats-drawer').hidden) renderStats();
     return;
@@ -1338,7 +1373,7 @@ function renderStats(): void {
   }
   renderStatsContent(tecnica);
   // Estadísticas profundas de Mundo (mundo-dashboard.ts): lectura pura de lo recibido; un fallo suyo no tumba el panel.
-  try { deepStats.innerHTML = world && tecnica === null ? renderMundoDeepStats(world, statsTab, directorioVisible(), dvr?.nivel ?? null) : ''; } catch { deepStats.innerHTML = '<p class="stats-note">Las estadísticas ampliadas no están disponibles ahora.</p>'; }
+  try { deepStats.innerHTML = world ? renderMundoDeepStats(world, statsTab, directorioVisible(), dvr?.nivel ?? null) : ''; } catch { deepStats.innerHTML = '<p class="stats-note">Las estadísticas ampliadas no están disponibles ahora.</p>'; }
   el('stats-content').append(deepStats);
   restore();
 }
@@ -1372,22 +1407,21 @@ function renderStatsContent(tecnica: string | null): void {
     return;
   }
   const stats = world.stats, runtime = world.performance;
-  const origen = sessionFlags.archiveCuts ? 'Corte guardado' : dvr?.enabled
+  const origen = dvr?.enabled
     ? (dvr.nivel ?? 0) > 0 ? 'Grabación resumida' : 'Grabación detallada'
     : status === 'live' && !world.paused ? 'Estado recibido del servidor' : 'Último estado recibido';
   const stamp = `<div class="stats-scope"><span class="scope-dot"></span><span>${origen} · paso ${number(world.tick)}</span></div>`;
   if (statsTab === 'technology') {
-    if (tecnica !== null) { panel.innerHTML = stamp + tecnica; return; }
-    // The notebook already draws the last twenty with whatever detail arrived; only a recipe outside it needs its own card.
+    // V26: los bloques por alcance conviven con el catálogo legado — ninguno oculta al otro, y «Pedir los pasos» sigue vivo.
     const listed = world.technology?.recipes.slice(-20).some(recipe=>recipe.id===focusedRecipe) ?? false;
     const targeted = listed ? undefined : (focusedRecipe ? recipeDetails.get(focusedRecipe) : null) ?? world.technology?.recipes.find(recipe=>recipe.id===focusedRecipe);
     const missing = focusedRecipe && recipeDetails.get(focusedRecipe) === null ? `<p class="stats-note">Los pasos de ${esc(focusedRecipe)} no están disponibles en este mundo ahora.</p>` : '';
-    panel.innerHTML = stamp + missing + (targeted ? recipeCard(targeted, world.technology) : '')
+    panel.innerHTML = stamp + (tecnica ?? '') + missing + (targeted ? recipeCard(targeted, world.technology) : '')
       + renderChemistryTelemetry(world.chemistry) + technologyPane(world.technology, world.organization, recipeDetails, world.stats, world.performance?.conducta);
     return;
   }
   if (statsTab === 'materia') {
-    panel.innerHTML = stamp + renderPanelMateria(leerMateria(world.materia), cicloMateria, world.sustancias, world.tick, world.reaccionObservada, !!(sessionFlags.tapeEnabled || sessionFlags.archiveMode));
+    panel.innerHTML = stamp + renderPanelMateria(leerMateria(world.materia), cicloMateria, world.sustancias, world.tick, world.reaccionObservada, !!(sessionFlags.tapeEnabled || sessionFlags.archiveMode), world.reacciones);
     return;
   }
   if (statsTab === 'performance') {

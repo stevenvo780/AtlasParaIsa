@@ -26,11 +26,11 @@ import type { AireVisible, CuerpoVisible, LoteVisible } from '../shared/vistas-v
 import type { Capability } from '../shared/technology.js';
 import { decidirModo, rendererProfile, type Modo } from './modo.js';
 import { dibujarCalor, type Capa, type RangoCalor } from './calor.js';
-import { claveRegion } from './regiones.js';
+import { claveRegion, LADO_REGION } from './regiones.js';
 import { cropSignature, cropStage, cropWorkMode, drawCropWork, paintCropField } from './crop-art.js';
 import { paintGeologyVeins, paintRoadTile, paintVetasComposicion } from './road-geology-art.js';
 import { footprintBox, footprintCells, isModular, paintCompactAccessories, paintConstructionSite, paintModularHall, structureExtent, type ExtendedStructure,
-  claveLote, figuraDeLote, humoDeFuego, paintFuego, paintLote, LOTE_SPRITE, paintMaterialShelter } from './structure-art.js';
+  claveLote, figuraDeLote, humoDeFuego, paintFuego, paintLote, LOTE_SPRITE, paintMaterialShelter, paintStructureFromPieces, paintPiezasColocadas } from './structure-art.js';
 import { brilloTermico, classifyTerrainPixel, colorCuerpoNegro, colorTermico, escarcha, hash3, materialNoise, newFieldPixel, prepareTerrainStencil, rnd,
   sustanciaDelPixel, umbralBayer as umbralTrama, waterDepthTone, type FieldSample, type Rgb } from './terrain-field.js';
 
@@ -706,6 +706,9 @@ export class Landscape {
   private vivasKey = '';
   /** V23: color y densidad de las sustancias vistas (los ids son estables en un mundo). */
   private readonly paleta = new PaletaSustancias();
+  /** V26: primera fertilidad recibida por tesela (base de la capa «Agotamiento») y densidades de cinta. */
+  private readonly fertilidadInicial = new Map<number, number>();
+  private readonly densidadPorChunk = new Map<number, number>();
   private readonly conoceSustancia = (id: number): boolean => this.paleta.conoce(id);
   private readonly colorSustancia = (id: number): Rgb | undefined => this.paleta.color(id);
   private mundoV23: string | undefined;
@@ -753,7 +756,6 @@ export class Landscape {
   // en el inicializador de campo) porque ahí ya existe `options`.
   private readonly modo: Modo;
   private readonly cutArchive: boolean;
-  private archiveFocus: { x: number; y: number } | null = null;
   private lastFrameAt = 0;
 
   private pointers = new Map<number, PointerState>();
@@ -893,7 +895,11 @@ export class Landscape {
       this.currAt = now;
     }
     const newAccents = newEventAccents(this.curr, world, now);
-    if (this.curr && world.tick < this.curr.tick) this.eventAccents = [];
+    if (this.curr && (world.tick < this.curr.tick || world.instanceId !== this.curr.instanceId)) {
+      this.eventAccents = [];
+      this.fertilidadInicial.clear();
+      this.sceneKey = ''; this.layerImages.data = null;
+    }
     this.eventAccents = [...this.eventAccents.filter(event => now - event.bornAt < EVENT_LIFETIME_MS), ...newAccents].slice(-VISUAL_BUDGET.events);
     this.curr = world;
     this.worldSeed = world.geologyKey;
@@ -926,7 +932,7 @@ export class Landscape {
     }
     this.communityColors.clear();
     for (const community of world.communities ?? []) this.communityColors.set(community.id, community.color);
-    this.ingestV23(world);
+    this.ingestV23(world, this.fertilidadInicial.size ? changedTiles ?? world.tiles : world.tiles);
     this.sceneRevision++;
     this.syncStructures(world);
 
@@ -954,6 +960,7 @@ export class Landscape {
 
     this.paleta.clear(); this.aire = null; this.aireKey = '';
     this.reparto = null; this.repartoKey = ''; this.migraciones.clear(); this.loteCache.clear();
+    this.fertilidadInicial.clear(); this.densidadPorChunk.clear();
 
     this.sceneKey = ''; this.ambientKey = '';
     this.sceneProps = null; this.staticPropsOwner = null;
@@ -1050,9 +1057,6 @@ export class Landscape {
   focusTile(x: number, y: number): void {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     this.follow(null); this.focus(x, y);
-  }
-  setArchiveFocus(x: number, y: number): void {
-    if (this.cutArchive && Number.isSafeInteger(x) && Number.isSafeInteger(y)) this.archiveFocus = { x, y };
   }
   getViewportBounds(): { minX: number; minY: number; maxX: number; maxY: number } {
     const halfW = this.cssW / this.cam.zoom / 2, halfH = this.cssH / this.cam.zoom / 2;
@@ -1356,7 +1360,7 @@ export class Landscape {
       const growth = t.growth ?? 1, cult = t.cultivation ?? 0, dw = t.drinkingWater ?? 0;
       const foodTier = t.food < .3 ? 0 : Math.round(clamp01(t.food) * 3);
       const b1 = groundBucket(t.moisture) | (groundBucket(t.vegetation) << 4) | (foodTier << 8)
-        | (groundBucket(growth) << 12) | (groundBucket(t.fertility ?? .5) << 16)
+        | (groundBucket(growth) << 12) | ((t.fertility === undefined ? 31 : groundBucket(t.fertility)) << 16)
         | (groundBucket(cult) << 20) | (groundBucket(t.traffic ?? 0) << 24) | (groundBucket(dw) << 28);
       h = Math.imul(h ^ b1, 16777619) >>> 0;
       // Etapa del cultivo (arada → brote → hojas → madura): el trozo solo se rehornea al cruzar un umbral visual.
@@ -1536,13 +1540,14 @@ export class Landscape {
   private groundMaterial(tile: Tile): GroundMaterial {
     const cached = this.groundMaterials.get(tile);
     if (cached && (cached.paleta === this.paleta.version || !tile.mat?.length)) return cached;
-    const fertility = groundValue(tile.fertility ?? .5), moisture = groundValue(tile.moisture);
+    const fertility = tile.fertility === undefined ? undefined : groundValue(tile.fertility), moisture = groundValue(tile.moisture);
     const cultivation = groundValue(tile.cultivation ?? 0), traffic = groundValue(tile.traffic ?? 0);
     const mineral = tile.biome === 'desert' ? P.sand : tile.biome === 'mountain' ? P.stoneShade : P.soilLight;
     const humus = tile.biome === 'wetland' ? mix(P.soilDark, P.mossHigh, .55) : darken(P.soil, .38);
     const green = tile.biome === 'wetland' ? mix(P.mossHigh, P.waterShallow, .25)
       : tile.biome === 'forest' ? mix(P.mossHigh, P.sageLow, .3) : mix(P.sageLow, P.mossHigh, .32);
-    const legacySoil = darken(mix(mineral, humus, fertility * .72), moisture * .2);
+    // Sin fertilidad recibida, sin tinte de fertilidad: el suelo queda mineral, no una fertilidad media inventada.
+    const legacySoil = fertility === undefined ? darken(mineral, moisture * .2) : darken(mix(mineral, humus, fertility * .72), moisture * .2);
     const mat = this.materiaDeTesela(tile, legacySoil, moisture);
     const material: GroundMaterial = {
       soil: mat ? mat.colores[0]! : legacySoil,
@@ -1574,10 +1579,27 @@ export class Landscape {
   }
 
   /** V23: aprende de la vista las sustancias, el aire y el reparto. Lo ausente deja el mapa como hoy. */
-  private ingestV23(world: WorldView): void {
+  private ingestV23(world: WorldView, tiles: readonly Tile[]): void {
     if (world.instanceId !== undefined && world.instanceId !== this.mundoV23) {
       if (this.mundoV23 !== undefined) { this.paleta.clear(); this.reparto = null; this.repartoKey = ''; this.loteCache.clear(); }
       this.mundoV23 = world.instanceId;
+    }
+    // La densidad corresponde a este fotograma, aun en las vistas sin teselas de L3 y L4.
+    this.densidadPorChunk.clear();
+    for (const d of world.densidades ?? []) {
+      const n = Object.values(d.fauna ?? {}).reduce((a, b) => a + (b ?? 0), 0);
+      if (n > 0) this.densidadPorChunk.set(cellKey(d.chunkX, d.chunkY), n);
+    }
+    const limite = (this.tileCache?.maxChunks ?? 64) * LADO_REGION ** 2;
+    for (const tile of tiles) if (tile.fertility !== undefined && Number.isFinite(tile.fertility)) {
+      const k = cellKey(tile.x, tile.y);
+      if (!this.fertilidadInicial.has(k)) {
+        if (this.fertilidadInicial.size >= limite) {
+          const primera = this.fertilidadInicial.keys().next().value;
+          if (primera !== undefined) this.fertilidadInicial.delete(primera);
+        }
+        this.fertilidadInicial.set(k, tile.fertility);
+      }
     }
     this.paleta.ingest(world.sustancias);
     if (world.aire) {
@@ -1749,7 +1771,7 @@ export class Landscape {
       px(g,ox+8,oy+13-h,1,h-2,css(P.reedLight));
       if (tile.food > .3) px(g,ox+7,oy+11-h,2,1,css(P.berryLight));
     } else if (feature === 'rock' || feature === 'clay') {
-      const stock = feature === 'rock' ? (tile.stone ?? 0) : (tile.fertility ?? .6) * 8;
+      const stock = feature === 'rock' ? (tile.stone ?? 0) : (tile.fertility ?? 0) * 8;
       if (stock > .2) {
         const size = Math.min(5, 2 + Math.min(stock / 3, 2.5) + rnd(x,y,2600) - .5) * edge;
         const cx = ox + 4 + Math.floor(rnd(x,y,2601)*9);
@@ -2781,7 +2803,40 @@ export class Landscape {
 
   private drawStructure(g: CanvasRenderingContext2D, structure: StructureView, t = 0, still = false): void {
     const ext = structure as ExtendedStructure, animate = !still && !this.reduceMotion && this.actionActive;
-    if (ext.site) { paintConstructionSite(g, ext, ext.site, t, animate); this.drawCalls++; return; }
+    if (ext.site) {
+      paintConstructionSite(g, ext, ext.site, t, animate); this.drawCalls++;
+      // Solo las piezas colocadas; las celdas sin pieza quedan como silueta pendiente, nunca como edificio terminado.
+      if (ext.piezas?.length) paintPiezasColocadas(g, ext, id => css(rgb(...(this.paleta.color(id) ?? LOTE_SIN_FICHA))));
+      const colocadas = new Set((ext.piezas ?? []).map(pz => `${pz.x},${pz.y}`));
+      for (const cell of footprintCells(ext)) {
+        if (colocadas.has(`${cell.x},${cell.y}`)) continue;
+        g.save(); g.globalAlpha = .3; g.strokeStyle = css(P.paper); g.strokeRect(cell.x * ART + 1, cell.y * ART + 1, ART - 2, ART - 2); g.restore();
+      }
+      return;
+    }
+    if (ext.faseObra && !ext.faseObra.terminada) {
+      // Obra material en curso: piezas colocadas como piezas, pendientes como contorno + andamio. Nada de tejado.
+      paintPiezasColocadas(g, ext, id => css(rgb(...(this.paleta.color(id) ?? LOTE_SIN_FICHA))));
+      for (const cell of ext.faseObra.pendientes) {
+        g.save(); g.globalAlpha = .35; g.strokeStyle = css(P.paper); g.strokeRect(cell.x * ART + 1, cell.y * ART + 1, ART - 2, ART - 2); g.restore();
+      }
+      const primera = ext.faseObra.pendientes[0];
+      if (primera) {
+        g.save(); g.strokeStyle = css(P.soilLight); g.beginPath();
+        g.moveTo(primera.x * ART + 1, primera.y * ART + 13); g.lineTo(primera.x * ART + 1, primera.y * ART);
+        g.moveTo(primera.x * ART + 15, primera.y * ART + 13); g.lineTo(primera.x * ART + 15, primera.y * ART);
+        g.moveTo(primera.x * ART + 1, primera.y * ART + 2); g.lineTo(primera.x * ART + 15, primera.y * ART + 2);
+        g.stroke(); g.restore();
+      }
+      this.drawCalls++;
+      return;
+    }
+    if (ext.piezas?.length) {
+      paintStructureFromPieces(g, ext, id => css(rgb(...(this.paleta.color(id) ?? LOTE_SIN_FICHA)))); this.drawCalls++;
+      if (ext.condition >= .15) paintCompactAccessories(g, ext, t, animate, true);
+      return;
+    }
+    if (ext.faseObra && ext.piezas?.length === 0) return;
     if (isModular(ext)) { this.drawModularHall(g, ext, t, animate); return; }
     const art = this.structureRaster(structure);
     g.drawImage(art, Math.round(structure.x * ART + 8) - 16, Math.round(structure.y * ART + 13) - 29); this.drawCalls++;
@@ -2982,8 +3037,12 @@ export class Landscape {
     }
   }
 
+  private capasTeselaActivas(): (typeof MAP_LAYER_CATALOG)[number][] {
+    return MAP_LAYER_CATALOG.filter(({ id }) => id !== 'densidad-fauna' && id !== 'oficios' && id !== 'reacciones' && this.activeLayers?.has(id));
+  }
+
   private drawActiveLayers(g: CanvasRenderingContext2D, x0: number, x1: number, y0: number, y1: number): void {
-    const layers = MAP_LAYER_CATALOG.filter(meta => this.activeLayers?.has(meta.id));
+    const layers = this.capasTeselaActivas();
     const v23 = this.capasV23Activas().length;
     if (layers.length) {
       g.save();
@@ -3013,6 +3072,11 @@ export class Landscape {
     }
     if (meta.id === 'hilos') return this.reparto?.has(this.paginaDe(x, y)) ? 1 : null;
     if (meta.id === 'aire') { const a = this.aire?.get(this.paginaDe(x, y)); return a ? a.humedadRelativa : null; }
+    if (meta.id === 'agotamiento') {
+      if (tile.fertility === undefined || !Number.isFinite(tile.fertility)) return null;
+      const base = this.fertilidadInicial?.get(cellKey(tile.x, tile.y));
+      return base === undefined ? null : Math.max(0, base - tile.fertility);
+    }
     if (meta.legacyCapa) { const capa = meta.legacyCapa as LegacyCapa; return posicionEnRampa(valorCrudo(tile, capa), capa); }
     return 0;
   }
@@ -3245,7 +3309,7 @@ export class Landscape {
    * `drawLayerCell`). Mismos colores y alfas que el dibujo por tesela del nivel cercano.
    */
   private drawLayerImage(g: CanvasRenderingContext2D, which: 'data' | 'legacy'): void {
-    const layers = which === 'data' ? [...MAP_LAYER_CATALOG.filter(meta => this.activeLayers?.has(meta.id)), ...this.capasV23Activas()] : [];
+    const layers = which === 'data' ? [...this.capasTeselaActivas(), ...this.capasV23Activas()] : [];
     const legacy = which === 'legacy' ? this.layer : 'none';
     if ((which === 'data' ? !layers.length : legacy === 'none') || !this.worldW || !this.worldH) { this.layerImages[which] = null; return; }
     const v23Key = layers.some(meta => meta.id === 'hilos') ? this.repartoKey : '', aireKey = layers.some(meta => meta.id === 'aire') ? this.aireKey : '';
@@ -3857,7 +3921,7 @@ export class Landscape {
     const byId = new Map<string, RenderPerson>();
     for (const p of people) byId.set(p.view.id, p);
     const drawnPairs = new Set<string>();
-    const drawArc = (a: RenderPerson, b: RenderPerson, kind: 'conflict' | 'learning' | 'cooperate' | 'bond'): void => {
+    const drawArc = (a: RenderPerson, b: RenderPerson, kind: 'conflict' | 'learning' | 'cooperate' | 'bond' | 'trade'): void => {
       const pairKey = a.view.id < b.view.id ? `${a.view.id}:${b.view.id}` : `${b.view.id}:${a.view.id}`;
       if (drawnPairs.has(pairKey)) return;
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
@@ -3871,6 +3935,7 @@ export class Landscape {
       ctx.save();
       ctx.strokeStyle = kind === 'conflict' ? 'rgba(224,92,74,0.82)'
         : kind === 'learning' ? 'rgba(132,214,218,0.82)'
+        : kind === 'trade' ? 'rgba(217,164,65,0.9)'
         : kind === 'bond' ? 'rgba(232,134,108,0.78)' : 'rgba(176,214,132,0.78)';
       ctx.lineWidth = kind === 'conflict' ? 1.75 : 1.35;
       if (kind === 'conflict' || kind === 'learning') ctx.setLineDash([3, 2]);
@@ -3884,6 +3949,7 @@ export class Landscape {
       ctx.fillStyle = '#1f1a15d9';
       ctx.fillRect(gx - 4, gy - 4, 8, 8);
       ctx.fillStyle = kind === 'conflict' ? '#f2725c'
+        : kind === 'trade' ? '#d9a441'
         : kind === 'learning' ? '#8ce0e6'
         : kind === 'bond' ? '#f4a88e' : '#b8e288';
       if (kind === 'conflict') {
@@ -3898,14 +3964,23 @@ export class Landscape {
       ctx.restore();
     };
 
-    // 1. Recent chronicle events in the current window involving 2 visible actors
+    // Entre los eventos visibles del par, conservar el último intercambio mientras dure su marca.
     const recentCutoff = this.curr.tick - 30;
+    const ultimoPorPar = new Map<string, (typeof this.curr.events)[number]>();
+    const trueque = (ev: (typeof this.curr.events)[number]) => ev.kind === 'cooperation' && /Estrategia (trade|tools);|trueque/i.test(ev.cause);
     for (const ev of this.curr.events) {
-      if (ev.tick < recentCutoff || ev.actors.length < 2) continue;
+      if (ev.tick < recentCutoff || ev.tick > this.curr.tick || ev.actors.length < 2) continue;
+      if (ev.kind !== 'conflict' && ev.kind !== 'learning' && ev.kind !== 'cooperation' && ev.kind !== 'care' && ev.kind !== 'meeting') continue;
+      const par = ev.actors[0]! < ev.actors[1]! ? `${ev.actors[0]}:${ev.actors[1]}` : `${ev.actors[1]}:${ev.actors[0]}`;
+      const previo = ultimoPorPar.get(par);
+      if (!previo || (trueque(ev) !== trueque(previo) ? trueque(ev) : ev.tick >= previo.tick)) ultimoPorPar.set(par, ev);
+    }
+    for (const ev of ultimoPorPar.values()) {
       const a = byId.get(ev.actors[0]!), b = byId.get(ev.actors[1]!);
       if (!a || !b) continue;
       if (ev.kind === 'conflict') drawArc(a, b, 'conflict');
       else if (ev.kind === 'learning') drawArc(a, b, 'learning');
+      else if (trueque(ev)) drawArc(a, b, 'trade');
       else if (ev.kind === 'cooperation' || ev.kind === 'care') drawArc(a, b, 'cooperate');
       else if (ev.kind === 'meeting') drawArc(a, b, 'bond');
     }
@@ -3948,13 +4023,81 @@ export class Landscape {
     }
   }
 
+  /** Una marca por región visible, independiente del terreno grabado o cacheado. */
+  private drawDensidadFauna(ctx: CanvasRenderingContext2D): void {
+    if (!this.activeLayers.has('densidad-fauna') || !this.densidadPorChunk.size) return;
+    const { x0, x1, y0, y1 } = this.visibleBounds();
+    const lado = this.cam.zoom * LADO_REGION;
+    ctx.save();
+    ctx.fillStyle = '#7fb069';
+    for (let cy = Math.floor(y0 / LADO_REGION); cy <= Math.floor(y1 / LADO_REGION); cy++) {
+      for (let cx = Math.floor(x0 / LADO_REGION); cx <= Math.floor(x1 / LADO_REGION); cx++) {
+        const n = this.densidadPorChunk.get(cellKey(cx, cy));
+        if (!n) continue;
+        const s = this.worldToScreen(cx * LADO_REGION, cy * LADO_REGION);
+        ctx.globalAlpha = Math.min(.4, .05 * Math.sqrt(n));
+        ctx.fillRect(s.x, s.y, lado, lado);
+      }
+    }
+    ctx.restore();
+  }
+
+  /** V26: reacción (≤40 pasos), procesos con capa Oficios, trueque, ayuda a obra y persecución, en píxeles de pantalla. */
+  private drawMarcadoresV26(people: RenderPerson[]): void {
+    const world = this.curr; if (!world) return;
+    const ctx = this.labelCtx;
+    const tick = world.tick;
+    const { x0, x1, y0, y1 } = this.visibleBounds();
+    // Reacciones: anillo que se apaga con la edad en pasos del mundo (solo con su capa activa).
+    for (const r of this.activeLayers.has('reacciones') ? (world.reacciones ?? (world.reaccionObservada ? [world.reaccionObservada] : [])) : []) {
+      if (r.x === undefined || r.y === undefined || tick - r.tick < 0 || tick - r.tick > 40) continue;
+      const region = r.alcance === 'pagina' ? LADO_REGION : 1;
+      if (r.x + region < x0 || r.x > x1 || r.y + region < y0 || r.y > y1) continue;
+      const edad = (tick - r.tick) / 40;
+      ctx.save(); ctx.strokeStyle = `rgba(224,207,90,${0.85 * (1 - edad)})`; ctx.lineWidth = 1.5;
+      if (r.alcance === 'pagina') {
+        const s = this.worldToScreen(r.x, r.y), lado = this.cam.zoom * LADO_REGION;
+        ctx.fillStyle = `rgba(224,207,90,${0.14 * (1 - edad)})`;
+        ctx.fillRect(s.x, s.y, lado, lado);
+        ctx.strokeRect(s.x, s.y, lado, lado);
+      } else {
+        const s = this.worldToScreen(r.x + .5, r.y + .5);
+        ctx.beginPath(); ctx.arc(s.x, s.y, 6 + edad * 8, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // Procesos técnicos solo con la capa Oficios.
+    if (this.activeLayers.has('oficios')) for (const p of people) {
+      const pr = p.view.tecnicaVista?.proceso; if (!pr || pr.x === undefined || pr.y === undefined) continue;
+      const s = this.worldToScreen(pr.x + .5, pr.y + .5);
+      ctx.save(); ctx.fillStyle = 'rgba(217,164,65,.9)'; ctx.beginPath(); ctx.arc(s.x, s.y - 10, 3, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    }
+    // Solo el ayudante y la celda acreditados por el evento. La cinta anterior no identifica la celda.
+    const porId = new Map(people.map(p => [p.view.id, p]));
+    for (const ev of world.events) {
+      if (ev.kind !== 'cooperation' || tick - ev.tick < 0 || tick - ev.tick > 30 || !ev.cause.startsWith('Estrategia site; celda de obra registrada;')) continue;
+      if (ev.x === undefined || ev.y === undefined) continue;
+      const b = this.worldToScreen(ev.x + .5, ev.y + .5), p = porId.get(ev.actors[0]!);
+      ctx.save(); ctx.strokeStyle = 'rgba(176,214,132,.65)'; ctx.setLineDash([3, 3]); ctx.beginPath();
+      ctx.arc(b.x, b.y, 5, 0, Math.PI * 2);
+      if (p) {
+        const a = this.worldToScreen(p.x + .5, p.y + .5);
+        ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      }
+      ctx.stroke(); ctx.restore();
+    }
+    // Persecución fauna→presa: ya la dibuja drawCuerposV23 desde v23.persigue (flecha tenue al uid).
+  }
+
   /** Selección e insignias: en píxeles de pantalla, para que el texto no se pixele. */
   private drawOverlaysScreen(people: RenderPerson[], animals: RenderAnimal[], tier: LodTier = 'near'): void {
     const ctx = this.labelCtx;
     ctx.save();
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
 
+    this.drawDensidadFauna(ctx);
     if (tier !== 'map') this.drawSocialLinks(people); // en el mapa los arcos medirían unos pocos píxeles
+    this.drawMarcadoresV26(people);
     this.drawVinculos(people);
     if (tier !== 'map') this.drawCuerposV23(people, animals, tier === 'near');
 
@@ -4015,16 +4158,6 @@ export class Landscape {
           this.drawChip(s.x, s.y + 15, `${nombreDeFauna(animal.view)} · ${animalActions[animal.view.action]}`, P.ink, P.rule, 'meta');
         }
       }
-    }
-    if (this.archiveFocus) {
-      // El contorno corresponde exactamente a una tesela, no a una longitud de camino.
-      const a = this.worldToScreen(this.archiveFocus.x, this.archiveFocus.y);
-      ctx.setLineDash([]);
-      ctx.strokeStyle = '#193329'; ctx.lineWidth = 5;
-      ctx.strokeRect(a.x, a.y, this.cam.zoom, this.cam.zoom);
-      ctx.strokeStyle = '#f6df78'; ctx.lineWidth = 2;
-      ctx.strokeRect(a.x, a.y, this.cam.zoom, this.cam.zoom);
-      this.drawChip(a.x + this.cam.zoom / 2, a.y - 12, 'Casilla observada', P.ink, P.amber, 'meta');
     }
     this.drawLoading();
     ctx.restore();

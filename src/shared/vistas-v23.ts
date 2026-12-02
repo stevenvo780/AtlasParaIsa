@@ -76,3 +76,16 @@ export interface RepartoVisible { paginas: [px: number, py: number, dueno: numbe
 
 /** Sustancias referenciadas por lo que viaja en esta vista (fichas de sustancia). */
 export type SustanciasVisibles = SustanciaVista[];
+
+/** Agregado de técnica V23 de mundo entero (no de cámara), en la cadencia de 200 ticks de `statistics.ts`. */
+export interface TecnicaMundoVisible {
+  tick: number;
+  /** Recetas distintas recordadas en todo el mundo. */
+  recetasRecordadas: number;
+  /** Personas con al menos una receta recordada. */
+  conRecetas: number;
+  procesosEnCurso: number;
+  intentos: number;
+  /** [generación, recetas distintas de esa generación], ordenado por generación. */
+  porGeneracion: [number, number][];
+}

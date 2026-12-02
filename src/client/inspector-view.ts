@@ -1,4 +1,6 @@
 import type { ReaccionObservada } from '../shared/reaccion-observada.js';
+import type { CausaAusencia } from '../shared/types.js';
+import type { Nivel } from '../shared/cinta.js';
 import type { TecnicaVisible } from '../shared/tecnica-visible.js';
 import type { AnimalView, BlueprintView, ChronicleEvent, PersonDetail, PersonView, StructureView, Tile, WorldView } from '../shared/types.js';
 import type { CrianzaVisible, CuerpoVisible, LoteVisible, SustanciasVisibles } from '../shared/vistas-v23.js';
@@ -10,7 +12,9 @@ import { enClaro } from './textos.js';
 import { edadFicha, genealogiaFicha } from './linaje-view.js';
 import { componentNames, componentPurpose } from './life-art.js';
 import { carriedWaterCard, recipeLabel } from './technology-art.js';
-import { esc, svg, icon, number, percentage, COLOR_ELEMENTO, NOMBRE_ELEMENTO } from './ui-catalog.js';
+import { esc, svg, icon, number, percentage, COLOR_ELEMENTO, NOMBRE_ELEMENTO, datoAusente } from './ui-catalog.js';
+import { DESCRIPCION_NIVEL } from '../shared/cinta.js';
+export { datoAusente, TEXTO_CAUSA_AUSENCIA } from './ui-catalog.js';
 import { nombreConocido } from './vistos.js';
 import { personLink } from './world-evidence.js';
 import { ejeDominante, ejesCultura } from './censo-view.js';
@@ -34,13 +38,29 @@ export function destinationLink(person: PersonView): string {
   return `<button class="entity-link" title="Centrar la cámara en este destino" data-place-x="${esc(person.target.x)}" data-place-y="${esc(person.target.y)}">${label}: ${number(person.target.x, 1)}, ${number(person.target.y, 1)} ${icon.arrow}</button>`;
 }
 
-export function meter(label: string, value: number): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return `<div class="game-need" data-meter="no-grabado"><span>${esc(label)}</span><em class="sin-dato">no grabado</em></div>`;
+export function meter(label: string, value: number, ausencia: CausaAusencia = 'no-grabado'): string {
+  if (!numeroFinito(value)) return `<div class="game-need" data-meter="no-grabado"><span>${esc(label)}</span>${datoAusente(ausencia, label)}</div>`;
   const v = Math.max(0, Math.min(100, Math.round(value * 100)));
   return `<div class="game-need"><span>${esc(label)}</span><meter min="0" max="100" value="${v}" aria-label="${esc(label)}">${v}%</meter><span>${v}%</span></div>`;
 }
 
 const numeroFinito = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+/** Línea de nivel al abrir una ficha en L1–L4: descripción compartida de lo que conserva ese nivel. */
+export function lineaNivel(nivel: Nivel | null, hayDetalleL0 = false, detalleRecibido = false): string {
+  if (nivel === null || nivel === 0) return '';
+  const detalle = detalleRecibido ? ' La ficha incluye detalle L0 del mismo instante.' : hayDetalleL0
+    ? ' El detalle exacto de una celda se trae con el botón de detalle L0.' : ' Sin cobertura L0 para mostrar el detalle de esta ficha.';
+  return `<p class="drawer-note" data-linea-nivel="L${nivel}">Grabación resumida (L${nivel}): este fotograma guarda ${DESCRIPCION_NIVEL[nivel]}.${detalle}</p>`;
+}
+/** Reacción que cae dentro de la huella de una obra, si la vista trae alguna con celda. */
+export function reaccionDeObra(structure: StructureView, world: WorldView | null): ReaccionObservada | undefined {
+  const candidatas = world?.reacciones ?? (world?.reaccionObservada ? [world.reaccionObservada] : []);
+  const celdas = structure.cells?.length ? structure.cells : undefined;
+  return candidatas.find(r => r.alcance !== 'pagina' && r.x !== undefined && r.y !== undefined && (celdas
+    ? celdas.some(c => c.x === r.x && c.y === r.y)
+    : r.x >= structure.x && r.x < structure.x + (structure.footprint?.width ?? 1) && r.y >= structure.y && r.y < structure.y + (structure.footprint?.height ?? 1)));
+}
 
 /** L1 conserva necesidad y etapa, y no copia energía, hambre ni cansancio. Un cero grabado sigue siendo finito. */
 export function instanteResumido(p: Pick<PersonView, 'energy' | 'hunger' | 'fatigue'>): boolean {
@@ -63,11 +83,12 @@ export function necesidadesPersona(p: Pick<PersonView, 'need' | 'energy' | 'hung
   return titulo || metros ? `<div class="game-needs">${titulo}${metros}</div>` : '';
 }
 /** Un resumen de fauna puede conservar la actividad sin incluir su estado corporal. */
-export function necesidadesAnimal(a: Partial<Pick<AnimalView, 'energy' | 'hunger' | 'thirst' | 'fatigue' | 'health'>>): string {
+export function necesidadesAnimal(a: Partial<Pick<AnimalView, 'energy' | 'hunger' | 'thirst' | 'fatigue' | 'health'>>, causa: CausaAusencia = 'no-grabado'): string {
   const metros = ([['Energía', a.energy], ['Hambre', a.hunger], ['Sed', a.thirst], ['Cansancio', a.fatigue], ['Salud', a.health]] as const)
     .map(([etiqueta, valor]) => numeroFinito(valor) ? meter(etiqueta, valor) : '')
     .join('');
-  return metros ? `<div class="game-needs"><h3>Necesidades de este individuo</h3>${metros}</div>` : '';
+  if (metros) return `<div class="game-needs"><h3>Necesidades de este individuo</h3>${metros}</div>`;
+  return `<div class="game-needs"><h3>Necesidades de este individuo</h3><p class="drawer-note">${datoAusente(causa, 'Las necesidades de este individuo')}</p></div>`;
 }
 export function animalSilhouette(species: AnimalView['species']): string {
   const paths = { hare: 'M5 17h12v-7h4v7h-4v4H3v-4h2ZM16 10V2h2v8m2 0V3h2v7', deer: 'M3 13h13V8h6v7h-4v7h-2v-7H6v7H4V13Zm15-5V1m4 7V1m-6 2h7', boar: 'M3 12h16v-2h3v8h-3v4h-2v-4H6v4H4v-4H1v-6h2Zm17 6h4v-3', fish: 'm2 6 6 6L2 18V6Zm6 6 6-5h6l4 5-4 5h-6l-6-5Z', wolf: 'M4 14h11V7l3-5 2 5h3v8h-3v7h-2v-6H7v6H5v-6l-5-4v-3l4 5Z', fox: 'M7 14h8V8l2-6 3 5h3v7h-3v7h-2v-5H9v5H7v-4l-6-2V8l6 6Z' };
@@ -120,14 +141,15 @@ export function structureCard(structure: StructureView, world: WorldView | null)
   const nombrePieza = (part: string): string => (componentNames as Record<string, string>)[part] ?? `componente «${part}» (sin nombre en el catálogo legado)`;
   const parts = [...new Set(structure.components)].map(part => `${nombrePieza(part)}${structure.components.filter(p => p === part).length > 1 ? ` ×${structure.components.filter(p => p === part).length}` : ''}`);
   const cisterns = structure.components.filter(part => part === 'cistern').length, granaries = structure.components.filter(part => part === 'granary').length;
-  const agua = structure.water === undefined ? '<em class="sin-dato">no grabado</em>' : resourceQuantity(structure.water);
-  const comida = structure.food === undefined ? '<em class="sin-dato">no grabado</em>' : resourceQuantity(structure.food);
+  const agua = numeroFinito(structure.water) ? resourceQuantity(structure.water) : datoAusente('no-grabado', 'Agua');
+  const comida = numeroFinito(structure.food) ? resourceQuantity(structure.food) : datoAusente('no-grabado', 'Alimento');
+  const usos = numeroFinito(structure.uses) ? number(structure.uses) : datoAusente('no-grabado', 'Usos con beneficio');
   const autor = structure.builderId ? world?.people.find(p => p.id === structure.builderId) : undefined;
   const fecha = numeroFinito(structure.builtAt) && (world === null || structure.builtAt <= world.tick)
     ? `<p class="drawer-note" data-structure-built>Registro de construcción · paso ${number(structure.builtAt)}${world && autor ? ` · ${personLink(world, autor.id)}` : ''}</p>` : '';
   const estado = numeroFinito(structure.condition) ? meter('Estado', structure.condition)
     + `<p class="drawer-note">${structure.condition <= .1 ? 'Dañada: necesita reparación para funcionar.' : structure.condition < .65 ? 'El desgaste reduce sus prestaciones.' : 'En condiciones de uso.'}</p>` : '';
-  return `<section class="structure-card" data-structure="${esc(structure.id)}">${estado}<div class="structure-reserves">${cisterns ? `<div data-structure-water><span>Agua en la cisterna</span><strong>${agua} <small>/ ${number(cisterns * .6, 2)} u.</small></strong></div>` : ''}${granaries ? `<div data-structure-food><span>Alimento en el granero</span><strong>${comida} <small>/ ${number(granaries * .7, 2)} u.</small></strong></div>` : ''}</div>${structureV19Facts(structure as ExtendedStructure)}${structureV20Facts(structure)}${parts.length ? `<p class="structure-components" data-structure-design>Diseño: ${parts.join(' · ')}</p>` : ''}${piezasObra(structure, world)}${fichaReaccion(undefined, 'obra')}${fecha}<div class="structure-benefit"><span>Usos con beneficio</span><strong>${number(structure.uses)}</strong></div><p class="drawer-note structure-history-note">Acumulados desde su construcción; no indican ocupación actual.</p>${blueprint ? `<details class="person-detail" data-detail="structure-blueprint-${esc(structure.id)}"><summary>Proyecto y materiales</summary>${blueprintCard(blueprint, world)}</details>` : ''}</section>`;
+  return `<section class="structure-card" data-structure="${esc(structure.id)}">${estado}<div class="structure-reserves">${cisterns ? `<div data-structure-water><span>Agua en la cisterna</span><strong>${agua} <small>/ ${number(cisterns * .6, 2)} u.</small></strong></div>` : ''}${granaries ? `<div data-structure-food><span>Alimento en el granero</span><strong>${comida} <small>/ ${number(granaries * .7, 2)} u.</small></strong></div>` : ''}</div>${structureV19Facts(structure as ExtendedStructure)}${structureV20Facts(structure)}${parts.length ? `<p class="structure-components" data-structure-design>Diseño: ${parts.join(' · ')}</p>` : ''}${piezasObra(structure, world)}${fichaReaccion(reaccionDeObra(structure, world), 'obra')}${fecha}<div class="structure-benefit"><span>Usos con beneficio</span><strong>${usos}</strong></div><p class="drawer-note structure-history-note">Acumulados desde su construcción; no indican ocupación actual.</p>${blueprint ? `<details class="person-detail" data-detail="structure-blueprint-${esc(structure.id)}"><summary>Proyecto y materiales</summary>${blueprintCard(blueprint, world)}</details>` : ''}</section>`;
 }
 
 /** A positive reserve smaller than the display precision must never read as zero. */
@@ -136,20 +158,20 @@ export function resourceQuantity(value: number): string {
 }
 
 /** Inventario legado de madera y piedra. Ausente no es cero. */
-export function fichaMateriales(p: Pick<PersonView, 'materials'>): string {
+export function fichaMateriales(p: Pick<PersonView, 'materials'>, ausencia: CausaAusencia = 'no-grabado'): string {
   const m = p.materials;
-  if (!m) return '<p class="drawer-note" data-materiales="no-grabado">El inventario de madera y piedra no vino en este fotograma.</p>';
+  if (!m) return `<p class="drawer-note" data-materiales="no-grabado">${datoAusente(ausencia, 'Inventario de madera y piedra')}</p>`;
   const celda = (etiqueta: string, valor: number | undefined, marca: string): string => {
     const marcaIcono = marca === 'wood' ? icon.leaf : icon.hammer;
-    if (typeof valor !== 'number' || !Number.isFinite(valor)) return `<span data-material="${marca}">${marcaIcono}<em class="sin-dato">no grabado</em> ${etiqueta}</span>`;
+    if (!numeroFinito(valor)) return `<span data-material="${marca}">${marcaIcono}${datoAusente(ausencia, etiqueta)}</span>`;
     return `<span data-material="${marca}" data-cero="${valor === 0 ? 'si' : 'no'}">${marcaIcono}<strong>${number(valor)}</strong> ${etiqueta}</span>`;
   };
   return `<div class="material-pouch" data-materiales="legado">${celda('madera', m.wood, 'wood')}${celda('piedra', m.stone, 'stone')}</div><p class="drawer-note">Contador legado. Un cero es cero de ese contador, no la masa del cuerpo ni de los lotes.</p>`;
 }
 
 /** Técnica sobre lotes de esta persona en su tick. Ausente no es «ninguna receta». */
-export function fichaTecnica(t: TecnicaVisible | undefined): string {
-  if (!t) return '<section class="tecnica-ficha" data-tecnica="no-grabado"><h4 class="detail-subtitle">Técnica sobre lotes</h4><p class="drawer-note">Esta ficha no trae técnica sobre lotes. Puede ser un mundo sin esa ley o un fotograma que no la grabó. No es cero recetas.</p></section>';
+export function fichaTecnica(t: TecnicaVisible | undefined, ausencia: CausaAusencia = 'no-grabado'): string {
+  if (!t) return `<section class="tecnica-ficha" data-tecnica="no-grabado"><h4 class="detail-subtitle">Técnica sobre lotes</h4><p class="drawer-note">${datoAusente(ausencia, 'Técnica sobre lotes')}</p></section>`;
   const receta = (r: TecnicaVisible['recetas'][number]): string => {
     const origen = r.padres.length ? `Sale de las recetas nº ${r.padres.join(', ')}.` : 'No consta de qué receta sale ni de quién la enseñó.';
     const pasos = r.pasos === undefined
@@ -173,15 +195,16 @@ export function fichaTecnica(t: TecnicaVisible | undefined): string {
 export function fichaReaccion(obs: ReaccionObservada | undefined, alcance: 'mundo' | 'obra'): string {
   if (!obs) {
     const texto = alcance === 'obra'
-      ? 'Esta vista no trae una reacción aplicada a la obra. La fórmula de una pieza no es una reacción.'
+      ? 'Esta vista no trae una reacción observada dentro de la huella de la obra.'
       : 'Esta vista no trae una reacción aplicada. No se deduce de las sustancias presentes.';
     return `<p class="drawer-note" data-reaccion="no-grabado">${texto}</p>`;
   }
   const par = obs.b > 0 ? `las sustancias nº ${number(obs.a)} y nº ${number(obs.b)}` : `la sustancia nº ${number(obs.a)} sola`;
-  const donde = alcance === 'obra'
-    ? `Ocurrió en el lote nº ${number(obs.lote)}, no en la casa como tal.`
-    : `Alcance: el lote nº ${number(obs.lote)}.`;
-  return `<p class="drawer-note" data-reaccion="aplicada" data-muestra="si" data-tick="${esc(obs.tick)}" data-lote="${esc(obs.lote)}">Muestra de una reacción aplicada en el paso ${esc(obs.tick)}: ${par}, nivel ${esc(obs.nivel)}, ${esc(number(obs.veces))} ${obs.veces === 1 ? 'vez' : 'veces'}. ${donde} La fecha es la de esa aplicación, no la de la vista que la enseña.</p>`;
+  const ubicacion = obs.x !== undefined && obs.y !== undefined ? obs.alcance === 'pagina'
+    ? ` en la página que empieza en ${number(obs.x)}, ${number(obs.y)}`
+    : ` en la casilla ${number(obs.x)}, ${number(obs.y)}` : '';
+  const donde = `Ocurrió en el lote nº ${number(obs.lote)}${ubicacion}.`;
+  return `<p class="drawer-note" data-reaccion="aplicada" data-muestra="si" data-tick="${esc(obs.tick)}" data-lote="${esc(obs.lote)}">Muestra de una reacción aplicada en el paso ${esc(obs.tick)}: ${par}, nivel ${esc(obs.nivel)}, ${esc(number(obs.veces))} ${obs.veces === 1 ? 'vez' : 'veces'}. ${donde} La fecha corresponde a la aplicación.</p>`;
 }
 
 function procedureReference(recipeId: string, technology: WorldView['technology']): string {
@@ -329,7 +352,7 @@ export function escuchaDe(p: ConEscucha | undefined): number | null {
 }
 /** 16 píxeles por barra: la escucha se lee como la cultura y las necesidades, de un vistazo. */
 const barraEscucha = (etiqueta: string, e: number | null, clase = ''): string =>
-  `<div class="escucha-fila${clase}"><span>${esc(etiqueta)}</span>${e === null ? '<em class="sin-dato">sin dato</em>' : `<span class="escucha-barra" style="--e:${Math.round(e * 16)}" role="meter" aria-label="${esc(etiqueta)}" aria-valuemin="0" aria-valuemax="1" aria-valuenow="${e.toFixed(2)}"></span><strong>${esc(number(e, 2))}</strong>`}</div>`;
+  `<div class="escucha-fila${clase}"><span>${esc(etiqueta)}</span>${e === null ? datoAusente('no-grabado', 'Escucha') : `<span class="escucha-barra" style="--e:${Math.round(e * 16)}" role="meter" aria-label="${esc(etiqueta)}" aria-valuemin="0" aria-valuemax="1" aria-valuenow="${e.toFixed(2)}"></span><strong>${esc(number(e, 2))}</strong>`}</div>`;
 
 /** Ficha › Ahora › «Escucha»: su disposición heredable a atender susurros junto a la de sus progenitores, lo que
  * la ley le da ahora (oír ∝ escucha² · calma, con calma = (1 − hambre)(1 − sed)(1 − cansancio)) y la media de su
@@ -337,11 +360,14 @@ const barraEscucha = (etiqueta: string, e: number | null, clase = ''): string =>
 export function escuchaFicha(p: PersonView, world: Pick<WorldView, 'people' | 'demography'>): string {
   const propia = escuchaDe(p as ConEscucha);
   if (propia === null) return '';
-  const padres = (p.genome?.parents ?? []).map((id, i) => {
-    const padre = world.people.find(q => q.id === id);
-    const nombre = padre?.name ?? nombreConocido(id, world) ?? `Progenitor ${i + 1}`;
-    return padre ? barraEscucha(nombre, escuchaDe(padre as ConEscucha), ' escucha-padre') : `<div class="escucha-fila escucha-padre"><span>${esc(nombre)}</span><em class="sin-dato">fuera de esta vista</em></div>`;
-  }).join('') || '<p class="drawer-note">Población inicial: su escucha no viene de progenitores registrados.</p>';
+  const progenitores = p.genome?.parents;
+  const padres = progenitores === undefined ? `<p class="drawer-note">${datoAusente('no-grabado', 'Progenitores')}</p>`
+    : !progenitores.length ? '<p class="drawer-note">Población inicial: su escucha no viene de progenitores registrados.</p>'
+    : progenitores.map((id, i) => {
+      const padre = world.people.find(q => q.id === id);
+      const nombre = padre?.name ?? nombreConocido(id, world) ?? `Progenitor ${i + 1}`;
+      return padre ? barraEscucha(nombre, escuchaDe(padre as ConEscucha), ' escucha-padre') : `<div class="escucha-fila escucha-padre"><span>${esc(nombre)}</span><em class="sin-dato">fuera de esta vista</em></div>`;
+    }).join('');
   const calma = [p.hunger, p.thirst, p.fatigue].every(v => typeof v === 'number' && Number.isFinite(v)) ? (1 - p.hunger) * (1 - p.thirst!) * (1 - p.fatigue) : null;
   const ahora = calma === null ? '' : `<p class="drawer-note" data-escucha-ahora>Con su calma de ahora (${esc(percentage(calma))}), la ley le da una probabilidad de oír un susurro audible proporcional a escucha² · calma = <strong>${esc(number(propia * propia * calma, 3))}</strong>.</p>`;
   const generacion = p.genome?.generation;
@@ -351,7 +377,7 @@ export function escuchaFicha(p: PersonView, world: Pick<WorldView, 'people' | 'd
 }
 
 /** Los datos de la consulta a demanda solo se esperan al mirar la vista viva del servidor. */
-export function inheritedAndLearned(p: PersonView, world: WorldView, recipeIds?: string[], extra?: Pick<PersonDetail, 'fertil' | 'busca' | 'familia' | 'edades' | 'procedimientos' | 'inventadas'> | null, buscarEpisodio: (id: string) => ChronicleEvent | undefined = id => world.events.find(event => event.id === id), eventosRecibidos: readonly ChronicleEvent[] = world.events, opciones?: { repertorio?: 'cargando' | 'no-grabado' }): { now: string; kit: string; story: string } {
+export function inheritedAndLearned(p: PersonView, world: WorldView, recipeIds?: string[], extra?: Pick<PersonDetail, 'fertil' | 'busca' | 'familia' | 'edades' | 'procedimientos' | 'inventadas'> | null, buscarEpisodio: (id: string) => ChronicleEvent | undefined = id => world.events.find(event => event.id === id), eventosRecibidos: readonly ChronicleEvent[] = world.events, opciones?: { repertorio?: 'cargando' | 'no-grabado'; ausencia?: CausaAusencia }): { now: string; kit: string; story: string } {
   const enCinta = opciones?.repertorio === 'no-grabado';
   const skillNames: Record<string, string> = { gather: 'Recolección', gathering: 'Recolección', forage: 'Cosecha', farm: 'Cultivo', farming: 'Cultivo', build: 'Construcción', building: 'Construcción', explore: 'Exploración', exploration: 'Exploración', care: 'Cuidado', cooperate: 'Cooperación', hunt: 'Caza', drink: 'Búsqueda de agua',
     // M6: el resto de las prácticas que registra `outcome()` (world/index.ts), en claro.
@@ -392,24 +418,23 @@ export function inheritedAndLearned(p: PersonView, world: WorldView, recipeIds?:
   const toolkit = products.length ? `<details class="person-detail" data-detail="products"><summary>Objetos que lleva <span class="detail-badge">${products.length}</span></summary>${products.slice(0,8).map(item => forgedToolMarkup(item, world)).join('')}${products.length > 8 ? `<p>Se muestran 8 de los ${number(products.length)} objetos que lleva.</p>` : ''}<p>La masa del material cambia al usarlo o transformarlo. El agua de su composición es distinta del agua potable transportada. Las unidades de material y de agua del entorno son diferentes. Llevar un objeto no implica recordar cómo se fabrica.</p></details>` : '';
   const progress = p.working && p.workProgress !== undefined ? `<div class="game-needs task-progress">${meter('Progreso de la tarea',p.workProgress)}</div>` : '';
   const reserve = p.foodReserve !== undefined ? `<div class="food-reserve"><div><span>${icon.bag} Reserva de alimento</span><strong>${number(p.foodReserve,2)}${p.foodReserveCapacity !== undefined ? ` / ${number(p.foodReserveCapacity,2)}` : ''} u.</strong></div>${p.foodReserveCapacity !== undefined && p.foodReserveCapacity > 0 ? `<meter aria-label="Alimento reservado" min="0" max="${esc(p.foodReserveCapacity)}" value="${esc(p.foodReserve)}"></meter>` : ''}<p>Unidades de alimento del mundo.</p></div>` : '';
-  const lifeStage = p.lifeStage === 'juvenile' ? 'En crecimiento' : p.lifeStage === 'adult' ? 'Edad de crianza' : p.lifeStage === 'senescent' ? 'Vejez' : 'Sin dato';
+  const lifeStage = p.lifeStage === 'juvenile' ? 'En crecimiento' : p.lifeStage === 'adult' ? 'Edad de crianza' : p.lifeStage === 'senescent' ? 'Vejez' : datoAusente('no-grabado', 'Etapa del modelo');
   const body = `<details class="person-detail" data-detail="vitality"><summary>Salud y ciclo de vida</summary><div class="skill-row" data-person-life-stage><span>Etapa del modelo</span><strong>${lifeStage}</strong></div>${fertilidadFicha(enCinta ? extra ?? undefined : extra, world)}${numeroFinito(p.health)?meter('Salud',p.health):''}${numeroFinito(p.vitality)?meter('Vitalidad',p.vitality):''}<p>La etapa describe la edad del modelo; no garantiza una crianza. El alimento, el agua, el descanso y la exposición dejan consecuencias en el cuerpo.</p>${p.continuityProtected?'<p class="drawer-note">La continuidad de esta identidad está protegida por la configuración del mundo.</p>':''}</details>`;
-  return { now: notaGrabacionResumida(p) + decisionFicha(p, world) + escuchaFicha(p, world) + cuerpoPersonaFicha(p, world) + vinculoSIFicha(p, world, eventosRecibidos) + reserve + progress + body, kit: toolkit + fichaTecnica(p.tecnicaVista) + remembered + learned, story: genetics + social + experiences };
+  return { now: notaGrabacionResumida(p) + decisionFicha(p, world) + escuchaFicha(p, world) + cuerpoPersonaFicha(p, world) + vinculoSIFicha(p, world, eventosRecibidos) + reserve + progress + body, kit: toolkit + fichaTecnica(p.tecnicaVista, opciones?.ausencia) + remembered + learned, story: genetics + social + experiences };
 }
 
 /* ------------------------------------------------------------------ */
 /* V23 — cuerpo de átomos, crianza, fauna y sustancias                 */
 /* ------------------------------------------------------------------ */
 
-const sinDatoV23 = '<em class="sin-dato">sin dato</em>';
 const finitoV23 = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const fraccion = (v: number): number => Math.max(0, Math.min(1, v));
 /** Barra de 16 píxeles, como la de escucha: se lee de un vistazo y el HTML no cambia con el ruido de una lectura. */
 const barraPixeles = (etiqueta: string, v: unknown, texto?: string): string => finitoV23(v)
   ? `<div class="cuerpo-fila"><span>${esc(etiqueta)}</span><span class="cuerpo-barra" style="--e:${Math.round(fraccion(v) * 16)}" role="meter" aria-label="${esc(etiqueta)}" aria-valuemin="0" aria-valuemax="1" aria-valuenow="${fraccion(v).toFixed(2)}"></span><strong>${esc(texto ?? percentage(fraccion(v)))}</strong></div>`
-  : `<div class="cuerpo-fila"><span>${esc(etiqueta)}</span>${sinDatoV23}</div>`;
+  : `<div class="cuerpo-fila"><span>${esc(etiqueta)}</span>${datoAusente('no-grabado', etiqueta)}</div>`;
 const dato = (etiqueta: string, valor: string | null, clave: string): string =>
-  `<div class="skill-row" data-cuerpo="${esc(clave)}"><span>${esc(etiqueta)}</span><strong>${valor === null ? sinDatoV23 : esc(valor)}</strong></div>`;
+  `<div class="skill-row" data-cuerpo="${esc(clave)}"><span>${esc(etiqueta)}</span><strong>${valor === null ? datoAusente('no-grabado', etiqueta) : esc(valor)}</strong></div>`;
 const kg = (v: unknown): string | null => finitoV23(v) ? `${number(v, v < 1 ? 3 : 2)} kg` : null;
 const hex = (color: number): string => `#${(Math.max(0, Math.min(0xffffff, Math.floor(color))) >>> 0).toString(16).padStart(6, '0')}`;
 
@@ -480,7 +505,7 @@ export function barraAtomos(atomos: readonly number[]): string {
 
 /** Ficha de sustancia (SustanciaVista): fórmula, clase, fase a T, enlaces dominantes y propiedades. `undefined` = el servidor no la mandó. */
 export function sustanciaFicha(s: SustanciaVista | undefined, id: number, T?: number): string {
-  if (!s) return `<details class="person-detail sustancia-ficha" data-sustancia="${esc(id)}"><summary>Sustancia nº ${esc(id)}</summary><p class="drawer-note">${sinDatoV23}: el servidor no mandó su estructura en esta vista.</p></details>`;
+  if (!s) return `<details class="person-detail sustancia-ficha" data-sustancia="${esc(id)}"><summary>Sustancia nº ${esc(id)}</summary><p class="drawer-note">${datoAusente('no-grabado', 'La estructura de esta sustancia')}</p></details>`;
   const p = s.prop;
   const fase = finitoV23(T) ? `${faseA(p, T)} a ${number(T, 0)} K` : null;
   const enlaces = enlacesDominantes(s).map(e => `${e.nombre} ×${number(e.cuenta)}`).join(' · ') || null;
@@ -515,7 +540,7 @@ export function materiaTeselaFicha(tile: Pick<Tile, 'mat' | 'T'>, sustancias: Su
   const filas = tile.mat.map(([id, f]) => {
     const s = sustanciaPorId(sustancias, id);
     const parte = total > 0 && finitoV23(f) ? f / total : null;
-    return `<div class="cuerpo-fila" data-mat="${esc(id)}"><span>${s && finitoV23(s.prop.color) ? `<i class="chem-swatch" style="background:${hex(s.prop.color)}" aria-hidden="true"></i>` : ''}${esc(nombreCorto(sustancias, id))}</span>${parte === null ? sinDatoV23 : `<span class="cuerpo-barra" style="--e:${Math.round(parte * 16)}" aria-hidden="true"></span><strong>${esc(percentage(parte))}</strong>`}</div>`;
+    return `<div class="cuerpo-fila" data-mat="${esc(id)}"><span>${s && finitoV23(s.prop.color) ? `<i class="chem-swatch" style="background:${hex(s.prop.color)}" aria-hidden="true"></i>` : ''}${esc(nombreCorto(sustancias, id))}</span>${parte === null ? datoAusente('no-grabado', 'Proporción') : `<span class="cuerpo-barra" style="--e:${Math.round(parte * 16)}" aria-hidden="true"></span><strong>${esc(percentage(parte))}</strong>`}</div>`;
   }).join('');
   const T = tile.T;
   const fichas = tile.mat.map(([id]) => sustanciaFicha(sustanciaPorId(sustancias, id), id, T)).join('');
@@ -578,7 +603,7 @@ export function gestacionFicha(e: NonNullable<CuerpoVisible['embrion']>): string
 export function crianzaFicha(c: CrianzaVisible | undefined, world: WorldView): string {
   if (!c) return '';
   const cuidadores = Array.isArray(c.cuidadores) ? c.cuidadores : null;
-  return `<section class="crianza-ficha" data-crianza><h4 class="detail-subtitle">Crianza</h4>${barraPixeles('Madurez', c.madurez, finitoV23(c.madurez) ? `${number(fraccion(c.madurez) * 100)} % de su masa adulta` : undefined)}<p class="drawer-note" data-cuidadores>${cuidadores === null ? sinDatoV23 : cuidadores.length ? `La cuidan: ${cuidadores.map(id => personLink(world, id)).join(' ')}` : 'Nadie la cuida ahora.'}</p></section>`;
+  return `<section class="crianza-ficha" data-crianza><h4 class="detail-subtitle">Crianza</h4>${barraPixeles('Madurez', c.madurez, finitoV23(c.madurez) ? `${number(fraccion(c.madurez) * 100)} % de su masa adulta` : undefined)}<p class="drawer-note" data-cuidadores>${cuidadores === null ? datoAusente('no-grabado', 'Cuidadores') : cuidadores.length ? `La cuidan: ${cuidadores.map(id => personLink(world, id)).join(' ')}` : 'Nadie la cuida ahora.'}</p></section>`;
 }
 
 /** Ficha de persona: cuerpo (sólo lo registrado) y, si es cría o está gestando, su crianza. */
@@ -589,10 +614,10 @@ export function cuerpoPersonaFicha(p: Pick<PersonView, 'cuerpoVisto' | 'crianza'
 /** Qué se extrajo sin matar, en pasado y en claro. */
 const EXTRAIDO: Record<'reserva' | 'fibra', string> = { reserva: 'ordeñado', fibra: 'esquilado' };
 /** Ficha de animal: cuerpo, miedo, a quién persigue o de quién huye, habituación y última extracción. */
-export function faunaFicha(a: Pick<AnimalView, 'cuerpoVisto' | 'v23' | 'habituation'>, world: WorldView): string {
+export function faunaFicha(a: Pick<AnimalView, 'cuerpoVisto' | 'v23' | 'habituation'>, world: WorldView, ausencia: CausaAusencia = 'no-grabado'): string {
   const f = a.v23;
   const cuerpo = a.cuerpoVisto ? cuerpoFicha(a.cuerpoVisto, world.sustancias) : '';
-  if (!f) return cuerpo || '<p class="drawer-note" data-fauna-ficha="sin-dato">Esta vista conserva la actividad. El cuerpo y el detalle de conducta requieren un fotograma que los incluya.</p>';
+  if (!f) return cuerpo + `<p class="drawer-note" data-fauna-ficha="sin-dato">${datoAusente(ausencia, cuerpo ? 'Detalle de conducta' : 'Cuerpo y detalle de conducta')}</p>`;
   const animal = (uid: number): string => `el animal nº ${number(uid)}`;
   const extraido = f.extraido ? `${EXTRAIDO[f.extraido.que] ?? f.extraido.que} por el individuo nº ${number(f.extraido.por)} · ${momento(f.extraido.tick)}` : null;
   return cuerpo + `<section class="fauna-ficha" data-fauna-ficha="ok"><h4 class="detail-subtitle">Conducta</h4>`

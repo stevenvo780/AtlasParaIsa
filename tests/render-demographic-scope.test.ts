@@ -105,7 +105,7 @@ test('inspector labels server stages and missing data without guessing from age,
   }
   const unknown = structuredClone(view.people[2]!); delete unknown.lifeStage;
   const html = inheritedAndLearned(unknown, view).now;
-  assert.match(html, /Etapa del modelo<\/span><strong>Sin dato/);
+  assert.match(html, /Etapa del modelo<\/span><strong><em[^>]*data-dato-ausente="no-grabado"[^>]*>.*este fotograma no lo grabó/);
   assert.doesNotMatch(html, /<strong>Vejez|<strong>Edad de crianza/);
   const protectedHtml = inheritedAndLearned(view.people[1]!, view).now;
   assert.match(protectedHtml, /continuidad de esta identidad está protegida/);
@@ -179,7 +179,8 @@ test('global life-stage summary and inspector update without disturbing focus, s
       }
       assert.equal(current.people.find(p=>p.id===neighborId)!.age,demographicAge,'stage-only update did not supply a different numeric age');
       await body.scrollIntoViewIfNeeded();await page.screenshot({path:`artifacts/life-stage-inspector-${width}.png`});
-      setStages([undefined,'adult','senescent']);await expect(label).toHaveText('Sin dato');
+      setStages([undefined,'adult','senescent']);
+      await expect(label.locator('[data-dato-ausente="no-grabado"]')).toContainText('este fotograma no lo grabó');
       assert.deepEqual(await page.locator('#landscape').boundingBox(),{x:0,y:0,width,height});
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
       assert.equal(await card.evaluate(e=>e.scrollWidth>e.clientWidth),false);

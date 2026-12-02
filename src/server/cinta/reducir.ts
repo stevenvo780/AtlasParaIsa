@@ -1,14 +1,10 @@
-import type { Nivel } from '../../shared/cinta.js';
-import type { AnimalView, PersonView, Species, Tile, WorldView } from '../../shared/types.js';
+import { DESCRIPCION_NIVEL, type DensidadCinta, type Nivel } from '../../shared/cinta.js';
+import type { AnimalView, PersonView, Tile, WorldView } from '../../shared/types.js';
 import { CHUNK_SIZE } from '../../world/terrain.js';
 
-/** Cada fila cuenta organismos sobre las mismas 256 teselas. Una fila ausente representa un chunk vacío. */
-export interface DensidadCinta {
-  chunkX: number;
-  chunkY: number;
-  personas?: number;
-  fauna?: Partial<Record<Species, number>>;
-}
+export type { DensidadCinta } from '../../shared/cinta.js';
+/** Qué conserva cada nivel: la descripción compartida de `shared/cinta.ts`, sin deriva entre servidor y cliente. */
+export const NIVEL_CONSERVA: Record<Nivel, string> = DESCRIPCION_NIVEL;
 
 type Reducible<T, K extends keyof T> = Pick<T, K> & Partial<T>;
 
@@ -48,15 +44,23 @@ function teselaBandeada(tesela: Tile): Tile {
   return reducida;
 }
 
-function estadoPersona({ id, x, y, name, role, color, action, communityId, lifeStage }: PersonView) {
-  return { id, x, y, name, role, color, action,
-    ...(communityId === undefined ? {} : { communityId }), ...(lifeStage === undefined ? {} : { lifeStage }) };
+function estadoPersona({ id, x, y, name, role, color, action, communityId, lifeStage, craftFocus, craftTint }: PersonView) {
+  return sinAusentes({ id, x, y, name, role, color, action, craftFocus, craftTint,
+    ...(communityId === undefined ? {} : { communityId }), ...(lifeStage === undefined ? {} : { lifeStage }) });
 }
 
+function resumenTecnicaL1(persona: PersonView): PersonView['tecnicaVista'] {
+  const t = persona.tecnicaVista; if (!t) return undefined;
+  return { recetas: t.recetas.map(r => ({ id: r.id, generacion: r.generacion, usada: r.usada, padres: [...r.padres] })),
+    omitidas: t.omitidas,
+    proceso: t.proceso ? { tipo: t.proceso.tipo, receta: t.proceso.receta, paso: t.proceso.paso, total: t.proceso.total, desde: t.proceso.desde, pasos: [] } : null,
+    intentos: t.intentos };
+}
 function personaSinTelemetria(persona: PersonView) {
   const { reason, need, recentMemory, specialty, controlMode, blueprintId, working, target, craftTint, craftFocus } = persona;
+  const tecnicaVista = resumenTecnicaL1(persona);
   return sinAusentes({ ...estadoPersona(persona), reason, need, recentMemory, specialty,
-    controlMode, blueprintId, working, target, craftTint, craftFocus });
+    controlMode, blueprintId, working, target, craftTint, craftFocus, ...(tecnicaVista ? { tecnicaVista } : {}) });
 }
 
 function animalSinTelemetria({ id, species, x, y, action, reason, generation, parents, genes, morphology }: AnimalView) {
@@ -107,8 +111,13 @@ export function reducir(nivel: Nivel, vista: WorldView, notables?: ReadonlySet<s
 
   const { version, sequence, tick, day, phase, weather, width, height, originX, originY, infinite, geologyKey, instanceId,
     activeChunks, discoveredChunks, settlementCount, structures, communities } = vista;
+  const chemistry = vista.chemistry ? { formulas: [], totalFormulas: vista.chemistry.totalFormulas, totalLots: vista.chemistry.totalLots,
+    maxTemperatureTier: vista.chemistry.maxTemperatureTier, byOperator: { ...vista.chemistry.byOperator } } : undefined;
   const base = { version, sequence, tick, day, phase, weather, width, height, originX, originY, infinite, geologyKey, instanceId,
-    activeChunks, discoveredChunks, settlementCount, structures, places: [], events: [], memories: [] };
+    activeChunks, discoveredChunks, settlementCount, structures, places: [], events: [], memories: [],
+    ...(vista.stats ? { stats: vista.stats } : {}), ...(vista.tecnicaMundo ? { tecnicaMundo: vista.tecnicaMundo } : {}),
+    ...(chemistry ? { chemistry } : {}), ...(vista.reacciones ? { reacciones: vista.reacciones } : {}),
+    ...(vista.reaccionObservada ? { reaccionObservada: vista.reaccionObservada } : {}) };
   if (nivel === 2) {
     return enContrato({ ...base, communities, tiles: vista.tiles.map(terreno), people: vista.people.map(estadoPersona),
       densidades: densidades([], vista.animals ?? []) });

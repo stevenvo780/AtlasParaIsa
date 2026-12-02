@@ -18,6 +18,7 @@ import { boundParamsOf, setParams } from '../params.js';
 import { bindWorldContext, worldContext } from '../spatial.js';
 import type { TipoId } from './contadores.js';
 import { capturarVistasV23, conservarVistasV23, type VistasV23Corte } from '../proyeccion.js';
+import { vincularTecnicaDelCorte } from '../statistics.js';
 
 /** Campos que cada dueño acumula sobre la copia de la cabecera. */
 const ADITIVOS = ['totals', 'demographyDynamics', 'animalDynamics', 'inventionDynamics', 'technology', 'chemistry',
@@ -159,6 +160,7 @@ export function reunir(coordinador: World, cabecera: BaseReunion, partes: readon
   if (params) setParams(mundo, params);
   bindWorldContext(mundo, worldContext(coordinador));
   if (incluirVistasV23) {
+    vincularTecnicaDelCorte(mundo, coordinador);
     conservarVistasV23(mundo, [structuredClone(capturarVistasV23(coordinador)), ...partes.map(p => p.vistasV23)]);
   }
   return mundo;

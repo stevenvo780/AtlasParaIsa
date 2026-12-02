@@ -7,7 +7,7 @@
 import type { CampoSerie } from './fotograma.js';
 import type { SustanciaVista } from './materia.js';
 import type { TapeClientDelta } from './tape-delta.js';
-import type { ChronicleEvent, Tile, WorldView } from './types.js';
+import type { ChronicleEvent, Species, Tile, WorldView } from './types.js';
 
 /** L0 detalle · L1 sin telemetría · L2 fauna como densidad · L3 diario · L4 cada 10 días. */
 export type Nivel = 0 | 1 | 2 | 3 | 4;
@@ -67,6 +67,37 @@ export interface CintaMeta {
   bifurcaciones: Bifurcacion[];
   lagunas: Laguna[];
   serie: SeriePunto[];                   // decimada a ≤ 400 puntos en el rango pedido
+}
+
+/** Qué conserva cada nivel, en una sola descripción compartida por servidor y cliente. */
+export const DESCRIPCION_NIVEL: Record<Nivel, string> = {
+  0: 'detalle completo',
+  1: 'identidad, posición, terreno bandeado, oficio emergente y resumen de técnica sin pasos; sin telemetría corporal ni cuerpo',
+  2: 'identidad, posición, terreno, oficio emergente, obras, densidades, estadísticas y resúmenes de técnica y química; sin cuerpos ni teselas detalladas',
+  3: 'solo personas notables entre las fichas individuales, además de obras, densidades, estadísticas y resúmenes de técnica y química; sin teselas ni fauna individual',
+  4: 'obras, densidades, estadísticas y resúmenes de técnica y química; sin personas ni fauna individuales ni teselas',
+};
+
+/** Densidad por chunk de 16×16 en niveles resumidos. Una fila ausente = chunk vacío. */
+export interface DensidadCinta {
+  chunkX: number;
+  chunkY: number;
+  personas?: number;
+  fauna?: Partial<Record<Species, number>>;
+}
+
+/** Detalle L0 de una celda: lo que el chunk 1×1 de nivel 0 devuelve para esa celda, sin inventar ausentes. */
+export function extraerDetalleCelda(vista: Pick<WorldView, 'people' | 'animals' | 'structures' | 'tiles'>, x: number, y: number, id?: { animal?: string; obra?: string }) {
+  const estructuras = vista.structures?.filter(s => s.cells?.length
+    ? s.cells.some(c => c.x === x && c.y === y)
+    : x >= s.x && x < s.x + (s.footprint?.width ?? 1) && y >= s.y && y < s.y + (s.footprint?.height ?? 1)) ?? [];
+  return {
+    persona: vista.people.find(p => Math.floor(p.x) === x && Math.floor(p.y) === y),
+    animal: vista.animals?.find(a => (id?.animal === undefined || a.id === id.animal) && Math.floor(a.x) === x && Math.floor(a.y) === y),
+    estructura: id?.obra === undefined ? estructuras[0] : estructuras.find(s => s.id === id.obra),
+    estructuras,
+    tesela: vista.tiles.find(t => t.x === x && t.y === y),
+  };
 }
 
 /** `nivel: 'auto'` = el más fino con cobertura en t; x, y, w, h recortan a la cámara en el lector. */

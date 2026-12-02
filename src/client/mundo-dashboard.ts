@@ -133,9 +133,16 @@ function land(world: WorldView, directory: WorldDirectoryResponse | null | undef
   if (sinEstadisticas) {
     infraestructura.push(['Obras en vista', number(world.structures?.length)]);
   }
+  const enRiesgo = (world.structures ?? []).filter(v => finite(v.condition) && v.condition < 0.3)
+    .sort((a, b) => a.condition - b.condition).slice(0, 12);
   const datosInfra = sinEstadisticas ? infraestructura.filter(([, valor]) => valor !== '—') : infraestructura;
   const aviso = sinEstadisticas ? note('Este nivel de la grabación omite las estadísticas de suelo, agua y cultivos.') : '';
   return aviso + (datosInfra.length ? section('Infraestructura y conectividad', cards(datosInfra), 'Infraestructura: regiones activas. Regiones descubiertas: territorio acumulado.') : '')
+    + section('Obras en riesgo', enRiesgo.length ? grid(enRiesgo.map(v =>
+      `<article class="stat-card" data-obra-riesgo="${esc(v.id)}"><header style="overflow-wrap:anywhere">${esc(v.name)}</header>${facts([
+        ['Condición', percentage(v.condition)], ['Lugar', `${number(v.x)}, ${number(v.y)}`],
+      ])}${jump(v.x, v.y)}</article>`).join('')) : note('Ninguna obra recibida está por debajo del 30 % de condición.'),
+    'Obras recibidas con condition < 0,3, de peor a mejor estado.')
     + (sinEstadisticas ? '' : section('Hidrología y desigualdad espacial', facts([
       ['Agua dulce', number(s?.freshWater, 2)], ['Distancia media al agua potable', s?.distanciaMediaAgua === -1 ? 'Sin fuente potable en las celdas cargadas' : finite(s?.distanciaMediaAgua) ? `${number(s.distanciaMediaAgua, 2)} celdas` : '—'],
       ['Regiones sin agua', percentage(s?.regionesSinAgua)], ['Celdas con comida', percentage(s?.fraccionCeldasConComida)], ['Gini de recursos por región', number(s?.giniRecursosPorRegion, 3)],

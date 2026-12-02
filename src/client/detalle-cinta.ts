@@ -5,6 +5,7 @@
  */
 import type { ChunkReq, ChunkResp, Nivel } from '../shared/cinta.js';
 import type { PersonView, WorldView } from '../shared/types.js';
+import { extraerDetalleCelda } from '../shared/cinta.js';
 import { applyClientTapeDelta, type TapeClientDelta } from '../shared/tape-delta.js';
 import { esc } from './ui-catalog.js';
 
@@ -14,6 +15,7 @@ export const TEXTO_PAUSA = 'Se pausa la cinta para leer el detalle.';
 export const TEXTO_AUSENTE = 'No queda el detalle exacto de este instante.';
 export const TEXTO_RED = 'No se pudo leer el detalle.';
 export const TEXTO_BUSCANDO = 'Buscando el detalle exacto…';
+export const TEXTO_FONDO = 'Esa casilla solo llegó reconstruida desde el fondo: no queda su detalle grabado.';
 
 export interface CoberturaNivel { nivel: Nivel; t0: number; t1: number; fotogramas: number }
 /** `completa` = la vista ya trae la telemetría que L1 omite. `cabezal` es el tick ya emitido. */
@@ -21,9 +23,40 @@ export interface ContextoDetalle {
   id: string; x: number; y: number; tick: number; cabezal: number; epoca: number;
   instancia?: string;
   nivel: Nivel | null; niveles: readonly CoberturaNivel[]; completa: boolean;
+  /** Qué se inspecciona en esa celda; persona por defecto (compatibilidad con la ficha existente). */
+  kind?: 'person' | 'animal' | 'tile';
+}
+export type DetalleCelda = ReturnType<typeof extraerDetalleCelda> & Pick<WorldView, 'sustancias' | 'lotes' | 'blueprints'>;
+export interface PedidoCelda { epoca: number; tick: number; x: number; y: number; instancia?: string;
+  /** Identidad y tipo pedidos: el detalle debe ser ESA fauna/obra, no cualquier ocupante de la celda. */
+  id?: string; kind?: 'person' | 'animal' | 'tile' }
+export type JuicioCelda = { ok: true; detalle: DetalleCelda } | { ok: false; motivo: MotivoRechazo };
+/** L0 de una celda para fauna/obra/tesela: lo que el chunk 1×1 trae de esa celda, sin inventar ausentes. */
+export function juzgarDetalleCelda(chunk: ChunkResp, pedido: PedidoCelda): JuicioCelda {
+  if (chunk.nivel !== 0) return { ok: false, motivo: 'nivel' };
+  if (chunk.epoca !== pedido.epoca) return { ok: false, motivo: 'epoca' };
+  if (!chunk.baseFrame) return { ok: false, motivo: 'podado' };
+  const frame = fotogramaEnTick(chunk.baseFrame, chunk.deltas, pedido.tick);
+  if (!frame) return { ok: false, motivo: 'cercano' };
+  if (pedido.instancia && frame.instanceId && frame.instanceId !== pedido.instancia) return { ok: false, motivo: 'instancia' };
+  const x = Math.floor(pedido.x), y = Math.floor(pedido.y);
+  const obra = pedido.kind === 'tile' && pedido.id?.startsWith('obra:') ? pedido.id.slice(5) : undefined;
+  const detalle = extraerDetalleCelda(frame, x, y, { animal: pedido.kind === 'animal' ? pedido.id : undefined, obra });
+  if (pedido.kind === 'animal' && (!pedido.id || !detalle.animal) || obra !== undefined && !detalle.estructura) {
+    return { ok: false, motivo: 'ausente' };
+  }
+  // La tesela de fondo reconstruido no es una tesela grabada: no vale como detalle L0.
+  const teselaGrabada = detalle.tesela && !(frame.teselasFondo ?? []).includes(`${x},${y}`) ? detalle.tesela : undefined;
+  if (pedido.kind === 'tile' && obra === undefined && !teselaGrabada) {
+    return { ok: false, motivo: detalle.tesela ? 'fondo' : 'ausente' };
+  }
+  if (!detalle.persona && !detalle.animal && !detalle.estructura && !teselaGrabada) {
+    return { ok: false, motivo: detalle.tesela ? 'fondo' : 'ausente' };
+  }
+  return { ok: true, detalle: { ...detalle, tesela: teselaGrabada, sustancias: frame.sustancias, lotes: frame.lotes, blueprints: frame.blueprints } };
 }
 export interface PedidoDetalle { epoca: number; tick: number; id: string; instancia?: string }
-export type MotivoRechazo = 'cercano' | 'podado' | 'ausente' | 'nivel' | 'epoca' | 'instancia';
+export type MotivoRechazo = 'cercano' | 'podado' | 'ausente' | 'nivel' | 'epoca' | 'instancia' | 'fondo';
 export type JuicioDetalle = { ok: true; persona: PersonView } | { ok: false; motivo: MotivoRechazo };
 export interface DepsDetalle {
   pedir: (req: ChunkReq, signal: AbortSignal) => Promise<ChunkResp>;
@@ -59,10 +92,12 @@ export function pedidoChunk(ctx: Pick<ContextoDetalle, 'epoca' | 'tick' | 'x' | 
 }
 
 export const sePuedePedir = (ctx: ContextoDetalle | null): ctx is ContextoDetalle =>
-  !!ctx && ctx.nivel !== null && ctx.nivel !== 0 && !ctx.completa && ctx.cabezal === ctx.tick && !!ctx.id && l0Cubre(ctx.niveles, ctx.tick) && !!pedidoChunk(ctx);
+  !!ctx && ctx.nivel !== null && ctx.nivel !== 0 && (ctx.kind !== undefined && ctx.kind !== 'person' ? true : !ctx.completa) && ctx.cabezal === ctx.tick && !!ctx.id && l0Cubre(ctx.niveles, ctx.tick) && !!pedidoChunk(ctx);
 
-export const claveDetalle = (p: PedidoDetalle): string =>
-  `${p.instancia ? `${p.instancia}:` : ''}${p.epoca}:${p.tick}:${p.id}`;
+export const claveDetalle = (p: PedidoDetalle & Partial<Pick<ContextoDetalle, 'kind' | 'x' | 'y'>>): string => {
+  const celda = p.kind && p.kind !== 'person' ? `:${p.kind}:${Math.floor(p.x!)}:${Math.floor(p.y!)}` : '';
+  return `${p.instancia ? `${p.instancia}:` : ''}${p.epoca}:${p.tick}:${p.id}${celda}`;
+};
 
 /** Tick del `baseFrame`, o la base más los deltas de ese trozo si uno cae en el tick exacto. */
 function fotogramaEnTick(base: WorldView, deltas: readonly TapeClientDelta[] | undefined, tick: number): WorldView | null {
@@ -115,6 +150,10 @@ export class DetalleCinta {
   private readonly cache: { clave: string; juicio: JuicioDetalle }[] = [];
   private estado: Estado = { tipo: 'oculto' };
   private vista: { clave: string; persona: PersonView } | null = null;
+  private vistaCelda: { clave: string; detalle: DetalleCelda } | null = null;
+  detalleCeldaSiCoincide(ctx: ContextoDetalle | null): DetalleCelda | null {
+    return ctx && this.vistaCelda?.clave === claveDetalle(ctx) ? this.vistaCelda.detalle : null;
+  }
   private nodo: HTMLElement | null = null;
   private pintado = '';
   private oculto = true;
@@ -186,8 +225,18 @@ export class DetalleCinta {
     try {
       const chunk = await this.deps.pedir(req, ac.signal);
       if (this.vuelo?.ac !== ac) return;
-      this.vuelo = null;
+      if (ctx.kind !== undefined && ctx.kind !== 'person') {
+        const juicioCelda = juzgarDetalleCelda(chunk, ctx);
+        this.vuelo = null;
+        if (gen !== this.gen || !this.sigue(clave)) return;
+        if (!juicioCelda.ok) { this.vistaCelda = null; this.publicar({ tipo: 'aviso', clave, texto: juicioCelda.motivo === 'fondo' ? TEXTO_FONDO : TEXTO_AUSENTE }); return; }
+        this.vistaCelda = { clave, detalle: juicioCelda.detalle };
+        this.publicar({ tipo: 'listo', clave });
+        this.avisar();
+        return;
+      }
       const juicio = juzgarL0(chunk, ctx);
+      this.vuelo = null;
       this.guardar(clave, juicio);
       this.aplicar(clave, gen, juicio);
     } catch (error) {
@@ -211,14 +260,14 @@ export class DetalleCinta {
   }
 
   private ocultar(): void {
-    if (!this.vista && !this.vuelo && this.estado.tipo === 'oculto') { this.pintar(); return; }
+    if (!this.vista && !this.vistaCelda && !this.vuelo && this.estado.tipo === 'oculto') { this.pintar(); return; }
     this.soltar();
     this.publicar({ tipo: 'oculto' });
   }
 
   private soltar(): void {
-    const mostraba = this.vista !== null;
-    this.vista = null;
+    const mostraba = this.vista !== null || this.vistaCelda !== null;
+    this.vista = null; this.vistaCelda = null;
     this.gen++;
     this.abortar();
     if (mostraba) this.avisar();

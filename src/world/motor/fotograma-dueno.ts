@@ -36,8 +36,9 @@ import { selloObra, vistaEstructuraLenta } from '../materia/piezas.js';
 import { Rol } from '../materia/tipos.js';
 import { leerReceta } from '../materia/proceso.js';
 import { projectCraft } from '../projection.js';
-import { progresoConstruccion, projectTile, specialty, proyectarPersonaV23, proyectarAnimalV23, proyectarMundoV23, type MundoV23 } from '../proyeccion.js';
-import { reaccionObservadaDe } from '../materia/reaccion-observada.js';
+import { progresoConstruccion, projectTile, specialty, proyectarPersonaV23, proyectarAnimalV23, proyectarMundoV23, enriquecerReaccion, enriquecerReacciones, type MundoV23 } from '../proyeccion.js';
+import { reaccionObservadaDe, reaccionesObservadasDe } from '../materia/reaccion-observada.js';
+import { parcialTecnicaMundo, type ParcialTecnicaMundo } from '../statistics.js';
 import type { Person, World } from '../mundo/tipos.js';
 import type { OrganismosMundo } from '../soa/organismos-mundo.js';
 import { PAGE_SIDE } from '../soa/region.js';
@@ -166,6 +167,8 @@ export interface ResumenFotoDueno {
   readonly diversidad?: ParcialDiversidad;
   /** Observación pública de este dueño; el coordinador elige la más reciente. */
   readonly reaccionObservada?: WorldView['reaccionObservada'];
+  readonly reacciones?: WorldView['reacciones'];
+  readonly tecnicaMundo?: ParcialTecnicaMundo;
   readonly mundoV23?: MundoV23;
   /** Habitantes con inventario o residuo técnico no vacío antes de `emigrar`, en todos los dueños. */
   readonly actoresConInventario?: readonly {
@@ -976,7 +979,10 @@ export class EmisorFotoDueno {
         neighbors, identities, protectedCount, lifeStage,
       },
       ...(conCaras ? { diversidad: parcialDiversidad(personasVivas) } : {}),
-      reaccionObservada: reaccionObservadaDe((c as Partial<CtxLeyMateria>).materia),
+      ...(conCaras && paramsOf(m).v23.tecnica ? { tecnicaMundo: parcialTecnicaMundo(personasVivas) } : {}),
+      ...(reaccionObservadaDe((c as Partial<CtxLeyMateria>).materia)
+        ? { reaccionObservada: enriquecerReaccion(c, reaccionObservadaDe((c as Partial<CtxLeyMateria>).materia)!),
+            reacciones: enriquecerReacciones(c, reaccionesObservadasDe((c as Partial<CtxLeyMateria>).materia)) } : {}),
       mundoV23: { lotes: lotes?.filter(l => !retiraPos(l.x, l.y)), sustancias, aire },
         actoresConInventario: personasVivas
           .filter(p => p.technology.items.length > 0 || p.technology.residue.wood !== 0 || p.technology.residue.stone !== 0 || p.technology.residue.water !== 0)
@@ -1131,6 +1137,8 @@ export interface EstadisticasCarasCinta {
   readonly distanciaMediaAgua: number;
   readonly regionesSinAgua: number;
   readonly diversidad: { conducta: number; oficios: number; total: number };
+  /** Agregado global confirmado que el llamador calculó en este muestreo (se reutiliza hasta el siguiente). */
+  readonly tecnicaMundo?: import('../../shared/vistas-v23.js').TecnicaMundoVisible;
 }
 
 /** Calcula las 5 métricas caras de `worldStatistics` en el coordinador leyendo directamente `TerrenoPercepcion` SAB
@@ -1140,6 +1148,7 @@ export function estadisticasCarasDesdeTerreno(
   chunksActivos: readonly ChunkId[],
   diversidadParciales: readonly ParcialDiversidad[],
   tick: number,
+  tecnicaMundo?: import('../../shared/vistas-v23.js').TecnicaMundoVisible,
 ): EstadisticasCarasCinta {
   const nChunks = chunksActivos.length;
   const terrCol = terreno.campo('terreno') as Float64Array;
@@ -1235,5 +1244,6 @@ export function estadisticasCarasDesdeTerreno(
     distanciaMediaAgua,
     regionesSinAgua,
     diversidad: reducirDiversidad(diversidadParciales),
+    ...(tecnicaMundo ? { tecnicaMundo } : {}),
   };
 }

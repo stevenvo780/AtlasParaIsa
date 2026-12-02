@@ -229,10 +229,10 @@ test('emisor, cinta e inspector muestran la pieza real de la casa y no la repite
   assert.match(html, /data-pieza=/);
   assert.match(html, /kg/);
   assert.doesNotMatch(html, /data-piezas="no-grabado"/);
-  const sinReaccion = { ...vista, reaccionObservada: undefined };
+  const sinReaccion = { ...vista, reaccionObservada: undefined, reacciones: undefined };
   const formula = structureCard(casa!, sinReaccion);
   assert.match(formula, /data-reaccion="no-grabado"/);
-  assert.match(formula, /fórmula de una pieza no es una reacción/);
+  assert.match(formula, /no trae una reacción observada dentro de la huella/);
   assert.doesNotMatch(formula, /data-reaccion="aplicada"/);
   assert.match(formula, /data-pieza=/);
   t.diagnostic(`pieza ${SiO2} masa ${pieza?.[0]?.masa} lecturas ${lecturasDeAlta}`);

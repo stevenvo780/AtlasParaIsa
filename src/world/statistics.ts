@@ -6,6 +6,8 @@ import { indiceDiversidad } from './diversidad.js';
 import { lecturaResidente, regionesSinAgua as regionesSinAguaDe, type LecturaResidente } from './agua.js';
 import { demographicTraits } from './demography.js';
 import { paramsOf } from './params.js';
+import type { TecnicaPersona } from '../shared/technology.js';
+import type { TecnicaMundoVisible } from '../shared/vistas-v23.js';
 
 export interface WorldStatsRecursos extends WorldStats { giniRecursosPorRegion: number; fraccionCeldasConComida: number; distanciaMediaAgua: number;
   /** R1 (SC-004 parte 2, T035/T036e): cableada desde `agua.ts` (misma función que usan los tests
@@ -20,14 +22,23 @@ export interface WorldStatsRecursos extends WorldStats { giniRecursosPorRegion: 
  * recalculaba por cliente y por tick. Se refrescan cada 200 pasos (~20 s a 10 Hz) y entre
  * medias se reutiliza el último valor, marcado en la vista con `statsTick`. */
 export const ESTADISTICAS_CARAS_CADA_TICKS = 200;
-export type EstadisticasCaras = { statsTick: number; giniRecursosPorRegion: number; fraccionCeldasConComida: number; distanciaMediaAgua: number; regionesSinAgua: number; diversidad: { conducta: number; oficios: number; total: number } };
+export type EstadisticasCaras = { statsTick: number; giniRecursosPorRegion: number; fraccionCeldasConComida: number; distanciaMediaAgua: number; regionesSinAgua: number; diversidad: { conducta: number; oficios: number; total: number }; tecnicaMundo?: TecnicaMundoVisible };
 /** Cachés laterales (nunca viajan en la instantánea ni entran en `assertWorld`). */
 const carasPorMundo = new WeakMap<World, EstadisticasCaras>();
 const vistaPorMundo = new WeakMap<World, { tick: number; value: WorldStatsRecursos }>();
+const tecnicaPorMundo = new WeakMap<World, TecnicaMundoVisible>();
+const tecnicaPorOrigenReunido = new WeakMap<World, TecnicaMundoVisible>();
+const origenTecnicaCorte = new WeakMap<World, World>();
+/** Las instantáneas reunidas cambian de objeto en cada corte, pero conservan el mismo origen. */
+export function vincularTecnicaDelCorte(corte: World, origen: World): void {
+  origenTecnicaCorte.set(corte, origen);
+}
 /** `cloneWorld` crea un objeto nuevo cada paso: sin esto la cadencia no sobreviviría al clon. */
 export function heredarEstadisticas(draft: World, source: World): void {
   const caras = carasPorMundo.get(source);
   if (caras) carasPorMundo.set(draft, caras);
+  const tecnica = tecnicaPorMundo.get(source);
+  if (tecnica) tecnicaPorMundo.set(draft, tecnica);
 }
 function estadisticasCaras(world: World, lectura: LecturaResidente | undefined): EstadisticasCaras {
   const previa = carasPorMundo.get(world);
@@ -36,6 +47,63 @@ function estadisticasCaras(world: World, lectura: LecturaResidente | undefined):
   const caras = calcularEstadisticasCaras(world, lectura);
   carasPorMundo.set(world, caras);
   return caras;
+}
+export interface ParcialTecnicaMundo {
+  conRecetas: number;
+  procesosEnCurso: number;
+  intentos: number;
+  porGeneracion: ReadonlyMap<number, ReadonlySet<number>>;
+}
+
+/** Guarda los IDs hasta reducir los dueños: la misma receta puede estar en varios. */
+export function parcialTecnicaMundo(personas: readonly { technology?: { tecnica?: TecnicaPersona | null } }[]): ParcialTecnicaMundo {
+  let conRecetas = 0, procesosEnCurso = 0, intentos = 0;
+  const porGen = new Map<number, Set<number>>();
+  for (const p of personas) {
+    const t = p.technology?.tecnica; if (!t) continue;
+    if (t.recetas.length) conRecetas++;
+    if (t.proceso) procesosEnCurso++;
+    intentos += Number.isFinite(t.intentos) ? t.intentos : 0;
+    for (const r of t.recetas) {
+      let ids = porGen.get(r.generacion);
+      if (!ids) porGen.set(r.generacion, ids = new Set());
+      ids.add(r.id);
+    }
+  }
+  return { conRecetas, procesosEnCurso, intentos, porGeneracion: porGen };
+}
+
+export function reducirTecnicaMundo(partes: readonly ParcialTecnicaMundo[], tick: number): TecnicaMundoVisible {
+  let conRecetas = 0, procesosEnCurso = 0, intentos = 0;
+  const distintas = new Set<number>(), porGen = new Map<number, Set<number>>();
+  for (const parte of partes) {
+    conRecetas += parte.conRecetas;
+    procesosEnCurso += parte.procesosEnCurso;
+    intentos += parte.intentos;
+    for (const [generacion, ids] of parte.porGeneracion) {
+      let union = porGen.get(generacion);
+      if (!union) porGen.set(generacion, union = new Set());
+      for (const id of ids) { union.add(id); distintas.add(id); }
+    }
+  }
+  return { tick, recetasRecordadas: distintas.size, conRecetas, procesosEnCurso, intentos,
+    porGeneracion: [...porGen].sort(([a], [b]) => a - b).map(([generacion, ids]) => [generacion, ids.size]) };
+}
+
+/** Agregado de técnica V23 sobre las personas dadas, sin modificar el estado. */
+export function agregadoTecnicaMundo(personas: Parameters<typeof parcialTecnicaMundo>[0], tick: number): TecnicaMundoVisible {
+  return reducirTecnicaMundo([parcialTecnicaMundo(personas)], tick);
+}
+
+export function tecnicaMundoDe(world: World): TecnicaMundoVisible | undefined {
+  if (!paramsOf(world).v23.tecnica) return undefined;
+  const origen = origenTecnicaCorte.get(world);
+  const cache = origen ? tecnicaPorOrigenReunido : tecnicaPorMundo, clave = origen ?? world;
+  const anterior = cache.get(clave);
+  if (anterior && world.tick >= anterior.tick && world.tick - anterior.tick < ESTADISTICAS_CARAS_CADA_TICKS) return anterior;
+  const tecnica = agregadoTecnicaMundo(world.people, world.tick);
+  cache.set(clave, tecnica);
+  return tecnica;
 }
 function calcularEstadisticasCaras(world: World, lectura: LecturaResidente | undefined): EstadisticasCaras {
   return { statsTick: world.tick,
@@ -369,7 +437,7 @@ function computeWorldStatistics(world: World, lectura: LecturaResidente | undefi
   }
   const chemistry = world.chemistry as { formulas?: unknown[] } | undefined;
   const chemicalFormulas = chemistry?.formulas?.length ?? 0;
-  return { population, meanEnergy: energy / n, meanHunger: hunger / n, meanFatigue: fatigue / n, meanThirst: thirst / n, materials, actions, biomes, features, totals: { ...world.totals }, generations, history: world.history.map(s => ({ ...s })), scope: 'active-regions', wildlife, freshWater, cultivatedTiles, trailTiles, animalDynamics:{...world.animalDynamics}, structures,blueprints:world.blueprints.length,inventionDynamics:{...world.inventionDynamics}, ...caras, diversidad: { ...caras.diversidad },
+  return { population, meanEnergy: energy / n, meanHunger: hunger / n, meanFatigue: fatigue / n, meanThirst: thirst / n, materials, actions, biomes, features, totals: { ...world.totals }, generations, history: world.history.map(s => ({ ...s })), scope: 'active-regions', wildlife, freshWater, cultivatedTiles, trailTiles, animalDynamics:{...world.animalDynamics}, structures,blueprints:world.blueprints.length,inventionDynamics:{...world.inventionDynamics}, statsTick: caras.statsTick, giniRecursosPorRegion: caras.giniRecursosPorRegion, fraccionCeldasConComida: caras.fraccionCeldasConComida, distanciaMediaAgua: caras.distanciaMediaAgua, regionesSinAgua: caras.regionesSinAgua, diversidad: { ...caras.diversidad },
     census: { neighbors, identities, protectedCount, lifeStage: { ...lifeStage } },
     ...(pavedTiles > 0 ? { pavedTiles } : {}), ...(polyominoStructures > 0 ? { polyominoStructures } : {}),
     ...(synergyLinks > 0 ? { synergyLinks } : {}), ...(chemicalFormulas > 0 ? { chemicalFormulas } : {}) };

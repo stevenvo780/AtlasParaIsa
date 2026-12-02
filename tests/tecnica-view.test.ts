@@ -6,21 +6,22 @@ import { tecnicaGrabada } from '../src/client/tecnica-grabada.js';
 import { resumenVivo } from '../src/server/resumen-vivo.js';
 import { paramsOf } from '../src/world/params.js';
 
-test('Oficios distingue datos ausentes de ceros grabados y conserva el panel anterior', () => {
+test('Oficios distingue datos ausentes de ceros grabados y muestra los tres bloques por alcance', () => {
   const view = projectWorld(createWorld(51926));
   const vacia = { ...view, people: [], structures: [], technology: undefined, organization: undefined, chemistry: undefined,
-    materia: undefined, sustancias: undefined, reaccionObservada: undefined };
+    materia: undefined, sustancias: undefined, reaccionObservada: undefined, tecnicaMundo: undefined, reacciones: undefined };
 
-  assert.equal(tecnicaGrabada(vacia, null), null);
+  // V26: el panel ya no desaparece (tres bloques siempre visibles); la ausencia se dice por bloque y con causa.
   for (const nivel of [null, 0, 1] as const) {
-    const html = tecnicaGrabada(vacia, nivel, true)!;
+    const html = tecnicaGrabada(vacia, nivel, true);
+    assert.match(html, /data-oficios-alcance="mundo"/);
+    assert.match(html, /data-oficios-alcance="tecnica-global"/);
+    assert.match(html, /data-oficios-alcance="camara"/);
     assert.match(html, /data-tecnica-ausente/);
-    assert.doesNotMatch(html, /<strong>0<\/strong>/);
+    assert.match(html, /data-dato-ausente/, 'la técnica global ausente dice su causa, no un cero pelado');
   }
-  const legado = { ...view.technology!, dynamics: { ...view.technology!.dynamics, recipes: 1 } };
-  assert.equal(tecnicaGrabada({ ...vacia, technology: legado }, 1, true), null);
   const persona = { ...view.people[0]!, tecnicaVista: { recetas: [], omitidas: 0, proceso: null, intentos: 0 } };
-  const grabada = tecnicaGrabada({ ...vacia, people: [persona] }, 0, true)!;
+  const grabada = tecnicaGrabada({ ...vacia, people: [persona] }, 0, true);
   assert.match(grabada, /Habitantes con recetas<\/span><strong>0<\/strong>/);
   assert.match(grabada, /Recetas distintas<\/span><strong>0<\/strong>/);
   assert.doesNotMatch(grabada, /data-tecnica-ausente/);

@@ -70,7 +70,7 @@ test('catalogue metadata and personal learning refresh independently without com
   await server.listen(); const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 960, height: 800 }, reducedMotion: 'reduce' });
-    const received = catalogFixture(), preserved = JSON.stringify(received), messages: { type: string }[] = [], errors: string[] = [];
+    const received = catalogFixture(), preserved = JSON.stringify(received), messages: { type: string; id?: string }[] = [], errors: string[] = [];
     let socket: WebSocketRoute | undefined, current = structuredClone(received);
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/api/session', route => route.fulfill({ json: { authenticated: true } }));
@@ -98,6 +98,21 @@ test('catalogue metadata and personal learning refresh independently without com
     await recipeLink.click(); await expect(page.locator('#stats-tab-technology')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#stats-content')).toContainText('1 en esta vista');
     await expect(page.locator('.technology-recipe')).toHaveCount(1);
+    const definition: TechnologyRecipe = { ...current.technology!.recipes[0]!, id: 'recipe-31',
+      program: { inputs: [{ source: 'raw', material: 'wood', mass: 1000 }], steps: [{ op: 'form', intensity: 2 }] },
+      signature: 'recipe-31-fixture', parents: [], inventorId: 's', tick: 0, x: 16, y: 12,
+      novelty: 'program', uses: 0, utility: 0, manufactured: 0 };
+    current.technology!.recipes = [{
+      id: definition.id, name: definition.name, generation: definition.generation, capacities: definition.capacities,
+    }];
+    publish();
+    const summaryCard = page.locator('[data-detail="recipe-recipe-31"]');
+    await summaryCard.locator('summary').click();
+    await summaryCard.getByRole('button', { name: 'Pedir los pasos' }).click();
+    await expect.poll(() => messages.some(message => message.type === 'recipe' && message.id === definition.id)).toBe(true);
+    socket!.send(JSON.stringify({ type: 'recipe', id: definition.id, recipe: definition }));
+    await expect(summaryCard.locator('.process-steps li')).toContainText('Intensidad 2/4');
+    await expect(page.locator('[data-oficios-alcance="mundo"]')).toBeVisible();
     current.technology!.recipes = []; publish();
     await expect(page.locator('#stats-content')).toContainText('Hay procedimientos descubiertos');
     await expect(page.locator('#stats-content')).not.toContainText('Todavía no hay una receta descubierta');

@@ -1,9 +1,11 @@
 import { formaDeCodigo, type SustanciaId } from '../../shared/materia.js';
+import type { ReaccionObservada } from '../../shared/reaccion-observada.js';
 import { CAPACIDAD_ATOMO, KAPPA0, NE, PERCOLACION, R } from '../../shared/naturaleza.js';
 import { genDe, refDe, slotDe, type Hilo, type Terreno } from '../motor/contratos.js';
 import type { PageArena } from '../soa/arena.js';
 import type { LoteGuardado } from './checkpoint.js';
 import { balanceDoble, balancePares, prepararAsiento, prepararAsientoDoble } from './libro.js';
+import { coordenadasReaccion, type TerrenoUbicacion } from './reaccion-observada.js';
 import {
   ENERGIA, Parte, Rol, type ArenaMateria, type Ecuacion, type Libro, type LoteRef, type Pedido,
   type ServicioQuimico, type Sustancia, type Traslado, type VistaLote,
@@ -20,7 +22,7 @@ interface OpcionesArena {
   contenido?: MemoriaMateria;
   /** De dueño 0. Composición ya confirmada, en el orden de `muestra`. */
   leerFrio?: (ref: LoteRef, celda: number) => Float64Array;
-  terreno: Pick<Terreno, 'chunkDe' | 'duenoChunk'>;
+  terreno: Pick<Terreno, 'chunkDe' | 'duenoChunk'> & TerrenoUbicacion;
   quimica: Pick<ServicioQuimico, 'sustancia'>;
   hilo: Hilo;
   verificar?: boolean;
@@ -1041,6 +1043,13 @@ export class ArenaLotes implements ArenaMateria {
   }
 
   muestra(ref: LoteRef): LoteGuardado { return this.muestraDeRanura(this.vivoSlot(ref)); }
+
+  /** Fija la ubicación mientras el lote y su página aún corresponden a esta reacción. */
+  ubicacionReaccion(ref: LoteRef): Pick<ReaccionObservada, 'celda' | 'rol' | 'x' | 'y' | 'alcance'> {
+    const slot = this.vivoSlot(ref);
+    const celda = this.celda[slot]!, rol = this.bloque(slot).marcas[(slot & MASCARA_BLOQUE) * MARCAS] as Rol;
+    return { celda, rol, ...coordenadasReaccion(celda, rol, this.op.terreno) };
+  }
 
   *muestras(): IterableIterator<LoteGuardado> {
     for (let s = 0; s < this.op.lotes.slots; s++) if (this.activo(s)) yield this.muestraDeRanura(s, true);

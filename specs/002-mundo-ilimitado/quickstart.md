@@ -25,7 +25,7 @@ npm test                    # ~10 min; world.test.ts ~5 min. NUNCA sin --test-ti
 ## 1. Sonda del hardware (una vez por máquina)
 
 ```sh
-python3 scripts/compute-hardware.py
+python3 /workspace/AtlasParaIsa-anexo/archivo/scripts-legados-v24/compute-hardware.py
 ```
 Debe listar 32 CPUs, las dos GPU con su VRAM libre y `cuInit=0`. Si `navigator.gpu` sale `undefined`, es lo esperado: WebGPU no es una vía en este Node.
 

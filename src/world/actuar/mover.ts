@@ -19,6 +19,8 @@ import { cargaKg, masaDe, pagar } from '../materia/cuerpo.js';
 import type { Cuerpo } from '../materia/tipos.js';
 import { calidadEmpedrado, desgastarEmpedrado } from '../materia/piezas.js';
 import { empedrar } from '../inventions.js';
+import { ctxSi } from '../motor/acceso.js';
+import { anotarCruce, pisableAjena } from './frontera.js';
 
 
 /** Physical relief from the material state of the single cell underfoot. */
@@ -137,7 +139,8 @@ function firstStep(start: Point, person: Person, world: World, coast: boolean, w
 }
 
 
-/** Breadth-first movement takes one adjacent land cell. It never crosses water or teleports. */
+/** Breadth-first movement takes one adjacent land cell. It never crosses water or teleports. Con varios dueños, la tierra
+ * de un chunk ajeno también se pisa (terreno compartido, sin tocar sus teselas) y `Dueno.emigrar` cede a la persona en F6. */
 export function move(world: World, person: Person, tileInArg?: TileLookup, readerArg?: ResidentTileReader | null): void {
   if (distance(person, person.target) < 0.5) return;
   const key = (p: Point) => `${p.x},${p.y}`;
@@ -166,14 +169,18 @@ export function move(world: World, person: Person, tileInArg?: TileLookup, reade
     && person.action === 'approach' && !person.command && distance(start, person.target) > 12;
   const tileIn = tileInArg ?? tileLookup(world.tiles);
   const reader = readerArg === undefined ? residentTileReader(world.tiles) : readerArg ?? undefined;
+  // Sin muro invisible entre dueños: lo que no es residente aquí puede ser tierra de otro dueño (solo lectura).
+  const frontera = ctxSi(world);
   const walkable: Walkable = (x, y, fromStart) => {
     if (reader) {
       const cell = reader.cellAt(x, y);
-      if (cell < 0 || reader.terrainCode(cell) === reader.TERRAIN_WATER) return false;
+      if (cell < 0) return pisableAjena(frontera, x, y);
+      if (reader.terrainCode(cell) === reader.TERRAIN_WATER) return false;
       if (physicalRoads && fromStart) considerRoad(x, y, tileIn(x, y));
     } else {
       const tile = tileIn(x, y);
-      if (!tile || tile.terrain === 'water') return false;
+      if (!tile) return pisableAjena(frontera, x, y);
+      if (tile.terrain === 'water') return false;
       if (physicalRoads && fromStart) considerRoad(x, y, tile);
     }
     return true;
@@ -199,6 +206,8 @@ export function move(world: World, person: Person, tileInArg?: TileLookup, reade
     }
     return;
   }
+  // Pisar tierra ajena: se anota de dónde salió por si al cerrar el tick ya no hubiera a quién cederla.
+  if (!tileIn(nextStep.x, nextStep.y)) anotarCruce(person, start);
   const conCuerpo = person.cuerpo && ley(world, 'cuerpos') ? obraCamino ?? ctxMateriaDe(world) : undefined;
   if (conCuerpo && person.cuerpo) {
     const pagado = pagarPaso(conCuerpo, world, person, person.cuerpo, tileIn(start.x, start.y));
@@ -222,11 +231,12 @@ export function move(world: World, person: Person, tileInArg?: TileLookup, reade
   }
   person.x = nextStep.x; person.y = nextStep.y;
   personaMovida(world, person);
-  const steppedTile = tileIn(person.x, person.y)!;
-  const effort = physicalRoads ? roadEffortFactor(steppedTile) : 1;
-  trampleTile(steppedTile);
+  // Una celda de otro dueño no se pisotea ni se empiedra desde aquí: su tesela vive en otro heap. El esfuerzo es el base.
+  const steppedTile = tileIn(person.x, person.y);
+  const effort = physicalRoads && steppedTile ? roadEffortFactor(steppedTile) : 1;
+  if (steppedTile) trampleTile(steppedTile);
   exertBody(person, { energy: 0.0008 * effort, fatigue: 0.0007 * (1.2 - person.traits.resilience * 0.4) * effort });
-  if (physicalRoads && steppedTile.terrain !== 'water' && steppedTile.terrain !== 'shelter'
+  if (physicalRoads && steppedTile && steppedTile.terrain !== 'water' && steppedTile.terrain !== 'shelter'
     && (steppedTile.traffic ?? 0) >= 0.72 && (steppedTile.paved ?? 0) < 0.9
     && person.materials.stone >= 4 && person.energy > 0.35) {
     person.materials.stone -= 1;
@@ -274,16 +284,17 @@ function pagarPaso(c: CtxLeyMateria, world: World, person: Person, cuerpo: Cuerp
   return pagado;
 }
 
-/** El paso ya pagado: posición, pisada, fatiga, empedrado con obra, lugares visitados y orden cumplida. */
+/** El paso ya pagado: posición, pisada, fatiga, empedrado con obra, lugares visitados y orden cumplida. En una celda de
+ * otro dueño solo cambian la posición y la fatiga (alivio base): pisada, desgaste y empedrado son de su dueño. */
 function darPaso(world: World, person: Person, nextStep: Point, tileIn: TileLookup, physicalRoads: boolean,
   c: CtxLeyMateria, pagadoJ: number): void {
   person.x = nextStep.x; person.y = nextStep.y;
   personaMovida(world, person);
-  const steppedTile = tileIn(person.x, person.y)!;
-  trampleTile(steppedTile);
-  const alivio = physicalRoads ? (ley(world, 'obra') ? alivioCamino(c, steppedTile) : roadEffortFactor(steppedTile)) : 1;
+  const steppedTile = tileIn(person.x, person.y);
+  if (steppedTile) trampleTile(steppedTile);
+  const alivio = physicalRoads && steppedTile ? (ley(world, 'obra') ? alivioCamino(c, steppedTile) : roadEffortFactor(steppedTile)) : 1;
   exertBody(person, { energy: 0, fatigue: 0.0007 * (1.2 - person.traits.resilience * 0.4) * alivio });
-  if (physicalRoads && ley(world, 'obra')) {
+  if (steppedTile && physicalRoads && ley(world, 'obra')) {
     desgastarEmpedrado(c, steppedTile, pagadoJ);
     if ((steppedTile.traffic ?? 0) >= 0.72 && empedrar(c, person, steppedTile)) count(world, 'roadsPaved');
   }

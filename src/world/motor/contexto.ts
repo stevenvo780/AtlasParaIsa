@@ -17,6 +17,8 @@ import { NE, NU, R } from '../../shared/naturaleza.js';
 import type { ChronicleEvent, CommunityView, Gesture, GestureResult, PlaceView, Tile } from '../../shared/types.js';
 import type { StructureView } from '../../shared/life.js';
 import { applyGesture } from '../actuar/gestos.js';
+import { deshacerCruce, olvidarCruce } from '../actuar/frontera.js';
+import { personaMovida } from '../rejilla.js';
 import { faunaCacheAppended, faunaCacheFiltered, type Animal } from '../animals.js';
 import { percepcionDe, olvidarPercepcion } from '../decision/percepcion.js';
 import type { TerrenoPercepcion } from '../decision/terreno-percepcion.js';
@@ -1054,10 +1056,16 @@ export class Dueno implements CtxF0 {
       return siguiente >= 0 ? siguiente : terreno.duenoChunk[chunk]!;
     };
     const control = this.#piezas.control;
-    let seVan: Person[] | undefined;
+    let seVan: Person[] | undefined, propia: ((o: { x: number; y: number }) => boolean) | undefined;
     for (const p of m.people) {
       const destino = duenoDe(p);
-      if (destino === this.hilo || destino < 0) continue;
+      if (destino === this.hilo || destino < 0) {
+        // Pisó tierra ajena (mover.ts) y ya no hay dueño que la reciba: vuelve a la celda de la que salió.
+        propia ??= (() => { const tileIn = tileLookup(m.tiles); return (o: { x: number; y: number }) => tileIn(o.x, o.y) !== undefined; })();
+        if (deshacerCruce(p, propia)) personaMovida(m, p);
+        continue;
+      }
+      olvidarCruce(p);
       if (this.#parteFotoLocal && p.compounds?.length) this.#parteFotoLocal = null;
       const ref = organismos.personas.soltar(p);
       tabla.ceder(this.hilo, ref, destino);

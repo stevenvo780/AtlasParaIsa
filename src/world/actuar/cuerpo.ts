@@ -106,7 +106,10 @@ export function actuarPersona(world: World, person: Person, paso: PasoPersona): 
   if (person.agreement !== undefined) settleAgreement(world, person);
   if (world.tick % 6 === 0 && !(person.action === 'accompany' && distance(person, person.target) <= 1.5)) move(world, person, tileIn, fast?.exact ?? null);
   const moved = person.x !== tile.x || person.y !== tile.y;
-  const current = moved ? tileIn(person.x, person.y)! : tile;
+  const current = moved ? tileIn(person.x, person.y) : tile;
+  // Pisó tierra de otro dueño: aquí no hay tesela que tocar. Lo demás lo hace en el tick siguiente, ya cedida por
+  // `Dueno.emigrar` (F6) con su cuerpo, su carga y su estado (DISCIPLINA DE DUEÑO).
+  if (!current) { anotarNecesidad(person); return; }
   const currentCell = moved ? soaCell(fast, person.x, person.y, current) : tileCell;
   if (moved && paso.chunkInicio !== null && chunkDeCelda(world, current) !== paso.chunkInicio) { anotarNecesidad(person); return; }
   if (params.quimica.emergente && !fauna && tendNearbyAnimal(world, person)) return;

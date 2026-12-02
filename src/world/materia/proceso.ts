@@ -236,6 +236,43 @@ function golpe(u: VistaLote, trabajo: number): Float64Array {
   return g;
 }
 
+type UsoUtil = 'corte' | 'abrasion' | 'cultivo' | 'abrigo';
+interface UtilPortatil { lote: LoteRef; potencia: number }
+
+/** Potencia limitada por la forma y la materia que queda tras el desgaste. */
+export function utilPortatil(c: CtxLeyMateria, p: Person, uso: UsoUtil): UtilPortatil | undefined {
+  let mejor: UtilPortatil | undefined;
+  for (const lote of p.carga ?? []) {
+    if (!c.materia.propio(lote)) continue;
+    const v = c.materia.vista(lote);
+    if (!v.forma || v.masa <= 0 || v.fase === 1 || v.fase === 2) continue;
+    const f = formaDeCodigo(v.forma), area = f.largo * f.ancho * (1 - f.hueco);
+    // Una prenda que cubre superficie también aísla por el aire atrapado en su forma.
+    const propiedad = uso === 'abrigo' ? Math.min(1, area) * Math.max(v.aislamiento, f.hueco)
+      : uso === 'corte' ? f.filo * v.dureza
+      : uso === 'abrasion' ? v.dureza * Math.min(1, area / 0.01)
+      : v.tenacidad * v.dureza * Math.min(1, f.largo / 0.3);
+    const potencia = propiedad * Math.min(1, v.masa);
+    if (potencia > (mejor?.potencia ?? 0)) mejor = { lote, potencia };
+  }
+  return mejor;
+}
+
+export function desgastarUtil(c: CtxLeyMateria, p: Person, util: UtilPortatil, trabajoJ: number): void {
+  const celda = celdaPropia(c, p.x, p.y), lote = util.lote;
+  if (celda < 0 || !c.materia.propio(lote)) return;
+  const v = c.materia.vista(lote);
+  if (v.masa <= 0 || !(trabajoJ > 0)) return;
+  const residuo = c.materia.nuevo(Rol.Objeto, celda, 0);
+  desprender(c.materia, c.quimica, lote, residuo, trabajoJ * (1 - v.tenacidad), () => c.azar());
+  amontonar(c, celda, residuo, lote);
+  if (c.materia.vista(lote).masa <= 0 && c.materia.calor(lote) === 0) {
+    c.materia.liberar(lote);
+    const i = p.carga?.indexOf(lote) ?? -1;
+    if (i >= 0) p.carga!.splice(i, 1);
+  }
+}
+
 // ── La ley ───────────────────────────────────────────────────────────────────────────────────────────────
 
 export const leyTecnica: Ley = {

@@ -24,7 +24,12 @@ export function dejarCadaver(world: World, person: Person): void {
 
 export function transferEstate(world: World, person: Person,
   emitir: (e: Omit<ChronicleEvent, 'id' | 'tick'>) => void = e => { addEvent(world, e); }): void {
-  if (ley(world, 'cuerpos')) dejarCadaver(world, person);
+  const cuerpos = ley(world, 'cuerpos');
+  if (cuerpos) {
+    dejarCadaver(world, person);
+    person.inventory = 0;
+    person.materials = { wood: 0, stone: 0 };
+  }
   cancelTechnologyProject(world,person);
   const recipients=vecinos(world,person,3,other=>other!==person&&other.demography.deathCause===null&&distance(person,other)<=2,'transferEstate').sort((a,b)=>distance(person,a)-distance(person,b)||a.id.localeCompare(b.id));
   let transferred=0;

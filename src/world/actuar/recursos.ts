@@ -21,13 +21,16 @@ import { marcarTesela } from '../soa/barrera-percepcion.js';
 import { ley } from '../params.js';
 import { ctxMateriaDe, type CtxLeyMateria } from '../motor/acceso.js';
 import { REF_NULA } from '../motor/contratos.js';
-import { extraerEscalar, lotesDeCelda, rocaDe, sustanciasDe, type LotesCelda } from '../materia/ley-mundo.js';
+import { extraerEscalar, lotesDeCelda, refrescarCeldaMaterial, rocaDe, sustanciasDe, type LotesCelda } from '../materia/ley-mundo.js';
 import {
   MASA_ADULTA_HUMANA, aguaParaTejido, apetitoDeTejido, beber, beberEnCelda, cargaKg, comerEnCelda,
-  energiaAlimento, ingerirSelecto, masaDe, soltar, trasladarAlimento, type EvaluarAlimento,
+  energiaAlimento, ingerirSelecto, masaDe, pagar, soltar, trasladarAlimento, type EvaluarAlimento,
 } from '../materia/cuerpo.js';
-import { Rol, type Cuerpo, type LoteRef } from '../materia/tipos.js';
+import { Parte, Rol, type Cuerpo, type LoteRef } from '../materia/tipos.js';
 import { madurezDe } from '../cohesion.js';
+import { desgastarUtil, utilPortatil } from '../materia/proceso.js';
+import { formaDeCodigo } from '../../shared/materia.js';
+import { DENSIDAD_AGUA_KG_M3, KG_POR_CUANTO_AGUA } from '../materia/piezas.js';
 
 export const MIN_FORAGE_STOCK = 0.005;
 
@@ -140,7 +143,7 @@ export function forageFood(world: World, person: Person, tile: Tile): boolean {
 import type { TotalV23 } from '../totales-v23.js';
 
 // Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí.
-import { BOCADO_KG, CARGA_MASA, CARGA_VOLUMEN, EXPONENTE_BOCADO, FORRAJEO_KG, KG_POR_UNIDAD_MATERIAL, SORBO_KG } from '../../shared/naturaleza.js';
+import { BOCADO_KG, CARGA_MASA, CARGA_VOLUMEN, EXPONENTE_BOCADO, FORRAJEO_KG, KG_POR_UNIDAD_MATERIAL, SORBO_KG, TRABAJO_J_TICK } from '../../shared/naturaleza.js';
 export { BOCADO_KG, EXPONENTE_BOCADO, FORRAJEO_KG, KG_POR_UNIDAD_MATERIAL, SORBO_KG };
 
 /** Contadores de `world.totals` que lee el laboratorio (kg acumulados en la vida del mundo). */
@@ -268,6 +271,9 @@ export function beberConCuerpo(world: World, person: Person, cuerpo: Cuerpo, cur
   let bebido = 0;
   if (ley(world, 'obra')) bebido = takeWater(world, person, sorbo);
   else if (celdaEsPropia(c, celda)) bebido = beberEnCelda(c, cuerpo, celda, sorbo);
+  if (bebido > 0 && person.thirst < 0.12 && !person.command && ley(world, 'tecnica') && celdaEsPropia(c, celda)) {
+    guardarAguaPortatil(c, person, cuerpo, celda, normal);
+  }
   const carga = person.carga;
   for (let i = 0; carga && i < carga.length && bebido < sorbo; i++) {
     const lote = carga[i]!;
@@ -281,6 +287,26 @@ export function beberConCuerpo(world: World, person: Person, cuerpo: Cuerpo, cur
     person.decisionAt = world.tick + 1;
   }
   return bebido;
+}
+
+/** Llena una vasija a cuestas con agua de la charca local, pagando el trabajo de manipular el sorbo. */
+function guardarAguaPortatil(c: CtxLeyMateria, person: Person, cuerpo: Cuerpo, celda: number, kg: number): void {
+  const agua = lotesDeCelda(c, celda, lotesCelda).agua, { H2O } = sustanciasDe(c);
+  if (agua < 0) return;
+  const libre = Math.max(0, masaDe(c, cuerpo) * CARGA_MASA - cargaKg(c, person.carga ?? []));
+  const disponible = Math.min(c.materia.cuantos(agua, H2O), Math.floor(Math.min(kg, libre) / KG_POR_CUANTO_AGUA));
+  if (disponible < 1) return;
+  for (const lote of person.carga ?? []) {
+    if (!c.materia.propio(lote)) continue;
+    const v = c.materia.vista(lote), f = formaDeCodigo(v.forma);
+    const capacidad = Math.floor(f.largo * f.ancho * f.grueso * f.hueco * v.sellado * DENSIDAD_AGUA_KG_M3 / KG_POR_CUANTO_AGUA);
+    const quiere = Math.min(disponible, capacidad - v.agua);
+    if (quiere < 1) continue;
+    const coste = Math.ceil(TRABAJO_J_TICK * quiere * KG_POR_CUANTO_AGUA / kg);
+    const cuantos = Math.floor(quiere * pagar(c, cuerpo, coste) / coste);
+    c.materia.moverParte(agua, lote, { parte: Parte.Exacta, esp: H2O, cuantos, kappa: null });
+    return;
+  }
 }
 
 /** Forrajear con cuerpo: lo digerible de la vegetación de la celda propia pasa a un lote a cuestas (`Person.carga`). */
@@ -304,18 +330,20 @@ export function recogerACuestas(world: World, person: Person, cuerpo: Cuerpo, ti
   if (!celdaEsPropia(c, celda)) return false;
   vistaMateriales(c, person);
   const S = sustanciasDe(c), carga = (person.carga ??= []);
-  const preferido = person.materials.wood < 6 ? 'wood' : 'stone';
+  const preferido = person.materials.wood < 1 ? 'wood' : 'stone';
   for (const material of [preferido, preferido === 'wood' ? 'stone' : 'wood'] as const) {
-    const receipt = useTool(world, person, material === 'wood' ? 'cutting' : 'abrasion');
-    const kg = KG_POR_UNIDAD_MATERIAL * (1 + (receipt?.power ?? 0)) * escalaBocado(c, cuerpo);
+    const util = utilPortatil(c, person, material === 'wood' ? 'corte' : 'abrasion');
+    const kg = KG_POR_UNIDAD_MATERIAL * (1 + (util?.potencia ?? 0)) * escalaBocado(c, cuerpo);
     let lote: LoteRef = REF_NULA;
     if (material === 'stone') lote = rocaDe(c, celda, kg, 'carga');
     else {
       const vida = lotesDeCelda(c, celda, lotesCelda).vida;
       if (vida >= 0) {
         lote = c.materia.nuevo(Rol.Objeto, -1, 0);
-        const cuantos = Math.floor(kg / (c.quimica.sustancia(S.madera).masa * MG_A_KG));
-        if (!(c.materia.mover({ de: vida, a: lote, esp: S.madera, cuantos }) > 0)) { c.materia.liberar(lote); lote = REF_NULA; }
+        const cuantos = Math.ceil(kg / (c.quimica.sustancia(S.madera).masa * MG_A_KG));
+        if (!(c.materia.moverParte(vida, lote, { parte: Parte.Exacta, esp: S.madera, cuantos, kappa: null }) > 0)) {
+          c.materia.liberar(lote); lote = REF_NULA;
+        }
       }
     }
     if (lote === REF_NULA) continue;
@@ -323,46 +351,46 @@ export function recogerACuestas(world: World, person: Person, cuerpo: Cuerpo, ti
     carga.push(lote);
     contar(world, TOTAL_RECOGIDA_KG, masa);
     count(world, material === 'wood' ? 'woodGathered' : 'stoneGathered', masa / KG_POR_UNIDAD_MATERIAL);
-    recordTechnologyBenefit(world, person, receipt, masa / KG_POR_UNIDAD_MATERIAL - 1);
+    if (util) desgastarUtil(c, person, util, TRABAJO_J_TICK);
     vistaMateriales(c, person);
+    if (material === 'wood') refrescarCeldaMaterial(c, celda);
     marcarTesela(tile);
     return true;
   }
   return false;
 }
 
-/** `Person.materials` como vista de la carga: madera y piedra en unidades de `KG_POR_UNIDAD_MATERIAL`. La decisión de
- * siempre la sigue leyendo; con obra no se escribe por otro lado. */
+/** Madera en bruto y piedra a cuestas, en unidades de `KG_POR_UNIDAD_MATERIAL`. */
 export function vistaMateriales(c: CtxLeyMateria, person: Person): void {
-  const carga = person.carga;
-  if (!carga) return;
   const S = sustanciasDe(c);
   let madera = 0, piedra = 0;
-  for (const lote of carga) {
+  for (const lote of person.carga ?? []) {
     if (!c.materia.propio(lote)) continue;
     const v = c.materia.vista(lote);
-    if (v.principal === S.madera) madera += v.masa;
+    if (v.forma === 0 && v.principal === S.madera) madera += c.materia.cuantos(lote, S.madera);
     else if (v.principal === S.SiO2 || v.principal === S.CaCO3 || v.principal === S.Fe2O3) piedra += v.masa;
   }
-  person.materials.wood = madera / KG_POR_UNIDAD_MATERIAL;
+  person.materials.wood = madera * c.quimica.sustancia(S.madera).masa * MG_A_KG / KG_POR_UNIDAD_MATERIAL;
   person.materials.stone = piedra / KG_POR_UNIDAD_MATERIAL;
 }
 
-/** Saca de la carga `unidades` de madera hacia el Suelo de una celda propia (estacas de un cultivo): no se destruye. */
-export function gastarMaderaEnSuelo(c: CtxLeyMateria, person: Person, celda: number, unidades: number): number {
+/** Deposita la madera de un cultivo en su suelo. El débito se hace solo si alcanza para el coste entero. */
+export function gastarMaderaEnSuelo(c: CtxLeyMateria, person: Person, celda: number): boolean {
   const carga = person.carga, S = sustanciasDe(c);
-  if (!carga || !celdaEsPropia(c, celda)) return 0;
+  if (!carga || !celdaEsPropia(c, celda)) return false;
   const suelo = lotesDeCelda(c, celda, lotesCelda).suelo;
-  if (suelo < 0) return 0;
-  const mg = c.quimica.sustancia(S.madera).masa;
-  let resta = Math.ceil(unidades * KG_POR_UNIDAD_MATERIAL / (mg * MG_A_KG)), movido = 0;
+  if (suelo < 0) return false;
+  vistaMateriales(c, person);
+  if (person.materials.wood < 1) return false;
+  let resta = Math.ceil(KG_POR_UNIDAD_MATERIAL / (c.quimica.sustancia(S.madera).masa * MG_A_KG));
   for (let i = carga.length - 1; i >= 0 && resta > 0; i--) {
     const lote = carga[i]!;
-    if (!c.materia.propio(lote) || c.materia.vista(lote).principal !== S.madera) continue;
-    const m = c.materia.mover({ de: lote, a: suelo, esp: S.madera, cuantos: resta });
-    resta -= m; movido += m;
+    if (!c.materia.propio(lote)) continue;
+    const v = c.materia.vista(lote);
+    if (v.forma !== 0 || v.principal !== S.madera) continue;
+    resta -= c.materia.moverParte(lote, suelo, { parte: Parte.Exacta, esp: S.madera, cuantos: resta, kappa: null });
     if (c.materia.vista(lote).masa <= 0 && c.materia.calor(lote) === 0) { c.materia.liberar(lote); carga.splice(i, 1); }
   }
   vistaMateriales(c, person);
-  return movido * mg * MG_A_KG / KG_POR_UNIDAD_MATERIAL;
+  return resta === 0;
 }

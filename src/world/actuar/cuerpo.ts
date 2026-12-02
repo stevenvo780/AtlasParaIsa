@@ -60,8 +60,8 @@ export function bodyAndAction(world: World, person: Person, policyScores?: Map<s
  * se le fue en preparar agua y no actúa.
  */
 export function elegirPersona(world: World, person: Person, paso: PasoPersona, policyScores?: Map<string, Float64Array>): boolean {
-  maintainContainedWater(world, person);
-  const params = paramsOf(world), fauna = ley(world, 'fauna');
+  const params = paramsOf(world), fauna = ley(world, 'fauna'), tecnica = ley(world, 'tecnica');
+  if (!tecnica) maintainContainedWater(world, person);
   if (params.quimica.emergente && !fauna && person.action === 'hunt' && person.huntingPreyId) {
     trackHuntingPrey(world, person);
   }
@@ -71,7 +71,7 @@ export function elegirPersona(world: World, person: Person, paso: PasoPersona, p
   person.closeness = clamp(person.closeness + 0.0001);
   person.socialLoad = clamp(person.socialLoad - 0.0008);
   if (person.technology.waterPreparation) {
-    if (person.action !== 'drink' || person.command) person.technology.waterPreparation = undefined;
+    if (tecnica || person.action !== 'drink' || person.command) person.technology.waterPreparation = undefined;
     else {
       const preparation = advanceWaterPreparation(world, person);
       person.decisionAt = preparation.moved > 0 ? world.tick + 1 : world.tick;
@@ -91,7 +91,7 @@ export function elegirPersona(world: World, person: Person, paso: PasoPersona, p
   const emptyFood = !cuerpo && person.action === 'eat' && targetFood < 0.005 && person.inventory < 0.01 && foodAvailable(world,person)<0.001;
   const emptyHarvest = person.action === 'forage' && targetFood < MIN_FORAGE_STOCK;
   const emptyWater = !cuerpo && person.action === 'drink' && containedWaterQuanta(person) === 0 && waterAvailable(world,person.target) < 0.003;
-  const blockedCarriedWater = person.action === 'drink' && distance(person, person.target) < 0.5
+  const blockedCarriedWater = !tecnica && person.action === 'drink' && distance(person, person.target) < 0.5
     && containedWaterQuanta(person) > 0 && !canHandleContainedWater(person, world.tick) && waterAvailable(world, person) <= 0;
   const agreedWait = person.action === 'retreat' && person.lastDispute >= 0 && world.tick < person.decisionAt && world.tick - person.lastDispute < 30;
   if (!agreedWait && (world.tick >= person.decisionAt || emptyFood || emptyHarvest || emptyWater || blockedCarriedWater || (person.hunger > 0.9 && person.action !== 'eat' && person.action !== 'hunt') || (person.thirst > 0.9 && person.action !== 'drink'))) choose(world, person, policyScores, tileIn, fast ?? null);

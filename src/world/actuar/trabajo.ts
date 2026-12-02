@@ -23,6 +23,7 @@ import { pagar, soltar, trasladarAlimento } from '../materia/cuerpo.js';
 import { Rol, type Cuerpo } from '../materia/tipos.js';
 import { cazarAnimal, extraerDeAnimal, valorDeAnimal, animalVisto } from './caza.js';
 import { TOTAL_CAZA_KG, celdaEsPropia, contar, escalaBocado, gastarMaderaEnSuelo, marcarCarne } from './recursos.js';
+import { desgastarUtil, utilPortatil } from '../materia/proceso.js';
 
 export function workEffort(person: Person, work = 1) {
   return { energy: work * 0.0003, fatigue: work * 0.00025 * (1.2 - person.traits.resilience * 0.4) };
@@ -70,17 +71,26 @@ export function performWork(world: World, person: Person, tile: Tile): void {
     success = gatherResources(world, person, tile);
   } else if (person.action === 'forage') {
     success = forageFood(world, person, tile);
-  } else if (person.action === 'farm' && person.materials.wood >= 1 && tile.terrain !== 'shelter' && tile.moisture > 0.2 && tile.vegetation < 0.9) {
-    if (cultivateTile(tile)) {
-      if (person.cuerpo && ley(world, 'cuerpos') && ley(world, 'obra')) {
-        const c = ctxMateriaDe(world);
-        gastarMaderaEnSuelo(c, person, c.terreno.celda(tile.x, tile.y), 1);
-      } else person.materials.wood--;
+  } else if (person.action === 'farm' && tile.terrain !== 'shelter' && tile.terrain !== 'water'
+    && tile.moisture > 0.25 && tile.vegetation < 0.9 && (tile.cultivation ?? 0) < 0.95) {
+    const c = ley(world, 'obra') ? ctxMateriaDe(world) : undefined;
+    const pagado = c ? gastarMaderaEnSuelo(c, person, c.terreno.celda(tile.x, tile.y)) : person.materials.wood >= 1;
+    if (pagado && cultivateTile(tile)) {
+      if (!c) person.materials.wood--;
       count(world, 'cultivations'); success = true;
       if ((tile.cultivation??0)<1) {
-        const receipt=useTool(world,person,'cultivation'), before=tile.cultivation??0;
-        tile.cultivation=clamp(before+(receipt?.power??0)*0.15);
-        recordTechnologyBenefit(world,person,receipt,tile.cultivation-before);
+        const before = tile.cultivation ?? 0;
+        if (ley(world, 'tecnica')) {
+          const materia = c ?? ctxMateriaDe(world), util = utilPortatil(materia, person, 'cultivo');
+          if (util) {
+            tile.cultivation = clamp(before + util.potencia * 0.15);
+            desgastarUtil(materia, person, util, TRABAJO_J_TICK);
+          }
+        } else {
+          const receipt = useTool(world, person, 'cultivation');
+          tile.cultivation = clamp(before + (receipt?.power ?? 0) * 0.15);
+          recordTechnologyBenefit(world, person, receipt, tile.cultivation - before);
+        }
       }
     }
   } else if (person.action === 'hunt' && (tile.fauna ?? 0) >= 1) {

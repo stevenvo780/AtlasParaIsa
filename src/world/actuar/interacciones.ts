@@ -181,6 +181,7 @@ function enviarVinculo(c: CtxLey, de: Ref, s: Slot, aumento: number): void {
 }
 
 function aplicarVinculo(c: CtxLey, i: Intento): Aplicado {
+  if ((i.dato !== null && i.dato.length > 1) || (i.bytes !== null && i.bytes.length > 0)) return 'paso';
   const f = c.frente, de = slotDe(i.de);
   const receptor = c.personas.get(slotDe(i.a));
   const aumento = i.dato?.[0];

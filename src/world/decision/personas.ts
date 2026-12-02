@@ -34,7 +34,8 @@ import { activeWhisperForPerson } from '../whispers.js';
 import { escuchaDe } from '../genetics.js';
 import { AGUA_OBJETIVO_KG_KG, C_MOVER, RESERVA_OBJETIVO_J_KG, TRABAJO_J_TICK } from '../../shared/naturaleza.js';
 import { aguaParaTejido, apetitoDeTejido, basalJ, cargaKg, evaluadorAlimento, masaDe, masaLote, reservaJ } from '../materia/cuerpo.js';
-import { ctxMateriaDe } from '../motor/acceso.js';
+import { ctxMateriaDe, ctxSi } from '../motor/acceso.js';
+import { esCeldaAjena, esTeselaAjena, faunaAjena, parejaAjena, personasAjenasCerca, teselaAjena } from '../actuar/frontera.js';
 import { estadoObra, KG_POR_CUANTO_AGUA } from '../materia/piezas.js';
 import { CHUNK_SIZE } from '../terrain.js';
 
@@ -89,9 +90,14 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   const { salida, fila, terreno } = percepcionDe(world).filaDe(world.tick, person, tileIn, fast, own);
   const ventana = salida.ventana, ventanaCelda = salida.ventanaCelda, base = fila * CELDAS_VENTANA;
   const celdaPercibida = (consulta: number): number => salida.celda[fila * salida.q + consulta]!;
+  // V24 (cruce entre dueños): una celda de otro dueño se percibe con lo que su dueño publicó en el terreno compartido.
+  const frontera = ctxSi(world);
   const percibida = (consulta: number): Tile | undefined => {
     const c = celdaPercibida(consulta);
-    return c >= 0 ? terreno.vistaLocal(c >> 8)?.teselas[c & 255] : undefined;
+    if (c < 0) return undefined;
+    const local = terreno.vistaLocal(c >> 8);
+    if (local) return local.teselas[c & 255];
+    return esCeldaAjena(frontera, c) ? teselaAjena(terreno, c) : undefined;
   };
   /** Celda del SoA residente de lo percibido en `consulta` (−1 sin SoA): para leer en vivo el campo que la ley mira. */
   const soaPercibida = (consulta: number): number => {
@@ -120,12 +126,13 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   for (let k = 0; k < CELDAS_VENTANA; k++) {
     const c = ventanaCelda[base + k]!;
     if (c < 0) continue;
-    // El BFS compartido cruza páginas ajenas. Los candidatos que leen una tesela JS requieren la del heap propio.
+    // El BFS compartido cruza páginas ajenas. Una celda de otro dueño entra como vista de solo lectura del terreno
+    // compartido (sin SoA propio: los escalares salen de la vista); la materia ajena no se lee (`celdaEsPropia`).
     const pagina = terreno.vistaLocal(c >> 8);
-    if (!pagina) continue;
-    const o = c & 255, t = pagina.teselas[o];
+    const o = c & 255;
+    const t = pagina ? pagina.teselas[o] : esCeldaAjena(frontera, c) ? teselaAjena(terreno, c) : undefined;
     if (!t) continue;
-    const st = ventana[base + k]!, d = DISTANCIA_VENTANA[k]!, cell = fast ? pagina.soa[o]! : -1;
+    const st = ventana[base + k]!, d = DISTANCIA_VENTANA[k]!, cell = fast && pagina ? pagina.soa[o]! : -1;
     const i = nearbyTiles.length;
     nearbyTiles.push(t); nearbyCells.push(cell); nearbySteps[i] = st; nearbyDist[i] = d;
     if (st >= 0) {
@@ -153,6 +160,16 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   const aguaLibre = (p: Point, celda?: number, incluirObra = obra): number => materia
     ? aguaMaterialDisponible(world, materia, p, incluirObra, celda)
     : waterAvailable(world, p);
+  /** La vista ajena alcanzable y pagable más cercana (en pasos, luego en distancia; la primera en orden de filas). */
+  const ajenaMasCercana = (sirve: (tile: Tile) => boolean): Tile | undefined => {
+    let mejor: Tile | undefined, pasosMejor = 0, dMejor = 0;
+    for (let i = 0; i < reachableTiles.length; i++) {
+      const tile = reachableTiles[i]!, pasos = reachableSteps[i]!, d = reachableDist[i]!;
+      if (!esTeselaAjena(tile) || !sirve(tile) || !puedePagar(pasos)) continue;
+      if (!mejor || pasos < pasosMejor || (pasos === pasosMejor && d < dMejor)) { mejor = tile; pasosMejor = pasos; dMejor = d; }
+    }
+    return mejor;
+  };
   let comidaCargada = 0, aguaCargada = 0;
   if (evaluarAlimento && materia) for (const lote of carga) {
     if (!materia.materia.propio(lote)) continue;
@@ -230,6 +247,9 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
       const valor = Math.min(j, prevista) / (tramo + pasos * 6 + recelo(tile) * 6);
       if (valor > mejor) { food = tile; mejor = valor; comidaJ = j; }
     }
+    // Sin alimento propio a la vista: el que se percibe al otro lado de la frontera (la materia ajena no se evalúa;
+    // la previsión queda en 0 J y al llegar, ya cedida, vuelve a medirlo su nuevo dueño).
+    if (!food) food = ajenaMasCercana(t => t.food > UMBRAL.comida);
   } else if (food && (disputada || !(foodOf(food, soaPercibida(CONSULTA.comida)) > UMBRAL.comida)
     || !(desperateSubsistence || planAffordable(person, payload, pasosPercibidos(CONSULTA.comida), 0)))) {
     food = undefined;
@@ -398,6 +418,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
       const valor = Math.min(sorbo, aguaLibre(tile, materialCells?.[i], hayDeposito) + (pasos === 0 ? aguaCargada : 0)) / (tramo + pasos * 6 + recelo(tile) * 6);
       if (valor > mejor) { water = tile; mejor = valor; }
     }
+    if (!water) water = ajenaMasCercana(t => (t.drinkingWater ?? 0) > UMBRAL.agua);
   } else if (cisterna || (water && (disputada || !(dwOf(water, soaPercibida(CONSULTA.agua)) > UMBRAL.agua)
     || !(desperateSubsistence || planAffordable(person, payload, pasosPercibidos(CONSULTA.agua), 0))))) {
     water = undefined;
@@ -463,7 +484,9 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     reason: 'Calcula que, si se aleja más, llegaría con demasiada sed al último lugar donde vio agua; vuelve antes de que la sed apriete.' };
   if (volverAlAgua) candidates.push(volverAlAgua);
   // `v23.cohesion`: volver con quien lo cuida, al hogar o hacia la gente que percibe, cada uno con su coste de camino.
-  if (leyCoh) for (const candidato of candidatosCohesion(world, person, { genteCerca: nearbyPeople.length })) candidates.push(candidato);
+  // La gente que se ve al otro lado de la frontera también es compañía a la vista (frente, un tick atrás).
+  const genteCerca = nearbyPeople.length + (leyCoh && frontera ? personasAjenasCerca(frontera, person.x, person.y, RADIUS) : 0);
+  if (leyCoh) for (const candidato of candidatosCohesion(world, person, { genteCerca })) candidates.push(candidato);
   if (localWater && damage > 0) candidates.push({ action: 'drink', target: person,
     score: Math.max(0, person.thirst - .18) * 3.1, reason: 'Puede beber una reserva local ahora para aliviar la privación corporal.' });
   let huntPlan: { tile: Tile; victim: Animal; work: number } | undefined;
@@ -528,7 +551,12 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     score: person.traits.care * (1 - person.hunger) * (1 - comidaCargada / (basal * TICKS_PER_DAY)),
     reason: 'Recoge parte de lo que crece para llevar alimento a la próxima jornada.' });
   if (prey && (cuerpo ? comidaCargada <= basal * tramo : person.inventory < 0.18)) candidates.push({ action: 'hunt', target: prey, score: Math.max(0, person.hunger - 0.18) * 2 + person.traits.industriousness * 0.18 + (food && foodOf(food, fast ? soaCell(fast, food.x, food.y, food) : -1) > 0.2 ? 0 : 0.2) - (person.hunger < 0.8 && (prey.fauna ?? 0) <= 1 ? person.culture.stewardship * 0.15 : 0), reason: 'Percibe fauna; cazar cuesta trabajo, retira un animal y proporciona alimento limitado.' });
-  const seekingFood = !food && !prey && meal === 0 && person.hunger > .6;
+  // Fauna que solo se percibe al otro lado de la frontera: acercarse a ella (la caza se decide ya cedida, en local).
+  const presaAjena = !food && !prey && meal === 0 && frontera && apetito > 0.22 ? faunaAjena(frontera, person, RADIUS, stepsTo) : undefined;
+  if (presaAjena && puedePagar(presaAjena.pasos)) candidates.push({ action: 'approach', target: { x: presaAjena.x, y: presaAjena.y },
+    score: Math.max(0, apetito - 0.22) * 2.5 - distance(person, presaAjena) * 0.02,
+    reason: 'Percibe fauna al otro lado y no ve alimento a este; se acerca para buscar una caza posible allí.' });
+  const seekingFood = !food && !prey && !presaAjena && meal === 0 && person.hunger > .6;
   if (seekingFood) {
     // Like thirst, deprivation still motivates a paid search when perception is
     // empty. This potential small meal is a need score, never a stock or reward.
@@ -662,6 +690,10 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
       candidates.push({ action: 'approach', target: partner, score: person.closeness * (0.65 + person.sociability * 0.45), reason: 'Le apetece acercarse; puede ver al otro en las cercanías.' });
       candidates.push({ action: 'accompany', target: partner, score: 0.18 + person.sociability * 0.1 + (partner.action === 'rest' ? 0.1 : 0), reason: 'Elige compartir una pausa con quien está cerca.' });
     }
+  } else if (frontera && parejaAjena(frontera, person, RADIUS) && !(person.socialLoad > 0.7)) {
+    // S o I ve a su pareja al otro lado de la frontera (frente): se acerca; la compañía se da ya en el mismo dueño.
+    candidates.push({ action: 'approach', target: parejaAjena(frontera, person, RADIUS)!, score: person.closeness * (0.65 + person.sociability * 0.45),
+      reason: 'Le apetece acercarse; ve al otro un poco más allá en las cercanías.' });
   } else if (vinculoEncuentro > 0 && person.role !== 'neighbor' && person.partnerMemory
     && distance(person, person.partnerMemory) >= 2) {
     const daysApart = Math.max(0, (world.tick - person.lastMeeting) / TICKS_PER_DAY);

@@ -1,0 +1,1659 @@
+{
+  "generatedAt": "2026-12-02T06:46:12.546Z",
+  "counts": {
+    "srcFiles": 271,
+    "srcTsFiles": 267,
+    "testFiles": 433,
+    "scriptFiles": 156,
+    "exportedDecls": 2261,
+    "unusedExportsTotal": 206,
+    "unusedExportsDeadEvenLocally": 26,
+    "testOnlyExportsTotal": 383,
+    "tscUnusedLocalsTotal": 20
+  },
+  "orphanSrc": [
+    "src/client/assets.d.ts",
+    "src/server/tape-store.ts"
+  ],
+  "unusedExportsDeadEvenLocally": [
+    {
+      "file": "src/server/snapshot-packed-people.ts",
+      "line": 64,
+      "kind": "function",
+      "name": "conservarPesosDesdeBase",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/shared/tape.ts",
+      "line": 15,
+      "kind": "const",
+      "name": "TAPE_BASE_TICKS_PER_SEC",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/decision/fauna.ts",
+      "line": 456,
+      "kind": "function",
+      "name": "planFaunaV23",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/ecologia-constantes.ts",
+      "line": 4,
+      "kind": "const",
+      "name": "EVAPORACION_LUZ",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/ecologia-constantes.ts",
+      "line": 5,
+      "kind": "const",
+      "name": "EVAPORACION_OSCURIDAD",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/ecosystem.ts",
+      "line": 145,
+      "kind": "const",
+      "name": "ecosystemKernelForTest",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/gpu/autoprueba.ts",
+      "line": 160,
+      "kind": "const",
+      "name": "gpuParitySession",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/gpu/politica-gpu.ts",
+      "line": 743,
+      "kind": "function",
+      "name": "policyGpuBatcherStatus",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/invariantes.ts",
+      "line": 337,
+      "kind": "function",
+      "name": "fijarLectorBuzones",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/inventions.ts",
+      "line": 451,
+      "kind": "function",
+      "name": "identityBaseFromArchive",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/inventions.ts",
+      "line": 1618,
+      "kind": "function",
+      "name": "cobijoEnObra",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/materia/ley-mundo.ts",
+      "line": 409,
+      "kind": "function",
+      "name": "enlazarPasoGpu",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/materia/ley-mundo.ts",
+      "line": 675,
+      "kind": "function",
+      "name": "plantillaVegetal",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/materia/piezas.ts",
+      "line": 74,
+      "kind": "function",
+      "name": "loteReservadoObra",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/motor/acceso.ts",
+      "line": 157,
+      "kind": "function",
+      "name": "sinImplementar",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/motor/contadores.ts",
+      "line": 89,
+      "kind": "function",
+      "name": "registrarInvarianteBuzones",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/orden.ts",
+      "line": 51,
+      "kind": "function",
+      "name": "primeroPorClave",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/orden.ts",
+      "line": 63,
+      "kind": "function",
+      "name": "primeroPorClaveConFiltroCaro",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/soa/organismos-mundo.ts",
+      "line": 53,
+      "kind": "function",
+      "name": "organismosRegistrados",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/soa/region.ts",
+      "line": 29,
+      "kind": "const",
+      "name": "regionOffset",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/soa/terreno.ts",
+      "line": 208,
+      "kind": "function",
+      "name": "registrarTerreno",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/soa/terreno.ts",
+      "line": 338,
+      "kind": "function",
+      "name": "copyResidentFaunaTile",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/soa/topologia.ts",
+      "line": 261,
+      "kind": "function",
+      "name": "residentTerrainRevision",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/society.ts",
+      "line": 313,
+      "kind": "function",
+      "name": "topSkillByInsertionOrder",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/technology-catalogue.ts",
+      "line": 432,
+      "kind": "function",
+      "name": "renumberTechnologyRecipes",
+      "ownOtherRefs": 0
+    },
+    {
+      "file": "src/world/technology.ts",
+      "line": 1043,
+      "kind": "function",
+      "name": "renumberTechnologyTransactionBlocks",
+      "ownOtherRefs": 0
+    }
+  ],
+  "unusedExportsUsedOnlyLocally": [
+    {
+      "file": "src/client/calor.ts",
+      "line": 76,
+      "kind": "const",
+      "name": "TITULOS",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/censo-view.ts",
+      "line": 149,
+      "kind": "const",
+      "name": "MAX_FILAS_LISTA",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/censo-view.ts",
+      "line": 150,
+      "kind": "const",
+      "name": "MAX_MIEMBROS_NOMBRADOS",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/crop-art.ts",
+      "line": 17,
+      "kind": "const",
+      "name": "CROP_MIN_CULTIVATION",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/crop-art.ts",
+      "line": 19,
+      "kind": "const",
+      "name": "CROP_FOOD",
+      "ownOtherRefs": 3
+    },
+    {
+      "file": "src/client/crop-art.ts",
+      "line": 20,
+      "kind": "const",
+      "name": "CROP_GROWTH_SPROUT",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/crop-art.ts",
+      "line": 22,
+      "kind": "const",
+      "name": "CROP_MOIST",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/detalle-cinta.ts",
+      "line": 41,
+      "kind": "function",
+      "name": "l0Cubre",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/dvr-bar.ts",
+      "line": 42,
+      "kind": "function",
+      "name": "etiquetaRitmo",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/dvr-bar.ts",
+      "line": 53,
+      "kind": "const",
+      "name": "NOMBRE_NIVEL",
+      "ownOtherRefs": 3
+    },
+    {
+      "file": "src/client/dvr-bar.ts",
+      "line": 200,
+      "kind": "function",
+      "name": "sparklineMarkup",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/dvr-player.ts",
+      "line": 173,
+      "kind": "function",
+      "name": "diasDeTicks",
+      "ownOtherRefs": 3
+    },
+    {
+      "file": "src/client/dvr-player.ts",
+      "line": 178,
+      "kind": "function",
+      "name": "textoBifurcacion",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/dvr-player.ts",
+      "line": 185,
+      "kind": "function",
+      "name": "textoLaguna",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/graphics-settings.ts",
+      "line": 29,
+      "kind": "const",
+      "name": "MIN_ZOOM_RANGE",
+      "ownOtherRefs": 3
+    },
+    {
+      "file": "src/client/graphics-settings.ts",
+      "line": 30,
+      "kind": "const",
+      "name": "DPR_OPTIONS",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/inspector-view.ts",
+      "line": 46,
+      "kind": "function",
+      "name": "instanteResumido",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/inspector-view.ts",
+      "line": 51,
+      "kind": "function",
+      "name": "notaGrabacionResumida",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/inspector-view.ts",
+      "line": 100,
+      "kind": "function",
+      "name": "structureV20Facts",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/inspector-view.ts",
+      "line": 441,
+      "kind": "function",
+      "name": "enlacesDominantes",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/life-art.ts",
+      "line": 338,
+      "kind": "const",
+      "name": "PASOS_ESCALA",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/life-art.ts",
+      "line": 340,
+      "kind": "const",
+      "name": "MASA_CUERPO_PEQUENO_KG",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/life-art.ts",
+      "line": 342,
+      "kind": "const",
+      "name": "CARNIVORIA_CAZADOR",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/life-art.ts",
+      "line": 343,
+      "kind": "const",
+      "name": "CARNIVORIA_OMNIVORO",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/life-art.ts",
+      "line": 345,
+      "kind": "const",
+      "name": "MASA_NOMINAL_CUERPO_KG",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/life-art.ts",
+      "line": 347,
+      "kind": "const",
+      "name": "MIEDO_VISIBLE",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/life-art.ts",
+      "line": 349,
+      "kind": "const",
+      "name": "MIEDO_PANICO",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/linaje-view.ts",
+      "line": 14,
+      "kind": "const",
+      "name": "enDias",
+      "ownOtherRefs": 3
+    },
+    {
+      "file": "src/client/natalidad-view.ts",
+      "line": 17,
+      "kind": "function",
+      "name": "nacimientosPorIntervalo",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/natalidad-view.ts",
+      "line": 31,
+      "kind": "function",
+      "name": "cupoDeNacimientos",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/natalidad-view.ts",
+      "line": 145,
+      "kind": "function",
+      "name": "seccionReservaV23",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/panel-manager.ts",
+      "line": 33,
+      "kind": "const",
+      "name": "PANEL_MIN_WIDTH",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/panel-manager.ts",
+      "line": 34,
+      "kind": "const",
+      "name": "PANEL_MIN_HEIGHT",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/panel-manager.ts",
+      "line": 35,
+      "kind": "const",
+      "name": "PANEL_BASE_Z_INDEX",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/panel-manager.ts",
+      "line": 36,
+      "kind": "const",
+      "name": "PANEL_STORAGE_PREFIX",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/panel-manager.ts",
+      "line": 38,
+      "kind": "const",
+      "name": "PANEL_MOBILE_MAX_WIDTH",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/panel-manager.ts",
+      "line": 39,
+      "kind": "const",
+      "name": "DEFAULT_HANDLE_SELECTOR",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/panel-materia.ts",
+      "line": 20,
+      "kind": "const",
+      "name": "MUESTRAS_CICLO",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/panel-motor.ts",
+      "line": 14,
+      "kind": "const",
+      "name": "RUTA_MOTOR",
+      "ownOtherRefs": 3
+    },
+    {
+      "file": "src/client/road-geology-art.ts",
+      "line": 20,
+      "kind": "const",
+      "name": "IRON_VEIN",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/road-geology-art.ts",
+      "line": 21,
+      "kind": "const",
+      "name": "LIME_VEIN",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/road-geology-art.ts",
+      "line": 22,
+      "kind": "const",
+      "name": "SALT_VEIN",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/structure-art.ts",
+      "line": 40,
+      "kind": "const",
+      "name": "isPolyomino",
+      "ownOtherRefs": 4
+    },
+    {
+      "file": "src/client/structure-art.ts",
+      "line": 175,
+      "kind": "function",
+      "name": "paintCordwood",
+      "ownOtherRefs": 4
+    },
+    {
+      "file": "src/client/structure-art.ts",
+      "line": 189,
+      "kind": "function",
+      "name": "paintStonePallet",
+      "ownOtherRefs": 4
+    },
+    {
+      "file": "src/client/structure-art.ts",
+      "line": 855,
+      "kind": "const",
+      "name": "DENSIDAD_SUPUESTA_KG_L",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/structure-art.ts",
+      "line": 860,
+      "kind": "const",
+      "name": "FILO_VISIBLE",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/structure-art.ts",
+      "line": 862,
+      "kind": "const",
+      "name": "HUECO_VISIBLE",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/structure-art.ts",
+      "line": 864,
+      "kind": "const",
+      "name": "LLAMA_PX_POR_KG13",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/structure-art.ts",
+      "line": 866,
+      "kind": "const",
+      "name": "LLAMA_BORDE_SOBRE_NUCLEO",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/structure-art.ts",
+      "line": 868,
+      "kind": "const",
+      "name": "BOCANADAS_POR_DUPLICAR",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/structure-art.ts",
+      "line": 870,
+      "kind": "const",
+      "name": "HUMO_VIDA_S",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/technology-art.ts",
+      "line": 128,
+      "kind": "function",
+      "name": "notaDiversidadOficios",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/telemetry-hud.ts",
+      "line": 37,
+      "kind": "const",
+      "name": "cropLabels",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/telemetry-hud.ts",
+      "line": 288,
+      "kind": "const",
+      "name": "operatorLabels",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/telemetry-hud.ts",
+      "line": 289,
+      "kind": "const",
+      "name": "elementNames",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/telemetry-hud.ts",
+      "line": 291,
+      "kind": "const",
+      "name": "elementColors",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/client/telemetry-hud.ts",
+      "line": 321,
+      "kind": "function",
+      "name": "roadSection",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/telemetry-hud.ts",
+      "line": 338,
+      "kind": "function",
+      "name": "geologySection",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/telemetry-hud.ts",
+      "line": 409,
+      "kind": "function",
+      "name": "forgedToolsCount",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/terrain-field.ts",
+      "line": 2,
+      "kind": "const",
+      "name": "TERRAIN_ART",
+      "ownOtherRefs": 5
+    },
+    {
+      "file": "src/client/terrain-field.ts",
+      "line": 263,
+      "kind": "const",
+      "name": "ESCARCHA_PLENA_K",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/terrain-field.ts",
+      "line": 265,
+      "kind": "const",
+      "name": "PASO_PALETA",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/textos.ts",
+      "line": 12,
+      "kind": "const",
+      "name": "especiesConArticulo",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/textos.ts",
+      "line": 20,
+      "kind": "const",
+      "name": "accionesInfinitivo",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/textos.ts",
+      "line": 96,
+      "kind": "function",
+      "name": "esTextoDeCarta",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/tile-cache.ts",
+      "line": 17,
+      "kind": "const",
+      "name": "CHUNK_SHIFT",
+      "ownOtherRefs": 5
+    },
+    {
+      "file": "src/client/tile-cache.ts",
+      "line": 19,
+      "kind": "const",
+      "name": "DEFAULT_MAX_CHUNKS",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/tile-cache.ts",
+      "line": 140,
+      "kind": "const",
+      "name": "PASOS_FRACCION",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/tile-cache.ts",
+      "line": 142,
+      "kind": "const",
+      "name": "PASOS_BRILLO",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/visit-memory.ts",
+      "line": 68,
+      "kind": "const",
+      "name": "MAX_TEXTO_HITO",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/vistos.ts",
+      "line": 13,
+      "kind": "const",
+      "name": "MAX_VISTOS",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/client/visual-state.ts",
+      "line": 61,
+      "kind": "const",
+      "name": "ATMOSPHERE_SETTLE_MS",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/server/app.ts",
+      "line": 321,
+      "kind": "const",
+      "name": "ENLACE_RAPIDO_MS",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/server/app.ts",
+      "line": 324,
+      "kind": "const",
+      "name": "ENLACE_LENTO_MS",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/server/cinta/lector.ts",
+      "line": 15,
+      "kind": "const",
+      "name": "CACHE_BYTES",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/server/cinta/lector.ts",
+      "line": 18,
+      "kind": "const",
+      "name": "TOPE_RESPUESTA",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/server/persona-extra.ts",
+      "line": 19,
+      "kind": "const",
+      "name": "MAX_HIJOS_NOMBRADOS",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/server/persona-extra.ts",
+      "line": 41,
+      "kind": "const",
+      "name": "MAX_PROCEDIMIENTOS",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/server/store.ts",
+      "line": 50,
+      "kind": "const",
+      "name": "SNAPSHOT_SLOTS",
+      "ownOtherRefs": 4
+    },
+    {
+      "file": "src/server/store.ts",
+      "line": 124,
+      "kind": "const",
+      "name": "TECHNOLOGY_STATS_COMPACT_ROWS_PER_SAVE",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/server/technology-archive.ts",
+      "line": 201,
+      "kind": "const",
+      "name": "canonicalTechnologyExecutionCounts",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/shared/deltas.ts",
+      "line": 103,
+      "kind": "function",
+      "name": "normalizeTileUpserts",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/shared/interruptores.ts",
+      "line": 67,
+      "kind": "const",
+      "name": "REQUIERE",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/shared/naturaleza.ts",
+      "line": 254,
+      "kind": "const",
+      "name": "RIESGO_ABANDONO",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/shared/tape-delta.ts",
+      "line": 61,
+      "kind": "function",
+      "name": "applyTapeEntityPatch",
+      "ownOtherRefs": 8
+    },
+    {
+      "file": "src/shared/tape-delta.ts",
+      "line": 99,
+      "kind": "function",
+      "name": "applyTapeObjectPatch",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/shared/tape.ts",
+      "line": 11,
+      "kind": "const",
+      "name": "TAPE_SPEEDS",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/shared/tecnica-visible.ts",
+      "line": 69,
+      "kind": "function",
+      "name": "claveTecnica",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/actuar/caza.ts",
+      "line": 157,
+      "kind": "function",
+      "name": "golpeDePersona",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/actuar/frontera.ts",
+      "line": 107,
+      "kind": "function",
+      "name": "ajenosCerca",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/actuar/gestos.ts",
+      "line": 176,
+      "kind": "function",
+      "name": "aplicarOrden",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/actuar/recursos.ts",
+      "line": 150,
+      "kind": "const",
+      "name": "TOTAL_DIETA_KG",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/actuar/recursos.ts",
+      "line": 151,
+      "kind": "const",
+      "name": "TOTAL_DIETA_FAUNA_KG",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/actuar/recursos.ts",
+      "line": 153,
+      "kind": "const",
+      "name": "TOTAL_BEBIDA_KG",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/actuar/recursos.ts",
+      "line": 154,
+      "kind": "const",
+      "name": "TOTAL_FORRAJEO_KG",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/actuar/recursos.ts",
+      "line": 155,
+      "kind": "const",
+      "name": "TOTAL_RECOGIDA_KG",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/actuar/recursos.ts",
+      "line": 220,
+      "kind": "function",
+      "name": "comerDeCarga",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/actuar/recursos.ts",
+      "line": 243,
+      "kind": "function",
+      "name": "comerConCuerpo",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/actuar/recursos.ts",
+      "line": 313,
+      "kind": "function",
+      "name": "forrajearACuestas",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/body.ts",
+      "line": 27,
+      "kind": "const",
+      "name": "tieneCuerpoMaterial",
+      "ownOtherRefs": 5
+    },
+    {
+      "file": "src/world/chemistry.ts",
+      "line": 53,
+      "kind": "const",
+      "name": "WASH_WATER",
+      "ownOtherRefs": 4
+    },
+    {
+      "file": "src/world/chemistry.ts",
+      "line": 57,
+      "kind": "const",
+      "name": "EXTRACTION_MASS",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/chemistry.ts",
+      "line": 146,
+      "kind": "function",
+      "name": "emergentName",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/chemistry.ts",
+      "line": 738,
+      "kind": "function",
+      "name": "spendCompoundMass",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/chemistry.ts",
+      "line": 869,
+      "kind": "const",
+      "name": "TRADE_MIN_GAP",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/cohesion.ts",
+      "line": 39,
+      "kind": "const",
+      "name": "PASOS_POR_CELDA",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/cohesion.ts",
+      "line": 48,
+      "kind": "const",
+      "name": "PESO_RUMBO",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/cohesion.ts",
+      "line": 96,
+      "kind": "function",
+      "name": "dondeEsta",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/decision/despacho.ts",
+      "line": 31,
+      "kind": "const",
+      "name": "TANDA_PERCEPCION",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/decision/despacho.ts",
+      "line": 61,
+      "kind": "function",
+      "name": "crearHiloPercepcion",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/decision/percepcion.ts",
+      "line": 32,
+      "kind": "const",
+      "name": "SIN_RUTA",
+      "ownOtherRefs": 6
+    },
+    {
+      "file": "src/world/decision/percepcion.ts",
+      "line": 33,
+      "kind": "const",
+      "name": "CENTRO_VENTANA",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/decision/percepcion.ts",
+      "line": 144,
+      "kind": "function",
+      "name": "columnaFrente",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/gpu/autoprueba.ts",
+      "line": 50,
+      "kind": "function",
+      "name": "createParityBackend",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/gpu/politica-gpu.ts",
+      "line": 700,
+      "kind": "function",
+      "name": "evaluatePoliciesBatch",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/inventions.ts",
+      "line": 41,
+      "kind": "const",
+      "name": "COLOCACION_J_POR_KG",
+      "ownOtherRefs": 4
+    },
+    {
+      "file": "src/world/inventions.ts",
+      "line": 42,
+      "kind": "const",
+      "name": "SALTO_TERMICO_COBIJO_K",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/inventions.ts",
+      "line": 45,
+      "kind": "const",
+      "name": "RESEARCH_WORK",
+      "ownOtherRefs": 4
+    },
+    {
+      "file": "src/world/inventions.ts",
+      "line": 46,
+      "kind": "const",
+      "name": "REPAIR_WORK",
+      "ownOtherRefs": 4
+    },
+    {
+      "file": "src/world/inventions.ts",
+      "line": 52,
+      "kind": "const",
+      "name": "COMPONENTS",
+      "ownOtherRefs": 5
+    },
+    {
+      "file": "src/world/inventions.ts",
+      "line": 1124,
+      "kind": "function",
+      "name": "prepararPiezaObra",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/inventions.ts",
+      "line": 1552,
+      "kind": "function",
+      "name": "consumirDepositoObra",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/ley-fauna.ts",
+      "line": 149,
+      "kind": "function",
+      "name": "plantillaFauna",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/lru.ts",
+      "line": 5,
+      "kind": "const",
+      "name": "DEFAULT_CHUNK_LRU_CAPACITY",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/materia/cuerpo.ts",
+      "line": 338,
+      "kind": "function",
+      "name": "energiaObjetivoJ",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/materia/cuerpo.ts",
+      "line": 1007,
+      "kind": "function",
+      "name": "vistaPersona",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/materia/mundo.ts",
+      "line": 94,
+      "kind": "const",
+      "name": "T_DIA",
+      "ownOtherRefs": 3
+    },
+    {
+      "file": "src/world/materia/mundo.ts",
+      "line": 198,
+      "kind": "const",
+      "name": "ORGANOS",
+      "ownOtherRefs": 6
+    },
+    {
+      "file": "src/world/materia/mundo.ts",
+      "line": 276,
+      "kind": "function",
+      "name": "energiaOxidacion",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/materia/mundo.ts",
+      "line": 427,
+      "kind": "function",
+      "name": "plantillasMundo",
+      "ownOtherRefs": 3
+    },
+    {
+      "file": "src/world/materia/mundo.ts",
+      "line": 463,
+      "kind": "function",
+      "name": "organosDe",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/materia/piezas.ts",
+      "line": 23,
+      "kind": "const",
+      "name": "CONDUCTANCIA_PIEZA_J_POR_K_TICK_M2",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/materia/piezas.ts",
+      "line": 24,
+      "kind": "const",
+      "name": "FRACCION_FRACTURA_TERMICA",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/materia/piezas.ts",
+      "line": 25,
+      "kind": "const",
+      "name": "T_HOGAR_K",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/materia/proceso.ts",
+      "line": 131,
+      "kind": "function",
+      "name": "ctxPaso",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/materia/proceso.ts",
+      "line": 164,
+      "kind": "const",
+      "name": "volumenForma",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/materia/proceso.ts",
+      "line": 170,
+      "kind": "function",
+      "name": "moverFraccion",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/materia/proceso.ts",
+      "line": 189,
+      "kind": "function",
+      "name": "ventilar",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/materia/quimica.ts",
+      "line": 153,
+      "kind": "function",
+      "name": "compararEnlaces",
+      "ownOtherRefs": 7
+    },
+    {
+      "file": "src/world/materia/quimica.ts",
+      "line": 440,
+      "kind": "function",
+      "name": "propiedadesSustancia",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/materia/reaccion-observada.ts",
+      "line": 20,
+      "kind": "function",
+      "name": "muestraAbierta",
+      "ownOtherRefs": 3
+    },
+    {
+      "file": "src/world/materia/servicio.ts",
+      "line": 503,
+      "kind": "const",
+      "name": "PRESUPUESTO_I4",
+      "ownOtherRefs": 6
+    },
+    {
+      "file": "src/world/materia/tipos.ts",
+      "line": 40,
+      "kind": "const",
+      "name": "T_NIVEL_MIN",
+      "ownOtherRefs": 5
+    },
+    {
+      "file": "src/world/motor/base-pesos-corte.ts",
+      "line": 9,
+      "kind": "const",
+      "name": "FILAS_POR_SLAB_DEFECTO",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/motor/buzon.ts",
+      "line": 13,
+      "kind": "const",
+      "name": "MAX_BYTES_COLA",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/motor/contexto.ts",
+      "line": 64,
+      "kind": "const",
+      "name": "T_DIGESTION_K",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/motor/contexto.ts",
+      "line": 70,
+      "kind": "const",
+      "name": "MEMORIA_DIRECTORIO_TICKS",
+      "ownOtherRefs": 3
+    },
+    {
+      "file": "src/world/motor/coordinador.ts",
+      "line": 98,
+      "kind": "const",
+      "name": "VENTANA_REPARTO_TICKS",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/motor/coordinador.ts",
+      "line": 100,
+      "kind": "const",
+      "name": "ALFA_COSTE_CHUNK",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/motor/coordinador.ts",
+      "line": 102,
+      "kind": "const",
+      "name": "ALFA_TELEMETRIA",
+      "ownOtherRefs": 13
+    },
+    {
+      "file": "src/world/motor/coordinador.ts",
+      "line": 104,
+      "kind": "const",
+      "name": "VENTANAS_REPARTO",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/motor/fotograma-dueno.ts",
+      "line": 52,
+      "kind": "const",
+      "name": "LIMITE_BYTES_FOTO_DUENO_DEFECTO",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/motor/fotograma-dueno.ts",
+      "line": 74,
+      "kind": "function",
+      "name": "sinCheckpointTecnologiaFoto",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/motor/registro.ts",
+      "line": 7,
+      "kind": "const",
+      "name": "MAX_BYTES_REGISTRO",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/natalidad.ts",
+      "line": 64,
+      "kind": "const",
+      "name": "APEGO_NACER",
+      "ownOtherRefs": 4
+    },
+    {
+      "file": "src/world/natalidad.ts",
+      "line": 104,
+      "kind": "const",
+      "name": "TEXTO_CAUSA",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/natalidad.ts",
+      "line": 229,
+      "kind": "function",
+      "name": "balanceAtomos",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/natalidad.ts",
+      "line": 268,
+      "kind": "function",
+      "name": "balanceDe",
+      "ownOtherRefs": 5
+    },
+    {
+      "file": "src/world/natalidad.ts",
+      "line": 362,
+      "kind": "function",
+      "name": "mejorPareja",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/params.ts",
+      "line": 558,
+      "kind": "function",
+      "name": "assertFounderAges",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/politica.ts",
+      "line": 16,
+      "kind": "const",
+      "name": "POLICY_CONTEXTS",
+      "ownOtherRefs": 6
+    },
+    {
+      "file": "src/world/soa/alarma.ts",
+      "line": 18,
+      "kind": "const",
+      "name": "CAMPO_ALARMA",
+      "ownOtherRefs": 3
+    },
+    {
+      "file": "src/world/soa/alarma.ts",
+      "line": 19,
+      "kind": "const",
+      "name": "CAMPO_ALARMA_DESDE",
+      "ownOtherRefs": 3
+    },
+    {
+      "file": "src/world/soa/alarma.ts",
+      "line": 32,
+      "kind": "const",
+      "name": "alarmaEnTerreno",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/soa/personas.ts",
+      "line": 15,
+      "kind": "const",
+      "name": "COLUMNAS_CEREBRO_FRENTE",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/soa/region.ts",
+      "line": 16,
+      "kind": "const",
+      "name": "REGION_SIDE",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/soa/region.ts",
+      "line": 17,
+      "kind": "const",
+      "name": "REGION_PAGES",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/soa/region.ts",
+      "line": 34,
+      "kind": "const",
+      "name": "pageInRegion",
+      "ownOtherRefs": 3
+    },
+    {
+      "file": "src/world/society.ts",
+      "line": 258,
+      "kind": "const",
+      "name": "RADIO_CONVIVENCIA",
+      "ownOtherRefs": 4
+    },
+    {
+      "file": "src/world/statistics.ts",
+      "line": 225,
+      "kind": "const",
+      "name": "TOTAL_KEYS",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/statistics.ts",
+      "line": 227,
+      "kind": "const",
+      "name": "TOTALS_CAP",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/statistics.ts",
+      "line": 232,
+      "kind": "function",
+      "name": "saturateTotal",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/technology-water.ts",
+      "line": 18,
+      "kind": "const",
+      "name": "WATER_RESERVE_HORIZON",
+      "ownOtherRefs": 3
+    },
+    {
+      "file": "src/world/technology.ts",
+      "line": 53,
+      "kind": "const",
+      "name": "OPERATION_CATALYSTS",
+      "ownOtherRefs": 2
+    },
+    {
+      "file": "src/world/technology.ts",
+      "line": 1175,
+      "kind": "function",
+      "name": "tecnicaDe",
+      "ownOtherRefs": 7
+    },
+    {
+      "file": "src/world/technology.ts",
+      "line": 1270,
+      "kind": "function",
+      "name": "proponerReceta",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/technology.ts",
+      "line": 1423,
+      "kind": "function",
+      "name": "oportunidadTecnica",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/technology.ts",
+      "line": 1494,
+      "kind": "function",
+      "name": "ensenarTecnica",
+      "ownOtherRefs": 1
+    },
+    {
+      "file": "src/world/whispers.ts",
+      "line": 35,
+      "kind": "const",
+      "name": "FULFIL_RADIUS",
+      "ownOtherRefs": 1
+    }
+  ],
+  "tscUnusedLocals": [
+    "src/client/game.ts(3,136): error TS6133: 'MapLayerId' is declared but its value is never read.",
+    "src/client/game.ts(9,27): error TS6196: 'BlueprintView' is declared but never used.",
+    "src/client/game.ts(9,100): error TS6196: 'StructureView' is declared but never used.",
+    "src/client/landscape.ts(128,7): error TS6133: 'FIT_PADDING' is declared but its value is never read.",
+    "src/client/landscape.ts(676,11): error TS6133: 'prevAt' is declared but its value is never read.",
+    "src/server/app.ts(3,10): error TS6133: 'existsSync' is declared but its value is never read.",
+    "src/server/app.ts(54,91): error TS6133: 'projectMirrorTile' is declared but its value is never read.",
+    "src/server/cinta/fuente.ts(7,17): error TS6133: 'REF_NULA' is declared but its value is never read.",
+    "src/server/sim-worker.ts(3,33): error TS6133: 'PersonDetail' is declared but its value is never read.",
+    "src/shared/types.ts(1,27): error TS6196: 'AnimalMorphology' is declared but never used.",
+    "src/world/gpu/percibir-gpu.ts(11,47): error TS6133: 'FUERA_GPU' is declared but its value is never read.",
+    "src/world/gpu/percibir-gpu.ts(569,13): error TS6133: 'campos' is declared but its value is never read.",
+    "src/world/gpu/puente.ts(5,15): error TS6196: 'WorldParams' is declared but never used.",
+    "src/world/inventions.ts(11,10): error TS6133: 'tileLookup' is declared but its value is never read.",
+    "src/world/inventions.ts(375,10): error TS6133: 'restQualityOf' is declared but its value is never read.",
+    "src/world/inventions.ts(385,7): error TS6133: 'SOA_SAFE_COORD' is declared but its value is never read.",
+    "src/world/inventions.ts(387,10): error TS6133: 'isShelterAt' is declared but its value is never read.",
+    "src/world/motor/contexto.ts(17,55): error TS6196: 'GestureResult' is declared but never used.",
+    "src/world/motor/corte-transferido.ts(15,28): error TS6133: 'Instantanea' is declared but its value is never read.",
+    "src/world/soa/terreno.ts(370,22): error TS6138: Property 'numbers' is declared but its value is never read."
+  ],
+  "unusedDeps": [
+    "typescript"
+  ],
+  "brokenScripts": [],
+  "largeFiles": [
+    {
+      "file": "src/client/landscape.ts",
+      "lines": 4396
+    },
+    {
+      "file": "src/server/store.ts",
+      "lines": 2945
+    },
+    {
+      "file": "src/server/app.ts",
+      "lines": 2286
+    },
+    {
+      "file": "src/world/inventions.ts",
+      "lines": 1846
+    },
+    {
+      "file": "src/world/materia/mundo.ts",
+      "lines": 1718
+    },
+    {
+      "file": "src/world/technology.ts",
+      "lines": 1510
+    },
+    {
+      "file": "src/client/game.ts",
+      "lines": 1463
+    },
+    {
+      "file": "src/world/soa/terreno.ts",
+      "lines": 1444
+    },
+    {
+      "file": "src/world/materia/quimica.ts",
+      "lines": 1410
+    },
+    {
+      "file": "src/world/motor/contexto.ts",
+      "lines": 1403
+    },
+    {
+      "file": "src/world/motor/coordinador.ts",
+      "lines": 1276
+    },
+    {
+      "file": "src/world/society.ts",
+      "lines": 1275
+    },
+    {
+      "file": "src/world/animals.ts",
+      "lines": 1270
+    },
+    {
+      "file": "src/world/motor/fotograma-dueno.ts",
+      "lines": 1240
+    },
+    {
+      "file": "src/client/dvr-player.ts",
+      "lines": 1234
+    },
+    {
+      "file": "src/world/materia/cuerpo.ts",
+      "lines": 1144
+    },
+    {
+      "file": "src/world/gpu/puente.ts",
+      "lines": 1084
+    },
+    {
+      "file": "src/world/decision/personas.ts",
+      "lines": 1078
+    },
+    {
+      "file": "src/server/technology-archive.ts",
+      "lines": 1032
+    },
+    {
+      "file": "src/world/materia/arena.ts",
+      "lines": 1029
+    },
+    {
+      "file": "src/server/sim-worker.ts",
+      "lines": 1028
+    }
+  ],
+  "smellsSummary": {
+    "tsIgnore": 0,
+    "asAny": 1,
+    "emptyCatch": 11,
+    "todos": 14
+  },
+  "smells": {
+    "tsIgnore": [],
+    "asAny": [
+      "src/client/panel-manager.ts:111: const on = (target: EventTarget | null | undefined, type: string, handler: (event: any) => void, capture = false): void => {"
+    ],
+    "emptyCatch": [
+      "src/world/gpu/politica-gpu.ts:69: process.on('exit', ()=>{ try { child.kill('SIGKILL'); } catch {} });",
+      "src/world/gpu/politica-gpu.ts:180: process.on('exit', () => { for (const p of shmPaths) { try { unlinkSync(p); } catch {} } });",
+      "src/world/gpu/politica-gpu.ts:188: if (path !== null && shmPaths.delete(path)) { try { unlinkSync(path); } catch {} }",
+      "src/world/gpu/politica-gpu.ts:328: if (this.shmFd !== null) { try { closeSync(this.shmFd); } catch {} }",
+      "src/world/gpu/politica-gpu.ts:337: try { process.kill(pid, 'SIGKILL'); } catch {}",
+      "src/world/gpu/politica-gpu.ts:523: try { this.drain(); } catch {}",
+      "src/world/gpu/puente.ts:326: if(f.header.shmPath) { try { shmFd = fs.openSync(f.header.shmPath, 'r+'); } catch(e) { throw new Error('GPU shm: no se pudo abrir '+f.header.shmPath+': '+e.message); } finally { try{fs.unlinkSync(f.header.shmPath);}catch{} } }",
+      "src/world/gpu/puente.ts:518: if(shmFd!==null){ try{fs.closeSync(shmFd);}catch{} shmFd=null; }",
+      "src/world/gpu/puente.ts:520: const killer=setTimeout(()=>{ try{child.kill('SIGKILL');}catch{} },500);",
+      "src/world/gpu/puente.ts:522: try{ child.stdin.end(); }catch{}",
+      "src/world/gpu/puente.ts:525: if(job.kind==='kill'){ try{ if(child) child.kill('SIGKILL'); }catch{} Atomics.store(control,0,2); const msg='GPU resident subprocess killed by test'; for(let i=0;i<msg.length;i++) errors[i]=msg.charCodeAt(i); errors[msg.length]=0; Atomics.notify(control,0); return; }"
+    ],
+    "todos": [
+      "src/server/app.ts:844: // 1000 pasos, esta torre, 2026-09-22): comprimir TODO a TODOS ahorra 88.7% de bytes",
+      "src/world/demografia/nacer.ts:20: // TODO params: activar/desactivar elección por afinidad vs. primer elegible",
+      "src/world/indices.ts:63: * cualquier otra cosa), y permanece fijo durante TODO ese paso — el mismo \"ámbito de paso\" que ya",
+      "src/world/materia/cuerpo.ts:83: const TODO: Pedido = { parte: Parte.Todo, esp: 0, cuantos: 0, kappa: null };",
+      "src/world/materia/cuerpo.ts:844: a.moverParte(lote, queda, TODO);",
+      "src/world/materia/cuerpo.ts:845: } else depositar(c, celda, Rol.Objeto, forma, Float64Array.from(a.garantizar(lote, TODO, c.libro)));",
+      "src/world/materia/cuerpo.ts:905: for (const l of lotes) a.moverParte(l, cadaver, TODO);",
+      "src/world/materia/cuerpo.ts:909: for (const l of lotes) sumarPares(acumulado, a.garantizar(l, TODO, c.libro));",
+      "src/world/materia/cuerpo.ts:952: c.materia.moverParte(g.embrion, madre.digestivo, TODO);",
+      "src/world/materia/cuerpo.ts:969: a.moverParte(g.embrion, cria.tejido, TODO);",
+      "src/world/materia/piezas.ts:95: const TODO: Pedido = { parte: Parte.Todo, esp: 0, cuantos: 0, kappa: null };",
+      "src/world/materia/piezas.ts:100: c.materia.moverParte(lote, destino, TODO);",
+      "src/world/materia/piezas.ts:248: c.materia.moverParte(lote, suelo, TODO);",
+      "src/world/materia/piezas.ts:260: c.materia.moverParte(ref, suelo, TODO);"
+    ]
+  },
+  "unreferencedScripts": [
+    "scripts/compute-hardware.py",
+    "scripts/lab/auditoria-emergencia.ts",
+    "scripts/lab/clasificar-sed.mts",
+    "scripts/lab/cotejo-fisico-v24.mts",
+    "scripts/lab/diagnostico-exposicion-v24.mts",
+    "scripts/lab/exportar-cortes-demo.mts",
+    "scripts/lab/natalidad-diaria.mts",
+    "scripts/lab/observar-demo-archivo.mjs",
+    "scripts/lab/panel-corto/avance.test.ts",
+    "scripts/lab/panel-corto.sh",
+    "scripts/lab/sonda-duenos.mts",
+    "scripts/lab/sonda-intentos.mts",
+    "scripts/lab/sonda-obra.mts",
+    "scripts/lab/sonda-tecnica.mts",
+    "scripts/lab/v12-vs-v11-campaign.mts",
+    "scripts/lab-mundo-material.mts",
+    "scripts/perf/cinta-banco.mts",
+    "scripts/perf/cinta-durabilidad.mts",
+    "scripts/perf/sello-sqlite.ts",
+    "scripts/perf/tamano-retencion.sh",
+    "scripts/systemd/portatil/puente-tcp.mjs",
+    "scripts/systemd/torre/lan-tls.mjs",
+    "scripts/ws-wan/antes-despues.sh",
+    "scripts/ws-wan/tamanos.ts"
+  ],
+  "rootMisc": [
+    ".claude",
+    ".gitignore",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GOAL.md",
+    "PLAN.md",
+    "README.md",
+    "index.html",
+    "package-lock.json",
+    "package.json",
+    "playwright.config.ts",
+    "tsconfig.json",
+    "tsconfig.server.json",
+    "vite.config.ts"
+  ]
+}

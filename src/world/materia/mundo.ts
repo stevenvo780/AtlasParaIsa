@@ -1175,7 +1175,7 @@ export class MundoMaterial {
   /** Fase local de todas las páginas de este hilo (laboratorio). */
   pasarLocal(f: Forzamiento): void {
     this.arenaLab.barrera();
-    for (let p = 0; p < this.np; p++) if (this.dueno[p] === this.hilo) this.pasarPagina(p, f);
+    for (let p = 0; p < this.np; p++) if (this.dueno[p] === this.hilo && this.activa[p] === 1) this.pasarPagina(p, f);
   }
 
   /** Segunda fase (laboratorio): cada página abona el vapor y la escorrentía que le mandaron sus vecinas. */
@@ -1193,9 +1193,11 @@ export class MundoMaterial {
         }
         for (let pos = 0; pos < 16; pos++) {
           const sitio = sitioEnVuelo(q, dir ^ 1, pos), agua = superficie[sitio]!;
-          if (agua === 0) continue;
-          const i = this.indiceDe(p * 256 + bordeLocal(dir, pos));
-          this.arena.abonar(this.suelo[i]!, Float64Array.of(H2O, agua, 0, superficie[sitio + 1]!), this.libro);
+          const calor = superficie[sitio + 1]!;
+          if (agua === 0 && calor === 0) continue;
+          // El índice denso del laboratorio conserva la tesela incluso si el receptor ya se durmió.
+          const i = this.indicesLab[p * 256 + bordeLocal(dir, pos)]! - 1;
+          this.arena.abonar(this.suelo[i]!, Float64Array.of(H2O, agua, 0, calor), this.libro);
           superficie[sitio] = 0; superficie[sitio + 1] = 0;
         }
       }
@@ -1210,6 +1212,14 @@ export class MundoMaterial {
    * el último: `pasarAntes`, `quimicaSuelos` (o su equivalente aplicado desde fuera) y `pasarDespues`. */
   pasarPagina(p: number, f: Forzamiento): void {
     this.pasarAntes(p, f); this.quimicaSuelos(p, f.dt); this.pasarDespues(p, f);
+  }
+
+  /** Ventana dormida: conserva el ciclo del agua y la planta sin volver a barrer toda la química de cada tesela. */
+  pasarDormida(p: number, f: Forzamiento): void {
+    this.tomarAzar(p);
+    this.vivir(p, f.luz, f.dt, true, f, true);
+    this.dejarAzar(p);
+    this.pasarDespues(p, f, false, true);
   }
 
   /** Primera media ventana de vida (o la ventana entera con el reparto 'inicio'). */
@@ -1234,27 +1244,28 @@ export class MundoMaterial {
   }
 
   /** El resto del paso: química de charcas y aire, intercambios, ciclo del agua, segunda media ventana de vida y radiación. */
-  pasarDespues(p: number, f: Forzamiento, charcasHechas = false): void {
-    const { dt } = f, a = this.aire[p]!, i0 = this.inicio[p]!, i1 = this.fin[p]!, c = this.ctx, partido = this.partido(f);
+  pasarDespues(p: number, f: Forzamiento, charcasHechas = false, dormida = false): void {
+    const { dt } = f, a = this.aire[p]!, i0 = this.inicio[p]!, i1 = this.fin[p]!, c = this.ctx;
+    const partido = !dormida && this.partido(f);
     const luzFin = f.luzFin ?? f.luz;
     const T = this.temperatura(p, partido ? (f.luz + luzFin) / 2 : f.luz);
     const Taire = T - enfriamientoLluvia(f);
-    if (!charcasHechas) this.quimicaCharcas(p, dt);
+    if (!dormida && !charcasHechas) this.quimicaCharcas(p, dt);
     this.tomarAzar(p);
-    pasoLote(c, a, dt, SIN);
+    if (!dormida) pasoLote(c, a, dt, SIN);
     const capAire = CAP_AIRE_TESELA * (i1 - i0);
     for (let i = i0; i < i1; i++) {
-      this.intercambiar(this.suelo[i]!, a, G_SUELO, CAP_SUELO, capAire, dt, T);
+      if (!dormida) this.intercambiar(this.suelo[i]!, a, G_SUELO, CAP_SUELO, capAire, dt, T);
       if (this.agua[i]! >= 0) fluir(c, this.agua[i]!, this.suelo[i]!, this.S.H2O, this.params.gCharca, this.params.escalas.agua, this.params.escalas.humedad, 0, dt);
     }
     this.vapor(p, dt, Taire, f.evapScale ?? 1);
     this.mezclarCielo(p, dt, Taire, f.evapScale ?? 1);
     this.llover(p, f, Taire);
-    this.escurrir(p);
-    this.manar(p, dt);
-    this.enviar(p, dt, f.viento);
+    this.escurrir(p, dormida);
+    this.manar(p, dt, dormida);
+    if (!dormida) this.enviar(p, dt, f.viento);
     this.posar(p, Taire);
-    this.descomponer(p, dt);
+    if (!dormida) this.descomponer(p, dt);
     if (partido) this.vivir(p, luzFin, dt / 2, false, f);
     for (let i = i0; i < i1; i++) {
       this.termostato(this.suelo[i]!, T); this.termostato(this.vida[i]!, T);
@@ -1268,12 +1279,12 @@ export class MundoMaterial {
 
   /** Vida de la página durante dt: crecer y caer en cada tesela. Con `medir`, deja la cobertura foliar media de la página
    * (la que siembra las teselas peladas en la ventana siguiente). */
-  private vivir(p: number, luz: number, dt: number, medirCobertura: boolean, f: Forzamiento): void {
+  private vivir(p: number, luz: number, dt: number, medirCobertura: boolean, f: Forzamiento, dormida = false): void {
     const i0 = this.inicio[p]!, i1 = this.fin[p]!, a = this.aire[p]!;
     const transpiracion = luz > 0 ? this.demandaTranspiracion(p, a, luz, f) : 0;
     this.hojas = 0;
     for (let i = i0; i < i1; i++) {
-      this.crecer(i, p, a, luz * (f.growthScale ?? 1), dt, transpiracion);
+      this.crecer(i, p, a, luz * (f.growthScale ?? 1), dt, transpiracion, dormida);
       this.caer(i, dt);
     }
     if (medirCobertura && i1 > i0) this.cobertura[p] = this.hojas / (i1 - i0) / this.params.escalas.vegetacion;
@@ -1300,7 +1311,7 @@ export class MundoMaterial {
    * declarada) y lo que la síntesis no usa lo devuelve el termostato (radiación). La raíz paga a la vez el agua que
    * fija la reacción y la que sube por los estomas al aire. Solo se transpira por la síntesis que ocurrió.
    */
-  private crecer(i: number, p: number, aire: LoteRef, luz: number, dt: number, transpiracion: number): void {
+  private crecer(i: number, p: number, aire: LoteRef, luz: number, dt: number, transpiracion: number, dormida: boolean): void {
     const u = this.unidades(i, this.u);
     this.hojas += u.hoja;
     if (!(luz > 0)) return;
@@ -1320,24 +1331,39 @@ export class MundoMaterial {
     let sol = 0;
     for (const o of ORGANOS) {
       // El tronco no lleva N: todo lo que los nutrientes dejan crecer sale por su única plantilla.
-      const sinN = o === 'tronco', crece = sinN ? (u.tronco > 0 ? G[o] * base : 0) : G[o] * base * (1 + cultivo);
+      const sinN = o === 'tronco';
+      let crece = sinN ? (u.tronco > 0 ? G[o] * base : 0) : G[o] * base * (1 + cultivo);
+      if (dormida) {
+        // Solo se capta luz para la síntesis accesible con el agua y carbono presentes en esta media ventana.
+        const carbono = this.arena.cuantos(aire, this.S.CO2);
+        let posible = 0;
+        for (const v of this.plantillas[o]) posible = Math.max(posible, v.k * Math.floor(Math.min(aguaRaiz / v.agua, carbono / v.carbono)));
+        crece = Math.min(crece, posible);
+      }
       conSuelo[o] = entero(crece * (sinN ? delSuelo0 + fijable : delSuelo0), z);
       conFijacion[o] = sinN ? 0 : entero(crece * fijable, z);
-      sol += (conSuelo[o] + conFijacion[o]) * this.plantillas.dHMax[o];
+      if (!dormida) sol += (conSuelo[o] + conFijacion[o]) * this.plantillas.dHMax[o];
     }
-    sol = Math.ceil(sol);
-    if (sol <= 0) return;
-    this.arena.fuente(vida, Float64Array.of(0, sol), this.libro);
-    this.cuentas[SOL]! += sol;
+    if (!dormida) {
+      if (sol <= 0) return;
+      this.captarSol(vida, Math.ceil(sol));
+    }
     const fuentes = [suelo, aire];
     for (const o of ORGANOS) {
       let delSuelo = conSuelo[o], fijado = conFijacion[o];
       for (const v of this.plantillas[o]) {
         const porUnidad = Math.round(transpiracion * v.carbono);
         const demanda = v.fija ? fijado : delSuelo;
-        const max = Math.floor(Math.min(demanda / v.k, aguaRaiz / (v.agua + porUnidad)));
+        let max = Math.floor(Math.min(demanda / v.k, aguaRaiz / (v.agua + porUnidad)));
+        if (dormida && max > 0) {
+          for (const { id, nu } of v.p.sintesis.entradas) {
+            max = Math.min(max, Math.floor((this.arena.cuantos(suelo, id) + this.arena.cuantos(aire, id)) / nu));
+          }
+        }
         if (max <= 0) continue;
-        const n = copiar(this.arena, this.quimica, v.p, vida, fuentes, aire, max * Math.max(0, v.p.sintesis.dH), max);
+        const energia = max * Math.max(0, v.p.sintesis.dH);
+        if (dormida && energia > 0) this.captarSol(vida, energia);
+        const n = copiar(this.arena, this.quimica, v.p, vida, fuentes, aire, energia, max);
         const movido = n && porUnidad ? this.arena.moverParte(suelo, aire, this.pide(H2O, n * porUnidad)) : 0;
         this.cuentas[TRANSPIRACION]! += movido;
         aguaRaiz -= n * v.agua + movido;
@@ -1345,6 +1371,11 @@ export class MundoMaterial {
         if (v.fija) fijado -= hecho; else delSuelo -= hecho;
       }
     }
+  }
+
+  private captarSol(vida: LoteRef, julios: number): void {
+    this.arena.fuente(vida, Float64Array.of(0, julios), this.libro);
+    this.cuentas[SOL]! += julios;
   }
 
   /** Caída al suelo (hojarasca, frutos, troncos muertos): binomial de las unidades de cada órgano, por unidades enteras.
@@ -1453,7 +1484,7 @@ export class MundoMaterial {
 
   /** Por encima de capacidad de campo hay una lámina superficial. Primero llena los vasos locales; lo que rebosa
    * desagua a una reserva con retorno o sigue el relieve. Una depresión sin salida conserva la lámina en su suelo. */
-  private escurrir(p: number): void {
+  private escurrir(p: number, local: boolean): void {
     const H2O = this.S.H2O, A = this.arena, e = this.params.escalas, i0 = this.inicio[p]!, i1 = this.fin[p]!, mar = this.mar[p]!;
     const retorno = this.cuenca[p]! > 0;
     // Un guardado anterior podía haber acumulado agua en un depósito interior sin retorno.
@@ -1483,7 +1514,7 @@ export class MundoMaterial {
         if (retorno) fuera += movido;
       }
     }
-    const superficial = retorno ? 0 : this.escurrirSuperficie(p);
+    const superficial = retorno ? 0 : this.escurrirSuperficie(p, local);
     this.desague[p] = fuera + superficial;
     this.cuentas[DESAGUE]! += fuera;
     this.cuentas[ESCORRENTIA]! += superficial;
@@ -1491,7 +1522,7 @@ export class MundoMaterial {
 
   /** Una arista por ventana, hacia la cardinal materializada más baja. Se mide antes de trasladar para que el orden
    * de las teselas no haga atravesar varias celdas a la misma lámina en una sola ventana. */
-  private escurrirSuperficie(p: number): number {
+  private escurrirSuperficie(p: number, soloPagina: boolean): number {
     const { arena, S: { H2O }, params: { escalas: { humedad } } } = this;
     const flujos: { i: number; celda: number; direccion: number; cuantos: number }[] = [];
     for (let i = this.inicio[p]!, fin = this.fin[p]!; i < fin; i++) {
@@ -1502,6 +1533,7 @@ export class MundoMaterial {
       for (let dir = 0; dir < 4; dir++) {
         const vx = x + DX[dir]!, vy = y + DY[dir]!;
         const local = (x >> 4) === (vx >> 4) && (y >> 4) === (vy >> 4);
+        if (!local && soloPagina) continue;
         if (!local && this.motor) {
           const vecino = this.motor.sueloVecino?.(vx, vy);
           if (!vecino || vecino.cota >= cota) continue;
@@ -1534,7 +1566,7 @@ export class MundoMaterial {
       else {
         const pos = (direccion < 2 ? this.y[i]! : this.x[i]!) & 15;
         const k = sitioEnVuelo(p, direccion, pos);
-        this.transitoSuperficie[k] = agua; this.transitoSuperficie[k + 1] = calor;
+        this.transitoSuperficie[k]! += agua; this.transitoSuperficie[k + 1]! += calor;
       }
       total += agua;
     }
@@ -1543,17 +1575,21 @@ export class MundoMaterial {
 
   /** Manantiales: del mar mana agua hacia cada manantial en proporción a lo que su nivel (sobre el de referencia) supera
    * el llenado del vaso (Darcy). Con el mar a su nivel y el vaso vacío es la recarga escalar de un manantial. */
-  private manar(p: number, dt: number): void {
+  private manar(p: number, dt: number, dormida: boolean): void {
     const i0 = this.inicio[p]!, i1 = this.fin[p]!, mar = this.mar[p]!, H2O = this.S.H2O, A = this.arena, e = this.params.escalas;
     const referencia = this.reservaMar(p);
     if (referencia === 0) return;
     let nivel = -1;
     for (let i = i0; i < i1; i++) {
       if (!this.manantial[i] || this.agua[i]! < 0) continue;
-      if (nivel < 0) nivel = A.cuantos(mar, H2O) / referencia;
+      if (nivel < 0 || dormida) nivel = A.cuantos(mar, H2O) / referencia;
       const carga = nivel - A.cuantos(this.agua[i]!, H2O) / e.agua;
       if (!(carga > 0)) continue;
-      const k = entero(this.params.gManantial * carga * dt, this.ctx.azar);
+      const conductancia = this.params.gManantial;
+      // La ventana larga aproxima cada intercambio como dos vasos finitos que se igualan.
+      const inversa = 1 / referencia + 1 / e.agua;
+      const demanda = dormida ? -Math.expm1(-conductancia * inversa * dt) * carga / inversa : conductancia * carga * dt;
+      const k = entero(demanda, this.ctx.azar);
       if (k > 0) this.cuentas[MANANTIAL]! += A.moverParte(mar, this.agua[i]!, this.pide(H2O, k));
     }
   }
@@ -1580,7 +1616,7 @@ export class MundoMaterial {
       let n = 0, calor = 0;
       for (let x = 0; x < g.length; x += 2) if (g[x] === H2O) n += g[x + 1]!; else if (g[x] === 0) calor += g[x + 1]!;
       if (this.motor) this.motor.exportar(p, q, g);
-      else { this.transito[2 * (4 * p + dir)] = n; this.transito[2 * (4 * p + dir) + 1] = calor; }
+      else { this.transito[2 * (4 * p + dir)]! += n; this.transito[2 * (4 * p + dir) + 1]! += calor; }
       v -= n;
     }
   }
@@ -1782,7 +1818,7 @@ export class MundoMaterial {
    * suelta al aire los humos (CO₂, H₂O y N₂) con su calor, que es lo que lo enfría. Devuelve si sigue ardiendo: le queda
    * algo por oxidar y no ha bajado de la temperatura de brasa.
    */
-  arder(fuego: LoteRef, aire: LoteRef): boolean {
+  arder(fuego: LoteRef, aire: LoteRef, dt = 1): boolean {
     const A = this.arena, S = this.S, fi = this.params.fisica, pide = this.oxigenoQuePide(fuego);
     if (!(pide > 0)) return false;
     const falta = Math.ceil(O2_FUEGO * pide) - A.cuantos(fuego, S.O2), o2Aire = A.cuantos(aire, S.O2);
@@ -1799,10 +1835,15 @@ export class MundoMaterial {
         if (n2 > 0) A.moverParte(aire, fuego, this.pide(S.N2, n2));
       }
     }
-    pasoLote(this.ctx, fuego, 1, SIN);
+    pasoLote(this.ctx, fuego, dt, SIN);
     for (const id of this.humos) {
       const n = A.cuantos(fuego, id);
       if (n > 0) A.moverParte(fuego, aire, this.pide(id, n));
+    }
+    if (dt !== 1) {
+      // Sin atención, el calor de la brasa se disipa en el aire en la escala de un fuego de la caja.
+      const exceso = Math.max(0, A.calor(fuego) - Math.round(this.temperaturaLote(aire) * CAPACIDAD_ATOMO * medir(this.ctx, fuego).atomos));
+      A.moverCalor(fuego, aire, Math.round(exceso * -Math.expm1(-dt / TICKS_FUEGO)));
     }
     return this.oxigenoQuePide(fuego) > 0 && this.temperaturaLote(fuego) >= fi.tBrasa;
   }

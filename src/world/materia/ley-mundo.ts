@@ -22,13 +22,14 @@ import { iniciarPerfilPasoMateria } from '../motor/perfil-materia.js';
 import { INTERVALO_TIEMPO_TICKS } from '../ecologia-constantes.js';
 import { climaMaterial } from '../clima.js';
 import { enCuenca } from '../agua.js';
-import { generateTile } from '../terrain.js';
+import { chunkKey, generateTile } from '../terrain.js';
 import { asentarHuella, enlazarMateria, rasgoPorMadera, rasgoPorPiedra, type PuenteMaterial } from '../ecosystem.js';
 import { marcarTesela } from '../soa/barrera-percepcion.js';
 import { tileLookup } from '../tile-index.js';
 import { CanalCompartido } from '../gpu/canal.js';
 import { crearPasoMateriaGpu, lanzarMateriaGpuConPlazo, prepararMateriaGpu, type PasoMateriaGpu } from '../gpu/materia-gpu.js';
 import type { TotalesMateria } from './libro.js';
+import { luzDormida, ventanasDormidas } from './continuidad-dormida.js';
 import { CUENTA, MundoMaterial, NOMBRE_CUENTA, N_CUENTAS, luzDe, luzMedia, type BaseMundo, type Forzamiento } from './mundo.js';
 import { reaccionObservadaDe } from './reaccion-observada.js';
 import { Rol, type Kappa, type LoteRef, type Plantilla } from './tipos.js';
@@ -99,10 +100,12 @@ interface Estado {
   /** `Tile` de cada tesela del mundo material (por su índice), mientras su página está despierta. */
   teselas: (Tile | undefined)[];
   /** Por página: tick de su último paso. */
-  ultimo: Int32Array;
+  ultimo: Float64Array;
   cadencia?: CadenciaPaginas;
   /** Chunks residentes que aún no pudieron materializarse (sin teselas todavía, o sin sitio en el libro del hilo). */
-  pendientes: Set<ChunkId>;
+  pendientes: Map<ChunkId, { cedido: boolean; reactivar: boolean }>;
+  continuidad: { puestasAlDia: number; ticksIntegrados: number };
+  despertadas: Set<ChunkId>;
   asientoPagina: number;
   /** Lotes que arden, por celda. */
   fuegos: Map<number, LoteRef[]>;
@@ -179,7 +182,8 @@ function crear(c0: CtxLeyMateria): Estado {
     },
   });
   const e: Estado = {
-    caja, m, teselas, ultimo: new Int32Array(0), pendientes: new Set(), asientoPagina: 0,
+    caja, m, teselas, ultimo: new Float64Array(0), pendientes: new Map(), asientoPagina: 0,
+    continuidad: { puestasAlDia: 0, ticksIntegrados: 0 }, despertadas: new Set(),
     fuegos: new Map(), cuentas: Array<bigint>(N_CUENTAS).fill(0n),
     libro: { ancla: null, neto: Array<bigint>(NE + 1).fill(0n), vistoF: new Float64Array(NE + 1), vistoS: new Float64Array(NE + 1) },
     gpu: { tarjetas: [], fallo: '', fallos: 0, tandas: 0, tripletas: 0 },
@@ -217,7 +221,12 @@ function puenteDe(e: Estado): PuenteMaterial {
   };
 }
 
-const crecerI32 = (a: Int32Array, n: number): Int32Array => { if (a.length >= n) return a; const b = new Int32Array(Math.max(n, 2 * a.length, 16)); b.set(a); return b; };
+function crecerTicks(a: Float64Array, n: number): Float64Array {
+  if (a.length >= n) return a;
+  const b = new Float64Array(Math.max(n, 2 * a.length, 16));
+  b.set(a);
+  return b;
+}
 
 // ── Páginas: activar y retirar ───────────────────────────────────────────────────────────────────────────
 
@@ -233,8 +242,10 @@ function teselasDe(c: CtxLey, chunk: ChunkId): Tile[] {
 
 /** ¿Cabe otra página nueva en el libro del hilo antes de que el coordinador lo pliegue? */
 function cabeEnLibro(e: Estado): boolean {
-  const f = e.caja.c.libro.fuentes;
-  for (let k = 0; k <= NE; k++) if (Math.abs(f[k]!) + 2 * e.asientoPagina > MARGEN_LIBRO) return false;
+  const { fuentes, sumideros } = e.caja.c.libro;
+  for (let k = 0; k <= NE; k++) {
+    if (Math.abs(fuentes[k]!) + 2 * e.asientoPagina > MARGEN_LIBRO || Math.abs(sumideros[k]!) > MARGEN_LIBRO) return false;
+  }
   return true;
 }
 
@@ -243,10 +254,18 @@ function cabeEnLibro(e: Estado): boolean {
  * que la arena ya tiene en sus celdas (durmió con otro dueño, o el mundo se cargó); y, si nunca existió, los materializa
  * de los escalares de sus teselas (fuente «chunk nuevo»). Devuelve false si hay que reintentarlo.
  */
-function activar(e: Estado, chunk: ChunkId, cedido = false): boolean {
-  const c = e.caja.c, m = e.m, tiles = teselasDe(c, chunk);
-  if (!tiles.length) { e.pendientes.add(chunk); return false; }
-  let adoptada = false;
+function activar(e: Estado, chunk: ChunkId, cedido: boolean, reactivar: boolean): boolean {
+  const c = e.caja.c, m = e.m;
+  if (!cedido && m.activa[chunk] === 1) return true;
+  const tiles = teselasDe(c, chunk);
+  const meta = c.mundo.chunks[chunkKey(c.terreno.paginaX[chunk]! * 16, c.terreno.paginaY[chunk]! * 16)];
+  const desde = meta?.lastTick ?? c.tick;
+  const dtTotal = reactivar && !cedido ? Math.max(0, c.tick - desde) : 0;
+  if (!tiles.length || (dtTotal > 0 && !cabeEnLibro(e))) {
+    e.pendientes.set(chunk, { cedido, reactivar });
+    return false;
+  }
+  let adoptada = false, generada = false;
   if (m.tiene(chunk) && !m.despertar(chunk, tiles, cedido)) {
     limpiarTeselas(e, chunk);
     m.olvidar(chunk);
@@ -254,21 +273,30 @@ function activar(e: Estado, chunk: ChunkId, cedido = false): boolean {
   if (!m.tiene(chunk)) {
     adoptada = m.adoptar(chunk, tiles);
     if (!adoptada) {
-      if (!cabeEnLibro(e)) { e.pendientes.add(chunk); return false; }
+      if (!cabeEnLibro(e)) { e.pendientes.set(chunk, { cedido, reactivar }); return false; }
       const antes = Math.abs(c.libro.fuentes[NE]!);
       const luz = luzDe(c.tick);
       m.materializar(chunk, tiles, luz);
+      generada = true;
       colocarCubiertasIniciales(e, chunk, tiles, luz);
       e.asientoPagina = Math.max(e.asientoPagina, Math.abs(Math.abs(c.libro.fuentes[NE]!) - antes));
     } else colocarCubiertasIniciales(e, chunk, tiles, luzDe(c.tick));
   }
   e.pendientes.delete(chunk);
-  e.ultimo = crecerI32(e.ultimo, chunk + 1);
+  e.ultimo = crecerTicks(e.ultimo, chunk + 1);
   e.ultimo[chunk] = c.tick;
   const i0 = m.inicio[chunk]!;
   for (let j = 0; j < tiles.length; j++) { e.teselas[i0 + j] = tiles[j]; e.matTick[i0 + j] = -1; }
-  if (adoptada || cedido) buscarFuegos(e, chunk, cedido);
-  if (adoptada) escribirVistas(e, chunk, 0);
+  const dormida = dtTotal > 0 && !generada;
+  if (adoptada || cedido || dormida) buscarFuegos(e, chunk, cedido);
+  if (dormida) {
+    avanzarDormida(e, chunk, desde, dtTotal);
+    if (meta) meta.lastTick = c.tick;
+    e.continuidad.puestasAlDia++;
+    e.continuidad.ticksIntegrados += dtTotal;
+    e.despertadas.add(chunk);
+  }
+  if (adoptada || dormida) escribirVistas(e, chunk, 0);
   anotarAire(e, chunk);
   e.aireVista = null;
   return true;
@@ -285,14 +313,14 @@ function colocarCubiertasIniciales(e: Estado, chunk: ChunkId, tiles: Tile[], luz
 function iniciar(c: CtxLey): void {
   const e = estado(c);
   enlazarMateria(e.puente);
-  for (const chunk of c.chunks) if (!(e.m.tiene(chunk) && e.m.activa[chunk] === 1)) activar(e, chunk);
+  for (const chunk of c.chunks) if (!(e.m.tiene(chunk) && e.m.activa[chunk] === 1)) activar(e, chunk, false, false);
   e.m.volcarCuentas(e.cuentas);
   asentar(e);
 }
 
 function alActivar(c: CtxLey, chunk: ChunkId, cedido?: boolean): void {
   const e = estado(c);
-  activar(e, chunk, cedido);
+  activar(e, chunk, cedido ?? false, true);
   e.m.volcarCuentas(e.cuentas);
   asentar(e);
 }
@@ -303,7 +331,12 @@ function alRetirar(c: CtxLey, chunk: ChunkId): void {
   const e = estado(c), m = e.m;
   e.pendientes.delete(chunk);
   if (!m.tiene(chunk)) return;
-  if (m.activa[chunk] === 1) escribirVistas(e, chunk, 0);
+  if (m.activa[chunk] === 1) {
+    escribirVistas(e, chunk, 0);
+    const meta = c.mundo.chunks[chunkKey(c.terreno.paginaX[chunk]! * 16, c.terreno.paginaY[chunk]! * 16)];
+    if (meta) meta.lastTick = c.tick;
+    for (let i = m.inicio[chunk]!, fin = m.fin[chunk]!; i < fin; i++) e.fuegos.delete(m.celda[i]!);
+  }
   m.dormir(chunk);
   limpiarTeselas(e, chunk);
   e.aire.delete(chunk);
@@ -343,6 +376,43 @@ function asentarLibro(c: CtxLey): void { asentar(estado(c)); }
 function climaEn(c: CtxLey, x: number, y: number, tick: number) {
   const { amplitudEstacional, periodoEstacionalDias, escalaClimaticaCeldas } = c.params.ecologia;
   return climaMaterial(c.mundo.seed, tick, x, y, amplitudEstacional, periodoEstacionalDias, escalaClimaticaCeldas);
+}
+
+function climaDormido(c: CtxLey, x: number, y: number, desde: number, dt: number) {
+  const n = Math.min(16, Math.ceil(dt / INTERVALO_TIEMPO_TICKS));
+  let lluviaEscala = 0, evapScale = 0, growthScale = 0;
+  for (let i = 0; i < n; i++) {
+    const clima = climaEn(c, x, y, desde + Math.ceil((i + 0.5) / n * dt));
+    lluviaEscala += clima.lluviaEscala;
+    evapScale += clima.evapScale;
+    growthScale += clima.growthScale;
+  }
+  return { dt, luz: luzDormida(desde, desde + dt), lluvia: lluviaEscala > 0, lluviaEscala: lluviaEscala / n, evapScale: evapScale / n, growthScale: growthScale / n };
+}
+
+function avanzarDormida(e: Estado, p: ChunkId, desde: number, dtTotal: number): void {
+  const c = e.caja.c, m = e.m;
+  const x = c.terreno.paginaX[p]! * 16 + 8, y = c.terreno.paginaY[p]! * 16 + 8;
+  const n = ventanasDormidas(dtTotal), ancho = Math.floor(dtTotal / n), resto = dtTotal % n;
+  const fuegos: number[] = [];
+  for (let i = m.inicio[p]!, fin = m.fin[p]!; i < fin; i++) {
+    const celda = m.celda[i]!;
+    if (e.fuegos.has(celda)) fuegos.push(celda);
+  }
+  m.completarPlantillas();
+  m.tickObservacion = c.tick;
+  for (let i = 0; i < n; i++) {
+    const dt = ancho + (i < resto ? 1 : 0), f = climaDormido(c, x, y, desde, dt);
+    m.dT[p] = (f.growthScale - 1) * AMPLITUD_TERMICA_K;
+    for (const celda of fuegos) arderEnCelda(e, celda, m.aire[p]!, dt);
+    m.pasarDormida(p, f);
+    desde += dt;
+  }
+}
+
+/** Contadores del dueño asociado al mundo, reiniciados al abrir otra época. */
+export function diagnosticoContinuidadDormida(mundo: CtxLey['mundo']): { puestasAlDia: number; ticksIntegrados: number } {
+  return { ...(estados.get(mundo)?.continuidad ?? { puestasAlDia: 0, ticksIntegrados: 0 }) };
 }
 
 /** Luz media de cada mitad de la ventana, compartida por las páginas de la misma cadencia. */
@@ -398,12 +468,12 @@ function eco(c: CtxLey): void {
   enlazarMateria(e.puente);
   asentar(e);
   m.completarPlantillas();
-  if (e.pendientes.size) for (const chunk of [...e.pendientes]) activar(e, chunk);
+  if (e.pendientes.size) for (const [chunk, { cedido, reactivar }] of e.pendientes) activar(e, chunk, cedido, reactivar);
   arderFuegos(e);
   const tocan = e.tocan;
   tocan.length = 0;
   for (const p of paginasVencidas(e, c, K)) {
-    if (!m.tiene(p) || m.activa[p] !== 1) continue;
+    if (!m.tiene(p) || m.activa[p] !== 1 || e.despertadas.has(p)) continue;
     const f = ventana(e, tick, Math.min(K, Math.max(1, tick - e.ultimo[p]!)));
     const k = climaEn(c, c.terreno.paginaX[p]! * 16 + 8, c.terreno.paginaY[p]! * 16 + 8, tick - Math.floor(f.dt / 2));
     m.dT[p] = (k.growthScale - 1) * AMPLITUD_TERMICA_K;
@@ -424,6 +494,7 @@ function eco(c: CtxLey): void {
     }
     cerrarPerfil?.(tocan.length, paginasCpu, e.gpu.fallos - fallosAntes);
   }
+  e.despertadas.clear();
   m.volcarCuentas(e.cuentas);
   asentar(e);
 }
@@ -769,29 +840,37 @@ export function encender(c: CtxLeyMateria, celda: number, combustible: LoteRef, 
 function arderFuegos(e: Estado): void {
   if (!e.fuegos.size) return;
   const c = e.caja.c, m = e.m;
-  for (const [celda, lista] of e.fuegos) {
+  for (const celda of e.fuegos.keys()) {
     const p = c.terreno.chunkDe(celda);
-    if (!m.tiene(p) || m.activa[p] !== 1) continue;
-    const aire = m.aire[p]!;
-    let vivos = 0;
-    for (const l of lista) {
-      if (!c.materia.propio(l)) continue;
-      if (m.arder(l, aire)) lista[vivos++] = l;
-      else m.termostato(l, m.temperaturaLote(aire));
-    }
-    lista.length = vivos;
-    if (vivos === 0) e.fuegos.delete(celda);
+    if (!m.tiene(p) || m.activa[p] !== 1 || e.despertadas.has(p)) continue;
+    arderEnCelda(e, celda, m.aire[p]!, 1);
   }
+}
+
+function arderEnCelda(e: Estado, celda: number, aire: LoteRef, dt: number): void {
+  const lista = e.fuegos.get(celda);
+  if (!lista) return;
+  const c = e.caja.c, m = e.m;
+  let vivos = 0;
+  for (const l of lista) {
+    if (!c.materia.propio(l)) continue;
+    if (m.arder(l, aire, dt)) lista[vivos++] = l;
+    else m.termostato(l, m.temperaturaLote(aire));
+  }
+  lista.length = vivos;
+  if (vivos === 0) e.fuegos.delete(celda);
 }
 
 /** Tras adoptar o recibir una página de otro dueño: los objetos que siguen por encima de la
  * temperatura de brasa y con algo que oxidar son fuegos que ardían. */
 function buscarFuegos(e: Estado, p: number, cedido: boolean): void {
-  const c = e.caja.c, m = e.m, buf = new Float64Array(32), brasa = m.params.fisica.tBrasa;
+  const c = e.caja.c, m = e.m, brasa = m.params.fisica.tBrasa;
+  let buf = new Float64Array(8);
   for (let i = m.inicio[p]!; i < m.fin[p]!; i++) {
     const celda = m.celda[i]!;
     if (cedido) e.fuegos.delete(celda);
-    const n = Math.min(buf.length, c.materia.lotes(celda, Rol.Objeto, buf));
+    let n = c.materia.lotes(celda, Rol.Objeto, buf);
+    if (n > buf.length) n = c.materia.lotes(celda, Rol.Objeto, buf = new Float64Array(n));
     for (let k = 0; k < n; k++) {
       const l = buf[k]!;
       if (m.temperaturaLote(l) < brasa || !(m.oxigenoQuePide(l) > 0)) continue;

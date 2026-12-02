@@ -26,6 +26,7 @@ import { TerrenoPercepcion } from '../decision/terreno-percepcion.js';
 import { BrokerPercepcionGpu, resolverDuenosPercepcionGpu,
   type DuenosBroker, type EpocaBrokerPercepcion, type PercibidorBroker } from '../gpu/broker-percepcion.js';
 import { cerrarMateriaGpu } from '../materia/ley-mundo.js';
+import { requiereReservaDormida } from '../materia/continuidad-dormida.js';
 import { cargarSustancias, crearServicioQuimico } from '../materia/servicio.js';
 import type { MateriaCheckpoint } from '../materia/tipos.js';
 import { appendWorldEvent } from '../mundo/crear.js';
@@ -415,6 +416,7 @@ class MotorDuenos implements Motor {
   /** Chunks mandados ceder en el tick anterior: cambian de dueño en este F0. */
   #cesiones: [ChunkId, Hilo][] = [];
   #activacionesPendientes = 0;
+  #despertaresPendientes = 0;
   #ultimoReparto = 0;
   readonly #historial: number[] = [];
   // Lo que llega por la cola F0 del coordinador.
@@ -459,6 +461,7 @@ class MotorDuenos implements Motor {
     this.#paginas.clear(); this.#cesiones = []; this.#historial.length = 0;
     this.#ultimoReparto = m.tick;
     this.#activacionesPendientes = 0;
+    this.#despertaresPendientes = 0;
     this.#resultados = []; this.#partesTick = []; this.#partesMundo.clear(); this.#partesFoto.clear(); this.#altas = [];
     this.#ultimaCarasFoto = -1;
 
@@ -628,13 +631,14 @@ class MotorDuenos implements Motor {
       } else {
         control[CTL.fotoCaras] = 0;
       }
-      if (this.#activacionesPendientes) d.reservarMateria(this.#activacionesPendientes);
+      if (this.#activacionesPendientes) d.reservarMateria(this.#activacionesPendientes, this.#despertaresPendientes);
       d.prepararMateriaAntesDeF1();
       control[CTL.lluvia] = Number(m.weather === 'rain');
       const f0 = performance.now();
       buzones.fijarFase(1); piscina.ejecutar(TRAMO.percibir);
       tramos?.push(medirTramo(piscina, 'percibir'));
       this.#activacionesPendientes = 0;
+      this.#despertaresPendientes = 0;
       buzones.fijarFase(3); piscina.ejecutar(TRAMO.actuar);
       tramos?.push(medirTramo(piscina, 'actuar'));
       buzones.fijarFase(5); piscina.ejecutar(TRAMO.aplicar);
@@ -801,6 +805,7 @@ class MotorDuenos implements Motor {
     this.#paginas.set(clave, { chunk, px, py, key, estado: 'activo', peso, activadaEn: m.tick });
     d.enviarMigrante(dueno, { tipo: 'chunk', chunk, key, meta, tiles, structures: structures ?? [], animals: animals ?? [], personas: [], inicial: false });
     this.#activacionesPendientes++;
+    if (requiereReservaDormida(meta, m.tick)) this.#despertaresPendientes++;
   }
 
   /** Un dueño devolvió un chunk retirado: queda archivado en el mundo del coordinador, pendiente de guardado. */

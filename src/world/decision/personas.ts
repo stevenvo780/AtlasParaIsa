@@ -3,7 +3,7 @@ import { type Person, type World, RADIUS, TICKS_PER_DAY } from '../mundo/tipos.j
 import { type Point, type TileLookup, distance, clamp } from '../mundo/geometria.js';
 import { creditCausalOutcome, ensurePersonPolicy, localPolicyObservation } from './politica-persona.js';
 import { BOCADO_KG, MIN_FORAGE_STOCK, FORAGE_AMOUNT, SORBO_KG, comidaEnCelda, escalaBocado, vistaMateriales } from '../actuar/recursos.js';
-import { forageDuration, limpiarUltimaPresa, tieneRastroPresaVigente } from '../actuar/trabajo.js';
+import { forageDuration, limpiarUltimaPresa, destinoRastroPresa } from '../actuar/trabajo.js';
 import { canTend, huntable, huntWorkDuration } from '../actuar/caza.js';
 import { phaseAt, addEvent, remember } from '../mundo/crear.js';
 import { WHISPER_INTENT_LABEL } from '../actuar/gestos.js';
@@ -1000,8 +1000,13 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     else if (huntPlan?.victim) {
       // Otra presa: el rastro del cadáver de la anterior no puede sobrevivirle.
       if (person.huntingPreyId !== huntPlan.victim.id) { limpiarUltimaPresa(person); person.huntingPreyId = huntPlan.victim.id; }
-    } else if (!tieneRastroPresaVigente(person, world.tick)) { person.huntingPreyId = undefined; limpiarUltimaPresa(person); }
-    // Renovación de la caza camino al cadáver de SU presa (sin víctima viva distinta): se conserva `huntingPreyId`.
+    } else {
+      // Renovación de la caza (o una orden dirigida) camino al cadáver de SU presa, sin víctima viva distinta: se conserva
+      // `huntingPreyId` Y el destino sigue siendo el cadáver, no el de la orden o el de la elección anterior.
+      const rastro = destinoRastroPresa(person, world.tick);
+      if (rastro) selected.target = rastro;
+      else { person.huntingPreyId = undefined; limpiarUltimaPresa(person); }
+    }
   }
   person.action = selected.action;
   if (selected.action !== 'drink' && person.technology.waterPreparation !== undefined) person.technology.waterPreparation = undefined;

@@ -7,6 +7,7 @@ import { count } from './statistics.js';
 import { tileAt } from './spatial.js';
 import { activeSiteAt, celdaPendienteDe, contribuirAyudaObraMaterial, contributeConstruction, partnerConstructionCost, puedeAyudarObraMaterial, storedMaterialsNear, structureDistance, waterAvailable } from './inventions.js';
 import { hayTruequeMaterial, trocarMaterialMismoDueno } from './actuar/recursos.js';
+import { abandonarCaza } from './actuar/trabajo.js';
 import { CAPABILITIES, itemCapacities, MASS_UNIT, materialCapacities, recetaTecnicaParaEnsenar, shareTechnology, transferTechnologyItem } from './technology.js';
 import type { Capability, MaterialBatch, TechnologyProgram, TechnologyRecipe } from '../shared/technology.js';
 import { resolveTechnologyRecipe, withRecipeSession } from './technology-catalogue.js';
@@ -189,7 +190,7 @@ export function aplicarEfectoSocial(world: World, receptor: Person, emisorId: st
   if (e.disputa) receptor.lastDispute = tick;
   if (e.acuerdo && e.fuente) receptor.agreement = { partner: emisorId, x: e.fuente.x, y: e.fuente.y, tick, metric: e.acuerdo, level: receptor[e.acuerdo] };
   if (e.retirada !== undefined) {
-    receptor.action = 'retreat'; receptor.target = { x: receptor.x, y: receptor.y }; receptor.decisionAt = tick + e.retirada;
+    abandonarCaza(receptor); receptor.action = 'retreat'; receptor.target = { x: receptor.x, y: receptor.y }; receptor.decisionAt = tick + e.retirada;
     if (e.razon !== undefined) receptor.reason = e.razon;
   }
   if (e.memoria && e.fuente) receptor.conflictMemory = { x: e.fuente.x, y: e.fuente.y, tick };
@@ -685,7 +686,9 @@ function evaluateCooperation(world: World, person: Person, alcanzable?: (p: { x:
   return opportunities.sort((a, b) => b.score - a.score || distance(person, a.person) - distance(person, b.person) || a.person.id.localeCompare(b.person.id))[0];
 }
 export function cooperate(world: World, person: Person, emit: Emit): boolean {
-  const opportunity = cooperationOpportunity(world, person);
+  // V23 obra: al ejecutar, la ayuda solo vale desde la celda pendiente (≤ 0,5); una obra más lejos o aislada se descarta
+  // ANTES de ordenar, para que no eclipse un trueque o una enseñanza ejecutables que `choose()` sí eligió.
+  const opportunity = cooperationOpportunity(world, person, p => distance(person, p) <= 0.5);
   if (!opportunity) return false;
   // V23 obra: la ayuda se presta desde la celda pendiente (≤ 0,5); para lo demás basta estar a ≤ 1,5 del otro.
   const enCeldaDeObra = opportunity.kind === 'site' && ley(world, 'obra') && !!opportunity.siteCell;
@@ -1199,7 +1202,7 @@ export function resourceDispute(world: World, person: Person, emit: Emit): boole
         other.culture.openness = clamp(other.culture.openness + 0.012 * derivaCultural);
       }
     }
-    cede.action = 'retreat'; cede.target = { x: cede.x, y: cede.y }; cede.decisionAt = world.tick + 12;
+    abandonarCaza(cede); cede.action = 'retreat'; cede.target = { x: cede.x, y: cede.y }; cede.decisionAt = world.tick + 12;
     cede.reason = legible ? 'Acordó un turno ante la escasez: su vecino lo necesita más y accede primero.' : 'Acordó un turno ante la escasez: deja acceder primero a su vecino.';
     count(world, 'cooperation');
     emit({ kind: 'cooperation', actors: [cede.id, sigue.id], x: cede.x, y: cede.y, source: 'simulation', text: `${cede.name} y ${sigue.name} acordaron turnarse ante una fuente escasa.`, cause: legible
@@ -1227,7 +1230,7 @@ export function resourceDispute(world: World, person: Person, emit: Emit): boole
   bond(world, person, other, -0.08); count(world, 'conflicts');
   for (const p of [person, other]) { const group = world.communities.find(c => c.id === p.communityId); if (group) group.disputes++; }
   // Yield one contested attempt, producing an observable cost without forced violence or theft.
-  cede.action = 'retreat'; cede.target = { x: cede.x, y: cede.y }; cede.decisionAt = world.tick + (legible ? 1 : 30);
+  abandonarCaza(cede); cede.action = 'retreat'; cede.target = { x: cede.x, y: cede.y }; cede.decisionAt = world.tick + (legible ? 1 : 30);
   if (legible) {
     cede.conflictMemory = { x: fuente.x, y: fuente.y, tick: world.tick };
     cede.reason = 'Cedió una fuente escasa a quien la necesitaba más; la recordará y buscará otra antes de volver.';
@@ -1249,7 +1252,7 @@ function disputarPorLado(world: World, person: Person, other: Person, emit: Emit
   const otro: EfectoSocial = { disputa: true };
   const retirarse = (ticks: number, razon: string) => {
     if (cedeOtro) { otro.retirada = ticks; otro.razon = razon; return; }
-    person.action = 'retreat'; person.target = { x: person.x, y: person.y }; person.decisionAt = tick + ticks; person.reason = razon;
+    abandonarCaza(person); person.action = 'retreat'; person.target = { x: person.x, y: person.y }; person.decisionAt = tick + ticks; person.reason = razon;
   };
   if (k.predispuestos && k.turnoViable) {
     person.lastDispute = tick;

@@ -131,11 +131,19 @@ export { ALCANCE_MANO, CARNE_A_CUESTAS_KG, TRABAJO_J_TICK };
 const ultimaPresa = new WeakMap<Person, { x: number; y: number; tick: number; preyId: string | undefined }>();
 /** Olvida el rastro del cadáver de esta persona: la caza se abandonó o cambió de presa. */
 export function limpiarUltimaPresa(person: Person): void { ultimaPresa.delete(person); }
+/** Abandono de la caza fuera de `choose()` (retirada, camino bloqueado…): ni presa ni rastro sobreviven a la acción. */
+export function abandonarCaza(person: Person): void { person.huntingPreyId = undefined; ultimaPresa.delete(person); }
 const CADUCIDAD_RASTRO_PRESA = 600;
 /** ¿Sigue vigente el rastro de la presa que persigue `person`? Es de SU presa actual (`huntingPreyId`) y no ha caducado. */
 export function tieneRastroPresaVigente(person: Person, tick: number): boolean {
   const donde = ultimaPresa.get(person);
   return donde !== undefined && donde.preyId === person.huntingPreyId && tick - donde.tick <= CADUCIDAD_RASTRO_PRESA;
+}
+/** Destino vigente del cadáver de SU presa (`huntingPreyId`), si el rastro no ha caducado; `undefined` si no hay. */
+export function destinoRastroPresa(person: Person, tick: number): { x: number; y: number } | undefined {
+  const donde = ultimaPresa.get(person);
+  return donde !== undefined && donde.preyId === person.huntingPreyId && tick - donde.tick <= CADUCIDAD_RASTRO_PRESA
+    ? { x: donde.x, y: donde.y } : undefined;
 }
 /** Si la tarea de obra en curso aportó algo desde la última vez que la valoró. */
 const aportoObra = new WeakSet<Person>();

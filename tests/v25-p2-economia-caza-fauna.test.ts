@@ -4,7 +4,7 @@ import { codigoForma } from '../src/shared/materia.js';
 import { escalon } from '../src/shared/interruptores.js';
 import { TOTAL_CAZA_KG, esCarneACuestas, hayTruequeMaterial, trocarMaterialMismoDueno } from '../src/world/actuar/recursos.js';
 import { move } from '../src/world/actuar/mover.js';
-import { performWork, tieneRastroPresaVigente } from '../src/world/actuar/trabajo.js';
+import { performWork, tieneRastroPresaVigente, destinoRastroPresa } from '../src/world/actuar/trabajo.js';
 import { harvestAt, syncFauna } from '../src/world/animals.js';
 import { choose } from '../src/world/decision/personas.js';
 import {
@@ -22,13 +22,14 @@ import { celdaObra, estadoObra } from '../src/world/materia/piezas.js';
 import { Parte, Rol, type LoteRef } from '../src/world/materia/tipos.js';
 import { ctxMateriaDe, refDeOrganismo, type CtxLeyMateria } from '../src/world/motor/acceso.js';
 import { duenoSi } from '../src/world/motor/contexto.js';
+import { distance } from '../src/world/mundo/geometria.js';
 import { slotDe, unSoloDueno } from '../src/world/motor/contratos.js';
 import { crearMotor } from '../src/world/motor/coordinador.js';
 import { addEvent } from '../src/world/mundo/crear.js';
 import type { Person, World } from '../src/world/mundo/tipos.js';
 import { parseParams, paramsOf, ley } from '../src/world/params.js';
 import { personaMovida } from '../src/world/rejilla.js';
-import { cooperate, cooperationOpportunity } from '../src/world/society.js';
+import { aplicarEfectoSocial, cooperate, cooperationOpportunity } from '../src/world/society.js';
 import { chunkKey } from '../src/world/terrain.js';
 
 const SEMILLA = 51926;
@@ -514,14 +515,18 @@ test('trueque V23: dos personas no se devuelven los útiles en el mismo tick (2 
   assert.equal(mundo.totals.trade, 1);
   assert.equal(fotoCargas(c, a, b), cargas);
   assert.deepEqual(balance(c), antes);
-  // Pasado el enfriamiento (tick +30) tampoco: cada uno lleva ahora UNA de cada forma, nadie tiene un duplicado que dar.
-  mundo.tick += 31;
-  assert.equal(hayTruequeMaterial(mundo, a, b), false);
-  assert.equal(hayTruequeMaterial(mundo, b, a), false);
-  assert.equal(trocarMaterialMismoDueno(mundo, a, b), false);
-  assert.equal(trocarMaterialMismoDueno(mundo, b, a), false);
-  assert.equal(mundo.totals.trade, 1);
-  assert.equal(fotoCargas(c, a, b), cargas);
+  // Pasado el enfriamiento tampoco, exactamente en el tick +30 y también en +31: cada uno lleva ahora UNA de cada forma,
+  // nadie tiene un duplicado que dar.
+  const t0 = mundo.tick;
+  for (const dt of [30, 31]) {
+    mundo.tick = t0 + dt;
+    assert.equal(hayTruequeMaterial(mundo, a, b), false, `+${dt}`);
+    assert.equal(hayTruequeMaterial(mundo, b, a), false, `+${dt}`);
+    assert.equal(trocarMaterialMismoDueno(mundo, a, b), false, `+${dt}`);
+    assert.equal(trocarMaterialMismoDueno(mundo, b, a), false, `+${dt}`);
+    assert.equal(mundo.totals.trade, 1, `+${dt}`);
+    assert.equal(fotoCargas(c, a, b), cargas, `+${dt}`);
+  }
   cuadra(c);
 });
 
@@ -697,6 +702,74 @@ test('caza V23: el rastro del cadáver no sobrevive a abandonar la caza', async 
   // Si luego se le ata la misma presa a mano, ya no hay un cadáver viejo al que volver.
   Object.assign(cazador, { action: 'hunt', huntingPreyId: presa.id, work: 0 });
   assert.equal(tieneRastroPresaVigente(cazador, m.tick), false);
+});
+
+test('caza V23: renovar la caza (o una orden dirigida) camino al cadáver conserva la presa y el destino, y al llegar recoge carne', async t => {
+  const { m, c, cazador, presa } = await escenaCaza(t);
+  performWork(m, cazador, tileAt(m, cazador)!);
+  harvestAt(m, presa, cazador.id, undefined, presa.id);
+  m.animals = []; syncFauna(m.tiles, m.animals);
+  publicar(m);
+  performWork(m, cazador, tileAt(m, cazador)!);               // fija el destino del cadáver
+  const cadaver = { x: presa.x, y: presa.y };
+  assert.deepEqual(cazador.target, cadaver);
+  assert.deepEqual(destinoRastroPresa(cazador, m.tick), cadaver);
+  const caza0 = m.totals[TOTAL_CAZA_KG] ?? 0;
+  // Renueva la decisión con una orden dirigida a cazar LEJOS del cadáver: no pisa el destino ni suelta la presa.
+  cazador.command = { order: 'hunt', x: cadaver.x + 9, y: cadaver.y + 9 }; cazador.controlMode = 'directed'; cazador.decisionAt = 0;
+  choose(m, cazador);
+  assert.equal(cazador.action, 'hunt');
+  assert.equal(cazador.huntingPreyId, presa.id, 'conserva la presa');
+  assert.deepEqual(cazador.target, cadaver, 'sigue yendo al cadáver, no al destino de la orden');
+  for (let i = 0; i < 4 && (cazador.x !== cadaver.x || cazador.y !== cadaver.y); i++) move(m, cazador);
+  assert.deepEqual({ x: cazador.x, y: cazador.y }, cadaver);
+  performWork(m, cazador, tileAt(m, cazador)!);
+  assert.ok((m.totals[TOTAL_CAZA_KG] ?? 0) > caza0, 'v23CazaKg crece');
+  cuadra(c);
+});
+
+test('caza V23: una retirada fuera de choose() limpia el rastro y volver a cazar no persigue el cadáver viejo', async t => {
+  const { m, cazador, presa } = await escenaCaza(t);
+  performWork(m, cazador, tileAt(m, cazador)!);
+  harvestAt(m, presa, cazador.id, undefined, presa.id);
+  publicar(m);
+  assert.equal(tieneRastroPresaVigente(cazador, m.tick), true);
+  aplicarEfectoSocial(m, cazador, 'otro', { retirada: 5 }, m.tick);   // cede un turno: retreat sin pasar por choose()
+  assert.equal(cazador.action, 'retreat');
+  assert.equal(cazador.huntingPreyId, undefined);
+  assert.equal(tieneRastroPresaVigente(cazador, m.tick), false);
+  // Vuelve a hunt atándose a la misma presa a mano: no hay cadáver viejo al que volver.
+  Object.assign(cazador, { action: 'hunt', huntingPreyId: presa.id, work: 0 });
+  assert.equal(destinoRastroPresa(cazador, m.tick), undefined);
+  const antes = { x: cazador.x, y: cazador.y };
+  performWork(m, cazador, tileAt(m, cazador)!);
+  assert.deepEqual({ x: cazador.x, y: cazador.y }, antes);
+  assert.notDeepEqual(cazador.target, { x: presa.x, y: presa.y });
+});
+
+test('cooperación V23: con la obra inalcanzable choose() coopera con el socio y cooperate() materializa el trueque', () => {
+  const { mundo, c, constructor_, ayudante, p, q } = escenaObra();
+  const { madera, SiO2 } = sustanciasDe(c);
+  const piedra = ayudante.carga![0]!, aparte = c.materia.nuevo(Rol.Objeto, -1, 0);
+  c.materia.moverParte(piedra, aparte, { parte: Parte.Exacta, esp: SiO2, cuantos: Math.floor(c.materia.cuantos(piedra, SiO2) * 0.75), kappa: null });
+  lote(c, constructor_, madera, 2.4);
+  assert.ok(hayTruequeMaterial(mundo, ayudante, constructor_));
+  // La celda pendiente (la del constructor, a 1 del ayudante) queda aislada por agua: sin camino hasta ella.
+  const tp = tileAt(mundo, p)!;
+  tp.terrain = 'water';
+  assert.ok(distance(ayudante, p) > 0.5 && distance(ayudante, constructor_) <= 1.5);
+  ayudante.decisionAt = 0;
+  ayudante.command = { order: 'cooperate', x: constructor_.x, y: constructor_.y }; ayudante.controlMode = 'directed';
+  choose(mundo, ayudante);
+  ayudante.command = null; ayudante.controlMode = 'auto';
+  assert.equal(ayudante.action, 'cooperate', 'elige cooperar con el socio');
+  assert.deepEqual(ayudante.target, { x: constructor_.x, y: constructor_.y }, 'va al socio, no a la obra inalcanzable');
+  const antes = balance(c), trade0 = mundo.totals.trade ?? 0;
+  assert.equal(cooperate(mundo, ayudante, emitir(mundo)), true);
+  assert.equal((mundo.totals.trade ?? 0) - trade0, 1, 'el trueque se materializa');
+  assert.deepEqual(balance(c).hallado, antes.hallado);
+  cuadra(c);
+  void q;
 });
 
 test('trueque V23: con tecnica y sin obra no se pisan los escalares de materiales', () => {

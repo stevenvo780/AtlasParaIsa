@@ -1,6 +1,7 @@
 import type { World, Person } from '../mundo/tipos.js';
 import { type TileLookup, distance, type Point } from '../mundo/geometria.js';
 import { outcome } from '../decision/personas.js';
+import { abandonarCaza } from './trabajo.js';
 import { addEvent } from '../mundo/crear.js';
 import { type ResidentTileReader, residentTileReader } from '../soa/terreno.js';
 import { paramsOf } from '../params.js';
@@ -200,7 +201,7 @@ export function move(world: World, person: Person, tileInArg?: TileLookup, reade
     if (world.tick - person.lastOutcome >= 30) outcome(world, person, person.action, -0.15, false);
     person.reason = 'El terreno bloquea el paso; busca una ruta local posible.';
     if (person.command) {
-      person.command = null; person.controlMode = 'auto'; person.action = 'rest'; person.target = { ...start }; person.decisionAt = world.tick + 30;
+      abandonarCaza(person); person.command = null; person.controlMode = 'auto'; person.action = 'rest'; person.target = { ...start }; person.decisionAt = world.tick + 30;
       person.reason = 'Tarea interrumpida: no encontró una ruta en el terreno cercano. Prueba un destino intermedio.';
       addEvent(world, { kind: 'gesture', actors: [person.id], x: person.x, y: person.y, source: 'simulation', text: `${person.name} interrumpió una tarea por un camino bloqueado.`, cause: 'Búsqueda local acotada sin ruta de avance; vuelve a autonomía y conserva el lugar físico.' });
     }

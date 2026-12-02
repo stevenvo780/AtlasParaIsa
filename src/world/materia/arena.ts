@@ -635,6 +635,8 @@ export class ArenaLotes implements ArenaMateria {
         if (vacia < 0) vacia = i;
       } else if (vacia >= 0) {
         this.errorCompacidad(fisica, s, `ranura ${i}: sustancia ${id} después del hueco en ${vacia}`);
+      } else if (!(cuantos > 0)) {
+        this.errorCompacidad(fisica, s, `ranura ${i}: sustancia ${id} con cantidad no positiva (${cuantos})`);
       }
     }
     let p = b.exceso[local]!;

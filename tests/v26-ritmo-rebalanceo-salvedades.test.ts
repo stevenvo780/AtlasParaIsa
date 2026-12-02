@@ -421,6 +421,7 @@ test('F3 trueque: respeta dueño y cooldown y limpia el resumen si falla la deci
     // en vivo, aunque todavía exista un resumen del estado anterior.
     lote(b, H2O, .5, jarra);
     assert.equal(trocarMaterialMismoDueno(mundo, a, b), false);
+    assert.deepEqual(opciones(), [false, false], 'la sesión vuelve a leer la carga de ambos');
     throw error;
   }), e => e === error);
   assert.deepEqual(opciones(), [false, false]);

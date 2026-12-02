@@ -647,6 +647,9 @@ function deshacerPiernas(c: CtxLeyMateria, hechas: readonly PiernaMovida[]): voi
  * rollback el que falla, lanza un error con ambas causas (`cause.original`, `cause.rollback`): la materia no se pierde en silencio.
  */
 export function trocarMaterialMismoDueno(world: World, a: Person, b: Person): boolean {
+  const personas = sesionesTrueque.get(world)?.personas;
+  personas?.delete(a);
+  personas?.delete(b);
   const c = contextoDeTrueque(world), prop = c && propuestaTrueque(c, a, b);
   if (!c || !prop) return false;
   const hechas: PiernaMovida[] = [];

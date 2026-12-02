@@ -191,7 +191,8 @@ export function crearCria(world: World, madre: Person, d: DatosCria): Person {
     home: { x: madre.x, y: madre.y, quality: madre.home ? madre.home.quality : 1 - Math.max(madre.hunger, madre.thirst, madre.fatigue), observedAt: tick },
     waterMemory: madre.waterMemory ? { x: madre.waterMemory.x, y: madre.waterMemory.y } : undefined,
     crianza: { cuidadores: [...d.cuidadores], madurez: d.madurez }, cuerpoVisto: undefined, gestacion: undefined,
-    partnerMemory: undefined, agreement: undefined, compounds: undefined, conflictMemory: undefined, huntingPreyId: undefined, tending: undefined,
+    partnerMemory: undefined, agreement: undefined, compounds: undefined, conflictMemory: undefined,
+    huntingPreyId: undefined, ultimaPresa: undefined, tending: undefined,
     policy: conPolitica ? d.policy : undefined, policyPlasticity: conPolitica ? initialPolicyPlasticity() : undefined,
     cuerpo: d.cuerpo, carga: d.cuerpo ? d.carga ?? [] : undefined,
   };

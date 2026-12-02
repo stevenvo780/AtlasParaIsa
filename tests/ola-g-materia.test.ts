@@ -38,7 +38,11 @@ function fixture() {
     propio: (id: number) => id === 1 || id === 2,
     vivo: (id: number) => id !== 3,
     calor: () => 270 * 40 * CAPACIDAD_ATOMO,
-    especies(_id: number, salida: Uint32Array) { salida.set([11, 9]); return 2; },
+    especies(_id: number, salida: Uint32Array, cants?: Float64Array) {
+      salida.set([11, 9]);
+      cants?.set([cantidades.get(11)!, cantidades.get(9)!]);
+      return 2;
+    },
     cuantos: (_id: number, especie: number) => cantidades.get(especie)!,
     aplicar(lote: number, reaccion: Reaccion, veces: number) {
       aplicaciones.push([lote, reaccion, veces]);

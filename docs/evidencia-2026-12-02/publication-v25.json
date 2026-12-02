@@ -1,0 +1,102 @@
+{
+  "published": true,
+  "dateGroup": "2026-12-02",
+  "version": "V25",
+  "kind": "V25 · Integridad verificada (H-01..H-10), Arena bit-exacta, economía material emergente (trade, constructionHelp, caza 19x) y 32 dueños + Dual-GPU",
+  "commit": "8cbe455f4500d1dbfcb3110d9a1dd8f2c7840c49",
+  "codeRevision": "ce98c8697abb56ac6cafa0f9e1eea789151466de",
+  "publishedAt": "2026-12-02T15:32:17-05:00",
+  "auditVerdict": "GO CON SALVEDADES (Claude Opus 5.5 high: 0 bloqueantes, 6 salvedades explícitas + 1 nota menor)",
+  "revisionReport": "docs/REVISION-V25-2026-12-02.md",
+  "evidenceFiles": [
+    "docs/evidencia-2026-12-02/v25-rendimiento-gpu-rss.json",
+    "docs/evidencia-2026-12-02/v25-ab-y-puerta-viva.json",
+    "docs/evidencia-2026-12-02/v25-panel-semillas-nuevas-y-99999.json"
+  ],
+  "rulesVersion": 14,
+  "protocolVersion": 10,
+  "sqliteUserVersion": 5,
+  "snapshotFormat": "snapshot-parts-v5",
+  "tapeCatalogUserVersion": 4,
+  "tapeFormat": "CNT2 multinivel n0..n4 + cinta.idx.sqlite",
+  "releaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v25-8cbe455",
+  "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v25-20261202-1532",
+  "worldInstanceId": "8cc8258d-425b-4d80-a672-e91666565ba3",
+  "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v25-20261202-1532-cinta",
+  "assetJs": "/assets/index-1Sxr1FT4.js",
+  "assetJsSha256": "7507970696ddebf65a5215a23f1b600516349523ae36d925950cfc4d2df0ab03",
+  "urls": [
+    "https://atlas.humanizar.tech",
+    "https://100.64.0.1:3443",
+    "https://192.168.78.211:3443"
+  ],
+  "profile": {
+    "baseScript": "scripts/systemd/torre/perfil-v24.sh",
+    "presentationScript": "scripts/systemd/torre/perfil-presentacion-v24.sh",
+    "launcherScript": "scripts/systemd/torre/publico-v24.sh",
+    "motorHilos": 32,
+    "motorGpu": [0, 1],
+    "gpuGroups": "24 dueños en RTX 5070 Ti + 8 dueños en RTX 2060",
+    "observerOnly": true,
+    "turbo": true,
+    "tape": true,
+    "tapeTopeBytes": 50000000000
+  },
+  "deployCheck": {
+    "revision": "8cbe455f4500d1dbfcb3110d9a1dd8f2c7840c49",
+    "helperSha256": "502f6ab727ae8c00d01526026aa55fd2f46f0bd45dff4214b5534550d690da1c",
+    "startedAt": "2026-12-02T20:31:00Z",
+    "finishedAt": "2026-12-02T20:31:04.355Z",
+    "status": "passed",
+    "exitCode": 0,
+    "buildExitCode": 0,
+    "smokeExitCode": 0,
+    "cleanup": true
+  },
+  "previousActiveRelease": {
+    "release": "V24",
+    "commit": "be50290bb58926f16bea9925f5996baa43cacafd",
+    "worktreePreserved": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/v24-auditoria-visor",
+    "worldDirPreserved": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v24-inicio-20261127-1627",
+    "cintaDirPreserved": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v24-inicio-20261127-1627-cinta",
+    "stoppedCleanlyTick": 170268,
+    "stoppedCleanlyDurableTick": 170200,
+    "preCutoverWorldBackup": "/mnt/Data2/respaldos-atlas-v24-inicio-20261127-1627/world-20261202-1531.sqlite.gz",
+    "preCutoverCintaBackup": "/mnt/Data2/respaldos-atlas-v24-inicio-20261127-1627/cinta/cinta-20261202T203128Z-MuqR9OIp",
+    "rollbackEnvFile": "/home/stev/.config/atlas-para-isa/publicacion-v24.env.v24-be50290",
+    "rollbackRule": "Checkpoints V25 son solo hacia delante (MARCA_TICK_ORIGEN = -2); cualquier vuelta a V24 usa exclusivamente el mundo/respaldo V24 previo al corte."
+  },
+  "initialBackups": {
+    "world": "/mnt/Data2/respaldos-atlas-v25-20261202-1532/world-20261202-1533.sqlite.gz",
+    "worldGzipOk": true,
+    "cinta": "/mnt/Data2/respaldos-atlas-v25-20261202-1532/cinta/cinta-20261202T203336Z-YaR9cBYt",
+    "cintaQuickCheck": ["ok"],
+    "cintaFkViolations": 0
+  },
+  "liveVerification": {
+    "httpDomain": 200,
+    "httpLanTls": 200,
+    "httpVpnTls": 200,
+    "unauthCintaMeta": 401,
+    "unauthCintaChunk": 401,
+    "assetSha256Match": true,
+    "after80s": {
+      "estado": "ok",
+      "tick": 2928,
+      "ultimoTickGuardado": 2800,
+      "ticksPorSegundo": 32.37,
+      "duras24h": 0,
+      "recargas": 0,
+      "gpu": ["0:ok", "1:ok"]
+    },
+    "after82m": {
+      "estado": "ok",
+      "tick": 38586,
+      "ultimoTickGuardado": 38400,
+      "ticksPorSegundo": 9.44,
+      "duras24h": 0,
+      "recargas": 0,
+      "gpu": ["0:ok", "1:ok"]
+    }
+  }
+}

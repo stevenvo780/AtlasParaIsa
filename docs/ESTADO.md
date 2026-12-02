@@ -5,7 +5,26 @@ estas cifras. Se actualiza en cada publicación, junto con su contrato
 `docs/evidencia-AAAA-MM-DD/publication*.json`; si este fichero y el contrato discrepan, manda
 el contrato.
 
-## Vigente (mundo nuevo V24 desde el 27 de noviembre de 2026, 16:28:46 -05, en la torre)
+## Vigente (mundo nuevo V25 desde el 2 de diciembre de 2026, 15:32:17 -05, en la torre)
+
+A las 15:32:17 -05 se publicó **V25** (`8cbe455f`, código `ce98c869`) con mundo nuevo limpio y cinta CNT2 dedicada en la torre (`kratos`), tras auditar el corte con veredicto **`GO CON SALVEDADES`** de Claude Opus 5.5 (0 bloqueantes, 6 salvedades explícitas + 1 nota menor), pasar `scripts/deploy-check.sh 8cbe455f` (código `0`), completar `seed-99999` a 15/15 días con `verificar: true` (`0` violaciones, `1.158` organismos vivos `> 1.024` filas) y respaldar el mundo y la cinta previos de V24 antes del corte. [Informe V25](REVISION-V25-2026-12-02.md) · [Contrato de publicación V25](evidencia-2026-12-02/publication-v25.json) · [Rendimiento/GPU/RSS](evidencia-2026-12-02/v25-rendimiento-gpu-rss.json) · [A/B y puerta viva](evidencia-2026-12-02/v25-ab-y-puerta-viva.json) · [Panel semillas nuevas y 99999](evidencia-2026-12-02/v25-panel-semillas-nuevas-y-99999.json).
+
+| Qué | Perfil de V25 |
+|---|---|
+| Código compilado y servido | `8cbe455f` (código `ce98c869`), worktree detached `AtlasParaIsa-anexo/worktrees/publico-v25-8cbe455` con Node 22.23.3. El dominio sirve `/assets/index-1Sxr1FT4.js` (`sha256` verificado). |
+| Servicio y acceso | `atlas-publico.service` en `100.64.0.1:3000` + `atlas-lan-tls.service` en `:3443`, una sola instancia. [Dominio público](https://atlas.humanizar.tech). |
+| Mundo | `AtlasParaIsa-anexo/mundos/v25-20261202-1532`, instancia `8cc8258d-425b-4d80-a672-e91666565ba3` (`access.scrypt` heredado de V24). El mundo V24 y su cinta quedaron intactos y respaldados. |
+| Reglas y mejoras V25 | `RULES_VERSION = 14`. Motor abierto Turbo con 32 dueños CPU y ambas GPU (24 dueños en RTX 5070 Ti + 8 en RTX 2060). Cierra `H-01` (`cedidoPor` en `TablaOrganismosSoA`), cablea `motor-garantias`/`motor-buzones`/`motor.terreno` (`H-02..H-06`) y reconcilia caza/dieta animal (`H-10`), optimiza `ArenaLotes` bit a bit (+29,4 % base / +12,9 % `n=350`) y activa economía material emergente (`trade` atómico mismo-dueño, `constructionHelp` físico pagado y caza efectiva 19×). |
+| Guardado y vuelta atrás | Hilo persistidor, `snapshot-parts-v5`, `persistencia.cadaTicks=200`. **Salvedad #2:** los checkpoints V25 con garantías en vuelo llevan `MARCA_TICK_ORIGEN = -2` (solo hacia delante respecto a V24); cualquier rollback a V24 usa exclusivamente el respaldo/mundo previo (`publicacion-v24.env.v24-be50290`). |
+| Cinta y visor | En `AtlasParaIsa-anexo/mundos/v25-20261202-1532-cinta`. Cinta dedicada `CNT2` de niveles n0–n4, catálogo `cinta.idx.sqlite`, tope de 50 GB decimales, fotogramas por dueño y sucesos directos. |
+| Respaldos | Mundo y cinta en `/mnt/Data2/respaldos-atlas-v25-20261202-1532` y su subdirectorio `cinta` (respaldo inicial `world-20261202-1533.sqlite.gz` `gzip -t` OK y `cinta.idx.sqlite` `quick_check=ok`, `0` FK), con ambos timers horarios activos. |
+| Verificación en vivo | Dominio, LAN y VPN `200`, `/api/cinta/*` sin sesión `401`; tras 1 h 22 m en vivo: `estado: ok`, `tick 38.586` (día 16, `ultimoTickGuardado 38.400`), `9,44 Hz`, `0` duras, `0` recargas, ambas GPUs `ok`. |
+
+## Anteriores, conservados
+
+### V24 (mundos del 27 de noviembre al 2 de diciembre de 2026, 15:32 -05, en la torre)
+
+Mundo `AtlasParaIsa-anexo/mundos/v24-inicio-20261127-1627` detenido limpiamente en el paso `170.268` (guardado durable `170.200`, `status=0`) y conservado intacto junto con su cinta `v24-inicio-20261127-1627-cinta`, su worktree `v24-auditoria-visor` (`be50290`) y su respaldo pre-corte `/mnt/Data2/respaldos-atlas-v24-inicio-20261127-1627/world-20261202-1531.sqlite.gz` (`gzip -t` OK) + cinta `cinta-20261202T203128Z-MuqR9OIp`. **No arrancarlo en paralelo.** Auditoría nocturna previa a V25: [REVISION-NOCTURNA-V24-2026-12-02.md](REVISION-NOCTURNA-V24-2026-12-02.md).
 
 El mundo anterior abrió con `de86ec9` y completó la observación de su primera hora a las 02:19:10 -05. A las 10:59:41 -05 se publicó `3188026` sobre el mismo mundo y la misma cinta. Al mediodía se verificó `5544fec`, con la barra compacta. A las 12:11:41 -05 se verificó `6547f12`, que abre la ficha detallada al seleccionar al habitante. A las 12:26:40 -05 se verificó `0b5889d`, con los refugios materiales de una celda y la recuperación de la ficha tras mover el cabezal. A las 16:24:39 -05 se verificó `5af48b2`, con las recetas y reacciones registradas en el panel de Oficios. [Publicación inicial de V24](evidencia-2026-11-27/publication-v24.json) · [Relevo del visor](evidencia-2026-11-27/publication-v24-visor.json) · [Barra y fichas](evidencia-2026-11-27/publication-v24-barra-fichas.json) · [Ficha con un clic](evidencia-2026-11-27/publication-v24-ficha-directa.json) · [Refugios y ficha al recorrer Historia](evidencia-2026-11-27/publication-v24-refugios-ficha.json) · [Técnica grabada](evidencia-2026-11-27/publication-v24-tecnica-grabada.json).
 
@@ -48,8 +67,6 @@ La **primera hora** completó 121/121 respuestas `200`, sin errores HTTP, diagn�
 Los **primeros respaldos programados** de las 02:00 -05 cerraron con código 0. Se verificaron el archivo del mundo `world-20261127-0200.sqlite.gz` y el respaldo L1–L4 de la cinta `cinta-20261127T070007Z-WQRDjTLW`. El contrato enlaza los recibos.
 
 El **panel de 60 días** está en curso. Se verificaron ocho de ocho arranques en laboratorio, seis en la torre y dos en Fedora, con réplicas nuevas de `de86ec9` independientes del mundo público y del panel de 30 días. La verificación de arranque acredita la configuración inicial. El resultado de 60 días queda pendiente.
-
-## Anteriores, conservados
 
 - V22 (`a7ec79b`, worktree `publico-v22`) se detuvo durante el corte del 27 de noviembre. Atendía en la **ruta histórica del mundo V21**, `AtlasParaIsa-anexo/mundos/v21-20261124`, con `world.tape.sqlite` y `/api/tape/*`. La fase de parada comenzó a las 00:51:36 -05. El conjunto frío verificado queda en `/mnt/Data2/vuelta-atlas-v22-de86ec9`, con restauración comprobada en T127580. El expediente `archivo/v24-orquesta/corte-de86ec9/VUELTA-V22.md` conserva el lanzador fijado y los pasos de retorno, incluso con `main` adelantado. V23 no se publicó.
 

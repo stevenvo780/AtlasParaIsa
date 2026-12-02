@@ -60,7 +60,7 @@ import {
 } from './fotograma-dueno.js';
 import { leyesActivas } from './leyes.js';
 import { CanalesCorte } from './mensajes-corte.js';
-import { desequilibrio, repartir, tocaRebalancear, type MedidaReparto } from './rebalanceo.js';
+import { desequilibrio, duenoPaginaNueva, mediaMovil, pesoPagina, repartirPonderado, tocaRebalancear } from './rebalanceo.js';
 import { RegistroContenido } from './registro.js';
 import { cabeceraDe, fundir, sinCheckpointTecnologia, type ParteMundo } from './reunir.js';
 import { crearArenasMateria, validarReservaLotesMateria } from './reserva-materia.js';
@@ -96,8 +96,6 @@ export function inyectarFalloConfirmarGuardadoParaPrueba(hilo: number | null): v
 
 /** Ticks de una ventana de medida del reparto: al cerrarla se anota el desequilibrio y m7 decide si toca rebalancear. */
 export const VENTANA_REPARTO_TICKS = 60;
-/** Peso de la última medida en la media móvil del coste por chunk (ms de pared de su dueño repartidos entre sus chunks). */
-export const ALFA_COSTE_CHUNK = 0.1;
 /** Peso del último tick en la media móvil de la telemetría (Hz y ms por fase). */
 export const ALFA_TELEMETRIA = 0.05;
 /** Ventanas de desequilibrio que se guardan para `tocaRebalancear`. */
@@ -171,12 +169,14 @@ class MotorUnico implements Motor {
   readonly #medicion: FaseMedicion = { clock: () => performance.now(), fases: {} };
   readonly #medirPaso: boolean;
   readonly #reservaLotesMateria: number | undefined;
+  readonly #verificar: boolean;
   #perfilPaso: PerfilPasoMotor | undefined;
 
   constructor(mundo: World, config: MotorConfig) {
     this.#mundo = mundo;
     this.#medirPaso = config.medirPaso === true;
     this.#reservaLotesMateria = config.reservaLotesMateria;
+    this.#verificar = config.verificar;
   }
 
   vista(): World { return this.#mundo; }
@@ -186,8 +186,8 @@ class MotorUnico implements Motor {
     // El paso por intentos separa preparación, acciones y aplicación como el motor repartido.
     // En modos mixtos o históricos el paquete «personas» conserva su medición de siempre.
     const interruptores = paramsOf(this.#mundo).v23;
-    if (interruptores.materia && this.#reservaLotesMateria !== undefined)
-      duenoDe(this.#mundo, undefined, this.#reservaLotesMateria);
+    if (interruptores.materia && (this.#verificar || this.#reservaLotesMateria !== undefined))
+      duenoDe(this.#mundo, undefined, this.#reservaLotesMateria, this.#verificar);
     this.#medicion.v23 = interruptores.intentos ? {} : undefined;
     const resultados = stepWorld(this.#mundo, [...gestos], undefined, this.#medicion);
     const v23 = this.#medicion.v23;
@@ -228,7 +228,7 @@ class MotorUnico implements Motor {
     this.#perfilPaso = undefined;
     const activo = leyesActivas(paramsOf(i.world).v23).length > 0 || this.#enlace !== null;
     if (!activo && !i.materia) return;
-    const d = duenoDe(i.world, i.materia?.sustancias, this.#reservaLotesMateria);
+    const d = duenoDe(i.world, i.materia?.sustancias, this.#reservaLotesMateria, this.#verificar);
     d.epoca = epoca;
     d.enlazar(this.#enlace, this.#fuente);
     try { d.abrirEpoca(i.materia); }
@@ -238,7 +238,7 @@ class MotorUnico implements Motor {
   enlazar(cinta: DescriptorEnlace, fuente?: FuenteFotograma): void {
     this.#enlace = cinta;
     this.#fuente = fuente;
-    const d = duenoDe(this.#mundo, undefined, this.#reservaLotesMateria);
+    const d = duenoDe(this.#mundo, undefined, this.#reservaLotesMateria, this.#verificar);
     d.epoca = this.#epoca;
     d.enlazar(cinta, fuente);
   }
@@ -279,7 +279,10 @@ class MotorUnico implements Motor {
 
 // ── Varios dueños ────────────────────────────────────────────────────────────────────────────────────────
 
-interface Pagina { chunk: ChunkId; px: number; py: number; key: string; estado: 'activo' | 'retirando' }
+interface Pagina {
+  chunk: ChunkId; px: number; py: number; key: string; estado: 'activo' | 'retirando';
+  peso: number; activadaEn: number;
+}
 
 class MotorDuenos implements Motor {
   #mundo: World;
@@ -411,7 +414,7 @@ class MotorDuenos implements Motor {
   /** Chunks mandados ceder en el tick anterior: cambian de dueño en este F0. */
   #cesiones: [ChunkId, Hilo][] = [];
   #activacionesPendientes = 0;
-  #costeMs = new Float64Array(0);
+  #ultimoReparto = 0;
   readonly #historial: number[] = [];
   // Lo que llega por la cola F0 del coordinador.
   #resultados: GestureResult[] = [];
@@ -453,6 +456,7 @@ class MotorDuenos implements Motor {
     this.#bajasConfirmadas = null;
     olvidarPercepcion(m); olvidarOrganismos(m);
     this.#paginas.clear(); this.#cesiones = []; this.#historial.length = 0;
+    this.#ultimoReparto = m.tick;
     this.#activacionesPendientes = 0;
     this.#resultados = []; this.#partesTick = []; this.#partesMundo.clear(); this.#partesFoto.clear(); this.#altas = [];
     this.#ultimaCarasFoto = -1;
@@ -500,6 +504,7 @@ class MotorDuenos implements Motor {
     const arenas = conMateria ? crearArenasMateria(this.#config.reservaLotesMateria, this.#config.materiaFisicaSeparada) : null;
     const d = this.#d = new Dueno(m, {
       hilo: 0, hilos, buzones, buzon: buzones.dueno(0, azar), libros, contadores, registro, azar, control, enlace: this.#enlace,
+      verificarMateria: verificar,
       materia: quimica && arenas ? { ...arenas, quimica } : null,
     });
     if (this.#fuente) d.enlazar(this.#enlace, this.#fuenteReunida());
@@ -507,14 +512,21 @@ class MotorDuenos implements Motor {
     d.avisar = (clase, i) => this.#aviso(clase, i);
     d.prepararEpoca();
 
-    // Aún no hay coste medido: los tramos Morton tienen peso uniforme salvo en el brazo de población.
+    // Al abrir aún no hay medidas de la arena. Arranca con la densidad de cada página.
     const claves = Object.keys(m.chunks), px = Int32Array.from(claves, k => m.chunks[k]!.cx), py = Int32Array.from(claves, k => m.chunks[k]!.cy);
-    const pesos = this.#config.repartoInicial === 'poblacion' ? pesosInicialesPorPoblacion(claves, m.people) : undefined;
-    const duenos = repartirPorTramos(px, py, hilos, pesos), chunks = new Int32Array(claves.length);
+    const pesos = params.v23.rebalanceo || this.#config.repartoInicial === 'poblacion'
+      ? pesosInicialesPorPoblacion(claves, m.people) : undefined;
+    const chunks = new Int32Array(claves.length);
+    if (params.v23.rebalanceo) {
+      const fauna = pesosInicialesPorPoblacion(claves, m.animals);
+      for (let i = 0; i < claves.length; i++) pesos![i] = pesoPagina(pesos![i]! - 1, fauna[i]! - 1, 0);
+    }
+    const duenos = repartirPorTramos(px, py, hilos, pesos);
     for (let i = 0; i < claves.length; i++) {
       const chunk = chunks[i] = terreno.asegurarPagina(px[i]!, py[i]!, duenos[i]!);
       d.tenerChunk(chunk, claves[i]!);
-      this.#paginas.set(clavePagina(px[i]!, py[i]!), { chunk, px: px[i]!, py: py[i]!, key: claves[i]!, estado: 'activo' });
+      this.#paginas.set(clavePagina(px[i]!, py[i]!), { chunk, px: px[i]!, py: py[i]!, key: claves[i]!, estado: 'activo',
+        peso: pesos?.[i] ?? 1, activadaEn: m.tick });
     }
     buzones.fijarFase(0);
     const garantias = materia ? d.cargarMateria(materia) : [];
@@ -687,7 +699,8 @@ class MotorDuenos implements Motor {
       }
       case AVISO.chunk: this.#archivar(deserialize(i.bytes!) as MigranteChunk); break;
       // Activar: un dueño pide el chunk (cx, cy); entra como los que pide el halo de una persona.
-      case -1: if (i.dato && i.dato.length >= 2) this.#activar(i.dato[0]!, i.dato[1]!, 0); break;
+      case -1: if (i.dato && i.dato.length >= 2)
+        this.#activar(i.dato[0]!, i.dato[1]!, 0, paramsOf(this.#mundo).v23.rebalanceo); break;
       default: break;
     }
   }
@@ -736,6 +749,7 @@ class MotorDuenos implements Motor {
    * los que ya nadie pide se mandan retirar. La arena de páginas y la de lotes crecen solo aquí. */
   #regiones(): void {
     const frente = this.#d.frente, { vivo, clase, x, y, dueno, alta } = frente;
+    const ponderado = paramsOf(this.#mundo).v23.rebalanceo;
     const pedidos = new Map<number, number>();
     for (let s = 0; s < alta; s++) {
       if (!vivo[s] || clase[s] !== Clase.Persona) continue;
@@ -746,10 +760,11 @@ class MotorDuenos implements Motor {
         if (!pedidos.has(clave)) pedidos.set(clave, dueno[s]!);
       }
     }
-    for (const [clave, pide] of pedidos) {
+    const nuevos = ponderado ? [...pedidos].filter(([clave]) => !this.#paginas.has(clave)).sort(([a], [b]) => a - b) : pedidos;
+    for (const [clave, pide] of nuevos) {
       if (this.#paginas.has(clave)) continue;
       const px = Math.floor(clave / 2 ** 21) - 2 ** 20, py = clave % 2 ** 21 - 2 ** 20;
-      this.#activar(px, py, Math.max(0, pide));
+      this.#activar(px, py, Math.max(0, pide), ponderado);
     }
     for (const [clave, pagina] of this.#paginas) {
       if (pagina.estado !== 'activo' || pedidos.has(clave)) continue;
@@ -758,19 +773,26 @@ class MotorDuenos implements Motor {
     }
   }
 
-  #activar(px: number, py: number, pide: Hilo): void {
+  #activar(px: number, py: number, pide: Hilo, ponderado: boolean): void {
     const clave = clavePagina(px, py), m = this.#mundo, d = this.#d, terreno = this.#terreno;
     if (this.#paginas.has(clave)) return;
     const paginas = [...this.#paginas.values()];
-    const dueno = duenoDeVecino(px, py, paginas.map(p => p.px), paginas.map(p => p.py), paginas.map(p => terreno.duenoChunk[p.chunk]!), pide);
+    const vecino = duenoDeVecino(px, py, paginas.map(p => p.px), paginas.map(p => p.py), paginas.map(p => terreno.duenoChunk[p.chunk]!), pide);
     const key = chunkKey(px * 16, py * 16);
     const previa = terreno.paginaDe(px, py);
     if (previa >= 0) d.reponerMateriaParaCeder(previa);
     const { tiles, animals, structures, ...meta } = tomarChunk(m, key, px, py);
+    const peso = ponderado ? pesoPagina(0, animals?.length ?? 0, d.materia ? 4 * tiles.length : 0) : 1;
+    let dueno = vecino;
+    if (ponderado) {
+      const cargas = new Float64Array(this.#hilos);
+      for (const p of paginas) if (p.estado === 'activo') cargas[terreno.duenoChunk[p.chunk]!]! += p.peso;
+      dueno = duenoPaginaNueva(cargas, vecino, peso);
+    }
     const chunk = previa >= 0 ? previa : terreno.asegurarPagina(px, py, dueno);
     if (previa >= 0) terreno.asignar(chunk, dueno);
     for (const lugar of meta.places) if (!m.places.some(p => p.id === lugar.id)) m.places.push(lugar);
-    this.#paginas.set(clave, { chunk, px, py, key, estado: 'activo' });
+    this.#paginas.set(clave, { chunk, px, py, key, estado: 'activo', peso, activadaEn: m.tick });
     d.enviarMigrante(dueno, { tipo: 'chunk', chunk, key, meta, tiles, structures: structures ?? [], animals: animals ?? [], personas: [], inicial: false });
     this.#activacionesPendientes++;
   }
@@ -785,36 +807,40 @@ class MotorDuenos implements Motor {
 
   // ── Reparto por coste ──────────────────────────────────────────────────────────────────────────────────
 
-  /** F0: media móvil del coste de cada chunk y, con `v23.rebalanceo`, el reparto que decida m7 al cerrar una ventana. */
+  /** F0: mide páginas con los dueños detenidos y ordena cesiones para F6. */
   #rebalancear(): void {
     const m = this.#mundo, terreno = this.#terreno, control = this.#control, hilos = this.#hilos;
-    if (!paramsOf(m).v23.rebalanceo) return;
-    if (this.#costeMs.length < terreno.paginas) { const mayor = new Float64Array(2 * terreno.paginas); mayor.set(this.#costeMs); this.#costeMs = mayor; }
-    const activas = [...this.#paginas.values()].filter(p => p.estado === 'activo');
-    const porDueno = new Int32Array(hilos), hiloMs = new Float64Array(hilos);
-    for (const p of activas) porDueno[terreno.duenoChunk[p.chunk]!]!++;
-    for (let h = 0; h < hilos; h++) hiloMs[h] = control[celdaDueno(h, CTL_DUENO.msTick)]!;
-    for (const p of activas) {
-      const h = terreno.duenoChunk[p.chunk]!;
-      this.#costeMs[p.chunk] = ema(this.#costeMs[p.chunk]!, hiloMs[h]! / porDueno[h]!, ALFA_COSTE_CHUNK);
+    if (!paramsOf(m).v23.rebalanceo || m.tick % VENTANA_REPARTO_TICKS !== 0) return;
+    const activas = [...this.#paginas.values()].filter(p => p.estado === 'activo' && p.activadaEn < m.tick);
+    if (!activas.length) return;
+    const filas = activas.map(p => cargaChunk(p.chunk, p.px, p.py, terreno.duenoChunk[p.chunk]!));
+    cargaDelFrente(this.#d.frente, this.#epoca, filas, null);
+    const cargaPorDueno = new Float64Array(hilos);
+    for (const [i, carga] of filas.entries()) {
+      const p = activas[i]!;
+      const peso = pesoPagina(carga.personas, carga.fauna, this.#d.contarLotesPagina(p.chunk));
+      p.peso = mediaMovil(p.peso, peso);
+      cargaPorDueno[carga.dueno]! += p.peso;
     }
-    if (m.tick % VENTANA_REPARTO_TICKS !== 0 || !activas.length) return;
-    const medida: MedidaReparto = {
-      chunks: Int32Array.from(activas, p => p.chunk), px: Int32Array.from(activas, p => p.px), py: Int32Array.from(activas, p => p.py),
-      costeMs: Float64Array.from(activas, p => this.#costeMs[p.chunk]!), dueno: Int16Array.from(activas, p => terreno.duenoChunk[p.chunk]!), hiloMs,
-    };
-    this.#t.desequilibrio = desequilibrio(medida);
-    this.#historial.push(this.#t.desequilibrio);
+    this.#t.desequilibrio = desequilibrio({
+      hiloMs: Float64Array.from(cargaPorDueno, (_, h) => control[celdaDueno(h, CTL_DUENO.msTick)]!) });
+    this.#historial.push(desequilibrio({ hiloMs: cargaPorDueno }));
     if (this.#historial.length > VENTANAS_REPARTO) this.#historial.shift();
-    if (!tocaRebalancear(m.tick, this.#historial)) return;
-    const nuevo = repartir(medida, hilos);
+    if (m.tick - this.#ultimoReparto < 2 * VENTANA_REPARTO_TICKS || !tocaRebalancear(m.tick, this.#historial)) return;
+    const medida = {
+      px: Int32Array.from(activas, p => p.px), py: Int32Array.from(activas, p => p.py),
+      pesos: Float64Array.from(activas, p => p.peso), dueno: Int16Array.from(filas, p => p.dueno),
+    };
+    const nuevo = repartirPonderado(medida, hilos);
+    if (nuevo === medida.dueno) return;
     for (let i = 0; i < activas.length; i++) {
-      const chunk = medida.chunks[i]!, de = medida.dueno[i]!, a = nuevo[i]!;
+      const chunk = activas[i]!.chunk, de = medida.dueno[i]!, a = nuevo[i]!;
       if (a === de || a < 0 || a >= hilos) continue;
       this.#d.ordenar(de, [ORDEN.ceder, chunk, a]);
       terreno.duenoSiguiente[chunk] = a;
       this.#cesiones.push([chunk, a]);
     }
+    this.#ultimoReparto = m.tick;
     this.#historial.length = 0;
   }
 
@@ -1164,7 +1190,16 @@ class MotorDuenos implements Motor {
     const frente = this.#d.frente;
     if (frente.tick !== this.#mundo.tick) return undefined;
     const chunks: CargaChunk[] = [];
-    for (const p of this.#paginas.values()) if (p.estado === 'activo') chunks.push(cargaChunk(p.chunk, p.px, p.py, this.#terreno.duenoChunk[p.chunk]!));
+    const ponderado = paramsOf(this.#mundo).v23.rebalanceo;
+    for (const p of this.#paginas.values()) {
+      if (p.estado !== 'activo') continue;
+      const carga = cargaChunk(p.chunk, p.px, p.py, this.#terreno.duenoChunk[p.chunk]!);
+      if (ponderado) {
+        carga.lotesActivos = this.#d.contarLotesPagina(p.chunk);
+        carga.pesoReparto = p.peso;
+      }
+      chunks.push(carga);
+    }
     const control = this.#control;
     const fasesPorDuenoMs = frente.tick === this.#t.tick && control[celdaDueno(0, CTL_DUENO.msTick)]! > 0
       ? Array.from({ length: this.#hilos }, (_, h) => ({

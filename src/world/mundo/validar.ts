@@ -99,6 +99,14 @@ export function assertCommon(value: unknown, legacy = false, expectedVersion = R
   for (const person of world.people) {
     if (!object(person) || !str(person.id, 50) || ids.has(person.id) || !str(person.name, 80) || !['S', 'I', 'neighbor'].includes(String(person.role)) || !coord(person.x, 39) || !coord(person.y, 27) || !land(person) || !object(person.target) || !coord(person.target.x, 39) || !coord(person.target.y, 27) || (legacy && !land(person.target)) || !str(person.color, 30) || !['explore', 'eat', 'rest', 'approach', 'accompany', 'retreat', 'share', 'gather', 'farm', 'build', 'hunt', 'drink', 'cooperate', ...(expectedVersion>=4?['invent','repair']:[]), ...(expectedVersion>=5?['research','craft','forage']:[])].includes(String(person.action)) || !str(person.reason) || !str(person.need, 100) || !(person.recentMemory === null || str(person.recentMemory)) || !integer(person.decisionAt) || !Number.isInteger(person.lastMeeting) || !Number.isInteger(person.lastShared) || !list(person.experiences, MAX_EXPERIENCES) || !list(person.habits, MAX_HABITS)) fail();
     ids.add(person.id);
+    const rastro = person.ultimaPresa;
+    if (rastro !== undefined) {
+      const id = rastro?.preyId;
+      const valido = typeof id === 'string' && (/^animal-[a-zA-Z0-9-]{1,110}$/.test(id)
+        || /^uid:[1-9]\d{0,15}$/.test(id) && Number.isSafeInteger(Number(id.slice(4))));
+      if (!object(rastro) || !coord(rastro.x, 39) || !coord(rastro.y, 27) || !integer(rastro.tick, world.tick) || !valido)
+        throw new Error(`Rastro de presa inválido en la persona ${person.id}.`);
+    }
     for (const key of ['energy', 'hunger', 'fatigue', 'curiosity', 'sociability', 'generosity', 'closeness', 'socialLoad'] as const) if (!num(person[key])) fail();
     if (!num(person.inventory, ley(world, 'natalidad') || ley(world, 'cuerpos') ? Infinity : 0.25)) fail();
     for (const experience of person.experiences) if (!object(experience) || !integer(experience.tick, world.tick) || !str(experience.text) || !str(experience.causeId, 100) || !str(experience.placeId, 100)) fail();

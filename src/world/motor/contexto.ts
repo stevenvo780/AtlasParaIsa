@@ -128,6 +128,7 @@ export interface PiezasDueno {
   control: Float64Array | null;
   /** Memoria de la materia ya creada (varios dueños) o null para que el dueño la cree al encender `v23.materia`. */
   materia: (ArenasMateria & { quimica: ServicioQuimicoImpl }) | null;
+  verificarMateria?: boolean;
   reservaLotesMateria?: number;
   enlace: DescriptorEnlace | null;
   emisionFotogramaDuenos?: boolean;
@@ -299,6 +300,8 @@ export class Dueno implements CtxF0 {
   alta(clase: Clase, persona?: Person): Ref {
     if (clase === Clase.Persona) {
       if (!persona) throw new Error('El alta de una persona lleva a la persona.');
+      // Natalidad clona la gestante; el rastro es memoria individual.
+      if (persona.bornAt === this.mundo.tick && persona.ultimaPresa !== undefined) delete persona.ultimaPresa;
       const ref = this.organismos.personas.registrar(persona);
       this.#anotarAlta(persona.uid!, persona.id);
       return ref;
@@ -509,6 +512,15 @@ export class Dueno implements CtxF0 {
     if (!this.params.v23.intentos) this.buzon.vaciar('B', () => {});
   }
 
+  activarVerificacionMateria(): void {
+    this.#piezas.verificarMateria = true;
+    if (this.materia instanceof ArenaLotes) this.materia.activarVerificacion();
+  }
+
+  contarLotesPagina(chunk: ChunkId): number {
+    return this.materia instanceof ArenaLotes ? this.materia.contarLotesPagina(chunk) : 0;
+  }
+
   #armarMateria(): void {
     const dadas = this.#piezas.materia;
     const quimica = dadas?.quimica ?? crearServicioQuimico({ modo: 'inmediato' });
@@ -522,6 +534,7 @@ export class Dueno implements CtxF0 {
     this.quimica = quimica;
     this.materia = new ArenaLotes({
       lotes, desborde, contenido, paginas: terreno.paginasMateria, terreno, quimica, hilo: this.hilo, agua: base.H2O,
+      verificar: this.#piezas.verificarMateria || this.params.motor.depuracion,
       ...(archivo && { leerFrio: (ref, celda) => archivo.leer(ref, celda) }),
       // Lo digerible con κ a la temperatura del cuerpo, solo exotérmicas: la fracción que se oxida en un día de tránsito
       // (la misma regla que `MundoMaterial` da a su arena).
@@ -1407,16 +1420,19 @@ export function duenoSi(mundo: World): Dueno | undefined {
 
 /** El dueño único de `mundo`: el hilo que llama, sobre el mundo entero, con el azar del mundo. Se crea al primer uso.
  * `sustancias`: el registro químico de un punto de control que se va a cargar. */
-export function duenoDe(mundo: World, sustancias?: Uint8Array, reservaLotesMateria?: number): Dueno {
+export function duenoDe(mundo: World, sustancias?: Uint8Array, reservaLotesMateria?: number, verificarMateria = false): Dueno {
   const previo = duenoSi(mundo);
-  if (previo) return previo;
+  if (previo) {
+    if (verificarMateria) previo.activarVerificacionMateria();
+    return previo;
+  }
   const buzones = new Buzones(1), azar = (): number => random(mundo);
   const quimica = sustancias && cargarSustancias(sustancias, { modo: 'inmediato' });
   return new Dueno(mundo, {
     hilo: 0, hilos: 1, buzones, buzon: buzones.dueno(0, azar), libros: crearLibros(1), contadores: null,
     registro: new RegistroContenido(1), azar, control: null, enlace: null,
     materia: quimica ? { ...crearArenasMateria(reservaLotesMateria), quimica } : null,
-    reservaLotesMateria,
+    reservaLotesMateria, verificarMateria,
   });
 }
 

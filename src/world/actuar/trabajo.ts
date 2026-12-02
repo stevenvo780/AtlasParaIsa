@@ -127,23 +127,26 @@ export function performWork(world: World, person: Person, tile: Tile): void {
 import { ALCANCE_MANO, CARNE_A_CUESTAS_KG, TRABAJO_J_TICK } from '../../shared/naturaleza.js';
 export { ALCANCE_MANO, CARNE_A_CUESTAS_KG, TRABAJO_J_TICK };
 
-/** Última posición vista de la presa, para ir a por el cadáver cuando muere fuera de su celda. */
-const ultimaPresa = new WeakMap<Person, { x: number; y: number; tick: number; preyId: string | undefined }>();
 /** Olvida el rastro del cadáver de esta persona: la caza se abandonó o cambió de presa. */
-export function limpiarUltimaPresa(person: Person): void { ultimaPresa.delete(person); }
+export function limpiarUltimaPresa(person: Person): void { if (person.ultimaPresa !== undefined) delete person.ultimaPresa; }
 /** Abandono de la caza fuera de `choose()` (retirada, camino bloqueado…): ni presa ni rastro sobreviven a la acción. */
-export function abandonarCaza(person: Person): void { person.huntingPreyId = undefined; ultimaPresa.delete(person); }
+export function abandonarCaza(person: Person): void { person.huntingPreyId = undefined; limpiarUltimaPresa(person); }
 const CADUCIDAD_RASTRO_PRESA = 600;
+function rastroVigente(person: Person, tick: number): Person['ultimaPresa'] {
+  const rastro = person.ultimaPresa;
+  if (rastro === undefined || tick < rastro.tick || tick - rastro.tick > CADUCIDAD_RASTRO_PRESA) return;
+  // Una fila del frente puede llegar antes que su identidad. Hasta que haya id o se elija otra presa,
+  // la caza sin presa fijada conserva la última celda vista, identificada por el UID de aquella fila.
+  if (person.huntingPreyId === undefined ? rastro.preyId.startsWith('uid:') : rastro.preyId === person.huntingPreyId) return rastro;
+}
 /** ¿Sigue vigente el rastro de la presa que persigue `person`? Es de SU presa actual (`huntingPreyId`) y no ha caducado. */
 export function tieneRastroPresaVigente(person: Person, tick: number): boolean {
-  const donde = ultimaPresa.get(person);
-  return donde !== undefined && donde.preyId === person.huntingPreyId && tick - donde.tick <= CADUCIDAD_RASTRO_PRESA;
+  return rastroVigente(person, tick) !== undefined;
 }
 /** Destino vigente del cadáver de SU presa (`huntingPreyId`), si el rastro no ha caducado; `undefined` si no hay. */
 export function destinoRastroPresa(person: Person, tick: number): { x: number; y: number } | undefined {
-  const donde = ultimaPresa.get(person);
-  return donde !== undefined && donde.preyId === person.huntingPreyId && tick - donde.tick <= CADUCIDAD_RASTRO_PRESA
-    ? { x: donde.x, y: donde.y } : undefined;
+  const rastro = rastroVigente(person, tick);
+  return rastro && { x: rastro.x, y: rastro.y };
 }
 /** Si la tarea de obra en curso aportó algo desde la última vez que la valoró. */
 const aportoObra = new WeakSet<Person>();
@@ -193,9 +196,10 @@ function cazarPorTick(c: CtxLeyMateria, person: Person, cuerpo: Cuerpo): void {
   const world = c.mundo, presa = presaDe(c, person), fr = c.frente;
   if (presa !== REF_NULA) {
     const slot = slotDe(presa), px = fr.x[slot] ?? person.x, py = fr.y[slot] ?? person.y;
-    ultimaPresa.set(person, { x: Math.round(px), y: Math.round(py), tick: world.tick, preyId: person.huntingPreyId });
+    const x = Math.round(px), y = Math.round(py), preyId = person.huntingPreyId ?? `uid:${fr.uid[slot]!}`;
+    person.ultimaPresa = { x, y, tick: world.tick, preyId };
     if (Math.hypot(px - person.x, py - person.y) > ALCANCE_MANO) {
-      person.target = { x: Math.round(px), y: Math.round(py) };
+      person.target = { x, y };
       return;
     }
     const v = valorDeAnimal(c, person, slot);
@@ -207,12 +211,7 @@ function cazarPorTick(c: CtxLeyMateria, person: Person, cuerpo: Cuerpo): void {
     return;
   }
   // La presa ya no vive (o nunca la hubo): su cadáver, si cayó a la vista, en su celda.
-  let donde = ultimaPresa.get(person);
-  // El rastro es de UNA presa y de esta caza: si cambió la acción o la presa elegida (dejó el cadáver para beber y luego
-  // fue a por otra), o caducó, no se vuelve por un cadáver viejo.
-  if (donde && (person.action !== 'hunt' || person.huntingPreyId !== donde.preyId || world.tick - donde.tick > CADUCIDAD_RASTRO_PRESA)) {
-    ultimaPresa.delete(person); donde = undefined;
-  }
+  const donde = rastroVigente(person, world.tick);
   if (donde && (donde.x !== person.x || donde.y !== person.y)) {
     // Sigue en el mapa hasta llegar de verdad a la celda del cadáver; se borra al recoger o cerrar (abajo).
     person.target = { x: donde.x, y: donde.y };
@@ -231,8 +230,7 @@ function cazarPorTick(c: CtxLeyMateria, person: Person, cuerpo: Cuerpo): void {
       else soltar(c, lote, celda);
     }
   }
-  person.huntingPreyId = undefined;
-  ultimaPresa.delete(person);
+  abandonarCaza(person);
   const success = llevado > 0;
   if (success) contar(world, TOTAL_CAZA_KG, llevado);
   outcome(world, person, 'hunt', success ? 0.14 : -0.2, success);

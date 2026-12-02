@@ -15,6 +15,17 @@ const PALABRAS_CELDA = 7, PALABRAS_ORGANISMO = 6;
 const BYTES_CELDA_CSR = 24, BYTES_FIJO_ORG = 24, CSR_VACIA = 0xffffffff;
 const ANCHO_DINAMICA = CEREBRO.entradas + CEREBRO.acciones + RASGOS_ANCHO;
 const BYTES_CEREBRO = (PESOS_RED + ANCHO_DINAMICA) * 4;
+
+/** Trabajo relativo para clasificar despachos por ventana base, consultas y uso del cerebro.
+ * El corredor aprende por dispositivo los tiempos reales de cada banda. */
+export function cargaPercepcionGpu(lote: LotePercepcion, planes: readonly Plan[]): number {
+  let carga = lote.slots.length;
+  for (const indice of lote.plan) {
+    const plan = planes[indice];
+    if (plan) carga += plan.celdas.length + plan.organismos.length + Number(plan.acciones > 0);
+  }
+  return Math.max(1, carga);
+}
 interface Filtro { indice: number; minimo: number; maximo: number }
 interface Termino { campo: number; peso: number }
 interface ConsultaCelda {
@@ -535,6 +546,7 @@ function copiarDistinta(origen: Col, desde: number, destino: Float32Array, hasta
 export class PercibidorGpu implements Percibidor {
   readonly dispositivo: Dispositivo;
   private readonly binario = new Empaquetador();
+  private readonly paginasActor = new Int32Array(4);
   private readonly paginas = new Map<number, number>();
   private readonly columnasResidentes = new Map<number, readonly Float64Array[]>();
   private readonly cerebros = new Map<number, FilaCerebro>();
@@ -595,9 +607,8 @@ export class PercibidorGpu implements Percibidor {
   private enviarLote(lote: LotePercepcion, sesion: SesionPercepcion, terreno: Terreno, frente: FrentePublico,
     cerebro: CerebroFrente | undefined, plan: number, actores: number, revisionCsr: RevisionCsr | undefined,
     parches: Parche[], paginasNuevas: Map<number, number>, columnasTerreno: string, bajada: number, liberar: () => void): void {
-    const { binario: b } = this;
+    const { binario: b, paginasActor: paginas } = this;
     const { campos, q, v, a } = sesion, n = lote.slots.length;
-    const paginas = new Int32Array(4);
     const paginasVentana = this.v23 ? new Int32Array(n * 5) : undefined;
     const columnasNuevas = new Map<number, readonly Float64Array[]>();
     const bytesPagina = campos.length * 256 * 8;

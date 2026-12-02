@@ -28,7 +28,7 @@ import { ley } from '../params.js';
 import { cargaKg, masaDe } from '../materia/cuerpo.js';
 import { actuarPersona, elegirPersona, prepararPaso, type PasoPersona } from './cuerpo.js';
 import { aplicarGestoAct, CAMPOS_OIDO, COLUMNA_OIDO, OIDO_ANCHO, susurrosPorFrente } from './gestos.js';
-import { contar, TOTAL_CARGA_KG_TICK, TOTAL_MASA_KG_TICK, vistaMateriales } from './recursos.js';
+import { conResumenTruequeF3, contar, TOTAL_CARGA_KG_TICK, TOTAL_MASA_KG_TICK, vistaMateriales } from './recursos.js';
 
 /** Lo que F2, F3 y F4 de un dueño comparten dentro de un tick. */
 interface EstadoTick {
@@ -82,12 +82,12 @@ function F3(c: CtxLey): void {
   const world = c.mundo, e = estados.get(world);
   if (!e || e.tick !== world.tick) return;
   try {
-    withRecipeSession(world, () => {
+    withRecipeSession(world, () => conResumenTruequeF3(world, () => {
       for (const person of world.people.slice()) {
         const paso = prepararPaso(world, person, e.tileIn, e.fast ?? null, chunkDe(c, person));
         if (elegirPersona(world, person, paso, e.policyScores)) e.pasos.set(person, paso);
       }
-    });
+    }));
   } catch (error) { cerrar(world); throw error; }
 }
 

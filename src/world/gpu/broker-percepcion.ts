@@ -4,22 +4,25 @@ import { PercibidorCpu, type VistaMundo } from '../decision/percepcion.js';
 import { ErrorDispositivo, type CanalGpu, type Dispositivo, type LotePercepcion, type Percibidor, type Plan, type TelemetriaBrokerGpu } from '../motor/contratos.js';
 import { CanalCompartido, DespachoGpuDescartado, enviarOrden, recibirRespuesta, type OpcionesCanalGpu } from './canal.js';
 import { CostePercepcion } from './coste-percepcion.js';
-import { PercibidorGpu } from './percibir-gpu.js';
+import { cargaPercepcionGpu, PercibidorGpu } from './percibir-gpu.js';
 
 const CONTROL = { listo: 0, ocupado: 1, generacion: 2, peticiones: 3, micros: 4, bytes: 5, ranuras: 6 };
 const RANURA = { permiso: 0, senal: 1, validacion: 2, completadas: 3, celdas: 4 };
-const CONTROL_LARGO = { epoca: 0, finActivo: 1, servicio: 2, celdas: 3 };
+const BANDAS_CARGA = 24;
+const CONTROL_LARGO = { epoca: 0, finActivo: 1, reservaMicros: 2, servicio: 3, celdas: 3 + BANDAS_CARGA };
 const MEDIDA = { lotes: 0, cpuArranque: 1, cpuOcupada: 2, cpuSinCanal: 3, errores: 4,
   subida: 5, bajada: 6, cudaMicros: 7, recorridoMicros: 8, cpuPorCoste: 9, rechazada: 10,
-  preparacionMicros: 11, colaMicros: 12, cpuColaVencida: 13, cpuTransitoVencido: 14, ranuras: 15 };
+  preparacionMicros: 11, colaMicros: 12, cpuColaVencida: 13, cpuTransitoVencido: 14,
+  intentosDespacho: 15, enviadosServidor: 16, cpuRespaldos: 17, subidaServidorBytes: 18, bajadaServidorBytes: 19, ranuras: 20 };
 const MEDIDA_RANURA = { completadas: 0, aceptadas: 1, celdas: 2 };
 type MotivoCpu = 'cpuArranque' | 'cpuOcupada' | 'cpuSinCanal';
 export type DuenosBroker = readonly (number | null)[];
 const SOLO_CPU = [[]];
 const ESTADO = { enCola: 0, enServidor: 1, lista: 2, fallo: 3, descartada: 4, cancelada: 5 };
 const MAX_GENERACION = 0x1fffffff; // El permiso legado deja dos bits para distinguir las ranuras.
-const LIMITE_MS = 50;
-const PLAZO_TRANSITO_NANOS = BigInt(LIMITE_MS) * 1_000_000n;
+const LIMITE_MICROS = 50_000;
+const SERVICIO_INICIAL_MICROS = 2000;
+const PLAZO_TRANSITO_NANOS = BigInt(LIMITE_MICROS) * 1000n;
 const restante = (fin: bigint): number => Number(fin - process.hrtime.bigint()) / 1e6;
 const TRAZAR = process.env.CARTA_PERCEPCION_TRAZA === '1';
 const trazar = (fase: string, gpu: number, datos: object) => {
@@ -29,9 +32,42 @@ const celda = (ranura: number, campo: number) => CONTROL.ranuras + ranura * RANU
 const celdaMedida = (ranura: number, campo: number) => MEDIDA.ranuras + ranura * MEDIDA_RANURA.celdas + campo;
 const celdaPermiso = (agrupado: boolean, ranura: number) => agrupado ? celda(ranura, RANURA.permiso) : CONTROL.ocupado;
 const turno = (agrupado: boolean, generacion: number, ranura: number) => agrupado ? generacion : (generacion << 2) | (ranura + 1);
-function servicioEstimado(control: BigInt64Array<SharedArrayBuffer>, generacion: number): number {
-  const dato = Atomics.load(control, CONTROL_LARGO.servicio);
+const bandaCarga = (carga: number): number => Math.min(BANDAS_CARGA - 1, Math.floor(Math.log2(carga)));
+function servicioMedido(control: BigInt64Array<SharedArrayBuffer>, generacion: number, banda: number): number {
+  const dato = Atomics.load(control, CONTROL_LARGO.servicio + banda);
   return Number(dato >> 32n) === generacion ? Number(dato & 0xffffffffn) : 0;
+}
+function servicioEstimado(control: BigInt64Array<SharedArrayBuffer>, generacion: number, banda: number): number {
+  const medido = servicioMedido(control, generacion, banda);
+  if (medido) return medido;
+  // Antes de medir una banda se aproxima con la más próxima. Limitar la extrapolación permite calibrar cargas nuevas.
+  for (let d = 1; d < BANDAS_CARGA; d++) {
+    const menor = banda >= d ? servicioMedido(control, generacion, banda - d) : 0;
+    if (menor) return menor * Math.min(4, 2 ** d);
+    const mayor = banda + d < BANDAS_CARGA ? servicioMedido(control, generacion, banda + d) : 0;
+    if (mayor) return Math.max(1, Math.round(mayor / Math.min(4, 2 ** d)));
+  }
+  return SERVICIO_INICIAL_MICROS;
+}
+function cabe(ocupada: number, nueva: number): boolean {
+  // Permitir una sonda con el corredor libre, aunque todavía se sobreestime una carga nueva.
+  return ocupada === 0 || ocupada + nueva < LIMITE_MICROS;
+}
+/** Una sola reserva agregada por tarjeta. La etiqueta impide que un despacho antiguo descuente carga nueva. */
+function ajustarReserva(control: BigInt64Array<SharedArrayBuffer>, generacion: number, cambio: number): boolean {
+  const posicion = CONTROL_LARGO.reservaMicros, gen = BigInt(generacion), etiqueta = gen << 32n;
+  let actual = Atomics.load(control, posicion);
+  while ((actual >> 32n) === gen) {
+    const reservada = Number(actual & 0xffffffffn);
+    if (cambio > 0 && !cabe(reservada, cambio)) return false;
+    const total = reservada + cambio;
+    if (total < 0) throw new Error('Reserva de tiempo GPU inconsistente.');
+    const nuevo = etiqueta | BigInt(total);
+    const previo = Atomics.compareExchange(control, posicion, actual, nuevo);
+    if (previo === actual) return true;
+    actual = previo;
+  }
+  return false;
 }
 function despertar(control: Int32Array<SharedArrayBuffer>, ranura: number): void {
   const senal = celda(ranura, RANURA.senal);
@@ -51,6 +87,7 @@ interface Identidad { generacion: number; epoca: number; dueno: number; tick: nu
 interface Orden { kind: 'percibir'; subida: number; salida: number; bajada: number; tick: number; despacho: number }
 interface Peticion {
   identidad: Identidad; orden: Orden; inicio: bigint; enviada: bigint; fin: bigint; datos: Uint8Array<SharedArrayBuffer>;
+  banda: number; reservaMicros: number;
   estado: Int32Array<SharedArrayBuffer>; tiempo: Float64Array<SharedArrayBuffer>; tomada: BigInt64Array<SharedArrayBuffer>;
 }
 interface PuertoBroker {
@@ -142,6 +179,7 @@ export class BrokerPercepcionGpu {
     const generacion = Atomics.load(control, CONTROL.generacion) + 1;
     if (generacion > MAX_GENERACION || !Number.isSafeInteger(epoca) || epoca < 0) throw new RangeError('Época de percepción GPU inválida.');
     Atomics.store(controlLargo, CONTROL_LARGO.epoca, BigInt(epoca));
+    Atomics.store(controlLargo, CONTROL_LARGO.reservaMicros, BigInt(generacion) << 32n);
     Atomics.store(control, CONTROL.generacion, generacion);
     Atomics.store(control, CONTROL.ocupado, 0);
     duenosPorRanura.forEach((_, ranura) => {
@@ -173,7 +211,10 @@ export class BrokerPercepcionGpu {
         cpuTransitoVencido: leer(MEDIDA.cpuTransitoVencido) }),
       erroresCanal: leer(MEDIDA.errores), subidaConfirmadaBytes: leer(MEDIDA.subida), bajadaConfirmadaBytes: leer(MEDIDA.bajada),
       cudaConfirmadaMicros: leer(MEDIDA.cudaMicros), recorridoConfirmadoMicros: leer(MEDIDA.recorridoMicros),
-      preparacionMicros: leer(MEDIDA.preparacionMicros) };
+      preparacionMicros: leer(MEDIDA.preparacionMicros),
+      intentosDespacho: leer(MEDIDA.intentosDespacho), enviadosServidor: leer(MEDIDA.enviadosServidor),
+      cpuRespaldos: leer(MEDIDA.cpuRespaldos), subidaServidorBytes: leer(MEDIDA.subidaServidorBytes),
+      bajadaServidorBytes: leer(MEDIDA.bajadaServidorBytes) };
   }
 
   cerrar(): Promise<void> {
@@ -194,7 +235,7 @@ class CanalPercepcionBroker implements CanalGpu {
   readonly #permiso: number;
   #datos = new Uint8Array(new SharedArrayBuffer(0));
   #pendiente?: Peticion;
-  #reserva?: bigint;
+  #reserva?: { inicio: bigint; banda: number; micros: number };
   #cerrado = false;
 
   constructor(private readonly epoca: EpocaBrokerPercepcion, private readonly dueno: number) {
@@ -208,32 +249,34 @@ class CanalPercepcionBroker implements CanalGpu {
   }
 
   get dispositivo(): number { return this.epoca.dispositivo; }
+  get agrupado(): boolean { return this.epoca.agrupado; }
   get bytes(): number { return this.#datos.length; }
-  #cabeEnGrupo(nuevo: number): boolean {
-    const { agrupado, control, controlLargo, duenosPorRanura } = this.epoca;
+  #cabeEnGrupo(nuevoMicros: number): boolean {
+    const { agrupado, controlLargo } = this.epoca;
     if (!agrupado) return true;
     const finActivo = Atomics.load(controlLargo, CONTROL_LARGO.finActivo);
     if (finActivo && restante(finActivo) <= 0) return false;
-    const servicio = servicioEstimado(controlLargo, this.epoca.generacion);
-    if (!servicio) return true; // Primera tanda de la época: admite hasta una por ranura.
-    let reservas = nuevo;
-    for (let r = 0; r < duenosPorRanura.length; r++) if (Atomics.load(control, celda(r, RANURA.permiso))) reservas++;
-    return reservas * servicio < LIMITE_MS * 1000;
+    const micros = Number(Atomics.load(controlLargo, CONTROL_LARGO.reservaMicros) & 0xffffffffn);
+    return cabe(micros, nuevoMicros);
   }
-  obstaculo(comprobarOcupacion: boolean): MotivoCpu | undefined {
+  obstaculo(carga?: number): MotivoCpu | undefined {
     const { control, generacion } = this.epoca;
     const listo = Atomics.load(control, CONTROL.listo);
     if (this.#cerrado || listo !== 1 || Atomics.load(control, CONTROL.generacion) !== generacion) {
       return listo === 0 && !this.#cerrado ? 'cpuArranque' : 'cpuSinCanal';
     }
-    if (comprobarOcupacion && (Atomics.load(control, this.#celdaPermiso) !== 0 || !this.#cabeEnGrupo(1))) return 'cpuOcupada';
+    if (carga !== undefined && (Atomics.load(control, this.#celdaPermiso) !== 0 || !this.#cabeEnGrupo(this.#estimar(carga))))
+      return 'cpuOcupada';
   }
-  anotarRuta(ruta: MotivoCpu | 'cpuPorCoste' | 'lotes'): void {
+  #estimar(carga: number): number {
+    return this.epoca.agrupado ? servicioEstimado(this.epoca.controlLargo, this.epoca.generacion, carga) : 0;
+  }
+  anotarRuta(ruta: MotivoCpu | 'cpuPorCoste' | 'lotes' | 'cpuRespaldos'): void {
     if (this.epoca.medida) Atomics.add(this.epoca.medida, MEDIDA[ruta], 1n);
   }
-  admitir(): boolean {
-    const { control, generacion } = this.epoca;
-    const obstaculo = this.obstaculo(false);
+  admitir(banda: number): boolean {
+    const { control, controlLargo, generacion, agrupado } = this.epoca;
+    const obstaculo = this.obstaculo();
     if (obstaculo) { this.anotarRuta(obstaculo); return false; }
     if (Atomics.compareExchange(control, this.#celdaPermiso, 0, this.#permiso) !== 0) {
       this.anotarRuta('cpuOcupada');
@@ -245,12 +288,13 @@ class CanalPercepcionBroker implements CanalGpu {
       return false;
     }
     // Reserva como máximo una tanda por dueño; si el trabajo admitido no parece caber, el dueño va a CPU sin empaquetar.
-    if (!this.#cabeEnGrupo(0)) {
+    const micros = this.#estimar(banda);
+    if (agrupado && (!this.#cabeEnGrupo(micros) || !ajustarReserva(controlLargo, generacion, micros))) {
       Atomics.compareExchange(control, this.#celdaPermiso, this.#permiso, 0);
       this.anotarRuta('cpuOcupada');
       return false;
     }
-    this.#reserva = process.hrtime.bigint();
+    this.#reserva = { inicio: process.hrtime.bigint(), banda, micros };
     return true;
   }
 
@@ -269,17 +313,20 @@ class CanalPercepcionBroker implements CanalGpu {
     const { epoca, generacion } = this.epoca;
     const respuesta = new SharedArrayBuffer(24);
     // El dueño ya acabó de empaquetar. Los 50 ms cubren buzón, copias y respuesta del servidor.
-    const enviada = process.hrtime.bigint(), inicio = this.#reserva;
+    const enviada = process.hrtime.bigint(), { inicio, banda, micros } = this.#reserva;
     const peticion: Peticion = {
       identidad: { generacion, epoca, dueno: this.dueno, tick: orden.tick, despacho: orden.despacho },
-      orden, inicio, enviada, fin: enviada + PLAZO_TRANSITO_NANOS, datos: this.#datos,
-      estado: new Int32Array(respuesta, 0, 1), tiempo: new Float64Array(respuesta, 8, 1),
+      orden, inicio, enviada, fin: enviada + PLAZO_TRANSITO_NANOS, datos: this.#datos, banda, reservaMicros: micros,
+      estado: new Int32Array(respuesta, 0, 2), tiempo: new Float64Array(respuesta, 8, 1),
       tomada: new BigInt64Array(respuesta, 16, 1),
     };
     this.#puerto.postMessage(peticion);
     this.#pendiente = peticion;
     this.#reserva = undefined;
-    if (this.epoca.medida) Atomics.add(this.epoca.medida, MEDIDA.preparacionMicros, (enviada - inicio) / 1000n);
+    if (this.epoca.medida) {
+      Atomics.add(this.epoca.medida, MEDIDA.intentosDespacho, 1n);
+      Atomics.add(this.epoca.medida, MEDIDA.preparacionMicros, (enviada - inicio) / 1000n);
+    }
     if (TRAZAR) trazar('enviada', this.dispositivo, { ...peticion.identidad, subida: orden.subida, bajada: orden.bajada,
       preparacionMs: Number(enviada - inicio) / 1e6 });
   }
@@ -354,7 +401,12 @@ class CanalPercepcionBroker implements CanalGpu {
   cerrar(): void {
     if (this.#cerrado) return;
     this.#cerrado = true;
-    if (this.#reserva !== undefined) Atomics.compareExchange(this.epoca.control, this.#celdaPermiso, this.#permiso, 0);
+    if (this.#reserva !== undefined) {
+      const { control, controlLargo, agrupado, generacion } = this.epoca;
+      if (Atomics.compareExchange(control, this.#celdaPermiso, this.#permiso, 0) === this.#permiso && agrupado)
+        ajustarReserva(controlLargo, generacion, -this.#reserva.micros);
+      this.#reserva = undefined;
+    }
     if (this.#pendiente) cancelar(this.#pendiente.estado);
     this.#pendiente = undefined;
     this.#puerto.close();
@@ -389,16 +441,17 @@ export class PercibidorBroker implements Percibidor {
     this.#recibioGpu = false;
     if (lote.slots.length > 0) {
       this.#canal.anotarRuta('lotes');
+      const banda = this.#canal.agrupado ? bandaCarga(cargaPercepcionGpu(lote, planes)) : 0;
       if (this.#coste) {
-        const obstaculo = this.#canal.obstaculo(true);
+        const obstaculo = this.#canal.obstaculo(banda);
         const eleccion = this.#coste.elegir(planes, lote.slots.length, obstaculo ? SOLO_CPU : this.#rutas);
         const inicio = this.reloj();
         const proponeGpu = eleccion.tarjetas.length > 0;
-        if (proponeGpu) this.#usaGpu = this.#canal.admitir();
+        if (proponeGpu) this.#usaGpu = this.#canal.admitir(banda);
         else this.#canal.anotarRuta(obstaculo ?? 'cpuPorCoste');
         if (proponeGpu === this.#usaGpu) this.#medicion = { inicio, eleccion };
         else eleccion.posponer(); // Perdió la reserva: el trabajo que sigue en CPU no mide la GPU.
-      } else this.#usaGpu = this.#canal.admitir();
+      } else this.#usaGpu = this.#canal.admitir(banda);
     }
     if (!this.#usaGpu) { this.#cpu.lanzar(lote, planes); return; }
     try {
@@ -415,8 +468,9 @@ export class PercibidorBroker implements Percibidor {
     }
     catch (error) { this.#canal.anotarError(error); throw error; }
   }
-  confirmar(aceptada: boolean): void {
+  confirmar(aceptada: boolean, respaldoCpu = false): void {
     if (this.#recibioGpu) this.#canal.anotarValidacion(aceptada);
+    if (this.#usaGpu && respaldoCpu) this.#canal.anotarRuta('cpuRespaldos');
     this.#recibioGpu = false;
     const medicion = this.#medicion;
     this.#medicion = undefined;
@@ -450,8 +504,11 @@ function atender(puertos: PuertoBroker, opciones?: OpcionesCanalGpu): void {
       const entrada = new BroadcastChannel(`${canal}:${ranura}`);
       entradas.push(entrada);
       entrada.onmessage = ({ data }) => {
-        const { identidad: id, orden, enviada, fin, estado, datos, tiempo, tomada } = data as Peticion;
-        if (id.dueno !== dueno || id.tick !== orden.tick || id.despacho !== orden.despacho || !Number.isSafeInteger(id.epoca)) return;
+        const { identidad: id, orden, enviada, fin, estado, datos, tiempo, tomada, banda, reservaMicros } = data as Peticion;
+        if (id.dueno !== dueno || id.tick !== orden.tick || id.despacho !== orden.despacho || !Number.isSafeInteger(id.epoca)
+          || !Number.isInteger(banda) || banda < 0 || banda >= BANDAS_CARGA) return;
+        // Si el mismo paquete vuelve por el buzón, su permiso pudo pasar al siguiente despacho del dueño.
+        if (Atomics.compareExchange(estado, 1, 0, 1) !== 0) return;
         const permiso = turno(agrupado, id.generacion, ranura), epoca = BigInt(id.epoca);
         const pertenece = () => Atomics.load(control, CONTROL.generacion) === id.generacion
           && Atomics.load(controlLargo, CONTROL_LARGO.epoca) === epoca && Atomics.load(control, CONTROL.listo) === 1;
@@ -492,6 +549,7 @@ function atender(puertos: PuertoBroker, opciones?: OpcionesCanalGpu): void {
           if (agrupado) Atomics.store(controlLargo, CONTROL_LARGO.finActivo, fin);
           enviarOrden(gpu!, { ...orden, ...id });
           Atomics.add(control, CONTROL.peticiones, 1);
+          if (medida) Atomics.add(medida, MEDIDA.enviadosServidor, 1n);
           medir('esperarRespuestaMs');
           const respuesta = recibirRespuesta<Identidad & { ok: boolean; ms: number }>(gpu!, Math.max(0, restante(fin)));
           medir('copiarBajadaMs');
@@ -499,6 +557,10 @@ function atender(puertos: PuertoBroker, opciones?: OpcionesCanalGpu): void {
             || respuesta.generacion !== id.generacion || respuesta.epoca !== id.epoca || respuesta.dueno !== id.dueno
             || respuesta.tick !== id.tick || respuesta.despacho !== id.despacho) {
             throw new ErrorDispositivo(`gpu${dispositivo}`, 'El corredor recibió el eco de otro despacho.');
+          }
+          if (medida) {
+            Atomics.add(medida, MEDIDA.subidaServidorBytes, BigInt(orden.subida));
+            Atomics.add(medida, MEDIDA.bajadaServidorBytes, BigInt(orden.bajada));
           }
           if (pertenece() && restante(fin) > 0 && Atomics.load(estado, 0) === ESTADO.enServidor) {
             gpu!.leer(orden.salida, datos.subarray(orden.salida, orden.salida + orden.bajada));
@@ -516,7 +578,8 @@ function atender(puertos: PuertoBroker, opciones?: OpcionesCanalGpu): void {
             medir('fin');
             trazar('respuesta', dispositivo, { ...id, cudaMs: ms, restanteMs: restante(fin), ...tiempos });
           }
-          Atomics.compareExchange(control, posicion, permiso, 0);
+          if (Atomics.compareExchange(control, posicion, permiso, 0) === permiso && agrupado)
+            ajustarReserva(controlLargo, id.generacion, -reservaMicros);
           if (ms !== undefined && pertenece() && restante(fin) > 0
             && Atomics.compareExchange(estado, 0, ESTADO.enServidor, ESTADO.lista) === ESTADO.enServidor) {
             Atomics.add(control, celda(ranura, RANURA.completadas), 1);
@@ -524,9 +587,9 @@ function atender(puertos: PuertoBroker, opciones?: OpcionesCanalGpu): void {
             Atomics.store(control, CONTROL.bytes, orden.subida + orden.bajada);
             if (agrupado) {
               const servicio = Math.max(1, Number((process.hrtime.bigint() - desde) / 1000n));
-              const previo = servicioEstimado(controlLargo, id.generacion);
+              const previo = servicioMedido(controlLargo, id.generacion, banda);
               const media = previo ? Math.round(0.75 * previo + 0.25 * servicio) : servicio;
-              Atomics.store(controlLargo, CONTROL_LARGO.servicio, (BigInt(id.generacion) << 32n) | BigInt(media));
+              Atomics.store(controlLargo, CONTROL_LARGO.servicio + banda, (BigInt(id.generacion) << 32n) | BigInt(media));
             }
           } else {
             Atomics.compareExchange(estado, 0, ESTADO.enCola, ESTADO.descartada);

@@ -390,6 +390,18 @@ interface PiernaTrueque { tipo: TipoTrueque; lote: LoteRef }
  * menos lo que le queda de él, ambos a su T real). */
 interface MedidaPierna { entero: boolean; esp: number; cuantos: number; kg: number; litros: number; liberaLitros: number }
 interface PropuestaTrueque { deA: PiernaTrueque; deB: PiernaTrueque; mA: MedidaPierna; mB: MedidaPierna }
+interface CargaTrueque { kg: number; volumen: number; masaCorporal: number }
+interface ResumenTrueque {
+  inventario: InventarioTrueque;
+  carga?: CargaTrueque;
+  medidas?: Map<LoteRef, Partial<Record<TipoTrueque, MedidaPierna>>>;
+}
+interface SesionTrueque {
+  dueno: CtxLeyMateria;
+  tick: number;
+  personas: Map<Person, ResumenTrueque>;
+}
+const sesionesTrueque = new WeakMap<World, SesionTrueque>();
 
 /** Cuántos ticks tienen que pasar entre dos trueques de la misma persona (como `evaluateCooperation` con la suya). */
 const ENFRIAMIENTO_TRUEQUE = 30;
@@ -519,28 +531,75 @@ function medidaPierna(c: CtxLeyMateria, pierna: PiernaTrueque): MedidaPierna {
 /** El MISMO predicado de cupo para elegir y para ejecutar: tras dar `sale` y recibir `entra`, la carga de `p` cabe en
  * masa (`CARGA_MASA`·masa) Y en volumen (`CARGA_VOLUMEN`·masa/`DENSIDAD_CUERPO`), cada límite por separado (como
  * `llevarOdejar`): no se mezclan en un `min`. El volumen es el exacto de cada lote a su T. */
-function cabeDespuesDeIntercambio(c: CtxLeyMateria, p: Person, entra: MedidaPierna, sale: MedidaPierna): boolean {
-  const carga = (p.carga ?? []).filter(l => c.materia.propio(l)), masa = masaDe(c, p.cuerpo!);
+function medirCargaTrueque(c: CtxLeyMateria, p: Person): CargaTrueque {
+  const carga = (p.carga ?? []).filter(l => c.materia.propio(l)), masaCorporal = masaDe(c, p.cuerpo!);
   const volumen = carga.reduce((s, l) => s + volumenLote(c, l), 0);
-  return cargaKg(c, carga) - sale.kg + entra.kg <= CARGA_MASA * masa
-    && volumen - sale.liberaLitros + entra.litros <= CARGA_VOLUMEN * masa / DENSIDAD_CUERPO;
+  return { kg: cargaKg(c, carga), volumen, masaCorporal };
 }
 
-function propuestaTrueque(c: CtxLeyMateria, a: Person, b: Person): PropuestaTrueque | undefined {
+function cabeDespuesDeIntercambio(carga: CargaTrueque, entra: MedidaPierna, sale: MedidaPierna): boolean {
+  return carga.kg - sale.kg + entra.kg <= CARGA_MASA * carga.masaCorporal
+    && carga.volumen - sale.liberaLitros + entra.litros <= CARGA_VOLUMEN * carga.masaCorporal / DENSIDAD_CUERPO;
+}
+
+function resumenTrueque(c: CtxLeyMateria, persona: Person, sesion?: SesionTrueque): ResumenTrueque | undefined {
+  if (!sesion) return undefined;
+  let resumen = sesion.personas.get(persona);
+  if (!resumen) {
+    resumen = { inventario: inventarioTrueque(c, persona) };
+    sesion.personas.set(persona, resumen);
+  }
+  return resumen;
+}
+
+function medirPiernaTrueque(c: CtxLeyMateria, pierna: PiernaTrueque, resumen?: ResumenTrueque): MedidaPierna {
+  if (!resumen) return medidaPierna(c, pierna);
+  const medidas = resumen.medidas ??= new Map();
+  let porTipo = medidas.get(pierna.lote);
+  if (!porTipo) {
+    porTipo = {};
+    medidas.set(pierna.lote, porTipo);
+  }
+  return porTipo[pierna.tipo] ??= medidaPierna(c, pierna);
+}
+
+function cargaTrueque(c: CtxLeyMateria, p: Person, resumen?: ResumenTrueque): CargaTrueque {
+  return resumen ? (resumen.carga ??= medirCargaTrueque(c, p)) : medirCargaTrueque(c, p);
+}
+
+function propuestaTrueque(c: CtxLeyMateria, a: Person, b: Person, sesion?: SesionTrueque): PropuestaTrueque | undefined {
   if (!mismoDuenoConCarga(c, a, b)) return undefined;
   // Cooldown mutuo: dos personas no se devuelven lo mismo tick tras tick (ni el segundo trueque del mismo tick).
   if (c.mundo.tick - a.lastSocial < ENFRIAMIENTO_TRUEQUE || c.mundo.tick - b.lastSocial < ENFRIAMIENTO_TRUEQUE) return undefined;
-  const par = parTrueque(inventarioTrueque(c, a), inventarioTrueque(c, b));
+  const resumenA = resumenTrueque(c, a, sesion), resumenB = resumenTrueque(c, b, sesion);
+  const par = parTrueque(resumenA?.inventario ?? inventarioTrueque(c, a), resumenB?.inventario ?? inventarioTrueque(c, b));
   if (!par) return undefined;
-  const mA = medidaPierna(c, par.deA), mB = medidaPierna(c, par.deB);
-  if (!(mA.kg > 0) || !(mB.kg > 0) || !cabeDespuesDeIntercambio(c, a, mB, mA) || !cabeDespuesDeIntercambio(c, b, mA, mB)) return undefined;
+  const mA = medirPiernaTrueque(c, par.deA, resumenA), mB = medirPiernaTrueque(c, par.deB, resumenB);
+  if (!(mA.kg > 0) || !(mB.kg > 0) || !cabeDespuesDeIntercambio(cargaTrueque(c, a, resumenA), mB, mA)
+    || !cabeDespuesDeIntercambio(cargaTrueque(c, b, resumenB), mA, mB)) return undefined;
   return { ...par, mA, mB };
+}
+
+/** En el bucle F3 con técnica la carga y la materia corporal no cambian entre decisiones. F4 vuelve a leerlas en vivo. */
+export function conResumenTruequeF3(world: World, elegir: () => void): void {
+  const dueno = ley(world, 'intentos') && ley(world, 'tecnica') ? contextoDeTrueque(world) : undefined;
+  if (!dueno) return elegir();
+  const anterior = sesionesTrueque.get(world);
+  sesionesTrueque.set(world, { dueno, tick: world.tick, personas: new Map() });
+  try { elegir(); }
+  finally {
+    if (anterior) sesionesTrueque.set(world, anterior);
+    else sesionesTrueque.delete(world);
+  }
 }
 
 /** ¿Pueden `a` y `b` hacer hoy un trueque material atómico? Lectura pura, para valorar la cooperación. */
 export function hayTruequeMaterial(world: World, a: Person, b: Person): boolean {
   const c = contextoDeTrueque(world);
-  return c !== undefined && propuestaTrueque(c, a, b) !== undefined;
+  if (!c) return false;
+  const resumen = sesionesTrueque.get(world);
+  const sesion = resumen?.dueno === c && resumen.tick === world.tick ? resumen : undefined;
+  return propuestaTrueque(c, a, b, sesion) !== undefined;
 }
 
 /** El contexto con materia de este dueño, o `undefined` si el mundo no tiene motor (leyes encendidas sin él). */
@@ -588,6 +647,9 @@ function deshacerPiernas(c: CtxLeyMateria, hechas: readonly PiernaMovida[]): voi
  * rollback el que falla, lanza un error con ambas causas (`cause.original`, `cause.rollback`): la materia no se pierde en silencio.
  */
 export function trocarMaterialMismoDueno(world: World, a: Person, b: Person): boolean {
+  const personas = sesionesTrueque.get(world)?.personas;
+  personas?.delete(a);
+  personas?.delete(b);
   const c = contextoDeTrueque(world), prop = c && propuestaTrueque(c, a, b);
   if (!c || !prop) return false;
   const hechas: PiernaMovida[] = [];

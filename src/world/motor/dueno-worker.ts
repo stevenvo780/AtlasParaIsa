@@ -122,6 +122,7 @@ export function crearDueno(hilo: Hilo, datos: DatosDueno, puertoCorte?: MessageP
   const piezas: PiezasDueno = {
     hilo, hilos: datos.hilos, buzones: null, buzon: conectarBuzon(datos.buzones, hilo, azar), libros: datos.libros, contadores,
     registro: new RegistroContenido(datos.registro), azar, control: new Float64Array(datos.control), enlace: datos.enlace,
+    verificarMateria: datos.tabla.verificar,
     materia: datos.sustancias && datos.lotes && datos.desborde ? {
       lotes: PageArena.conectar(datos.lotes), desborde: PageArena.conectar(datos.desborde),
       ...(datos.contenido && { contenido: PageArena.conectar(datos.contenido) }),

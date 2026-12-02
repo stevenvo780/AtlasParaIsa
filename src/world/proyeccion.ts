@@ -14,7 +14,151 @@ import { analyzeTechnologyOrganization } from './technology-organization.js';
 import { whisperView } from './whispers.js';
 import { ctxSi } from './motor/acceso.js';
 import { leyesActivas } from './motor/leyes.js';
-import type { Animal } from './animals.js';
+import { projectAnimal, type Animal } from './animals.js';
+import type { CtxLey, CtxLeyMateria } from './motor/acceso.js';
+import { Rol } from './materia/tipos.js';
+import { estadoObra } from './materia/piezas.js';
+import { deserialize } from 'node:v8';
+import { TipoIntento, type Intento } from './motor/contratos.js';
+import type { Migrante } from './motor/contexto.js';
+
+type PersonaV23 = Pick<PersonView, 'cuerpoVisto' | 'crianza' | 'tecnicaVista'>;
+type AnimalV23 = Pick<ReturnType<typeof projectAnimal>, 'cuerpoVisto' | 'v23'>;
+type TeselaV23 = Pick<Tile, 'mat' | 'T' | 'paved'>;
+export type MundoV23 = Pick<WorldView, 'lotes' | 'sustancias' | 'aire' | 'reaccionObservada' | 'regionesVivas'>;
+/** Solo datos públicos, serializables y del tick del corte; nunca contextos/arenas del dueño. */
+export interface VistasV23Corte {
+  tick: number;
+  personas: [string, PersonaV23][];
+  animales: [string, AnimalV23][];
+  teselas: [string, TeselaV23][];
+  estructuras: [string, Pick<NonNullable<WorldView['structures']>[number], 'piezas' | 'water' | 'food'>][];
+  mundo: MundoV23;
+}
+const vistasCorte = new WeakMap<World, VistasV23Corte>();
+
+export function proyectarPersonaV23(c: CtxLey, p: Person): PersonaV23 {
+  const vista: PersonView = { id: p.id, name: p.name, role: p.role, x: p.x, y: p.y,
+    color: p.color, action: p.action, reason: p.reason, energy: p.energy, hunger: p.hunger,
+    fatigue: p.fatigue, need: p.need, recentMemory: p.recentMemory };
+  for (const ley of leyesActivas(c.params.v23)) ley.proyectar?.persona?.(c, p, vista);
+  return { cuerpoVisto: vista.cuerpoVisto, crianza: vista.crianza, tecnicaVista: vista.tecnicaVista };
+}
+
+export function proyectarAnimalV23(c: CtxLey, a: Animal): AnimalV23 {
+  const vista = projectAnimal(a, c.tick);
+  for (const ley of leyesActivas(c.params.v23)) ley.proyectar?.animal?.(c, a, vista);
+  return { cuerpoVisto: vista.cuerpoVisto, v23: vista.v23 };
+}
+
+/** Ganchos globales sobre una vista vacía y tipada; no calcula estadísticas ni proyecciones heredadas. */
+export function proyectarMundoV23(c: CtxLey, estructuras: WorldView['structures'] = c.mundo.structures): WorldView {
+  const world = c.mundo;
+  const vista: WorldView = { version: PROTOCOL_VERSION, sequence: world.tick, tick: world.tick,
+    day: Math.floor(world.tick / TICKS_PER_DAY) + 1, phase: phaseAt(world.tick), weather: world.weather,
+    width: 0, height: 0, tiles: [], people: [], animals: [], places: [], events: [], memories: [], structures: estructuras };
+  for (const ley of leyesActivas(c.params.v23)) ley.proyectar?.mundo?.(c, vista);
+  if (c.params.v23.materia) {
+    const cm = c as CtxLeyMateria;
+    // Técnica proyecta Objetos y mundo proyecta fuegos. Cadáveres y piezas sueltas tienen roles propios.
+    const instaladas = new Set(world.structures.flatMap(s => estadoObra(s)?.piezas.map(p => p.lote) ?? []));
+    const lotes = vista.lotes ??= [], sustancias = vista.sustancias ??= [];
+    const conocidas = new Set(sustancias.map(s => s.id));
+    let refs = new Float64Array(32);
+    for (const t of world.tiles) {
+      const celda = c.terreno.celda(t.x, t.y);
+      if (celda < 0 || c.terreno.duenoChunk[c.terreno.chunkDe(celda)] !== c.hilo) continue;
+      for (const rol of [Rol.Cadaver, Rol.Pieza]) {
+        let n = cm.materia.lotes(celda, rol, refs);
+        if (n > refs.length) { refs = new Float64Array(n); n = cm.materia.lotes(celda, rol, refs); }
+        for (let i = 0; i < n; i++) {
+          if (rol === Rol.Pieza && instaladas.has(refs[i]!)) continue;
+          const v = cm.materia.vista(refs[i]!);
+          if (!(v.masa > 0)) continue;
+          lotes.push({ x: t.x, y: t.y, rol: rol === Rol.Cadaver ? 'cadaver' : 'pieza',
+            forma: v.forma, principal: v.principal, masa: v.masa, T: v.T });
+          if (v.principal && !conocidas.has(v.principal)) {
+            const s = cm.quimica.sustancia(v.principal);
+            sustancias.push({ id: s.id, clase: s.clase, atomos: [...s.atomos], enlaces: [...s.enlaces], masa: s.masa, prop: s.prop });
+            conocidas.add(s.id);
+          }
+        }
+      }
+    }
+  }
+  return vista;
+}
+
+/** Captura durante una barrera que ya iba a reunir el mundo, nunca provoca una nueva reunión. */
+export function capturarVistasV23(world: World): VistasV23Corte | undefined {
+  const c = ctxSi(world);
+  if (!c) return vistasCorte.get(world);
+  const ganchos = leyesActivas(c.params.v23).flatMap(ley => ley.proyectar ? [ley.proyectar] : []);
+  if (!ganchos.length) return undefined;
+  const vista = proyectarMundoV23(c);
+  const { lotes, sustancias, aire, reaccionObservada } = vista;
+  const personas = new Map(world.people.map(p => [p.id, p])), animales = new Map(world.animals.map(a => [a.id, a]));
+  // F6 ya retiró del array a los migrantes; el corte los incorpora después de `reunir`.
+  // La barrera permite leer sus lotes compartidos antes de F1, aunque el dueño de origen ya los haya cedido.
+  const dueno = c as CtxLey & Partial<{ pendientes(): readonly Intento[] }>;
+  const materia = (c as Partial<CtxLeyMateria>).materia;
+  if (materia && dueno.pendientes) for (const i of dueno.pendientes()) {
+    if (i.tipo !== TipoIntento.Migrante || !i.bytes) continue;
+    const m = deserialize(i.bytes) as Migrante;
+    for (const p of m.tipo === 'chunk' ? m.personas.map(p => p.persona) : m.persona ? [m.persona.persona] : [])
+      if (p.cuerpo) personas.set(p.id, p);
+    for (const a of m.tipo === 'chunk' ? m.animals : m.animal ? [m.animal.animal] : [])
+      if (a.cuerpo) animales.set(a.id, a);
+  }
+  // El transporte ya serializa al terminar esta barrera: no duplica primero todo el corte remoto.
+  // El coordinador separa sus referencias vivas en `reunir`, una sola vez.
+  return { tick: world.tick,
+    personas: ganchos.some(g => g.persona) ? [...personas.values()].map(p => [p.id, proyectarPersonaV23(c, p)]) : [],
+    animales: ganchos.some(g => g.animal) ? [...animales.values()].map(a => [a.id, proyectarAnimalV23(c, a)]) : [],
+    teselas: ganchos.some(g => g.tesela) ? world.tiles.map(t => {
+      const v = projectTile(t);
+      for (const gancho of ganchos) gancho.tesela?.(c, t, v);
+      return [`${t.x},${t.y}`, { mat: v.mat, T: v.T, paved: v.paved }];
+    }) : [], estructuras: (vista.structures ?? []).map(s => [s.id, { piezas: s.piezas, water: s.water, food: s.food }]),
+    mundo: { lotes, sustancias, aire, reaccionObservada, regionesVivas: Object.keys(world.chunks).sort() },
+  };
+}
+
+/** Reduce las vistas públicas de todos los dueños, preservando la observación más reciente. */
+export function conservarVistasV23(world: World, partes: readonly (VistasV23Corte | undefined)[]): void {
+  const vigentes = partes.filter((p): p is VistasV23Corte => p !== undefined && p.tick === world.tick);
+  if (!vigentes.length) return;
+  const sustancias = new Map(vigentes.flatMap(p => p.mundo.sustancias ?? []).map(s => [s.id, s]));
+  const reaccionObservada = vigentes.flatMap(p => p.mundo.reaccionObservada ? [p.mundo.reaccionObservada] : [])
+    .sort((a, b) => b.tick - a.tick)[0];
+  vistasCorte.set(world, { tick: world.tick,
+    personas: vigentes.flatMap(p => p.personas), animales: vigentes.flatMap(p => p.animales),
+    teselas: vigentes.flatMap(p => p.teselas), estructuras: vigentes.flatMap(p => p.estructuras),
+    mundo: { lotes: vigentes.flatMap(p => p.mundo.lotes ?? []), sustancias: [...sustancias.values()],
+      aire: Object.assign({}, ...vigentes.map(p => p.mundo.aire)), reaccionObservada,
+      regionesVivas: Object.keys(world.chunks).sort() },
+  });
+}
+
+/** Reaplica solo campos públicos, sin enlazar un contexto mutable a una instantánea. */
+export function aplicarVistasV23(world: World, vista: WorldView): void {
+  const datos = vistasCorte.get(world);
+  if (!datos || datos.tick !== world.tick) return;
+  const personas = new Map(datos.personas), animales = new Map(datos.animales);
+  const estructuras = new Map(datos.estructuras);
+  for (const p of vista.people) Object.assign(p, structuredClone(personas.get(p.id) ?? {}));
+  for (const a of vista.animals ?? []) Object.assign(a, structuredClone(animales.get(a.id) ?? {}));
+  vista.structures = vista.structures?.map(s => ({ ...s, ...structuredClone(estructuras.get(s.id) ?? {}) }));
+  Object.assign(vista, structuredClone(datos.mundo));
+  const teselas = new Map(datos.teselas);
+  for (const t of vista.tiles) Object.assign(t, structuredClone(teselas.get(`${t.x},${t.y}`) ?? {}));
+}
+
+/** Variante por lote para la emisión separada de teselas del servidor. */
+export function teselasV23DelCorte(world: World): ReadonlyMap<string, TeselaV23> | undefined {
+  const datos = vistasCorte.get(world);
+  return datos?.tick === world.tick ? new Map(datos.teselas) : undefined;
+}
 
 const clamp = (n: number, max = 1): number => Math.max(0, Math.min(max, n));
 // El coste escalar de trabajo de una pieza material es uno. La vista no necesita abrir los lotes del dueño.
@@ -192,6 +336,7 @@ export function projectWorld(world: World, viewport?: Viewport, context: WorldCo
     if (origen) for (const l of ganchos) l.animal?.(c, origen, a);
   }
   if (c) for (const l of ganchos) l.mundo?.(c, vista);
+  if (!c) aplicarVistasV23(world, vista);
   return vista;
 }
 

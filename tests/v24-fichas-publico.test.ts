@@ -24,11 +24,7 @@ test('la columna del fotograma no fabrica un cuerpo de ceros', () => {
   assert.equal(cuerpoDeColumna(undefined, { masa: 0, principal: 0, carga: 0, T: 0 }), undefined);
   assert.equal(cuerpoDeColumna(undefined, { masa: Number.NaN, principal: 0 }), undefined);
   const parcial = cuerpoDeColumna(undefined, { masa: 12.5, principal: 7, carga: 0, T: 310 });
-  assert.equal(parcial?.masa, 12.5);
-  assert.equal(parcial?.principal, 7);
-  assert.equal(parcial?.carga, 0);
-  assert.equal(parcial?.reserva, undefined);
-  assert.equal(parcial?.agua, undefined);
+  assert.equal(parcial, undefined, 'una cinta antigua sin base completa no inventa masa adulta ni compartimentos');
   const previo = cuerpoDeColumna({ masa: 32, masaAdulta: 45, reserva: 0.5, agua: 0.5, digestivo: 0, carga: 0, T: 300, principal: 12 }, { masa: 32.25, principal: 0, T: 301 });
   assert.equal(previo?.masa, 32.25);
   assert.equal(previo?.principal, 12);
@@ -73,10 +69,7 @@ test('la cinta entrega el cuerpo y la sustancia del mismo tick, y no los inventa
   const conDato = fotogramaAVista(vista, { ...base, tick: 40, organismos: fila(12.5, 7, 1.25, 310) }, campos, 1);
   const persona = conDato.vista.people[0]!;
   assert.equal(persona.id, 'ada');
-  assert.equal(persona.cuerpoVisto?.masa, 12.5);
-  assert.equal(persona.cuerpoVisto?.principal, 7);
-  assert.equal(persona.cuerpoVisto?.carga, 1.25);
-  assert.equal(persona.cuerpoVisto?.reserva, undefined);
+  assert.equal(persona.cuerpoVisto, undefined, 'las columnas parciales no se presentan como un cuerpo completo');
   assert.equal(conDato.vista.sustancias?.some(s => s.id === 7), true);
   assert.equal(conDato.catalogo.at(-1)?.t, 40);
 
@@ -87,6 +80,17 @@ test('la cinta entrega el cuerpo y la sustancia del mismo tick, y no los inventa
   const sigue = fotogramaAVista(vista, { ...base, tick: 41, completo: true, organismos: fila(12.5, 7, 1.25, 310) }, campos.filter(s => s.tipo !== 'sustancia'), 3);
   assert.equal(sigue.vista.sustancias?.some(s => s.id === 7), true);
   assert.equal(sigue.vista.tick, 41);
+
+  const completa = { masa: 12, masaAdulta: 45, reserva: 0.5, agua: 0.5, digestivo: 0,
+    carga: 0, T: 300, principal: 7, embrion: { masa: 1, m0: 3, otro: 42 } };
+  for (const cuerpo of [completa, JSON.parse('{"masa":12,"principal":7}')]) {
+    const corte = fotogramaAVista(estadoVista(1), { ...base, tick: 42, organismos: fila(12.5, 7, 1.25, 310) },
+      campos.map(s => s.tipo === 'persona' ? { ...s, vista: { ...s.vista!, cuerpoVisto: cuerpo } } : s), 4);
+    if (cuerpo === completa) {
+      assert.equal(corte.vista.people[0]!.cuerpoVisto?.masaAdulta, 45);
+      assert.deepEqual(corte.vista.people[0]!.cuerpoVisto?.embrion, completa.embrion);
+    } else assert.equal(corte.vista.people[0]!.cuerpoVisto, undefined, 'tampoco conserva una base histórica parcial');
+  }
 });
 
 test('la técnica sobre lotes se dice con sus pasos y no se cruza con el catálogo legado', () => {

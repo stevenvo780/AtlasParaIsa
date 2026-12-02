@@ -17,6 +17,7 @@ import type { World } from '../mundo/tipos.js';
 import { boundParamsOf, setParams } from '../params.js';
 import { bindWorldContext, worldContext } from '../spatial.js';
 import type { TipoId } from './contadores.js';
+import { capturarVistasV23, conservarVistasV23, type VistasV23Corte } from '../proyeccion.js';
 
 /** Campos que cada dueño acumula sobre la copia de la cabecera. */
 const ADITIVOS = ['totals', 'demographyDynamics', 'animalDynamics', 'inventionDynamics', 'technology', 'chemistry',
@@ -29,7 +30,10 @@ const DEL_COORDINADOR = ['legacy', 'retiredLegacy', 'retiredChunks'] as const sa
 const CAMPOS_BASE = [...UNIDAS, ...ADITIVOS] as const;
 const CAMPOS_PARTE = ['tick', 'tiles', 'people', 'animals', 'structures', 'chunks', ...ADITIVOS, ...UNIDAS, ...DEL_COORDINADOR] as const;
 type TecnologiaSinCheckpoint = Omit<World['technology'], 'checkpoint'>;
-export type ParteMundo = Pick<World, Exclude<typeof CAMPOS_PARTE[number], 'technology'>> & { technology: TecnologiaSinCheckpoint };
+export type ParteMundo = Pick<World, Exclude<typeof CAMPOS_PARTE[number], 'technology'>> & {
+  technology: TecnologiaSinCheckpoint;
+  vistasV23?: VistasV23Corte;
+};
 export type BaseReunion = Pick<World, typeof CAMPOS_BASE[number]>;
 
 export function sinCheckpointTecnologia(tech: World['technology'] | undefined): TecnologiaSinCheckpoint | undefined {
@@ -40,11 +44,12 @@ export function sinCheckpointTecnologia(tech: World['technology'] | undefined): 
 
 /** Selecciona lo que se reúne en el coordinador sin copiar los valores que serializará V8. */
 export function parteCorteDe(mundo: World): ParteMundo {
-  const parte = Object.fromEntries(CAMPOS_PARTE
+  const parte: ParteMundo = Object.fromEntries(CAMPOS_PARTE
     .filter(campo => Object.hasOwn(mundo, campo))
-    .map(campo => [campo, mundo[campo]])) as ParteMundo;
+    .map(campo => [campo, mundo[campo]])) as Omit<ParteMundo, 'vistasV23'>;
   const tecnologia = sinCheckpointTecnologia(mundo.technology);
   if (tecnologia) parte.technology = tecnologia;
+  parte.vistasV23 = capturarVistasV23(mundo);
   return parte;
 }
 
@@ -148,5 +153,6 @@ export function reunir(coordinador: World, cabecera: BaseReunion, partes: readon
   const params = boundParamsOf(coordinador);
   if (params) setParams(mundo, params);
   bindWorldContext(mundo, worldContext(coordinador));
+  conservarVistasV23(mundo, [structuredClone(capturarVistasV23(coordinador)), ...partes.map(p => p.vistasV23)]);
   return mundo;
 }

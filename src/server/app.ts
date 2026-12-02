@@ -590,7 +590,9 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   if (!Number.isSafeInteger(maxTicksSolapados) || maxTicksSolapados < 0)
     throw new Error('El adelanto de guardado debe ser una cantidad entera no negativa de ticks.');
   const config = baseConfig
-    ? { ...baseConfig, confirmarGuardadoVivo, solapeGuardado: maxTicksSolapados > 0, basePesosCorte } : undefined;
+    ? { ...baseConfig, confirmarGuardadoVivo, solapeGuardado: maxTicksSolapados > 0, basePesosCorte,
+      // El corte transferible lleva las vistas públicas V23 de todos los dueños, además del World reunido.
+      ...(baseConfig.hilos !== 1 ? { instantaneaTransferible: true } : {}) } : undefined;
   const conDuenos = usaMotor && config!.hilos !== 1;
   if (!gateway && options.guardadoEnHilo && (!conDuenos || !confirmarGuardadoVivo || !config?.instantaneaTransferible
     || !ley(world, 'guardadoCompleto') || store.path === ':memory:')) {

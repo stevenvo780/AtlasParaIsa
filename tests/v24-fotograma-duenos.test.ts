@@ -133,7 +133,7 @@ test('emisionFotogramaDuenos está desactivada por defecto', async t => {
 function cotejarEmision(t: TestContext, directos: boolean): void {
   const params = parseParams({ v23: { ...escalon('duenos'), fotograma: true } });
   const mundo = createWorld(17, params);
-  const motor = crearMotor(mundo, { ...unSoloDueno(17), hilos: 2, emisionFotogramaDuenos: true });
+  const motor = crearMotor(mundo, { ...unSoloDueno(17), hilos: 2, emisionFotogramaDuenos: true, instantaneaTransferible: true });
   t.after(() => motor.cerrar());
   const descriptor: DescriptorEnlace = crearDescriptor(directos ? 0 : undefined);
   const lotes = new Map<bigint, SucesosFotogramaDirectos>();
@@ -958,7 +958,7 @@ test('cruce F6 de fauna realmente aceptado mantiene paridad exacta en origen, de
   }
   syncFauna(mundo.tiles, mundo.animals);
 
-  const motor = crearMotor(mundo, { ...unSoloDueno(17), hilos: 2, emisionFotogramaDuenos: true });
+  const motor = crearMotor(mundo, { ...unSoloDueno(17), hilos: 2, emisionFotogramaDuenos: true, instantaneaTransferible: true });
   t.after(() => motor.cerrar());
   const descriptor = crearDescriptor(32 * 1024 * 1024);
   const enlace = enlaceCinta(descriptor);

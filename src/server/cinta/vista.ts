@@ -105,8 +105,8 @@ function aplicarSucesos(e: CacheVista, sucesos: readonly SucesoFotograma[], t: n
   return { hitos, catalogo };
 }
 
-function cuerpoEmitido(cuerpo: ReturnType<typeof cuerpoDeColumna>): { cuerpoVisto: NonNullable<ReturnType<typeof cuerpoDeColumna>> } | Record<string, never> {
-  return cuerpo ? { cuerpoVisto: cuerpo } : {};
+function cuerpoEmitido(cuerpo: ReturnType<typeof cuerpoDeColumna>): { cuerpoVisto: ReturnType<typeof cuerpoDeColumna> } {
+  return { cuerpoVisto: cuerpo };
 }
 
 function organismos(e: CacheVista, f: Fotograma): { people: PersonView[]; animals: AnimalView[] } {

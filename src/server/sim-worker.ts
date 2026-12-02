@@ -1,4 +1,4 @@
-import { progresoConstruccion, projectChemistry, projectPaving } from '../world/proyeccion.js';
+import { aplicarVistasV23, teselasV23DelCorte, progresoConstruccion, projectChemistry, projectPaving } from '../world/proyeccion.js';
 import { publicGeologyKey } from '../shared/chemistry.js';
 import { PROTOCOL_VERSION, type PersonDetail, type PersonView, type Tile, type Viewport, type WorldView } from '../shared/types.js';
 import type { TechnologyState } from '../shared/technology.js';
@@ -182,9 +182,10 @@ function projectMirror(world: World, context: WorldContext, options: MirrorProje
     technology: projectTechnology(world, peopleInView), organization: (({ resources: _resources, ...summary }) => structuredClone(summary))(organization!.value),
     ...(world.chemistry ? { chemistry: projectChemistry(world) } : {}),
     ...(world.whispers?.length ? { whispers: world.whispers.map(whisperView) } : {}),
-    demography: {deaths:world.demographyDynamics.deaths,causes:{...world.demographyDynamics.causes},recent:world.legacy.slice(0,32).map(p=>({id:p.id,name:p.name,generation:p.generation,parents:[...p.parents],bornAt:p.bornAt,diedAt:p.diedAt,cause:p.cause}))},
+    demography: {deaths:world.demographyDynamics.deaths,causes:{...world.demographyDynamics.causes},recent:[...world.legacy].sort((a,b)=>b.diedAt-a.diedAt).slice(0,32).map(p=>({id:p.id,name:p.name,generation:p.generation,parents:[...p.parents],bornAt:p.bornAt,diedAt:p.diedAt,cause:p.cause}))},
   };
   if (ctx) for (const gancho of ganchos) gancho.mundo?.(ctx, view);
+  else if (options.v23) aplicarVistasV23(world, view);
   return view;
 }
 
@@ -196,10 +197,12 @@ export function teselasParaEmision(world: World): Map<string, Tile[]> {
   const chunks = new Map<string, Tile[]>();
   const fast = residentFastAccess(world.tiles);
   const ctx = ctxSi(world);
+  const proyectadas = !ctx ? teselasV23DelCorte(world) : undefined;
   const ganchos = ctx ? leyesActivas(paramsOf(world).v23).flatMap(ley => ley.proyectar?.tesela ? [ley.proyectar.tesela] : []) : [];
   for (const tesela of world.tiles) {
     const vista = projectMirrorTile(tesela, fast);
     if (ctx) for (const decorar of ganchos) decorar(ctx, tesela, vista);
+    else if (proyectadas) Object.assign(vista, proyectadas.get(`${tesela.x},${tesela.y}`));
     const key = `${Math.floor(vista.x / 16)},${Math.floor(vista.y / 16)}`;
     const chunk = chunks.get(key);
     if (chunk) chunk.push(vista);

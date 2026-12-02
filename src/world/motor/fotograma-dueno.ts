@@ -23,7 +23,7 @@ import type {
 } from '../../shared/fotograma.js';
 import type { AnimalSpecies, BlueprintView, StructureView } from '../../shared/life.js';
 import type { TechnologyKnowledge } from '../../shared/technology.js';
-import type { MemoryView, PersonView, PlaceView, Tile } from '../../shared/types.js';
+import type { MemoryView, PersonView, PlaceView, Tile, WorldView } from '../../shared/types.js';
 import type { DivineWhisper } from '../../shared/worldmap.js';
 import { lecturaResidente } from '../agua.js';
 import { especieVisual, projectAnimal } from '../animals.js';
@@ -35,7 +35,8 @@ import { tecnicaVisible } from '../../shared/tecnica-visible.js';
 import { selloObra, vistaEstructuraLenta } from '../materia/piezas.js';
 import { leerReceta } from '../materia/proceso.js';
 import { projectCraft } from '../projection.js';
-import { progresoConstruccion, projectTile, specialty } from '../proyeccion.js';
+import { progresoConstruccion, projectTile, specialty, proyectarPersonaV23, proyectarAnimalV23, proyectarMundoV23, type MundoV23 } from '../proyeccion.js';
+import { reaccionObservadaDe } from '../materia/reaccion-observada.js';
 import type { Person, World } from '../mundo/tipos.js';
 import type { OrganismosMundo } from '../soa/organismos-mundo.js';
 import { PAGE_SIDE } from '../soa/region.js';
@@ -162,7 +163,10 @@ export interface ResumenFotoDueno {
   };
   readonly stats: ResumenStatsDueno;
   readonly diversidad?: ParcialDiversidad;
-  /** Solo dueño 0: habitantes con inventario o residuo técnico no vacío antes de `emigrar`. */
+  /** Observación pública de este dueño; el coordinador elige la más reciente. */
+  readonly reaccionObservada?: WorldView['reaccionObservada'];
+  readonly mundoV23?: MundoV23;
+  /** Habitantes con inventario o residuo técnico no vacío antes de `emigrar`, en todos los dueños. */
   readonly actoresConInventario?: readonly {
     readonly id: string;
     readonly x: number;
@@ -373,9 +377,6 @@ function esCompatRemoto(
   if (hilo === 0) return false;
   if (!isDeepStrictEqual(sinCheckpointTecnologiaFoto(m.technology), tecnologiaInicial)) return true;
   for (const p of personasVivas) {
-    if (p.technology.items.length > 0) return true;
-    const r = p.technology.residue;
-    if (r.wood !== 0 || r.stone !== 0 || r.water !== 0) return true;
     if (p.compounds?.length) return true;
   }
   for (const s of estructurasVivas) {
@@ -409,6 +410,9 @@ export class EmisorFotoDueno {
   #obras = new Map<string, { sello: string; condition: number; water: number; food: number; uses: number; vista: StructureView }>();
   #resyncVisto = 0;
   #trasFallback = false;
+
+  /** Diagnóstico acotado del acumulador de vistas, sin exponer las piezas ni las firmas. */
+  get obrasEnCache(): number { return this.#obras.size; }
 
   constructor(cabecera: World, opciones: { limiteBytes?: number } = {}) {
     this.#limiteBytes = Math.max(1, opciones.limiteBytes ?? LIMITE_BYTES_FOTO_DUENO_DEFECTO);
@@ -472,7 +476,7 @@ export class EmisorFotoDueno {
     if (!('materia' in c) || !(c as CtxLeyMateria).materia) return s;
     const ley = c as CtxLeyMateria;
     const sello = selloObra(ley, s);
-    if (!sello) return s;
+    if (!sello) { this.#obras.delete(s.id); return c.params.v23.obra ? { ...s, piezas: [] } : s; }
     const previa = this.#obras.get(s.id);
     if (previa && previa.sello === sello && previa.condition === s.condition && previa.water === s.water && previa.food === s.food && previa.uses === s.uses) return previa.vista;
     const vista = vistaEstructuraLenta(ley, s);
@@ -519,6 +523,8 @@ export class EmisorFotoDueno {
       if (retiraPos(s.x, s.y)) continue;
       estructurasVivas.push(s);
     }
+    const obrasVivas = new Set(estructurasVivas.map(s => s.id));
+    for (const id of this.#obras.keys()) if (!obrasVivas.has(id)) this.#obras.delete(id);
 
     const compatFallback = esCompatRemoto(c.hilo, m, this.#tecnologiaInicial, this.#quimicaInicial, personasVivas, estructurasVivas);
     if (compatFallback) {
@@ -577,6 +583,7 @@ export class EmisorFotoDueno {
         const uid = p.uid!;
         uidsPersonasVivas.add(uid);
         const { vista, textos } = proyectarPersonaLenta(m, p, cuerpo);
+        Object.assign(vista, proyectarPersonaV23(c, p));
         if (p.technology.tecnica) vista.tecnicaVista = tecnicaVisible(p.technology.tecnica, id => leerReceta(c.globales.registro, id));
         const suceso: SucesoFotograma = { tipo: 'persona', id: String(uid), vista };
         const bytes = serialize(suceso);
@@ -623,6 +630,7 @@ export class EmisorFotoDueno {
         const uid = a.uid!;
         uidsAnimalesVivos.add(uid);
         const { vista, reason } = proyectarAnimalLento(a, m.tick);
+        Object.assign(vista, proyectarAnimalV23(c, a));
         const suceso: SucesoFotograma = { tipo: 'animal', id: String(uid), vista };
         const bytes = serialize(suceso);
         const firmaVista = firmaDeBytes(bytes);
@@ -739,9 +747,17 @@ export class EmisorFotoDueno {
       };
     }
 
+    const resumen = this.#resumenDueno(c, personasVivas, animalesVivos, estructurasVivas, retiraPos, conCaras);
+    // También los lotes visibles y la atmósfera están sujetos al presupuesto de transferencia.
+    presupuesto.usados += serialize(resumen).byteLength;
+    if (presupuesto.usados > presupuesto.limite) return {
+      hilo: c.hilo, tick: c.tick, desbordado: true, compatFallback: false, trasFallback,
+      bytes: 0, bajasBloques: BLOQUES_VACIOS, altasBloques: BLOQUES_VACIOS,
+      paginasEscritas: [], estructurasAltasIds: [], estructurasBajasIds: [],
+      crucesFaunaSalientes: [], paginasPendientesCruce: [], resumen: null,
+    };
     const bajasBloques = bajas.sellar();
     const altasBloques = altas.sellar();
-    const resumen = this.#resumenDueno(c, personasVivas, animalesVivos, estructurasVivas, retiraPos, conCaras);
     this.#tentativo = tentativo;
     return {
       hilo: c.hilo, tick: c.tick, desbordado: false, compatFallback: false, trasFallback,
@@ -762,6 +778,8 @@ export class EmisorFotoDueno {
     conCaras: boolean,
   ): ResumenFotoDueno {
     const m = c.mundo, cuerpo = paramsOf(m).cuerpo;
+    // Las piezas de estructuras ya usan la caché #obras; este pase solo obtiene lotes y aire.
+    const { lotes, sustancias, aire } = proyectarMundoV23(c, []);
     const actions: Record<string, number> = {}, biomes: Record<string, number> = {}, features: Record<string, number> = {};
     const generations: Record<string, number> = {}, wildlife: Record<string, number> = {}, structures: Record<string, number> = {};
     const materials = { wood: 0, stone: 0 };
@@ -854,7 +872,7 @@ export class EmisorFotoDueno {
       animalDynamics: { ...m.animalDynamics },
       inventionDynamics: { ...m.inventionDynamics },
       totals: { ...m.totals },
-      legacy: m.legacy.slice(0, 32),
+      legacy: [...m.legacy].sort((a, b) => b.diedAt - a.diedAt).slice(0, 32),
       bajasTick: m.retiredLegacy.filter(p => p.diedAt === m.tick),
       nuevos: {
         places: nuevosDe(this.#baseListas.places, m.places) as PlaceView[],
@@ -869,11 +887,11 @@ export class EmisorFotoDueno {
         neighbors, identities, protectedCount, lifeStage,
       },
       ...(conCaras ? { diversidad: parcialDiversidad(personasVivas) } : {}),
-      ...(c.hilo === 0 ? {
+      reaccionObservada: reaccionObservadaDe((c as Partial<CtxLeyMateria>).materia),
+      mundoV23: { lotes: lotes?.filter(l => !retiraPos(l.x, l.y)), sustancias, aire },
         actoresConInventario: personasVivas
           .filter(p => p.technology.items.length > 0 || p.technology.residue.wood !== 0 || p.technology.residue.stone !== 0 || p.technology.residue.water !== 0)
           .map(p => ({ id: p.id, x: p.x, y: p.y, technology: { items: p.technology.items, residue: p.technology.residue } })),
-      } : {}),
     };
   }
 

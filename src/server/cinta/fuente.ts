@@ -127,7 +127,9 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
       if (vista.structures && ley.materia) {
         vista.structures = vista.structures.map(s => vistaEstructuraLenta(ley, s));
       }
-      const observada = reaccionPublicada(mundo) ?? reaccionObservadaDe(ley.materia);
+      const observada = [vista.reaccionObservada, reaccionPublicada(mundo), reaccionObservadaDe(ley.materia)]
+        .filter((r): r is NonNullable<WorldView['reaccionObservada']> => r !== undefined)
+        .sort((a, b) => b.tick - a.tick)[0];
       if (observada) vista.reaccionObservada = observada;
       const { version: _version, sequence: _sequence, tick: _tick, day: _day, phase: _fase, tiles: _tiles,
         people, animals, places, events, memories, communities, structures, blueprints, technology, organization,
@@ -277,7 +279,7 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
       // Identidades vivas del frente ya publicado (para organización y filtrado de miembros de comunidades).
       const idsVivos = new Set<string>();
       const inventarioPorId = new Map<string, { x: number; y: number; technology: TechnologyOrganizationActor['technology'] }>();
-      for (const a of resumenes[0]!.actoresConInventario ?? []) {
+      for (const a of resumenes.flatMap(r => r.actoresConInventario ?? [])) {
         inventarioPorId.set(a.id, { x: a.x, y: a.y, technology: a.technology });
       }
       const actoresOrg: TechnologyOrganizationActor[] = [];
@@ -413,16 +415,22 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
       const { resources: _resources, ...orgSummary } = analyzeTechnologyOrganization(techSinCheckpoint, actoresOrg, m.tick);
       const organization = structuredClone(orgSummary);
 
-      const recentLegacy = resumenes.flatMap(r => r.legacy).slice(0, 32).map(p => ({
+      const recentLegacy = resumenes.flatMap(r => r.legacy).sort((a, b) => b.diedAt - a.diedAt).slice(0, 32).map(p => ({
         id: p.id, name: p.name, generation: p.generation, parents: [...p.parents],
         bornAt: p.bornAt, diedAt: p.diedAt, cause: p.cause,
       }));
 
-      const reaccionObservada = reaccionObservadaDe((ctxSi(m) as CtxLeyMateria | undefined)?.materia);
+      const reaccionObservada = resumenes.flatMap(r => r.reaccionObservada ? [r.reaccionObservada] : [])
+        .sort((a, b) => b.tick - a.tick)[0];
+      const lotes = resumenes.flatMap(r => r.mundoV23?.lotes ?? []);
+      const sustancias = new Map(resumenes.flatMap(r => r.mundoV23?.sustancias ?? []).map(s => [s.id, s]));
+      const aire = Object.assign({}, ...resumenes.map(r => r.mundoV23?.aire));
       const cabeceraMundo: VistaMundoFotograma = {
         geologyKey: publicGeologyKey(m.seed),
         width: 40, height: 28, originX: 0, originY: 0, infinite: true,
         activeChunks: lote.clavesActivas.size, discoveredChunks, settlementCount,
+        regionesVivas: [...lote.clavesActivas].sort(),
+        lotes, sustancias: [...sustancias.values()], aire,
         stats,
         ...(chemistry ? { chemistry } : {}),
         ...(reaccionObservada ? { reaccionObservada } : {}),

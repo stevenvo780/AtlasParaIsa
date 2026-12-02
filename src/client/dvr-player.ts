@@ -49,11 +49,6 @@ export const DVR_LIMITS = {
   bordeJumpTicks: 120,
   /** Sondeo de `/api/cinta/meta` y fusión de cambios de cámara (ms). */
   metaPollMs: 2000, viewportCoalesceMs: 200,
-  /**
-   * Ya no recorta el reloj visible: un PC a 5 Hz entrega 200 ms y debe contarlos enteros.
-   * La suspensión (pestaña oculta) descarta el hueco en `setPaginaVisible`, no con este tope.
-   */
-  maxDtMs: 100,
   /** Cada cuánto de reproducción se guarda el marcador (ms). */
   marcadorCadaMs: 5000,
   /** Tamaño máximo de la ventana de cámara que se pide, en teselas. */

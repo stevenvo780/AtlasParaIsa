@@ -102,9 +102,6 @@ export class WorldMapCache {
     return summary;
   }
 
-  hasArchived(key: string): boolean { return this.archived.has(key); }
-  getArchived(key: string): WorldMapChunkSummary | undefined { return this.archived.get(key); }
-
   /** Build the complete compact `WorldMapResponse` from chunk summaries + global world markers. */
   buildResponse(input: {
     tick: number;

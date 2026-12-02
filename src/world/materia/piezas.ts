@@ -9,6 +9,7 @@ import { algunoCerca, filtrarCerca } from '../indice-puntos.js';
 import type { Violacion } from '../invariantes.js';
 import type { CtxLey, CtxLeyMateria, Ley } from '../motor/acceso.js';
 import { CHUNK_SIZE } from '../terrain.js';
+import { marcarTesela } from '../soa/barrera-percepcion.js';
 import { fluirCalor } from './fluir.js';
 import { fuegoEn, kappaDeRol, lotesDeCelda } from './ley-mundo.js';
 import { pasoLote, type CtxPaso } from './paso.js';
@@ -61,6 +62,11 @@ export function materializarRefugioInicial(c: CtxLeyMateria, tile: Tile, silice:
   const sustancia = c.quimica.sustancia(silice), cuantos = Math.ceil(AREA_OBRA_M2 * MASA_PORTANTE_KG_M2 / (sustancia.masa / MG_POR_KG));
   const atomos = cuantos * sustancia.atomos.reduce((suma, n) => suma + n, 0);
   c.materia.fuente(lote, Float64Array.of(silice, cuantos, 0, Math.round(T * CAPACIDAD_ATOMO * atomos)), c.libro);
+  tile.terrain = tile.vegetation > 0.35 ? 'meadow' : 'soil';
+  marcarTesela(tile);
+  s.cells ??= [{ x: tile.x, y: tile.y }];
+  delete s.footprint;
+  delete s.site;
   s.obraMaterial = { piezas: [{ x: tile.x, y: tile.y, lote }], pendiente: null, agua: -1, comida: -1, terminada: true };
   c.propio.marcar(c.terreno.chunkDe(celda), true);
 }

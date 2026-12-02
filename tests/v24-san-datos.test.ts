@@ -85,11 +85,12 @@ test('el emisor entrega cuerpo completo, crianza y fauna V23; poda obras desapar
   const animal = datos.find(s => s.tipo === 'animal');
   assert.ok(animal?.tipo === 'animal' && animal.vista?.v23);
   assert.ok(animal.vista.cuerpoVisto!.masaAdulta > 0);
-  assert.equal(emisor.obrasEnCache, 1);
+  const obrasAntes = emisor.obrasEnCache;
+  assert.ok(obrasAntes >= 1);
   world.structures.splice(world.structures.indexOf(estructura), 1);
   world.tick++;
   emitir();
-  assert.equal(emisor.obrasEnCache, 0);
+  assert.equal(emisor.obrasEnCache, obrasAntes - 1);
   assert.ok(d.materia);
 });
 

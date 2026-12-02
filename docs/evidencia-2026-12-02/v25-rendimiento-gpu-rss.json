@@ -1,0 +1,1141 @@
+{
+  "generadoUtc": "2026-12-02T18:44:43.423Z",
+  "commitFinal": "ce98c86",
+  "commitP1": "bd1bb47",
+  "abBenchBitExacto": {
+    "base600_before": {
+      "tick": 600,
+      "violaciones": 0,
+      "duras": 0,
+      "digesto": "8d044275f0602f0fce81ceea6fd0e7ad856f8b8358f80651561e976abd60187c",
+      "perfil": {
+        "msCpuPorTick": 25.410770000000017,
+        "msParedPorTick": 21.82463840000001,
+        "ticksPorSegundo": 45.81977404033414,
+        "cpuPorFaseV23": {
+          "epoca": 0.2562850000000049,
+          "F0": 0.5488966666666467,
+          "F1": 0.12315666666668344,
+          "eco": 6.846866666666689,
+          "F2": 3.321561666666626,
+          "F3-F4": 12.674783333333355,
+          "F5": 0.9386799999999897,
+          "F6": 0.6647850000000024
+        },
+        "cpuPorSubfase": {
+          "maintainRegions": 0.29477999999999527,
+          "fauna": 0.005963333333385398,
+          "encuentros": 0.005056666666636716,
+          "demografia": 0.07266666666665154,
+          "checkpoint": 0.007660000000003985,
+          "muestreo": 0.0031583333333607775
+        },
+        "maxRssMiB": 217.01171875
+      }
+    },
+    "base600_after": {
+      "tick": 600,
+      "violaciones": 0,
+      "duras": 0,
+      "digesto": "8d044275f0602f0fce81ceea6fd0e7ad856f8b8358f80651561e976abd60187c",
+      "perfil": {
+        "msCpuPorTick": 21.486821666666653,
+        "msParedPorTick": 16.86353250166664,
+        "ticksPorSegundo": 59.299556596529754,
+        "cpuPorFaseV23": {
+          "epoca": 0.2409833333333041,
+          "F0": 0.560053333333334,
+          "F1": 0.08881666666667191,
+          "eco": 5.431475000000011,
+          "F2": 3.1122916666666454,
+          "F3-F4": 10.566003333333365,
+          "F5": 0.850133333333312,
+          "F6": 0.5975999999999835
+        },
+        "cpuPorSubfase": {
+          "maintainRegions": 0.28960833333333386,
+          "fauna": 0.003293333333317605,
+          "encuentros": 0.0070883333333241205,
+          "demografia": 0.07145833333335058,
+          "checkpoint": 0.009026666666713557,
+          "muestreo": 0.006239999999981857
+        },
+        "maxRssMiB": 228.16796875
+      }
+    },
+    "n350_600_before": {
+      "tick": 600,
+      "violaciones": 0,
+      "duras": 0,
+      "digesto": "80c6b568d1e5749c12178a4cf434620f6e22f66827ec8646fed45e420355d82c",
+      "perfil": {
+        "msCpuPorTick": 131.47211333333334,
+        "msParedPorTick": 133.3876244783333,
+        "ticksPorSegundo": 7.496947366076185,
+        "cpuPorFaseV23": {
+          "epoca": 0.28438333333322297,
+          "F0": 1.614784999999993,
+          "F1": 0.1648533333331657,
+          "eco": 23.58067833333349,
+          "F2": 13.986921666666598,
+          "F3-F4": 81.17824666666664,
+          "F5": 6.679693333333316,
+          "F6": 3.941443333333356
+        },
+        "cpuPorSubfase": {
+          "maintainRegions": 0.8134899999999882,
+          "fauna": 0.009976666666794738,
+          "encuentros": 0.009236666666559283,
+          "demografia": 0.9289466666667208,
+          "checkpoint": 0.036134999999859474,
+          "muestreo": 0.004811666666811713
+        },
+        "maxRssMiB": 328.78515625
+      }
+    },
+    "n350_600_after": {
+      "tick": 600,
+      "violaciones": 0,
+      "duras": 0,
+      "digesto": "80c6b568d1e5749c12178a4cf434620f6e22f66827ec8646fed45e420355d82c",
+      "perfil": {
+        "msCpuPorTick": 118.69496999999988,
+        "msParedPorTick": 118.08993200833332,
+        "ticksPorSegundo": 8.468122413089647,
+        "cpuPorFaseV23": {
+          "epoca": 0.36932333333329115,
+          "F0": 1.5893766666666758,
+          "F1": 0.22291500000015504,
+          "eco": 19.48901499999992,
+          "F2": 13.3247516666666,
+          "F3-F4": 73.89825166666678,
+          "F5": 6.238221666666591,
+          "F6": 3.5182783333333227
+        },
+        "cpuPorSubfase": {
+          "maintainRegions": 0.7764183333333792,
+          "fauna": 0.006653333333193056,
+          "encuentros": 0.010136666666637288,
+          "demografia": 0.8628250000000397,
+          "checkpoint": 0.02982833333325857,
+          "muestreo": 0.004431666666733918
+        },
+        "maxRssMiB": 393.68359375
+      }
+    }
+  },
+  "cruceCpuVsGpu_n350_preT04": {
+    "cpu_h1": {
+      "tick": 600,
+      "violaciones": 0,
+      "duras": 0,
+      "digesto": null,
+      "perfil": {
+        "msCpuPorTick": 144.37029000000007,
+        "msParedPorTick": 135.1101547683334,
+        "ticksPorSegundo": 7.4013681778001805,
+        "cpuPorFaseV23": {
+          "epoca": 0.28435166666674777,
+          "F0": 1.8034866666666873,
+          "F1": 0.21680000000002678,
+          "eco": 25.512546666666655,
+          "F2": 15.690829999999893,
+          "F3-F4": 88.43841500000009,
+          "F5": 7.5077116666665615,
+          "F6": 4.868344999999904
+        },
+        "cpuPorSubfase": {
+          "maintainRegions": 0.8328350000000286,
+          "fauna": 0.016511666666538454,
+          "encuentros": 0.007399999999672673,
+          "demografia": 1.0796933333333043,
+          "checkpoint": 0.03115333333328029,
+          "muestreo": 0.007086666666553659
+        },
+        "maxRssMiB": 442.453125
+      }
+    },
+    "gpu0_h1": {
+      "tick": 600,
+      "violaciones": 0,
+      "duras": 0,
+      "digesto": null,
+      "perfil": {
+        "msCpuPorTick": 142.11924333333315,
+        "msParedPorTick": 132.3195418300001,
+        "ticksPorSegundo": 7.557462685933177,
+        "cpuPorFaseV23": {
+          "epoca": 0.30510500000004326,
+          "F0": 1.6414000000000992,
+          "F1": 0.21578999999987067,
+          "eco": 22.81292833333331,
+          "F2": 15.813628333333211,
+          "F3-F4": 89.42228000000011,
+          "F5": 7.2644366666667795,
+          "F6": 4.598913333333181
+        },
+        "cpuPorSubfase": {
+          "maintainRegions": 0.7771400000001453,
+          "fauna": 0.008416666666560862,
+          "encuentros": 0.00864333333347948,
+          "demografia": 0.983936666666381,
+          "checkpoint": 0.03618499999995568,
+          "muestreo": 0.008134999999701147
+        },
+        "maxRssMiB": 390.47265625
+      }
+    },
+    "cpu_h4": {
+      "tick": 600,
+      "violaciones": 0,
+      "duras": 0,
+      "digesto": null,
+      "perfil": {
+        "msCpuPorTick": 204.03222333333366,
+        "msParedPorTick": 71.76689628666652,
+        "ticksPorSegundo": 13.934000935550959,
+        "maxRssMiB": 1394.85546875
+      }
+    },
+    "dualgpu_h4": {
+      "tick": 600,
+      "violaciones": 0,
+      "duras": 0,
+      "digesto": null,
+      "perfil": {
+        "msCpuPorTick": 230.59953500000066,
+        "msParedPorTick": 83.66782875499996,
+        "ticksPorSegundo": 11.952025227381561,
+        "maxRssMiB": 926.01171875
+      }
+    }
+  },
+  "cruceCpuVsGpu_n350_postT04": {
+    "cpu_h1": {
+      "tick": 600,
+      "violaciones": 0,
+      "duras": 0,
+      "digesto": null,
+      "perfil": {
+        "msCpuPorTick": 70.0611766666666,
+        "msParedPorTick": 58.79667937333333,
+        "ticksPorSegundo": 17.007763204626492,
+        "cpuPorFaseV23": {
+          "epoca": 0.2544416666666007,
+          "F0": 0.9716533333333306,
+          "F1": 0.09916666666660319,
+          "eco": 11.508534999999988,
+          "F2": 8.599085000000004,
+          "F3-F4": 42.42484000000007,
+          "F5": 3.938423333333321,
+          "F6": 2.2340249999999817
+        },
+        "cpuPorSubfase": {
+          "maintainRegions": 0.4656500000001258,
+          "fauna": 0.010660000000089553,
+          "encuentros": 0.004774999999848433,
+          "demografia": 0.5769466666666816,
+          "checkpoint": 0.024016666666666422,
+          "muestreo": 0.002934999999951439
+        },
+        "maxRssMiB": 398.62890625
+      }
+    },
+    "gpu0_h1": {
+      "tick": 600,
+      "violaciones": 0,
+      "duras": 0,
+      "digesto": null,
+      "perfil": {
+        "msCpuPorTick": 70.85850333333336,
+        "msParedPorTick": 59.650814688333256,
+        "ticksPorSegundo": 16.764230383522055,
+        "cpuPorFaseV23": {
+          "epoca": 0.24597166666666254,
+          "F0": 1.0295299999999952,
+          "F1": 0.12490500000000736,
+          "eco": 10.56053499999994,
+          "F2": 9.547806666666583,
+          "F3-F4": 42.686583333333374,
+          "F5": 4.179081666666739,
+          "F6": 2.45392833333333
+        },
+        "cpuPorSubfase": {
+          "maintainRegions": 0.5053849999999075,
+          "fauna": 0.0046716666665133745,
+          "encuentros": 0.003930000000137094,
+          "demografia": 0.6441816666667978,
+          "checkpoint": 0.025421666666670718,
+          "muestreo": 0.0033749999999747615
+        },
+        "maxRssMiB": 427.65625
+      }
+    },
+    "cpu_h4": {
+      "tick": 600,
+      "violaciones": 0,
+      "duras": 0,
+      "digesto": null,
+      "perfil": {
+        "msCpuPorTick": 114.79946666666663,
+        "msParedPorTick": 35.170011794999986,
+        "ticksPorSegundo": 28.433314319848108,
+        "maxRssMiB": 814.7109375
+      }
+    },
+    "dualgpu_h4": {
+      "tick": 600,
+      "violaciones": 0,
+      "duras": 0,
+      "digesto": null,
+      "perfil": {
+        "msCpuPorTick": 114.8469133333333,
+        "msParedPorTick": 38.606435171666654,
+        "ticksPorSegundo": 25.902417448112438,
+        "maxRssMiB": 884.4453125
+      }
+    }
+  },
+  "rssDiagnosticoWarmVsWarm": [
+    {
+      "phase": "run-start",
+      "seg": 0,
+      "tick": 0,
+      "savedTick": 0,
+      "hz": 0,
+      "stepMs": 0,
+      "p95Ms": 0,
+      "mainProc": {
+        "rssMiB": 276.9,
+        "heapUsedMiB": 18.4,
+        "heapTotalMiB": 53,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 274.9,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 283.7,
+        "pssMiB": 225.9,
+        "anonMiB": 222.5,
+        "fileCleanMiB": 61.1,
+        "dirtyMiB": 222.6,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 0.01,
+        "worldWalMiB": 0.97,
+        "cintaIdxMiB": 0,
+        "cintaWalMiB": 0
+      }
+    },
+    {
+      "phase": "run",
+      "seg": 30,
+      "tick": 1033,
+      "savedTick": 1000,
+      "hz": 16.1,
+      "stepMs": 69.35,
+      "p95Ms": 154.59,
+      "mainProc": {
+        "rssMiB": 737.3,
+        "heapUsedMiB": 18.2,
+        "heapTotalMiB": 20,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 737.3,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 743.1,
+        "pssMiB": 681,
+        "anonMiB": 674.9,
+        "fileCleanMiB": 68.2,
+        "dirtyMiB": 674.9,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 8.67,
+        "worldWalMiB": 16.2,
+        "cintaIdxMiB": 0,
+        "cintaWalMiB": 1.28
+      }
+    },
+    {
+      "phase": "run",
+      "seg": 60,
+      "tick": 1806,
+      "savedTick": 1800,
+      "hz": 53.1,
+      "stepMs": 83.63,
+      "p95Ms": 73.06,
+      "mainProc": {
+        "rssMiB": 835.5,
+        "heapUsedMiB": 18.6,
+        "heapTotalMiB": 20,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 835.4,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 839.6,
+        "pssMiB": 777.5,
+        "anonMiB": 771.3,
+        "fileCleanMiB": 68.2,
+        "dirtyMiB": 771.4,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 11.24,
+        "worldWalMiB": 18.11,
+        "cintaIdxMiB": 0,
+        "cintaWalMiB": 2.38
+      }
+    },
+    {
+      "phase": "run",
+      "seg": 90,
+      "tick": 2834,
+      "savedTick": 2800,
+      "hz": 35.2,
+      "stepMs": 86.76,
+      "p95Ms": 87.95,
+      "mainProc": {
+        "rssMiB": 894.5,
+        "heapUsedMiB": 18.3,
+        "heapTotalMiB": 20.2,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 894.5,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 899,
+        "pssMiB": 836.9,
+        "anonMiB": 830.7,
+        "fileCleanMiB": 68.3,
+        "dirtyMiB": 830.7,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 13.66,
+        "worldWalMiB": 22.83,
+        "cintaIdxMiB": 0,
+        "cintaWalMiB": 3.52
+      }
+    },
+    {
+      "phase": "run",
+      "seg": 120,
+      "tick": 3494,
+      "savedTick": 3400,
+      "hz": 31,
+      "stepMs": 137.27,
+      "p95Ms": 103.27,
+      "mainProc": {
+        "rssMiB": 941.6,
+        "heapUsedMiB": 18.7,
+        "heapTotalMiB": 20.2,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 941.6,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 946.6,
+        "pssMiB": 884.5,
+        "anonMiB": 878.3,
+        "fileCleanMiB": 68.3,
+        "dirtyMiB": 878.3,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 16.75,
+        "worldWalMiB": 22.83,
+        "cintaIdxMiB": 0.31,
+        "cintaWalMiB": 3.95
+      }
+    },
+    {
+      "phase": "run",
+      "seg": 150,
+      "tick": 4110,
+      "savedTick": 4000,
+      "hz": 23.1,
+      "stepMs": 53.67,
+      "p95Ms": 109.09,
+      "mainProc": {
+        "rssMiB": 964.8,
+        "heapUsedMiB": 18.3,
+        "heapTotalMiB": 20.2,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 964.6,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 969.2,
+        "pssMiB": 907.6,
+        "anonMiB": 900.9,
+        "fileCleanMiB": 68.30000000000001,
+        "dirtyMiB": 900.9,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 19.1,
+        "worldWalMiB": 22.83,
+        "cintaIdxMiB": 0.31,
+        "cintaWalMiB": 3.95
+      }
+    },
+    {
+      "phase": "run",
+      "seg": 180,
+      "tick": 4754,
+      "savedTick": 4600,
+      "hz": 24.6,
+      "stepMs": 64.72,
+      "p95Ms": 89.93,
+      "mainProc": {
+        "rssMiB": 952.3,
+        "heapUsedMiB": 18.7,
+        "heapTotalMiB": 20.2,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 952.3,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 956.8,
+        "pssMiB": 894.8,
+        "anonMiB": 888.5,
+        "fileCleanMiB": 68.3,
+        "dirtyMiB": 888.5,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 19.21,
+        "worldWalMiB": 22.83,
+        "cintaIdxMiB": 0.31,
+        "cintaWalMiB": 3.95
+      }
+    },
+    {
+      "phase": "run",
+      "seg": 210,
+      "tick": 5452,
+      "savedTick": 5400,
+      "hz": 32.2,
+      "stepMs": 166.86,
+      "p95Ms": 114.09,
+      "mainProc": {
+        "rssMiB": 971.6,
+        "heapUsedMiB": 18.3,
+        "heapTotalMiB": 20.2,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 970.3,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 975.7,
+        "pssMiB": 914.2,
+        "anonMiB": 907.4,
+        "fileCleanMiB": 68.30000000000001,
+        "dirtyMiB": 907.4,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 22.88,
+        "worldWalMiB": 22.83,
+        "cintaIdxMiB": 0.31,
+        "cintaWalMiB": 3.95
+      }
+    },
+    {
+      "phase": "run",
+      "seg": 241,
+      "tick": 6065,
+      "savedTick": 6000,
+      "hz": 27.7,
+      "stepMs": 164.54,
+      "p95Ms": 147.03,
+      "mainProc": {
+        "rssMiB": 989.7,
+        "heapUsedMiB": 18.7,
+        "heapTotalMiB": 20.2,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 988.8,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 994.8,
+        "pssMiB": 933.3,
+        "anonMiB": 926.5,
+        "fileCleanMiB": 68.30000000000001,
+        "dirtyMiB": 926.6,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 25.14,
+        "worldWalMiB": 23.29,
+        "cintaIdxMiB": 0.46,
+        "cintaWalMiB": 3.95
+      }
+    },
+    {
+      "phase": "run",
+      "seg": 271,
+      "tick": 6705,
+      "savedTick": 6600,
+      "hz": 28.4,
+      "stepMs": 146.43,
+      "p95Ms": 129.95,
+      "mainProc": {
+        "rssMiB": 974.4,
+        "heapUsedMiB": 18.3,
+        "heapTotalMiB": 20.2,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 974.9,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 979,
+        "pssMiB": 917.5,
+        "anonMiB": 910.7,
+        "fileCleanMiB": 68.30000000000001,
+        "dirtyMiB": 910.7,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 25.88,
+        "worldWalMiB": 23.74,
+        "cintaIdxMiB": 0.46,
+        "cintaWalMiB": 3.95
+      }
+    },
+    {
+      "phase": "run",
+      "seg": 301,
+      "tick": 7356,
+      "savedTick": 7200,
+      "hz": 21.9,
+      "stepMs": 56.29,
+      "p95Ms": 111.42,
+      "mainProc": {
+        "rssMiB": 1001.2,
+        "heapUsedMiB": 18.7,
+        "heapTotalMiB": 20.2,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 999.2,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 1005.9,
+        "pssMiB": 944.4,
+        "anonMiB": 937.6,
+        "fileCleanMiB": 68.2,
+        "dirtyMiB": 937.6,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 27.96,
+        "worldWalMiB": 23.74,
+        "cintaIdxMiB": 0.46,
+        "cintaWalMiB": 3.95
+      }
+    },
+    {
+      "phase": "run",
+      "seg": 331,
+      "tick": 7773,
+      "savedTick": 7600,
+      "hz": 22.8,
+      "stepMs": 72.98,
+      "p95Ms": 120.35,
+      "mainProc": {
+        "rssMiB": 1020.4,
+        "heapUsedMiB": 18.2,
+        "heapTotalMiB": 20.2,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 1021.5,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 1024.5,
+        "pssMiB": 963,
+        "anonMiB": 956.2,
+        "fileCleanMiB": 68.30000000000001,
+        "dirtyMiB": 956.2,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 29.23,
+        "worldWalMiB": 23.74,
+        "cintaIdxMiB": 0.46,
+        "cintaWalMiB": 3.95
+      }
+    },
+    {
+      "phase": "run",
+      "seg": 361,
+      "tick": 8417,
+      "savedTick": 8400,
+      "hz": 18.8,
+      "stepMs": 68.24,
+      "p95Ms": 110.17,
+      "mainProc": {
+        "rssMiB": 1022.8,
+        "heapUsedMiB": 18.6,
+        "heapTotalMiB": 20.2,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 1023.9,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 1028,
+        "pssMiB": 966.4,
+        "anonMiB": 959.7,
+        "fileCleanMiB": 68.2,
+        "dirtyMiB": 959.7,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 31.77,
+        "worldWalMiB": 23.74,
+        "cintaIdxMiB": 0.65,
+        "cintaWalMiB": 3.95
+      }
+    },
+    {
+      "phase": "run",
+      "seg": 391,
+      "tick": 9073,
+      "savedTick": 9000,
+      "hz": 25.6,
+      "stepMs": 90.62,
+      "p95Ms": 90.11,
+      "mainProc": {
+        "rssMiB": 1021.3,
+        "heapUsedMiB": 18.2,
+        "heapTotalMiB": 20.2,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 1023.6,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 1026.9,
+        "pssMiB": 965.3,
+        "anonMiB": 958.6,
+        "fileCleanMiB": 68.2,
+        "dirtyMiB": 958.6,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 33.54,
+        "worldWalMiB": 23.74,
+        "cintaIdxMiB": 0.65,
+        "cintaWalMiB": 3.95
+      }
+    },
+    {
+      "phase": "run",
+      "seg": 421,
+      "tick": 9799,
+      "savedTick": 9600,
+      "hz": 26.3,
+      "stepMs": 53.05,
+      "p95Ms": 85.27,
+      "mainProc": {
+        "rssMiB": 1030.5,
+        "heapUsedMiB": 18.6,
+        "heapTotalMiB": 20.2,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 1029.9,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 1034.4,
+        "pssMiB": 972.9,
+        "anonMiB": 966.1,
+        "fileCleanMiB": 68.2,
+        "dirtyMiB": 966.2,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 35.44,
+        "worldWalMiB": 23.74,
+        "cintaIdxMiB": 0.65,
+        "cintaWalMiB": 3.95
+      }
+    },
+    {
+      "phase": "run-end",
+      "seg": 421,
+      "tick": 9799,
+      "savedTick": 9600,
+      "hz": 26.3,
+      "stepMs": 53.05,
+      "p95Ms": 85.27,
+      "mainProc": {
+        "rssMiB": 1030.5,
+        "heapUsedMiB": 18.7,
+        "heapTotalMiB": 20.2,
+        "externalMiB": 4,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 1029.9,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 1034.8,
+        "pssMiB": 973.3,
+        "anonMiB": 966.5,
+        "fileCleanMiB": 68.2,
+        "dirtyMiB": 966.6,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 35.44,
+        "worldWalMiB": 23.74,
+        "cintaIdxMiB": 0.65,
+        "cintaWalMiB": 3.95
+      }
+    },
+    {
+      "phase": "reopen-cold",
+      "seg": 0,
+      "tick": 9800,
+      "savedTick": 9800,
+      "hz": 0,
+      "stepMs": 0,
+      "p95Ms": 0,
+      "mainProc": {
+        "rssMiB": 506.7,
+        "heapUsedMiB": 19.4,
+        "heapTotalMiB": 21.7,
+        "externalMiB": 5.3,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 474,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 512.7,
+        "pssMiB": 453,
+        "anonMiB": 446,
+        "fileCleanMiB": 66.6,
+        "dirtyMiB": 446.1,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 33.52,
+        "worldWalMiB": 25.19,
+        "cintaIdxMiB": 0.79,
+        "cintaWalMiB": 0
+      }
+    },
+    {
+      "phase": "reopen-warm",
+      "seg": 30,
+      "tick": 10197,
+      "savedTick": 10000,
+      "hz": 27.6,
+      "stepMs": 34.97,
+      "p95Ms": 106.39,
+      "mainProc": {
+        "rssMiB": 876,
+        "heapUsedMiB": 19.4,
+        "heapTotalMiB": 21.2,
+        "externalMiB": 5.3,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 873.8,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 880.6,
+        "pssMiB": 818.9,
+        "anonMiB": 812,
+        "fileCleanMiB": 68.6,
+        "dirtyMiB": 812,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 33.52,
+        "worldWalMiB": 25.19,
+        "cintaIdxMiB": 0.79,
+        "cintaWalMiB": 0.87
+      }
+    },
+    {
+      "phase": "reopen-warm",
+      "seg": 60,
+      "tick": 10769,
+      "savedTick": 10600,
+      "hz": 35.5,
+      "stepMs": 66.89,
+      "p95Ms": 106.42,
+      "mainProc": {
+        "rssMiB": 1050.1,
+        "heapUsedMiB": 19.8,
+        "heapTotalMiB": 21.2,
+        "externalMiB": 5.3,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 1050,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 1055.4,
+        "pssMiB": 993.8,
+        "anonMiB": 986.8,
+        "fileCleanMiB": 68.6,
+        "dirtyMiB": 986.9,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 38.13,
+        "worldWalMiB": 25.82,
+        "cintaIdxMiB": 0.79,
+        "cintaWalMiB": 1.91
+      }
+    },
+    {
+      "phase": "reopen-warm",
+      "seg": 90,
+      "tick": 11158,
+      "savedTick": 11000,
+      "hz": 20.8,
+      "stepMs": 31.08,
+      "p95Ms": 136.16,
+      "mainProc": {
+        "rssMiB": 1060.2,
+        "heapUsedMiB": 19.5,
+        "heapTotalMiB": 22.2,
+        "externalMiB": 5.3,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 1057.1,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 1065.7,
+        "pssMiB": 1003.6,
+        "anonMiB": 997.1,
+        "fileCleanMiB": 68.6,
+        "dirtyMiB": 997.1,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 40.16,
+        "worldWalMiB": 36.51,
+        "cintaIdxMiB": 0.79,
+        "cintaWalMiB": 2.87
+      }
+    },
+    {
+      "phase": "reopen-end",
+      "seg": 90,
+      "tick": 11158,
+      "savedTick": 11000,
+      "hz": 20.8,
+      "stepMs": 31.08,
+      "p95Ms": 136.16,
+      "mainProc": {
+        "rssMiB": 1060.2,
+        "heapUsedMiB": 19.5,
+        "heapTotalMiB": 22.2,
+        "externalMiB": 5.3,
+        "arrayBuffersMiB": 0.1,
+        "mallocedMiB": 0.5
+      },
+      "simWorker": {
+        "rssMiB": 1057.1,
+        "heapUsedMiB": 0,
+        "externalMiB": 0
+      },
+      "smaps": {
+        "rssMiB": 1065.7,
+        "pssMiB": 1003.6,
+        "anonMiB": 997.1,
+        "fileCleanMiB": 68.6,
+        "dirtyMiB": 997.1,
+        "swapMiB": 0
+      },
+      "disk": {
+        "worldSqliteMiB": 40.16,
+        "worldWalMiB": 36.51,
+        "cintaIdxMiB": 0.79,
+        "cintaWalMiB": 2.87
+      }
+    }
+  ],
+  "dualGpu5d_ce98c86": {
+    "semilla": 25199,
+    "dias": 5,
+    "violaciones": 0,
+    "duras": 0,
+    "conservacionTodosDiasOk": true,
+    "ultimoDia": {
+      "dia": 5,
+      "tick": 12000,
+      "poblacion": 44,
+      "fauna": 357,
+      "muertesPorCausa": {
+        "starvation": 0,
+        "dehydration": 1,
+        "exposure": 0,
+        "senescence": 0
+      },
+      "faunaDinamica": {
+        "births": 186,
+        "deaths": 64,
+        "predations": 57,
+        "humanHunts": 7,
+        "waterConsumed": 123.48839331000578,
+        "plantConsumed": 248.41707588708545
+      },
+      "estructuras": 374,
+      "comunidades": 3,
+      "totales": {
+        "hunts": 7,
+        "trade": 0,
+        "constructionHelp": 0,
+        "v23CazaKg": 1.9012394269999997
+      }
+    },
+    "perfil": {
+      "msCpuPorTick": 79.06924675000019,
+      "msParedPorTick": 60.524509722499644,
+      "ticksPorSegundo": 16.52223214338993,
+      "maxRssMiB": 867.1640625
+    }
+  },
+  "postT05_ce98c86_n350": {
+    "nota": "Medido en kratos bajo carga concurrente del panel 60d (load ~16,4) para responder salvedad #6 de Claude Opus 5.5 sobre coste de hayTruequeMaterial en choose().",
+    "cpu_h1": {
+      "tick": 600,
+      "violaciones": 0,
+      "duras": 0,
+      "perfil": {
+        "msCpuPorTick": 125.0098049999999,
+        "msParedPorTick": 123.17843246166674,
+        "ticksPorSegundo": 8.118304316879508,
+        "cpuPorFaseV23": {
+          "epoca": 0.4015516666666654,
+          "F0": 1.7029899999999467,
+          "F1": 0.21647833333332547,
+          "eco": 17.246595000000266,
+          "F2": 15.816296666666403,
+          "F3-F4": 77.38295666666669,
+          "F5": 7.371261666666793,
+          "F6": 4.815706666666672
+        },
+        "cpuPorSubfase": {
+          "maintainRegions": 0.838516666666625,
+          "fauna": 0.009090000000081014,
+          "encuentros": 0.0074066666667734656,
+          "demografia": 1.3034416666668014,
+          "checkpoint": 0.045336666666726914,
+          "muestreo": 0.013418333333519286
+        },
+        "maxRssMiB": 366.4765625
+      }
+    },
+    "cpu_h4": {
+      "tick": 600,
+      "violaciones": 0,
+      "duras": 0,
+      "perfil": {
+        "msCpuPorTick": 171.1625783333332,
+        "msParedPorTick": 63.5810960533333,
+        "ticksPorSegundo": 15.72794528677481,
+        "maxRssMiB": 804.234375
+      }
+    }
+  }
+}

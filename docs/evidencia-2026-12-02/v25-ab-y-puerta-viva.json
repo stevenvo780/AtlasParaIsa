@@ -1,0 +1,707 @@
+{
+  "generadoUtc": "2026-12-02T18:44:43.431Z",
+  "commitBase": "7b89da7",
+  "commitAfterAb": "4962ef0",
+  "commitFinal": "ce98c86",
+  "ab15dFedoraH1": {
+    "base": [
+      {
+        "semilla": 19105,
+        "dias": 15,
+        "violaciones": 0,
+        "duras": 0,
+        "conservacionTodosDiasOk": true,
+        "poblacionFin": 63,
+        "nacimientos": 87,
+        "muertes": 38,
+        "muertesPorCausa": {
+          "starvation": 0,
+          "dehydration": 0,
+          "exposure": 18,
+          "senescence": 20
+        },
+        "faunaFin": 204,
+        "faunaMin": 204,
+        "faunaDinamica": {
+          "births": 1090,
+          "deaths": 1707,
+          "predations": 82,
+          "humanHunts": 4,
+          "waterConsumed": 736.3715740344086,
+          "plantConsumed": 944.3062354253409
+        },
+        "estructuras": 156,
+        "comunidades": 3,
+        "totales": {
+          "trade": 0,
+          "constructionHelp": 0,
+          "hunts": 4,
+          "v23CazaKg": 0.8802276569999999,
+          "v23DietaKg": 4748.802383826659,
+          "cooperation": 550,
+          "teaching": 502
+        },
+        "perfil": {
+          "msCpuPorTick": 147.47144288889,
+          "msParedPorTick": 142.8433291771116,
+          "ticksPorSegundo": 7.000676935778351,
+          "cpuPorFaseV23": {
+            "epoca": 0.023310027778497586,
+            "F0": 0.7549486111111693,
+            "F1": 0.15671569444473854,
+            "eco": 30.57533269444333,
+            "F2": 35.65113683333342,
+            "F3-F4": 73.57734469444607,
+            "F5": 3.2965836666668213,
+            "F6": 3.414020194443609
+          },
+          "cpuPorSubfase": {
+            "maintainRegions": 0.14112405555300914,
+            "fauna": 0.008875611112327406,
+            "encuentros": 0.005957805557141948,
+            "demografia": 0.6809711944449168,
+            "checkpoint": 0.010034972221018089,
+            "muestreo": 0.00468208333228933
+          },
+          "maxRssMiB": 621.05859375
+        }
+      },
+      {
+        "semilla": 7,
+        "dias": 15,
+        "violaciones": 0,
+        "duras": 0,
+        "conservacionTodosDiasOk": true,
+        "poblacionFin": 78,
+        "nacimientos": 92,
+        "muertes": 28,
+        "muertesPorCausa": {
+          "starvation": 0,
+          "dehydration": 0,
+          "exposure": 7,
+          "senescence": 21
+        },
+        "faunaFin": 1281,
+        "faunaMin": 320,
+        "faunaDinamica": {
+          "births": 676,
+          "deaths": 299,
+          "predations": 36,
+          "humanHunts": 0,
+          "waterConsumed": 7090.680220229591,
+          "plantConsumed": 6004.315038059923
+        },
+        "estructuras": 31,
+        "comunidades": 4,
+        "totales": {
+          "trade": 0,
+          "constructionHelp": 0,
+          "hunts": 0,
+          "v23DietaKg": 6716.357198980852,
+          "cooperation": 570,
+          "teaching": 526
+        },
+        "perfil": {
+          "msCpuPorTick": 167.17240288888837,
+          "msParedPorTick": 162.28120856852894,
+          "ticksPorSegundo": 6.162142917352719,
+          "cpuPorFaseV23": {
+            "epoca": 0.02089555555562791,
+            "F0": 0.8592440833316992,
+            "F1": 0.2210676111117677,
+            "eco": 34.09052133333396,
+            "F2": 36.8858828888881,
+            "F3-F4": 86.53416566666745,
+            "F5": 3.8955239722226995,
+            "F6": 4.640966249998627
+          },
+          "cpuPorSubfase": {
+            "maintainRegions": 0.12565202777836468,
+            "fauna": 0.009579388889617551,
+            "encuentros": 0.006715749999167681,
+            "demografia": 0.34801930555382793,
+            "checkpoint": 0.010366222221572205,
+            "muestreo": 0.005129083333788698
+          },
+          "maxRssMiB": 646.08984375
+        }
+      },
+      {
+        "semilla": 19101,
+        "dias": 15,
+        "violaciones": 0,
+        "duras": 0,
+        "conservacionTodosDiasOk": true,
+        "poblacionFin": 116,
+        "nacimientos": 137,
+        "muertes": 35,
+        "muertesPorCausa": {
+          "starvation": 0,
+          "dehydration": 0,
+          "exposure": 5,
+          "senescence": 30
+        },
+        "faunaFin": 232,
+        "faunaMin": 229,
+        "faunaDinamica": {
+          "births": 1211,
+          "deaths": 1107,
+          "predations": 323,
+          "humanHunts": 3,
+          "waterConsumed": 3348.6848211401834,
+          "plantConsumed": 3307.122487192088
+        },
+        "estructuras": 145,
+        "comunidades": 3,
+        "totales": {
+          "trade": 0,
+          "constructionHelp": 0,
+          "hunts": 3,
+          "v23CazaKg": 2.382976491,
+          "v23DietaKg": 7572.481823759394,
+          "cooperation": 580,
+          "teaching": 529
+        },
+        "perfil": {
+          "msCpuPorTick": 164.59406730555511,
+          "msParedPorTick": 160.055370883277,
+          "ticksPorSegundo": 6.247837823132261,
+          "cpuPorFaseV23": {
+            "epoca": 0.02271050000017249,
+            "F0": 1.0625829444429793,
+            "F1": 0.18785586111307034,
+            "eco": 45.854859833332426,
+            "F2": 31.404164583333554,
+            "F3-F4": 78.0059921388881,
+            "F5": 4.014694638887487,
+            "F6": 4.018134055556879
+          },
+          "cpuPorSubfase": {
+            "maintainRegions": 0.2556279166644493,
+            "fauna": 0.01047241666639094,
+            "encuentros": 0.00600625000106182,
+            "demografia": 0.7776713888900927,
+            "checkpoint": 0.011806416665040526,
+            "muestreo": 0.005378500001065833
+          },
+          "maxRssMiB": 644.2421875
+        }
+      },
+      {
+        "semilla": 51926,
+        "dias": 15,
+        "violaciones": 0,
+        "duras": 0,
+        "conservacionTodosDiasOk": true,
+        "poblacionFin": 73,
+        "nacimientos": 99,
+        "muertes": 40,
+        "muertesPorCausa": {
+          "starvation": 0,
+          "dehydration": 0,
+          "exposure": 9,
+          "senescence": 31
+        },
+        "faunaFin": 470,
+        "faunaMin": 129,
+        "faunaDinamica": {
+          "births": 271,
+          "deaths": 109,
+          "predations": 70,
+          "humanHunts": 1,
+          "waterConsumed": 3352.705859219397,
+          "plantConsumed": 2935.0805911619746
+        },
+        "estructuras": 160,
+        "comunidades": 5,
+        "totales": {
+          "trade": 0,
+          "constructionHelp": 0,
+          "hunts": 1,
+          "v23CazaKg": 0.520113295,
+          "v23DietaKg": 5435.943940502653,
+          "cooperation": 1050,
+          "teaching": 945
+        },
+        "perfil": {
+          "msCpuPorTick": 94.79078750000038,
+          "msParedPorTick": 91.32348915502779,
+          "ticksPorSegundo": 10.950085342254418,
+          "cpuPorFaseV23": {
+            "epoca": 0.01994824999992373,
+            "F0": 0.6769959444437834,
+            "F1": 0.09447683333413913,
+            "eco": 18.932264416666282,
+            "F2": 14.229052666666648,
+            "F3-F4": 55.83735219444524,
+            "F5": 2.8240875555555105,
+            "F6": 2.1564553611101065
+          },
+          "cpuPorSubfase": {
+            "maintainRegions": 0.15381361110979846,
+            "fauna": 0.007229694444802931,
+            "encuentros": 0.005661583333550538,
+            "demografia": 0.7125657222219005,
+            "checkpoint": 0.00987088889011055,
+            "muestreo": 0.004110055555834126
+          },
+          "maxRssMiB": 555.56640625
+        }
+      }
+    ],
+    "after": [
+      {
+        "semilla": 19105,
+        "dias": 15,
+        "violaciones": 0,
+        "duras": 0,
+        "conservacionTodosDiasOk": true,
+        "poblacionFin": 77,
+        "nacimientos": 100,
+        "muertes": 37,
+        "muertesPorCausa": {
+          "starvation": 0,
+          "dehydration": 0,
+          "exposure": 18,
+          "senescence": 19
+        },
+        "faunaFin": 917,
+        "faunaMin": 303,
+        "faunaDinamica": {
+          "births": 1381,
+          "deaths": 1540,
+          "predations": 159,
+          "humanHunts": 182,
+          "waterConsumed": 1674.4621292558754,
+          "plantConsumed": 2007.0942347049436
+        },
+        "estructuras": 98,
+        "comunidades": 4,
+        "totales": {
+          "trade": 0,
+          "constructionHelp": 2,
+          "hunts": 182,
+          "v23CazaKg": 43.86568693899999,
+          "v23DietaKg": 5172.692684023578,
+          "cooperation": 577,
+          "teaching": 532
+        },
+        "perfil": {
+          "msCpuPorTick": 172.29321288888858,
+          "msParedPorTick": 166.70349400797153,
+          "ticksPorSegundo": 5.99867450859897,
+          "cpuPorFaseV23": {
+            "epoca": 0.026371361113441665,
+            "F0": 1.124283777778155,
+            "F1": 0.2687344722225153,
+            "eco": 37.88656452777721,
+            "F2": 36.95659436111157,
+            "F3-F4": 87.03344605555559,
+            "F5": 4.505124138889508,
+            "F6": 4.4633676388883865
+          },
+          "cpuPorSubfase": {
+            "maintainRegions": 0.26550222222008585,
+            "fauna": 0.012406916666789218,
+            "encuentros": 0.007866888888913726,
+            "demografia": 0.7891432222218315,
+            "checkpoint": 0.012530166666843116,
+            "muestreo": 0.0060507777767482415
+          },
+          "maxRssMiB": 678.05859375
+        }
+      },
+      {
+        "semilla": 7,
+        "dias": 15,
+        "violaciones": 0,
+        "duras": 0,
+        "conservacionTodosDiasOk": true,
+        "poblacionFin": 96,
+        "nacimientos": 111,
+        "muertes": 29,
+        "muertesPorCausa": {
+          "starvation": 0,
+          "dehydration": 0,
+          "exposure": 8,
+          "senescence": 21
+        },
+        "faunaFin": 946,
+        "faunaMin": 377,
+        "faunaDinamica": {
+          "births": 508,
+          "deaths": 176,
+          "predations": 18,
+          "humanHunts": 11,
+          "waterConsumed": 5690.72424757835,
+          "plantConsumed": 4908.355031466464
+        },
+        "estructuras": 64,
+        "comunidades": 4,
+        "totales": {
+          "trade": 0,
+          "constructionHelp": 0,
+          "hunts": 11,
+          "v23CazaKg": 5.8264455349999995,
+          "v23DietaKg": 6016.658061000477,
+          "cooperation": 754,
+          "teaching": 683
+        },
+        "perfil": {
+          "msCpuPorTick": 167.9573798055573,
+          "msParedPorTick": 162.20885521869351,
+          "ticksPorSegundo": 6.164891544618684,
+          "cpuPorFaseV23": {
+            "epoca": 0.024473888886173963,
+            "F0": 0.8844589166685446,
+            "F1": 0.2620795833340753,
+            "eco": 30.120367944443068,
+            "F2": 33.00710983333335,
+            "F3-F4": 94.6675918611135,
+            "F5": 4.382440222219547,
+            "F6": 4.5790761944446885
+          },
+          "cpuPorSubfase": {
+            "maintainRegions": 0.10888374999972993,
+            "fauna": 0.010426999999658543,
+            "encuentros": 0.007487277778890176,
+            "demografia": 0.6999741944448281,
+            "checkpoint": 0.01276680555556527,
+            "muestreo": 0.006420722222012399
+          },
+          "maxRssMiB": 602.328125
+        }
+      },
+      {
+        "semilla": 19101,
+        "dias": 15,
+        "violaciones": 0,
+        "duras": 0,
+        "conservacionTodosDiasOk": true,
+        "poblacionFin": 125,
+        "nacimientos": 130,
+        "muertes": 19,
+        "muertesPorCausa": {
+          "starvation": 0,
+          "dehydration": 0,
+          "exposure": 3,
+          "senescence": 16
+        },
+        "faunaFin": 679,
+        "faunaMin": 144,
+        "faunaDinamica": {
+          "births": 1227,
+          "deaths": 1145,
+          "predations": 379,
+          "humanHunts": 30,
+          "waterConsumed": 3049.1192410148933,
+          "plantConsumed": 3181.834939118276
+        },
+        "estructuras": 179,
+        "comunidades": 2,
+        "totales": {
+          "trade": 6,
+          "constructionHelp": 0,
+          "hunts": 30,
+          "v23CazaKg": 10.947543966,
+          "v23DietaKg": 7746.185400307939,
+          "cooperation": 141,
+          "teaching": 131
+        },
+        "perfil": {
+          "msCpuPorTick": 172.61933286111,
+          "msParedPorTick": 167.53865749108346,
+          "ticksPorSegundo": 5.9687717149889465,
+          "cpuPorFaseV23": {
+            "epoca": 0.029276916666185503,
+            "F0": 1.236502472224653,
+            "F1": 0.23566699999897633,
+            "eco": 51.84376541666678,
+            "F2": 30.63010758333364,
+            "F3-F4": 80.27281258333322,
+            "F5": 4.206244972221933,
+            "F6": 4.136877222220986
+          },
+          "cpuPorSubfase": {
+            "maintainRegions": 0.302071472221514,
+            "fauna": 0.013042972222267597,
+            "encuentros": 0.0071380000011781195,
+            "demografia": 0.7299176944453882,
+            "checkpoint": 0.012996416668836724,
+            "muestreo": 0.006066416666231336
+          },
+          "maxRssMiB": 663.59375
+        }
+      },
+      {
+        "semilla": 51926,
+        "dias": 15,
+        "violaciones": 0,
+        "duras": 0,
+        "conservacionTodosDiasOk": true,
+        "poblacionFin": 96,
+        "nacimientos": 116,
+        "muertes": 34,
+        "muertesPorCausa": {
+          "starvation": 0,
+          "dehydration": 0,
+          "exposure": 5,
+          "senescence": 29
+        },
+        "faunaFin": 790,
+        "faunaMin": 131,
+        "faunaDinamica": {
+          "births": 494,
+          "deaths": 136,
+          "predations": 77,
+          "humanHunts": 16,
+          "waterConsumed": 4095.553789714235,
+          "plantConsumed": 4056.2825099792176
+        },
+        "estructuras": 117,
+        "comunidades": 6,
+        "totales": {
+          "trade": 4,
+          "constructionHelp": 1,
+          "hunts": 16,
+          "v23CazaKg": 11.541596885999999,
+          "v23DietaKg": 5807.841416128399,
+          "cooperation": 839,
+          "teaching": 811
+        },
+        "perfil": {
+          "msCpuPorTick": 137.8390422777773,
+          "msParedPorTick": 132.34656603091696,
+          "ticksPorSegundo": 7.55591950732136,
+          "cpuPorFaseV23": {
+            "epoca": 0.029063722221490878,
+            "F0": 0.9876008611110034,
+            "F1": 0.20056336111101009,
+            "eco": 30.990561916668135,
+            "F2": 21.825799222221654,
+            "F3-F4": 76.3368371388878,
+            "F5": 3.9497749722226985,
+            "F6": 3.4904382777783645
+          },
+          "cpuPorSubfase": {
+            "maintainRegions": 0.2256217222218756,
+            "fauna": 0.010931750000742467,
+            "encuentros": 0.0077226388889999956,
+            "demografia": 0.9039033055562339,
+            "checkpoint": 0.013337027777524352,
+            "muestreo": 0.005967111110535509
+          },
+          "maxRssMiB": 588.9765625
+        }
+      }
+    ]
+  },
+  "determinismoCe98c86": {
+    "semilla": 51926,
+    "hilos": 1,
+    "dias": 2,
+    "ticks": 4800,
+    "digestoR1": "0e222202ed88e5b8818c7300f1c9249fd87bcc154cb9b3066a0ecaed89a17967",
+    "digestoR2": "0e222202ed88e5b8818c7300f1c9249fd87bcc154cb9b3066a0ecaed89a17967",
+    "identico": true,
+    "violaciones": 0
+  },
+  "puertaVivaCe98c86": {
+    "commit": "ce98c86",
+    "startedAt": "2026-12-02T17:44:02.288Z",
+    "samplesRun1": [
+      {
+        "label": "t0+5s",
+        "ts": "2026-12-02T17:44:08.359Z",
+        "rssTreeMiB": 583.4,
+        "tick": 378,
+        "people": 16,
+        "status": "ok"
+      },
+      {
+        "label": "post-e2e",
+        "ts": "2026-12-02T17:44:27.653Z",
+        "rssTreeMiB": 1064.5,
+        "tick": 927,
+        "people": 14,
+        "status": "ok"
+      },
+      {
+        "label": "soak+30s",
+        "ts": "2026-12-02T17:44:57.774Z",
+        "rssTreeMiB": 1060.5,
+        "tick": 1896,
+        "people": 14,
+        "status": "ok"
+      },
+      {
+        "label": "soak+60s",
+        "ts": "2026-12-02T17:45:27.894Z",
+        "rssTreeMiB": 1103.6,
+        "tick": 2763,
+        "people": 12,
+        "status": "ok"
+      },
+      {
+        "label": "soak+90s",
+        "ts": "2026-12-02T17:45:58.014Z",
+        "rssTreeMiB": 1218.7,
+        "tick": 3241,
+        "people": 18,
+        "status": "ok"
+      },
+      {
+        "label": "soak+120s",
+        "ts": "2026-12-02T17:46:28.132Z",
+        "rssTreeMiB": 1324.9,
+        "tick": 3691,
+        "people": 18,
+        "status": "ok"
+      },
+      {
+        "label": "soak+150s",
+        "ts": "2026-12-02T17:46:58.256Z",
+        "rssTreeMiB": 1342.8,
+        "tick": 4094,
+        "people": 19,
+        "status": "ok"
+      }
+    ],
+    "e2e": [
+      {
+        "viewport": "desktop",
+        "size": "1440x900",
+        "canvas": {
+          "found": true,
+          "visibleCount": 4,
+          "totalCount": 4,
+          "main": {
+            "renderer": "webgl2-terrain",
+            "width": 1440,
+            "height": 900,
+            "attrW": 300,
+            "attrH": 150
+          }
+        },
+        "consoleErrors": [],
+        "pageErrors": [],
+        "badResponses": [],
+        "screenshot": "/workspace/AtlasParaIsa-anexo/archivo/v25/puerta-vivo/v25-desktop.png"
+      },
+      {
+        "viewport": "tablet",
+        "size": "768x1024",
+        "canvas": {
+          "found": true,
+          "visibleCount": 4,
+          "totalCount": 4,
+          "main": {
+            "renderer": "webgl2-terrain",
+            "width": 768,
+            "height": 1024,
+            "attrW": 300,
+            "attrH": 150
+          }
+        },
+        "consoleErrors": [],
+        "pageErrors": [],
+        "badResponses": [],
+        "screenshot": "/workspace/AtlasParaIsa-anexo/archivo/v25/puerta-vivo/v25-tablet.png"
+      },
+      {
+        "viewport": "mobile",
+        "size": "390x844",
+        "canvas": {
+          "found": true,
+          "visibleCount": 3,
+          "totalCount": 3,
+          "main": {
+            "renderer": null,
+            "width": 390,
+            "height": 844,
+            "attrW": 390,
+            "attrH": 844
+          }
+        },
+        "consoleErrors": [],
+        "pageErrors": [],
+        "badResponses": [],
+        "screenshot": "/workspace/AtlasParaIsa-anexo/archivo/v25/puerta-vivo/v25-mobile.png"
+      }
+    ],
+    "shutdownRun1Code": 0,
+    "sqliteChecks": {
+      "world": {
+        "exists": true,
+        "ok": true,
+        "result": [
+          "ok"
+        ]
+      },
+      "tapeIdx": {
+        "exists": true,
+        "ok": true,
+        "result": [
+          "ok"
+        ]
+      }
+    },
+    "samplesReopen": [
+      {
+        "label": "reopen-cold+3s",
+        "ts": "2026-12-02T17:47:05.740Z",
+        "rssTreeMiB": 700.2,
+        "tick": 4137,
+        "people": 19
+      },
+      {
+        "label": "reopen-warm+33s",
+        "ts": "2026-12-02T17:47:35.863Z",
+        "rssTreeMiB": 1139.3,
+        "tick": 4570,
+        "people": 19
+      },
+      {
+        "label": "reopen-warm+63s",
+        "ts": "2026-12-02T17:48:05.992Z",
+        "rssTreeMiB": 1251.2,
+        "tick": 4999,
+        "people": 19
+      },
+      {
+        "label": "reopen-warm+93s",
+        "ts": "2026-12-02T17:48:36.125Z",
+        "rssTreeMiB": 1303.9,
+        "tick": 5408,
+        "people": 20
+      }
+    ],
+    "shutdownRun2Code": 0,
+    "errors": [],
+    "finishedAt": "2026-12-02T17:48:37.310Z"
+  },
+  "suitePruebasCe98c86": {
+    "typecheck": "pass",
+    "noUnusedLocalsSrc": 0,
+    "build": "pass (vite 165ms + tsc server)",
+    "npmTestCompleto": {
+      "total": 3493,
+      "pass": 3404,
+      "skip": 84,
+      "failBajoCarga": 5,
+      "duracionSeg": 464.2
+    },
+    "recorridaAislada3ArchivosTiempo": {
+      "total": 39,
+      "pass": 37,
+      "skip": 2,
+      "fail": 0,
+      "regresionesCodigo": 0
+    },
+    "cudaRealKratos": {
+      "total": 25,
+      "pass": 25,
+      "fail": 0
+    }
+  }
+}

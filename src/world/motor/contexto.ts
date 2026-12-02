@@ -27,6 +27,7 @@ import { ArchivoMateriaFria } from '../materia/archivo-frio.js';
 import { codificarEnVuelo, codificarPaginas, decodificarEnVuelo, indexarPaginas, saldoEnVuelo, type GarantiaGuardada, type LoteGuardado } from '../materia/checkpoint.js';
 import { lotesDe } from '../materia/cuerpo.js';
 import { olvidarEstadoMateria, sueloYVidaDormidos } from '../materia/ley-mundo.js';
+import { DESBORDE_POR_DESPERTAR, requiereReservaDormida } from '../materia/continuidad-dormida.js';
 import { plegarLibros, sumarEnVuelo, type TotalesMateria } from '../materia/libro.js';
 import { sustanciasMundo } from '../materia/mundo.js';
 import { cargarSustancias, crearServicioQuimico, serializarSustancias, type ServicioQuimicoImpl } from '../materia/servicio.js';
@@ -575,7 +576,7 @@ export class Dueno implements CtxF0 {
   }
 
   /** F0 (coordinador): la arena de lotes solo crece aquí. Garantiza ranuras para `chunksNuevos` chunks y la holgura. */
-  reservarMateria(chunksNuevos: number): void {
+  reservarMateria(chunksNuevos: number, despertares = 0): void {
     if (!this.#lotes || !this.#desborde || this.hilo !== 0) return;
     const porChunk = chunksNuevos * LOTES_POR_CHUNK_NUEVO;
     const libres = porChunk + Math.max(LOTES_POR_CHUNK_NUEVO, this.#lotes.used);
@@ -583,7 +584,7 @@ export class Dueno implements CtxF0 {
     const contenido = this.#contenido;
     const libresFisicos = contenido ? porChunk + Math.max(LOTES_POR_CHUNK_NUEVO, contenido.used) : libres;
     contenido?.prepararF0(libresFisicos, LOTES_POR_BLOQUE);
-    this.#desborde.prepararF0(Math.max(libresFisicos, this.#desborde.used));
+    this.#desborde.prepararF0(Math.max(libresFisicos, this.#desborde.used) + despertares * DESBORDE_POR_DESPERTAR);
   }
 
   // ── Directorio de identidades ──────────────────────────────────────────────────────────────────────────
@@ -635,7 +636,8 @@ export class Dueno implements CtxF0 {
     for (const chunk of this.#vaciar.splice(0)) terreno.vaciarPagina(chunk);
     const nuevos = this.#pendientes.splice(0);
     if (!nuevos.length) return;
-    this.reservarMateria(nuevos.length);
+    const despertares = nuevos.filter(([, key]) => requiereReservaDormida(m.chunks[key]!, m.tick)).length;
+    this.reservarMateria(nuevos.length, despertares);
     const tileIn = tileLookup(m.tiles), fast = residentFastAccess(m.tiles);
     for (const [chunk, key] of nuevos) {
       terreno.sincronizarPagina(chunk, tileIn, fast);

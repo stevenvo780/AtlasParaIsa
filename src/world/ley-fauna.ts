@@ -616,20 +616,23 @@ function actuar(c: CtxLeyMateria, e: Estado, f: Fila): void {
   const a = f.animal, fa = a.fauna!, cu = a.cuerpo!, d = f.decision, fr = c.frente;
   f.celda = c.terreno.celda(a.x, a.y); f.destino = -1;
   if (f.causaLetal) return;
+  // El archivo conserva la edad activa y los lotes corporales. Incluso al despertar, F4 integra solo el tick
+  // en que actúa el animal. La ventana con que se pone al día su suelo no es tiempo de metabolismo ni gestación.
+  const dtActivo = 1;
   const oxidacion = fa.oxidacion ??= { respiracion: 0, basal: 0 };
-  const desgaste = metabolizar(c, cu, f.celda, 1, a.age,
+  const desgaste = metabolizar(c, cu, f.celda, dtActivo, a.age,
     { pelaje: fa.genoma[GEN.pelaje] ?? 0, acuatico: (fa.genoma[GEN.acuatico] ?? 0) > 0.5, oxidacion });
-  a.age++;
+  a.age += dtActivo;
   if (desgaste && !funcionVitalFauna(c, cu)) {
     f.causaLetal = desgaste;
     if (cu.gestacion && c.materia.vista(cu.gestacion.embrion).masa >= plantillaDe(c, cu).m0) e.partos.push(f);
     return;
   }
   if (cu.gestacion) {
-    const masa = gestar(c, cu, 1, a.age, margenKg(c, e, f, f.celda));
+    const masa = gestar(c, cu, dtActivo, a.age, margenKg(c, e, f, f.celda));
     if (cu.gestacion && masa >= plantillaDe(c, cu).m0) e.partos.push(f);
   }
-  crecer(c, cu, 1, false, a.age);
+  crecer(c, cu, dtActivo, false, a.age);
   contarHuella(e, f, f.celda, masaDe(c, cu));
   fa.miedo = d.miedo; fa.habituacion = d.habituacion; fa.huyeDe = d.huyeDe; fa.persigue = d.presaUid; fa.pareja = d.pareja;
   // Contacto con la presa (posiciones del frente): muerde y no se mueve este tick.

@@ -73,6 +73,24 @@ export function personCraftVisual(person: PersonView, items: readonly ForgedItem
   const phase = best?.chemPhase ?? lot?.phase;
   return { tint, glint: phase === 'smelted' || phase === 'vitrified', packTint: lot?.properties.colorHex, lightPack: (lot?.properties.lightness ?? 0) >= .65 };
 }
+/** V24-1C: el batido de trabajo/cultivo/humo/pastoreo. En vivo manda la cadencia de llegada; con la cinta en marcha
+ * no hay corte fijo de 7 s (el reproductor ya la pausó al pausar): solo mundo pausado o corte la apagan. */
+export function accionActiva(args: { cutArchive: boolean; paused: boolean | undefined; dvrMode: boolean; dvrPlaying: boolean; ahoraMs: number; ultimoFotogramaMs: number; intervaloMs: number }): boolean {
+  if (args.cutArchive || args.paused) return false;
+  if (args.dvrMode) return args.dvrPlaying;
+  return args.ahoraMs - args.ultimoFotogramaMs < Math.max(1200, args.intervaloMs * 2);
+}
+
+/** Acciones que usan herramienta en mano aunque la cinta no traiga inventario forjado. */
+const ACCIONES_DE_OFICIO = new Set(['hunt', 'gather', 'forage', 'farm', 'build', 'repair', 'invent', 'research', 'craft']);
+
+/** V24-1C: con `technology.items` vacío la CNT2 no trae herramienta forjada, pero el habitante que usa técnica V23
+ * (`tecnicaVista` con recetas, proceso o intentos) o está en acción de oficio sí trabaja con útil: se le dibuja. */
+export function muestraHerramientaEnMano(args: { hayVistaInventario: boolean; productoReal: boolean; inventarioVacio: boolean; usaTecnica: boolean; accionDeOficio: string | undefined }): boolean {
+  if (!args.hayVistaInventario || args.productoReal) return true;
+  return args.inventarioVacio && (args.usaTecnica || (args.accionDeOficio !== undefined && ACCIONES_DE_OFICIO.has(args.accionDeOficio)));
+}
+
 const tintBucket = (tint: string | undefined): string => chemicalColor(tint)?.replace(/[\da-f]/gi, c => Math.floor(parseInt(c, 16) / 4).toString(16)) ?? '';
 
 /* ------------------------------------------------------------------ */
@@ -586,6 +604,8 @@ export class Landscape {
   private sceneRevision = 0;
   /* V22 — rendimiento a 60 fps con zoom lejano */
   private dvrMode = false;
+  /** V24-1C: la cinta avisa si está reproduciendo; en pausa el batido de trabajo también se apaga. */
+  private dvrPlaying = true;
   /** Hueco hasta el próximo fotograma de la cinta, solo si es corto (Paseo). 0 = el deslizamiento medido. */
   private dvrHoldMs = 0;
   private gridRevision = 0;
@@ -963,10 +983,14 @@ export class Landscape {
   setDvrMode(active: boolean): void {
     if (this.dvrMode === active) return;
     this.dvrMode = active; this.perf.dvrMode = active;
+    if (active) this.dvrPlaying = true;
     this.playback.clear(); this.peopleMotion.clear(); this.animalMotion.clear();
     this.sceneKey = '';
     if (active && this.curr && !this.reduceMotion) { const now = performance.now(); this.peopleMotion.ingest(this.curr.people, now); this.animalMotion.ingest(this.curr.animals ?? [], now); }
   }
+
+  /** V24-1C: la cinta avisa si está reproduciendo (`game.ts` lo cablea al estado del reproductor). */
+  setDvrPlaying(playing: boolean): void { this.dvrPlaying = playing; }
 
   /** V22: contadores internos (pruebas y diagnóstico): cuántas veces se rehízo cada caché y cuánto trabajo evitó el LOD. */
   getPerfCounters(): PerfCounters {
@@ -2129,7 +2153,7 @@ export class Landscape {
     const world = this.curr;
     if (world && this.groundBaked && this.worldW > 0) {
       const t = now / 1000;
-      this.actionActive = !this.cutArchive && !world.paused && now - this.currAt < Math.max(1200, this.interval * 2);
+      this.actionActive = accionActiva({ cutArchive: this.cutArchive, paused: world.paused, dvrMode: this.dvrMode, dvrPlaying: this.dvrPlaying, ahoraMs: now, ultimoFotogramaMs: this.currAt, intervaloMs: this.interval });
       // V18: la fase del día y la lluvia se acercan a lo recibido en ~1,5 s en vez de saltar entre amanecer/día/noche.
       if (this.reduceMotion) this.atmosphere.reset();
       // Con colchón, la luz y la lluvia siguen al mismo instante A→B que se dibuja (no al más reciente).
@@ -3341,7 +3365,7 @@ export class Landscape {
       const key = `${p.seed}|${view.color ?? ''}|${view.role}|${view.lifeStage ?? ''}|${view.action}|${p.moving ? 1 : 0}|${step}|${beat}|${community ?? ''}`
         + `|${craft ? `${craft.tint ?? ''},${craft.packTint ?? ''},${craft.lightPack ? 1 : 0},${craft.glint && glint ? 1 : 0}` : ''}`
         + `|${this.carriedProducts.get(view.id) ?? ''}|${this.secondaryProducts.get(view.id) ?? ''}|${this.carriedWater.get(view.id) ? 1 : 0}`
-        + `|${this.curr?.technology?.items !== undefined ? 1 : 0}|${(view.materials?.stone ?? 0) > 0 ? 1 : 0}|${(view.foodReserve ?? 0) > 0 ? 1 : 0}`
+        + `|${this.curr?.technology?.items !== undefined ? 1 : 0}|${view.tecnicaVista !== undefined ? 1 : 0}|${(view.materials?.stone ?? 0) > 0 ? 1 : 0}|${(view.foodReserve ?? 0) > 0 ? 1 : 0}`
         + `|${view.controlMode === 'directed' ? 1 : 0}|${(view.thirst ?? 0) >= .82 ? 1 : (view.hunger ?? 0) >= .82 ? 2 : 0}|${health}`;
       const cache = this.personSprites ??= new BoundedCache<HTMLCanvasElement>(PERSON_SPRITE_LIMIT, canvas => { canvas.width = canvas.height = 0; });
       let sprite = cache.get(key);
@@ -3654,9 +3678,13 @@ export class Landscape {
 
     if (product && (this.graphicsSettings?.chemicalGlint !== false && craft?.glint)) add(ax - 7, baseY - 5, 1, 1, '#f4ffff', false);
 
-    const hasInventoryView = this.curr?.technology?.items !== undefined;
+    const items = this.curr?.technology?.items;
+    const hasInventoryView = items !== undefined;
     const hasRealTool = product !== undefined && product !== 'material';
-    const showActionTool = !hasInventoryView || hasRealTool;
+    // CNT2 manda `technology.items: []`: sin esto ningún habitante mostraría su útil. Con inventario vacío,
+    // la técnica V23 grabada o una acción de oficio bastan para dibujar la herramienta correspondiente.
+    const usaTecnica = view.tecnicaVista !== undefined;
+    const showActionTool = muestraHerramientaEnMano({ hayVistaInventario: hasInventoryView, productoReal: hasRealTool, inventarioVacio: hasInventoryView && items!.length === 0, usaTecnica, accionDeOficio: view.action });
     const beat = pose.beat;
     const cropWork = cropWorkMode(view.action, view.working === true || (view.working === undefined && (view.target ? Math.hypot(view.x - view.target.x, view.y - view.target.y) < .5 : false)), p.moving, this.tileAt(Math.round(p.x), Math.round(p.y)));
 
@@ -4317,7 +4345,8 @@ export class Landscape {
 
     let best: Selection | null = null;
     let bestD = PERSON_HIT * PERSON_HIT;
-    for (const p of this.interpolatePeople(performance.now())) {
+    // El mismo reloj del render (L2079): con `performance.now()` la hitbox iba por delante de lo dibujado en vivo.
+    for (const p of this.interpolatePeople(this.motionClock)) {
       const dx = p.x + 0.5 - w.x;
       const dy = p.y + 0.5 - w.y;
       const d = dx * dx + dy * dy;
@@ -4326,7 +4355,7 @@ export class Landscape {
         best = { kind: 'person', id: p.view.id };
       }
     }
-    for (const animal of this.interpolateAnimals(performance.now())) {
+    for (const animal of this.interpolateAnimals(this.motionClock)) {
       const d = (animal.x + .5 - w.x) ** 2 + (animal.y + .5 - w.y) ** 2;
       if (d < bestD) { bestD = d; best = { kind: 'animal', id: animal.view.id }; }
     }

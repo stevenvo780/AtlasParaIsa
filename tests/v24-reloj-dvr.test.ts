@@ -93,12 +93,12 @@ test('el contrato del día es 2400 ticks y 36 s por tick', () => {
   assert.equal(86_400 / 2400, 36);
 });
 
-test('el arranque muestra un fotograma de la historia ya, en tiempo real, sin enganchar el borde', async () => {
+test('el arranque muestra un fotograma de la historia ya, en paseo, sin enganchar el borde', async () => {
   const h = abrir({ t1: 400 });
   assert.equal(await h.player.start(), true);
   assert.equal(h.emitted.length, 1);
   assert.equal(h.emitted[0]!.info.reason, 'start');
-  assert.equal(h.player.modoReloj, 'tiempo-real');
+  assert.equal(h.player.modoReloj, 'paseo', 'sin preferencia guardada el arranque es fluido (1 tick/s)');
   assert.equal(h.player.currentTick, 336);
   assert.equal(h.player.atLiveEdge, false);
   assert.ok(h.player.aheadOfPlayhead > 60);
@@ -112,6 +112,7 @@ test('1 s de pared avanza 1 s de mundo, con cualquier paso, Hz o tamaño de foto
         const h = abrir({ hz, nivel, t1: nivel === 0 ? 400 : 48_000 });
         await h.player.start();
         await h.player.seek(0);
+        h.player.entrarEnTiempoReal();
         const antes = h.player.playTick;
         h.emitted.length = 0;
         bombear(h.player, 10_000, pasoMonitor);
@@ -129,6 +130,7 @@ test('el hueco real entre fotogramas manda, no el paso nominal ni 6 fps', async 
   const h = abrir({ pasoReal: 8, nominal: 4, t1: 80 });
   await h.player.start();
   await h.player.seek(0);
+  h.player.entrarEnTiempoReal();
   h.emitted.length = 0;
   bombear(h.player, 1000, 100);
   assert.equal(h.emitted.filter(e => e.info.reason === 'play').length, 0, '1 s de pared no es un fotograma');
@@ -146,7 +148,7 @@ test('con la pestaña visible, 200 ms y 500 ms acumulan lo mismo que 60 Hz', asy
       const h = abrir({ t1: 4_800, nivel: 3 });
       await h.player.start();
       await h.player.seek(0);
-      if (modo === 'paseo') h.player.entrarEnPaseo();
+      if (modo === 'paseo') h.player.entrarEnPaseo(); else h.player.entrarEnTiempoReal();
       const antes = h.player.playTick;
       bombear(h.player, 10_000, paso);
       deltas.push(h.player.playTick - antes);
@@ -163,7 +165,7 @@ test('ocultar la pestaña y volver no salta; el reloj visible sigue después', a
     const h = abrir();
     await h.player.start();
     await h.player.seek(0);
-    if (modo === 'paseo') h.player.entrarEnPaseo();
+    if (modo === 'paseo') h.player.entrarEnPaseo(); else h.player.entrarEnTiempoReal();
     const now = bombear(h.player, 2_000, 200);
     const antes = h.player.playTick;
     h.player.setPaginaVisible(false);
@@ -227,6 +229,7 @@ test('0,5× sigue siendo el ritmo de fotogramas y es mucho más rápido que el t
   const real = abrir();
   await real.player.start();
   await real.player.seek(0);
+  real.player.entrarEnTiempoReal();
   real.emitted.length = 0;
   bombear(real.player, 2100, 20);
   assert.equal(real.emitted.filter(e => e.info.reason === 'play').length, 0);
@@ -338,7 +341,7 @@ class Caja {
   click(attributes: Record<string, string>): void { this.listeners.get('click')!({ target: new Boton(attributes) }); }
 }
 
-test('recorrido desde el cableado de startTape: tiempo real, 0,5×, borde vivo, scrub y reloj visible', async () => {
+test('recorrido desde el cableado de startTape: paseo, tiempo real, 0,5×, borde vivo, scrub y reloj visible', async () => {
   const cinta = cintaDe({ t1: 400, hz: 2500 });
   const emitted: { tick: number; info: DvrFrameInfo }[] = [];
   const caja = new Caja();
@@ -362,6 +365,10 @@ test('recorrido desde el cableado de startTape: tiempo real, 0,5×, borde vivo, 
     onStateChange: state => { barra.update({ ...state, archivo: false }); },
   });
   assert.equal(await player.start(), true);
+  assert.match(caja.innerHTML, /data-dvr-paseo aria-pressed="true"/);
+  assert.match(caja.innerHTML, /1 tick de mundo por segundo/);
+  caja.click({ 'data-dvr-tiempo-real': '' });
+  assert.equal(player.modoReloj, 'tiempo-real');
   assert.match(caja.innerHTML, /data-dvr-tiempo-real aria-pressed="true"/);
   assert.match(caja.innerHTML, /1 s = 1 s de mundo/);
   assert.match(caja.innerHTML, /cada tick son 36 s · el terreno espera/);
@@ -498,7 +505,7 @@ class CajaIncremental {
   contains(): boolean { return true; }
 }
 
-test('cinta de 16 ticks: Tiempo real no pulsa Borde vivo; elegirlo y volver sí, en el HTML y al actualizar', async () => {
+test('cinta de 16 ticks: Paseo no pulsa Borde vivo; elegirlo y volver sí, en el HTML y al actualizar', async () => {
   const cinta = cintaDe({ t1: 16, pasoReal: 4 });
   const caja = new CajaIncremental();
   let player!: DvrPlayer;
@@ -521,7 +528,7 @@ test('cinta de 16 ticks: Tiempo real no pulsa Borde vivo; elegirlo y volver sí,
   await player.start();
   assert.equal(player.currentTick, 0);
   assert.equal(player.maxTick, 16);
-  assert.equal(player.modoReloj, 'tiempo-real');
+  assert.equal(player.modoReloj, 'paseo');
   assert.equal(player.atLiveEdge, true, 'la cinta entera cabe en el margen, pero eso no es el modo');
   const vivo = () => caja.querySelector('[data-dvr-live]')!;
   const pintado = renderDvrBar({ ...player.snapshot(), archivo: false });

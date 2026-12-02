@@ -101,14 +101,41 @@ export class Connection {
     return true;
   }
 
+  /** V24-1C: con la cinta activa el servidor no empuja el mundo (cadencia de 1/h: el latido de aplicación
+   * mantiene vivo el socket) en vez de recibir y descartar el 100 % en `accept`. El socket sigue abierto para
+   * `persona`/`recipe`/`viewport`/`ack`, que no dependen de la cadencia. */
+  private static readonly TAPE_THROTTLE_MS = 3_600_000;
+  /** `true` si el servidor ya aplicó el freno de la cinta (hay que deshacerlo al volver al vivo). */
+  private throttleEnviado = false;
   /** V21: `true` = el mundo lo dicta la cinta (DVR). Los estados por WebSocket se siguen acusando y encadenando (el servidor no se
    * atasca) pero NO llegan a `callbacks.world`; recetas y fichas siguen pidiéndose por el mismo socket. Al volver a `false` se
-   * pide un estado completo para reanudar el modo vivo y se retransmite la cámara. */
+   * restaura la cadencia (o se reabre el socket, que nace a ritmo normal), se pide un estado completo para reanudar
+   * el modo vivo y se retransmite la cámara. */
   setTapeMode(enabled: boolean): void {
     if (this.tapeMode === enabled) return;
     this.tapeMode = enabled;
-    if (this.stopped || enabled) return;
+    if (this.stopped) return;
+    if (enabled) {
+      // Frena los empujes del mundo; `persona`/`recipe` puntuales siguen pasando por el mismo socket.
+      if (this.transmit({ type: 'suscripcion', intervaloMs: Connection.TAPE_THROTTLE_MS })) this.throttleEnviado = true;
+      return;
+    }
     this.resyncPendiente = false;
+    if (this.throttleEnviado) {
+      this.throttleEnviado = false;
+      if (this.subscribeMs > 0) {
+        // Había una cadencia pedida (modo ligero): se restaura sobre el mismo socket.
+        this.transmit({ type: 'suscripcion', intervaloMs: this.subscribeMs });
+      } else if (this.socket?.readyState === WebSocket.OPEN) {
+        // Sin cadencia pedida el protocolo no tiene «volver al ritmo normal»: se reabre el socket,
+        // que nace con `subscribeMs = 0` y trae un estado completo al conectar. La cámara viaja en la URL.
+        const previo = this.socket; this.socket = null; this.trozos = null;
+        previo.close();
+        this.retries = 0;
+        void this.connect();
+        return;
+      }
+    }
     this.sendViewport();
     this.pedirResync();
   }
@@ -205,7 +232,7 @@ export class Connection {
     this.resyncPendiente = false;
     this.operationalState = operationalState;
     this.viewportSignature = viewportSignature;
-    if (this.tapeMode) return; // V21: la base de deltas se mantiene, el mundo mostrado es el de la cinta
+    if (this.tapeMode) return; // V21+V24-1C: el mostrado es el de la cinta; con el freno de cadencia casi no llegan (el que llegue en vuelo se descarta aquí)
     this.callbacks.world(world);
   }
 
@@ -280,7 +307,9 @@ export class Connection {
         this.retries = 0;
         this.updateStatus('live');
         this.watchSilence();
-        if (this.subscribeMs) this.transmit({ type: 'suscripcion', intervaloMs: this.subscribeMs });
+        // Con la cinta activa el freno va primero (una reconexión en cinta nace a ritmo normal).
+        if (this.tapeMode) { if (this.transmit({ type: 'suscripcion', intervaloMs: Connection.TAPE_THROTTLE_MS })) this.throttleEnviado = true; }
+        else if (this.subscribeMs) this.transmit({ type: 'suscripcion', intervaloMs: this.subscribeMs });
         // La cámara de la URL ya sirvió el primer `state`; repetirla pediría otro igual.
         if (JSON.stringify(this.viewport) !== this.urlViewport) this.sendViewport();
         if (this.pending) this.deliver();

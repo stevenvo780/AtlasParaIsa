@@ -5,9 +5,9 @@
  * y recibe los fotogramas por `onFrame`. `advance(nowMs)` se llama en cada `requestAnimationFrame`.
  *
  * La cinta tiene 5 niveles de paso fijo (`CINTA.pasos`): el reproductor pide siempre `nivel: 'auto'` (el más fino que
- * cubra el tick pedido) y cada fotograma de la cola lleva el nivel que lo sirvió. El modo por defecto es «Tiempo real»:
- * 1 s de reloj de mundo por 1 s de pared, con el día de `TICKS_POR_DIA` ticks (36 s por tick) y el salto real hasta el
- * fotograma siguiente (la decimación del nivel). No usa los Hz del motor, el refresco ni el atraso. Los ritmos `0,5×`…
+ * cubra el tick pedido) y cada fotograma de la cola lleva el nivel que lo sirvió. El modo por defecto es «Paseo»:
+ * un tick de mundo por segundo de pared («Tiempo real» es 1 s de reloj de mundo por 1 s de pared: en L0 un fotograma
+ * cada 144 s, escena inmóvil). No usa los Hz del motor, el refresco ni el atraso. Los ritmos `0,5×`…
  * `25×` siguen contando fotogramas: a 1× son `CINTA.fpsNormal` fotogramas por segundo del nivel en curso. «Borde vivo»
  * solo si la persona lo elige. En ritmo, un fotograma de otro nivel se entrega sin esperar y con `discontinuity: true`.
  *
@@ -31,7 +31,7 @@ export const TICKS_POR_DIA = DEMOGRAPHY_TICKS_PER_DAY;
 export const SEGUNDOS_POR_TICK = 86_400 / TICKS_POR_DIA;
 export const VELOCIDADES = CINTA.velocidades;
 export type Velocidad = (typeof CINTA.velocidades)[number];
-/** «Tiempo real» es el arranque. «Paseo» es un tick de mundo por segundo. «Borde vivo» sigue la cinta. «Ritmo» es un múltiplo de `CINTA.fpsNormal`. */
+/** «Paseo» es el arranque (un tick de mundo por segundo): «tiempo-real» (144 s por foto en L0) dejaba la escena inmóvil. «Borde vivo» sigue la cinta. «Ritmo» es un múltiplo de `CINTA.fpsNormal`. */
 export type ModoReloj = 'tiempo-real' | 'paseo' | 'borde-vivo' | 'ritmo';
 
 export const DVR_LIMITS = {
@@ -45,6 +45,8 @@ export const DVR_LIMITS = {
   liveMargin: 30,
   /** «Presente» = a lo sumo estos ticks por detrás del último grabado (ticks). */
   liveEdgeTicks: 60,
+  /** En «Borde vivo» solo un hueco mayor que esto (ticks) merece un `jump()` con discontinuidad; si no, la cola se drena en orden. */
+  bordeJumpTicks: 120,
   /** Sondeo de `/api/cinta/meta` y fusión de cambios de cámara (ms). */
   metaPollMs: 2000, viewportCoalesceMs: 200,
   /**
@@ -194,8 +196,8 @@ export class DvrPlayer {
   estado: CintaMeta['estado'] = 'ok';
   playing = true;
   speed: Velocidad = 1;
-  /** Arranque normal: tiempo real. El archivo (`abrirEnInicio`) pasa a ritmo 1× al abrir, pausado. */
-  modoReloj: ModoReloj = 'tiempo-real';
+  /** Arranque normal: paseo (fluido, 1 tick/s). El archivo (`abrirEnInicio`) pasa a ritmo 1× al abrir, pausado. */
+  modoReloj: ModoReloj = 'paseo';
   /** Cabezal continuo (fraccionario), en ticks del mundo. */
   playTick = 0;
   /** Último tick emitido (entero). */
@@ -294,7 +296,7 @@ export class DvrPlayer {
 
   /**
    * Lee la meta y coloca el cabezal. Con historia, el primer fotograma sale ya (no espera al reloj) y no se engancha
-   * al borde vivo. El modo guardado manda; si no hay, tiempo real. `false` si la cinta no responde.
+   * al borde vivo. El modo guardado manda; si no hay, paseo. `false` si la cinta no responde.
    */
   async start(): Promise<boolean> {
     this.stopTimers();
@@ -433,20 +435,25 @@ export class DvrPlayer {
     return true;
   }
 
-  /** Borde vivo: un fotograma cuando la cinta avanza un paso; si el hueco es grande, un solo salto, sin pase de horas. */
+  /** Borde vivo: la cola se drena en orden y sin discontinuidad; solo un hueco grande salta al borde de un golpe. */
   private seguirBorde(): void {
     if (this.jumping || this.snapEnCurso) return;
     const objetivo = this.liveTick();
     if (this.currentTick >= objetivo) return;
     const siguiente = this.frames[0];
     const paso = Math.max(1, siguiente?.paso ?? this.paso ?? 1);
-    if (siguiente && siguiente.tick <= objetivo && objetivo - this.currentTick <= paso * 2) {
+    // Hueco contenido (p. ej. los ~37 ticks de cada sondeo en Turbo): se drena en orden y sin
+    // discontinuidad a 60 avances/s. Un hueco grande no se drena: salta de un golpe (abajo).
+    if (siguiente && siguiente.tick <= objetivo && siguiente.tick - this.currentTick <= paso * 2
+      && objetivo - this.currentTick <= DVR_LIMITS.bordeJumpTicks) {
       const next = this.frames.shift()!;
       const cambio = this.nivel !== null && next.nivel !== this.nivel;
       this.deliver([next], 'play', 0, cambio);
       return;
     }
-    if (objetivo - this.currentTick <= paso) return;
+    // Sin el fotograma siguiente a mano solo un hueco grande merece un salto; si no, se espera al trozo
+    // en vuelo en vez de meter una discontinuidad en cada sondeo de la meta.
+    if (objetivo - this.currentTick <= DVR_LIMITS.bordeJumpTicks) return;
     this.snapEnCurso = true;
     void this.jump(objetivo, 'seek', 1).finally(() => { this.snapEnCurso = false; });
   }
@@ -660,9 +667,9 @@ export class DvrPlayer {
     }
     const guardado = this.options.marcadores?.leerModo() ?? null;
     if (guardado?.modo === 'borde-vivo') this.modoReloj = 'borde-vivo';
-    else if (guardado?.modo === 'paseo') this.modoReloj = 'paseo';
+    else if (guardado?.modo === 'tiempo-real') this.modoReloj = 'tiempo-real';
     else if (guardado?.modo === 'ritmo') { this.modoReloj = 'ritmo'; this.speed = guardado.velocidad; }
-    else this.modoReloj = 'tiempo-real';
+    else this.modoReloj = 'paseo';
     if (this.modoReloj === 'borde-vivo') {
       this.snapEnCurso = true;
       try { await this.jump(this.liveTick(), 'start', 1, { alPresente: true }); }

@@ -145,7 +145,7 @@ test('la cinta avisa del presente con el fotograma de la época vigente', async 
   });
   try {
     await player.start();
-    assert.equal(player.modoReloj, 'tiempo-real');
+    assert.equal(player.modoReloj, 'paseo', 'sin preferencia guardada el arranque es fluido (1 tick/s), no tiempo real');
     assert.equal(player.atLiveEdge, false, 'el arranque no se engancha al borde vivo');
     assert.equal(emitidos.at(-1)!.presente, false);
     epocaServida = 2;
@@ -226,7 +226,7 @@ test('enlace de escena de archivo: vuelve a t0 si el foco no se puede reconstrui
   assert.equal(vivo.requests[0]?.x, undefined);
   assert.equal(vivo.requests[0]?.t, tickDeHistoria(80, 480));
   assert.equal(vivo.player.currentTick, 416);
-  assert.equal(vivo.player.modoReloj, 'tiempo-real');
+  assert.equal(vivo.player.modoReloj, 'paseo');
   assert.equal(vivo.player.atLiveEdge, false);
   assert.equal(vivo.player.playing, true);
   vivo.player.stop();
@@ -276,7 +276,7 @@ test('un tramo entre muestras solo muestra fotogramas dentro de los dos límites
   h.player.stop();
 });
 
-test('start: sin marcador abre en la historia, en tiempo real, y no en el borde vivo', async () => {
+test('start: sin marcador abre en la historia, en paseo, y no en el borde vivo', async () => {
   const h = harness();
   assert.equal(await h.player.start(), true);
   assert.equal(h.player.enabled, true);
@@ -286,7 +286,7 @@ test('start: sin marcador abre en la historia, en tiempo real, y no en el borde 
   assert.equal(h.emitted[0]!.info.reason, 'start'); assert.equal(h.emitted[0]!.info.nivel, 0); assert.equal(h.emitted[0]!.info.paso, 4);
   assert.equal(h.emitted[0]!.info.discontinuity, true);
   assert.equal(h.player.nivel, 0); assert.equal(h.player.paso, 4);
-  assert.equal(h.player.modoReloj, 'tiempo-real');
+  assert.equal(h.player.modoReloj, 'paseo');
   assert.equal(h.player.atLiveEdge, false); assert.equal(h.player.latestDay, 101); assert.equal(h.player.simHz, 120);
   assert.equal(h.player.serie.length, 5);
   assert.ok(h.emitted.length === 1, 'el primer fotograma sale sin esperar al reloj');
@@ -763,7 +763,7 @@ test('al entrar retoma el último marcador a 1× con el aviso del desfase al pre
   const h = harness({ coberturas: MULTINIVEL, marcadores: perfil });
   await h.player.start();
   assert.equal(h.emitted[0]!.tick, 98_400); assert.equal(h.emitted[0]!.info.reason, 'start');
-  assert.equal(h.player.modoReloj, 'tiempo-real');
+  assert.equal(h.player.modoReloj, 'paseo');
   assert.equal(h.player.atLiveEdge, false);
   assert.equal(h.player.speed, 1, 'sin modo guardado no restaura el 5× viejo ni engancha el borde');
   assert.deepEqual(h.avisos, ['Retomando en el día 42 · el presente está a 59 días']);
@@ -778,7 +778,7 @@ test('marcador en el presente avisa «estás en el presente»; marcador pasado d
   const nada = harness({ coberturas: MULTINIVEL, marcadores: new PerfilCinta({ almacen: almacenEnMemoria(), red: { leer: async () => [], escribir: async () => true } }) });
   await nada.player.start();
   assert.equal(nada.avisos.length, 0); assert.equal(nada.requests[0]!.t, tickDeHistoria(0, 240_000));
-  assert.equal(nada.player.modoReloj, 'tiempo-real'); assert.equal(nada.player.atLiveEdge, false);
+  assert.equal(nada.player.modoReloj, 'paseo'); assert.equal(nada.player.atLiveEdge, false);
   vivo.player.stop(); nada.player.stop();
 });
 

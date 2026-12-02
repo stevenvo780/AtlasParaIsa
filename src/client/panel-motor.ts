@@ -156,7 +156,7 @@ function trafico(v: VistaMotor): string {
   const rechazo = v.intentos && v.rechazados !== null ? ` <small>(${esc(number(v.rechazados / v.intentos * 100, 1))} %)</small>` : '';
   const enCpu = v.tarjetas.filter(t => t.estado === 'cpu').length;
   return `<div class="motor-bloque" data-motor-trafico><h4 class="detail-subtitle">Colas y fallos recuperados</h4><div class="telemetry-facts">`
-    + `<span data-motor-colas>Colas del buzón (M, A, B, F0)<strong>${sinDato}</strong></span>`
+    + `<span data-motor-colas title="La telemetría del motor aún no publica la profundidad de las colas: sin dato no es cero.">Colas del buzón (M, A, B, F0)<strong>${sinDato}</strong></span>`
     + `<span>Intentos entre dueños<strong>${cifra(v.intentos)}</strong></span><span>Rechazados<strong>${cifra(v.rechazados)}${rechazo}</strong></span>`
     + `<span>Migraciones<strong>${cifra(v.migraciones)}</strong></span><span data-motor-saltados>Fotogramas saltados<strong>${cifra(v.saltados)}</strong></span>`
     + `<span data-motor-recargas>Recargas tras un fallo del paso<strong>${cifra(v.recargas)}</strong></span><span>Tarjetas en respaldo de CPU<strong>${v.tarjetasConocidas ? esc(number(enCpu)) : sinDato}</strong></span>`

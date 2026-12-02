@@ -145,7 +145,10 @@ let ambitoHistorico = false;
 const esHistoria = (): boolean => !!sessionFlags.archiveMode
   || !!dvr?.enabled && (dvr.modoReloj !== 'borde-vivo' || !bordeConfirmado || saltosAlVivo > 0
     || !dvr.atLiveEdge || dvr.epocaFotograma !== dvr.epoca || dvr.epocaVista !== null);
-const vistaGrabada = (): boolean => !!sessionFlags.archiveMode || !!dvr?.enabled;
+/** V24-1C: ver un fotograma grabado = estar en Historia. Con la cinta en Borde vivo (`!esHistoria()`) la vista es el
+ * presente: las fichas `persona` por WS y la Red de confianza siguen vivas (antes `vistaGrabada()` era `true` con la
+ * cinta activa y dejaba 0 aristas, arcos ocultos y detalle incompleto). */
+const vistaGrabada = (): boolean => esHistoria();
 const directorioVisible = (): WorldDirectoryResponse | null => esHistoria() ? null : directory;
 /** Antes de la primera respuesta del directorio no es lo mismo que tras un fallo. */
 let directoryState: 'loading' | 'ready' | 'failed' = 'loading';
@@ -362,6 +365,7 @@ function startTape(retryOnFailure = false): void {
     onStateChange: state => {
       if (dvr !== player) return;
       dvrEstado = state;
+      landscape?.setDvrPlaying(state.playing);
       dvrBar?.update({ ...state, archivo });
       refrescarAmbitoTemporal();
     },
@@ -374,6 +378,8 @@ function startTape(retryOnFailure = false): void {
     if (!active) { // Mientras se recupera la cinta se puede seguir recorriendo el mundo por WebSocket.
       if (archivo) el('map-loading').textContent = 'La grabación no está disponible.';
       stopTape();
+      // Vuelta explícita al WebSocket: el paisaje sale del modo cinta aunque `stopTape` ya lo apagara al parar.
+      landscape?.setDvrMode(false);
       connection?.setTapeMode(false);
       tapeStartup = retryOnFailure ? 'loading' : 'unavailable';
       if (retryOnFailure) tapeRetry = setTimeout(() => { tapeRetry = null; startTape(); }, 1500);
@@ -462,6 +468,7 @@ function choosePerson(id: string, focus = true): void {
  * Cuando entra en cuadro, la ficha completa aparece sola (la selección ya es suya). */
 function irAPersona(id: string): void {
   if (!world) return;
+  personaInspeccionada = id;
   inspectorTab = 'now'; toggleTasks(false); activePersonId = id; selected = { kind: 'person', id }; control = 'inspect'; following = false; landscape?.follow(null); landscape?.select(selected);
   const muerto = world.demography?.recent.some(entry => entry.id === id);
   buscando = muerto ? null : id;
@@ -981,6 +988,7 @@ function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.til
       focusTile(escena.x, escena.y);
     } else if (p) {
       selected = { kind: 'person', id: p.id };
+      personaInspeccionada = p.id;
       landscape?.select(selected);
     }
     if (!mobile()) drawer('inspector', true);
@@ -1385,7 +1393,9 @@ function renderStatsContent(tecnica: string | null): void {
   if (statsTab === 'performance') {
     const graphics = (landscape as (Landscape & { getDiagnostics?: () => GraphicsDiagnostics }) | null)?.getDiagnostics?.();
     const gpuLabels: Record<string, string> = { hardware: 'WebGL · adaptador físico reconocido', software: 'Respaldo Canvas2D · adaptador de software', unverified: 'WebGL activo · hardware sin verificar', 'context-lost': 'Contexto perdido · respaldo Canvas2D', active: 'GPU activa', ready: 'GPU preparada', available: 'GPU disponible', pending: 'Consultando GPU', initializing: 'Inicializando GPU', unavailable: 'GPU no disponible', unsupported: 'GPU no compatible', disabled: 'GPU desactivada', failed: 'GPU no disponible', lost: 'Dispositivo perdido', 'device-lost': 'Dispositivo perdido', fallback: 'Respaldo gráfico activo' };
-    const motor = vistaMotor(motorTelemetria, ultimaSalud, undefined, null);
+    // V24-1C: el retraso real de la cinta (`vistaMotorActual`): en Historia dice «días atrás», no «en vivo»,
+    // y las fases salen del paso recibido (antes `undefined` dejaba 0 barras en `[data-fase]`).
+    const motor = vistaMotorActual();
     const monitor = sessionFlags.archiveMode ? '' : '<h3 class="detail-subtitle">Motor del servidor en vivo</h3>' + renderPanelMotor(motor, luzMotor(motor, saltadosAntes));
     panel.innerHTML = `${monitor}${stamp}${serverPerformance(runtime)}`+`<section class="stats-section"><div class="stats-section-heading"><h3>Este navegador · gráficos</h3><span>${esc(graphics?.backend === 'canvas2d-cached' ? 'Canvas2D con caché' : graphics?.backend === 'webgl2' ? 'WebGL2' : 'Esperando diagnóstico')}</span></div>${graphics ? `<div class="gpu-state"><span>${icon.layers}</span><div><strong>${esc(gpuLabels[graphics.gpuStatus ?? ''] ?? graphics.gpuStatus ?? 'Estado gráfico sin informar')}</strong><p>${esc(graphics.gpuLabel ?? 'El navegador no informó un nombre de dispositivo.')}</p></div></div><div class="stats-grid">${statCard('Dibujo', `${number(graphics.fps, 1)} FPS`, 'Frecuencia observada en esta pestaña')}${statCard('CPU por cuadro', `${number(graphics.frameMs, 2)} ms`, 'Preparación y envío del dibujo')}${statCard('Casillas visibles', number(graphics.visibleTiles), 'Trabajo de esta cámara')}${statCard('Animales visibles', number(graphics.visibleAnimals), 'Cuerpos dibujados en esta cámara')}${statCard('Construcciones visibles', number(graphics.visibleStructures), 'Componentes de estructuras')}${statCard('Composiciones', number(graphics.drawCalls), 'Sprites y texturas, no todas las operaciones')}${statCard('Caché gráfico', `${number(graphics.cacheBytes === undefined ? undefined : graphics.cacheBytes / 1048576, 2)} MiB`, `${number(graphics.cacheEntries)} entradas · ${number(graphics.cacheBuilds)} construcciones`)}</div>` : '<p class="stats-empty">Todavía no hay diagnóstico del renderizador. No se puede afirmar que la GPU esté activa.</p>'}<p class="stats-note">La CPU del servidor decide lo que ocurre; los gráficos de esta pestaña dibujan el estado recibido. Los tiempos de dibujo no miden la ocupación de la GPU. Cerrar la pestaña no detiene el mundo.</p></section>`;
     return;

@@ -184,6 +184,7 @@ function tickConLeyes(d: Dueno, world: World, inputs: Gesture[], context: WorldC
   cerrarFase?.('F5');
   // F6: publicar.
   d.fase(6);
+  d.aplicar('C');
   medirFase(medicion, 'checkpoint', () => {
     if (queda('memoriaTecnica') && catalogueEnabled(world.technology)) for (const person of world.people) maintainTechnologyMemory(world, person);
     advanceTechnologyCheckpoint(world.technology, world.people, world.tick, v);

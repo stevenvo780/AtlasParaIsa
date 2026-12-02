@@ -8,10 +8,13 @@ import { ELEMENTS, vectorMass } from '../shared/chemistry.js';
 import type { CompoundLot } from '../shared/chemistry.js';
 import { CHUNK_SIZE, chunkKey } from './terrain.js';
 import { ctxSi, type CtxLey, type Ley } from './motor/acceso.js';
-import type { BalanceBuzones } from './motor/contadores.js';
+import { registrarInvarianteBuzones, type BalanceBuzones } from './motor/contadores.js';
+import { duenoSi } from './motor/contexto.js';
 import type { CtxMateria } from './motor/contratos.js';
 import { conservacion } from './materia/ley-mundo.js';
+import { ENERGIA } from './materia/tipos.js';
 import { ley, paramsOf } from './params.js';
+import { registrarTerreno } from './soa/terreno.js';
 
 import { listaInvariantes, registrar, type Gravedad, type Invariante, type RegionRef, type Violacion } from './registro-invariantes.js';
 
@@ -332,25 +335,31 @@ v23('motor-conservacion', 'I-C', 'dura', 'global', m => {
   return h.resultado;
 });
 
-let lectorBuzones: ((mundo: World) => BalanceBuzones | null) | null = null;
-/** Quien conduce el tick (motor/coordinador, el servidor o el laboratorio) dice de dónde leer los contadores de buzones. */
-export function fijarLectorBuzones(leer: ((mundo: World) => BalanceBuzones | null) | null): void { lectorBuzones = leer; }
+type LectorBuzones = (mundo: World) => BalanceBuzones | null;
+const lectorPorDefecto: LectorBuzones = m => duenoSi(m)?.balanceBuzones() ?? null;
+let lectorBuzones: LectorBuzones | null = lectorPorDefecto;
+/** Sin argumento restaura la lectura del motor. Con `null` la desactiva. */
+export function fijarLectorBuzones(leer: LectorBuzones | null = lectorPorDefecto): void { lectorBuzones = leer; }
+
+const leerBuzones: LectorBuzones = m => ley(m, 'intentos') ? lectorBuzones?.(m) ?? null : null;
+registrarInvarianteBuzones(leerBuzones);
+registrarTerreno(registrar, m => ctxSi(m)?.terreno ?? null, m => duenoSi(m)?.hilos);
 
 /** I-B `motor-garantias`: ninguna garantía vive más de 2 ticks y, sin pendientes, el libro no guarda nada en vuelo (con un
  * solo dueño; con varios cada libro puede ser negativo mientras el global suma cero). El saldo enviados = acreditados lo
  * comprueba `motor-buzones` (`motor/contadores.ts`). */
 v23('motor-garantias', 'I-B', 'dura', 'global', m => {
-  if (!ley(m, 'intentos') || !lectorBuzones) return [];
-  const balance = lectorBuzones(m);
+  const balance = leerBuzones(m);
   if (!balance) return [];
   const h = hallazgos('motor-garantias', m);
   if (!Number.isSafeInteger(balance.edadMaxGarantia) || balance.edadMaxGarantia < 0) h.fallo('Edad de garantía inválida.', { balance });
   else if (balance.edadMaxGarantia > 2) h.fallo('Hay una garantía con más de dos ticks.', { balance }, 2, balance.edadMaxGarantia);
   const c = ctxSi(m);
-  if (c && paramsOf(m).motor.hilos === 1) {
+  if (c && (duenoSi(m)?.hilos ?? paramsOf(m).motor.hilos) === 1) {
     for (let i = 0; i < c.libro.enVuelo.length; i++) {
       const v = c.libro.enVuelo[i]!;
-      if (!Number.isFinite(v) || v < 0) h.fallo('Materia en vuelo inválida.', { posicion: i, valor: v }, 0, v);
+      // La energía combina el calor y la energía química de enlace, que tiene signo.
+      if (!Number.isSafeInteger(v) || (i !== ENERGIA && v < 0)) h.fallo('Materia en vuelo inválida.', { posicion: i, valor: v }, 0, v);
       else if (balance.pendientes === 0 && v !== 0) h.fallo('Hay materia en vuelo sin ninguna garantía pendiente.', { posicion: i, valor: v }, 0, v);
     }
   }

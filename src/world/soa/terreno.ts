@@ -126,12 +126,17 @@ export class ArenaTerreno implements Terreno {
 
   celda(x: number, y: number): number {
     if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) return -1;
+    const chunk = this.paginaIndexada(Math.floor(x / PAGE_SIDE), Math.floor(y / PAGE_SIDE));
+    return chunk < 0 ? -1 : chunk * PAGE_CELLS + pageOffset(x, y);
+  }
+
+  /** Una página indexada puede tener celdas ausentes en la vista de percepción. */
+  paginaIndexada(px: number, py: number): ChunkId {
     this.actualizarIndice();
-    const px = Math.floor(x / PAGE_SIDE), py = Math.floor(y / PAGE_SIDE);
     const chunk = this.indice.get(py)?.get(px);
     if (chunk === undefined || Atomics.load(this.duenoChunk, chunk) < 0
       || this.paginaX[chunk] !== px || this.paginaY[chunk] !== py) return -1;
-    return chunk * PAGE_CELLS + pageOffset(x, y);
+    return chunk;
   }
 
   chunkDe(celda: number): ChunkId { return celda >> 8; }
@@ -205,7 +210,8 @@ export class ArenaTerreno implements Terreno {
   }
 }
 
-export function registrarTerreno(alta: typeof registrar, leer: (mundo: World) => Terreno | null): () => void {
+export function registrarTerreno(alta: typeof registrar, leer: (mundo: World) => Terreno | null,
+  leerHilos?: (mundo: World) => number | undefined): () => void {
   const id = 'motor.terreno';
   return alta({
     id, carril: 'M1', gravedad: 'dura', cadaTicks: 60, alcance: 'global',
@@ -213,11 +219,14 @@ export function registrarTerreno(alta: typeof registrar, leer: (mundo: World) =>
       const terreno = leer(mundo);
       const violaciones: Violacion[] = [];
       if (!terreno) return violaciones;
+      const hilos = leerHilos?.(mundo) ?? Infinity;
       for (let chunk = 0; chunk < terreno.paginas && violaciones.length < 64; chunk++) {
         const hilo = terreno.duenoChunk[chunk];
         if (hilo === -1) continue;
         const px = terreno.paginaX[chunk]!, py = terreno.paginaY[chunk]!;
-        if (hilo >= 0 && terreno.celda(px * PAGE_SIDE, py * PAGE_SIDE) === chunk * PAGE_CELLS) continue;
+        const indexada = terreno instanceof ArenaTerreno ? terreno.paginaIndexada(px, py) === chunk
+          : terreno.celda(px * PAGE_SIDE, py * PAGE_SIDE) === chunk * PAGE_CELLS;
+        if (hilo >= 0 && hilo < hilos && indexada) continue;
         violaciones.push({ id, gravedad: 'dura', tick: mundo.tick, detalle: 'Página con dueño o índice incoherente.',
           contexto: { chunk, hilo, px, py } });
       }

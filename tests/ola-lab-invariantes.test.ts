@@ -18,13 +18,15 @@ const conInterruptores = (m: World, hasta: Parameters<typeof escalon>[0]): World
   setParams(m, parseParams({ v23: escalon(hasta) }, paramsOf(m)));
   return m;
 };
-const ids = ['motor-conservacion', 'motor-garantias', 'motor-nacimientos', 'motor-referencias', 'vistas.materia'];
+const ids = ['motor-conservacion', 'motor-garantias', 'motor-buzones', 'motor.terreno', 'motor-nacimientos', 'motor-referencias', 'vistas.materia'];
 
 test('los invariantes V23 están registrados con su carril y callan con los interruptores apagados', () => {
   const lista = new Map(listaInvariantes().map(i => [i.id, i]));
   for (const id of ids) assert.ok(lista.has(id), id);
   assert.equal(lista.get('motor-conservacion')!.carril, 'I-C');
   assert.equal(lista.get('motor-garantias')!.carril, 'I-B');
+  assert.equal(lista.get('motor-buzones')!.carril, 'M1');
+  assert.equal(lista.get('motor.terreno')!.carril, 'M1');
   assert.equal(lista.get('motor-nacimientos')!.carril, 'I-N');
   assert.equal(lista.get('motor-referencias')!.carril, 'I-R');
   const m = createWorld(51926);

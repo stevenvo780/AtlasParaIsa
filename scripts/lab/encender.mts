@@ -260,11 +260,6 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, es
     if (panel) panel.comprobacionesRegiones += Object.keys(mundo.chunks).length;
     // Los ganchos locales requieren el contexto del dueño, no el mundo reunido.
     const deLeyes = comprobarLeyes(origen, leyesEncendidas);
-    const balance = motor && duenoSi(origen)?.balanceIntentos();
-    if (balance && balance.enviados !== balance.recibidos + balance.pendientes) {
-      invariantes.push({ id: 'motor-buzones', gravedad: 'dura', tick: mundo.tick,
-        detalle: 'Los intentos enviados no cuadran con los recibidos y los pendientes.', contexto: balance });
-    }
     if (!motor && !avisoSinContexto && leyesEncendidas.length && !ctxSi(mundo)) {
       avisoSinContexto = true;
       escribirFila({ tipo: 'aviso', tick: mundo.tick, texto: 'Hay leyes encendidas pero el mundo no tiene contexto de dueño (ctxSi): no corren sus comprobar ni I-C/I-R/I-B.' });

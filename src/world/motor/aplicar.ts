@@ -38,6 +38,13 @@ export interface BalanceAplicador {
 }
 
 type Resultado = 'aplicados' | 'devueltos' | 'depositados' | 'reenviados';
+
+/** Los mensajes de infraestructura tienen su propio receptor, fuera del aplicador de leyes. */
+export function esIntentoDeLey(i: Intento): boolean {
+  return (i.nonce !== 0 || i.materia !== null)
+    && i.tipo !== TipoIntento.Migrante && i.tipo !== TipoIntento.Activar && i.tipo !== TipoIntento.Global;
+}
+
 type Nonces = Map<number, number>;
 interface Estado {
   tick: number;
@@ -70,7 +77,7 @@ export function contarEnvioIntento(c: CtxLey): void {
   estadoDe(c).balance.enviados++;
 }
 
-/** Totales de este dueño en el tick actual. El coordinador los reúne al cerrar el tick. */
+/** Totales de diagnóstico de este dueño en el tick actual, incluidos los duplicados. */
 export function balanceAplicador(c: CtxLey): BalanceAplicador {
   return { ...estadoDe(c).balance };
 }
@@ -136,6 +143,7 @@ function respuesta(c: CtxLey, i: Intento, tipo: typeof TipoIntento.Concedido | t
     lote: concedido ? i.dato?.[DATO_TOMAR.loteDestino] ?? REF_NULA : REF_NULA,
     celda: celdaDe(c, i.de, i.celda), bytes: null, materia: concedido ? VACIO : i.materia,
     dato: concedido ? AL_DIGESTIVO : i.dato?.[DATO_MATERIA.rol] === Rol.Objeto ? i.dato : A_LA_RESERVA,
+    ...(i.tickOrigen === undefined ? {} : { tickOrigen: i.tickOrigen }),
   };
 }
 
@@ -273,7 +281,7 @@ const NOMBRE_INTENTO = Object.fromEntries(Object.entries(TipoIntento).map(([nomb
   Record<TipoIntento, keyof typeof TipoIntento>;
 
 /** Vacía una cola de este dueño ('M' y 'B' en F1, 'A' en F5 y 'C' en F6) y devuelve cuántos intentos aplicó. */
-export function aplicarCola(c: CtxLey, cola: Cola): number {
+export function aplicarCola(c: CtxLey, cola: Cola, acreditar?: (resultado: Resultado) => void): number {
   if (!c.params.v23.intentos) return 0;
   const e = estadoDe(c);
   const leyes = leyesActivas(c.params.v23);
@@ -288,6 +296,7 @@ export function aplicarCola(c: CtxLey, cola: Cola): number {
     const vistos = resultado === 'reenviados' ? e.reenviados : e.vistos[c.tick % VENTANA_NONCE_TICKS];
     vistos.set(i.nonce, (vistos.get(i.nonce) ?? 0) | bit);
     e.balance[resultado]++;
+    if (acreditar && esIntentoDeLey(i)) acreditar(resultado);
     if (resultado === 'aplicados' || resultado === 'depositados') aplicados++;
   });
   return aplicados;

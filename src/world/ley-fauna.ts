@@ -36,6 +36,7 @@ import { TICKS_PER_DAY, type World } from './mundo/tipos.js';
 import { alarmaEn, alarmaPorAtaque, podarAlarmaLocal, subirAlarma, TAU_ALARMA } from './soa/alarma.js';
 import { COLUMNA_FAUNA, escribirFilaFaunaV23, FAUNA_ANCHO } from './soa/fauna-v23.js';
 import { faunaRegistrada } from './soa/organismos-mundo.js';
+import { count } from './statistics.js';
 
 // ── Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí ─────────────────────
 import { TASA_INGESTA, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL, TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA } from '../shared/naturaleza.js';
@@ -88,7 +89,7 @@ interface Estado {
   aguaVecina: Map<number, number>;
   partos: Fila[];
   mordiscos: Intento[];
-  cruces: { de: Ref; celda: number; nonce: number; huella: number }[];
+  cruces: { de: Ref; celda: number; nonce: number; huella: number; tickOrigen?: number }[];
   paginasFauna: Set<ChunkId>;
   orden: Fila[];
   lotes: LotesCelda;
@@ -447,7 +448,9 @@ function comer(c: CtxLeyMateria, e: Estado, f: Fila, celda: number, rol: Rol, to
   if (!(libre > 0)) return 0;
   if (rol === Rol.Vida) {
     const vida = lotesDeCelda(c, celda, e.lotes).vida;
-    return vida !== REF_NULA ? ingerirSelecto(c, cu, vida, Math.min(libre, boca)) : 0;
+    const kg = vida !== REF_NULA ? ingerirSelecto(c, cu, vida, Math.min(libre, boca)) : 0;
+    if (kg > 0) c.mundo.animalDynamics.plantConsumed += kg;
+    return kg;
   }
   const n = Math.min(c.materia.lotes(celda, rol, e.buf), e.buf.length);
   let comido = 0;
@@ -472,6 +475,7 @@ function beberAqui(c: CtxLeyMateria, e: Estado, f: Fila, celda: number, tope: nu
     const agua = lotesDeCelda(c, v, e.lotes).agua;
     if (agua !== REF_NULA) bebido += beber(c, cu, agua, kg - bebido);
   }
+  if (bebido > 0) c.mundo.animalDynamics.waterConsumed += bebido;
 }
 
 /** Paso propuesto: hasta `pasos` celdas hacia (tx, ty) por el eje más largo, sin salir de su medio. */
@@ -518,7 +522,7 @@ function solicitarCruce(c: CtxLey, f: Fila): void {
 }
 
 function aplicarCruzar(c: CtxLey, i: Intento): Aplicado {
-  estado(c).cruces.push({ de: i.de, celda: i.celda, nonce: i.nonce, huella: i.dato![0]! });
+  estado(c).cruces.push({ de: i.de, celda: i.celda, nonce: i.nonce, huella: i.dato![0]!, tickOrigen: i.tickOrigen });
   return 'hecho';
 }
 
@@ -538,7 +542,7 @@ function admitirCruces(c: CtxLeyMateria, e: Estado): void {
     e.ocupacion.set(i.celda, total);
     const dueno = c.frente.dueno[slotDe(i.de)]!;
     c.buzon.enviar(dueno, { tipo: TipoIntento.Admitido, de: REF_NULA, a: i.de, celda: i.celda, lote: REF_NULA,
-      nonce: i.nonce, materia: null, dato: Float64Array.of(i.huella), bytes: null });
+      nonce: i.nonce, materia: null, dato: Float64Array.of(i.huella), bytes: null, tickOrigen: i.tickOrigen });
     // Este dueño puede marcar la página destino en F5. El cruce efectivo se resuelve en F6 en el origen.
     marcarFauna(c, e, i.celda);
   }
@@ -650,8 +654,10 @@ export function matarAnimal(c: CtxLeyMateria, animal: Animal, causa: string, por
   animal.health = 0;
   const dyn = c.mundo.animalDynamics;
   dyn.deaths++;
-  if (causa === 'caza humana') dyn.humanHunts++;
-  else if (causa === 'depredación') dyn.predations++;
+  if (causa === 'caza humana') {
+    dyn.humanHunts++;
+    if (c.params.v23.fauna) count(c.mundo, 'hunts');
+  } else if (causa === 'depredación') dyn.predations++;
   const actores = por ? [por, animal.id] : [animal.id];
   c.suceso({ kind: 'animal', actors: actores, x: animal.x, y: animal.y, text: `Muere un animal de ${Math.round(masa * 10) / 10} kg por ${causa}.`,
     cause: causa, source: 'simulation' });
@@ -773,7 +779,7 @@ function aplicarTomar(cl: CtxLey, i: Intento): Aplicado {
   if (sacado > 0) { fa.extraido = { que: parte, tick: c.tick, por }; a.tends = (a.tends ?? 0) + 1; a.lastTended = c.tick; }
   const destino = i.dato[DATO_TOMAR.loteDestino] ?? REF_NULA;
   if (c.params.v23.intentos) enviar(c, i.de, { tipo: TipoIntento.Concedido, de: f.ref, celda: i.celda, lote: destino,
-    nonce: i.nonce, materia: garantia, dato: datoMateria(Rol.Objeto), bytes: null });
+    nonce: i.nonce, materia: garantia, dato: datoMateria(Rol.Objeto), bytes: null, tickOrigen: i.tickOrigen });
   else if (garantia.length) c.materia.abonar(destino, garantia, c.libro);
   return 'hecho';
 }

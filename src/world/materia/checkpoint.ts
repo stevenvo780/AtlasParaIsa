@@ -26,6 +26,7 @@ const TIPOS_CON_GARANTIA = new Set<TipoIntento>([TipoIntento.Depositar, TipoInte
 
 // El bloque original empieza con un conteo no negativo.
 const MARCA_DESTINOS_UID = -1;
+const MARCA_TICK_ORIGEN = -2;
 
 export interface GarantiaGuardada extends Intento {
   /** Ausente en el bloque original. -1: celda, 0: actor sin identidad verificable, >0: UID. */
@@ -499,6 +500,8 @@ export function codificarEnVuelo(intentos: Iterable<GarantiaGuardada>): Uint8Arr
   const pendientes = Array.from(intentos);
   const nonces = new Set<number>();
   const conUids = pendientes.some(i => i.uidDestino !== undefined);
+  const conTicks = pendientes.some(i => i.tickOrigen !== undefined);
+  if (conTicks) salida.entero(MARCA_TICK_ORIGEN, MARCA_TICK_ORIGEN);
   if (conUids) salida.entero(MARCA_DESTINOS_UID, MARCA_DESTINOS_UID);
   salida.entero(pendientes.length);
   for (const i of pendientes) {
@@ -516,13 +519,16 @@ export function codificarEnVuelo(intentos: Iterable<GarantiaGuardada>): Uint8Arr
     salida.entero(i.dato?.length ?? -1, -1);
     if (i.dato) for (const valor of i.dato) salida.f64(valor);
     salida.bloque(i.bytes);
+    if (conTicks) salida.entero(i.tickOrigen ?? -1, -1);
   }
   return salida.terminar();
 }
 
 function leerEnVuelo(bytes: Uint8Array, intento: (i: GarantiaGuardada) => void): void {
   const entrada = new Lector(bytes);
-  const marca = entrada.entero(MARCA_DESTINOS_UID);
+  const inicio = entrada.entero(MARCA_TICK_ORIGEN);
+  const conTicks = inicio === MARCA_TICK_ORIGEN;
+  const marca = conTicks ? entrada.entero(MARCA_DESTINOS_UID) : inicio;
   const conUids = marca === MARCA_DESTINOS_UID;
   const cantidad = conUids ? entrada.entero() : marca;
   const nonces = new Set<number>();
@@ -539,8 +545,10 @@ function leerEnVuelo(bytes: Uint8Array, intento: (i: GarantiaGuardada) => void):
     const longitudDato = entrada.entero(-1);
     entrada.comprobarLongitud(longitudDato, 8);
     const dato = longitudDato === -1 ? null : Float64Array.from({ length: longitudDato }, () => entrada.f64());
-    intento({ tipo, de, a: conUids ? REF_NULA : destino, celda, lote, nonce, materia, dato, bytes: entrada.bloque(),
-      ...(conUids ? { uidDestino: destino } : {}) });
+    const carga = entrada.bloque();
+    const tickOrigen = conTicks ? entrada.entero(-1) : -1;
+    intento({ tipo, de, a: conUids ? REF_NULA : destino, celda, lote, nonce, materia, dato, bytes: carga,
+      ...(conUids ? { uidDestino: destino } : {}), ...(tickOrigen >= 0 ? { tickOrigen } : {}) });
   }
   entrada.terminar();
 }

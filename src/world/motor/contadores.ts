@@ -85,7 +85,7 @@ export interface BalanceBuzones {
   pendientes: number; edadMaxGarantia: number;
 }
 
-/** M5 aporta los destinos reales de cada envío al reunir los resultados en F0. */
+/** Comprueba los resultados acumulados del aplicador y los intentos que siguen en cola. */
 export function registrarInvarianteBuzones(leer: (mundo: World) => BalanceBuzones | null): () => void {
   const id = 'motor-buzones', gravedad = 'dura';
   return registrar({ id, carril: 'M1', gravedad, alcance: 'global', cadaTicks: 60, comprobar(mundo) {

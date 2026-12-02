@@ -209,7 +209,7 @@ function cazarPorTick(c: CtxLeyMateria, person: Person, cuerpo: Cuerpo): void {
   person.huntingPreyId = undefined;
   ultimaPresa.delete(person);
   const success = llevado > 0;
-  if (success) { count(world, 'hunts'); contar(world, TOTAL_CAZA_KG, llevado); }
+  if (success) contar(world, TOTAL_CAZA_KG, llevado);
   outcome(world, person, 'hunt', success ? 0.14 : -0.2, success);
   if (!success) person.reason = 'La presa se perdió de vista sin dejar un cadáver al alcance.';
   if (person.command?.order === 'hunt') { person.command = null; person.controlMode = 'auto'; }

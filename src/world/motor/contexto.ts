@@ -41,9 +41,9 @@ import { clavesDeHalo, maintainRegions, observarRegiones, worldContext, type Chu
 import { CHUNK_SIZE, chunkKey, type Chunk } from '../terrain.js';
 import { tileIndexAppended, tileLookup } from '../tile-index.js';
 import { ctxSi, desenlazarCtx, enlazarCtx, type CtxF0, type Ley } from './acceso.js';
-import { aplicarCola } from './aplicar.js';
+import { aplicarCola, contarEnvioIntento, esIntentoDeLey } from './aplicar.js';
 import { Buzones, type FaseMotor } from './buzon.js';
-import { Contadores, crearLibros } from './contadores.js';
+import { Contadores, crearLibros, type BalanceBuzones } from './contadores.js';
 import {
   Clase, DATO_MATERIA, DATO_TOMAR, ORDEN, REF_NULA, TipoIntento, genDe, refDe, slotDe,
   type Buzon, type ChunkId, type FrenteEscritura, type FrentePublico, type Globales, type Hilo, type Intento, type Ref, type Slot,
@@ -83,7 +83,8 @@ export const CTL = {
 } as const;
 export const CTL_DUENO = {
   msF1: 0, msEco: 1, msPercibir: 2, msActuar: 3, msAplicar: 4, msTick: 5,
-  intentos: 6, rechazados: 7, migraciones: 8, recibidos: 9, migrantesFoto: 10, celdas: 11,
+  intentos: 6, rechazados: 7, migraciones: 8, recibidos: 9, migrantesFoto: 10,
+  enviadosLey: 11, aplicados: 12, devueltos: 13, depositados: 14, reenviados: 15, celdas: 16,
 } as const;
 export const celdaDueno = (hilo: Hilo, campo: number): number => CTL.porDueno + hilo * CTL_DUENO.celdas + campo;
 
@@ -230,7 +231,12 @@ export class Dueno implements CtxF0 {
           this.#crucesFaunaEntrantes.add(this.terrenoPercibido.chunkDe(i.celda));
         }
         this.#contar(i.tipo === TipoIntento.Migrante ? CTL_DUENO.migraciones : i.tipo === TipoIntento.Devuelto ? CTL_DUENO.rechazados : CTL_DUENO.intentos);
-        this.#interno.enviar(destino, i);
+        const deLey = esIntentoDeLey(i);
+        this.#interno.enviar(destino, deLey && i.tickOrigen === undefined ? { ...i, tickOrigen: this.tick } : i);
+        if (deLey && this.params.v23.intentos) {
+          contarEnvioIntento(this);
+          this.#contar(CTL_DUENO.enviadosLey);
+        }
       },
       vaciar: (cola, f) => this.#interno.vaciar(cola, i => {
         if (this.#aplicarMotor(i)) return;
@@ -442,13 +448,13 @@ export class Dueno implements CtxF0 {
     for (const { uidDestino, ...i } of pendientes) {
       const a = refs.get(uidDestino) ?? REF_NULA;
       if (a !== REF_NULA) {
-        this.#interno.enviar(frente.dueno[slotDe(a)]!, { ...i, a });
+        this.buzon.enviar(frente.dueno[slotDe(a)]!, { ...i, a });
         continue;
       }
       // Una garantía dirigida sin actor comprobable se liquida en la celda persistida.
       const entrega = uidDestino === REF_NULA ? i : { ...i, tipo: TipoIntento.Depositar, lote: REF_NULA, dato: null, bytes: null };
       const dueno = i.celda < 0 ? REF_NULA : this.terreno.duenoChunk[this.terreno.chunkDe(i.celda)]!;
-      this.#interno.enviar(dueno >= 0 ? dueno : this.hilo, entrega);
+      this.buzon.enviar(dueno >= 0 ? dueno : this.hilo, entrega);
     }
   }
 
@@ -457,17 +463,25 @@ export class Dueno implements CtxF0 {
 
   /** Saldo de entregas de ley, incluido el tramo que sigue en los buzones, leído en barrera. */
   balanceIntentos(): { enviados: number; recibidos: number; pendientes: number } {
-    const { control } = this.#piezas;
-    const cuenta = (campo: number): number => {
-      if (!control) return this.cuentas[campo - CTL_DUENO.intentos]!;
-      let n = 0;
-      for (let h = 0; h < this.hilos; h++) n += control[celdaDueno(h, campo)]!;
-      return n;
-    };
     return {
-      enviados: cuenta(CTL_DUENO.intentos) + cuenta(CTL_DUENO.rechazados),
-      recibidos: cuenta(CTL_DUENO.recibidos),
+      enviados: this.#sumaCuenta(CTL_DUENO.intentos) + this.#sumaCuenta(CTL_DUENO.rechazados),
+      recibidos: this.#sumaCuenta(CTL_DUENO.recibidos),
       pendientes: this.pendientes().filter(i => i.nonce !== 0).length,
+    };
+  }
+
+  /** Acumulado de la época. Cada reenvío acredita una entrega y abre otra; se lee con los dueños en barrera. */
+  balanceBuzones(): BalanceBuzones | null {
+    if (!this.params.v23.intentos || !this.#piezas.buzones) return null;
+    let pendientes = 0, edadMaxGarantia = 0;
+    for (const i of this.pendientes()) {
+      if (esIntentoDeLey(i)) pendientes++;
+      if (i.nonce !== 0 && i.tickOrigen !== undefined) edadMaxGarantia = Math.max(edadMaxGarantia, this.tick - i.tickOrigen);
+    }
+    return {
+      enviados: this.#sumaCuenta(CTL_DUENO.enviadosLey), aplicados: this.#sumaCuenta(CTL_DUENO.aplicados),
+      devueltos: this.#sumaCuenta(CTL_DUENO.devueltos), depositados: this.#sumaCuenta(CTL_DUENO.depositados),
+      reenviados: this.#sumaCuenta(CTL_DUENO.reenviados), pendientes, edadMaxGarantia,
     };
   }
 
@@ -732,7 +746,11 @@ export class Dueno implements CtxF0 {
   gancho(fase: GanchoFase): void { for (const ley of this.leyes) ley[fase]?.(this); }
 
   /** Vacía una cola con el aplicador de m5 (solo con `v23.intentos`). */
-  aplicar(cola: 'M' | 'A' | 'B' | 'C'): void { if (this.params.v23.intentos) aplicarCola(this, cola); }
+  aplicar(cola: 'M' | 'A' | 'B' | 'C'): void {
+    if (this.params.v23.intentos) aplicarCola(this, cola, this.#acreditarIntento);
+  }
+
+  readonly #acreditarIntento: NonNullable<Parameters<typeof aplicarCola>[2]> = resultado => this.#contar(CTL_DUENO[resultado]);
 
   retiraChunk(chunk: ChunkId): boolean { return this.cesiones.some(([c, destino]) => c === chunk && destino < 0); }
 
@@ -887,8 +905,16 @@ export class Dueno implements CtxF0 {
     if (control) control[celdaDueno(this.hilo, campo)]!++;
     else this.cuentas[campo - CTL_DUENO.intentos]!++;
   }
-  /** Intentos, rechazos, migraciones y entregas de este dueño (con varios están en el control). */
-  readonly cuentas = [0, 0, 0, 0];
+  #sumaCuenta(campo: number): number {
+    const { control } = this.#piezas;
+    if (!control) return this.cuentas[campo - CTL_DUENO.intentos]!;
+    let total = 0;
+    for (let h = 0; h < this.hilos; h++) total += control[celdaDueno(h, campo)]!;
+    return total;
+  }
+
+  /** Contadores de este dueño. En paralelo cada dueño escribe exclusivamente en su tramo del control. */
+  readonly cuentas = new Array<number>(CTL_DUENO.celdas - CTL_DUENO.intentos).fill(0);
 
   #aplicarMotor(i: Intento): boolean {
     if (i.tipo === TipoIntento.Migrante) { this.#adoptar(deserialize(i.bytes!) as Migrante); return true; }

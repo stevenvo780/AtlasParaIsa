@@ -6,7 +6,7 @@ import { ORDEN, TipoIntento } from './contratos.js';
 export type FaseMotor = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 const FASE_LECTURA = { M: 1, A: 5, B: 1, C: 6, F0: 0 } as const;
 const PALABRA = Float64Array.BYTES_PER_ELEMENT;
-const CABECERA = 9;
+const CABECERA = 10;
 /** Tope por cola si el anfitrión no da otro. Es reserva virtual, no memoria usada: 28 dueños × 4 colas
  * caben de sobra en los 128 TiB de direcciones. Las leyes no preguntan a la máquina, así que el
  * anfitrión que quiera el límite físico lo pasa al construir `Buzones`. */
@@ -65,6 +65,7 @@ function enviar(cola: ColaCompartida, i: Intento): void {
   const fila = new Float64Array(cola.datos, inicio * PALABRA, palabras);
   fila[0] = i.tipo; fila[1] = i.de; fila[2] = i.a; fila[3] = i.celda; fila[4] = i.lote; fila[5] = i.nonce;
   fila[6] = m; fila[7] = d; fila[8] = b;
+  fila[9] = i.tickOrigen ?? -1;
   if (i.materia) fila.set(i.materia, CABECERA);
   if (i.dato) fila.set(i.dato, CABECERA + Math.max(0, m));
   if (i.bytes) new Uint8Array(cola.datos, (inicio + palabras) * PALABRA, b).set(i.bytes);
@@ -74,11 +75,13 @@ function enviar(cola: ColaCompartida, i: Intento): void {
 function entregar(datos: Float64Array, inicio: number, f: (i: Intento) => void): void {
   const m = datos[inicio + 6], d = datos[inicio + 7], b = datos[inicio + 8];
   const materia = inicio + CABECERA, datum = materia + Math.max(0, m);
+  const tickOrigen = datos[inicio + 9];
   f({ tipo: datos[inicio] as Intento['tipo'], de: datos[inicio + 1], a: datos[inicio + 2],
     celda: datos[inicio + 3], lote: datos[inicio + 4], nonce: datos[inicio + 5],
     materia: m < 0 ? null : datos.subarray(materia, materia + m),
     dato: d < 0 ? null : datos.subarray(datum, datum + d),
     bytes: b < 0 ? null : new Uint8Array(datos.buffer, (datum + Math.max(0, d)) * PALABRA, b),
+    ...(tickOrigen >= 0 ? { tickOrigen } : {}),
   });
 }
 

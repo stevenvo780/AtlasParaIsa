@@ -20,7 +20,8 @@ import type { CtxF0, CtxLey, CtxLeyMateria, Ley } from '../motor/acceso.js';
 import { ErrorDispositivo, REF_NULA, TipoIntento, type ChunkId } from '../motor/contratos.js';
 import { iniciarPerfilPasoMateria } from '../motor/perfil-materia.js';
 import { INTERVALO_TIEMPO_TICKS } from '../ecologia-constantes.js';
-import { regionalClimateFactor, sortearTiempo } from '../clima.js';
+import { climaMaterial } from '../clima.js';
+import { enCuenca } from '../agua.js';
 import { asentarHuella, enlazarMateria, rasgoPorMadera, rasgoPorPiedra, type PuenteMaterial } from '../ecosystem.js';
 import { marcarTesela } from '../soa/barrera-percepcion.js';
 import { tileLookup } from '../tile-index.js';
@@ -117,7 +118,7 @@ interface Estado {
   matTick: number[];
   tocan: number[];
   forzamientos: (Forzamiento | undefined)[];
-  luces: Map<number, Forzamiento>;
+  luces: Map<number, Pick<Forzamiento, 'dt' | 'luz' | 'luzFin'>>;
   lucesTick: number;
   puente: PuenteMaterial;
   v: VistaTesela;
@@ -146,6 +147,7 @@ function crear(c0: CtxLeyMateria): Estado {
     arena: c0.materia, quimica: c0.quimica, libro: c0.libro, hilo: c0.hilo, registro: c0.globales.registro,
     azar: () => caja.c.azar(),
     cultivo: i => teselas[i]?.cultivation ?? 0,
+    enCuenca: t => enCuenca(caja.c.mundo.seed, t.x, t.y, caja.c.params.agua.cuencas),
     vecina(p, dir) {
       const t = caja.c.terreno, celda = t.celda((t.paginaX[p]! + DX[dir]!) * 16, (t.paginaY[p]! + DY[dir]!) * 16);
       return celda < 0 ? -1 : t.chunkDe(celda);
@@ -307,23 +309,34 @@ function limpiarTeselas(e: Estado, p: ChunkId): void {
 
 // ── El tick ──────────────────────────────────────────────────────────────────────────────────────────────
 
-/** El tiempo del mundo lo sortea el coordinador con su azar; los dueños lo leen de `mundo.weather`. */
+/** Los consumidores escalares conservan un parte de tiempo de referencia, en el centro del territorio inicial. */
 function F0(c: CtxF0): void {
   if (c.tick % INTERVALO_TIEMPO_TICKS !== 0) return;
-  sortearTiempo(c.mundo, c.azar(), (suceso) => { c.suceso(suceso); },
-    'Cambio de tiempo; la lluvia es agua que el cielo ya tenía, evaporada del mar, y vuelve a él por el desagüe.');
+  const k = climaEn(c, 16, 16, c.tick), tiempo = k.lluvia ? 'rain' : 'clear';
+  if (tiempo === c.mundo.weather) return;
+  c.mundo.weather = tiempo;
+  c.suceso({
+    kind: 'ecology', actors: [], source: 'simulation', x: 16, y: 16,
+    text: k.lluvia ? 'Un frente húmedo pasa por el claro.' : 'El frente húmedo se aleja del claro.',
+    cause: 'La estación y el paso de un frente cambian el tiempo local.',
+  });
 }
 
 function asentarLibro(c: CtxLey): void { asentar(estado(c)); }
 
-/** Forzamiento de un paso de `dt` ticks que acaba en `tick`: la luz media de cada mitad de la ventana y el tiempo. */
-function ventana(e: Estado, tick: number, dt: number): Forzamiento {
+function climaEn(c: CtxLey, x: number, y: number, tick: number) {
+  const { amplitudEstacional, periodoEstacionalDias, escalaClimaticaCeldas } = c.params.ecologia;
+  return climaMaterial(c.mundo.seed, tick, x, y, amplitudEstacional, periodoEstacionalDias, escalaClimaticaCeldas);
+}
+
+/** Luz media de cada mitad de la ventana, compartida por las páginas de la misma cadencia. */
+function ventana(e: Estado, tick: number, dt: number): Pick<Forzamiento, 'dt' | 'luz' | 'luzFin'> {
   if (e.lucesTick !== tick) { e.luces.clear(); e.lucesTick = tick; }
   let f = e.luces.get(dt);
   if (!f) {
     const partido = e.m.params.reparto === 'strang' && dt > 1, mitad = partido ? Math.max(1, dt >> 1) : dt;
     const luz = luzMedia(tick - dt, tick - dt + mitad);
-    f = { dt, luz, lluvia: e.caja.c.mundo.weather === 'rain', luzFin: mitad < dt ? luzMedia(tick - dt + mitad, tick) : luz };
+    f = { dt, luz, luzFin: mitad < dt ? luzMedia(tick - dt + mitad, tick) : luz };
     e.luces.set(dt, f);
   }
   return f;
@@ -371,18 +384,14 @@ function eco(c: CtxLey): void {
   m.completarPlantillas();
   if (e.pendientes.size) for (const chunk of [...e.pendientes]) activar(e, chunk);
   arderFuegos(e);
-  const tocan = e.tocan, clima = c.params.ecologia, estacional = clima.amplitudEstacional > 0;
+  const tocan = e.tocan;
   tocan.length = 0;
   for (const p of paginasVencidas(e, c, K)) {
     if (!m.tiene(p) || m.activa[p] !== 1) continue;
-    let f = ventana(e, tick, Math.min(K, Math.max(1, tick - e.ultimo[p]!)));
-    if (estacional) {
-      const k = regionalClimateFactor(c.mundo.seed, tick, c.terreno.paginaX[p]! * 16 + 8, c.terreno.paginaY[p]! * 16 + 8,
-        clima.amplitudEstacional, clima.periodoEstacionalDias, clima.escalaClimaticaCeldas);
-      m.dT[p] = (k.growthScale - 1) * AMPLITUD_TERMICA_K;
-      f = { ...f, lluviaEscala: k.rainScale };
-    }
-    e.forzamientos[p] = f;
+    const f = ventana(e, tick, Math.min(K, Math.max(1, tick - e.ultimo[p]!)));
+    const k = climaEn(c, c.terreno.paginaX[p]! * 16 + 8, c.terreno.paginaY[p]! * 16 + 8, tick - Math.floor(f.dt / 2));
+    m.dT[p] = (k.growthScale - 1) * AMPLITUD_TERMICA_K;
+    e.forzamientos[p] = { ...f, ...k };
     tocan.push(p);
   }
   if (tocan.length) {
@@ -659,6 +668,12 @@ function sustanciaVista(c: CtxLeyMateria, id: SustanciaId): SustanciaVista {
  * Nadie escribe un id de sustancia a mano: se leen de aquí o de Q. */
 export function sustanciasDe(c: CtxLeyMateria): BaseMundo { return estado(c).m.S; }
 
+/** Peso de una unidad de la vista de hojas en unidades de fruto, según su contenido de lípido (CH₂). */
+export function hojaEnUnidadesDeFruto(c: CtxLeyMateria): number {
+  const { organos, params } = estado(c).m;
+  return organos.hoja[1] * params.escalas.vegetacion / (organos.fruto[1] * params.escalas.alimento);
+}
+
 /** Los lotes de una tesela residente y el aire de su página. `agua` es REF_NULA (−1) si la tesela no tiene charca. */
 export interface LotesCelda { suelo: LoteRef; agua: LoteRef; vida: LoteRef; aire: LoteRef }
 /** Solo para celdas del dueño que llama (las ajenas, por intento `Tomar`/`Depositar` con su `Rol`). Las cuatro son
@@ -668,6 +683,12 @@ export function lotesDeCelda(c: CtxLeyMateria, celda: number, out: LotesCelda): 
   if (i < 0) { out.suelo = out.agua = out.vida = out.aire = REF_NULA; return out; }
   out.suelo = m.suelo[i]!; out.agua = m.agua[i]!; out.vida = m.vida[i]!; out.aire = m.aire[m.paginaDe(i)]!;
   return out;
+}
+
+/** Agua de la lámina abierta en una celda propia, para la fauna que vive en ella. */
+export function aguaAbiertaDeCelda(c: CtxLeyMateria, celda: number): LoteRef {
+  const { m, teselas } = estado(c), i = m.indiceDe(celda), t = teselas[i];
+  return t ? m.aguaAbierta(i, t) : REF_NULA;
 }
 
 /** Plantilla de la vegetación dominante de una tesela propia, o null si no tiene (roca, agua). Es la del órgano con más

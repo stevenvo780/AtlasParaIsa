@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ETA, VIDA_EXPONENTE, VIDA_L0 } from '../src/shared/naturaleza.js';
+import { ETA, G_SINTESIS, VIDA_EXPONENTE, VIDA_L0 } from '../src/shared/naturaleza.js';
 import {
   AREA_CELDA, DISTANCIA_CRUCE, GEN, GENES_FAUNA, decisionVacia, distanciaGenetica, elegirFaunaV23, habituar, huella, miedoDe,
   rendimientoPresa, velocidadDe, vidaMaxima, type AgenteVisto, type CeldaVista, type PercepcionFaunaV23, type YoFauna,
 } from '../src/world/decision/fauna.js';
 import { balanceConservacion, paramsDeEncender } from '../scripts/lab/encender.mjs';
 import { extraerDeAnimal } from '../src/world/actuar/caza.js';
-import { TICKS_PER_DAY, createWorld, stepWorld } from '../src/world/index.js';
+import { createWorld, stepWorld } from '../src/world/index.js';
 import { FUNDADORES, genomaFundador, golpearAnimal, leyFauna, matarAnimal } from '../src/world/ley-fauna.js';
 import { basalJ, concebir, costeGestacionJ, gestar, masaDe, plantillaDe, reservaJ } from '../src/world/materia/cuerpo.js';
 import { sustanciasDe } from '../src/world/materia/ley-mundo.js';
@@ -249,12 +249,16 @@ test('la fertilidad reserva la síntesis y el basal sin cobrar la oxidación de 
   const c = ctxMateriaDe(mundo), [animal] = mundo.animals;
   assert.ok(animal?.cuerpo && animal.uid);
   const cuerpo = animal.cuerpo, tejido = c.materia.vista(cuerpo.tejido);
-  const provision = costeGestacionJ(c, cuerpo) + basalJ(c, cuerpo, TICKS_PER_DAY);
+  const provision = costeGestacionJ(c, cuerpo) + basalJ(c, cuerpo, 1 / G_SINTESIS, animal.age);
   const oxidacion = plantillaDe(c, cuerpo).m0 * tejido.energia / (ETA * tejido.masa);
+  const grasa = sustanciasDe(c).CH2, jPorCuanto = c.quimica.sustancia(grasa).prop.qOxidacion;
+  const apartado = c.materia.nuevo(Rol.Objeto, -1, 0);
+  c.materia.moverParte(cuerpo.reserva, apartado, { parte: Parte.Exacta, esp: grasa,
+    cuantos: c.materia.cuantos(cuerpo.reserva, grasa), kappa: null });
   assert.ok(reservaJ(c, cuerpo) < provision && provision < oxidacion);
+  stepWorld(mundo);
   assert.equal(c.frente.pareja[slotDe(c.ref(animal.uid))], -1);
 
-  const grasa = sustanciasDe(c).CH2, jPorCuanto = c.quimica.sustancia(grasa).prop.qOxidacion;
   const cuantos = Math.ceil(((provision + oxidacion) / 2 - reservaJ(c, cuerpo)) / jPorCuanto);
   c.materia.fuente(cuerpo.reserva, Float64Array.of(grasa, cuantos), c.libro);
   assert.ok(reservaJ(c, cuerpo) >= provision && reservaJ(c, cuerpo) < oxidacion);

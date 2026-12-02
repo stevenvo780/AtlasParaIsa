@@ -1,6 +1,7 @@
 /** Campo climático regional puro: hash entero, ruido suave y fase estacional sin estado ni RNG; y el sorteo del tiempo. */
 import type { ChronicleEvent } from '../shared/types.js';
 import { PROB_LLUVIA } from './ecologia-constantes.js';
+import { TICKS_PER_DAY } from './mundo/tipos.js';
 
 const HASH_SALT = 0x6d2b79f5;
 const TAU = 2 * Math.PI;
@@ -34,7 +35,7 @@ export function regionalClimateFactor(seed: number, tick: number, x: number, y: 
     || !Number.isSafeInteger(tick) || !Number.isFinite(x) || !Number.isFinite(y)
     || !Number.isSafeInteger(periodoDias) || periodoDias <= 0
     || !Number.isSafeInteger(escalaCeldas) || escalaCeldas <= 0) throw new RangeError('Invalid regional climate input');
-  const period = periodoDias * 2400;
+  const period = periodoDias * TICKS_PER_DAY;
   const regionalPhase = spatialNoise(seed, x, y, escalaCeldas) * 0.25;
   const phase = TAU * ((tick % period) / period + regionalPhase);
   const seasonal = Math.sin(phase);
@@ -46,10 +47,28 @@ export function regionalClimateFactor(seed: number, tick: number, x: number, y: 
   };
 }
 
+export interface ClimaMaterial {
+  lluvia: boolean;
+  lluviaEscala: number;
+  evapScale: number;
+  growthScale: number;
+  viento: readonly [number, number];
+}
+
+/** Un frente cruza su longitud característica en dos días. La estación modula su humedad y la evaporación local. */
+export function climaMaterial(seed: number, tick: number, x: number, y: number,
+  amplitud: number, periodoDias = 20, escalaCeldas = 64): ClimaMaterial {
+  const { rainScale, evapScale, growthScale } = regionalClimateFactor(seed, tick, x, y, amplitud, periodoDias, escalaCeldas);
+  const angulo = TAU * unit(seed, 0, 0), vx = Math.cos(angulo), vy = Math.sin(angulo);
+  const escalaFrente = escalaCeldas / 2, deriva = tick * (escalaFrente / (2 * TICKS_PER_DAY));
+  const frente = spatialNoise(seed ^ 0x5241_494e, x - vx * deriva, y - vy * deriva, escalaFrente);
+  const lluviaEscala = Math.max(0, (1 + frente) * rainScale - 1);
+  return { lluvia: lluviaEscala > 0, lluviaEscala, evapScale, growthScale, viento: [vx, vy] };
+}
+
 /**
  * El tiempo del mundo: cada INTERVALO_TIEMPO_TICKS se sortea si llueve (`sorteo` uniforme en [0, 1), contra PROB_LLUVIA) y
- * el cambio se cuenta en la crónica con `avisar`. Lo usan la ecología escalar (con el azar guardado del mundo) y el
- * mundo material (con el azar del dueño y, como causa, de dónde sale el agua que llueve).
+ * el cambio se cuenta en la crónica con `avisar`. Lo usa la ecología escalar con el azar guardado del mundo.
  */
 export function sortearTiempo(world: { weather: 'clear' | 'rain' }, sorteo: number, avisar: (e: Omit<ChronicleEvent, 'id' | 'tick'>) => void,
   cause = 'Cambio de tiempo del generador guardado; la lluvia aporta agua, no alimento instantáneo.'): void {

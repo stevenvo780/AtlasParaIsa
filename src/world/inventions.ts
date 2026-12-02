@@ -21,7 +21,7 @@ import { marcarTesela } from './soa/barrera-percepcion.js';
 import { ctxMateriaDe, refDeOrganismo, type CtxLeyMateria } from './motor/acceso.js';
 import { slotDe } from './motor/contratos.js';
 import { basalJ, beber, cargaKg, energiaAlimento, ingerirSelecto, pagar, reservaJ, type EvaluarAlimento } from './materia/cuerpo.js';
-import { aportarEscalar, extraerEscalar, lotesDeCelda, rocaDe } from './materia/ley-mundo.js';
+import { aportarEscalar, extraerEscalar, lotesDeCelda, rocaDe, sustanciasDe } from './materia/ley-mundo.js';
 import {
   AREA_OBRA_M2, COBERTURA_COBIJO, DENSIDAD_AGUA_KG_M3, DENSIDAD_GRANO_KG_M3, FLUJO_CAPTACION_KG_M2_TICK, KG_POR_CUANTO_AGUA, MASA_PORTANTE_KG_M2,
   areaPortante, calidadEmpedrado, celdaObra, colocarPieza, depositarEnObra, esPiedraDeObra, estadoObra, loteDepositoObra, lotesEnObra,
@@ -499,8 +499,7 @@ function expansionCandidate(world: World, person: Person, blueprint = selectedBl
 
 export function constructionCost(world: World, person: Person): BlueprintView['cost'] {
   if (ley(world, 'obra')) {
-    // Con obra, lo que falta es la materia de una pieza: nada si ya lleva un lote duro; si no, la roca que pide la forma
-    // del plano, en las unidades de `materials`. Sin esto la decisión veía coste cero y nadie recogía nunca piedra.
+    // Coste de la pieza de obra, en unidades de materials. La provisión para cultivo tiene su propio coste.
     const c = ctxMateriaDe(world);
     if (cargaDePieza(c, person) !== undefined) return { wood: 0, stone: 0, work: 1 };
     const forma = formaDeCodigo(planoSeleccionado(c, person).plano.forma);
@@ -1064,12 +1063,18 @@ function puedeTrabajarEn(c: CtxLeyMateria, quien: Person, celda: number): boolea
   return c.personas.get(slot) === quien && c.frente.chunk[slot] === c.terreno.chunkDe(celda);
 }
 
-/** El lote a cuestas que sirve de pieza: propio, con masa, sólido o polvo, y duro o tenaz. */
+/** Material en bruto o una pieza de tamaño portante. La madera en bruto se reserva para labrar. */
 function cargaDePieza(c: CtxLeyMateria, persona: Person): LoteRef | undefined {
+  const { madera } = sustanciasDe(c);
   return persona.carga?.find(l => {
     if (!c.materia.propio(l)) return false;
     const v = c.materia.vista(l);
-    return v.masa > 0 && (v.fase === 0 || v.fase === 3) && (v.dureza > 0 || v.tenacidad > 0);
+    if (v.forma) {
+      const { largo, ancho } = formaDeCodigo(v.forma);
+      return largo * ancho >= AREA_OBRA_M2 * COBERTURA_COBIJO && areaPortante(v) > 0;
+    }
+    return v.masa > 0 && (v.fase === 0 || v.fase === 3) && v.principal !== madera
+      && v.digerible === 0 && (v.dureza > 0 || v.tenacidad > 0);
   });
 }
 

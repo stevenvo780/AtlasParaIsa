@@ -1,7 +1,7 @@
 import { deserialize } from 'node:v8';
 import type { StructureView } from '../../shared/life.js';
-import { ClaseSustancia, formaDeCodigo } from '../../shared/materia.js';
-import { ELEMENTOS, TABLA } from '../../shared/naturaleza.js';
+import { ClaseSustancia, codigoForma, formaDeCodigo, type SustanciaId } from '../../shared/materia.js';
+import { CAPACIDAD_ATOMO, ELEMENTOS, TABLA } from '../../shared/naturaleza.js';
 import type { PlaceView, Tile, WorldView } from '../../shared/types.js';
 import type { LoteVisible } from '../../shared/vistas-v23.js';
 import { INTERVALO_ECOLOGIA_TICKS } from '../ecologia-constantes.js';
@@ -47,6 +47,23 @@ type Propiedades = Pick<VistaLote, 'sellado' | 'aislamiento' | 'dureza' | 'tenac
 type Prestaciones = Propiedades & { cobertura: number; cobijo: number; volumen: number; calor: number };
 export const estadoObra = (s: StructureView): EstadoObra | undefined =>
   (s as StructureView & { obraMaterial?: EstadoObra }).obraMaterial;
+
+/** La cubierta que ya traía el escenario inicial se contabiliza al materializar su primera página. */
+export function materializarRefugioInicial(c: CtxLeyMateria, tile: Tile, silice: SustanciaId, T: number): void {
+  const s: (StructureView & { obraMaterial?: EstadoObra }) | undefined = c.mundo.structures.find(
+    s => s.id === `structure-legacy-${tile.x}-${tile.y}` && s.builtAt === 0 && s.condition > 0 && s.components.includes('roof'));
+  if (!s || s.obraMaterial) return;
+  const celda = celdaObra(c, tile);
+  if (celda < 0) return;
+  const lado = Math.sqrt(AREA_OBRA_M2);
+  const forma = codigoForma({ largo: lado, ancho: lado, grueso: 0.01, hueco: 0, filo: 0 });
+  const lote = c.materia.nuevo(Rol.Pieza, celda, forma);
+  const sustancia = c.quimica.sustancia(silice), cuantos = Math.ceil(AREA_OBRA_M2 * MASA_PORTANTE_KG_M2 / (sustancia.masa / MG_POR_KG));
+  const atomos = cuantos * sustancia.atomos.reduce((suma, n) => suma + n, 0);
+  c.materia.fuente(lote, Float64Array.of(silice, cuantos, 0, Math.round(T * CAPACIDAD_ATOMO * atomos)), c.libro);
+  s.obraMaterial = { piezas: [{ x: tile.x, y: tile.y, lote }], pendiente: null, agua: -1, comida: -1, terminada: true };
+  c.propio.marcar(c.terreno.chunkDe(celda), true);
+}
 
 export function loteReservadoObra(c: CtxLey, ref: LoteRef): boolean {
   if (ref < 0) return false;

@@ -534,6 +534,7 @@ export interface AnfitrionMotor {
   azar(): number;
   registro?: Registro;
   fisica?: Partial<Fisica>;
+  cultivo?(i: number): number;
   /** Página vecina de `p` en la dirección `dir` (x−1, x+1, y−1, y+1), o −1 si no es residente. */
   vecina(p: number, dir: number): number;
   /** Entrega a la página ajena `q` una garantía de vapor ya debitada del aire de `p` (va en vuelo hasta que su dueño la abone). */
@@ -1210,12 +1211,14 @@ export class MundoMaterial {
     this.nutrientes(suelo);
     // Liebig, como `liebig`, sin crear un objeto por tesela.
     const delSuelo0 = Math.min(this.fP, this.fN), fijable = Math.min(this.fP, this.fN + (1 - this.fN) * fi.fijacionN2) - delSuelo0;
+    // La preparación mejora la tasa de síntesis; las plantillas siguen limitadas por los reactivos reales.
+    const cultivo = this.motor?.cultivo?.(i) ?? 0;
     const base = luz * riego * captura(dosel, fi) * dt, z = this.ctx.azar;
     const conSuelo = this.pideSuelo, conFijacion = this.pideFijado;
     let sol = 0;
     for (const o of ORGANOS) {
       // El tronco no lleva N: todo lo que los nutrientes dejan crecer sale por su única plantilla.
-      const sinN = o === 'tronco', crece = sinN && u.tronco === 0 ? 0 : G[o] * base;
+      const sinN = o === 'tronco', crece = sinN ? (u.tronco > 0 ? G[o] * base : 0) : G[o] * base * (1 + cultivo);
       conSuelo[o] = entero(crece * (sinN ? delSuelo0 + fijable : delSuelo0), z);
       conFijacion[o] = sinN ? 0 : entero(crece * fijable, z);
       sol += (conSuelo[o] + conFijacion[o]) * this.plantillas.dHMax[o];

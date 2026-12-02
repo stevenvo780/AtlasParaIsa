@@ -31,6 +31,7 @@ import { CUENTA, MundoMaterial, NOMBRE_CUENTA, N_CUENTAS, luzDe, luzMedia, type 
 import { reaccionObservadaDe } from './reaccion-observada.js';
 import { Rol, type Kappa, type LoteRef, type Plantilla } from './tipos.js';
 import { vistaAireVacia, vistaVacia, type VistaAire, type VistaTesela } from './vistas.js';
+import { materializarRefugioInicial } from './piezas.js';
 
 export const leyMundo: Ley = {
   id: 'w', interruptor: 'materia', sustituye: ['ecologia', 'kernel'],
@@ -140,9 +141,11 @@ function estado(c: CtxLey): Estado {
 
 function crear(c0: CtxLeyMateria): Estado {
   const caja = { c: c0 };
+  const teselas: Estado['teselas'] = [];
   const m = MundoMaterial.sobre({
     arena: c0.materia, quimica: c0.quimica, libro: c0.libro, hilo: c0.hilo, registro: c0.globales.registro,
     azar: () => caja.c.azar(),
+    cultivo: i => teselas[i]?.cultivation ?? 0,
     vecina(p, dir) {
       const t = caja.c.terreno, celda = t.celda((t.paginaX[p]! + DX[dir]!) * 16, (t.paginaY[p]! + DY[dir]!) * 16);
       return celda < 0 ? -1 : t.chunkDe(celda);
@@ -158,7 +161,7 @@ function crear(c0: CtxLeyMateria): Estado {
     },
   });
   const e: Estado = {
-    caja, m, teselas: [], ultimo: new Int32Array(0), pendientes: new Set(), asientoPagina: 0,
+    caja, m, teselas, ultimo: new Int32Array(0), pendientes: new Set(), asientoPagina: 0,
     fuegos: new Map(), cuentas: Array<bigint>(N_CUENTAS).fill(0n),
     libro: { ancla: null, neto: Array<bigint>(NE + 1).fill(0n), vistoF: new Float64Array(NE + 1), vistoS: new Float64Array(NE + 1) },
     gpu: { tarjetas: [], fallo: '', fallos: 0, tandas: 0, tripletas: 0 },
@@ -191,14 +194,8 @@ function puenteDe(e: Estado): PuenteMaterial {
       escribirTesela(e, i, tile);
       return true;
     },
-    cultivar(tile, fertilidad, vegetacion) {
-      const i = mia(tile);
-      if (i < 0) return false;
-      e.m.abonar(i, fertilidad);
-      e.m.aportar(i, 'hoja', Math.round(vegetacion * e.m.params.escalas.vegetacion));
-      escribirTesela(e, i, tile);
-      return true;
-    },
+    // cultivarTile ya asentó la preparación. La siguiente ventana de luz la usa al sintetizar.
+    cultivar(tile) { return mia(tile) >= 0; },
   };
 }
 
@@ -241,9 +238,11 @@ function activar(e: Estado, chunk: ChunkId, cedido = false): boolean {
     if (!adoptada) {
       if (!cabeEnLibro(e)) { e.pendientes.add(chunk); return false; }
       const antes = Math.abs(c.libro.fuentes[NE]!);
-      m.materializar(chunk, tiles, luzDe(c.tick));
+      const luz = luzDe(c.tick);
+      m.materializar(chunk, tiles, luz);
+      colocarCubiertasIniciales(e, chunk, tiles, luz);
       e.asientoPagina = Math.max(e.asientoPagina, Math.abs(Math.abs(c.libro.fuentes[NE]!) - antes));
-    }
+    } else colocarCubiertasIniciales(e, chunk, tiles, luzDe(c.tick));
   }
   e.pendientes.delete(chunk);
   e.ultimo = crecerI32(e.ultimo, chunk + 1);
@@ -255,6 +254,14 @@ function activar(e: Estado, chunk: ChunkId, cedido = false): boolean {
   anotarAire(e, chunk);
   e.aireVista = null;
   return true;
+}
+
+function colocarCubiertasIniciales(e: Estado, chunk: ChunkId, tiles: Tile[], luz: number): void {
+  const c = e.caja.c;
+  if (!c.params.v23.obra) return;
+  for (const tile of tiles) {
+    if (tile.terrain === 'shelter') materializarRefugioInicial(c, tile, e.m.S.SiO2, e.m.temperatura(chunk, luz));
+  }
 }
 
 function iniciar(c: CtxLey): void {
@@ -778,6 +785,11 @@ function cuantosAguaHasta(cantidad: number, escala: number): number {
 function refrescar(e: Estado, i: number): void {
   const t = e.teselas[i];
   if (t) escribirTesela(e, i, t);
+}
+
+export function refrescarCeldaMaterial(c: CtxLeyMateria, celda: number): void {
+  const e = estado(c), i = e.m.indiceDe(celda);
+  if (i >= 0) refrescar(e, i);
 }
 
 function sacar(e: Estado, i: number, recurso: RecursoEscalar, cantidad: number): number {

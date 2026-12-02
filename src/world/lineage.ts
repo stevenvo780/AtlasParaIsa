@@ -13,7 +13,9 @@ import { consumeInsulationTools, portableInsulationPower, toolEffectsEnabled } f
 import { bodilyShelter } from './decision/sentidos.js';
 import { masaDe, reservaJ } from './materia/cuerpo.js';
 import { sustanciasDe } from './materia/ley-mundo.js';
-import { ctxSi, type CtxLeyMateria } from './motor/acceso.js';
+import { ctxMateriaDe, ctxSi, type CtxLeyMateria } from './motor/acceso.js';
+import { desgastarUtil, utilPortatil } from './materia/proceso.js';
+import { TRABAJO_J_TICK } from '../shared/naturaleza.js';
 
 export const CANAL_EXPOSICION = 'atlas:demografia:exposicion';
 const canalExposicion = channel(CANAL_EXPOSICION);
@@ -310,8 +312,10 @@ export function advancePopulation(world: World, callbacks: PopulationCallbacks):
     const key = `${structure.x},${structure.y}`, bucket = structuresByCell.get(key);
     if (bucket) bucket.push(structure); else structuresByCell.set(key, [structure]);
   }
-  const toolsActive = toolEffectsEnabled(world) && world.weather === 'rain' && world.shelterBenefitEnabled;
-  const cloakWear: { person: Person; avoided: number }[] = [];
+  const tecnica = ley(world, 'tecnica'), toolsActive = (tecnica || toolEffectsEnabled(world))
+    && world.weather === 'rain' && world.shelterBenefitEnabled;
+  const materia = toolsActive && tecnica ? ctxMateriaDe(world) : undefined;
+  const cloakWear: { person: Person; avoided: number; util: ReturnType<typeof utilPortatil> }[] = [];
   const muestras: MuestraExposicion[] | undefined = canalExposicion.hasSubscribers ? [] : undefined;
   const contextoMaterial = muestras && (ctxSi(world) as CtxLeyMateria | undefined);
   // La ley del cuerpo es la del mundo durante todo el paso (nada en este bucle la cambia).
@@ -326,9 +330,9 @@ export function advancePopulation(world: World, callbacks: PopulationCallbacks):
     const envBase = { exposure, shelter, protected: person.role === 'S' || person.role === 'I',
       seed: world.seed, tick: world.tick, senescence: cuerpo };
     let effectiveShelter = shelter;
+    const util = materia && toolsActive && shelter < 1 ? utilPortatil(materia, person, 'abrigo') : undefined;
     if (toolsActive && shelter < 1) {
-      // Sin objetos no hay abrigo: `itemCapacities([])` da 0 en todas las capacidades.
-      const insul = person.technology.items.length ? portableInsulationPower(person) : 0;
+      const insul = tecnica ? util?.potencia ?? 0 : portableInsulationPower(person);
       if (insul > 0) effectiveShelter = Math.min(1, shelter + insul * 0.55);
     }
     const detalle = muestras && { reparacion: 0, desgasteEdad: 0, saludAntesSorteo: 0 };
@@ -338,7 +342,7 @@ export function advancePopulation(world: World, callbacks: PopulationCallbacks):
       // El daño sin abrigo: `exposureDamage` es bit a bit el `damage.exposure` de la transición sin él.
       soloTecho = exposureDamage(bodyInput, envBase, 1);
       const avoided = Math.max(0, soloTecho - transition.damage.exposure);
-      if (avoided > 0) cloakWear.push({ person, avoided: avoided * 10 });
+      if (avoided > 0) cloakWear.push({ person, avoided: avoided * 10, util });
     }
     if (muestras && detalle) {
       const dano = transition.damage;
@@ -359,7 +363,10 @@ export function advancePopulation(world: World, callbacks: PopulationCallbacks):
     }
     return { person, transition, traits };
   });
-  for (const { person, avoided } of cloakWear) consumeInsulationTools(world, person, avoided);
+  for (const { person, avoided, util } of cloakWear) {
+    if (materia && util) desgastarUtil(materia, person, util, TRABAJO_J_TICK * util.potencia);
+    else consumeInsulationTools(world, person, avoided);
+  }
   const dying = transitions.filter(result => result.transition.death !== null).sort((a, b) => a.person.id.localeCompare(b.person.id));
   if (!callbacks.beforeDeath && dying.some(result => carriesEstate(result.person))) throw new Error('Falta una liquidación explícita de los recursos del fallecido.');
   // Los rasgos del registro son los que acaban de decidir la muerte: mismo genoma y misma ley.

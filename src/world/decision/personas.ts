@@ -2,7 +2,7 @@ import { ROUTE_CELLS, needRatesScratch, type Candidate, ventajaComparativa, copy
 import { type Person, type World, RADIUS, TICKS_PER_DAY } from '../mundo/tipos.js';
 import { type Point, type TileLookup, distance, clamp } from '../mundo/geometria.js';
 import { creditCausalOutcome, ensurePersonPolicy, localPolicyObservation } from './politica-persona.js';
-import { BOCADO_KG, MIN_FORAGE_STOCK, FORAGE_AMOUNT, SORBO_KG, comidaEnCelda, escalaBocado } from '../actuar/recursos.js';
+import { BOCADO_KG, MIN_FORAGE_STOCK, FORAGE_AMOUNT, SORBO_KG, comidaEnCelda, escalaBocado, vistaMateriales } from '../actuar/recursos.js';
 import { forageDuration } from '../actuar/trabajo.js';
 import { canTend, huntable, huntWorkDuration } from '../actuar/caza.js';
 import { phaseAt, addEvent, remember } from '../mundo/crear.js';
@@ -134,7 +134,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
       if (materialCells) materialCells[ri] = c;
     }
   }
-  const payload = containedWaterQuanta(person) / 1000;
+  const payload = cuerpo ? 0 : containedWaterQuanta(person) / 1000;
   const apetito = cuerpo && materia ? Math.max(person.hunger, apetitoDeTejido(materia, cuerpo)) : person.hunger;
   const obra = ley(world, 'obra');
   const tramo = 30;
@@ -413,8 +413,8 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
       }
     }
   }
-  const carriedWater = !cuerpo && containedWaterQuanta(person) > 0;
-  const portableWater = carriedWater && canHandleContainedWater(person, world.tick);
+  const carriedWater = cuerpo ? aguaCargada > 0 : containedWaterQuanta(person) > 0;
+  const portableWater = carriedWater && (cuerpo !== undefined || canHandleContainedWater(person, world.tick));
   const localWater = aguaLibre(person) + aguaCargada > 0;
   const recoverWater = carriedWater && !portableWater && !localWater && canRecoverWaterHandling(world, person, tileIn, fast);
   const seekingWater = !water && !portableWater && !localWater && !recoverWater && person.thirst > 0.6;
@@ -442,7 +442,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     }
   }
   let volverAlAgua: Candidate | undefined;
-  if (portableWater) candidates.push({ action: 'drink', target: { x: person.x, y: person.y }, score: Math.max(0, person.thirst - 0.18) * 3.1,
+  if (portableWater) candidates.push({ action: 'drink', target: { x: person.x, y: person.y }, score: Math.max(0, sed - 0.18) * 3.1,
     reason: 'Lleva agua en un objeto y puede beber su contenido finito aquí.' });
   if (water) candidates.push({ action: 'drink', target: water, score: Math.max(0, sed - 0.18) * 3.1 - distance(person, water) * 0.015,
     reason: sed > person.thirst ? 'Busca el agua que puede incorporar al tejido.' : 'La sed orienta su camino hacia una reserva finita de agua dulce.' });
@@ -527,7 +527,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     && puedePagar(stepsTo(food)!, forageDuration(person))) candidates.push({ action: 'forage', target: food,
     score: person.traits.care * (1 - person.hunger) * (1 - comidaCargada / (basal * TICKS_PER_DAY)),
     reason: 'Recoge parte de lo que crece para llevar alimento a la próxima jornada.' });
-  if (prey && person.inventory < 0.18) candidates.push({ action: 'hunt', target: prey, score: Math.max(0, person.hunger - 0.18) * 2 + person.traits.industriousness * 0.18 + (food && foodOf(food, fast ? soaCell(fast, food.x, food.y, food) : -1) > 0.2 ? 0 : 0.2) - (person.hunger < 0.8 && (prey.fauna ?? 0) <= 1 ? person.culture.stewardship * 0.15 : 0), reason: 'Percibe fauna; cazar cuesta trabajo, retira un animal y proporciona alimento limitado.' });
+  if (prey && (cuerpo ? comidaCargada <= basal * tramo : person.inventory < 0.18)) candidates.push({ action: 'hunt', target: prey, score: Math.max(0, person.hunger - 0.18) * 2 + person.traits.industriousness * 0.18 + (food && foodOf(food, fast ? soaCell(fast, food.x, food.y, food) : -1) > 0.2 ? 0 : 0.2) - (person.hunger < 0.8 && (prey.fauna ?? 0) <= 1 ? person.culture.stewardship * 0.15 : 0), reason: 'Percibe fauna; cazar cuesta trabajo, retira un animal y proporciona alimento limitado.' });
   const seekingFood = !food && !prey && meal === 0 && person.hunger > .6;
   if (seekingFood) {
     // Like thirst, deprivation still motivates a paid search when perception is
@@ -584,8 +584,12 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     reason: recoverWater ? 'Lleva agua pero necesita recuperar aquí el esfuerzo para manipularla; descansa antes de volver a intentar beber.'
       : shelter ? 'El cansancio hace valiosa una pausa bajo techo.' : 'Necesita una pausa; no percibe un refugio cercano.' };
   candidates.push(restCandidate);
+  if (obra && materia) vistaMateriales(materia, person);
   const cost = constructionCost(world,person);
-  const modularWorks = params.construccion.modular;
+  const modularWorks = !obra && params.construccion.modular;
+  const cultivoValido = (tile: Tile, cell: number) => !isShelterOf(tile, cell) && (tile.cultivation ?? 0) < 0.95
+    && moistureOf(tile, cell) > UMBRAL.humedadCultivo && vegetationOf(tile, cell) < UMBRAL.vegetacionCultivo;
+  const cultivoPercibido = obra || person.materials.wood >= 1 ? percibida(CONSULTA.cultivo) : undefined;
   const needWood = person.materials.wood < 12, needStone = person.materials.stone < 8, preferWood = person.materials.wood < 6;
   // V20 modular: the autonomous trip gathers only the material it still lacks. Extra wood while stone
   // is the shortfall was banked by the nearest warehouse and sent its carrier straight back out.
@@ -610,18 +614,26 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     }
     return mejor;
   };
+  const terrenoCultivable = cultivoPercibido && (cultivoValido(cultivoPercibido, soaPercibida(CONSULTA.cultivo))
+    ? cultivoPercibido : masCercana(cultivoValido));
+  const maderaParaCultivo = obra && terrenoCultivable !== undefined && person.materials.wood < 1;
   const lugarCerca = (tile: Tile) => algunoCerca(world.places, tile, 6, p => distance(p, tile) < 5);
   // La tierra que se percibe es siempre suelo, pradera o techo: sin techo es suelo o pradera.
   const obraValida = (tile: Tile, cell: number) => !isShelterOf(tile, cell) && moistureOf(tile, cell) > UMBRAL.humedadObra && vegetationOf(tile, cell) > UMBRAL.vegetacionObra;
   let buildable = percibida(CONSULTA.obra);
   if (buildable && (lugarCerca(buildable) || !obraValida(buildable, soaPercibida(CONSULTA.obra))))
     buildable = masCercana((tile, cell) => obraValida(tile, cell) && !lugarCerca(tile));
-  const gatherAt = modularWorks ? tripResource : resource;
-  if (gatherAt && (person.materials.wood < cost.wood || person.materials.stone < cost.stone)) candidates.push({ action: 'gather', target: gatherAt, score: 0.15 + workBias * 0.4 + (!shelter ? 0.2 : 0), reason: 'Percibe materiales útiles para cultivar y levantar refugios.' });
+  const faltanPiezas = person.materials.wood < cost.wood || person.materials.stone < cost.stone;
+  const gatherAt = obra
+    ? materialCercano(maderaParaCultivo, faltanPiezas, maderaParaCultivo)
+    : faltanPiezas ? (modularWorks ? tripResource : resource) : undefined;
+  if (gatherAt) candidates.push({ action: 'gather', target: gatherAt, score: 0.15 + workBias * 0.4 + (!shelter ? 0.2 : 0), reason: 'Percibe materiales útiles para cultivar y levantar refugios.' });
   // V20 modular: an active site or extension supplies its own target, so free ground is not required to
   // continue it, and partial loads (or paid work) are accepted deliveries rather than a full backpack.
-  const construction = buildable ? constructionOpportunity(world, person) : modularWorks ? constructionOpportunity(world, person, false) : undefined;
-  if (modularWorks) {
+  const construction = buildable || obra ? constructionOpportunity(world, person) : modularWorks ? constructionOpportunity(world, person, false) : undefined;
+  if (obra) {
+    if (construction?.target) candidates.push({ action: 'build', target: construction.target, score: construction.score, reason: construction.reason });
+  } else if (modularWorks) {
     const target = construction?.target ?? buildable;
     if (construction && target && modularBuildReady(person, construction, cost, !!tripResource))
       candidates.push({ action: 'build', target, score: construction.score, reason: construction.reason });
@@ -632,9 +644,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   if (technology) candidates.push({ action: technology.kind, target: person, score: technology.score, reason: technology.reason });
   const damaged = repairOpportunity(world,person);
   if(damaged) candidates.push({action:'repair',target:damaged,score:0.5+(1-damaged.condition)*0.35+workBias*0.12,reason:'Reparar una instalación que percibe recupera una función útil; exige material y trabajo.'});
-  const cultivoValido = (tile: Tile, cell: number) => !isShelterOf(tile, cell) && moistureOf(tile, cell) > UMBRAL.humedadCultivo && vegetationOf(tile, cell) < UMBRAL.vegetacionCultivo;
-  let farmland = person.materials.wood >= 1 ? percibida(CONSULTA.cultivo) : undefined;
-  if (farmland && !cultivoValido(farmland, soaPercibida(CONSULTA.cultivo))) farmland = masCercana(cultivoValido);
+  const farmland = person.materials.wood >= 1 ? terrenoCultivable : undefined;
   if (farmland) candidates.push({ action: 'farm', target: farmland, score: 0.12 + workBias * 0.3 + person.culture.stewardship * 0.12 + (food && foodOf(food, fast ? soaCell(fast, food.x, food.y, food) : -1) < 0.2 ? 0.2 : 0), reason: 'Puede preparar tierra húmeda; el alimento llegará después con agua y luz.' });
   let reunionCandidate: Candidate | undefined;
   if (partner) {
@@ -691,7 +701,8 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   // Learning also makes a locally known meeting place attractive; it cannot reveal distant places.
   for (const habit of person.habits) {
     const knownPlace = placeById(world, habit.placeId);
-    const usefulVisit = knownPlace && person.inventory >= 0.025 && nearbyPeople.some(p => distance(p, knownPlace) <= 3 && p.hunger > 0.27);
+    const usefulVisit = knownPlace && (cuerpo ? comidaCargada > 0 : person.inventory >= 0.025)
+      && nearbyPeople.some(p => distance(p, knownPlace) <= 3 && p.hunger > 0.27);
     if (habit.strength >= 0.5 && knownPlace && usefulVisit && distance(person, knownPlace) <= RADIUS && person.hunger < 0.5) candidates.push({ action: 'approach', target: knownPlace, score: 0.43 + habit.strength * 0.3, reason: `Recuerda el cuidado compartido en ${knownPlace.name} y vuelve por decisión propia.` });
   }
   for (const memory of world.memories) {

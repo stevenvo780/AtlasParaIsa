@@ -139,12 +139,12 @@ let consumo = new Float64Array(16), usos = new Int32Array(16), inicio = new Int3
 let riesgo = new Float64Array(16), riesgoFijo = new Float64Array(16), riesgoLento = new Float64Array(16);
 let demanda = new Float64Array(16), reparto = new Float64Array(16), rapido = new Uint8Array(16);
 // Por canal: sus reactivos (j = i − 1: sola; j = i: a + a) y sus coeficientes ν, su reacción y k por tick; riesgos
-// integrados e instantáneos por reactivo; extensión del subpaso y acumulada; quién lo sortea, orden de sorteo, veces y
+// instantáneos por reactivo; extensión del subpaso y acumulada; quién lo sortea, orden de sorteo, veces y
 // veces antes de recortar.
 let canales: (Reaccion | null)[] = [];
 let canalI = new Int32Array(16), canalJ = new Int32Array(16), nuI = new Int32Array(16), nuJ = new Int32Array(16);
 let gobierna = new Int32Array(16), orden = new Int32Array(16);
-let kTick = new Float64Array(16), hI = new Float64Array(16), hJ = new Float64Array(16);
+let kTick = new Float64Array(16);
 let lI = new Float64Array(16), lJ = new Float64Array(16), l0I = new Float64Array(16), l0J = new Float64Array(16);
 let ext = new Float64Array(16), xi = new Float64Array(16), veces = new Float64Array(16), pedidas = new Float64Array(16);
 // Pases encadenados: lo que produjo el pase anterior y lo que produce este (cuantos por id, con la lista de ids tocados);
@@ -187,7 +187,7 @@ function crecerCanales(): void {
   const t = 2 * canalI.length;
   const mas = <A extends Int32Array | Float64Array>(a: A): A => { const b = new (a.constructor as new (n: number) => A)(t); b.set(a); return b; };
   canalI = mas(canalI); canalJ = mas(canalJ); nuI = mas(nuI); nuJ = mas(nuJ); kTick = mas(kTick);
-  gobierna = new Int32Array(t); orden = new Int32Array(t); hI = new Float64Array(t); hJ = new Float64Array(t);
+  gobierna = new Int32Array(t); orden = new Int32Array(t);
   lI = new Float64Array(t); lJ = new Float64Array(t); l0I = new Float64Array(t); l0J = new Float64Array(t);
   ext = new Float64Array(t); xi = new Float64Array(t); veces = new Float64Array(t); pedidas = new Float64Array(t);
 }
@@ -219,18 +219,22 @@ const nuDe = (k: number, s: number): number => (canalI[k] === s ? nuI[k]! : nuJ[
  */
 function extensiones(m: number, n: number, V: number, h: number, xa: Float64Array, xb: Float64Array): void {
   // Las tablas del módulo en locales: así V8 no vuelve a cargar cada una (ni su longitud) en cada acceso.
-  const cI = canalI, cJ = canalJ, pI = nuI, pJ = nuJ, kT = kTick, rI = hI, rJ = hJ, iI = lI, iJ = lJ, i0I = l0I, i0J = l0J;
+  const cI = canalI, cJ = canalJ, pI = nuI, pJ = nuJ, kT = kTick, iI = lI, iJ = lJ, i0I = l0I, i0J = l0J;
   const Hs = H, Ls = L, L0s = L0, aas = aa, gL = gastoLineal, gA = gastoAa, ex = ext;
   Hs.fill(0, 0, n); Ls.fill(0, 0, n); L0s.fill(0, 0, n); aas.fill(-1, 0, n);
   for (let k = 0; k < m; k++) {
-    const i = cI[k]!, j = cJ[k]!, kt = kT[k]! * h, s = kt / V, na = xa[i]!;
-    if (j < i) { rI[k] = iI[k] = i0I[k] = kt; }
-    else if (j === i) { aas[i] = k; iI[k] = pI[k]! * s; continue; }
+    const i = cI[k]!, j = cJ[k]!, kt = kT[k]! * h;
+    if (j < i) {
+      iI[k] = i0I[k] = kt;
+      Hs[i]! += kt; Ls[i]! += kt; L0s[i]! += kt;
+    }
+    else if (j === i) { aas[i] = k; iI[k] = pI[k]! * (kt / V); }
     else {
       // dξ/dt = k·(na − p·ξ)(nb − q·ξ)/V = p·q·k·(α − ξ)(β − ξ)/V con α = na/p y β = nb/q, cerrada. Con s′ = p·q·s y
       // e = 1 − e^(−d·s′) sobreviven d(1 − e)/(d + lo·e) del menor (en veces) y d/(d + lo·e) del mayor; con d = 0,
       // 1/(1 + lo·s′) de los dos.
-      const p = pI[k]!, q = pJ[k]!, nb = xa[j]!, alfa = na / p, beta = nb / q, s2 = p * q * s;
+      const s = kt / V, na = xa[i]!, nb = xa[j]!;
+      const p = pI[k]!, q = pJ[k]!, alfa = na / p, beta = nb / q, s2 = p * q * s;
       const lo = Math.min(alfa, beta), d = Math.abs(alfa - beta);
       let hMenor: number, hMayor: number;
       if (d === 0) hMenor = hMayor = log1p(lo * s2);
@@ -241,10 +245,10 @@ function extensiones(m: number, n: number, V: number, h: number, xa: Float64Arra
       const hi = alfa <= beta ? hMenor : hMayor, hj = alfa <= beta ? hMayor : hMenor;
       // Riesgo instantáneo por cuanto: a pierde p por vez, a ritmo k·b/V por cuanto de a.
       const li = p * xb[j]! * s, lj = q * xb[i]! * s, l0i = p * nb * s, l0j = q * na * s;
-      rI[k] = hi; rJ[k] = hj; iI[k] = li; iJ[k] = lj; i0I[k] = l0i; i0J[k] = l0j;
+      iI[k] = li; iJ[k] = lj; i0I[k] = l0i; i0J[k] = l0j;
       Hs[j]! += hj; Ls[j]! += lj; L0s[j]! += l0j;
+      Hs[i]! += hi; Ls[i]! += li; L0s[i]! += l0i;
     }
-    Hs[i]! += rI[k]!; Ls[i]! += iI[k]!; L0s[i]! += i0I[k]!;
   }
   for (let s = 0; s < n; s++) {
     const A0 = xa[s]!;
@@ -401,9 +405,8 @@ export const cuentaIntegrador = { integraciones: 0, compartidas: 0, subpasos: 0,
 function integrar(m: number, n: number, V: number, dt: number): void {
   const cI = canalI, cJ = canalJ, pI = nuI, pJ = nuJ, kT = kTick, xs = x, ritmo = consumo, us = usos, acum = xi;
   for (let s = 0; s < n; s++) xs[s] = cant[s]!;
-  acum.fill(0, 0, m);
   let compite = false;
-  for (let s = 0; s < n; s++) if (us[s]! > 1) compite = true;
+  for (let s = 0; s < n; s++) if (us[s]! > 1) { compite = true; break; }
   cuentaIntegrador.integraciones++;
   if (!compite) {
     extensiones(m, n, V, dt, xs, xs);
@@ -414,7 +417,7 @@ function integrar(m: number, n: number, V: number, dt: number): void {
   if (instantaneos(m, n, V, dt)) {
     cuentaIntegrador.instantaneas++;
     for (let k = 0; k < m; k++) acum[k] = ext[k]!;
-  }
+  } else acum.fill(0, 0, m);
   let resta = dt;
   for (let pasos = 1; resta > 0; pasos++) {
     cuentaIntegrador.subpasos++;
@@ -524,32 +527,35 @@ function pase(c: CtxPaso, l: LoteRef, dt: number, kappa: Kappa, T: number, V: nu
   quimicaPase = quimica;
   usos.fill(0, 0, n);
   let m = 0;
-  for (let i = 0; i < n; i++) for (let j = i - 1; j < n; j++) {
-    if (encadenado && !esNueva[i] && (j <= i || !esNueva[j])) continue;
-    if (j === i && cant[i]! < 2) continue;
-    const a: SustanciaId = ids[i]!, b: SustanciaId = j < i ? 0 : ids[j]!;
-    const r = quimica.reaccion(a, b, nivel);
-    if (!r) continue; // null: no reaccionan; undefined: encolada para la barrera siguiente
-    // Coeficientes de la reacción para los reactivos del canal (contrato de `Reaccion`): otra forma es un fallo de Q.
-    let pa = 0, pb = 0;
-    for (const t of r.entradas) {
-      if (t.id === a && pa === 0) pa = t.nu;
-      else if (j > i && t.id === b && pb === 0) pb = t.nu;
-      else pa = -1;
+  for (let i = 0; i < n; i++) {
+    const a = ids[i]!, cantidad = cant[i]!;
+    for (let j = i - 1; j < n; j++) {
+      if (encadenado && !esNueva[i] && (j <= i || !esNueva[j])) continue;
+      if (j === i && cantidad < 2) continue;
+      const b: SustanciaId = j < i ? 0 : ids[j]!;
+      const r = quimica.reaccion(a, b, nivel);
+      if (!r) continue; // null: no reaccionan; undefined: encolada para la barrera siguiente
+      // Coeficientes de la reacción para los reactivos del canal (contrato de `Reaccion`): otra forma es un fallo de Q.
+      let pa = 0, pb = 0;
+      for (const t of r.entradas) {
+        if (t.id === a && pa === 0) pa = t.nu;
+        else if (j > i && t.id === b && pb === 0) pb = t.nu;
+        else pa = -1;
+      }
+      if (!(pa >= 1 && (j <= i || pb >= 1) && Number.isSafeInteger(pa) && Number.isSafeInteger(pb))) {
+        throw new Error(`Reacción (${r.a}, ${r.b}) con entradas que no son las del canal (${a}, ${b}).`);
+      }
+      if (cantidad < pa || (j > i && cant[j]! < pb)) continue; // ni una vez entera
+      if (!favorableA(r, T, sustanciaPase)) continue; // ΔG a la T y fases reales del lote (revisión de la enmienda 3, hallazgo 5)
+      const barrera = barreraEfectiva(r, kappa);
+      const k = barrera === 0 ? NU : T > 0 ? NU * Math.exp(-barrera / (R * T)) : 0;
+      if (!(k * dt > 0)) continue;
+      if (m === canalI.length) crecerCanales();
+      canales[m] = r; canalI[m] = i; canalJ[m] = j; nuI[m] = pa; nuJ[m] = pb; kTick[m] = k;
+      usos[i]!++;
+      if (j > i) usos[j]!++;
+      m++;
     }
-    if (!(pa >= 1 && (j <= i || pb >= 1) && Number.isSafeInteger(pa) && Number.isSafeInteger(pb))) {
-      throw new Error(`Reacción (${r.a}, ${r.b}) con entradas que no son las del canal (${a}, ${b}).`);
-    }
-    if (cant[i]! < pa || (j > i && cant[j]! < pb)) continue; // ni una vez entera
-    if (!favorableA(r, T, sustanciaPase)) continue; // ΔG a la T y fases reales del lote (revisión de la enmienda 3, hallazgo 5)
-    const barrera = barreraEfectiva(r, kappa);
-    const k = barrera === 0 ? NU : T > 0 ? NU * Math.exp(-barrera / (R * T)) : 0;
-    if (!(k * dt > 0)) continue;
-    if (m === canalI.length) crecerCanales();
-    canales[m] = r; canalI[m] = i; canalJ[m] = j; nuI[m] = pa; nuJ[m] = pb; kTick[m] = k;
-    usos[i]!++;
-    if (j > i) usos[j]!++;
-    m++;
   }
   if (m === 0) return 0;
   integrar(m, n, V, dt);

@@ -338,26 +338,29 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
   });
   p.nCeldas = 0;
   const ri = Math.floor(r), r2 = r * r;
-  for (let dy = -ri; dy <= ri; dy++) for (let dx = -ri; dx <= ri; dx++) {
-    const d2 = dx * dx + dy * dy;
-    if (d2 > r2) continue;
-    const x = a.x + dx, y = a.y + dy, celda = c.terreno.celda(x, y);
-    if (celda < 0) continue;
-    const codigo = cols.terreno?.[celda] ?? 0;
-    const cv = p.celdas[p.nCeldas] ?? (p.celdas[p.nCeldas] = celdaVacia());
-    p.nCeldas++;
-    cv.celda = celda; cv.x = x; cv.y = y; cv.d = Math.sqrt(d2);
-    cv.habitable = habitableEn(codigo, acuatico);
-    cv.comida = cols.comida?.[celda] ?? 0;
-    cv.agua = acuatico ? (codigo === T_AGUA ? 1 : 0) : Math.max(cols.agua?.[celda] ?? 0, aguaVecina(c, e, cols, x, y, celda));
-    cv.libre = AREA_CELDA - (e.ocupacion.get(celda) ?? 0) + (celda === miCelda ? miHuella : 0);
+  for (let dy = -ri; dy <= ri; dy++) {
+    const dy2 = dy * dy, y = a.y + dy;
+    for (let dx = -ri; dx <= ri; dx++) {
+      const d2 = dx * dx + dy2;
+      if (d2 > r2) continue;
+      const x = a.x + dx, celda = c.terreno.celda(x, y);
+      if (celda < 0) continue;
+      const codigo = cols.terreno?.[celda] ?? 0;
+      const cv = p.celdas[p.nCeldas] ?? (p.celdas[p.nCeldas] = celdaVacia());
+      p.nCeldas++;
+      cv.celda = celda; cv.x = x; cv.y = y; cv.d = Math.sqrt(d2);
+      cv.habitable = habitableEn(codigo, acuatico);
+      cv.comida = cols.comida?.[celda] ?? 0;
+      cv.agua = acuatico ? (codigo === T_AGUA ? 1 : 0) : Math.max(cols.agua?.[celda] ?? 0, aguaVecina(c, e, cols, x, y, celda));
+      cv.libre = AREA_CELDA - (e.ocupacion.get(celda) ?? 0) + (celda === miCelda ? miHuella : 0);
+    }
   }
   p.alarma = alarmaEn(c, miCelda);
   p.jPorComida = e.jPorComida;
   p.carronaJ = 0;
   if (propia(c, miCelda)) {
-    const n = c.materia.lotes(miCelda, Rol.Cadaver, e.buf);
-    for (let i = 0; i < Math.min(n, e.buf.length); i++) p.carronaJ += c.materia.vista(e.buf[i]!).energia;
+    const n = Math.min(c.materia.lotes(miCelda, Rol.Cadaver, e.buf), e.buf.length);
+    for (let i = 0; i < n; i++) p.carronaJ += c.materia.vista(e.buf[i]!).energia;
   }
 }
 const agenteVacio = (): AgenteVisto => ({ ref: REF_NULA, uid: 0, persona: false, x: 0, y: 0, d: 0, masa: 0, carnivoria: 0,

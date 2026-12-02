@@ -567,10 +567,11 @@ export function dGA(r: Pick<Reaccion, 'dH' | 'entradas' | 'salidas'>, T: number,
  * casi toda fila real es muy exotérmica o muy endotérmica, y P lo pregunta en cada canal de cada pase. */
 export function favorableA(r: Pick<Reaccion, 'dH' | 'entradas' | 'salidas'>, T: number, sustancia: (id: SustanciaId) => Pick<Sustancia, 'clase' | 'prop'>): boolean {
   const ts = T * S_GAS;
-  let nuEntradas = 0, nuSalidas = 0;
+  let nuEntradas = 0;
   for (const t of r.entradas) nuEntradas += t.nu;
-  for (const t of r.salidas) nuSalidas += t.nu;
   if (r.dH + ts * nuEntradas < -EPSILON_G) return true;
+  let nuSalidas = 0;
+  for (const t of r.salidas) nuSalidas += t.nu;
   if (r.dH - ts * nuSalidas >= -EPSILON_G) return false;
   return dGA(r, T, sustancia) < -EPSILON_G;
 }

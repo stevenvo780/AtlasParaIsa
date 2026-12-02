@@ -60,10 +60,6 @@ function claveMemo(a: SustanciaId, b: SustanciaId, nivelT: number): number {
   return (a * BASE_ID + b) * NIVELES_T + nivelT;
 }
 
-function normalizarPar(a: SustanciaId, b: SustanciaId): readonly [SustanciaId, SustanciaId] {
-  return b > 0 && a > b ? [b, a] : [a, b];
-}
-
 // ── Protocolo del worker de química ─────────────────────────────────────────────────────────────────────
 
 type MensajeAlWorker =
@@ -242,8 +238,8 @@ export class ServicioQuimicoImpl implements ServicioQuimicoAuditable {
 
   /** Consulta especulativa de la GPU: un fallo de memo no echa a andar el solver. */
   reaccionPublicada(a: SustanciaId, b: SustanciaId, nivelT: number): Reaccion | null | undefined {
-    const [a1, b1] = normalizarPar(a, b);
-    return this.memo.get(claveMemo(a1, b1, nivelT))?.reaccion;
+    const clave = b > 0 && a > b ? claveMemo(b, a, nivelT) : claveMemo(a, b, nivelT);
+    return this.memo.get(clave)?.reaccion;
   }
 
   /**
@@ -257,7 +253,8 @@ export class ServicioQuimicoImpl implements ServicioQuimicoAuditable {
     }
     const sustA = this.sustancia(a);
     const sustB = b === 0 ? null : this.sustancia(b);
-    const [a1, b1] = normalizarPar(a, b);
+    const invertir = b > 0 && a > b;
+    const a1 = invertir ? b : a, b1 = invertir ? a : b;
     const clave = claveMemo(a1, b1, nivelT);
     const fila = this.memo.get(clave);
     if (fila !== undefined) return fila.reaccion;

@@ -1257,6 +1257,35 @@ function modularConstruction(world: World, person: Person, tile: Tile, emit: Emi
   return structure;
 }
 
+/** V23 (`v23.obra`): la celda de la obra que aún espera una pieza; `undefined` si la ley no rige o la obra está completa. */
+export function celdaPendienteDe(world: World, s: StructureView): Point | undefined {
+  return ley(world, 'obra') ? celdaPendiente(ctxMateriaDe(world), s) : undefined;
+}
+
+/** V23: ¿puede `persona` aportar ahora a la obra `s`? Con cuerpo propio de este dueño, reserva para pagar y de dónde
+ * sacar una pieza (o una pieza ya a medio asentar). No mueve nada: es lectura pura para valorar la cooperación. */
+export function puedeAyudarObraMaterial(world: World, persona: Person, s: StructureView): boolean {
+  if (!ley(world, 'obra') || !persona.cuerpo) return false;
+  const c = ctxMateriaDe(world), obra = estadoObra(s), p = celdaPendiente(c, s);
+  if (!obra || !p || !puedeTrabajarEn(c, persona, celdaObra(c, p)) || !(reservaJ(c, persona.cuerpo) > 0)) return false;
+  return obra.pendiente !== null || cargaDePieza(c, persona) !== undefined || fuenteDePieza(c, persona, p);
+}
+
+/** V23: `contribuirObraMaterial` desde la cooperación. Solo cuenta si la obra avanzó de verdad (una pieza más, una pieza
+ * a medio asentar que aparece o se cierra, trabajo de colocación pagado, o el cuerpo gastó julios en cortarla): una
+ * espera o un intento sin efecto devuelve false y no cuesta ni cuenta nada. */
+export function contribuirAyudaObraMaterial(world: World, persona: Person, s: StructureView, emit: Emit): boolean {
+  if (!ley(world, 'obra') || !persona.cuerpo) return false;
+  const c = ctxMateriaDe(world), obra = estadoObra(s), p = celdaPendiente(c, s);
+  // Sin reserva con que pagar no hay trabajo: ni se saca una pieza a medias del cuerpo para dejarla sin tocar.
+  if (!obra || !p || distance(persona, p) > 0.5 || !(reservaJ(c, persona.cuerpo) > 0)) return false;
+  const piezas = obra.piezas.length, trabajo = obra.pendiente?.trabajoJ ?? 0, hayPend = obra.pendiente !== null,
+    terminada = obra.terminada, reserva = reservaJ(c, persona.cuerpo);
+  contribuirObraMaterial(c, persona, s, emit);
+  return obra.piezas.length > piezas || (obra.pendiente !== null) !== hayPend || (obra.pendiente?.trabajoJ ?? 0) > trabajo
+    || (obra.terminada && !terminada) || reservaJ(c, persona.cuerpo) < reserva;
+}
+
 /** Only present actors can debit their own carried load and already paid work. */
 export function contributeConstruction(world: World, person: Person, structure: StructureView, emit: Emit): boolean {
   if (ley(world, 'obra')) return contribuirObraMaterial(ctxMateriaDe(world), person, structure, emit);

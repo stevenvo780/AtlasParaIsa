@@ -314,6 +314,9 @@ test('F3 huntForecast: con química y v23.fauna apagada conserva cuidado posteri
     huntingPreyId: undefined,
     command: null,
   });
+  // V25/P2: con cuerpos, cazar y comer puntúan por el mismo apetito y no se caza el último animal de la celda salvo
+  // apetito extremo; esta prueba mide la previsión de caza, así que la orden dirigida fija la acción.
+  pMod.command = { order: 'hunt', x: a1.x, y: a1.y }; pMod.controlMode = 'directed';
   const cMod = ctxMateriaDe(wModerna);
   assert.ok(pMod.cuerpo && reservaJ(cMod, pMod.cuerpo) > 0);
   const mMod = medirChoose(wModerna, pMod, true);

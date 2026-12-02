@@ -19,8 +19,8 @@ import { harvestMaterial } from '../ecosystem.js';
 import { filtrarCerca } from '../indice-puntos.js';
 import { marcarTesela } from '../soa/barrera-percepcion.js';
 import { ley } from '../params.js';
-import { ctxMateriaDe, type CtxLeyMateria } from '../motor/acceso.js';
-import { REF_NULA } from '../motor/contratos.js';
+import { ctxMateriaDe, ctxSi, refDeOrganismo, type CtxLeyMateria } from '../motor/acceso.js';
+import { REF_NULA, slotDe } from '../motor/contratos.js';
 import { extraerEscalar, lotesDeCelda, refrescarCeldaMaterial, rocaDe, sustanciasDe, type LotesCelda } from '../materia/ley-mundo.js';
 import {
   MASA_ADULTA_HUMANA, aguaParaTejido, apetitoDeTejido, beber, beberEnCelda, cargaKg, comerEnCelda,
@@ -372,6 +372,131 @@ export function vistaMateriales(c: CtxLeyMateria, person: Person): void {
   }
   person.materials.wood = madera * c.quimica.sustancia(S.madera).masa * MG_A_KG / KG_POR_UNIDAD_MATERIAL;
   person.materials.stone = piedra / KG_POR_UNIDAD_MATERIAL;
+}
+
+// ── Trueque material entre dos personas de un mismo dueño (V23, `v23.tecnica`/`v23.obra`) ─────────────────────────
+
+/** ¿Es `lote` carne que `person` lleva desde una caza? Nunca se trueca: es comida, no material. */
+export function esCarneACuestas(person: Person, lote: LoteRef): boolean { return carneACuestas.get(person)?.has(lote) === true; }
+
+type TipoTrueque = 'wood' | 'stone' | 'tool';
+interface InventarioTrueque { madera: number; piedra: number; lotes: Record<TipoTrueque, LoteRef[]>; formas: Set<number>; formaDe: Map<LoteRef, number> }
+interface PiernaTrueque { tipo: TipoTrueque; lote: LoteRef }
+
+/** Lo que `person` lleva y puede dar como material: madera en bruto y piedra (en unidades de `KG_POR_UNIDAD_MATERIAL`) y
+ * objetos con forma. Nunca alimento, agua ni carne. Lectura pura: no escribe `materials`. */
+function inventarioTrueque(c: CtxLeyMateria, person: Person): InventarioTrueque {
+  const S = sustanciasDe(c), inv: InventarioTrueque = { madera: 0, piedra: 0, lotes: { wood: [], stone: [], tool: [] }, formas: new Set(), formaDe: new Map() };
+  for (const lote of person.carga ?? []) {
+    if (!c.materia.propio(lote) || esCarneACuestas(person, lote)) continue;
+    const v = c.materia.vista(lote);
+    // La madera tiene algo de celulosa digerible, pero es material; lo comestible (carne, vegetación, agua) no se trueca.
+    if (!(v.masa > 0) || v.agua !== 0 || (v.digerible !== 0 && v.principal !== S.madera)) continue;
+    if (v.forma !== 0) { inv.lotes.tool.push(lote); inv.formas.add(v.forma); inv.formaDe.set(lote, v.forma); }
+    else if (v.principal === S.madera) { inv.lotes.wood.push(lote); inv.madera += c.materia.cuantos(lote, S.madera) * c.quimica.sustancia(S.madera).masa * MG_A_KG / KG_POR_UNIDAD_MATERIAL; }
+    else if (v.principal === S.SiO2 || v.principal === S.CaCO3 || v.principal === S.Fe2O3) { inv.lotes.stone.push(lote); inv.piedra += v.masa / KG_POR_UNIDAD_MATERIAL; }
+  }
+  return inv;
+}
+
+/** Quién puede trocar: ambos con cuerpo y carga, vivos en este dueño y el mismo dueño del frente. Entre dueños distintos
+ * no hay trueque (cero escrituras ajenas): ese camino pasaría por un intento con garantía. */
+function mismoDuenoConCarga(c: CtxLeyMateria, a: Person, b: Person): boolean {
+  if (a === b || !a.cuerpo || !b.cuerpo || !a.carga?.length || !b.carga?.length) return false;
+  const ra = refDeOrganismo(c, a), rb = refDeOrganismo(c, b);
+  if (ra < 0 || rb < 0) return false;
+  const sa = slotDe(ra), sb = slotDe(rb);
+  return c.personas.get(sa) === a && c.personas.get(sb) === b && c.frente.dueno[sa] === c.hilo && c.frente.dueno[sb] === c.hilo;
+}
+
+/** El par de piernas complementarias que `a` y `b` pueden cambiarse ahora, o `undefined`. Madera ↔ piedra cuando cada uno
+ * tiene de sobra lo que al otro le falta; un útil (forma distinta de las que el otro ya lleva) ↔ materia prima que le
+ * falta a quien lo da, o ↔ otro útil de forma que aquel no tiene. */
+function parTrueque(a: InventarioTrueque, b: InventarioTrueque): { deA: PiernaTrueque; deB: PiernaTrueque } | undefined {
+  const sobraMadera = (i: InventarioTrueque) => i.madera >= 1.5 || i.lotes.wood.length >= 2;
+  const sobraPiedra = (i: InventarioTrueque) => i.piedra >= 1.5 || i.lotes.stone.length >= 2;
+  const primero = (i: InventarioTrueque, t: TipoTrueque) => i.lotes[t][0]!;
+  if (sobraMadera(a) && a.piedra < 1 && sobraPiedra(b) && b.madera < 2) return { deA: { tipo: 'wood', lote: primero(a, 'wood') }, deB: { tipo: 'stone', lote: primero(b, 'stone') } };
+  if (sobraPiedra(a) && a.madera < 2 && sobraMadera(b) && b.piedra < 1) return { deA: { tipo: 'stone', lote: primero(a, 'stone') }, deB: { tipo: 'wood', lote: primero(b, 'wood') } };
+  return parUtil(a, b) ?? parUtil(b, a, true);
+}
+function parUtil(a: InventarioTrueque, b: InventarioTrueque, invertido = false): { deA: PiernaTrueque; deB: PiernaTrueque } | undefined {
+  // `a` da el útil; `b` da materia prima que a le falta o un útil de otra forma que a no tiene.
+  const necesita = a.madera < 1 || a.piedra < 1;
+  if (a.lotes.tool.length < 2 && !necesita) return undefined;
+  const util = a.lotes.tool.find(l => !b.formas.has(a.formaDe.get(l)!));
+  if (util === undefined) return undefined;
+  let otra: PiernaTrueque | undefined;
+  if (a.madera < 1 && b.madera >= 1 && b.lotes.wood.length) otra = { tipo: 'wood', lote: b.lotes.wood[0]! };
+  else if (a.piedra < 1 && b.piedra >= 1 && b.lotes.stone.length) otra = { tipo: 'stone', lote: b.lotes.stone[0]! };
+  else {
+    const l = b.lotes.tool.find(l => !a.formas.has(b.formaDe.get(l)!));
+    if (l !== undefined) otra = { tipo: 'tool', lote: l };
+  }
+  if (!otra) return undefined;
+  const mia: PiernaTrueque = { tipo: 'tool', lote: util };
+  return invertido ? { deA: otra, deB: mia } : { deA: mia, deB: otra };
+}
+
+function propuestaTrueque(c: CtxLeyMateria, a: Person, b: Person): { deA: PiernaTrueque; deB: PiernaTrueque } | undefined {
+  return mismoDuenoConCarga(c, a, b) ? parTrueque(inventarioTrueque(c, a), inventarioTrueque(c, b)) : undefined;
+}
+
+/** ¿Pueden `a` y `b` hacer hoy un trueque material atómico? Lectura pura, para valorar la cooperación. */
+export function hayTruequeMaterial(world: World, a: Person, b: Person): boolean {
+  const c = contextoDeTrueque(world);
+  return c !== undefined && propuestaTrueque(c, a, b) !== undefined;
+}
+
+/** El contexto con materia de este dueño, o `undefined` si el mundo no tiene motor (leyes encendidas sin él). */
+function contextoDeTrueque(world: World): CtxLeyMateria | undefined {
+  if (!ley(world, 'cuerpos')) return undefined;
+  const c = ctxSi(world) as Partial<CtxLeyMateria> | undefined;
+  return c?.materia && c.quimica ? c as CtxLeyMateria : undefined;
+}
+
+/** Lo que `pierna` entrega, en el lote (entero si es un útil o cabe en una unidad) o en el cuantos de una unidad. */
+function medidaPierna(c: CtxLeyMateria, pierna: PiernaTrueque): { entero: boolean; esp: number; cuantos: number; kg: number } {
+  const v = c.materia.vista(pierna.lote);
+  if (pierna.tipo === 'tool' || v.masa <= KG_POR_UNIDAD_MATERIAL) return { entero: true, esp: v.principal, cuantos: 0, kg: v.masa };
+  const q = c.quimica.sustancia(v.principal), kgPorCuanto = q.masa * MG_A_KG;
+  const cuantos = Math.min(c.materia.cuantos(pierna.lote, v.principal), Math.max(1, Math.floor(KG_POR_UNIDAD_MATERIAL / kgPorCuanto)));
+  return { entero: false, esp: v.principal, cuantos, kg: cuantos * kgPorCuanto };
+}
+
+/** Pasa una pierna del dador al receptor. Entero: el `LoteRef` cambia de carga sin tocar su materia ni su forma. Parcial:
+ * `moverParte` exacto a un lote nuevo del receptor (y el origen se libera si queda sin nada). Devuelve los kg movidos. */
+function pasarPierna(c: CtxLeyMateria, de: Person, a: Person, pierna: PiernaTrueque, m: ReturnType<typeof medidaPierna>): number {
+  const origen = de.carga!, destino = a.carga!, i = origen.indexOf(pierna.lote);
+  if (i < 0) return 0;
+  if (m.entero) { origen.splice(i, 1); destino.push(pierna.lote); return m.kg; }
+  const lote = c.materia.nuevo(Rol.Objeto, -1, 0);
+  const movido = c.materia.moverParte(pierna.lote, lote, { parte: Parte.Exacta, esp: m.esp, cuantos: m.cuantos, kappa: null });
+  if (!(movido > 0)) { c.materia.liberar(lote); return 0; }
+  destino.push(lote);
+  if (c.materia.vista(pierna.lote).masa <= 0 && c.materia.calor(pierna.lote) === 0) { c.materia.liberar(pierna.lote); origen.splice(i, 1); }
+  return c.materia.vista(lote).masa;
+}
+
+/**
+ * Trueque material atómico entre `a` y `b` (mismo dueño): madera ↔ piedra o un útil ↔ materia prima / otro útil. Se
+ * revalida todo (dueño, lotes vivos y propios, las dos piernas con materia, espacio de carga de cada uno) ANTES de mover;
+ * después solo se mueven lotes o cuantos exactos entre lotes (ningún átomo se crea ni se destruye, ningún escalar se
+ * escribe) y se refrescan las vistas de materiales. Cuenta `trade` solo si las dos piernas movieron materia real.
+ */
+export function trocarMaterialMismoDueno(world: World, a: Person, b: Person): boolean {
+  const c = contextoDeTrueque(world), prop = c && propuestaTrueque(c, a, b);
+  if (!c || !prop) return false;
+  const { deA, deB } = prop, mA = medidaPierna(c, deA), mB = medidaPierna(c, deB);
+  if (!(mA.kg > 0) || !(mB.kg > 0)) return false;
+  const cupo = (p: Person, entra: number, sale: number): boolean =>
+    cargaKg(c, p.carga ?? []) - sale + entra <= masaDe(c, p.cuerpo!) * Math.min(CARGA_MASA, CARGA_VOLUMEN);
+  if (!cupo(a, mB.kg, mA.kg) || !cupo(b, mA.kg, mB.kg)) return false;
+  const dado = pasarPierna(c, a, b, deA, mA), recibido = pasarPierna(c, b, a, deB, mB);
+  vistaMateriales(c, a); vistaMateriales(c, b);
+  if (!(dado > 0) || !(recibido > 0)) return false;
+  count(world, 'trade');
+  return true;
 }
 
 /** Deposita la madera de un cultivo en su suelo. El débito se hace solo si alcanza para el coste entero. */

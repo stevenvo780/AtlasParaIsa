@@ -429,6 +429,10 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
     out.pareja = a.uid; out.tx = a.x; out.ty = a.y;
     out.accion = a.d <= 1.5 ? 'rest' : 'roam';
     out.razon = RAZON_PAREJA;
+  } else if (yo.fertil && yo.reservaRel - Math.max(yo.hambre, yo.sed) > 0) {
+    // Fértil, con reserva para criar y sin pareja a la vista: a baja densidad quedarse quieto es el efecto Allee.
+    explorar(yo, p, miHuella, azar, out);
+    out.razon = 'Fértil sin pareja a la vista; recorre el terreno para encontrarse con otra.';
   } else if (yo.hambre <= 0 && yo.sed <= 0) {
     out.accion = 'rest'; out.razon = 'Saciado, descansa.';
   } else explorar(yo, p, miHuella, azar, out);

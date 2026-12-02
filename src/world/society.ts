@@ -5,7 +5,8 @@ import { effectiveLimits, ley, paramsOf } from './params.js';
 import { effectiveCommunityCap } from './natalidad-local.js';
 import { count } from './statistics.js';
 import { tileAt } from './spatial.js';
-import { activeSiteAt, contributeConstruction, partnerConstructionCost, storedMaterialsNear, structureDistance, waterAvailable } from './inventions.js';
+import { activeSiteAt, celdaPendienteDe, contribuirAyudaObraMaterial, contributeConstruction, partnerConstructionCost, puedeAyudarObraMaterial, storedMaterialsNear, structureDistance, waterAvailable } from './inventions.js';
+import { hayTruequeMaterial, trocarMaterialMismoDueno } from './actuar/recursos.js';
 import { CAPABILITIES, itemCapacities, MASS_UNIT, materialCapacities, recetaTecnicaParaEnsenar, shareTechnology, transferTechnologyItem } from './technology.js';
 import type { Capability, MaterialBatch, TechnologyProgram, TechnologyRecipe } from '../shared/technology.js';
 import { resolveTechnologyRecipe, withRecipeSession } from './technology-catalogue.js';
@@ -288,6 +289,8 @@ export function convivir(world: World): void {
 export interface Opportunity {
   person: Person; kind: 'supply' | 'assist' | 'teach' | 'trade' | 'tools' | 'site'; score: number;
   siteId?: string;
+  /** V23: la celda de la obra que espera una pieza; el ayudante camina hasta ella (la ley exige estar a ≤ 0,5). */
+  siteCell?: { x: number; y: number };
   recipeId?: string; supplyMaterial?: 'wood' | 'stone';
   exchange?: { itemId: string; material: 'wood' | 'stone'; amount: number };
 }
@@ -651,6 +654,13 @@ function evaluateCooperation(world: World, person: Person): Opportunity | undefi
         opportunities.push({ person: other, kind: 'site', siteId: structure.id, score: score + 0.3 });
       }
     }
+    if (v23.obra && other.action === 'build') {
+      // V23: ayudar es colocar piezas de verdad, desde la celda pendiente (a ≤ 0,5): se ofrece solo quien puede pagarlo.
+      const structure = activeSiteAt(world, other), p = structure && celdaPendienteDe(world, structure);
+      if (structure && p && distance(person, p) <= 4 && puedeAyudarObraMaterial(world, person, structure)) {
+        opportunities.push({ person: other, kind: 'site', siteId: structure.id, siteCell: { x: p.x, y: p.y }, score: score + 0.3 });
+      }
+    }
     // El coste de obra sólo se lee cuando el otro construye (las dos ramas de abajo); calcularlo
     // para cada vecino era trabajo puro tirado. La necesidad de proceso fuera de
     // `research`/`craft` es {0,0} sin resolver ninguna receta: mismo valor, sin la llamada.
@@ -662,19 +672,30 @@ function evaluateCooperation(world: World, person: Person): Opportunity | undefi
     const exchange = !v23.tecnica && !v23.obra ? productExchange(world, person, other) : undefined;
     if (exchange) opportunities.push({ person: other, kind: 'tools', exchange, score: score + 0.24 });
     if (supplyMaterial) opportunities.push({ person: other, kind: 'supply', supplyMaterial, score: score + 0.22 });
+    // V23: trueque material atómico entre dos del mismo dueño; por encima de `supply` para que el cambio mutuo no quede eclipsado.
+    if ((v23.obra || v23.tecnica) && hayTruequeMaterial(world, person, other)) opportunities.push({ person: other, kind: 'trade', score: score + 0.26 });
     if (recipeId) opportunities.push({ person: other, kind: 'teach', recipeId, score: score + 0.06 });
     if (obraEscalar && ((other.materials.wood < costWood && person.materials.wood > 0) || (other.materials.stone < costStone && person.materials.stone > 0))) opportunities.push({ person: other, kind: 'supply', score: score + 0.22 });
     else if ((obraEscalar || cazaEscalar) && other.work > 0 && other.work < (other.action === 'build' ? costWork : Math.ceil(45*(1-(other.skills.hunt??0)*0.25))) - 1) opportunities.push({ person: other, kind: 'assist', score: score + 0.16 });
-    else if (!v23.obra && person.materials.wood >= 2 && person.materials.stone < 2 && other.materials.stone >= 2 && other.materials.wood < 6) opportunities.push({ person: other, kind: 'trade', score: score + 0.08 });
+    else if (!v23.obra && !v23.tecnica && person.materials.wood >= 2 && person.materials.stone < 2 && other.materials.stone >= 2 && other.materials.wood < 6) opportunities.push({ person: other, kind: 'trade', score: score + 0.08 });
     else if (practicedSkillToTeach(world, person, other)) opportunities.push({ person: other, kind: 'teach', score });
   }
   return opportunities.sort((a, b) => b.score - a.score || distance(person, a.person) - distance(person, b.person) || a.person.id.localeCompare(b.person.id))[0];
 }
 export function cooperate(world: World, person: Person, emit: Emit): boolean {
   const opportunity = cooperationOpportunity(world, person);
-  if (!opportunity || distanciaAlOtro(world, person, opportunity.person) > 1.5) return false;
+  if (!opportunity) return false;
+  // V23 obra: la ayuda se presta desde la celda pendiente (≤ 0,5); para lo demás basta estar a ≤ 1,5 del otro.
+  const enCeldaDeObra = opportunity.kind === 'site' && ley(world, 'obra') && !!opportunity.siteCell;
+  if (enCeldaDeObra ? distance(person, opportunity.siteCell!) > 0.5 : distanciaAlOtro(world, person, opportunity.person) > 1.5) return false;
   const other = opportunity.person; let detail = '', helperPaid = false;
-  if (opportunity.kind === 'site') {
+  if (opportunity.kind === 'site' && ley(world, 'obra')) {
+    const structure = world.structures.find(s => s.id === opportunity.siteId);
+    if (!structure || !contribuirAyudaObraMaterial(world, person, structure, emit)) return false;
+    // El cuerpo ya pagó el trabajo (`pagar`): sin segundo cobro escalar.
+    helperPaid = true; count(world, 'constructionHelp');
+    detail = `Colocó piezas con su propio trabajo en la obra compartida ${structure.name}.`;
+  } else if (opportunity.kind === 'site') {
     const structure = world.structures.find(s => s.id === opportunity.siteId), site = structure?.site;
     if (!structure || !site || distance(person, structure) > 1.5) return false;
     // The social action can supply joining work, paid from the helper's own body.
@@ -695,6 +716,9 @@ export function cooperate(world: World, person: Person, emit: Emit): boolean {
     if (before >= ceiling) return false;
     other.work = Math.min(ceiling, other.work + 12); count(world, 'constructionHelp');
     detail = `Aportó ${other.work - before} unidades de trabajo a ${other.action === 'build' ? 'la obra' : 'la caza'} de ${other.name}.`;
+  } else if (opportunity.kind === 'trade' && (paramsOf(world).v23.obra || paramsOf(world).v23.tecnica)) {
+    if (!trocarMaterialMismoDueno(world, person, other)) return false;
+    detail = 'Intercambiaron materiales que cada uno tenía de sobra y al otro le faltaban; la materia cambió de manos sin duplicarse.';
   } else if (opportunity.kind === 'trade') {
     person.materials.wood--; other.materials.wood++; other.materials.stone--; person.materials.stone++; count(world, 'trade');
     detail = `Intercambiaron una madera por una piedra; ambos resolvieron una carencia.`;

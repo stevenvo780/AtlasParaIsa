@@ -128,7 +128,7 @@ import { ALCANCE_MANO, CARNE_A_CUESTAS_KG, TRABAJO_J_TICK } from '../../shared/n
 export { ALCANCE_MANO, CARNE_A_CUESTAS_KG, TRABAJO_J_TICK };
 
 /** Última posición vista de la presa, para ir a por el cadáver cuando muere fuera de su celda. */
-const ultimaPresa = new WeakMap<Person, { x: number; y: number }>();
+const ultimaPresa = new WeakMap<Person, { x: number; y: number; tick: number }>();
 /** Si la tarea de obra en curso aportó algo desde la última vez que la valoró. */
 const aportoObra = new WeakSet<Person>();
 const cadaveres = new Float64Array(8);
@@ -177,7 +177,7 @@ function cazarPorTick(c: CtxLeyMateria, person: Person, cuerpo: Cuerpo): void {
   const world = c.mundo, presa = presaDe(c, person), fr = c.frente;
   if (presa !== REF_NULA) {
     const slot = slotDe(presa), px = fr.x[slot] ?? person.x, py = fr.y[slot] ?? person.y;
-    ultimaPresa.set(person, { x: Math.round(px), y: Math.round(py) });
+    ultimaPresa.set(person, { x: Math.round(px), y: Math.round(py), tick: world.tick });
     if (Math.hypot(px - person.x, py - person.y) > ALCANCE_MANO) {
       person.target = { x: Math.round(px), y: Math.round(py) };
       return;
@@ -192,7 +192,12 @@ function cazarPorTick(c: CtxLeyMateria, person: Person, cuerpo: Cuerpo): void {
   }
   // La presa ya no vive (o nunca la hubo): su cadáver, si cayó a la vista, en su celda.
   const donde = ultimaPresa.get(person);
-  if (donde && (donde.x !== person.x || donde.y !== person.y)) { person.target = { ...donde }; ultimaPresa.delete(person); return; }
+  if (donde && world.tick - donde.tick > 600) ultimaPresa.delete(person);
+  else if (donde && (donde.x !== person.x || donde.y !== person.y)) {
+    // Sigue en el mapa hasta llegar de verdad a la celda del cadáver; se borra al recoger o cerrar (abajo).
+    person.target = { x: donde.x, y: donde.y };
+    return;
+  }
   const celda = c.terreno.celda(person.x, person.y);
   let llevado = 0;
   if (celdaEsPropia(c, celda)) {

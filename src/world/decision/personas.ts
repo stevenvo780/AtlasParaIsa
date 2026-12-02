@@ -550,7 +550,13 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     && puedePagar(stepsTo(food)!, forageDuration(person))) candidates.push({ action: 'forage', target: food,
     score: person.traits.care * (1 - person.hunger) * (1 - comidaCargada / (basal * TICKS_PER_DAY)),
     reason: 'Recoge parte de lo que crece para llevar alimento a la próxima jornada.' });
-  if (prey && (cuerpo ? comidaCargada <= basal * tramo : person.inventory < 0.18)) candidates.push({ action: 'hunt', target: prey, score: Math.max(0, person.hunger - 0.18) * 2 + person.traits.industriousness * 0.18 + (food && foodOf(food, fast ? soaCell(fast, food.x, food.y, food) : -1) > 0.2 ? 0 : 0.2) - (person.hunger < 0.8 && (prey.fauna ?? 0) <= 1 ? person.culture.stewardship * 0.15 : 0), reason: 'Percibe fauna; cazar cuesta trabajo, retira un animal y proporciona alimento limitado.' });
+  if (prey && (cuerpo ? comidaCargada <= basal * tramo && ((prey.fauna ?? 0) >= 2 || apetito > 0.8) : person.inventory < 0.18)) candidates.push({ action: 'hunt', target: prey,
+    score: (cuerpo
+      // V23: la demanda real es el apetito del tejido; no se caza el último animal percibido salvo hambre extrema.
+      ? Math.max(0, apetito - 0.22) * 2.5 - distance(person, prey) * 0.02 + person.traits.industriousness * 0.18 + Math.max(0, apetito - person.hunger) * 0.25
+      : Math.max(0, person.hunger - 0.18) * 2 + person.traits.industriousness * 0.18 + (food && foodOf(food, fast ? soaCell(fast, food.x, food.y, food) : -1) > 0.2 ? 0 : 0.2))
+      - (person.hunger < 0.8 && (prey.fauna ?? 0) <= 1 ? person.culture.stewardship * 0.15 : 0),
+    reason: 'Percibe fauna; cazar cuesta trabajo, retira un animal y proporciona alimento limitado.' });
   // Fauna que solo se percibe al otro lado de la frontera: acercarse a ella (la caza se decide ya cedida, en local).
   const presaAjena = !food && !prey && meal === 0 && frontera && apetito > 0.22 ? faunaAjena(frontera, person, RADIUS, stepsTo) : undefined;
   if (presaAjena && puedePagar(presaAjena.pasos)) candidates.push({ action: 'approach', target: { x: presaAjena.x, y: presaAjena.y },
@@ -567,8 +573,10 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
       candidates[0]!.reason = 'El hambre persiste sin una comida accesible ni un plan viable de caza; busca alimento por terreno cercano.';
     }
   }
+  // La vista de materiales se refresca ANTES de valorar la cooperación: trueque y aporte leen `materials`.
+  if (obra && materia) vistaMateriales(materia, person);
   const help = cooperationOpportunity(world, person);
-  if (help) candidates.push({ action: 'cooperate', target: help.person, score: help.score, reason: `Puede ${help.kind === 'teach' ? 'enseñar una técnica practicada' : help.kind === 'tools' ? 'intercambiar un objeto útil por materia disponible' : help.kind === 'trade' ? 'intercambiar materiales complementarios' : help.kind === 'assist' ? 'colaborar en una tarea' : 'aportar materiales'} con ${help.person.name}.` });
+  if (help) candidates.push({ action: 'cooperate', target: help.kind === 'site' && help.siteCell ? help.siteCell : help.person, score: help.score, reason: `Puede ${help.kind === 'teach' ? 'enseñar una técnica practicada' : help.kind === 'tools' ? 'intercambiar un objeto útil por materia disponible' : help.kind === 'trade' ? 'intercambiar materiales complementarios' : help.kind === 'assist' ? 'colaborar en una tarea' : 'aportar materiales'} con ${help.person.name}.` });
   let shelter: Tile | undefined, shelterBestScore = 0;
   if (world.shelterBenefitEnabled) {
     const considerarCobijo = (tile: Tile, steps: number): void => {
@@ -612,7 +620,6 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     reason: recoverWater ? 'Lleva agua pero necesita recuperar aquí el esfuerzo para manipularla; descansa antes de volver a intentar beber.'
       : shelter ? 'El cansancio hace valiosa una pausa bajo techo.' : 'Necesita una pausa; no percibe un refugio cercano.' };
   candidates.push(restCandidate);
-  if (obra && materia) vistaMateriales(materia, person);
   const cost = constructionCost(world,person);
   const modularWorks = !obra && params.construccion.modular;
   const cultivoValido = (tile: Tile, cell: number) => !isShelterOf(tile, cell) && (!obra || (tile.cultivation ?? 0) < 0.95)
@@ -935,7 +942,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     if (command.order === 'forage' && distance(person, command) <= RADIUS && food) directed.target = food;
     if (command.order === 'drink' && (portableWater || water)) directed.target = portableWater ? { x: person.x, y: person.y } : water!;
     if (command.order === 'hunt' && prey) directed.target = prey;
-    if (command.order === 'cooperate' && help) directed.target = help.person;
+    if (command.order === 'cooperate' && help) directed.target = help.kind === 'site' && help.siteCell ? help.siteCell : help.person;
     if (command.order === 'repair' && damaged) directed.target = damaged;
     candidates.push(directed);
   }

@@ -362,8 +362,8 @@ test('renderGraphicsSettingsHtml es a prueba de XSS aunque los ajustes vengan ma
 
 // ───────────────────────── layers-control ─────────────────────────
 
-test('el catálogo tiene las 9 capas en orden, sin duplicados y con metadatos completos', () => {
-  assert.deepEqual(MAP_LAYER_CATALOG.map(l => l.id), ['food', 'vegetation', 'water', 'fertility', 'wood', 'moisture', 'geology', 'roads', 'activeRegions']);
+test('el catálogo tiene las capas en orden, sin duplicados y con metadatos completos', () => {
+  assert.deepEqual(MAP_LAYER_CATALOG.map(l => l.id), ['food', 'vegetation', 'water', 'fertility', 'wood', 'moisture', 'geology', 'roads', 'activeRegions', 'oficios', 'densidad-fauna', 'agotamiento', 'reacciones']);
   assert.equal(new Set(MAP_LAYER_CATALOG.map(l => l.color)).size, MAP_LAYER_CATALOG.length, 'colores distinguibles');
   for (const l of MAP_LAYER_CATALOG) {
     assert.match(l.color, /^#[0-9a-f]{6}$/i);
@@ -401,13 +401,13 @@ test('activeLayersSummary resume en orden de catálogo', () => {
   assert.equal(s('water'), 'Agua');
   assert.equal(s('water', 'food'), 'Comida + Agua');
   assert.equal(s('roads', 'water', 'food'), 'Comida + 2 más');
-  assert.equal(s(...MAP_LAYER_CATALOG.map(l => l.id)), 'Comida + 8 más');
+  assert.equal(s(...MAP_LAYER_CATALOG.map(l => l.id)), 'Comida + 12 más');
 });
 
 test('renderLayersPopoverHtml lista una casilla por capa con muestra, descripción y «Limpiar capas»', () => {
   const html = renderLayersPopoverHtml(new Set<MapLayerId>(['water', 'roads']));
-  assert.equal((html.match(/type="checkbox"/g) ?? []).length, 9);
-  assert.equal((html.match(/layer-swatch/g) ?? []).length, 9);
+  assert.equal((html.match(/type="checkbox"/g) ?? []).length, MAP_LAYER_CATALOG.length);
+  assert.equal((html.match(/layer-swatch/g) ?? []).length, MAP_LAYER_CATALOG.length);
   assert.match(html, /data-layer="water" checked/); assert.match(html, /data-layer="roads" checked/);
   assert.doesNotMatch(html, /data-layer="food" checked/);
   for (const l of MAP_LAYER_CATALOG) { assert.ok(html.includes(`background:${l.color}`)); assert.ok(html.includes(l.label)); }

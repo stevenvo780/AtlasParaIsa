@@ -11,8 +11,16 @@ import type { ArenaMateria, LoteRef, Reaccion } from './tipos.js';
 export const VENTANA_MUESTRA_REACCION = 200;
 
 const muestra = new WeakMap<ArenaMateria, ReaccionObservada>();
+const historial = new WeakMap<ArenaMateria, ReaccionObservada[]>();
 /** La misma observación, copiada al mundo reunido: su arena es otra y el WeakMap no viaja. */
 const publicada = new WeakMap<object, ReaccionObservada>();
+const historialPublicado = new WeakMap<object, ReaccionObservada[]>();
+export const MAX_REACCIONES = 8;
+function anotarEnHistorial(mapa: WeakMap<object, ReaccionObservada[]>, clave: object, obs: ReaccionObservada): void {
+  const prev = mapa.get(clave) ?? [];
+  if (prev[0]?.tick === obs.tick && prev[0]?.lote === obs.lote && prev[0]?.a === obs.a && prev[0]?.b === obs.b) return;
+  mapa.set(clave, [obs, ...prev.filter(r => !(r.tick === obs.tick && r.lote === obs.lote))].slice(0, MAX_REACCIONES));
+}
 
 const ventanaDe = (tick: number): number => Math.floor(tick / VENTANA_MUESTRA_REACCION);
 
@@ -25,6 +33,10 @@ export function muestraAbierta(arena: ArenaMateria | undefined, tick: number): b
 
 export function fijarReaccionPublicada(mundo: object, obs: ReaccionObservada): void {
   publicada.set(mundo, obs);
+  anotarEnHistorial(historialPublicado, mundo, obs);
+}
+export function reaccionesPublicadas(mundo: object | undefined): ReaccionObservada[] {
+  return mundo ? [...(historialPublicado.get(mundo) ?? (publicada.get(mundo) ? [publicada.get(mundo)!] : []))] : [];
 }
 
 export function reaccionPublicada(mundo: object | undefined): ReaccionObservada | undefined {
@@ -33,7 +45,9 @@ export function reaccionPublicada(mundo: object | undefined): ReaccionObservada 
 
 export function anotarReaccionAplicada(arena: ArenaMateria, reaccion: Reaccion, veces: number, lote: LoteRef, tick: number): void {
   if (!(veces > 0) || !muestraAbierta(arena, tick)) return;
-  muestra.set(arena, { tick, veces, a: reaccion.a, b: reaccion.b, nivel: reaccion.nivelT, lote });
+  const obs: ReaccionObservada = { tick, veces, a: reaccion.a, b: reaccion.b, nivel: reaccion.nivelT, lote };
+  muestra.set(arena, obs);
+  anotarEnHistorial(historial, arena, obs);
 }
 
 /**
@@ -55,4 +69,15 @@ export function rearmarMuestraReaccion(
 
 export function reaccionObservadaDe(arena: ArenaMateria | undefined): ReaccionObservada | undefined {
   return arena ? muestra.get(arena) : undefined;
+}
+export function reaccionesObservadasDe(arena: ArenaMateria | undefined): ReaccionObservada[] {
+  if (!arena) return [];
+  const h = historial.get(arena);
+  if (h?.length) return [...h];
+  const m = muestra.get(arena);
+  return m ? [m] : [];
+}
+/** Copia con la celda del lote localizada; sin celda devuelve la misma observación. */
+export function conCoordenadas(obs: ReaccionObservada, x: number | undefined, y: number | undefined): ReaccionObservada {
+  return x === undefined || y === undefined ? obs : { ...obs, x, y };
 }

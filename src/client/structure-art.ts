@@ -548,6 +548,52 @@ export function paintMaterialShelter(g: CanvasRenderingContext2D, forma: number,
   px(g, izq + 1, alero, ancho - 2, 1, 'rgba(255,243,205,.20)');
 }
 
+/**
+ * Una obra desde sus piezas reales (V26): por cada celda de la huella, cimiento, muro y cubierta con el color
+ * de la sustancia principal de sus piezas. `condition` continua: grietas ∝ desgaste, tejado hundido si < 0,3
+ * y montón de piezas en el suelo si la obra ya es ruina (< 0,15 con piezas). Hogar solo si una pieza está caliente.
+ * Dibuja en coordenadas de arte del mundo (celda = 16 px), como `paintModularHall`.
+ */
+export function paintStructureFromPieces(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string): void {
+  const cells = footprintCells(s);
+  const piezas = s.piezas ?? [];
+  const condition = clamp01(s.condition);
+  const ruina = condition < 0.15 && piezas.length > 0;
+  const porCelda = new Map<string, LoteVisible[]>();
+  for (const pz of piezas) { const k = `${pz.x},${pz.y}`; const l = porCelda.get(k) ?? []; l.push(pz); porCelda.set(k, l); }
+  for (const cell of cells) {
+    const ox = cell.x * ART, oy = cell.y * ART, base = oy + 13;
+    const propias = porCelda.get(`${cell.x},${cell.y}`) ?? [];
+    // Sin piezas en esta celda, las del ancla describen la obra 1×1.
+    const utiles = propias.length ? propias : (cells.length === 1 ? piezas : []);
+    if (ruina) {
+      // Montón: las piezas vuelven al suelo, sin edificio fantasma.
+      utiles.slice(0, 6).forEach((pz, i) => {
+        g.fillStyle = colorDe(pz.principal);
+        g.fillRect(ox + 2 + (i % 3) * 4, base - 2 - Math.floor(i / 3) * 3, 3, 2);
+      });
+      continue;
+    }
+    const dominante = utiles.reduce<LoteVisible | undefined>((m, pz) => (!m || pz.masa > m.masa ? pz : m), undefined);
+    const muro = dominante ? colorDe(dominante.principal) : K.wall;
+    const caliente = utiles.some(pz => pz.T > 320) || (s.components.includes('hearth') && utiles.some(pz => pz.T > 300));
+    // Cimiento, muro y cubierta por celda.
+    g.fillStyle = K.stoneShade; g.fillRect(ox + 1, base - 2, ART - 2, 2);
+    g.fillStyle = muro; g.fillRect(ox + 2, base - 9, ART - 4, 7);
+    g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(ox + 2, base - 3, ART - 4, 1);
+    const hundido = condition < 0.3 ? 2 : 0;
+    g.fillStyle = dominante && utiles.some(pz => { const f = formaDeCodigo(pz.forma); return f.grueso < 0.1; }) ? colorDe(dominante.principal) : K.roof;
+    g.beginPath(); g.moveTo(ox, base - 9 + hundido); g.lineTo(ox + ART / 2, base - 14 + hundido); g.lineTo(ox + ART, base - 9 + hundido); g.closePath(); g.fill();
+    // Puerta en el frente sur de la celda ancla.
+    if (cell.x === s.x && cell.y === s.y) { g.fillStyle = K.door; g.fillRect(ox + ART / 2 - 2, base - 6, 4, 6); }
+    if (caliente) { g.fillStyle = K.stoneShade; g.fillRect(ox + ART - 5, base - 17, 3, 4); }
+    // Grietas proporcionales al desgaste (continuas, no 3 cubetas).
+    const grietas = Math.round((1 - condition) * 6);
+    g.fillStyle = 'rgba(20,12,8,.55)';
+    for (let i = 0; i < grietas; i++) g.fillRect(ox + 3 + ((i * 5 + cell.x) % 10), base - 8 + (i % 4), 1, 2);
+  }
+}
+
 /** Parts change layout and capacity; material tones describe the blueprint cost, never an invented alloy. */
 export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, surface: StructureSurface = {}): void {
   const tint = s.materialProfile?.tint;

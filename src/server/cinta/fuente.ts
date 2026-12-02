@@ -19,7 +19,7 @@ import type { ServicioQuimicoAuditable } from '../../world/materia/servicio.js';
 import { projectChemistry, VIEW_EVENTS, VIEW_MEMORIES } from '../../world/proyeccion.js';
 import { PAGE_SIDE } from '../../world/soa/region.js';
 import { residentFastAccess } from '../../world/soa/terreno.js';
-import { estadisticasFotograma, ESTADISTICAS_CARAS_CADA_TICKS, type EstadisticasCaras } from '../../world/statistics.js';
+import { estadisticasFotograma, ESTADISTICAS_CARAS_CADA_TICKS, agregadoTecnicaMundo, type EstadisticasCaras } from '../../world/statistics.js';
 import { projectTechnology, type TechnologyActor } from '../../world/technology.js';
 import { analyzeTechnologyOrganization, type TechnologyOrganizationActor } from '../../world/technology-organization.js';
 import { tileLookup } from '../../world/tile-index.js';
@@ -131,6 +131,8 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
         .filter((r): r is NonNullable<WorldView['reaccionObservada']> => r !== undefined)
         .sort((a, b) => b.tick - a.tick)[0];
       if (observada) vista.reaccionObservada = observada;
+      if (vista.reaccionObservada && !vista.reacciones) vista.reacciones = [vista.reaccionObservada];
+      if (!vista.tecnicaMundo && caras.tecnicaMundo) vista.tecnicaMundo = caras.tecnicaMundo;
       const { version: _version, sequence: _sequence, tick: _tick, day: _day, phase: _fase, tiles: _tiles,
         people, animals, places, events, memories, communities, structures, blueprints, technology, organization,
         whispers, weather, ...cabecera } = vista;
@@ -385,7 +387,7 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
       const caras = renovarCaras
         ? estadisticasCarasDesdeTerreno(c.terreno, lote.chunksActivos, resumenes.map(r => r.diversidad!), f.tick)
         : carasConfirmadas!.muestra;
-      carasSiguientes = { muestra: caras, fotograma: f };
+      carasSiguientes = { muestra: caras as EstadisticasCaras, fotograma: f };
 
       const totals = fundir(cab.totals, resumenes.map(r => r.totals)) as World['totals'];
       const animalDynamics = fundir(cab.animalDynamics, resumenes.map(r => r.animalDynamics)) as World['animalDynamics'];
@@ -402,7 +404,7 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
         history: m.history.map(s => ({ ...s })), scope: 'active-regions', wildlife,
         freshWater, cultivatedTiles, trailTiles, animalDynamics: { ...animalDynamics },
         structures: structCounts, blueprints: blueprints.length, inventionDynamics: { ...inventionDynamics },
-        ...caras, diversidad: { ...caras.diversidad },
+        statsTick: caras.statsTick, giniRecursosPorRegion: caras.giniRecursosPorRegion, fraccionCeldasConComida: caras.fraccionCeldasConComida, distanciaMediaAgua: caras.distanciaMediaAgua, regionesSinAgua: caras.regionesSinAgua, diversidad: { ...caras.diversidad },
         census: { neighbors, identities, protectedCount, lifeStage: { ...lifeStage } },
         ...(pavedTiles > 0 ? { pavedTiles } : {}),
         ...(polyominoStructures > 0 ? { polyominoStructures } : {}),
@@ -422,6 +424,12 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
 
       const reaccionObservada = resumenes.flatMap(r => r.reaccionObservada ? [r.reaccionObservada] : [])
         .sort((a, b) => b.tick - a.tick)[0];
+      const reaccionesMap = new Map<string, NonNullable<WorldView['reacciones']>[number]>();
+      for (const r of resumenes.flatMap(r => r.reacciones ?? (r.reaccionObservada ? [r.reaccionObservada] : [])))
+        reaccionesMap.set(`${r.tick}:${r.lote}:${r.a}:${r.b}`, r);
+      const reacciones = [...reaccionesMap.values()].sort((a, b) => b.tick - a.tick).slice(0, 8);
+      const tecnicaMundo = (m.people.some(p => p.technology?.tecnica) || resumenes.some(r => r.tecnicaMundo))
+        ? agregadoTecnicaMundo(m.people, m.tick) : undefined;
       const lotes = resumenes.flatMap(r => r.mundoV23?.lotes ?? []);
       const aire = Object.assign({}, ...resumenes.map(r => r.mundoV23?.aire));
       const cabeceraMundo: VistaMundoFotograma = {
@@ -432,6 +440,8 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
         stats,
         ...(chemistry ? { chemistry } : {}),
         ...(reaccionObservada ? { reaccionObservada } : {}),
+        ...(reacciones.length ? { reacciones } : {}),
+        ...(tecnicaMundo ? { tecnicaMundo } : {}),
         demography: { deaths: demographyDynamics.deaths, causes: { ...demographyDynamics.causes }, recent: recentLegacy },
         ...(instancia !== undefined ? { instanceId: instancia } : {}),
         performance: { ...runtime },

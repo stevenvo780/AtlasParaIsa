@@ -196,7 +196,7 @@ function cicloMarkup(c: CicloMateria): string {
   return `<div class="materia-bloque" data-materia-ciclo="${series.length}"><h4 class="detail-subtitle">El ciclo</h4><div class="materia-ciclo">${dibujo}</div><p class="stats-note">De cada elemento, el compartimento cuya parte más cambió en las lecturas de este navegador.</p></div>`;
 }
 
-export function renderPanelMateria(v: VistaMateria | null, ciclo: CicloMateria = cicloVacio(), catalogo?: SustanciasVisibles, tickActual: number = v?.tick ?? 0, observada?: ReaccionObservada, grabacion = false): string {
+export function renderPanelMateria(v: VistaMateria | null, ciclo: CicloMateria = cicloVacio(), catalogo?: SustanciasVisibles, tickActual: number = v?.tick ?? 0, observada?: ReaccionObservada, grabacion = false, reacciones?: readonly ReaccionObservada[]): string {
   const luz = luzMateria(v);
   if (!v) {
     const citado = !!catalogo?.length, noGrabado = grabacion || citado || !!observada;
@@ -204,9 +204,11 @@ export function renderPanelMateria(v: VistaMateria | null, ciclo: CicloMateria =
       ? { estado: 'sin-dato' as const, valor: 'sin libro', motivo: 'El libro agregado de materia no se recibió para este paso.' }
       : luz;
     const texto = noGrabado ? '' : '<p class="stats-empty">El servidor sirve este mundo sin la ley de materia: el reparto de los átomos, la energía y las sustancias aparecen cuando se enciende.</p>';
-    return `<section class="stats-section materia-panel" data-panel-materia data-estado="${luzPanel.estado}" data-libro="${noGrabado ? 'no-grabado' : 'ausente'}">${cabecera(null, luzPanel)}${texto}${catalogo?.length ? catalogoSinLibro(catalogo) : ''}${fichaReaccion(observada, 'mundo')}</section>`;
+    const listaReacciones = (reacciones?.length ? reacciones : observada ? [observada] : []).slice(0, 8);
+    return `<section class="stats-section materia-panel" data-panel-materia data-estado="${luzPanel.estado}" data-libro="${noGrabado ? 'no-grabado' : 'ausente'}">${cabecera(null, luzPanel)}${texto}${catalogo?.length ? catalogoSinLibro(catalogo) : ''}${listaReacciones.length ? `<div data-ultimas-reacciones>${listaReacciones.map(r => fichaReaccion(r, 'mundo')).join('')}</div>` : fichaReaccion(observada, 'mundo')}</section>`;
   }
-  return `<section class="stats-section materia-panel" data-panel-materia data-estado="${luz.estado}">${cabecera(v, luz)}${repartoMarkup(v)}${tablaMarkup(v)}${cuentasMarkup(v)}${sustanciasMarkup(v, catalogo, tickActual)}${cicloMarkup(ciclo)}${fichaReaccion(observada, 'mundo')}</section>`;
+  const listaReacciones = (reacciones?.length ? reacciones : observada ? [observada] : []).slice(0, 8);
+  return `<section class="stats-section materia-panel" data-panel-materia data-estado="${luz.estado}">${cabecera(v, luz)}${repartoMarkup(v)}${tablaMarkup(v)}${cuentasMarkup(v)}${sustanciasMarkup(v, catalogo, tickActual)}${cicloMarkup(ciclo)}${listaReacciones.length ? `<div data-ultimas-reacciones><h4 class="detail-subtitle">Últimas reacciones</h4>${listaReacciones.map(r => fichaReaccion(r, 'mundo')).join('')}</div>` : fichaReaccion(observada, 'mundo')}</section>`;
 }
 
 /** Firma de lo que se ve, redondeada como se dibuja: el ruido de una lectura a otra no rehace el panel. */

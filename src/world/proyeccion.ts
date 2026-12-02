@@ -7,7 +7,9 @@ import { paramsOf, type WorldParams } from './params.js';
 import { demographicTraits } from './demography.js';
 import { escuchaDe } from './genetics.js';
 import { constructionCost } from './inventions.js';
-import { worldStatistics } from './statistics.js';
+import { worldStatistics, tecnicaMundoDe, agregadoTecnicaMundo } from './statistics.js';
+import { reaccionesObservadasDe, conCoordenadas, MAX_REACCIONES } from './materia/reaccion-observada.js';
+import type { ReaccionObservada } from '../shared/reaccion-observada.js';
 import { residentFastAccess, type ResidentFastAccess } from './soa/terreno.js';
 import { projectTechnology } from './technology.js';
 import { analyzeTechnologyOrganization } from './technology-organization.js';
@@ -25,7 +27,7 @@ import type { Migrante } from './motor/contexto.js';
 type PersonaV23 = Pick<PersonView, 'cuerpoVisto' | 'crianza' | 'tecnicaVista'>;
 type AnimalV23 = Pick<ReturnType<typeof projectAnimal>, 'cuerpoVisto' | 'v23'>;
 type TeselaV23 = Pick<Tile, 'mat' | 'T' | 'paved'>;
-export type MundoV23 = Pick<WorldView, 'lotes' | 'sustancias' | 'aire' | 'reaccionObservada' | 'regionesVivas'>;
+export type MundoV23 = Pick<WorldView, 'lotes' | 'sustancias' | 'aire' | 'reaccionObservada' | 'reacciones' | 'tecnicaMundo' | 'regionesVivas'>;
 /** Solo datos públicos, serializables y del tick del corte; nunca contextos/arenas del dueño. */
 export interface VistasV23Corte {
   tick: number;
@@ -51,6 +53,28 @@ export function proyectarAnimalV23(c: CtxLey, a: Animal): AnimalV23 {
   return { cuerpoVisto: vista.cuerpoVisto, v23: vista.v23 };
 }
 
+/** Localiza la celda de un lote escaneando las celdas del dueño por rol; sin hallarla, la observación queda sin celda. */
+export function enriquecerReaccion(c: CtxLey, obs: ReaccionObservada): ReaccionObservada {
+  if (obs.x !== undefined && obs.y !== undefined) return obs;
+  const cm = c as Partial<CtxLeyMateria>;
+  if (!cm.materia) return obs;
+  let refs = new Float64Array(32);
+  const roles = Object.values(Rol);
+  for (const t of c.mundo.tiles) {
+    const celda = c.terreno.celda(t.x, t.y);
+    if (celda < 0) continue;
+    for (const rol of roles) {
+      let n = cm.materia.lotes(celda, rol, refs);
+      if (n > refs.length) { refs = new Float64Array(n); n = cm.materia.lotes(celda, rol, refs); }
+      for (let i = 0; i < n; i++) if (refs[i] === obs.lote) return conCoordenadas(obs, t.x, t.y);
+    }
+  }
+  return obs;
+}
+export function enriquecerReacciones(c: CtxLey, lista: readonly ReaccionObservada[]): ReaccionObservada[] {
+  return lista.slice(0, MAX_REACCIONES).map(o => enriquecerReaccion(c, o));
+}
+
 /** Ganchos globales sobre una vista vacía y tipada; no calcula estadísticas ni proyecciones heredadas. */
 export function proyectarMundoV23(c: CtxLey, estructuras: WorldView['structures'] = c.mundo.structures): WorldView {
   const world = c.mundo;
@@ -58,6 +82,13 @@ export function proyectarMundoV23(c: CtxLey, estructuras: WorldView['structures'
     day: Math.floor(world.tick / TICKS_PER_DAY) + 1, phase: phaseAt(world.tick), weather: world.weather,
     width: 0, height: 0, tiles: [], people: [], animals: [], places: [], events: [], memories: [], structures: estructuras };
   for (const ley of leyesActivas(c.params.v23)) ley.proyectar?.mundo?.(c, vista);
+  if (vista.reaccionObservada) vista.reaccionObservada = enriquecerReaccion(c, vista.reaccionObservada);
+  if (c.params.v23.materia) {
+    const lista = reaccionesObservadasDe((c as CtxLeyMateria).materia);
+    if (lista.length) vista.reacciones = enriquecerReacciones(c, lista);
+    else if (vista.reaccionObservada) vista.reacciones = [vista.reaccionObservada];
+  }
+  if (c.params.v23.tecnica) vista.tecnicaMundo = agregadoTecnicaMundo(world.people, world.tick);
   if (c.params.v23.materia) {
     const cm = c as CtxLeyMateria;
     // Técnica proyecta Objetos y mundo proyecta fuegos. Cadáveres y piezas sueltas tienen roles propios.
@@ -96,7 +127,7 @@ export function capturarVistasV23(world: World): VistasV23Corte | undefined {
   const ganchos = leyesActivas(c.params.v23).flatMap(ley => ley.proyectar ? [ley.proyectar] : []);
   if (!ganchos.length) return undefined;
   const vista = proyectarMundoV23(c);
-  const { lotes, sustancias, aire, reaccionObservada } = vista;
+  const { lotes, sustancias, aire, reaccionObservada, reacciones, tecnicaMundo } = vista;
   const personas = new Map(world.people.map(p => [p.id, p])), animales = new Map(world.animals.map(a => [a.id, a]));
   // F6 ya retiró del array a los migrantes; el corte los incorpora después de `reunir`.
   // La barrera permite leer sus lotes compartidos antes de F1, aunque el dueño de origen ya los haya cedido.
@@ -120,7 +151,7 @@ export function capturarVistasV23(world: World): VistasV23Corte | undefined {
       for (const gancho of ganchos) gancho.tesela?.(c, t, v);
       return [`${t.x},${t.y}`, { mat: v.mat, T: v.T, paved: v.paved }];
     }) : [], estructuras: (vista.structures ?? []).map(s => [s.id, { piezas: s.piezas, water: s.water, food: s.food }]),
-    mundo: { lotes, sustancias, aire, reaccionObservada, regionesVivas: Object.keys(world.chunks).sort() },
+    mundo: { lotes, sustancias, aire, reaccionObservada, reacciones, tecnicaMundo, regionesVivas: Object.keys(world.chunks).sort() },
   };
 }
 
@@ -131,11 +162,18 @@ export function conservarVistasV23(world: World, partes: readonly (VistasV23Cort
   const sustancias = new Map(vigentes.flatMap(p => p.mundo.sustancias ?? []).map(s => [s.id, s]));
   const reaccionObservada = vigentes.flatMap(p => p.mundo.reaccionObservada ? [p.mundo.reaccionObservada] : [])
     .sort((a, b) => b.tick - a.tick)[0];
+  const reaccionesMap = new Map<string, ReaccionObservada>();
+  for (const r of vigentes.flatMap(p => p.mundo.reacciones ?? (p.mundo.reaccionObservada ? [p.mundo.reaccionObservada] : [])))
+    reaccionesMap.set(`${r.tick}:${r.lote}:${r.a}:${r.b}`, r);
+  const reacciones = [...reaccionesMap.values()].sort((a, b) => b.tick - a.tick).slice(0, MAX_REACCIONES);
+  const tecnicaMundo = vigentes.flatMap(p => p.mundo.tecnicaMundo ? [p.mundo.tecnicaMundo] : []).sort((a, b) => b.tick - a.tick)[0]
+    ?? (vigentes.some(p => p.mundo.tecnicaMundo) ? undefined : undefined);
   vistasCorte.set(world, { tick: world.tick,
     personas: vigentes.flatMap(p => p.personas), animales: vigentes.flatMap(p => p.animales),
     teselas: vigentes.flatMap(p => p.teselas), estructuras: vigentes.flatMap(p => p.estructuras),
     mundo: { lotes: vigentes.flatMap(p => p.mundo.lotes ?? []), sustancias: [...sustancias.values()],
       aire: Object.assign({}, ...vigentes.map(p => p.mundo.aire)), reaccionObservada,
+      ...(reacciones.length ? { reacciones } : {}), ...(tecnicaMundo ? { tecnicaMundo } : {}),
       regionesVivas: Object.keys(world.chunks).sort() },
   });
 }
@@ -336,6 +374,13 @@ export function projectWorld(world: World, viewport?: Viewport, context: WorldCo
     if (origen) for (const l of ganchos) l.animal?.(c, origen, a);
   }
   if (c) for (const l of ganchos) l.mundo?.(c, vista);
+  if (c && paramsOf(world).v23.tecnica && !vista.tecnicaMundo) vista.tecnicaMundo = tecnicaMundoDe(world);
+  if (c && vista.reaccionObservada) vista.reaccionObservada = enriquecerReaccion(c, vista.reaccionObservada);
+  if (c && paramsOf(world).v23.materia && !vista.reacciones) {
+    const lista = reaccionesObservadasDe((c as CtxLeyMateria).materia);
+    if (lista.length) vista.reacciones = enriquecerReacciones(c, lista);
+    else if (vista.reaccionObservada) vista.reacciones = [vista.reaccionObservada];
+  }
   if (!c) aplicarVistasV23(world, vista);
   return vista;
 }

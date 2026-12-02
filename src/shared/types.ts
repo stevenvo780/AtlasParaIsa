@@ -19,6 +19,8 @@ export type { ElementSymbol, ElementVector, ThermalPhase, ChemOperator, Material
  * visible members plus `memberCount`; `blueprints` carries only the ones a visible structure
  * references. A cached older client must fail in the open, not draw a partial roster as complete. */
 export const PROTOCOL_VERSION = 10;
+/** Vocabulario único de ausencia: por qué un dato no está en la ficha, nunca un cero inventado. */
+export type CausaAusencia = 'ley-apagada' | 'nivel-resumido' | 'fuera-de-camara' | 'no-pedido' | 'no-grabado';
 export interface Viewport { x: number; y: number; width: number; height: number; }
 export type Biome = 'grassland' | 'forest' | 'desert' | 'mountain' | 'wetland' | 'ocean';
 export type Terrain = 'water' | 'soil' | 'meadow' | 'shelter';
@@ -128,6 +130,12 @@ export interface WorldView {
   whispers?: import('./worldmap.js').DivineWhisper[];
   /** Primera reacción que la arena aplicó. Ausente = esta vista no la trae. No se infiere de las sustancias. */
   reaccionObservada?: import('./reaccion-observada.js').ReaccionObservada;
+  /** Últimas 8 reacciones aplicadas, de más reciente a más antigua, con celda si se localizó. */
+  reacciones?: import('./reaccion-observada.js').ReaccionObservada[];
+  /** Técnica V23 agregada de mundo entero (cadencia 200 ticks). Ausente sin la ley o en niveles que no la conservan. */
+  tecnicaMundo?: import('./vistas-v23.js').TecnicaMundoVisible;
+  /** Densidades por chunk de 16×16 (fauna/personas) en niveles resumidos de cinta. */
+  densidades?: import('./cinta.js').DensidadCinta[];
   /** Identity of the served world; the projection omits it and the server adds it. */
   instanceId?: string;
   /** M10: claves «cx,cy» (regiones de 16 × 16) que el servidor simula ahora dentro de esta ventana; el resto

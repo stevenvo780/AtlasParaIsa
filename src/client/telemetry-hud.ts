@@ -95,10 +95,11 @@ function oficiosKpi(world: WorldView | null, esperaCinta: boolean): TelemetryKpi
       fichas++;
       if (tieneRecetas(tecnicaVista)) habitantesConRecetas++;
     }
-    if (usaTecnicaGrabada(world, fichas, esperaCinta)) {
-      return { nav, label, value: fichas ? `${number(habitantesConRecetas)} hab. con recetas` : 'Sin fichas',
-        summary: `En esta vista${world.reaccionObservada ? ' · reacción observada' : ''}`,
-        detail: `${fichas ? `Recuento sobre ${number(fichas)} fichas de técnica recibidas.` : 'La vista recibida no incluye fichas de técnica.'} Abrir Mundo › Oficios.` };
+    if (world.tecnicaMundo || usaTecnicaGrabada(world, fichas, esperaCinta)) {
+      const tm = world.tecnicaMundo;
+      return { nav, label, value: tm ? `${number(tm.conRecetas)} en el mundo · ${number(habitantesConRecetas)} en cámara` : fichas ? `${number(habitantesConRecetas)} hab. con recetas en cámara` : 'Sin fichas en cámara',
+        summary: tm ? `Mundo entero (paso ${number(tm.tick)}) · esta cámara${world.reaccionObservada ? ' · reacción observada' : ''}` : `En esta cámara${world.reaccionObservada ? ' · reacción observada' : ''}`,
+        detail: `${tm ? `Mundo: ${number(tm.recetasRecordadas)} recetas distintas, ${number(tm.procesosEnCurso)} procesos. ` : ''}${fichas ? `Cámara: recuento sobre ${number(fichas)} fichas de técnica recibidas.` : 'La vista recibida no incluye fichas de técnica en cámara.'} Abrir Mundo › Oficios.` };
     }
   }
   const recipes = world?.technology?.dynamics.recipes;

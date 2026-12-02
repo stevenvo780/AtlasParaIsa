@@ -164,17 +164,17 @@ test('viewport bounds track camera pan and zoom, while focusTile is smooth and i
   r.reduceMotion = true; r.focusTile(-250, 310); assert.equal(r.camera().x, -249.5); assert.equal(r.camera().y, 310.5);
 });
 
-test('all nine selected layers draw together in deterministic order with translucent alpha, and clear cleanly', () => {
+test('all selected layers draw together in deterministic order with translucent alpha, and clear cleanly', () => {
   const r = rendererHarness();
   r.worldSeed = 47; r.vivas = new Set(['-1,0']);
   const tile = { x: -1, y: 0, terrain: 'grass', food: .8, vegetation: .7, drinkingWater: .9, fertility: .8, wood: 8, moisture: .8, traffic: .7, paved: .7, biome: 'mountain', feature: 'rock' };
   r.tileAt = () => tile;
   const layers = new Set<MapLayerId>(MAP_LAYER_CATALOG.map(m => m.id).reverse());
-  r.setActiveLayers(layers); layers.clear(); assert.equal(r.activeLayers.size, 9, 'input is copied');
+  r.setActiveLayers(layers); layers.clear(); assert.equal(r.activeLayers.size, MAP_LAYER_CATALOG.length, 'input is copied');
   const draws: { color: string; alpha: number; x: number; y: number }[] = [];
   const ctx = { fillStyle: '', globalAlpha: 1, save() {}, restore() {}, fillRect(x: number, y: number) { draws.push({ color: this.fillStyle, alpha: this.globalAlpha, x, y }); } };
   r.drawActiveLayers(ctx, -1, -1, 0, 0);
-  assert.deepEqual(draws.map(d => d.color), MAP_LAYER_CATALOG.map(m => m.color));
+  assert.deepEqual(draws.map(d => d.color), MAP_LAYER_CATALOG.slice(0, 9).map(m => m.color), 'las capas de marcadores V26 (oficios/reacciones/densidad/agotamiento sin base) no tiñen teselas');
   for (const d of draws) { assert.ok(d.alpha > 0 && d.alpha < .4); assert.equal(d.x, -16); assert.equal(d.y, 0); }
   r.setActiveLayers(new Set()); draws.length = 0; r.drawActiveLayers(ctx, -1, -1, 0, 0); assert.equal(draws.length, 0);
   r.setOverlay('moisture'); assert.equal(r.layer, 'moisture');
@@ -268,7 +268,7 @@ test('Mundo hooks the exact dashboard API, refreshes with the directory, and a f
   assert.match(code, /import \{ renderMundoDeepStats \} from '\.\/mundo-dashboard\.js'/);
   assert.ok(existsSync(new URL('../src/client/mundo-dashboard.ts', import.meta.url)), 'el módulo importado por game.ts debe existir (integrar sprint/v24-mundo-dashboard)');
   assert.match(code, /renderMundoDeepStats\(world, statsTab, directorioVisible\(\), dvr\?\.nivel \?\? null\)/);
-  assert.match(code, /try \{ deepStats\.innerHTML = world && tecnica === null \? renderMundoDeepStats/);
+  assert.match(code, /try \{ deepStats\.innerHTML = world \? renderMundoDeepStats/);
   assert.match(code, /\$\{directorioVisible\(\)\?\.tick \?\? -1\}/, 'the stats signature follows the directory');
   assert.match(code, /name === 'stats' && next\) \{ renderStats\(\); void refreshDirectory\(\)/);
 });

@@ -264,6 +264,7 @@ export interface SimWorkerOptions {
   tapeSinCreditoMs?: number;
   /** V21: inhabitants act autonomously; direct NPC orders are rejected. */
   observerOnly?: boolean;
+  agencyEnabled?: boolean;
   /** Ruta de fallback: publica espejos completos en cada cadencia aunque no haya demanda demostrable (`CARTA_ESPEJO_SIEMPRE=1`). */
   espejoSiempre?: boolean;
 }
@@ -897,7 +898,7 @@ async function runSimulation(options: SimWorkerOptions) {
   }
   try {
     app = createApp({ store, commit: options.commit, password: 'worker-private-unused-credential', origin: 'http://127.0.0.1',
-      manual: true, seed: options.seed, tickMs: turbo ? 0 : options.tickMs, turbo, observerOnly: options.observerOnly,
+      manual: true, seed: options.seed, tickMs: turbo ? 0 : options.tickMs, turbo, observerOnly: options.observerOnly, agencyEnabled: options.agencyEnabled,
       deployment: options.deployment, tape: options.tape, tapeDirectory: options.tapeDirectory,
       tapeTopeBytes: options.tapeTopeBytes, tapeSinCreditoMs: options.tapeSinCreditoMs,
       guardadoEnHilo: process.env.CARTA_GUARDADO_EN_HILO === '1' ? { ...opcionesStore,

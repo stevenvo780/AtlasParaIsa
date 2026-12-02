@@ -326,7 +326,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
         turbo, tape: options.tape, tapeDirectory: options.tapeDirectory ? directorio : undefined,
         tapeTopeBytes: options.tapeTopeBytes, tapeSinCreditoMs: options.tapeSinCreditoMs,
         turboSaveIntervalMs: options.turboSaveIntervalMs,
-        observerOnly: options.observerOnly,
+        observerOnly: options.observerOnly, agencyEnabled: options.agencyEnabled,
         espejoSiempre: options.espejoSiempre } satisfies SimWorkerOptions } });
   let workerExited = false;
   const limpiarSesiones = setInterval(() => podarSesiones(sessions, validSessionHashes), 60_000);

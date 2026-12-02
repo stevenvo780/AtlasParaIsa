@@ -131,6 +131,8 @@ export interface AppOptions {
   onEstadoCinta?: (error: string | null) => void;
   /** V21: observer-only mode. Inhabitants act autonomously: direct NPC orders are rejected (410). */
   observerOnly?: boolean;
+  /** V26 Q6B: authenticated agency. With a valid session, direct orders are allowed even in observer-only worlds. */
+  agencyEnabled?: boolean;
   /** Laboratorio: confirma guardados rutinarios en los dueños vivos cuando la época no cambia (apagada por defecto). */
   confirmarGuardadoVivo?: boolean;
   /** Laboratorio: reconstruye y escribe el corte rutinario en un hilo de persistencia. */
@@ -566,6 +568,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   /** V21. `tickMs: 0` is the uncapped loop too; the tape follows turbo unless it is set explicitly. */
   const turboSolicitado = !!options.turbo || options.tickMs === 0;
   const observerOnly = !!options.observerOnly;
+  const agencyEnabled = !!options.agencyEnabled;
+  const bloqueaOrdenes = observerOnly && !agencyEnabled;
   const monotonicNow = options.monotonicNow ?? (() => performance.now());
   const verifyPassword = passwordVerifier(options);
   const primaryUrl = new URL(options.origin);
@@ -1339,7 +1343,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     } finally { if (!enPaso) anotarOcupado(desde); }
   }
   function requestGesture(gesture: Gesture, hash: string): Promise<GestureResult> {
-    if (observerOnly && esOrdenDirecta(gesture)) throw new HttpError(410, MENSAJE_MODO_OBSERVADOR);
+    if (bloqueaOrdenes && esOrdenDirecta(gesture)) throw new HttpError(410, MENSAJE_MODO_OBSERVADOR);
     if (gateway) return gateway.gesture(gesture, hash);
     if (!sessions.sessionValid(hash)) throw new HttpError(401, 'La sesión terminó.');
     let saved: GestureResult | null;
@@ -1883,7 +1887,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
         armarGraciaCarga();
         // V21 flags travel only when set: a classic world answers exactly what it always did.
         return json(res, 200, { authenticated: !!hash && sessions.sessionValid(hash),
-          ...(observerOnly ? { observerOnly: true } : {}), ...(servicioCinta() ? { tapeEnabled: true } : {}),
+          ...(observerOnly ? { observerOnly: true } : {}), ...(agencyEnabled ? { agencyEnabled: true } : {}), ...(servicioCinta() ? { tapeEnabled: true } : {}),
           ...((gateway?.turbo ?? turbo) ? { turbo: true } : {}) });
       }
       if (req.method === 'POST' || req.method === 'PUT') checkOrigin(req, expectedOrigin);
@@ -2009,7 +2013,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
         }
         if (req.method === 'POST' && (url.pathname === '/api/gesture' || (gateway && url.pathname === '/api/gestures'))) {
           const raw = await body(req);
-          if (observerOnly && esOrdenDirecta(raw)) throw new HttpError(410, MENSAJE_MODO_OBSERVADOR);
+          if (bloqueaOrdenes && esOrdenDirecta(raw)) throw new HttpError(410, MENSAJE_MODO_OBSERVADOR);
           const gesture = parseGesture(raw);
           return json(res, 200, await requestGesture(gesture, hash));
         }
@@ -2119,7 +2123,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
               return;
             }
             if (!parsed || parsed.type !== 'gesture') throw new HttpError(400, 'Mensaje desconocido.');
-            if (observerOnly && esOrdenDirecta(parsed.gesture)) throw new HttpError(410, MENSAJE_MODO_OBSERVADOR);
+            if (bloqueaOrdenes && esOrdenDirecta(parsed.gesture)) throw new HttpError(410, MENSAJE_MODO_OBSERVADOR);
             const result = await requestGesture(parseGesture(parsed.gesture), hash);
             if (sessions.sessionValid(hash)) send(client, { type: 'result', result });
           } catch (error) { send(client, { type: 'error', message: error instanceof HttpError ? error.message : 'No se pudo aplicar el gesto.' }); }

@@ -38,6 +38,7 @@ const v21 = {
   ...(process.env.CARTA_TURBO === '1' ? { turbo: true, tape: true, tickMs: 0 } : {}),
   ...(process.env.CARTA_TAPE === '1' ? { tape: true } : {}),
   ...(process.env.CARTA_OBSERVER_ONLY === '1' ? { observerOnly: true } : {}),
+  ...(process.env.CARTA_AGENCIA_AUTENTICADA === '1' ? { agencyEnabled: true } : {}),
   ...(tapeTopeBytes === undefined ? {} : { tapeTopeBytes }),
   ...(tapeDirectory === undefined ? {} : { tapeDirectory }),
 };

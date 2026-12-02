@@ -1,4 +1,6 @@
 import type { ReaccionObservada } from '../shared/reaccion-observada.js';
+import type { CausaAusencia } from '../shared/types.js';
+import type { Nivel } from '../shared/cinta.js';
 import type { TecnicaVisible } from '../shared/tecnica-visible.js';
 import type { AnimalView, BlueprintView, ChronicleEvent, PersonDetail, PersonView, StructureView, Tile, WorldView } from '../shared/types.js';
 import type { CrianzaVisible, CuerpoVisible, LoteVisible, SustanciasVisibles } from '../shared/vistas-v23.js';
@@ -41,6 +43,34 @@ export function meter(label: string, value: number): string {
 }
 
 const numeroFinito = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+/** Vocabulario único de ausencia: la causa se dice, nunca se disfraza de cero ni de un guión ambiguo. */
+export const TEXTO_CAUSA_AUSENCIA: Record<CausaAusencia, string> = {
+  'ley-apagada': 'la ley que lo produce está apagada en este mundo',
+  'nivel-resumido': 'este nivel de grabación no lo conserva',
+  'fuera-de-camara': 'está fuera de la cámara recibida',
+  'no-pedido': 'todavía no se pidió su detalle',
+  'no-grabado': 'este fotograma no lo grabó',
+};
+export function datoAusente(causa: CausaAusencia, que = 'Este dato'): string {
+  return `<em class="sin-dato" data-dato-ausente="${causa}">${esc(que)} no consta: ${esc(TEXTO_CAUSA_AUSENCIA[causa])}.</em>`;
+}
+/** Línea de nivel al abrir una ficha en L1–L4: qué conserva ese fotograma y dónde está el detalle. */
+export function lineaNivel(nivel: Nivel | null): string {
+  if (nivel === null || nivel === 0) return '';
+  const conserva = nivel === 1 ? 'identidad, posición, terreno y un resumen de técnica; el cuerpo está en el fotograma detallado'
+    : nivel === 2 ? 'identidad, posición, terreno, craftFocus, densidades y el agregado del mundo; sin cuerpos'
+    : 'solo identidad y densidades; sin teselas ni cuerpos';
+  return `<p class="drawer-note" data-linea-nivel="L${nivel}">Grabación resumida (L${nivel}): este fotograma guarda ${conserva}. El detalle exacto de una celda se trae con el botón de detalle L0.</p>`;
+}
+/** Reacción que cae dentro de la huella de una obra, si la vista trae alguna con celda. */
+export function reaccionDeObra(structure: StructureView, world: WorldView | null): ReaccionObservada | undefined {
+  const candidatas = world?.reacciones ?? (world?.reaccionObservada ? [world.reaccionObservada] : []);
+  const celdas = structure.cells?.length ? structure.cells : undefined;
+  return candidatas.find(r => r.x !== undefined && r.y !== undefined && (celdas
+    ? celdas.some(c => c.x === r.x && c.y === r.y)
+    : r.x >= structure.x && r.x < structure.x + (structure.footprint?.width ?? 1) && r.y >= structure.y && r.y < structure.y + (structure.footprint?.height ?? 1)));
+}
 
 /** L1 conserva necesidad y etapa, y no copia energía, hambre ni cansancio. Un cero grabado sigue siendo finito. */
 export function instanteResumido(p: Pick<PersonView, 'energy' | 'hunger' | 'fatigue'>): boolean {
@@ -127,7 +157,7 @@ export function structureCard(structure: StructureView, world: WorldView | null)
     ? `<p class="drawer-note" data-structure-built>Registro de construcción · paso ${number(structure.builtAt)}${world && autor ? ` · ${personLink(world, autor.id)}` : ''}</p>` : '';
   const estado = numeroFinito(structure.condition) ? meter('Estado', structure.condition)
     + `<p class="drawer-note">${structure.condition <= .1 ? 'Dañada: necesita reparación para funcionar.' : structure.condition < .65 ? 'El desgaste reduce sus prestaciones.' : 'En condiciones de uso.'}</p>` : '';
-  return `<section class="structure-card" data-structure="${esc(structure.id)}">${estado}<div class="structure-reserves">${cisterns ? `<div data-structure-water><span>Agua en la cisterna</span><strong>${agua} <small>/ ${number(cisterns * .6, 2)} u.</small></strong></div>` : ''}${granaries ? `<div data-structure-food><span>Alimento en el granero</span><strong>${comida} <small>/ ${number(granaries * .7, 2)} u.</small></strong></div>` : ''}</div>${structureV19Facts(structure as ExtendedStructure)}${structureV20Facts(structure)}${parts.length ? `<p class="structure-components" data-structure-design>Diseño: ${parts.join(' · ')}</p>` : ''}${piezasObra(structure, world)}${fichaReaccion(undefined, 'obra')}${fecha}<div class="structure-benefit"><span>Usos con beneficio</span><strong>${number(structure.uses)}</strong></div><p class="drawer-note structure-history-note">Acumulados desde su construcción; no indican ocupación actual.</p>${blueprint ? `<details class="person-detail" data-detail="structure-blueprint-${esc(structure.id)}"><summary>Proyecto y materiales</summary>${blueprintCard(blueprint, world)}</details>` : ''}</section>`;
+  return `<section class="structure-card" data-structure="${esc(structure.id)}">${estado}<div class="structure-reserves">${cisterns ? `<div data-structure-water><span>Agua en la cisterna</span><strong>${agua} <small>/ ${number(cisterns * .6, 2)} u.</small></strong></div>` : ''}${granaries ? `<div data-structure-food><span>Alimento en el granero</span><strong>${comida} <small>/ ${number(granaries * .7, 2)} u.</small></strong></div>` : ''}</div>${structureV19Facts(structure as ExtendedStructure)}${structureV20Facts(structure)}${parts.length ? `<p class="structure-components" data-structure-design>Diseño: ${parts.join(' · ')}</p>` : ''}${piezasObra(structure, world)}${fichaReaccion(reaccionDeObra(structure, world), 'obra')}${fecha}<div class="structure-benefit"><span>Usos con beneficio</span><strong>${number(structure.uses)}</strong></div><p class="drawer-note structure-history-note">Acumulados desde su construcción; no indican ocupación actual.</p>${blueprint ? `<details class="person-detail" data-detail="structure-blueprint-${esc(structure.id)}"><summary>Proyecto y materiales</summary>${blueprintCard(blueprint, world)}</details>` : ''}</section>`;
 }
 
 /** A positive reserve smaller than the display precision must never read as zero. */

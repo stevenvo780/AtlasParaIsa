@@ -23,6 +23,9 @@ export interface ProcesoVisible {
   total: number;
   desde: number;
   pasos: PasoVisible[];
+  /** Celda donde ocurre el proceso (de `ProcesoTecnicoDatos`). Ausente en resúmenes de cinta que no la conservan. */
+  x?: number;
+  y?: number;
 }
 export interface TecnicaVisible {
   recetas: RecetaVisible[];
@@ -113,6 +116,8 @@ export function resumenTecnica(t: TecnicaPersona, leer?: (id: number) => readonl
     proceso: proceso ? {
       tipo: proceso.tipo, receta: proceso.receta, paso: proceso.proceso.i, total: proceso.proceso.pasos.length,
       desde: proceso.proceso.desde, pasos: proceso.proceso.pasos.map(p => ({ op: p.op, texto: textoPaso(p) })),
+      ...(Number.isFinite(proceso.proceso.x) ? { x: proceso.proceso.x } : {}),
+      ...(Number.isFinite(proceso.proceso.y) ? { y: proceso.proceso.y } : {}),
     } : null,
     intentos: t.intentos,
   };

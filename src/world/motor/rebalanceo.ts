@@ -9,6 +9,7 @@
  * CPU, o cuyo tramo tiene más personas, recibe menos chunks en el reparto siguiente.
  */
 import { mortonCode } from '../soa/morton.js';
+import type { Hilo } from './contratos.js';
 
 // ── Parámetros del reparto: viven en shared/naturaleza.ts (integrador) y se reexportan aquí ──
 import { PERIODO_REBALANCEO_TICKS, VENTANAS_DESEQUILIBRADAS, UMBRAL_DESEQUILIBRIO, FRACCION_HILOS_MENOS, MARGEN_EMPATE_HZ, PESO_EMA, COTA_RETRASO } from '../../shared/naturaleza.js';
@@ -33,7 +34,7 @@ export function mediaMovil(previa: number, muestra: number): number {
 }
 
 /** Desequilibrio del reparto vigente: máximo de `hiloMs` sobre su media (1 = perfecto). */
-export function desequilibrio(m: MedidaReparto): number {
+export function desequilibrio(m: Pick<MedidaReparto, 'hiloMs'>): number {
   const n = m.hiloMs.length;
   if (n === 0) return 1;
   let suma = 0, max = 0;
@@ -143,6 +144,55 @@ export function repartir(m: MedidaReparto, hilos: number, conservarEstable = tru
   }
   for (let k = 0; k < n; k++) res[orden[k]!] = asignado[k]!;
   return res;
+}
+
+/** Carga relativa observada. Un lote de suelo individual requiere mucho menos trabajo que un organismo. */
+export function pesoPagina(personas: number, fauna: number, lotes: number): number {
+  return 1 + 4 * personas + fauna + lotes / 64;
+}
+
+/** Asigna primero las páginas caras. Conserva el dueño vigente en empates de carga. La clave espacial da un
+ * desempate estable incluso si la arena se reconstruye con otros índices de ranura. */
+export function repartirPonderado(m: { px: Int32Array; py: Int32Array; pesos: Float64Array; dueno: Int16Array }, hilos: number): Int16Array {
+  const n = m.pesos.length;
+  const orden = Int32Array.from({ length: n }, (_, i) => i).sort((a, b) =>
+    m.pesos[b]! - m.pesos[a]! || m.px[a]! - m.px[b]! || m.py[a]! - m.py[b]!);
+  const anterior = new Float64Array(hilos), candidato = new Float64Array(hilos), nuevo = new Int16Array(n);
+  const colocadas = new Map<string, Hilo>(), vecinos = new Uint8Array(hilos);
+  let trasladado = 0;
+  for (const i of orden) {
+    const de = m.dueno[i]!, peso = m.pesos[i]!, x = m.px[i]!, y = m.py[i]!;
+    vecinos.fill(0);
+    for (const clave of [`${x - 1},${y}`, `${x + 1},${y}`, `${x},${y - 1}`, `${x},${y + 1}`]) {
+      const vecino = colocadas.get(clave);
+      if (vecino !== undefined) vecinos[vecino]!++;
+    }
+    let a = de;
+    // A igualdad aproximada de carga, evita una frontera que genera cruces y tráfico cada tick.
+    for (let h = 0; h < hilos; h++) if (candidato[h]! - 4 * vecinos[h]! < candidato[a]! - 4 * vecinos[a]!) a = h;
+    candidato[a]! += peso;
+    nuevo[i] = a;
+    colocadas.set(`${x},${y}`, a);
+    anterior[de]! += peso;
+    if (de !== a) trasladado += peso;
+  }
+  const pico = Math.max(...anterior), mejora = pico - Math.max(...candidato);
+  // Pide un margen del 10 % y cobra por trasladar página, organismos y materia.
+  if (mejora <= pico * 0.1 + trasladado / 30) return m.dueno;
+  return nuevo;
+}
+
+/** Conserva localidad mientras el vecino tenga capacidad similar. Un dueño sin páginas puede recibir una página
+ * sin desplazar materia previamente instalada. */
+export function duenoPaginaNueva(cargas: Float64Array, vecino: Hilo, peso: number): Hilo {
+  let menos = vecino;
+  let total = 0;
+  for (let h = 0; h < cargas.length; h++) {
+    total += cargas[h]!;
+    if (cargas[h]! < cargas[menos]!) menos = h;
+  }
+  const margenLocal = Math.max(cargas[menos]! + peso, total / cargas.length + 2 * peso);
+  return cargas[vecino]! <= margenLocal ? vecino : menos;
 }
 
 /** Si toca rebalancear en este tick, dado el historial de desequilibrios de las últimas ventanas (la más reciente al

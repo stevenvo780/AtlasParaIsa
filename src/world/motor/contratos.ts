@@ -358,7 +358,7 @@ export interface Percibidor {
   lanzar(l: LotePercepcion, planes: readonly Plan[]): void;
   esperar(plazoMs: number): Percepcion;  // ErrorDispositivo si vence el plazo, falla o el eco no casa
   /** Recibe el veredicto del dueño una vez validada la respuesta, para medir solo resultados aceptados. */
-  confirmar?(aceptada: boolean): void;
+  confirmar?(aceptada: boolean, respaldoCpu?: boolean): void;
 }
 
 /** Plazo vencido o tarjeta caída: quien lo captura recalcula ese lote en CPU en el mismo tick (la GPU nunca es autoridad).
@@ -446,6 +446,9 @@ export interface CargaChunk {
   dueno: Hilo;
   personas: number;
   fauna: number;
+  /** Lotes físicamente enlazados a esta página en la barrera de muestreo. */
+  lotesActivos?: number;
+  pesoReparto?: number;
   /** Vencimientos que anuncia la columna `decideEn` para el próximo tick, sin inferir urgencias. */
   personasVencen: number;
   faunaVence: number;
@@ -512,6 +515,14 @@ export interface TelemetriaBrokerGpu {
   recorridoConfirmadoMicros: number;
   /** Tiempo de pared del dueño desde la reserva hasta publicar, incluidos intentos sin respuesta. */
   preparacionMicros: number;
+  /** Intentos publicados en el buzón del dispositivo y órdenes emitidas al servidor CUDA. */
+  intentosDespacho?: number;
+  enviadosServidor?: number;
+  /** Consultas recalculadas en CPU tras un error de GPU o un resultado rechazado. */
+  cpuRespaldos?: number;
+  /** Bytes que el servidor CUDA confirma, incluidos resultados que F2 recibió tarde. */
+  subidaServidorBytes?: number;
+  bajadaServidorBytes?: number;
 }
 
 export interface TelemetriaDispositivoBrokerGpu {

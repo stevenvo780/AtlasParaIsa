@@ -23,6 +23,7 @@ interface OpcionesArena {
   terreno: Pick<Terreno, 'chunkDe' | 'duenoChunk'>;
   quimica: Pick<ServicioQuimico, 'sustancia'>;
   hilo: Hilo;
+  verificar?: boolean;
   agua: SustanciaId;
   digerible: (s: Readonly<Sustancia>, kappa: NonNullable<Pedido['kappa']>) => number;
 }
@@ -37,6 +38,7 @@ const USADO = 2; // Distingue la primera asignación de la reutilización de una
 const GEN_MAX = genDe(Number.MAX_SAFE_INTEGER);
 const UINT32_MAX = 0xffffffff;
 const CELDAS_PAGINA = 256;
+const SIN_LOTES = new Float64Array(0);
 const KAPPA_BASE = [KAPPA0, KAPPA0, KAPPA0, KAPPA0] as const;
 
 function natural(n: number, nombre: string, max = Number.MAX_SAFE_INTEGER): number {
@@ -232,6 +234,8 @@ export class ArenaLotes implements ArenaMateria {
     }
   }
 
+  activarVerificacion(): void { this.op.verificar = true; }
+
   private sustancia = (id: SustanciaId): Readonly<Sustancia> => this.op.quimica.sustancia(id);
 
   private atomosDe(id: SustanciaId): number {
@@ -306,7 +310,7 @@ export class ArenaLotes implements ArenaMateria {
     if (celda !== -1 && this.op.terreno.duenoChunk[this.op.terreno.chunkDe(celda)] !== this.op.hilo) {
       throw new Error(`Celda ajena: ${celda}`);
     }
-    if (celda !== -1 && (rol <= Rol.Aire || rol === Rol.Mar || rol === Rol.Cielo) && this.lotes(celda, rol, new Float64Array(0))) {
+    if (celda !== -1 && (rol <= Rol.Aire || rol === Rol.Mar || rol === Rol.Cielo) && this.lotes(celda, rol, SIN_LOTES)) {
       throw new Error(`Lote de rol ${rol} duplicado en celda ${celda}.`);
     }
     const fisica = this.op.contenido?.reserve();
@@ -326,6 +330,7 @@ export class ArenaLotes implements ArenaMateria {
 
   liberar(l: LoteRef): void {
     const s = this.propioLogico(l), fisica = this.exigirFisica(s, l);
+    if (this.op.verificar) this.verificarCompacidad(fisica, s);
     const b = this.bloque(s), i = s & MASCARA_BLOQUE;
     const carga = this.bloqueContenido(fisica), local = fisica & MASCARA_BLOQUE;
     if (carga.calor[local] !== 0 || carga.esp[local * RANURAS] || carga.exceso[local]) {
@@ -383,6 +388,10 @@ export class ArenaLotes implements ArenaMateria {
   adoptar(l: LoteRef): void {
     const s = this.vivoSlot(l);
     if (this.celda[s] !== -1) throw new Error(`Solo se adopta materia ligada a un organismo: ${l}`);
+    if (this.op.verificar) {
+      const fisica = this.fisica(s);
+      if (fisica >= 0) this.verificarCompacidad(fisica, s);
+    }
     this.dueno[s] = this.op.hilo;
   }
 
@@ -401,7 +410,11 @@ export class ArenaLotes implements ArenaMateria {
     if (fisica < 0) throw new Error(`Hay que reponer el lote aparcado antes de mutarlo: ${l}`);
     return fisica;
   }
-  private fisicaPropia(l: LoteRef): number { return this.exigirFisica(this.propioLogico(l), l); }
+  private fisicaPropia(l: LoteRef): number {
+    const s = this.propioLogico(l), fisica = this.exigirFisica(s, l);
+    if (this.op.verificar) this.verificarCompacidad(fisica, s);
+    return fisica;
+  }
 
   estaAparcado(l: LoteRef): boolean {
     const s = this.slotVivo(l);
@@ -422,7 +435,9 @@ export class ArenaLotes implements ArenaMateria {
   /** Solo en barrera, después de confirmar la copia durable. Valida la secuencia exacta antes de soltar memoria. */
   aparcar(l: LoteRef): void {
     if (!this.fisicas || !this.op.contenido) throw new Error('Falta la arena física de la materia fría.');
-    const s = this.propioLogico(l), fisica = this.exigirFisica(s, l), contenido = this.contenidoFisico(fisica, this.la);
+    const s = this.propioLogico(l), fisica = this.exigirFisica(s, l);
+    if (this.op.verificar) this.verificarCompacidad(fisica, s);
+    const contenido = this.contenidoFisico(fisica, this.la);
     const esperado = contenido.pares(), guardado = this.paresFrios(s);
     if (esperado.length !== guardado.length || !esperado.every((v, i) => Object.is(v, guardado[i]))) {
       throw new Error(`La copia fría del lote ${l} no coincide con la composición residente.`);
@@ -474,10 +489,29 @@ export class ArenaLotes implements ArenaMateria {
     return n;
   }
 
+  /** Cuenta los lotes anclados a la página durante F0, sin leer composiciones. */
+  contarLotesPagina(pagina: number): number {
+    let n = 0;
+    const inicio = pagina * CELDAS_PAGINA, fin = inicio + CELDAS_PAGINA;
+    const slots = this.op.lotes.slots;
+    for (let celda = inicio; celda < fin; celda++) {
+      let restantes = slots;
+      for (let p = this.primero[celda]!; p; p = this.siguiente[p - 1]!) {
+        if (restantes-- === 0 || this.celda[p - 1] !== celda) throw new Error(`Enlace inválido de lotes en celda ${celda}.`);
+        // Entre barreras no queda ningún lote liberado enlazado a su celda.
+        n++;
+      }
+    }
+    return n;
+  }
+
   /** Lo que hay en la ranura s en `m`: sus ranuras y su desborde en orden, y el calor al final si no es 0. */
-  private contenido(s: number, m: Lista): Lista {
+  private contenido(s: number, m: Lista, enBarrera = false): Lista {
     const fisica = this.fisica(s);
-    if (fisica >= 0) return this.contenidoFisico(fisica, m);
+    if (fisica >= 0) {
+      if (this.op.verificar && (enBarrera || this.duenoDe(s) === this.op.hilo)) this.verificarCompacidad(fisica, s);
+      return this.contenidoFisico(fisica, m);
+    }
     leerPares(this.paresFrios(s), m);
     // VMAT admite el calor en cualquier posición. La arena física siempre lo emite al final.
     const indice = m.indiceCalor, ultimo = m.n - 1;
@@ -519,12 +553,14 @@ export class ArenaLotes implements ArenaMateria {
     if (calor !== 0) m.poner(0, calor);
     return m;
   }
-  especies(l: LoteRef, ids: Uint32Array, cantidades?: Float64Array): number {
+  /** Con `calor` obtiene también los J del lote sin volver a resolver su referencia ni su composición fría. */
+  especies(l: LoteRef, ids: Uint32Array, cantidades?: Float64Array, calor?: Float64Array): number {
     const s = this.vivoSlot(l), fisica = this.fisica(s);
     const limite = cantidades ? Math.min(ids.length, cantidades.length) : ids.length;
     let n = 0;
     if (fisica < 0) {
       const m = leerPares(this.paresFrios(s), this.la);
+      if (calor) calor[0] = m.get(0);
       for (let k = 0; k < m.n; k++) {
         const id = m.id[k]!;
         if (id === 0) continue;
@@ -536,7 +572,9 @@ export class ArenaLotes implements ArenaMateria {
       }
       return n;
     }
+    if (this.op.verificar && this.duenoDe(s) === this.op.hilo) this.verificarCompacidad(fisica, s);
     const b = this.bloqueContenido(fisica), i = fisica & MASCARA_BLOQUE, inicio = i * RANURAS;
+    if (calor) calor[0] = b.calor[i]!;
     for (let j = inicio; j < inicio + RANURAS; j++) {
       const id = b.esp[j]!;
       if (id === 0) break;
@@ -565,6 +603,7 @@ export class ArenaLotes implements ArenaMateria {
     if (id === 0) return 0; // el calor no es una sustancia: `calor`
     const fisica = this.fisica(s);
     if (fisica < 0) return leerPares(this.paresFrios(s), this.la).get(id);
+    if (this.op.verificar && this.duenoDe(s) === this.op.hilo) this.verificarCompacidad(fisica, s);
     const b = this.bloqueContenido(fisica), i = fisica & MASCARA_BLOQUE, inicio = i * RANURAS;
     for (let j = inicio; j < inicio + RANURAS; j++) {
       const especie = b.esp[j]!;
@@ -581,7 +620,43 @@ export class ArenaLotes implements ArenaMateria {
   calor(l: LoteRef): number {
     const s = this.vivoSlot(l), fisica = this.fisica(s);
     if (fisica < 0) return leerPares(this.paresFrios(s), this.la).get(0);
+    if (this.op.verificar && this.duenoDe(s) === this.op.hilo) this.verificarCompacidad(fisica, s);
     return this.bloqueContenido(fisica).calor[fisica & MASCARA_BLOQUE];
+  }
+
+  /** Solo el dueño o una lectura en barrera pueden distinguir un hueco de una escritura en curso. */
+  private verificarCompacidad(fisica: number, s?: number): void {
+    const b = this.bloqueContenido(fisica), local = fisica & MASCARA_BLOQUE, inicio = local * RANURAS;
+    let vacia = -1;
+    for (let i = 0; i < RANURAS; i++) {
+      const id = b.esp[inicio + i]!, cuantos = b.cant[inicio + i]!;
+      if (id === 0) {
+        if (cuantos !== 0) this.errorCompacidad(fisica, s, `ranura ${i}: id 0 con ${cuantos} cuantos`);
+        if (vacia < 0) vacia = i;
+      } else if (vacia >= 0) {
+        this.errorCompacidad(fisica, s, `ranura ${i}: sustancia ${id} después del hueco en ${vacia}`);
+      }
+    }
+    let p = b.exceso[local]!;
+    if (p === 0) return;
+    if (vacia >= 0) this.errorCompacidad(fisica, s, `desborde ${p} con ranura ${vacia} vacía`);
+    // El segundo cursor avanza a la mitad de la velocidad para detectar ciclos sin asignar memoria.
+    const slots = this.op.desborde.slots;
+    let lento = p, pasos = 0;
+    while (p !== 0) {
+      if (p > slots || !this.extraEsp[p - 1] || !(this.extraCant[p - 1]! > 0)) {
+        this.errorCompacidad(fisica, s, `enlace de desborde inválido o libre: ${p}`);
+      }
+      p = this.extraSig[p - 1]!;
+      if (pasos++ & 1) lento = this.extraSig[lento - 1]!;
+      if (p !== 0 && p === lento) this.errorCompacidad(fisica, s, `ciclo en el desborde: enlace ${p}`);
+    }
+  }
+
+  private errorCompacidad(fisica: number, s: number | undefined, motivo: string): never {
+    const lote = s === undefined ? '' : ` lote ${refDe(s, this.bloque(s).gen[s & MASCARA_BLOQUE])},`;
+    const dueno = s === undefined ? this.op.hilo : this.duenoDe(s);
+    throw new Error(`Compacidad de materia:${lote} ranura física ${fisica}, dueño ${dueno}, ${motivo}.`);
   }
 
   /** Reserva el desborde de ambos lotes antes de escribir. Lo reservado y sin enlazar vuelve en barrera. */
@@ -641,6 +716,7 @@ export class ArenaLotes implements ArenaMateria {
       const extra = p - 1;
       p = this.extraSig[extra];
       this.extraSig[extra] = 0;
+      if (this.op.verificar) this.extraEsp[extra] = 0;
       this.retirarExtra.push(extra);
     }
     // El dueño es el único escritor. Las lecturas ajenas concurrentes siguen siendo aproximadas.
@@ -649,6 +725,7 @@ export class ArenaLotes implements ArenaMateria {
       b.cant[i] = 0;
     }
     b.calor[local] = m.get(0);
+    if (this.op.verificar) this.verificarCompacidad(fisica);
   }
 
   /** Enlaza el desborde; un enlace que ya vale p no se vuelve a escribir (el almacén atómico es lo caro). */
@@ -664,9 +741,9 @@ export class ArenaLotes implements ArenaMateria {
     this.bloque(s).forma[s & MASCARA_BLOQUE] = natural(forma, 'Forma', UINT32_MAX);
   }
 
-  private transferir(de: number, a: number, origen: Lista, parte: Lista): void {
+  private transferir(de: number, a: number, origen: Lista, parte: Lista, indiceOrigen: number): void {
     if (de === a || parte.n === 0) return;
-    if (this.transferirSinReordenar(de, a, origen, parte)) return;
+    if (this.transferirSinReordenar(de, a, origen, parte, indiceOrigen)) return;
     const destino = this.contenidoFisico(a, this.lb);
     for (let k = 0; k < parte.n; k++) {
       const id = parte.id[k]!, q = parte.q[k]!;
@@ -678,12 +755,12 @@ export class ArenaLotes implements ArenaMateria {
     this.escribirFisico(a, destino, this.nuevasB);
   }
 
-  /** En la arena fusionada los llamadores ya validaron ambas ranuras y su dueño.
+  /** Los llamadores ya resolvieron ambas ranuras físicas y validaron su dueño.
    * Si se conserva la composición en línea, solo cambian los dos cuantos y el calor ya seleccionado. */
-  private transferirSinReordenar(de: number, a: number, origen: Lista, parte: Lista): boolean {
+  private transferirSinReordenar(de: number, a: number, origen: Lista, parte: Lista, indiceOrigen: number): boolean {
     const id = parte.id[0]!;
-    if (this.fisicas || id === 0 || (parte.n !== 1 && (parte.n !== 2 || parte.id[1] !== 0))) return false;
-    const cuantos = parte.q[0]!, indiceOrigen = origen.indice(id);
+    if (id === 0 || (parte.n !== 1 && (parte.n !== 2 || parte.id[1] !== 0))) return false;
+    const cuantos = parte.q[0]!;
     const cantidadOrigen = origen.q[indiceOrigen]! - cuantos;
     if (!(cantidadOrigen > 0)) return false;
 
@@ -722,11 +799,12 @@ export class ArenaLotes implements ArenaMateria {
     if (!esp) throw new Error('Mover calor requiere moverCalor.');
     natural(cuantos, 'Cuantos');
     const origen = this.contenidoFisico(s, this.la);
-    const usar = Math.min(cuantos, origen.get(esp));
+    const i = origen.indice(esp);
+    const usar = i < 0 ? 0 : Math.min(cuantos, origen.q[i]!);
     if (s === d || !usar) return 0;
     const parte = this.lp.vaciar();
     parte.poner(esp, usar);
-    this.transferir(s, d, origen, parte);
+    this.transferir(s, d, origen, parte, i);
     return usar;
   }
 
@@ -742,19 +820,19 @@ export class ArenaLotes implements ArenaMateria {
     return usar;
   }
 
-  /** Lo que el pedido toma de `origen`, en `parte`, con su parte del calor: ⌊calor·átomos tomados/átomos del lote⌋. */
-  private seleccionar(origen: Lista, p: Pedido, parte: Lista): Lista {
+  /** Llena `parte` con el pedido y el calor proporcional. Devuelve el índice de la primera sustancia tomada. */
+  private seleccionar(origen: Lista, p: Pedido, parte: Lista): number {
     let faltan = natural(p.cuantos, 'Cuantos solicitados');
     parte.vaciar();
     if (p.parte === Parte.Todo) {
       for (let k = 0; k < origen.n; k++) parte.poner(origen.id[k]!, origen.q[k]!);
-      return parte;
+      return 0;
     }
     if (p.parte !== Parte.Exacta && p.parte !== Parte.Agua && p.parte !== Parte.Digerible) {
       throw new Error(`Selección de materia inválida: ${p.parte}`);
     }
     // En doble: términos ≥ 0, así que si el total queda bajo 2⁵³ todas las sumas fueron exactas.
-    let atomos = 0, tomados = 0;
+    let atomos = 0, tomados = 0, primera = -1;
     for (let k = 0; k < origen.n; k++) {
       const id = origen.id[k]!, q = origen.q[k]!;
       if (id === 0) continue;
@@ -763,6 +841,7 @@ export class ArenaLotes implements ArenaMateria {
       const coincide = p.parte === Parte.Exacta ? id === p.esp : p.parte === Parte.Agua ? id === this.op.agua
         : this.op.digerible(this.sustancia(id), p.kappa ?? KAPPA_BASE) > 0;
       if (coincide && faltan > 0) {
+        if (primera < 0) primera = k;
         const n = Math.min(q, faltan);
         faltan -= n;
         parte.poner(id, n);
@@ -775,7 +854,7 @@ export class ArenaLotes implements ArenaMateria {
       parte.sumar(0, atomos < DOS53 && ct < DOS53 && ct + atomos < DOS53 ? Math.floor(ct / atomos)
         : Number(BigInt(calor) * this.atomosBig(parte) / this.atomosBig(origen)));
     }
-    return parte;
+    return primera;
   }
   private atomosBig(m: Lista): bigint {
     let a = 0n;
@@ -786,11 +865,11 @@ export class ArenaLotes implements ArenaMateria {
   moverParte(de: LoteRef, a: LoteRef, p: Pedido): number {
     const s = this.fisicaPropia(de), d = this.fisicaPropia(a);
     const origen = this.contenidoFisico(s, this.la);
-    const parte = this.seleccionar(origen, p, this.lp);
+    const parte = this.lp, primera = this.seleccionar(origen, p, parte);
     if (s === d) return 0;
     let cuantos = 0;
     for (let k = 0; k < parte.n; k++) if (parte.id[k] !== 0) cuantos = natural(cuantos + parte.q[k]!, 'Cuantos movidos');
-    this.transferir(s, d, origen, parte);
+    this.transferir(s, d, origen, parte, primera);
     return cuantos;
   }
 
@@ -843,7 +922,8 @@ export class ArenaLotes implements ArenaMateria {
   garantizar(l: LoteRef, p: Pedido, libro: Libro): Float64Array {
     const fisica = this.fisicaPropia(l);
     const m = this.contenidoFisico(fisica, this.la);
-    const parte = this.seleccionar(m, p, this.lp);
+    const parte = this.lp;
+    this.seleccionar(m, p, parte);
     this.asentar(fisica, m, parte, libro.enVuelo, 1, -1);
     return parte.pares();
   }
@@ -952,22 +1032,23 @@ export class ArenaLotes implements ArenaMateria {
       color: masa ? (Math.round(rojo / masa) * 256 + Math.round(verde / masa)) * 256 + Math.round(azul / masa) : 0 };
   }
 
-  private muestraDeRanura(s: number): LoteGuardado {
+  private muestraDeRanura(s: number, enBarrera = false): LoteGuardado {
     const b = this.bloque(s), i = s & MASCARA_BLOQUE;
     return { ref: refDe(s, b.gen[i]), celda: this.celda[s], rol: b.marcas[i * MARCAS] as Rol, forma: b.forma[i],
-      dueno: this.duenoDe(s), pares: this.contenido(s, this.la).pares() };
+      dueno: this.duenoDe(s), pares: this.contenido(s, this.la, enBarrera).pares() };
   }
 
   muestra(ref: LoteRef): LoteGuardado { return this.muestraDeRanura(this.vivoSlot(ref)); }
 
   *muestras(): IterableIterator<LoteGuardado> {
-    for (let s = 0; s < this.op.lotes.slots; s++) if (this.activo(s)) yield this.muestraDeRanura(s);
+    for (let s = 0; s < this.op.lotes.slots; s++) if (this.activo(s)) yield this.muestraDeRanura(s, true);
   }
 
   /** Conserva la primera visita por ranura. El archivo aporta el tamaño de las composiciones frías. */
   *medirComposiciones(): IterableIterator<{ celda: number; pares: number | null }> {
     for (let s = 0; s < this.op.lotes.slots; s++) if (this.activo(s)) {
       const fisica = this.fisica(s);
+      if (this.op.verificar && fisica >= 0) this.verificarCompacidad(fisica, s);
       yield { celda: this.celda[s]!, pares: fisica < 0 ? null : this.contenidoFisico(fisica, this.la).n };
     }
   }
@@ -975,7 +1056,7 @@ export class ArenaLotes implements ArenaMateria {
   /** En barrera. Los enlaces de celda dan pertenencia, y el orden canónico lo da la ranura lógica. */
   *muestrasDePagina(pagina: number): IterableIterator<LoteGuardado> {
     if (pagina === -1) {
-      for (let s = 0; s < this.op.lotes.slots; s++) if (this.celda[s] === -1 && this.activo(s)) yield this.muestraDeRanura(s);
+      for (let s = 0; s < this.op.lotes.slots; s++) if (this.celda[s] === -1 && this.activo(s)) yield this.muestraDeRanura(s, true);
       return;
     }
     const ranuras: number[] = [];
@@ -988,7 +1069,7 @@ export class ArenaLotes implements ArenaMateria {
       }
     }
     ranuras.sort((a, b) => a - b);
-    for (const s of ranuras) yield this.muestraDeRanura(s);
+    for (const s of ranuras) yield this.muestraDeRanura(s, true);
   }
 
   *libres(): IterableIterator<LoteRef> {
@@ -1013,6 +1094,7 @@ export class ArenaLotes implements ArenaMateria {
     for (let s = 0; s < this.op.lotes.slots; s++) if (this.activo(s) && (!soloPropios || this.duenoDe(s) === this.op.hilo)) {
       const fisica = this.fisica(s);
       if (fisica < 0) continue;
+      if (this.op.verificar) this.verificarCompacidad(fisica, s);
       const parcial = balancePares(this.contenidoFisico(fisica, this.la), this.sustancia);
       for (let i = 0; i < saldo.length; i++) saldo[i] += parcial[i];
     }

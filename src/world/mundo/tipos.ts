@@ -57,6 +57,8 @@ export interface Person extends PersonView {
   /** V23 (v23.natalidad sin v23.cuerpos): gestación del mundo escalar. */
   gestacion?: import('../natalidad.js').EnCurso;
   huntingPreyId?: string;
+  /** Última celda vista de la presa. Si el directorio aún no conoce su id, `preyId` guarda `uid:<uid>`. */
+  ultimaPresa?: { x: number; y: number; tick: number; preyId: string };
   tending?: { id: string; work: number };
   compounds?: CompoundLot[];
   inventory: number; curiosity: number; sociability: number; generosity: number;

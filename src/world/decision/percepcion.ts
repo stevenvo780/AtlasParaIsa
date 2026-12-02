@@ -546,11 +546,7 @@ export class PercepcionDelPaso {
         throw new ErrorDispositivo(percibidor.dispositivo, 'salida que no casa con el lote');
       percibidor.confirmar?.(true);
     } catch (error) {
-      percibidor.confirmar?.(false);
-      if (!(error instanceof ErrorDispositivo) || percibidor === this.#cpu) throw error;
-      this.#respaldos++;
-      this.#cpu.lanzar(despacho, this.planes);
-      salida = this.#cpu.esperar();
+      salida = this.#respaldar(percibidor, error, despacho, this.planes);
     }
     this.#salida = salida;
     t.despachoMs += performance.now() - preparado;
@@ -587,11 +583,21 @@ export class PercepcionDelPaso {
       percibidor.confirmar?.(true);
       return salida;
     } catch (error) {
-      percibidor.confirmar?.(false);
+      return this.#respaldar(percibidor, error, despacho, planes);
+    }
+  }
+
+  #respaldar(percibidor: Percibidor, error: unknown, despacho: LotePercepcion, planes: readonly Plan[]): PercepcionCpu {
+    let resueltoEnCpu = false;
+    try {
       if (!(error instanceof ErrorDispositivo) || percibidor === this.#cpu) throw error;
       this.#respaldos++;
       this.#cpu.lanzar(despacho, planes);
-      return this.#cpu.esperar();
+      const salida = this.#cpu.esperar();
+      resueltoEnCpu = true;
+      return salida;
+    } finally {
+      percibidor.confirmar?.(false, resueltoEnCpu);
     }
   }
 

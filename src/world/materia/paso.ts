@@ -40,6 +40,7 @@
  * cada pase con lo que hay. G replica todo esto (pedido en ARQ-materia §3.1, enmienda 3).
  */
 import { CAPACIDAD_ATOMO, NU, R } from '../../shared/naturaleza.js';
+import { ArenaLotes } from './arena.js';
 import { favorableA } from './quimica.js';
 import type { SustanciaId } from '../../shared/materia.js';
 import {
@@ -156,9 +157,10 @@ let esNueva = new Uint8Array(16);
 // La química del pase en curso, para `favorableA` sin crear un cierre por pase.
 let quimicaPase: ServicioQuimico | null = null;
 const sustanciaPase = (id: SustanciaId): Readonly<Sustancia> => quimicaPase!.sustancia(id);
+const calorLeido = new Float64Array(1);
 
-function leerEspecies(arena: ArenaMateria, l: LoteRef): number {
-  let n = arena.especies(l, ids, cant);
+function leerEspecies(arena: ArenaMateria, l: LoteRef, calor?: Float64Array): number {
+  let n = calor && arena instanceof ArenaLotes ? arena.especies(l, ids, cant, calor) : arena.especies(l, ids, cant);
   if (n > ids.length) {
     const t = 2 * n;
     ids = new Uint32Array(t); cant = new Float64Array(t); x = new Float64Array(t); xm = new Float64Array(t);
@@ -167,7 +169,7 @@ function leerEspecies(arena: ArenaMateria, l: LoteRef): number {
     consumo = new Float64Array(t); usos = new Int32Array(t); inicio = new Int32Array(t + 1); esNueva = new Uint8Array(t);
     riesgo = new Float64Array(t); riesgoFijo = new Float64Array(t); riesgoLento = new Float64Array(t);
     demanda = new Float64Array(t); reparto = new Float64Array(t); rapido = new Uint8Array(t);
-    n = arena.especies(l, ids, cant);
+    n = calor && arena instanceof ArenaLotes ? arena.especies(l, ids, cant, calor) : arena.especies(l, ids, cant);
   }
   // Orden de id (nada depende de en qué ranura esté cada sustancia): por inserción, sin asignar.
   for (let a = 1; a < n; a++) {
@@ -198,12 +200,14 @@ const estado: Estado = { atomos: 0, T: 0, V: 0 };
 let presentes = 0; // sustancias de `ids` (con sus cuantos en `cant`) que leyó el último `medir`
 
 export function medir(c: CtxPaso, l: LoteRef): Readonly<Estado> {
-  const n = presentes = leerEspecies(c.arena, l);
+  const { arena, quimica } = c;
+  const calor = arena instanceof ArenaLotes ? calorLeido : undefined;
+  const n = presentes = leerEspecies(arena, l, calor);
   let atomos = 0;
-  for (let i = 0; i < n; i++) atomos += cant[i]! * atomosDe(c.quimica, ids[i]!);
-  const T = atomos > 0 ? c.arena.calor(l) / (CAPACIDAD_ATOMO * atomos) : 0;
+  for (let i = 0; i < n; i++) atomos += cant[i]! * atomosDe(quimica, ids[i]!);
+  const T = atomos > 0 ? (calor ? calor[0]! : arena.calor(l)) / (CAPACIDAD_ATOMO * atomos) : 0;
   let V = 0;
-  for (let i = 0; i < n; i++) V += cant[i]! * volumenMolar(c.quimica, ids[i]!, T);
+  for (let i = 0; i < n; i++) V += cant[i]! * volumenMolar(quimica, ids[i]!, T);
   estado.atomos = atomos; estado.T = T; estado.V = V;
   return estado;
 }
@@ -470,9 +474,9 @@ export function pasoLote(c: CtxPaso, l: LoteRef, dt: number, kappa: Kappa): numb
   vaciarNuevos(); vaciarProducidos();
   let total = pase(c, l, dt, kappa, T, V, nivel, false);
   for (let p = 0, w = dt / 2; p < PASES_ENCADENADOS && nProducidos > 0; p++, w /= 2) {
-    [nuevos, producidos] = [producidos, nuevos];
-    [idsNuevos, idsProducidos] = [idsProducidos, idsNuevos];
-    [nNuevos, nProducidos] = [nProducidos, nNuevos];
+    const cuantosPrevios = nuevos, idsPrevios = idsNuevos, nPrevio = nNuevos;
+    nuevos = producidos; idsNuevos = idsProducidos; nNuevos = nProducidos;
+    producidos = cuantosPrevios; idsProducidos = idsPrevios; nProducidos = nPrevio;
     vaciarProducidos();
     // Lo nuevo entra con lo que se produjo (nunca más de lo que hay); lo viejo, con lo que hay.
     const n = presentes = leerEspecies(c.arena, l);

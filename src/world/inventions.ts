@@ -19,7 +19,7 @@ import { constructionWorkFactor, consumeConstructionTools, installTechnologyItem
 import { marcarTesela } from './soa/barrera-percepcion.js';
 import { ctxMateriaDe, refDeOrganismo, type CtxLeyMateria } from './motor/acceso.js';
 import { slotDe } from './motor/contratos.js';
-import { basalJ, beber, cargaKg, energiaAlimento, ingerirSelecto, pagar, reservaJ, type EvaluarAlimento } from './materia/cuerpo.js';
+import { basalJ, beber, cargaKg, energiaAlimento, ingerirSelecto, pagar, puedePagarAlgo, reservaJ, type EvaluarAlimento } from './materia/cuerpo.js';
 import { aportarEscalar, extraerEscalar, lotesDeCelda, rocaDe, sustanciasDe } from './materia/ley-mundo.js';
 import {
   AREA_OBRA_M2, COBERTURA_COBIJO, DENSIDAD_AGUA_KG_M3, DENSIDAD_GRANO_KG_M3, FLUJO_CAPTACION_KG_M2_TICK, KG_POR_CUANTO_AGUA, MASA_PORTANTE_KG_M2,
@@ -1262,10 +1262,10 @@ export function celdaPendienteDe(world: World, s: StructureView): Point | undefi
   return ley(world, 'obra') ? celdaPendiente(ctxMateriaDe(world), s) : undefined;
 }
 
-/** V23: ¿puede el cuerpo pagar trabajo ahora? `pagar` quema reserva con O₂ (`quemar`): hace falta combustible Y oxígeno;
- * con solo uno de los dos paga 0 y la pieza quedaría a medias sin avanzar. */
+/** V23: ¿puede el cuerpo pagar trabajo ahora? Exactamente lo que `pagar` hará: `quemar` necesita combustible Y O₂ para
+ * al menos una reacción estequiométrica completa; con 1-2 cuantos de O₂ pagaría 0 y la pieza quedaría a medias sin avanzar. */
 function puedePagarTrabajo(c: CtxLeyMateria, cuerpo: NonNullable<Person['cuerpo']>): boolean {
-  return reservaJ(c, cuerpo) > 0 && c.materia.cuantos(cuerpo.reserva, sustanciasDe(c).O2) > 0;
+  return puedePagarAlgo(c, cuerpo);
 }
 
 /** V23: ¿puede `persona` aportar ahora a la obra `s`? Con cuerpo propio de este dueño, con qué pagar (combustible y O₂) y

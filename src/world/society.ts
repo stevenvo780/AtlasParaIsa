@@ -624,12 +624,14 @@ export function settlementOpportunity(world: World, person: Person): { target: {
   if (away<2) return;
   return {target:{x:home.x,y:home.y},score:quality*(0.55+person.sociability*0.25+(1-person.curiosity)*0.2)+Math.min(0.18,away*0.012),reason:'Vuelve a un lugar conocido con agua, alimento, techo o cooperación; compara esos beneficios con sus necesidades actuales.'};
 }
-export function cooperationOpportunity(world: World, person: Person): Opportunity | undefined {
+/** `alcanzable` (V23): ¿hay camino hasta la celda pendiente de una obra? Una obra a la que no se llega se descarta ANTES
+ * de ordenar, para que nunca eclipse un trueque o una enseñanza viables. Sin él no se filtra nada. */
+export function cooperationOpportunity(world: World, person: Person, alcanzable?: (p: { x: number; y: number }) => boolean): Opportunity | undefined {
   if (!world.cooperationEnabled) return;
   // Evaluación pura (nada del mundo cambia salvo la ventana de recetas): sesión de resolución.
-  return withRecipeSession(world, () => evaluateCooperation(world, person));
+  return withRecipeSession(world, () => evaluateCooperation(world, person, alcanzable));
 }
-function evaluateCooperation(world: World, person: Person): Opportunity | undefined {
+function evaluateCooperation(world: World, person: Person, alcanzable?: (p: { x: number; y: number }) => boolean): Opportunity | undefined {
   const opportunities: Opportunity[] = [];
   // Only this synchronous, read-only decision shares the census. Never cache across
   // people decisions: teaching, births and deaths can change it within one tick.
@@ -657,7 +659,7 @@ function evaluateCooperation(world: World, person: Person): Opportunity | undefi
     if (v23.obra && other.action === 'build') {
       // V23: ayudar es colocar piezas de verdad, desde la celda pendiente (a ≤ 0,5): se ofrece solo quien puede pagarlo.
       const structure = activeSiteAt(world, other), p = structure && celdaPendienteDe(world, structure);
-      if (structure && p && distance(person, p) <= 4 && puedeAyudarObraMaterial(world, person, structure)) {
+      if (structure && p && distance(person, p) <= 4 && (!alcanzable || alcanzable(p)) && puedeAyudarObraMaterial(world, person, structure)) {
         opportunities.push({ person: other, kind: 'site', siteId: structure.id, siteCell: { x: p.x, y: p.y }, score: score + 0.3 });
       }
     }

@@ -44,7 +44,7 @@ import { conservacion, lotesDeCelda, sustanciasDe, temperaturaDe, type LotesCeld
 import { rearmarMuestraReaccion } from './reaccion-observada.js';
 import { pasoLote, type CtxPaso } from './paso.js';
 import { esGasA } from './quimica.js';
-import { quemar, romper } from './romper.js';
+import { puedeQuemar, quemar, romper } from './romper.js';
 import {
   Parte, Rol, barreraEfectiva, nivelDeLote,
   type ArenaMateria, type Cuerpo, type Gestacion, type Kappa, type LoteRef, type Pedido, type Plantilla, type ServicioQuimico,
@@ -368,6 +368,12 @@ export function costeGestacionJ(c: CtxLeyMateria, cuerpo: Cuerpo): number {
 export function pagar(c: CtxLeyMateria, cuerpo: Cuerpo, julios: number): number {
   if (!(julios > 0)) return 0;
   return Math.min(julios, quemar(c.materia, c.quimica, cuerpo.reserva, entorno.sustancias(c).O2, julios));
+}
+
+/** Sin débito: ¿`pagar(c, cuerpo, j)` pagaría algo (> 0) para un `j` > 0? Hace falta combustible Y O₂ para al menos UNA
+ * reacción estequiométrica real de `quemar`, no solo «hay O₂». */
+export function puedePagarAlgo(c: CtxLeyMateria, cuerpo: Cuerpo): boolean {
+  return puedeQuemar(c.materia, c.quimica, cuerpo.reserva, entorno.sustancias(c).O2);
 }
 
 // ── Metabolismo ──────────────────────────────────────────────────────────────────────────────────────────

@@ -31,6 +31,8 @@ import { madurezDe } from '../cohesion.js';
 import { desgastarUtil, especiesDe, utilPortatil, volumenLote } from '../materia/proceso.js';
 import { formaDeCodigo } from '../../shared/materia.js';
 import { DENSIDAD_AGUA_KG_M3, KG_POR_CUANTO_AGUA } from '../materia/piezas.js';
+import { ErrorFatalMotor } from '../paralelo/barrera.js';
+import { CAPACIDAD_ATOMO } from '../../shared/naturaleza.js';
 
 export const MIN_FORAGE_STOCK = 0.005;
 
@@ -380,9 +382,13 @@ export function vistaMateriales(c: CtxLeyMateria, person: Person): void {
 export function esCarneACuestas(person: Person, lote: LoteRef): boolean { return carneACuestas.get(person)?.has(lote) === true; }
 
 type TipoTrueque = 'wood' | 'stone' | 'tool';
-interface InventarioTrueque { madera: number; piedra: number; lotes: Record<TipoTrueque, LoteRef[]>; formas: Set<number>; formaDe: Map<LoteRef, number> }
+/** `conteoForma` y `utiles` cuentan TODA la carga viva con forma (también un recipiente con agua o comida dentro); `lotes.tool`
+ * y `formaDe`, solo los útiles que se pueden dar como material. */
+interface InventarioTrueque { madera: number; piedra: number; lotes: Record<TipoTrueque, LoteRef[]>; conteoForma: Map<number, number>; utiles: number; formaDe: Map<LoteRef, number> }
 interface PiernaTrueque { tipo: TipoTrueque; lote: LoteRef }
-interface MedidaPierna { entero: boolean; esp: number; cuantos: number; kg: number; litros: number }
+/** `litros`: lo que ocupa lo que ENTRA al otro; `liberaLitros`: lo que deja de ocupar en quien lo da (el lote origen antes
+ * menos lo que le queda de él, ambos a su T real). */
+interface MedidaPierna { entero: boolean; esp: number; cuantos: number; kg: number; litros: number; liberaLitros: number }
 interface PropuestaTrueque { deA: PiernaTrueque; deB: PiernaTrueque; mA: MedidaPierna; mB: MedidaPierna }
 
 /** Cuántos ticks tienen que pasar entre dos trueques de la misma persona (como `evaluateCooperation` con la suya). */
@@ -414,12 +420,14 @@ function esMaterialDeTrueque(c: CtxLeyMateria, lote: LoteRef): boolean {
 /** Lo que `person` lleva y puede dar como material: madera en bruto y piedra (en unidades de `KG_POR_UNIDAD_MATERIAL`) y
  * objetos con forma. Nunca alimento, agua ni carne. Lectura pura: no escribe `materials`. */
 function inventarioTrueque(c: CtxLeyMateria, person: Person): InventarioTrueque {
-  const S = sustanciasDe(c), inv: InventarioTrueque = { madera: 0, piedra: 0, lotes: { wood: [], stone: [], tool: [] }, formas: new Set(), formaDe: new Map() };
+  const S = sustanciasDe(c), inv: InventarioTrueque = { madera: 0, piedra: 0, lotes: { wood: [], stone: [], tool: [] }, conteoForma: new Map(), utiles: 0, formaDe: new Map() };
   for (const lote of person.carga ?? []) {
-    if (!c.materia.propio(lote) || esCarneACuestas(person, lote)) continue;
+    if (!c.materia.propio(lote)) continue;
     const v = c.materia.vista(lote);
-    if (!(v.masa > 0) || v.agua !== 0 || !esMaterialDeTrueque(c, lote)) continue;
-    if (v.forma !== 0) { inv.lotes.tool.push(lote); inv.formas.add(v.forma); inv.formaDe.set(lote, v.forma); }
+    // Las formas se cuentan en TODA la carga viva: una jarra llena de agua o comida sigue siendo una jarra que se lleva.
+    if (v.forma !== 0) { inv.utiles++; inv.conteoForma.set(v.forma, (inv.conteoForma.get(v.forma) ?? 0) + 1); }
+    if (esCarneACuestas(person, lote) || !(v.masa > 0) || v.agua !== 0 || !esMaterialDeTrueque(c, lote)) continue;
+    if (v.forma !== 0) { inv.lotes.tool.push(lote); inv.formaDe.set(lote, v.forma); }
     else if (v.principal === S.madera) { inv.lotes.wood.push(lote); inv.madera += c.materia.cuantos(lote, S.madera) * c.quimica.sustancia(S.madera).masa * MG_A_KG / KG_POR_UNIDAD_MATERIAL; }
     else if (v.principal === S.SiO2 || v.principal === S.CaCO3 || v.principal === S.Fe2O3) { inv.lotes.stone.push(lote); inv.piedra += v.masa / KG_POR_UNIDAD_MATERIAL; }
   }
@@ -448,42 +456,74 @@ function parTrueque(a: InventarioTrueque, b: InventarioTrueque): { deA: PiernaTr
   return parUtil(a, b) ?? parUtil(b, a, true);
 }
 function parUtil(a: InventarioTrueque, b: InventarioTrueque, invertido = false): { deA: PiernaTrueque; deB: PiernaTrueque } | undefined {
-  // `a` da un útil excedente (lleva otro más: nunca el único) de una forma que `b` no tiene; `b` da materia prima que a
-  // le falta o un útil también excedente de forma que `a` no tiene. Sin beneficio para los dos no hay trueque (nada de
-  // devolverse el mismo útil).
-  if (a.lotes.tool.length < 2) return undefined;
-  const util = a.lotes.tool.find(l => !b.formas.has(a.formaDe.get(l)!));
-  if (util === undefined) return undefined;
-  let otra: PiernaTrueque | undefined;
-  if (a.madera < 1 && b.madera >= 1 && b.lotes.wood.length) otra = { tipo: 'wood', lote: b.lotes.wood[0]! };
-  else if (a.piedra < 1 && b.piedra >= 1 && b.lotes.stone.length) otra = { tipo: 'stone', lote: b.lotes.stone[0]! };
-  else if (b.lotes.tool.length >= 2) {
-    const l = b.lotes.tool.find(l => !a.formas.has(b.formaDe.get(l)!));
-    if (l !== undefined) otra = { tipo: 'tool', lote: l };
+  // `a` da un útil de una forma que `b` no lleva en NINGÚN lote (ni dentro de un recipiente lleno) y se queda con otro útil
+  // vivo. A cambio, `b` da materia prima que a `a` le falta o, útil ↔ útil, cada uno da una forma que TIENE DUPLICADA (lleva
+  // al menos dos de ella): el que recibe nunca la tiene duplicada, así que no puede devolverla 30 ticks después. Sin
+  // beneficio para los dos no hay trueque.
+  if (a.utiles < 2) return undefined;
+  const entregable = (x: InventarioTrueque, y: InventarioTrueque, duplicada: boolean): LoteRef | undefined =>
+    x.lotes.tool.find(l => { const f = x.formaDe.get(l)!; return !y.conteoForma.has(f) && (!duplicada || (x.conteoForma.get(f) ?? 0) >= 2); });
+  let util: LoteRef | undefined, otra: PiernaTrueque | undefined;
+  if (a.madera < 1 && b.madera >= 1 && b.lotes.wood.length) { util = entregable(a, b, false); otra = { tipo: 'wood', lote: b.lotes.wood[0]! }; }
+  else if (a.piedra < 1 && b.piedra >= 1 && b.lotes.stone.length) { util = entregable(a, b, false); otra = { tipo: 'stone', lote: b.lotes.stone[0]! }; }
+  if (util === undefined || !otra) {
+    util = entregable(a, b, true);
+    const l = entregable(b, a, true);
+    otra = util !== undefined && l !== undefined ? { tipo: 'tool', lote: l } : undefined;
   }
-  if (!otra) return undefined;
+  if (util === undefined || !otra) return undefined;
   const mia: PiernaTrueque = { tipo: 'tool', lote: util };
   return invertido ? { deA: otra, deB: mia } : { deA: mia, deB: otra };
 }
 
-/** Lo que `pierna` entrega, en el lote (entero si es un útil o cabe en una unidad) o en el cuantos de una unidad. */
+/** Átomos por cuanto de `id`. */
+const atomosPorCuanto = (c: CtxLeyMateria, id: number): number => c.quimica.sustancia(id).atomos.reduce((x, y) => x + y, 0);
+
+/** Litros que ocupa lo condensado de la mezcla `cuantosDe` a la temperatura `T` (la misma ley que `volumenLote`: lo que
+ * hierve a `T` se va al aire y no cuenta). */
+function litrosCondensados(c: CtxLeyMateria, ids: Iterable<number>, cuantosDe: (id: number) => number, T: number): number {
+  let v = 0;
+  for (const id of ids) {
+    const s = c.quimica.sustancia(id);
+    if (s.prop.tEbullicion <= T || !(s.prop.densidad > 0)) continue;
+    v += cuantosDe(id) * s.masa * MG_A_KG / s.prop.densidad;
+  }
+  return v;
+}
+
+/** Lo que `pierna` entrega, en el lote (entero si es un útil o cabe en una unidad) o en el cuantos de una unidad. Si es
+ * parcial, el volumen es EXACTO con la T real: `moverParte` reparte el calor ⌊calor·átomos movidos/átomos del lote⌋, así
+ * que lo que sale y lo que queda tienen cada uno su T (y pueden cruzar el punto de ebullición de alguna especie). */
 function medidaPierna(c: CtxLeyMateria, pierna: PiernaTrueque): MedidaPierna {
   const v = c.materia.vista(pierna.lote);
-  if (pierna.tipo === 'tool' || v.masa <= KG_POR_UNIDAD_MATERIAL) return { entero: true, esp: v.principal, cuantos: 0, kg: v.masa, litros: volumenLote(c, pierna.lote) };
+  if (pierna.tipo === 'tool' || v.masa <= KG_POR_UNIDAD_MATERIAL) {
+    const litros = volumenLote(c, pierna.lote);
+    return { entero: true, esp: v.principal, cuantos: 0, kg: v.masa, litros, liberaLitros: litros };
+  }
   const q = c.quimica.sustancia(v.principal), kgPorCuanto = q.masa * MG_A_KG;
   const cuantos = Math.min(c.materia.cuantos(pierna.lote, v.principal), Math.max(1, Math.floor(KG_POR_UNIDAD_MATERIAL / kgPorCuanto)));
   const kg = cuantos * kgPorCuanto;
-  return { entero: false, esp: v.principal, cuantos, kg, litros: q.prop.densidad > 0 ? kg / q.prop.densidad : 0 };
+  const ids = especiesDe(c, pierna.lote), calor = c.materia.calor(pierna.lote);
+  let atomos = 0n;
+  for (const id of ids) atomos += BigInt(c.materia.cuantos(pierna.lote, id)) * BigInt(atomosPorCuanto(c, id));
+  const atomosParte = BigInt(cuantos) * BigInt(atomosPorCuanto(c, v.principal));
+  const calorParte = atomos > 0n ? Number(BigInt(calor) * atomosParte / atomos) : 0;
+  const atomosResto = Number(atomos - atomosParte);
+  const Tparte = atomosParte > 0n ? calorParte / (CAPACIDAD_ATOMO * Number(atomosParte)) : 0;
+  const Tresto = atomosResto > 0 ? (calor - calorParte) / (CAPACIDAD_ATOMO * atomosResto) : 0;
+  const litros = litrosCondensados(c, [v.principal], () => cuantos, Tparte);
+  const resto = litrosCondensados(c, ids, id => c.materia.cuantos(pierna.lote, id) - (id === v.principal ? cuantos : 0), Tresto);
+  return { entero: false, esp: v.principal, cuantos, kg, litros, liberaLitros: volumenLote(c, pierna.lote) - resto };
 }
 
 /** El MISMO predicado de cupo para elegir y para ejecutar: tras dar `sale` y recibir `entra`, la carga de `p` cabe en
  * masa (`CARGA_MASA`·masa) Y en volumen (`CARGA_VOLUMEN`·masa/`DENSIDAD_CUERPO`), cada límite por separado (como
- * `llevarOdejar`): no se mezclan en un `min`. */
+ * `llevarOdejar`): no se mezclan en un `min`. El volumen es el exacto de cada lote a su T. */
 function cabeDespuesDeIntercambio(c: CtxLeyMateria, p: Person, entra: MedidaPierna, sale: MedidaPierna): boolean {
   const carga = (p.carga ?? []).filter(l => c.materia.propio(l)), masa = masaDe(c, p.cuerpo!);
   const volumen = carga.reduce((s, l) => s + volumenLote(c, l), 0);
   return cargaKg(c, carga) - sale.kg + entra.kg <= CARGA_MASA * masa
-    && volumen - sale.litros + entra.litros <= CARGA_VOLUMEN * masa / DENSIDAD_CUERPO;
+    && volumen - sale.liberaLitros + entra.litros <= CARGA_VOLUMEN * masa / DENSIDAD_CUERPO;
 }
 
 function propuestaTrueque(c: CtxLeyMateria, a: Person, b: Person): PropuestaTrueque | undefined {
@@ -521,16 +561,21 @@ function moverPierna(c: CtxLeyMateria, hecha: PiernaMovida): number {
   return c.materia.moverParte(pierna.lote, destino!, { parte: Parte.Exacta, esp: m.esp, cuantos: m.cuantos, kappa: null }) > 0 ? c.materia.vista(destino!).masa : 0;
 }
 
-/** Deshace lo movido: devuelve cada parcial a su origen (materia y calor) y libera los lotes reservados. */
+/** Deshace lo movido: devuelve cada parcial a su origen (materia y calor) y libera los lotes reservados. Intenta TODAS las
+ * piernas y, si alguna no se pudo devolver (la arena lanza, o el destino conserva materia o calor), lanza al final: nada
+ * de dejar materia huérfana en silencio. */
 function deshacerPiernas(c: CtxLeyMateria, hechas: readonly PiernaMovida[]): void {
+  const fallos: unknown[] = [];
   for (const h of hechas) {
     const d = h.destino;
     if (d === undefined || !c.materia.vivo(d)) continue;
     try {
       if (c.materia.vista(d).masa > 0 || c.materia.calor(d) !== 0) c.materia.moverParte(d, h.pierna.lote, { parte: Parte.Todo, esp: 0, cuantos: 0, kappa: null });
-      if (c.materia.vista(d).masa <= 0 && c.materia.calor(d) === 0) c.materia.liberar(d);
-    } catch { /* un deshacer que falla no puede ocultar el fallo original; el balance lo delataría */ }
+      if (c.materia.vista(d).masa > 0 || c.materia.calor(d) !== 0) throw new Error('El lote destino conserva materia o calor tras deshacer.');
+      c.materia.liberar(d);
+    } catch (error) { fallos.push(error); }
   }
+  if (fallos.length) throw fallos.length === 1 ? fallos[0] : new AggregateError(fallos, 'Fallaron varias piernas al deshacer el trueque.');
 }
 
 /**
@@ -539,6 +584,8 @@ function deshacerPiernas(c: CtxLeyMateria, hechas: readonly PiernaMovida[]): voi
  * cada uno) ANTES de mover; se reservan los dos lotes destino ANTES del primer `moverParte`; y si cualquier reserva o
  * traslado falla se devuelve todo (materia y calor) y no se cuenta nada. Las listas de carga solo cambian al confirmar
  * las dos piernas. Ningún átomo ni julio se crea o destruye y ningún escalar se escribe sin la ley de obra.
+ * Un `ErrorFatalMotor` se relanza tras el rollback limpio (no se absorbe como un simple «no hubo trueque»); si es el propio
+ * rollback el que falla, lanza un error con ambas causas (`cause.original`, `cause.rollback`): la materia no se pierde en silencio.
  */
 export function trocarMaterialMismoDueno(world: World, a: Person, b: Person): boolean {
   const c = contextoDeTrueque(world), prop = c && propuestaTrueque(c, a, b);
@@ -549,8 +596,10 @@ export function trocarMaterialMismoDueno(world: World, a: Person, b: Person): bo
       hechas.push({ pierna, m, destino: m.entero ? undefined : c.materia.nuevo(Rol.Objeto, -1, 0), movido: 0 });
     }
     for (const h of hechas) { h.movido = moverPierna(c, h); if (!(h.movido > 0)) throw new Error('Pierna del trueque sin materia.'); }
-  } catch {
-    deshacerPiernas(c, hechas);
+  } catch (original) {
+    try { deshacerPiernas(c, hechas); }
+    catch (rollback) { throw new Error('Trueque material: falló el rollback y puede haber materia sin dueño.', { cause: { original, rollback } }); }
+    if (original instanceof ErrorFatalMotor) throw original;
     return false;
   }
   // Cierre: las dos piernas están confirmadas; ahora sí cambian las cargas y se liberan los orígenes que quedaron vacíos.

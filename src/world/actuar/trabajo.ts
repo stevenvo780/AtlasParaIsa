@@ -129,6 +129,14 @@ export { ALCANCE_MANO, CARNE_A_CUESTAS_KG, TRABAJO_J_TICK };
 
 /** Última posición vista de la presa, para ir a por el cadáver cuando muere fuera de su celda. */
 const ultimaPresa = new WeakMap<Person, { x: number; y: number; tick: number; preyId: string | undefined }>();
+/** Olvida el rastro del cadáver de esta persona: la caza se abandonó o cambió de presa. */
+export function limpiarUltimaPresa(person: Person): void { ultimaPresa.delete(person); }
+const CADUCIDAD_RASTRO_PRESA = 600;
+/** ¿Sigue vigente el rastro de la presa que persigue `person`? Es de SU presa actual (`huntingPreyId`) y no ha caducado. */
+export function tieneRastroPresaVigente(person: Person, tick: number): boolean {
+  const donde = ultimaPresa.get(person);
+  return donde !== undefined && donde.preyId === person.huntingPreyId && tick - donde.tick <= CADUCIDAD_RASTRO_PRESA;
+}
 /** Si la tarea de obra en curso aportó algo desde la última vez que la valoró. */
 const aportoObra = new WeakSet<Person>();
 const cadaveres = new Float64Array(8);
@@ -194,7 +202,7 @@ function cazarPorTick(c: CtxLeyMateria, person: Person, cuerpo: Cuerpo): void {
   let donde = ultimaPresa.get(person);
   // El rastro es de UNA presa y de esta caza: si cambió la acción o la presa elegida (dejó el cadáver para beber y luego
   // fue a por otra), o caducó, no se vuelve por un cadáver viejo.
-  if (donde && (person.action !== 'hunt' || person.huntingPreyId !== donde.preyId || world.tick - donde.tick > 600)) {
+  if (donde && (person.action !== 'hunt' || person.huntingPreyId !== donde.preyId || world.tick - donde.tick > CADUCIDAD_RASTRO_PRESA)) {
     ultimaPresa.delete(person); donde = undefined;
   }
   if (donde && (donde.x !== person.x || donde.y !== person.y)) {

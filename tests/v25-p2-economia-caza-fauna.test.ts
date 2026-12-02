@@ -4,7 +4,7 @@ import { codigoForma } from '../src/shared/materia.js';
 import { escalon } from '../src/shared/interruptores.js';
 import { TOTAL_CAZA_KG, esCarneACuestas, hayTruequeMaterial, trocarMaterialMismoDueno } from '../src/world/actuar/recursos.js';
 import { move } from '../src/world/actuar/mover.js';
-import { performWork } from '../src/world/actuar/trabajo.js';
+import { performWork, tieneRastroPresaVigente } from '../src/world/actuar/trabajo.js';
 import { harvestAt, syncFauna } from '../src/world/animals.js';
 import { choose } from '../src/world/decision/personas.js';
 import {
@@ -14,7 +14,9 @@ import { createWorld, stepWorld, tileAt } from '../src/world/index.js';
 import { comprobarInvariantes } from '../src/world/invariantes.js';
 import { celdaPendienteDe, contribuirAyudaObraMaterial, puedeAyudarObraMaterial } from '../src/world/inventions.js';
 import { FUNDADORES, genomaFundador } from '../src/world/ley-fauna.js';
-import { reservaJ } from '../src/world/materia/cuerpo.js';
+import { masaDe, reservaJ } from '../src/world/materia/cuerpo.js';
+import { CARGA_VOLUMEN, DENSIDAD_CUERPO } from '../src/shared/naturaleza.js';
+import { ErrorFatalMotor } from '../src/world/paralelo/barrera.js';
 import { conservacion, sustanciasDe } from '../src/world/materia/ley-mundo.js';
 import { celdaObra, estadoObra } from '../src/world/materia/piezas.js';
 import { Parte, Rol, type LoteRef } from '../src/world/materia/tipos.js';
@@ -172,9 +174,13 @@ test('caza autónoma V23: sin ninguna celda con ≥ 2 animales no hay presa y no
   m.animals = [animal('a-solo', 1), animal('c-solo', 3)];
   syncFauna(m.tiles, m.animals);
   persona.hunger = 0.7;
+  // Sin comida accesible en su celda ni alrededor: lo que decide no puede ser comer ni cosechar allí.
+  assert.equal(tileAt(m, persona)?.food ?? 0, 0);
   choose(m, persona);
   assert.notEqual(persona.action, 'hunt', 'no caza el último animal de una celda con hambre moderada');
+  assert.notEqual(persona.action, 'forage', 'sin comida en la celda no puede cosechar: lo que hace es buscar');
   assert.equal(persona.huntingPreyId, undefined);
+  assert.equal(tieneRastroPresaVigente(persona, m.tick), false, 'sin presa tampoco hay rastro');
 });
 
 test('caza V23 con la ley de fauna: la presa elegida queda atada a la decisión y otra acción la suelta', () => {
@@ -313,6 +319,28 @@ test('constructionHelp V23: con combustible pero sin O₂ el cuerpo no puede pag
   cuadra(c);
 });
 
+test('constructionHelp V23: con 1–2 cuantos de O₂ (insuficientes para una reacción de quemar) no arranca pieza ni cuenta', () => {
+  for (const quedan of [1, 2]) {
+    const { mundo, c, ayudante, p, s } = escenaObra();
+    const emit = emitir(mundo), obra = estadoObra(s)!, { O2 } = sustanciasDe(c);
+    colocar(mundo, ayudante, p.x, p.y); publicar(mundo);
+    // Se aparta todo el O₂ salvo `quedan` cuantos: hay combustible y «algo» de oxígeno, pero no una vez estequiométrica.
+    const apartado = c.materia.nuevo(Rol.Objeto, -1, 0), reserva = ayudante.cuerpo!.reserva;
+    c.materia.moverParte(reserva, apartado, { parte: Parte.Exacta, esp: O2, cuantos: c.materia.cuantos(reserva, O2) - quedan, kappa: null });
+    ayudante.carga!.push(apartado);
+    assert.ok(reservaJ(c, ayudante.cuerpo!) > 0 && c.materia.cuantos(reserva, O2) === quedan);
+    const reserva0 = reservaJ(c, ayudante.cuerpo!), ayuda0 = mundo.totals.constructionHelp ?? 0;
+    assert.equal(puedeAyudarObraMaterial(mundo, ayudante, s), false, `${quedan} cuantos`);
+    assert.equal(contribuirAyudaObraMaterial(mundo, ayudante, s, emit), false);
+    assert.equal(cooperate(mundo, ayudante, emit), false);
+    assert.equal(mundo.totals.constructionHelp ?? 0, ayuda0);
+    assert.deepEqual([obra.piezas.length, obra.pendiente], [0, null], 'ninguna pieza queda a medias');
+    assert.equal(reservaJ(c, ayudante.cuerpo!), reserva0, 'no se quemó nada');
+    assert.equal(ayudante.carga!.length, 2, 'la piedra sigue a cuestas');
+    cuadra(c);
+  }
+});
+
 test('constructionHelp V23: preparar una pieza sin pagar nada no es avance; pagar sí', () => {
   const { mundo, c, ayudante, p, s } = escenaObra();
   const emit = emitir(mundo), obra = estadoObra(s)!;
@@ -321,7 +349,7 @@ test('constructionHelp V23: preparar una pieza sin pagar nada no es avance; paga
   // Con reserva y O₂ el primer intento paga el primer paso (cortar la pieza) y cuenta una vez, con avance verificable.
   assert.equal(cooperate(mundo, ayudante, emit), true);
   assert.equal(mundo.totals.constructionHelp, ayuda0 + 1);
-  assert.ok(obra.piezas.length > 0 || (obra.pendiente !== null && (obra.pendiente.trabajoJ > 0 || (obra.pendiente.proceso?.i ?? 1) > 0)),
+  assert.ok(obra.piezas.length > 0 || (obra.pendiente !== null && (obra.pendiente.trabajoJ > 0 || (obra.pendiente.proceso?.i ?? 0) > 0)),
     'lo que cuenta es trabajo o un paso pagados, no la mera existencia de la pendiente');
   cuadra(c);
 });
@@ -473,9 +501,9 @@ test('trueque V23: dos personas no se devuelven los útiles en el mismo tick (2 
   const { mundo, c, a, b } = pareja();
   const { SiO2 } = sustanciasDe(c);
   const HACHA = codigoForma({ largo: .3, ancho: .1, grueso: .03, hueco: 0, filo: .7 });
-  const CUENCO = codigoForma({ largo: .12, ancho: .12, grueso: .06, hueco: .8, filo: 0 });
-  lote(c, a, SiO2, 0.3, CUCHILLO); lote(c, a, SiO2, 0.3, JARRA);
-  lote(c, b, SiO2, 0.3, HACHA); lote(c, b, SiO2, 0.3, CUENCO);
+  // Útil ↔ útil: cada uno da una forma que lleva DUPLICADA y recibe una que no tenía.
+  lote(c, a, SiO2, 0.3, CUCHILLO); lote(c, a, SiO2, 0.3, CUCHILLO);
+  lote(c, b, SiO2, 0.3, HACHA); lote(c, b, SiO2, 0.3, HACHA);
   assert.equal(trocarMaterialMismoDueno(mundo, a, b), true);
   assert.equal(mundo.totals.trade, 1);
   const antes = balance(c), cargas = fotoCargas(c, a, b);
@@ -486,8 +514,14 @@ test('trueque V23: dos personas no se devuelven los útiles en el mismo tick (2 
   assert.equal(mundo.totals.trade, 1);
   assert.equal(fotoCargas(c, a, b), cargas);
   assert.deepEqual(balance(c), antes);
-  // Pasado el enfriamiento ya no hay beneficio asimétrico que repetir salvo que cambie algo; el cupo social vuelve.
+  // Pasado el enfriamiento (tick +30) tampoco: cada uno lleva ahora UNA de cada forma, nadie tiene un duplicado que dar.
   mundo.tick += 31;
+  assert.equal(hayTruequeMaterial(mundo, a, b), false);
+  assert.equal(hayTruequeMaterial(mundo, b, a), false);
+  assert.equal(trocarMaterialMismoDueno(mundo, a, b), false);
+  assert.equal(trocarMaterialMismoDueno(mundo, b, a), false);
+  assert.equal(mundo.totals.trade, 1);
+  assert.equal(fotoCargas(c, a, b), cargas);
   cuadra(c);
 });
 
@@ -499,6 +533,170 @@ test('trueque V23: un útil único no se da a cambio (solo el excedente)', () =>
   assert.equal(hayTruequeMaterial(mundo, a, b), false);
   assert.equal(trocarMaterialMismoDueno(mundo, a, b), false);
   assert.equal(mundo.totals.trade ?? 0, 0);
+});
+
+test('trueque V23: un ErrorFatalMotor tras un rollback limpio se relanza, no se absorbe como «sin trueque»', () => {
+  const { mundo, c, a, b } = pareja();
+  const { madera, SiO2 } = sustanciasDe(c);
+  lote(c, a, madera, 2.4); lote(c, b, SiO2, 2.4);
+  const antes = balance(c), cargas = fotoCargas(c, a, b);
+  let llamadas = 0;
+  assert.throws(() => conFallo(c.materia, 'moverParte', orig => (...args) => { if (++llamadas === 2) throw new ErrorFatalMotor('worker caído'); return orig(...args); },
+    () => trocarMaterialMismoDueno(mundo, a, b)), (e: unknown) => e instanceof ErrorFatalMotor && /worker caído/.test((e as Error).message));
+  assert.ok(llamadas >= 3, 'el rollback devolvió la 1.ª pierna');
+  assert.equal(mundo.totals.trade ?? 0, 0);
+  assert.equal(fotoCargas(c, a, b), cargas, 'rollback limpio: cada lote como estaba');
+  assert.deepEqual(balance(c), antes);
+  cuadra(c);
+});
+
+test('trueque V23: si falla también el rollback lanza con las dos causas, nunca devuelve false con materia huérfana', () => {
+  const { mundo, c, a, b } = pareja();
+  const { madera, SiO2 } = sustanciasDe(c);
+  lote(c, a, madera, 2.4); lote(c, b, SiO2, 2.4);
+  let llamadas = 0;
+  let capturado: unknown;
+  try {
+    conFallo(c.materia, 'moverParte', orig => (...args) => {
+      if (++llamadas === 2) throw new ErrorFatalMotor('fallo al mover');
+      if (llamadas === 3) throw new Error('fallo al deshacer');
+      return orig(...args);
+    }, () => trocarMaterialMismoDueno(mundo, a, b));
+  } catch (e) { capturado = e; }
+  assert.ok(capturado instanceof Error, 'lanza en vez de devolver false');
+  const { original, rollback } = (capturado as Error).cause as { original: unknown; rollback: unknown };
+  assert.ok(original instanceof ErrorFatalMotor && /fallo al mover/.test((original as Error).message));
+  assert.match((rollback as Error).message, /fallo al deshacer/);
+  assert.equal(mundo.totals.trade ?? 0, 0);
+  cuadra(c);                                            // la materia sigue existiendo (en el lote destino), no se perdió
+});
+
+test('trueque V23: el rollback con lotes calientes devuelve materia y calor exactos al origen', () => {
+  const { mundo, c, a, b } = pareja();
+  const { madera, SiO2 } = sustanciasDe(c);
+  const lm = lote(c, a, madera, 2.4), ls = lote(c, b, SiO2, 2.4);
+  c.materia.fuente(lm, Float64Array.of(0, 5000), c.libro); c.materia.fuente(ls, Float64Array.of(0, 7000), c.libro);
+  const calorA = c.materia.calor(lm), calorB = c.materia.calor(ls);
+  assert.ok(calorA > 0 && calorB > 0);
+  const antes = balance(c), cargas = fotoCargas(c, a, b);
+  let llamadas = 0;
+  const resultado = conFallo(c.materia, 'moverParte', orig => (...args) => { if (++llamadas === 2) throw new Error('fallo inyectado al mover'); return orig(...args); },
+    () => trocarMaterialMismoDueno(mundo, a, b));
+  assert.equal(resultado, false);
+  assert.ok(llamadas >= 3, 'se devolvió la 1.ª pierna');
+  assert.equal(c.materia.calor(lm), calorA, 'el calor de la madera volvió entero');
+  assert.equal(c.materia.calor(ls), calorB);
+  assert.equal(fotoCargas(c, a, b), cargas);
+  assert.deepEqual(balance(c), antes);
+  assert.equal(mundo.totals.trade ?? 0, 0);
+  cuadra(c);
+});
+
+test('trueque V23: el cupo de volumen usa el exacto con lotes calientes (rechazo solo por volumen)', () => {
+  const montar = (aguaL: number) => {
+    const e = pareja(), { c, a, b } = e, { madera, SiO2, H2O } = sustanciasDe(c);
+    // A da piedra CALIENTE (por encima de su ebullición: su vapor no ocupa volumen en la carga) y recibe madera.
+    const piedra = lote(c, a, SiO2, 1.6), s = c.quimica.sustancia(SiO2);
+    const atomos = (c.materia.cuantos(piedra, SiO2) * s.atomos.reduce((x, y) => x + y, 0));
+    c.materia.fuente(piedra, Float64Array.of(0, Math.round(atomos * 0.025 * (s.prop.tEbullicion + 100))), c.libro);
+    assert.ok(c.materia.vista(piedra).T >= s.prop.tEbullicion, 'la piedra de A hierve');
+    lote(c, b, madera, 2.4);
+    if (aguaL > 0) lote(c, a, H2O, aguaL / 5);          // agua a cuestas: ocupa volumen y masa, pero no es material
+    return { ...e, capL: CARGA_VOLUMEN * masaDe(c, a.cuerpo!) / DENSIDAD_CUERPO };
+  };
+  const { capL } = montar(0);
+  assert.ok(capL > 6);
+  // Holgado: con 5 L menos que el tope cabe y el trueque se hace.
+  const holgado = montar(capL - 5);
+  assert.equal(hayTruequeMaterial(holgado.mundo, holgado.a, holgado.b), true);
+  // Al borde: A recibe 5 kg de madera (≈ 4,3 L) y no devuelve volumen (su piedra caliente no contaba). Una resta
+  // aproximada «kg/densidad» de lo que sale lo daría por bueno; la exacta no.
+  const justo = montar(capL - 3.2);
+  assert.ok(Math.abs(justo.a.carga!.reduce((m, l) => m + justo.c.materia.vista(l).masa, 0) - 5 * 1.6 - (capL - 3.2)) < 0.01);
+  assert.equal(hayTruequeMaterial(justo.mundo, justo.a, justo.b), false);
+  assert.equal(trocarMaterialMismoDueno(justo.mundo, justo.a, justo.b), false);
+  assert.equal(justo.mundo.totals.trade ?? 0, 0);
+  cuadra(justo.c);
+});
+
+test('trueque V23: una jarra llena cuenta como forma ya llevada y no recibe otra igual', () => {
+  const { mundo, c, a, b } = pareja();
+  const { madera, SiO2, H2O } = sustanciasDe(c);
+  lote(c, a, SiO2, 0.3, JARRA); lote(c, a, SiO2, 0.3, JARRA);       // dos jarras: una es excedente
+  lote(c, b, madera, 2);
+  // Con B sin jarra, el útil excedente se cambia por la madera que A no tiene.
+  assert.equal(hayTruequeMaterial(mundo, a, b), true);
+  // B lleva una jarra con agua dentro: no entra en el inventario de útiles dados, pero SÍ cuenta como forma que ya lleva.
+  const llena = lote(c, b, H2O, 0.1, JARRA);
+  assert.equal(c.materia.vista(llena).forma, JARRA);
+  assert.ok(c.materia.vista(llena).agua > 0);
+  assert.equal(hayTruequeMaterial(mundo, a, b), false);
+  assert.equal(trocarMaterialMismoDueno(mundo, a, b), false);
+  assert.equal(mundo.totals.trade ?? 0, 0);
+  cuadra(c);
+});
+
+test('trueque V23: útil ↔ útil exige una forma duplicada en cada dador (no vuelve en el tick +30)', () => {
+  const { mundo, c, a, b } = pareja();
+  const { SiO2 } = sustanciasDe(c);
+  const HACHA = codigoForma({ largo: .3, ancho: .1, grueso: .03, hueco: 0, filo: .7 });
+  lote(c, a, SiO2, 0.3, CUCHILLO); lote(c, a, SiO2, 0.3, JARRA);     // dos útiles distintos: ninguno duplicado
+  lote(c, b, SiO2, 0.3, HACHA); lote(c, b, SiO2, 0.3, HACHA);        // B sí tiene una forma duplicada
+  assert.equal(hayTruequeMaterial(mundo, a, b), false, 'A no tiene ninguna forma duplicada que dar');
+  lote(c, a, SiO2, 0.3, CUCHILLO);                                   // ahora el cuchillo está duplicado
+  assert.equal(hayTruequeMaterial(mundo, a, b), true);
+  assert.equal(trocarMaterialMismoDueno(mundo, a, b), true);
+  mundo.tick += 31;
+  assert.equal(hayTruequeMaterial(mundo, a, b), false);
+  assert.equal(hayTruequeMaterial(mundo, b, a), false);
+  cuadra(c);
+});
+
+test('trueque V23: el enfriamiento mira a los dos: basta que el RECEPTOR esté marcado', () => {
+  const { mundo, c, a, b } = pareja();
+  const { madera, SiO2 } = sustanciasDe(c);
+  lote(c, a, madera, 2.4); lote(c, b, SiO2, 2.4);
+  a.lastSocial = -1000; b.lastSocial = mundo.tick;
+  assert.equal(hayTruequeMaterial(mundo, a, b), false);
+  assert.notEqual(cooperationOpportunity(mundo, a)?.kind, 'trade');
+  assert.equal(trocarMaterialMismoDueno(mundo, a, b), false);
+  assert.equal(mundo.totals.trade ?? 0, 0);
+  b.lastSocial = -1000;
+  assert.equal(hayTruequeMaterial(mundo, a, b), true);
+  assert.equal(trocarMaterialMismoDueno(mundo, a, b), true);
+});
+
+test('cooperación V23: una obra inalcanzable no eclipsa un trueque viable', () => {
+  const { mundo, c, constructor_, ayudante, s } = escenaObra();
+  const { madera, SiO2 } = sustanciasDe(c);
+  // El ayudante lleva 12 unidades de piedra (60 kg), más de lo que su cuerpo carga: se aparta el 75 % para que quepa un cambio.
+  const piedra = ayudante.carga![0]!, aparte = c.materia.nuevo(Rol.Objeto, -1, 0);
+  c.materia.moverParte(piedra, aparte, { parte: Parte.Exacta, esp: SiO2, cuantos: Math.floor(c.materia.cuantos(piedra, SiO2) * 0.75), kappa: null });
+  lote(c, constructor_, madera, 2.4);                    // el constructor lleva madera y el ayudante, piedra de sobra
+  assert.ok(puedeAyudarObraMaterial(mundo, ayudante, s));
+  assert.ok(hayTruequeMaterial(mundo, ayudante, constructor_));
+  assert.equal(cooperationOpportunity(mundo, ayudante)?.kind, 'site', 'sin filtro de alcance gana la obra (0,3 > 0,26)');
+  const inalcanzable = cooperationOpportunity(mundo, ayudante, () => false);
+  assert.equal(inalcanzable?.kind, 'trade', 'sin camino a la celda pendiente, el trueque sigue ofrecido');
+  assert.equal(inalcanzable?.person, constructor_);
+  assert.equal(cooperationOpportunity(mundo, ayudante, () => true)?.kind, 'site');
+});
+
+test('caza V23: el rastro del cadáver no sobrevive a abandonar la caza', async t => {
+  const { m, cazador, presa } = await escenaCaza(t);
+  performWork(m, cazador, tileAt(m, cazador)!);              // golpea y deja el rastro de la presa
+  assert.equal(tieneRastroPresaVigente(cazador, m.tick), true);
+  harvestAt(m, presa, cazador.id, undefined, presa.id);
+  publicar(m);
+  // Cambia a otra cosa: ni la presa ni su rastro siguen atados.
+  cazador.command = { order: 'rest', x: cazador.x, y: cazador.y }; cazador.controlMode = 'directed'; cazador.decisionAt = 0;
+  choose(m, cazador);
+  assert.notEqual(cazador.action, 'hunt');
+  assert.equal(cazador.huntingPreyId, undefined);
+  assert.equal(tieneRastroPresaVigente(cazador, m.tick), false);
+  // Si luego se le ata la misma presa a mano, ya no hay un cadáver viejo al que volver.
+  Object.assign(cazador, { action: 'hunt', huntingPreyId: presa.id, work: 0 });
+  assert.equal(tieneRastroPresaVigente(cazador, m.tick), false);
 });
 
 test('trueque V23: con tecnica y sin obra no se pisan los escalares de materiales', () => {

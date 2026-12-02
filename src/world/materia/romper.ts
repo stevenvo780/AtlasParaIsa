@@ -94,6 +94,27 @@ export function quemar(arena: ArenaMateria, q: ServicioQuimico, lote: LoteRef, o
   return liberado;
 }
 
+/**
+ * ¿Pagaría `quemar(arena, q, lote, oxidante, trabajo > 0)` ALGO? Lectura pura con las mismas condiciones que `quemar`: alguna
+ * sustancia con reacción exotérmica, balanceada y favorable a la T real, y existencias de TODAS sus entradas (combustible y
+ * oxidante) para al menos UNA vez estequiométrica (`aplicar` recorta `veces` a ⌊existencias/ν⌋: con menos, aplica 0).
+ */
+export function puedeQuemar(arena: ArenaMateria, q: ServicioQuimico, lote: LoteRef, oxidante: SustanciaId): boolean {
+  if (arena.cuantos(lote, oxidante) === 0) return false;
+  const T = arena.vista(lote).T, nivel = nivelDeLote(T, METABOLISMO);
+  for (const id of especies(arena, lote)) {
+    if (id === oxidante) continue;
+    const r = q.reaccion(id, oxidante, nivel);
+    if (!r || r.dH >= 0 || !balanceada(q, r) || !favorableA(r, T, (s) => q.sustancia(s))) continue;
+    const necesita = new Map<SustanciaId, number>();
+    for (const { id: e, nu } of r.entradas) necesita.set(e, (necesita.get(e) ?? 0) + nu);
+    let alcanza = true;
+    for (const [e, nu] of necesita) if (arena.cuantos(lote, e) < nu) { alcanza = false; break; }
+    if (alcanza) return true;
+  }
+  return false;
+}
+
 /** Sustancias del lote por id: lo que ocurre no depende de en qué ranura de la arena está cada una. */
 function especies(arena: ArenaMateria, l: LoteRef): Uint32Array {
   let ids = new Uint32Array(16), n = arena.especies(l, ids);

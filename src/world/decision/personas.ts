@@ -3,7 +3,7 @@ import { type Person, type World, RADIUS, TICKS_PER_DAY } from '../mundo/tipos.j
 import { type Point, type TileLookup, distance, clamp } from '../mundo/geometria.js';
 import { creditCausalOutcome, ensurePersonPolicy, localPolicyObservation } from './politica-persona.js';
 import { BOCADO_KG, MIN_FORAGE_STOCK, FORAGE_AMOUNT, SORBO_KG, comidaEnCelda, escalaBocado, vistaMateriales } from '../actuar/recursos.js';
-import { forageDuration } from '../actuar/trabajo.js';
+import { forageDuration, limpiarUltimaPresa, tieneRastroPresaVigente } from '../actuar/trabajo.js';
 import { canTend, huntable, huntWorkDuration } from '../actuar/caza.js';
 import { phaseAt, addEvent, remember } from '../mundo/crear.js';
 import { WHISPER_INTENT_LABEL } from '../actuar/gestos.js';
@@ -577,9 +577,9 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   }
   // La vista de materiales se refresca ANTES de valorar la cooperación: trueque y aporte leen `materials`.
   if (obra && materia) vistaMateriales(materia, person);
-  const ayudaOfrecida = cooperationOpportunity(world, person);
-  // La obra V23 se ayuda desde su celda pendiente: si no hay camino hasta ella, esa oportunidad no existe.
-  const help = ayudaOfrecida && ayudaOfrecida.kind === 'site' && ayudaOfrecida.siteCell && stepsTo(ayudaOfrecida.siteCell) === undefined ? undefined : ayudaOfrecida;
+  // La obra V23 se ayuda desde su celda pendiente: si no hay camino hasta ella, esa oportunidad no existe y se descarta
+  // DENTRO de la evaluación (antes de ordenar), para que no eclipse un trueque o una enseñanza viables.
+  const help = cooperationOpportunity(world, person, p => stepsTo(p) !== undefined);
   if (help) candidates.push({ action: 'cooperate', target: help.kind === 'site' && help.siteCell ? help.siteCell : help.person, score: help.score, reason: `Puede ${help.kind === 'teach' ? 'enseñar una técnica practicada' : help.kind === 'tools' ? 'intercambiar un objeto útil por materia disponible' : help.kind === 'trade' ? 'intercambiar materiales complementarios' : help.kind === 'assist' ? 'colaborar en una tarea' : 'aportar materiales'} con ${help.person.name}.` });
   let shelter: Tile | undefined, shelterBestScore = 0;
   if (world.shelterBenefitEnabled) {
@@ -996,8 +996,12 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     && !(params.quimica.emergente && selected.action === 'hunt' && huntPlan && person.huntingPreyId === huntPlan.victim.id)) person.work = 0;
   if (params.quimica.emergente || ley(world, 'fauna')) {
     // Con la ley de fauna la presa también queda atada a la decisión: el rastro del cadáver solo vale para ESA presa.
-    if (selected.action === 'hunt' && huntPlan) person.huntingPreyId = huntPlan.victim.id;
-    else person.huntingPreyId = undefined;
+    if (selected.action !== 'hunt') { person.huntingPreyId = undefined; limpiarUltimaPresa(person); }
+    else if (huntPlan?.victim) {
+      // Otra presa: el rastro del cadáver de la anterior no puede sobrevivirle.
+      if (person.huntingPreyId !== huntPlan.victim.id) { limpiarUltimaPresa(person); person.huntingPreyId = huntPlan.victim.id; }
+    } else if (!tieneRastroPresaVigente(person, world.tick)) { person.huntingPreyId = undefined; limpiarUltimaPresa(person); }
+    // Renovación de la caza camino al cadáver de SU presa (sin víctima viva distinta): se conserva `huntingPreyId`.
   }
   person.action = selected.action;
   if (selected.action !== 'drink' && person.technology.waterPreparation !== undefined) person.technology.waterPreparation = undefined;

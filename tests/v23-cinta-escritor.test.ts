@@ -41,6 +41,52 @@ function corte(seq: number, epoca: number, t: number, completo = false): Corte {
   serie: { poblacion: 13, nacimientos: 0, muertes: 0, fauna: 2, estructuras: 0, sustancias: 0, hz: 123 } };
 }
 
+test('B1: retirar teselas poda todos los espejos y graba bajas sin retirar las reactivadas', t => {
+  const path = directorio(t), escritor = new EscritorCinta({ directorio: path });
+  const inicial = corte(1, 0, 0, true);
+  inicial.vista.tiles.push({ ...inicial.vista.tiles[0]!, x: 1 });
+  escritor.abrir({ instanciaId: 'poda', epoca: 0, tMundo: 0, motivo: 'reinicio' });
+  escritor.registrar(inicial);
+  for (const mapa of [escritor['teselas'], ...escritor['grabadas']]) assert.equal(mapa.size, 2);
+  escritor.registrar({ ...corte(2, 0, 4), tilesRetiradas: ['0,0', '1,0'], tilesCambiadas: [inicial.vista.tiles[1]!] });
+  for (const mapa of [escritor['teselas'], ...escritor['grabadas']]) {
+    assert.equal(mapa.size, 1);
+    assert.ok(mapa.has('1,0'));
+  }
+  for (const sucias of escritor['sucias']) assert.ok(!sucias.has('0,0'));
+  for (let tick = 8; tick <= 300; tick += 4) escritor.registrar(corte(tick / 4 + 1, 0, tick));
+  escritor.close();
+  const db = new DatabaseSync(join(path, INDICE_CINTA), { readOnly: true });
+  try {
+    for (const nivel of [0, 1, 2]) {
+      const bloques = db.prepare('SELECT * FROM bloques WHERE nivel=? ORDER BY t0').all(nivel) as unknown as BloqueCinta[];
+      let ultima: WorldView | undefined;
+      for (const b of bloques) {
+        const dec = decodificarBloque(readFileSync(rutaSegmento(path, b.nivel, b.segmento)).subarray(b.offset, b.offset + b.bytes));
+        ultima = dec.deltas.reduce((v, d) => applyClientTapeDelta(v, d).frame, dec.baseFrame);
+      }
+      assert.deepEqual(ultima?.tiles.map(t => `${t.x},${t.y}`), ['1,0']);
+    }
+  } finally { db.close(); }
+});
+
+test('B1: confirmar flujos cada segundo conserva bloques de 32; la inactividad y cierre sí los sellan', t => {
+  const path = directorio(t), escritor = new EscritorCinta({ directorio: path });
+  escritor.abrir({ instanciaId: 'cadencia', epoca: 0, tMundo: 0, motivo: 'reinicio' });
+  const db = new DatabaseSync(join(path, INDICE_CINTA), { readOnly: true });
+  try {
+    for (let i = 0; i < 32; i++) {
+      escritor.registrar(corte(i + 1, 0, i * 4, i === 0));
+      escritor.confirmarPorInactividad(performance.now() + 1000);
+    }
+    assert.deepEqual(db.prepare('SELECT nivel,fotogramas FROM bloques').all().map(r => [r.nivel, r.fotogramas]), [[0, 32]]);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM serie').get()?.n, 1);
+    escritor.confirmarPorInactividad(performance.now() + 30_001);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM bloques').get()?.n, 5);
+    escritor.registrar(corte(33, 0, 128));
+  } finally { escritor.close(); db.close(); }
+});
+
 test('I2: la cinta mantiene ticks estrictos, las bases y los flujos sin adelgazamiento', t => {
   const path = directorio(t);
   const escritor = new EscritorCinta({ directorio: path });

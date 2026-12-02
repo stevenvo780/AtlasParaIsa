@@ -80,7 +80,7 @@ test('I3: L2–L4 contabilizan densidades en chunks con coordenadas negativas y 
     { chunkX: -1, chunkY: 0, personas: 2 },
     { chunkX: 0, chunkY: 0, personas: 1 },
   ];
-  assert.deepEqual(l3.densidades, personas);
+  assert.deepEqual(l3.densidades, [fauna[0], { ...personas[0], fauna: fauna[1].fauna }, personas[1]]);
   assert.deepEqual(l3.people.map(p => p.id), ['c']);
   assert.deepEqual(l4.densidades, [fauna[0], { ...personas[0], fauna: fauna[1].fauna }, personas[1]]);
   assert.deepEqual(l4.people, []);

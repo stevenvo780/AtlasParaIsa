@@ -119,6 +119,6 @@ export function reducir(nivel: Nivel, vista: WorldView, notables?: ReadonlySet<s
     communities: communities?.map(c => ({ ...c, members: [], memberCount: c.memberCount ?? c.members.length })),
     tiles: [],
     people: nivel === 3 ? vista.people.filter(p => notables?.has(p.id)).map(estadoPersona) : [],
-    densidades: densidades(vista.people, nivel === 4 ? vista.animals ?? [] : []),
+    densidades: densidades(vista.people, vista.animals ?? []),
   });
 }

@@ -32,6 +32,8 @@ const lentas = (): Lentas => ({
 
 /** Lo que el hilo de la cinta recuerda entre fotogramas. Uno por época. */
 export interface EstadoVista { readonly epoca: number }
+/** Bajas espaciales del corte; no forman parte de la vista pública. */
+export type CorteConBajas = Corte & { tilesRetiradas?: string[] };
 
 class CacheVista implements EstadoVista {
   lentas = lentas();
@@ -191,12 +193,22 @@ function teselas(e: CacheVista, f: Fotograma): Tile[] {
 }
 
 /** Aplica los sucesos anteriores al fotograma y produce el corte de su tick exacto. */
-export function fotogramaAVista(estado: EstadoVista, f: Fotograma, sucesos: readonly Suceso[], seq: number): Corte {
+export function fotogramaAVista(estado: EstadoVista, f: Fotograma, sucesos: readonly Suceso[], seq: number): CorteConBajas {
   if (!(estado instanceof CacheVista) || estado.epoca !== f.epoca || (estado.primero && !f.completo)) {
     throw new Error('La vista de cinta necesita el fotograma completo inicial de su época.');
   }
+  const paginasAnteriores = f.completo ? [...estado.paginas.keys()] : sucesos.flatMap(s =>
+    s.tipo === 'pagina' && s.vista === null ? [s.id] : []);
   if (f.completo) estado.reiniciarVista();
   const { hitos, catalogo } = aplicarSucesos(estado, sucesos, f.tick);
+  const tilesRetiradas: string[] = [];
+  for (const id of new Set(paginasAnteriores)) {
+    if (estado.paginas.has(id)) continue;
+    const [px, py] = id.split(',').map(Number);
+    for (let i = 0; i < PAGE_CELLS; i++) {
+      tilesRetiradas.push(`${px * PAGE_SIDE + i % PAGE_SIDE},${py * PAGE_SIDE + Math.floor(i / PAGE_SIDE)}`);
+    }
+  }
   const lento = estado.lentas, mundo = estado.mundo, weather = lento.clima.get('');
   if (!mundo || weather === undefined) throw new Error('El fotograma no tiene cabecera de mundo o clima.');
   const { people, animals } = organismos(estado, f);
@@ -222,7 +234,7 @@ export function fotogramaAVista(estado: EstadoVista, f: Fotograma, sucesos: read
   }
   const tilesCambiadas = estado.primero ? 'todas' : cambiadas;
   estado.primero = false;
-  return { seq, epoca: f.epoca, t: f.tick, vista, tilesCambiadas, hitos, catalogo, serie, hz: serie.hz };
+  return { seq, epoca: f.epoca, t: f.tick, vista, tilesCambiadas, tilesRetiradas, hitos, catalogo, serie, hz: serie.hz };
 }
 
 function validarRangoSucesos(enlace: EnlaceCinta, [desde, hasta]: Fotograma['sucesos']): void {

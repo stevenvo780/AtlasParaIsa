@@ -2,13 +2,14 @@ import { existsSync, realpathSync, renameSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual as igual } from 'node:util';
-import { CINTA, type Apertura, type Corte, type EntradaCatalogo, type Hito, type Nivel, type SeriePunto } from '../../shared/cinta.js';
+import { CINTA, type Apertura, type EntradaCatalogo, type Hito, type Nivel, type SeriePunto } from '../../shared/cinta.js';
 import type { PersonView, Tile, WorldView } from '../../shared/types.js';
 import { CatalogoCinta, MAX_SEGMENTO, NIVELES, sincronizarDirectorio, type PuntoEscritura } from './catalogo.js';
 import { clientDelta, crearCodificadorBloque, cotaIndiceBloque } from './formato.js';
 import { CuerpoBloqueCinta } from './bloque-temporal.js';
 import { podar, RESERVA_DISCO } from './poda.js';
 import { reducir, reducirTesela } from './reducir.js';
+import type { CorteConBajas } from './vista.js';
 
 const FOTOGRAMAS_BLOQUE = 32;
 const PRESUPUESTO_CUERPO_BLOQUE = 16 * 1024 ** 2;
@@ -54,6 +55,7 @@ export class EscritorCinta {
   private readonly teselas = new Map<string, Tile>();
   private readonly grabadas = [new Map<string, Tile>(), new Map<string, Tile>()];
   private readonly sucias = [new Set<string>(), new Set<string>(), new Set<string>()];
+  private readonly retiradas = [new Set<string>(), new Set<string>(), new Set<string>()];
   private readonly notables = new Set<string>();
   private readonly bloques: (BloquePendiente | undefined)[] = [];
   private readonly proximos: number[] = [];
@@ -67,6 +69,7 @@ export class EscritorCinta {
   private ultimoTick = -1;
   private ultimaSecuencia = -1;
   private fallo: { causa: unknown } | undefined;
+  private ultimoCorteEn = -Infinity;
 
   constructor(private readonly opciones: OpcionesEscritor) {
     this.tope = opciones.topeBytes ?? CINTA.topeBytes;
@@ -110,6 +113,7 @@ export class EscritorCinta {
     this.teselas.clear();
     for (const mapa of this.grabadas) mapa.clear();
     for (const claves of this.sucias) claves.clear();
+    for (const claves of this.retiradas) claves.clear();
   }
 
   /** Teselas del nivel que cambiaron desde su fotograma anterior; el orden de inserción es el del aplicador compartido. */
@@ -141,7 +145,7 @@ export class EscritorCinta {
     return [...this.grabadas[nivel - 1]?.values() ?? []];
   }
 
-  registrar(corte: Corte, serieAutomatica = true): void {
+  registrar(corte: CorteConBajas, serieAutomatica = true): void {
     this.comprobarActivo();
     const completo = corte.tilesCambiadas === 'todas';
     if (this.entradaEpoca === undefined || corte.epoca !== this.entradaEpoca
@@ -152,7 +156,7 @@ export class EscritorCinta {
     catch (error) { this.abortar(error); }
   }
 
-  private registrarCorte(corte: Corte, completo: boolean, serieAutomatica: boolean): void {
+  private registrarCorte(corte: CorteConBajas, completo: boolean, serieAutomatica: boolean): void {
     const anterior = this.ultimoTick < 0 ? this.tMundo : this.ultimoTick;
     const declarada = corte.hitos.some(h => h.tipo === 'laguna' && h.laguna.t0 === anterior && h.laguna.t1 === corte.t);
     if (declarada || corte.t - anterior > (this.ultimoTick < 0 ? 0 : PASO_MAXIMO)) {
@@ -161,7 +165,18 @@ export class EscritorCinta {
     }
     this.ultimaSecuencia = corte.seq;
     this.ultimoTick = corte.t;
+    this.ultimoCorteEn = performance.now();
     if (completo) this.olvidarTeselas();
+    const activas = new Set((corte.tilesCambiadas === 'todas' ? corte.vista.tiles : corte.tilesCambiadas)
+      .map(t => `${t.x},${t.y}`));
+    for (const clave of corte.tilesRetiradas ?? []) {
+      if (activas.has(clave)) continue;
+      if (this.teselas.delete(clave) && this.bloques[0]) this.retiradas[0]!.add(clave);
+      for (let i = 0; i < this.grabadas.length; i++) {
+        if (this.grabadas[i]!.delete(clave) && this.bloques[i + 1]) this.retiradas[i + 1]!.add(clave);
+      }
+      for (const claves of this.sucias) claves.delete(clave);
+    }
     for (const tesela of corte.tilesCambiadas === 'todas' ? corte.vista.tiles : corte.tilesCambiadas) {
       const clave = `${tesela.x},${tesela.y}`;
       if (igual(this.teselas.get(clave), tesela)) continue;
@@ -183,10 +198,13 @@ export class EscritorCinta {
       // Las deltas se calculan sin teselas y llevan aparte el parche por coordenada.
       const vista = reducir(nivel, sinTeselas, this.notables);
       const parche = this.parcheTeselas(nivel);
+      const retiradas = [...this.retiradas[nivel] ?? []];
+      this.retiradas[nivel]?.clear();
       const bloque = this.bloques[nivel];
       if (bloque) {
         const delta = clientDelta(bloque.previo, vista);
         if (parche.length) delta.tilesPatch = parche;
+        if (retiradas.length) delta.removedTiles = retiradas;
         if (bloque.cabe(delta)) {
           bloque.codificador.agregar(delta);
           bloque.previo = vista;
@@ -233,7 +251,12 @@ export class EscritorCinta {
     cuerpo.cerrar();
   }
 
-  private confirmarFlujos(): void {
+  confirmarFlujos(): void {
+    this.comprobarActivo();
+    try { this.escribirFlujos(); } catch (error) { this.abortar(error); }
+  }
+
+  private escribirFlujos(): void {
     if (this.serie.length || this.hitos.length || this.entradas.length) {
       // Los flujos sin adelgazamiento también ocupan disco. Reserva sus páginas antes de publicar el lote.
       const bytes = Buffer.byteLength(JSON.stringify([this.serie, this.hitos, this.entradas]));
@@ -241,6 +264,12 @@ export class EscritorCinta {
       this.catalogo.flujos(this.epoca, this.serie, this.hitos, this.entradas);
       this.serie.length = this.hitos.length = this.entradas.length = 0;
     }
+  }
+
+  /** El reloj confirma flujos; solo una pausa real cierra bloques incompletos. */
+  confirmarPorInactividad(ahora = performance.now(), inactividadMs = 30_000): void {
+    this.confirmarFlujos();
+    if (ahora - this.ultimoCorteEn >= inactividadMs) this.flush();
   }
 
   flush(): void {

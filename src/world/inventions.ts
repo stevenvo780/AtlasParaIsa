@@ -1262,28 +1262,41 @@ export function celdaPendienteDe(world: World, s: StructureView): Point | undefi
   return ley(world, 'obra') ? celdaPendiente(ctxMateriaDe(world), s) : undefined;
 }
 
-/** V23: ¿puede `persona` aportar ahora a la obra `s`? Con cuerpo propio de este dueño, reserva para pagar y de dónde
- * sacar una pieza (o una pieza ya a medio asentar). No mueve nada: es lectura pura para valorar la cooperación. */
+/** V23: ¿puede el cuerpo pagar trabajo ahora? `pagar` quema reserva con O₂ (`quemar`): hace falta combustible Y oxígeno;
+ * con solo uno de los dos paga 0 y la pieza quedaría a medias sin avanzar. */
+function puedePagarTrabajo(c: CtxLeyMateria, cuerpo: NonNullable<Person['cuerpo']>): boolean {
+  return reservaJ(c, cuerpo) > 0 && c.materia.cuantos(cuerpo.reserva, sustanciasDe(c).O2) > 0;
+}
+
+/** V23: ¿puede `persona` aportar ahora a la obra `s`? Con cuerpo propio de este dueño, con qué pagar (combustible y O₂) y
+ * de dónde sacar una pieza (o una pieza ya a medio asentar). No mueve nada: es lectura pura para valorar la cooperación. */
 export function puedeAyudarObraMaterial(world: World, persona: Person, s: StructureView): boolean {
   if (!ley(world, 'obra') || !persona.cuerpo) return false;
   const c = ctxMateriaDe(world), obra = estadoObra(s), p = celdaPendiente(c, s);
-  if (!obra || !p || !puedeTrabajarEn(c, persona, celdaObra(c, p)) || !(reservaJ(c, persona.cuerpo) > 0)) return false;
+  if (!obra || !p || !puedeTrabajarEn(c, persona, celdaObra(c, p)) || !puedePagarTrabajo(c, persona.cuerpo)) return false;
   return obra.pendiente !== null || cargaDePieza(c, persona) !== undefined || fuenteDePieza(c, persona, p);
 }
 
-/** V23: `contribuirObraMaterial` desde la cooperación. Solo cuenta si la obra avanzó de verdad (una pieza más, una pieza
- * a medio asentar que aparece o se cierra, trabajo de colocación pagado, o el cuerpo gastó julios en cortarla): una
- * espera o un intento sin efecto devuelve false y no cuesta ni cuenta nada. */
+/** V23: `contribuirObraMaterial` desde la cooperación. Solo cuenta avance REAL y pagado: una pieza más, la obra terminada,
+ * más trabajo de colocación pagado o un paso del proceso de la pieza (cortarla). Una pieza nueva que queda a medio
+ * preparar sin pago, el descarte de una pendiente inválida o una espera devuelven false y no cuentan nada. */
 export function contribuirAyudaObraMaterial(world: World, persona: Person, s: StructureView, emit: Emit): boolean {
   if (!ley(world, 'obra') || !persona.cuerpo) return false;
   const c = ctxMateriaDe(world), obra = estadoObra(s), p = celdaPendiente(c, s);
-  // Sin reserva con que pagar no hay trabajo: ni se saca una pieza a medias del cuerpo para dejarla sin tocar.
-  if (!obra || !p || distance(persona, p) > 0.5 || !(reservaJ(c, persona.cuerpo) > 0)) return false;
-  const piezas = obra.piezas.length, trabajo = obra.pendiente?.trabajoJ ?? 0, hayPend = obra.pendiente !== null,
-    terminada = obra.terminada, reserva = reservaJ(c, persona.cuerpo);
+  // Sin con qué pagar (combustible y O₂) no hay trabajo: ni se saca una pieza de la carga para dejarla sin tocar.
+  if (!obra || !p || distance(persona, p) > 0.5 || !puedePagarTrabajo(c, persona.cuerpo)) return false;
+  const piezas = obra.piezas.length, terminada = obra.terminada, antes = obra.pendiente,
+    trabajo = antes?.trabajoJ ?? 0, paso = antes?.proceso?.i ?? 0, habiaProceso = !!antes?.proceso;
   contribuirObraMaterial(c, persona, s, emit);
-  return obra.piezas.length > piezas || (obra.pendiente !== null) !== hayPend || (obra.pendiente?.trabajoJ ?? 0) > trabajo
-    || (obra.terminada && !terminada) || reservaJ(c, persona.cuerpo) < reserva;
+  if (obra.piezas.length > piezas || (obra.terminada && !terminada)) return true;
+  const ahora = obra.pendiente;
+  if (!ahora) return false;
+  // Una pendiente nueva parte de 0 de trabajo y de paso 0; la misma, de lo que ya llevaba.
+  const mismaPieza = ahora === antes;
+  const trabajoAntes = mismaPieza ? trabajo : 0;
+  if (ahora.trabajoJ > trabajoAntes) return true;
+  const procesoAntes = mismaPieza ? paso : 0;
+  return ahora.proceso ? ahora.proceso.i > procesoAntes : mismaPieza && habiaProceso;
 }
 
 /** Only present actors can debit their own carried load and already paid work. */

@@ -534,7 +534,9 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
         if (huntPlan || (emergente && !huntable(animal, person.hunger))) continue;
         if (!victim || animal.id < victim.id) victim = animal;
       }
-      if (!huntPlan && victim) {
+      // V25/P2: la guarda antisobrecaza va ANTES de fijar el plan: una celda con el último animal no eclipsa otra pagable
+      // con ≥ 2 (ni inhibe `presaAjena`/`seekingFood` si ninguna cumple), salvo hambre extrema.
+      if (!huntPlan && victim && (!cuerpo || (tile.fauna ?? 0) >= 2 || apetito > 0.8)) {
         const work = Math.max(0, (emergente ? huntWorkDuration(person, victim) : baseWork)
           - (person.action === 'hunt' && distance(person.target, tile) === 0 ? person.work : 0));
         if (puedePagar(reachableSteps[ri]!, work)) huntPlan = { tile, victim, work };
@@ -550,7 +552,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     && puedePagar(stepsTo(food)!, forageDuration(person))) candidates.push({ action: 'forage', target: food,
     score: person.traits.care * (1 - person.hunger) * (1 - comidaCargada / (basal * TICKS_PER_DAY)),
     reason: 'Recoge parte de lo que crece para llevar alimento a la próxima jornada.' });
-  if (prey && (cuerpo ? comidaCargada <= basal * tramo && ((prey.fauna ?? 0) >= 2 || apetito > 0.8) : person.inventory < 0.18)) candidates.push({ action: 'hunt', target: prey,
+  if (prey && (cuerpo ? comidaCargada <= basal * tramo : person.inventory < 0.18)) candidates.push({ action: 'hunt', target: prey,
     score: (cuerpo
       // V23: la demanda real es el apetito del tejido; no se caza el último animal percibido salvo hambre extrema.
       ? Math.max(0, apetito - 0.22) * 2.5 - distance(person, prey) * 0.02 + person.traits.industriousness * 0.18 + Math.max(0, apetito - person.hunger) * 0.25
@@ -575,7 +577,9 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   }
   // La vista de materiales se refresca ANTES de valorar la cooperación: trueque y aporte leen `materials`.
   if (obra && materia) vistaMateriales(materia, person);
-  const help = cooperationOpportunity(world, person);
+  const ayudaOfrecida = cooperationOpportunity(world, person);
+  // La obra V23 se ayuda desde su celda pendiente: si no hay camino hasta ella, esa oportunidad no existe.
+  const help = ayudaOfrecida && ayudaOfrecida.kind === 'site' && ayudaOfrecida.siteCell && stepsTo(ayudaOfrecida.siteCell) === undefined ? undefined : ayudaOfrecida;
   if (help) candidates.push({ action: 'cooperate', target: help.kind === 'site' && help.siteCell ? help.siteCell : help.person, score: help.score, reason: `Puede ${help.kind === 'teach' ? 'enseñar una técnica practicada' : help.kind === 'tools' ? 'intercambiar un objeto útil por materia disponible' : help.kind === 'trade' ? 'intercambiar materiales complementarios' : help.kind === 'assist' ? 'colaborar en una tarea' : 'aportar materiales'} con ${help.person.name}.` });
   let shelter: Tile | undefined, shelterBestScore = 0;
   if (world.shelterBenefitEnabled) {
@@ -990,7 +994,8 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     && (selected.action!=='forage' || foodStock(tileIn(person.target.x, person.target.y), soaCell(fast, person.target.x, person.target.y, tileIn(person.target.x, person.target.y)), fast)>=MIN_FORAGE_STOCK)) selected.target=person.target;
   if (person.action !== selected.action || distance(person.target, selected.target) > 0
     && !(params.quimica.emergente && selected.action === 'hunt' && huntPlan && person.huntingPreyId === huntPlan.victim.id)) person.work = 0;
-  if (params.quimica.emergente) {
+  if (params.quimica.emergente || ley(world, 'fauna')) {
+    // Con la ley de fauna la presa también queda atada a la decisión: el rastro del cadáver solo vale para ESA presa.
     if (selected.action === 'hunt' && huntPlan) person.huntingPreyId = huntPlan.victim.id;
     else person.huntingPreyId = undefined;
   }

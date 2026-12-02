@@ -136,6 +136,8 @@ export interface WorldView {
   tecnicaMundo?: import('./vistas-v23.js').TecnicaMundoVisible;
   /** Densidades por chunk de 16×16 (fauna/personas) en niveles resumidos de cinta. */
   densidades?: import('./cinta.js').DensidadCinta[];
+  /** Solo cinta: claves «x,y» de teselas servidas desde el fondo reconstruido del lector, no grabadas en el fotograma. */
+  teselasFondo?: string[];
   /** Identity of the served world; the projection omits it and the server adds it. */
   instanceId?: string;
   /** M10: claves «cx,cy» (regiones de 16 × 16) que el servidor simula ahora dentro de esta ventana; el resto

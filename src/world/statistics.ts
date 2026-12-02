@@ -6,6 +6,8 @@ import { indiceDiversidad } from './diversidad.js';
 import { lecturaResidente, regionesSinAgua as regionesSinAguaDe, type LecturaResidente } from './agua.js';
 import { demographicTraits } from './demography.js';
 import { paramsOf } from './params.js';
+import type { TecnicaPersona } from '../shared/technology.js';
+import type { TecnicaMundoVisible } from '../shared/vistas-v23.js';
 
 export interface WorldStatsRecursos extends WorldStats { giniRecursosPorRegion: number; fraccionCeldasConComida: number; distanciaMediaAgua: number;
   /** R1 (SC-004 parte 2, T035/T036e): cableada desde `agua.ts` (misma función que usan los tests
@@ -20,14 +22,23 @@ export interface WorldStatsRecursos extends WorldStats { giniRecursosPorRegion: 
  * recalculaba por cliente y por tick. Se refrescan cada 200 pasos (~20 s a 10 Hz) y entre
  * medias se reutiliza el último valor, marcado en la vista con `statsTick`. */
 export const ESTADISTICAS_CARAS_CADA_TICKS = 200;
-export type EstadisticasCaras = { statsTick: number; giniRecursosPorRegion: number; fraccionCeldasConComida: number; distanciaMediaAgua: number; regionesSinAgua: number; diversidad: { conducta: number; oficios: number; total: number }; tecnicaMundo: import('../shared/vistas-v23.js').TecnicaMundoVisible };
+export type EstadisticasCaras = { statsTick: number; giniRecursosPorRegion: number; fraccionCeldasConComida: number; distanciaMediaAgua: number; regionesSinAgua: number; diversidad: { conducta: number; oficios: number; total: number }; tecnicaMundo?: TecnicaMundoVisible };
 /** Cachés laterales (nunca viajan en la instantánea ni entran en `assertWorld`). */
 const carasPorMundo = new WeakMap<World, EstadisticasCaras>();
 const vistaPorMundo = new WeakMap<World, { tick: number; value: WorldStatsRecursos }>();
+const tecnicaPorMundo = new WeakMap<World, TecnicaMundoVisible>();
+const tecnicaPorOrigenReunido = new WeakMap<World, TecnicaMundoVisible>();
+const origenTecnicaCorte = new WeakMap<World, World>();
+/** Las instantáneas reunidas cambian de objeto en cada corte, pero conservan el mismo origen. */
+export function vincularTecnicaDelCorte(corte: World, origen: World): void {
+  origenTecnicaCorte.set(corte, origen);
+}
 /** `cloneWorld` crea un objeto nuevo cada paso: sin esto la cadencia no sobreviviría al clon. */
 export function heredarEstadisticas(draft: World, source: World): void {
   const caras = carasPorMundo.get(source);
   if (caras) carasPorMundo.set(draft, caras);
+  const tecnica = tecnicaPorMundo.get(source);
+  if (tecnica) tecnicaPorMundo.set(draft, tecnica);
 }
 function estadisticasCaras(world: World, lectura: LecturaResidente | undefined): EstadisticasCaras {
   const previa = carasPorMundo.get(world);
@@ -37,28 +48,68 @@ function estadisticasCaras(world: World, lectura: LecturaResidente | undefined):
   carasPorMundo.set(world, caras);
   return caras;
 }
-/** Agregado de técnica V23 de mundo entero sobre las personas dadas (puro, sin caché). */
-export function agregadoTecnicaMundo(personas: readonly { technology?: { tecnica?: import('../shared/technology.js').TecnicaPersona | null } }[], tick: number): import('../shared/vistas-v23.js').TecnicaMundoVisible {
-  const distintas = new Set<number>(); let conRecetas = 0, procesosEnCurso = 0, intentos = 0;
+export interface ParcialTecnicaMundo {
+  conRecetas: number;
+  procesosEnCurso: number;
+  intentos: number;
+  porGeneracion: ReadonlyMap<number, ReadonlySet<number>>;
+}
+
+/** Guarda los IDs hasta reducir los dueños: la misma receta puede estar en varios. */
+export function parcialTecnicaMundo(personas: readonly { technology?: { tecnica?: TecnicaPersona | null } }[]): ParcialTecnicaMundo {
+  let conRecetas = 0, procesosEnCurso = 0, intentos = 0;
   const porGen = new Map<number, Set<number>>();
   for (const p of personas) {
     const t = p.technology?.tecnica; if (!t) continue;
     if (t.recetas.length) conRecetas++;
     if (t.proceso) procesosEnCurso++;
     intentos += Number.isFinite(t.intentos) ? t.intentos : 0;
-    for (const r of t.recetas) { distintas.add(r.id); const s = porGen.get(r.generacion) ?? new Set<number>(); s.add(r.id); porGen.set(r.generacion, s); }
+    for (const r of t.recetas) {
+      let ids = porGen.get(r.generacion);
+      if (!ids) porGen.set(r.generacion, ids = new Set());
+      ids.add(r.id);
+    }
+  }
+  return { conRecetas, procesosEnCurso, intentos, porGeneracion: porGen };
+}
+
+export function reducirTecnicaMundo(partes: readonly ParcialTecnicaMundo[], tick: number): TecnicaMundoVisible {
+  let conRecetas = 0, procesosEnCurso = 0, intentos = 0;
+  const distintas = new Set<number>(), porGen = new Map<number, Set<number>>();
+  for (const parte of partes) {
+    conRecetas += parte.conRecetas;
+    procesosEnCurso += parte.procesosEnCurso;
+    intentos += parte.intentos;
+    for (const [generacion, ids] of parte.porGeneracion) {
+      let union = porGen.get(generacion);
+      if (!union) porGen.set(generacion, union = new Set());
+      for (const id of ids) { union.add(id); distintas.add(id); }
+    }
   }
   return { tick, recetasRecordadas: distintas.size, conRecetas, procesosEnCurso, intentos,
-    porGeneracion: [...porGen.entries()].sort((a, b) => a[0] - b[0]).map(([g, s]): [number, number] => [g, s.size]) };
+    porGeneracion: [...porGen].sort(([a], [b]) => a - b).map(([generacion, ids]) => [generacion, ids.size]) };
 }
-export function tecnicaMundoDe(world: World): import('../shared/vistas-v23.js').TecnicaMundoVisible {
-  return estadisticasCaras(world, lecturaResidente(world.tiles)).tecnicaMundo;
+
+/** Agregado de técnica V23 sobre las personas dadas, sin modificar el estado. */
+export function agregadoTecnicaMundo(personas: Parameters<typeof parcialTecnicaMundo>[0], tick: number): TecnicaMundoVisible {
+  return reducirTecnicaMundo([parcialTecnicaMundo(personas)], tick);
+}
+
+export function tecnicaMundoDe(world: World): TecnicaMundoVisible | undefined {
+  if (!paramsOf(world).v23.tecnica) return undefined;
+  const origen = origenTecnicaCorte.get(world);
+  const cache = origen ? tecnicaPorOrigenReunido : tecnicaPorMundo, clave = origen ?? world;
+  const anterior = cache.get(clave);
+  if (anterior && world.tick >= anterior.tick && world.tick - anterior.tick < ESTADISTICAS_CARAS_CADA_TICKS) return anterior;
+  const tecnica = agregadoTecnicaMundo(world.people, world.tick);
+  cache.set(clave, tecnica);
+  return tecnica;
 }
 function calcularEstadisticasCaras(world: World, lectura: LecturaResidente | undefined): EstadisticasCaras {
   return { statsTick: world.tick,
     giniRecursosPorRegion: giniRecursosPorRegion(world.tiles, lectura), fraccionCeldasConComida: fraccionCeldasConComida(world.tiles, 0.1, lectura),
     distanciaMediaAgua: distanciaMediaAgua(world.tiles, lectura), regionesSinAgua: regionesSinAguaDe(world.tiles, 16, lectura),
-    diversidad: indiceDiversidad(world), tecnicaMundo: agregadoTecnicaMundo(world.people, world.tick) };
+    diversidad: indiceDiversidad(world) };
 }
 
 // Claves enteras, no cadenas: estas tres estadisticas recorren todas las celdas cargadas en cada

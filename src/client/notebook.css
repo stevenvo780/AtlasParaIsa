@@ -363,11 +363,15 @@
   .world-coordinates { max-width: min(340px,calc((100vw - 490px) / 2)); }
 }
 @media (max-width: 1100px) and (min-width: 761px) {
-  .game-top { grid-template-columns: minmax(0,1fr) auto; }
-  .hud-telemetry { grid-column: 1 / -1; }
-  .game-top .game-clock { justify-self: start; }
-  .selection-shortcuts { top: 144px; }
-  .game-shell .game-drawer { top: 144px; }
+  .game-shell { --inicio-panel-flotante: 228px; --reserva-navegacion-flotante: 92px; }
+  .game-top { grid-template-columns: minmax(0,1fr) auto; align-items: start; }
+  .game-top #hud-telemetry { grid-column: 1 / -1; max-height: 96px; overflow: auto; }
+  .game-top .game-clock { justify-self: start; max-width: 100%; }
+  .game-top .game-clock > div { min-width: 0; }
+  .game-top .game-clock > div > span, .game-top .game-clock strong { white-space: normal; overflow-wrap: anywhere; }
+  /* El pulso desplaza horizontalmente, dejando sitio para que el texto del reloj se ajuste encima de los paneles. */
+  .selection-shortcuts { top: var(--inicio-panel-flotante); }
+  .game-shell .game-drawer { top: var(--inicio-panel-flotante); max-height: calc(100dvh - var(--inicio-panel-flotante) - var(--reserva-navegacion-flotante)); }
   .world-coordinates { max-width: 330px; }
 }
 @media (max-width: 760px) {

@@ -8,10 +8,16 @@ import { createApp } from '../src/server/app.js';
 import { Store } from '../src/server/store.js';
 import { freePort } from './lib/net.js';
 import type { WorldView } from '../src/shared/types.js';
-import { agregadoTecnicaMundo } from '../src/world/statistics.js';
+import { agregadoTecnicaMundo, parcialTecnicaMundo, reducirTecnicaMundo, tecnicaMundoDe, vincularTecnicaDelCorte } from '../src/world/statistics.js';
+import { createWorld } from '../src/world/mundo/crear.js';
+import { DEFAULT_PARAMS, setParams } from '../src/world/params.js';
 import { resumenTecnica } from '../src/shared/tecnica-visible.js';
 import type { TecnicaPersona } from '../src/shared/technology.js';
-import { anotarReaccionAplicada, reaccionesObservadasDe, reaccionObservadaDe } from '../src/world/materia/reaccion-observada.js';
+import { anotarReaccionAplicada, reaccionesObservadasDe, reaccionObservadaDe, ubicarReaccion } from '../src/world/materia/reaccion-observada.js';
+import { Rol } from '../src/world/materia/tipos.js';
+import { faseObraDe } from '../src/world/materia/piezas.js';
+import { paintPiezasColocadas } from '../src/client/structure-art.js';
+import { recipeCard } from '../src/client/technology-art.js';
 import { reducir } from '../src/server/cinta/reducir.js';
 import { extraerDetalleCelda } from '../src/shared/cinta.js';
 import { datoAusente, lineaNivel, reaccionDeObra } from '../src/client/inspector-view.js';
@@ -138,7 +144,10 @@ test('V26 B: DatoAusente dice la causa y la línea de nivel declara qué conserv
   assert.match(datoAusente('ley-apagada'), /ley que lo produce está apagada/);
   assert.doesNotMatch(datoAusente('no-pedido'), />—</);
   assert.match(lineaNivel(2), /data-linea-nivel="L2"/);
-  assert.match(lineaNivel(2), /detalle exacto de una celda/);
+  assert.match(lineaNivel(2, true), /detalle exacto de una celda/);
+  assert.match(lineaNivel(2), /Sin cobertura L0/, 'sin cobertura no se promete el botón L0');
+  assert.match(lineaNivel(3), /solo personas notables/);
+  assert.match(lineaNivel(4), /sin personas ni fauna individuales/, 'L3 y L4 se distinguen');
   assert.equal(lineaNivel(0), '');
   assert.equal(lineaNivel(null), '');
 });
@@ -165,9 +174,9 @@ test('V26 B: cooperación separa ayuda en obras de cazas', () => {
   const d = desglose(vista)!;
   assert.equal(d.ayudas, 3);
   const html = seccionJuntos(vista, []);
-  assert.match(html, /Ayuda en obras/);
+  assert.match(html, /histórico mixto/, 'el contador legado se rotula mixto, no como obra pura');
+  assert.match(html, /data-together="caza"/);
   assert.match(html, /Cazas/);
-  assert.doesNotMatch(html, /Ayuda en obras y cacerías/);
 });
 
 test('V26 B: una obra 1×1 con piezas se pinta desde sus piezas, con grietas según condition', () => {
@@ -180,6 +189,97 @@ test('V26 B: una obra 1×1 con piezas se pinta desde sus piezas, con grietas seg
   paintStructureFromPieces(g, { ...vistaBase().structures![0]!, condition: 0.5 } as never, () => '#7a5d41');
   assert.ok(llamadas.includes('#7a5d41'), 'el muro usa el color de la sustancia de la pieza');
   assert.ok(llamadas.length > 8, 'cimiento, muro, cubierta y grietas se dibujan por celda');
+});
+
+test('V26 B5: la reacción registra celda/rol al aplicar y el aire se ubica por página, sin escanear', () => {
+  const arena = { muestra: (l: number) => ({ celda: l === 777 ? 256 + 5 : 258, rol: l === 777 ? Rol.Aire : Rol.Suelo }) } as never;
+  anotarReaccionAplicada(arena, { a: 1, b: 0, nivelT: 1 } as never, 1, 42, 0);
+  anotarReaccionAplicada(arena, { a: 2, b: 0, nivelT: 1 } as never, 1, 777, 200);
+  const lista = reaccionesObservadasDe(arena);
+  assert.equal(lista[1]?.celda, 258, 'celda registrada en el momento de aplicar');
+  assert.equal(lista[1]?.rol, Rol.Suelo);
+  const terreno = { paginaX: new Int32Array([0, 3]), paginaY: new Int32Array([0, 2]) };
+  const suelo = ubicarReaccion(lista[1]!, terreno);
+  assert.deepEqual([suelo.x, suelo.y, suelo.alcance], [3 * 16 + 2, 2 * 16 + 0, 'lote']);
+  const aire = ubicarReaccion(lista[0]!, terreno);
+  assert.deepEqual([aire.x, aire.y, aire.alcance], [48, 32, 'pagina'], 'el aire es la página entera, no una tesela arbitraria');
+});
+
+test('V26 B1: el detalle L0 verifica tipo e identidad y rechaza la tesela de fondo', () => {
+  const vista = vistaBase();
+  const chunk = { nivel: 0 as const, paso: 4, epoca: 0, t0: 100, t1: 100, hayMas: false, baseFrame: vista, deltas: [] };
+  const otroAnimal = juzgarDetalleCelda(chunk, { epoca: 0, tick: 100, x: 3, y: 4, kind: 'animal', id: 'a-otro' });
+  assert.equal(otroAnimal.ok, false, 'otro animal de la misma celda no es el detalle pedido');
+  const bueno = juzgarDetalleCelda(chunk, { epoca: 0, tick: 100, x: 3, y: 4, kind: 'animal', id: 'a1' });
+  assert.ok(bueno.ok && bueno.detalle.animal?.id === 'a1');
+  const conFondo = { ...chunk, baseFrame: { ...vista, structures: [], teselasFondo: ['3,4'] } };
+  const fondo = juzgarDetalleCelda(conFondo, { epoca: 0, tick: 100, x: 3, y: 4, kind: 'tile', id: 'tile:3,4' });
+  assert.equal(fondo.ok, false);
+  assert.equal(!fondo.ok && fondo.motivo, 'fondo', 'la tesela reconstruida desde el fondo no es detalle grabado');
+});
+
+test('V26 B3: la unión multi-dueño deduplica recetas y el vivo conserva la muestra 200 pasos', () => {
+  const tecnica = (intentos: number, ...recetas: [id: number, generacion: number][]): TecnicaPersona => ({
+    recetas: recetas.map(([id, generacion]) => ({ id, usada: 1, generacion, padres: [], vector: [] })),
+    proceso: null, avanzadoEn: 0, intentos, ultimoIntento: 0,
+  });
+  const duenoA = { technology: { tecnica: tecnica(2, [101, 1]) } };
+  const duenoB = { technology: { tecnica: tecnica(3, [101, 1], [202, 2]) } };
+  const esperado = { tick: 1000, recetasRecordadas: 2, conRecetas: 2, procesosEnCurso: 0, intentos: 5,
+    porGeneracion: [[1, 1], [2, 1]] };
+  const parciales = structuredClone([parcialTecnicaMundo([duenoA]), parcialTecnicaMundo([duenoB])]);
+  assert.deepEqual(reducirTecnicaMundo(parciales, 1000), esperado);
+
+  const params = { ...DEFAULT_PARAMS, v23: { ...DEFAULT_PARAMS.v23, tecnica: true } };
+  const origen = createWorld(42, params);
+  const snapshot = (tick: number, tecnicas: TecnicaPersona[]) => {
+    const people = tecnicas.map((t, i) => {
+      const p = origen.people[i]!;
+      return { ...p, technology: { ...p.technology, tecnica: t } };
+    });
+    const corte = { ...origen, tick, people };
+    setParams(corte, params);
+    vincularTecnicaDelCorte(corte, origen);
+    return corte;
+  };
+  const inicial = tecnicaMundoDe(snapshot(1000, [duenoA.technology.tecnica, duenoB.technology.tecnica]));
+  assert.deepEqual(inicial, esperado);
+  const nueva = [tecnica(8, [303, 3])];
+  assert.equal(tecnicaMundoDe(snapshot(1199, nueva)), inicial, 'entre cortes sobrevive la misma muestra');
+  assert.deepEqual(tecnicaMundoDe(snapshot(1200, nueva)), {
+    tick: 1200, recetasRecordadas: 1, conRecetas: 1, procesosEnCurso: 0, intentos: 8, porGeneracion: [[3, 1]],
+  });
+});
+
+test('V26 B6: la fase de obra declara pendientes y solo se pintan las piezas colocadas', () => {
+  const s = {
+    ...vistaBase().structures![0]!,
+    cells: [{ x: 3, y: 4 }, { x: 4, y: 4 }],
+    obraMaterial: {
+      piezas: [{ x: 3, y: 4, lote: 11 }],
+      pendiente: { x: 4, y: 4, lote: 12, proceso: null, trabajoJ: 0 },
+      agua: -1, comida: -1, terminada: false,
+    },
+  } as never;
+  const fase = faseObraDe(s);
+  assert.equal(fase?.terminada, false);
+  assert.deepEqual(fase?.pendientes, [{ x: 4, y: 4 }]);
+  const llamadas: string[] = [];
+  const g = {
+    set fillStyle(v: string) { llamadas.push(v); },
+    fillRect(x: number, y: number, w: number, h: number) { llamadas.push(`rect:${x},${y},${w},${h}`); },
+    beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, fill() {},
+  } as unknown as CanvasRenderingContext2D;
+  paintPiezasColocadas(g, { ...(s as object), piezas: [{ x: 3, y: 4, rol: 'pieza' as const, forma: 1, principal: 5, masa: 2, T: 290 }] } as never, () => '#7a5d41');
+  const xs = llamadas.filter(l => l.startsWith('rect:')).map(l => Number(l.slice(5).split(',')[0]));
+  assert.ok(xs.some(x => x >= 48 && x < 64), 'la pieza colocada se pinta en su celda (3*16)');
+  assert.ok(!xs.some(x => x >= 64), 'la celda pendiente (4*16) no recibe pieza ni edificio');
+});
+
+test('V26 B4: el catálogo legado conserva «Pedir los pasos» junto a los bloques V26', () => {
+  const html = recipeCard({ id: 'recipe-3', name: 'Romper 3', generation: 1, parents: [], capacities: {}, inventorId: null, tick: 1, uses: 0, usefulness: 0 } as never);
+  assert.match(html, /Pedir los pasos/);
+  assert.match(tecnicaGrabada(vistaBase(), null), /data-oficios-alcance="mundo"/);
 });
 
 async function agenciaFixture(t: { after: (f: () => unknown) => void }, opciones: { observerOnly?: boolean; agencyEnabled?: boolean }) {
@@ -218,6 +318,8 @@ test('V26 Q6B: sin agencia, el modo observador conserva el 410; con agencia aute
   con.app.stepOnce();
   const respuesta = await pendiente;
   assert.equal(respuesta.status, 200, await respuesta.clone().text());
+  assert.equal((await respuesta.json()).accepted, true);
+  assert.equal(con.app.world.people[0]?.controlMode, 'directed');
   // Devolver autonomía también es una orden válida en modo agencia.
   const auto = await (async () => {
     const p = fetch(con.origin + '/api/gesture', {
@@ -229,4 +331,6 @@ test('V26 Q6B: sin agencia, el modo observador conserva el 410; con agencia aute
     return p;
   })();
   assert.equal(auto.status, 200);
+  assert.equal((await auto.json()).accepted, true);
+  assert.equal(con.app.world.people[0]?.controlMode, 'auto');
 });

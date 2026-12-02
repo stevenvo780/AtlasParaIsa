@@ -1,4 +1,4 @@
-import type { Order, PersonView } from '../shared/types.js';
+import type { CausaAusencia, Order, PersonView } from '../shared/types.js';
 import { icons } from './icons.js';
 
 export const esc = (value: string | number): string => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -39,6 +39,18 @@ const orderEntries: { order: Order; title: string; icon: string }[] = [
 export const orders = orderEntries.map(entry => ({ ...entry, group: ['forage', 'drink', 'rest', 'hunt'].includes(entry.order) ? 'sustenance' : ['build', 'invent', 'repair'].includes(entry.order) ? 'building' : 'work' }));
 export const number = (value: number | undefined, digits = 0): string => value !== undefined && Number.isFinite(value) ? value.toLocaleString('es-CO', { maximumFractionDigits: digits }) : '—';
 export const percentage = (value: number | undefined): string => value !== undefined && Number.isFinite(value) ? `${number(value * 100)}%` : '—';
+
+/** Vocabulario único de ausencia: la causa se dice, nunca se disfraza de cero ni de un guión ambiguo. */
+export const TEXTO_CAUSA_AUSENCIA: Record<CausaAusencia, string> = {
+  'ley-apagada': 'la ley que lo produce está apagada en este mundo',
+  'nivel-resumido': 'este nivel de grabación no lo conserva',
+  'fuera-de-camara': 'está fuera de la cámara recibida',
+  'no-pedido': 'todavía no se pidió su detalle',
+  'no-grabado': 'este fotograma no lo grabó',
+};
+export function datoAusente(causa: CausaAusencia, que = 'Este dato'): string {
+  return `<em class="sin-dato" data-dato-ausente="${causa}">Sin dato para «${esc(que)}»: ${TEXTO_CAUSA_AUSENCIA[causa]}.</em>`;
+}
 
 /** V23: color de cada uno de los 8 elementos (mismo orden que `ELEMENTOS`) en barras de átomos y del panel «Materia». Es solo paleta. */
 export const COLOR_ELEMENTO: readonly string[] = ['#5fb2d6', '#4a4743', '#6a7fb5', '#c8574a', '#d9a441', '#8d9bab', '#e1dccb', '#b5532e'];

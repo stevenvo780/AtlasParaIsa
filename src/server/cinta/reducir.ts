@@ -1,16 +1,10 @@
-import type { DensidadCinta, Nivel } from '../../shared/cinta.js';
+import { DESCRIPCION_NIVEL, type DensidadCinta, type Nivel } from '../../shared/cinta.js';
 import type { AnimalView, PersonView, Tile, WorldView } from '../../shared/types.js';
 import { CHUNK_SIZE } from '../../world/terrain.js';
 
 export type { DensidadCinta } from '../../shared/cinta.js';
-/** Qué conserva cada nivel, declarado para que el cliente diga el alcance en vez de inventar ceros. */
-export const NIVEL_CONSERVA: Record<Nivel, string> = {
-  0: 'detalle completo',
-  1: 'identidad, posición, terreno bandeado, craftFocus y resumen liviano de técnica (recetas sin pasos, proceso sin pasos); sin telemetría corporal',
-  2: 'identidad, posición, terreno, craftFocus, densidades, stats, tecnicaMundo y resumen de chemistry; sin cuerpos ni teselas detalladas',
-  3: 'solo notables, densidades, stats y tecnicaMundo; sin teselas',
-  4: 'sin personas, densidades, stats y tecnicaMundo; sin teselas',
-};
+/** Qué conserva cada nivel: la descripción compartida de `shared/cinta.ts`, sin deriva entre servidor y cliente. */
+export const NIVEL_CONSERVA: Record<Nivel, string> = DESCRIPCION_NIVEL;
 
 type Reducible<T, K extends keyof T> = Pick<T, K> & Partial<T>;
 

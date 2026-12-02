@@ -5,7 +5,14 @@
  * por este campo. No viaja en el guardado: solo el WeakMap de la arena viva.
  */
 import type { ReaccionObservada } from '../../shared/reaccion-observada.js';
-import type { ArenaMateria, LoteRef, Reaccion } from './tipos.js';
+import { PAGE_CELLS, PAGE_SIDE } from '../soa/region.js';
+import { Rol, type ArenaMateria, type LoteRef, type Reaccion } from './tipos.js';
+
+/** Lo que la arena concreta sabe de un lote al aplicar: su celda y su rol (`ArenaLotes.muestra`). */
+type UbicacionReaccion = Pick<ReaccionObservada, 'celda' | 'rol' | 'x' | 'y' | 'alcance'>;
+type MuestraLote = { ubicacionReaccion?: (l: LoteRef) => UbicacionReaccion; muestra?: (l: LoteRef) => { celda: number; rol: Rol } };
+/** Terreno mínimo para convertir una celda de arena en coordenadas del mundo. */
+export interface TerrenoUbicacion { paginaX?: Int32Array; paginaY?: Int32Array }
 
 /** Igual que `ESTADISTICAS_CARAS_CADA_TICKS`. El test de muestra lo comprueba contra esa constante. */
 export const VENTANA_MUESTRA_REACCION = 200;
@@ -45,9 +52,42 @@ export function reaccionPublicada(mundo: object | undefined): ReaccionObservada 
 
 export function anotarReaccionAplicada(arena: ArenaMateria, reaccion: Reaccion, veces: number, lote: LoteRef, tick: number): void {
   if (!(veces > 0) || !muestraAbierta(arena, tick)) return;
-  const obs: ReaccionObservada = { tick, veces, a: reaccion.a, b: reaccion.b, nivel: reaccion.nivelT, lote };
+  // La celda y el rol se registran AHORA, al aplicar, desde la propia arena — nunca escaneando teselas al proyectar.
+  let ubicacion: UbicacionReaccion | undefined;
+  try {
+    const a = arena as MuestraLote;
+    if (a.ubicacionReaccion) ubicacion = a.ubicacionReaccion(lote);
+    else {
+      const m = a.muestra?.(lote);
+      if (m && Number.isSafeInteger(m.celda)) ubicacion = { celda: m.celda, rol: m.rol };
+    }
+  } catch { /* lote ya liberado: la observación queda sin celda, como antes */ }
+  const obs: ReaccionObservada = { tick, veces, a: reaccion.a, b: reaccion.b, nivel: reaccion.nivelT, lote, ...ubicacion };
   muestra.set(arena, obs);
   anotarEnHistorial(historial, arena, obs);
+}
+
+/**
+ * Los depósitos de aire, mar y cielo pertenecen a toda la página. Sus coordenadas identifican la página
+ * con su origen. Los demás lotes con celda usan el desplazamiento dentro de ella.
+ */
+export function coordenadasReaccion(celda: number, rol: number | undefined, terreno: TerrenoUbicacion): Pick<ReaccionObservada, 'x' | 'y' | 'alcance'> | undefined {
+  if (celda < 0) return undefined;
+  const pagina = Math.floor(celda / PAGE_CELLS), px = terreno.paginaX?.[pagina], py = terreno.paginaY?.[pagina];
+  if (px === undefined || py === undefined) return undefined;
+  const x = px * PAGE_SIDE, y = py * PAGE_SIDE;
+  if (rol === Rol.Aire || rol === Rol.Mar || rol === Rol.Cielo) return { x, y, alcance: 'pagina' };
+  const local = celda % PAGE_CELLS;
+  return { x: x + local % PAGE_SIDE, y: y + Math.floor(local / PAGE_SIDE), alcance: 'lote' };
+}
+
+export function ubicarReaccion(obs: ReaccionObservada, terreno: TerrenoUbicacion): ReaccionObservada {
+  if (obs.celda === undefined || obs.x !== undefined) return obs;
+  const ubicacion = coordenadasReaccion(obs.celda, obs.rol, terreno);
+  return ubicacion ? { ...obs, ...ubicacion } : obs;
+}
+export function ubicarReacciones(lista: readonly ReaccionObservada[], terreno: TerrenoUbicacion): ReaccionObservada[] {
+  return lista.slice(0, MAX_REACCIONES).map(o => ubicarReaccion(o, terreno));
 }
 
 /**

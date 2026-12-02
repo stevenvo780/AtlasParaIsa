@@ -142,4 +142,7 @@ test('escuchaFicha: barra propia junto a la de sus progenitores; si falta, la se
   assert.match(html, /data-escucha-ahora/);
   hija.genome = { ...hija.genome, parents: ['s', 'alguien-lejos'] };
   assert.match(escuchaFicha(hija, view), /fuera de esta vista/);
+  const sinGenoma = escuchaFicha({ ...hija, genome: undefined }, view);
+  assert.match(sinGenoma, /data-dato-ausente="no-grabado"[^>]*>Sin dato para «Progenitores»/);
+  assert.doesNotMatch(sinGenoma, /Población inicial/);
 });

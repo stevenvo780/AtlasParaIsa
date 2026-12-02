@@ -548,6 +548,18 @@ export function paintMaterialShelter(g: CanvasRenderingContext2D, forma: number,
   px(g, izq + 1, alero, ancho - 2, 1, 'rgba(255,243,205,.20)');
 }
 
+/** Solo las piezas realmente colocadas de una obra en curso: un bloque por pieza, con su forma y sustancia, sin tejado ni muros inventados. */
+export function paintPiezasColocadas(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string): void {
+  for (const pz of s.piezas ?? []) {
+    const f = formaDeCodigo(pz.forma);
+    const w = Math.max(3, Math.min(ART - 4, Math.round(f.largo * ART))), h = Math.max(2, Math.min(6, Math.round(f.grueso * ART) + 2));
+    const ox = pz.x * ART + Math.round((ART - w) / 2), base = pz.y * ART + 13;
+    g.fillStyle = 'rgba(20,34,26,.28)'; g.fillRect(ox, base - 1, w, 2);
+    g.fillStyle = colorDe(pz.principal); g.fillRect(ox, base - 1 - h, w, h);
+    g.fillStyle = 'rgba(255,243,205,.25)'; g.fillRect(ox, base - 1 - h, w, 1);
+  }
+}
+
 /**
  * Una obra desde sus piezas reales (V26): por cada celda de la huella, cimiento, muro y cubierta con el color
  * de la sustancia principal de sus piezas. `condition` continua: grietas ∝ desgaste, tejado hundido si < 0,3
@@ -558,39 +570,48 @@ export function paintStructureFromPieces(g: CanvasRenderingContext2D, s: Extende
   const cells = footprintCells(s);
   const piezas = s.piezas ?? [];
   const condition = clamp01(s.condition);
-  const ruina = condition < 0.15 && piezas.length > 0;
+  const ruina = condition < 0.15 && piezas.length > 0 && s.faseObra?.terminada !== false;
   const porCelda = new Map<string, LoteVisible[]>();
   for (const pz of piezas) { const k = `${pz.x},${pz.y}`; const l = porCelda.get(k) ?? []; l.push(pz); porCelda.set(k, l); }
   for (const cell of cells) {
     const ox = cell.x * ART, oy = cell.y * ART, base = oy + 13;
-    const propias = porCelda.get(`${cell.x},${cell.y}`) ?? [];
-    // Sin piezas en esta celda, las del ancla describen la obra 1×1.
-    const utiles = propias.length ? propias : (cells.length === 1 ? piezas : []);
+    const propias = porCelda.get(`${cell.x},${cell.y}`);
+    // Una celda sin pieza colocada es pendiente: nunca se cubre con cimiento, muro ni tejado.
+    if (!propias?.length) continue;
     if (ruina) {
       // Montón: las piezas vuelven al suelo, sin edificio fantasma.
-      utiles.slice(0, 6).forEach((pz, i) => {
+      propias.slice(0, 6).forEach((pz, i) => {
         g.fillStyle = colorDe(pz.principal);
         g.fillRect(ox + 2 + (i % 3) * 4, base - 2 - Math.floor(i / 3) * 3, 3, 2);
       });
       continue;
     }
-    const dominante = utiles.reduce<LoteVisible | undefined>((m, pz) => (!m || pz.masa > m.masa ? pz : m), undefined);
-    const muro = dominante ? colorDe(dominante.principal) : K.wall;
-    const caliente = utiles.some(pz => pz.T > 320) || (s.components.includes('hearth') && utiles.some(pz => pz.T > 300));
-    // Cimiento, muro y cubierta por celda.
-    g.fillStyle = K.stoneShade; g.fillRect(ox + 1, base - 2, ART - 2, 2);
-    g.fillStyle = muro; g.fillRect(ox + 2, base - 9, ART - 4, 7);
-    g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(ox + 2, base - 3, ART - 4, 1);
-    const hundido = condition < 0.3 ? 2 : 0;
-    g.fillStyle = dominante && utiles.some(pz => { const f = formaDeCodigo(pz.forma); return f.grueso < 0.1; }) ? colorDe(dominante.principal) : K.roof;
-    g.beginPath(); g.moveTo(ox, base - 9 + hundido); g.lineTo(ox + ART / 2, base - 14 + hundido); g.lineTo(ox + ART, base - 9 + hundido); g.closePath(); g.fill();
-    // Puerta en el frente sur de la celda ancla.
-    if (cell.x === s.x && cell.y === s.y) { g.fillStyle = K.door; g.fillRect(ox + ART / 2 - 2, base - 6, 4, 6); }
+    let muro = propias[0]!, cubierta: LoteVisible | undefined, areaCubierta = 0;
+    for (const pieza of propias) {
+      if (pieza.masa > muro.masa) muro = pieza;
+      const forma = formaDeCodigo(pieza.forma), area = forma.largo * forma.ancho;
+      if (area > areaCubierta && forma.grueso < Math.min(forma.largo, forma.ancho) * .28) {
+        cubierta = pieza; areaCubierta = area;
+      }
+    }
+    const caliente = propias.some(pz => pz.T > (s.components.includes('hearth') ? 300 : 320));
+    const formaMuro = figuraDeLote(muro), anchoMuro = Math.max(6, Math.min(ART - 4, formaMuro.largo));
+    const altoMuro = Math.max(4, Math.min(9, formaMuro.alto + 3)), xMuro = ox + (ART - anchoMuro) / 2;
+    g.fillStyle = colorDe(muro.principal); g.fillRect(xMuro, base - altoMuro, anchoMuro, altoMuro);
+    g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(xMuro, base - 2, anchoMuro, 2);
+    if (cubierta) {
+      const anchoCubierta = Math.max(anchoMuro, Math.min(ART, figuraDeLote(cubierta).largo));
+      const alero = base - altoMuro + Math.round(Math.max(0, .3 - condition) * 12);
+      const izq = ox + (ART - anchoCubierta) / 2;
+      g.fillStyle = colorDe(cubierta.principal);
+      g.beginPath(); g.moveTo(izq, alero); g.lineTo(ox + ART / 2, alero - Math.max(2, anchoCubierta / 4)); g.lineTo(izq + anchoCubierta, alero); g.closePath(); g.fill();
+    }
+    if (cell.x === s.x && cell.y === s.y) { g.fillStyle = K.door; g.fillRect(ox + ART / 2 - 2, base - Math.min(6, altoMuro - 1), 4, Math.min(6, altoMuro - 1)); }
     if (caliente) { g.fillStyle = K.stoneShade; g.fillRect(ox + ART - 5, base - 17, 3, 4); }
     // Grietas proporcionales al desgaste (continuas, no 3 cubetas).
     const grietas = Math.round((1 - condition) * 6);
     g.fillStyle = 'rgba(20,12,8,.55)';
-    for (let i = 0; i < grietas; i++) g.fillRect(ox + 3 + ((i * 5 + cell.x) % 10), base - 8 + (i % 4), 1, 2);
+    for (let i = 0; i < grietas; i++) g.fillRect(xMuro + 1 + ((i * 5 + Math.abs(cell.x)) % (anchoMuro - 2)), base - altoMuro + (i % (altoMuro - 2)), 1, 2);
   }
 }
 

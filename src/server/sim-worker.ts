@@ -1,4 +1,6 @@
-import { aplicarVistasV23, teselasV23DelCorte, progresoConstruccion, projectChemistry, projectPaving } from '../world/proyeccion.js';
+import { aplicarVistasV23, enriquecerReaccion, enriquecerReacciones, teselasV23DelCorte, progresoConstruccion, projectChemistry, projectPaving } from '../world/proyeccion.js';
+import { reaccionesObservadasDe } from '../world/materia/reaccion-observada.js';
+import { tecnicaMundoDe } from '../world/statistics.js';
 import { publicGeologyKey } from '../shared/chemistry.js';
 import { PROTOCOL_VERSION, type PersonView, type Tile, type Viewport, type WorldView } from '../shared/types.js';
 import type { TechnologyState } from '../shared/technology.js';
@@ -126,6 +128,7 @@ interface MirrorProjection {
   quantize?: boolean;
   v23?: boolean;
   stats?: WorldView['stats'];
+  tecnicaMundo?: WorldView['tecnicaMundo'] | null;
 }
 export function projectMirrorWorld(world: World, viewport?: Viewport, context: WorldContext = worldContext(world)): WorldView {
   return projectMirror(world, context, {});
@@ -192,6 +195,18 @@ function projectMirror(world: World, context: WorldContext, options: MirrorProje
   };
   if (ctx) for (const gancho of ganchos) gancho.mundo?.(ctx, view);
   else if (options.v23) aplicarVistasV23(world, view);
+  if (ctx) {
+    // El espejo comparte el mismo historial proyectado que la proyección viva: reacción ubicada y últimas 8.
+    if (view.reaccionObservada) view.reaccionObservada = enriquecerReaccion(ctx, view.reaccionObservada);
+    const materia = (ctx as { materia?: Parameters<typeof reaccionesObservadasDe>[0] }).materia;
+    if (materia) {
+      const lista = reaccionesObservadasDe(materia);
+      if (lista.length) view.reacciones = enriquecerReacciones(ctx, lista);
+      else if (view.reaccionObservada) view.reacciones = [view.reaccionObservada];
+    }
+  }
+  const tecnicaMundo = options.tecnicaMundo === undefined && options.v23 ? tecnicaMundoDe(world) : options.tecnicaMundo;
+  if (tecnicaMundo) view.tecnicaMundo = tecnicaMundo;
   return view;
 }
 
@@ -475,8 +490,9 @@ export function createTileObserver(opciones: { v23?: boolean } = {}) {
  * so resting inhabitants and hundreds of grazing fauna don't rewrite unchanged entities on every delta
  * tick.
  */
-export function projectTapeFrame(world: World, runtime: RuntimeStats, instanceId: string | undefined, tiles: Tile[], stats?: WorldView['stats']): WorldView {
-  const view = projectMirror(world, worldContext(world), { quantize: true, v23: true, stats });
+export function projectTapeFrame(world: World, runtime: RuntimeStats, instanceId: string | undefined, tiles: Tile[], stats?: WorldView['stats'],
+  tecnicaMundo?: WorldView['tecnicaMundo'] | null): WorldView {
+  const view = projectMirror(world, worldContext(world), { quantize: true, v23: true, stats, tecnicaMundo });
   if (instanceId !== undefined) view.instanceId = instanceId;
   view.performance = { ...runtime };
   // Consume synchronously: postMessage clones the live structures exactly once before the next step.

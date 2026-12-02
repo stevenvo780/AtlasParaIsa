@@ -31,12 +31,12 @@ export function tecnicaGrabada(world: WorldView, nivel: Nivel | null, esperaCint
   const totals = world.stats?.totals;
   const bloqueMundo = `<section class="stats-section" data-oficios-alcance="mundo"><h3>Oficios · mundo entero</h3>${totals
     ? `<div class="stats-grid">${statCard('Trueques', number(totals.trade), 'Acumulado del mundo')}
-      ${statCard('Ayuda en obras', number(totals.constructionHelp), 'Acumulado del mundo · solo obra')}
+      ${statCard('Ayuda en obras y cacerías', number(totals.constructionHelp), 'Contador histórico mixto del mundo')}
       ${statCard('Cazas', number(totals.hunts), 'Acumulado del mundo')}
       ${statCard('Cultivos', number(totals.cultivations), 'Acumulado del mundo')}
       ${statCard('Cooperaciones', number(totals.cooperation), 'Acumulado del mundo')}</div>
       <p class="stats-note">Alcance: todo el mundo (contadores acumulados del motor), no esta cámara.</p>`
-    : `<p class="stats-empty">${datoAusente(resumida ? 'nivel-resumido' : 'no-grabado', 'Los contadores del mundo')}</p>`}</section>`;
+    : `<p class="stats-empty">${datoAusente('no-grabado', 'Los contadores del mundo')}</p>`}</section>`;
 
   const tm = world.tecnicaMundo;
   const bloqueGlobal = `<section class="stats-section" data-oficios-alcance="tecnica-global"><h3>Técnica V23 · mundo entero</h3>${tm
@@ -45,7 +45,7 @@ export function tecnicaGrabada(world: WorldView, nivel: Nivel | null, esperaCint
       ${statCard('Procesos en curso', number(tm.procesosEnCurso), 'En todo el mundo')}
       ${statCard('Intentos', number(tm.intentos), 'Acumulado de las personas vivas')}</div>
       <p class="stats-note">Alcance: mundo entero, medido en el paso ${number(tm.tick)} (cadencia de 200 pasos)${tm.porGeneracion.length ? ` · por generación: ${tm.porGeneracion.map(([g, n]) => `G${number(g)}: ${number(n)}`).join(' · ')}` : ''}.</p>`
-    : `<p class="stats-empty">${datoAusente(resumida ? 'nivel-resumido' : world.materia || world.sustancias?.length ? 'no-grabado' : 'ley-apagada', 'El agregado global de técnica')}</p>`}</section>`;
+    : `<p class="stats-empty">${datoAusente('no-grabado', 'El agregado global de técnica')}</p>`}</section>`;
 
   const evidencia = fichas
     ? `<p class="stats-note">Alcance: esta cámara. La cámara muestra ${number(fichas)} fichas de técnica; las cifras de este bloque son solo de esas fichas.</p>

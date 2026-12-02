@@ -2,7 +2,8 @@
 import type { Nivel } from '../shared/cinta.js';
 import type { AnimalView, CommunityView, PersonView, StructureView, WorldStats, WorldView } from '../shared/types.js';
 import type { TecnicaVisible } from '../shared/tecnica-visible.js';
-import { esc, number, percentage } from './ui-catalog.js';
+import { datoAusente, esc, number, percentage } from './ui-catalog.js';
+import type { CausaAusencia } from '../shared/types.js';
 import { censoDe } from './censo-view.js';
 import type { WorldDirectoryResponse } from '../shared/worldmap.js';
 import type { EstadoSalud, LuzSalud } from './panel-motor.js';
@@ -95,11 +96,17 @@ function oficiosKpi(world: WorldView | null, esperaCinta: boolean): TelemetryKpi
       fichas++;
       if (tieneRecetas(tecnicaVista)) habitantesConRecetas++;
     }
-    if (world.tecnicaMundo || usaTecnicaGrabada(world, fichas, esperaCinta)) {
+    if (world.tecnicaMundo) {
       const tm = world.tecnicaMundo;
-      return { nav, label, value: tm ? `${number(tm.conRecetas)} en el mundo · ${number(habitantesConRecetas)} en cámara` : fichas ? `${number(habitantesConRecetas)} hab. con recetas en cámara` : 'Sin fichas en cámara',
-        summary: tm ? `Mundo entero (paso ${number(tm.tick)}) · esta cámara${world.reaccionObservada ? ' · reacción observada' : ''}` : `En esta cámara${world.reaccionObservada ? ' · reacción observada' : ''}`,
-        detail: `${tm ? `Mundo: ${number(tm.recetasRecordadas)} recetas distintas, ${number(tm.procesosEnCurso)} procesos. ` : ''}${fichas ? `Cámara: recuento sobre ${number(fichas)} fichas de técnica recibidas.` : 'La vista recibida no incluye fichas de técnica en cámara.'} Abrir Mundo › Oficios.` };
+      // Alcance en el propio valor; el 0 de cámara solo se dice si hay fichas que lo midan (dato omitido ≠ 0 observado).
+      return { nav, label, value: `${number(tm.conRecetas)} en el mundo · ${fichas ? `${number(habitantesConRecetas)} en cámara` : 'cámara sin fichas'}`,
+        summary: `Mundo entero (paso ${number(tm.tick)})${world.reaccionObservada ? ' · reacción observada' : ''}`,
+        detail: `Mundo: ${number(tm.recetasRecordadas)} recetas distintas, ${number(tm.procesosEnCurso)} procesos en curso. ${fichas ? `Cámara: recuento sobre ${number(fichas)} fichas de técnica recibidas.` : 'En cámara no llegaron fichas de técnica: su 0 no está medido.'} Abrir Mundo › Oficios.` };
+    }
+    if (usaTecnicaGrabada(world, fichas, esperaCinta)) {
+      return { nav, label, value: fichas ? `${number(habitantesConRecetas)} hab. con recetas` : 'Sin fichas',
+        summary: `En esta vista${world.reaccionObservada ? ' · reacción observada' : ''}`,
+        detail: `${fichas ? `Recuento sobre ${number(fichas)} fichas de técnica recibidas.` : 'La vista recibida no incluye fichas de técnica.'} Abrir Mundo › Oficios.` };
     }
   }
   const recipes = world?.technology?.dynamics.recipes;
@@ -145,8 +152,8 @@ export function renderTelemetry(world: WorldView | null): string {
   return telemetryKpis(world).map(kpi => `<button type="button" class="hud-kpi${kpi.nav === 'people' ? ' hud-kpi-primary' : ''}" data-hud-nav="${kpi.nav}" title="${esc(kpi.detail)}" aria-label="${esc(`${kpi.label}: ${kpi.value}. ${kpi.summary ?? ''} ${kpi.detail}`)}"><span>${esc(kpi.label)}</span><strong data-hud-value>${esc(kpi.value)}</strong><small data-hud-extra>${esc(kpi.summary ?? '')}</small></button>`).join('');
 }
 
-function facts(entries: [string, string][]): string {
-  return `<div class="telemetry-facts">${entries.map(([label, value]) => `<span>${esc(label)}<strong>${esc(value)}</strong></span>`).join('')}</div>`;
+function facts(entries: [string, string | undefined][], ausencia: CausaAusencia = 'no-grabado'): string {
+  return `<div class="telemetry-facts">${entries.map(([label, value]) => `<span>${esc(label)}<strong>${value === undefined ? datoAusente(ausencia, label) : esc(value)}</strong></span>`).join('')}</div>`;
 }
 function section(title: string, body: string, scope?: string): string {
   return `<section class="stats-section telemetry-section"><h3 class="section-title">${esc(title)}</h3>${scope ? `<p class="stats-note">${esc(scope)}</p>` : ''}${body}</section>`;
@@ -263,22 +270,28 @@ export function renderPersonTelemetry(p: PersonView): string {
     + (p.craftFocus || p.craftTint ? section('Oficio emergente', `${swatch(p.craftTint)}<strong>${esc(p.craftFocus ?? 'Práctica material')}</strong>`) : '')
     + personCompoundsSection(p) + habilidades;
 }
-export function renderAnimalTelemetry(animal: AnimalView & { reproductiveReserve?: number }): string {
+export function renderAnimalTelemetry(animal: AnimalView & { reproductiveReserve?: number }, causaAusencia: CausaAusencia = 'no-grabado'): string {
   const reserve = animal.reproReserve ?? animal.reproductiveReserve;
+  const decimal = (valor: number | undefined) => finite(valor) ? number(valor, 2) : undefined;
+  const fraccion = (valor: number | undefined) => finite(valor) ? percentage(valor) : undefined;
   return section('Genética y estado', facts([
-    ['Velocidad', number(animal.genes.speed, 2)], ['Percepción', number(animal.genes.perception, 2)], ['Metabolismo', number(animal.genes.metabolism, 2)],
-    ['Carnivoría', number(animal.genes.carnivory, 2)], ['Agua · eficiencia', number(animal.genes.waterEfficiency, 2)], ['Camuflaje', number(animal.genes.camouflage, 2)],
-    ['Edad', `${number(animal.age)} pasos`], ['Generación', `G${number(animal.generation)}`], ['Progenitores', animal.parents.length ? animal.parents.join(' · ') : 'Primera generación registrada'],
-    ...(reserve === undefined ? [] : [['Reserva reproductiva', number(reserve, 3)] as [string, string]]),
-  ])) + (animal.morphology ? section('Morfología evolutiva', facts([
-    ['Cautela', percentage(animal.morphology.caution)], ['Tamaño', percentage(animal.morphology.size)],
-    ['Pelaje', percentage(animal.morphology.coat)], ['Defensa', percentage(animal.morphology.defense)],
-  ])) : '') + section('Habituación / Mansedumbre',
-    facts([['Estado', finite(animal.habituation) ? animal.habituation >= .75 ? 'Manso · aprovechable sin caza' : animal.habituation >= .45 ? 'Habituándose' : 'Salvaje' : 'Sin dato'], ['Cuidados', number(animal.tends)]])
+    ['Velocidad', decimal(animal.genes?.speed)], ['Percepción', decimal(animal.genes?.perception)], ['Metabolismo', decimal(animal.genes?.metabolism)],
+    ['Carnivoría', decimal(animal.genes?.carnivory)], ['Agua · eficiencia', decimal(animal.genes?.waterEfficiency)], ['Camuflaje', decimal(animal.genes?.camouflage)],
+    ['Edad', finite(animal.age) ? `${number(animal.age)} pasos` : undefined], ['Generación', finite(animal.generation) ? `G${number(animal.generation)}` : undefined],
+    ['Progenitores', animal.parents ? animal.parents.join(' · ') || 'Primera generación registrada' : undefined],
+    ...(finite(reserve) ? [['Reserva reproductiva', number(reserve, 3)] as [string, string]] : []),
+  ], causaAusencia)) + (animal.morphology ? section('Morfología evolutiva', facts([
+    ['Cautela', fraccion(animal.morphology.caution)], ['Tamaño', fraccion(animal.morphology.size)],
+    ['Pelaje', fraccion(animal.morphology.coat)], ['Defensa', fraccion(animal.morphology.defense)],
+  ], causaAusencia)) : '') + section('Habituación / Mansedumbre',
+    facts([['Estado', finite(animal.habituation) ? animal.habituation >= .75 ? 'Manso · aprovechable sin caza' : animal.habituation >= .45 ? 'Habituándose' : 'Salvaje' : undefined], ['Cuidados', finite(animal.tends) ? number(animal.tends) : undefined]], causaAusencia)
     + (finite(animal.habituation) ? `<meter aria-label="Habituación / Mansedumbre" min="0" max="1" value="${Math.max(0, Math.min(1, animal.habituation))}">${esc(percentage(animal.habituation))}</meter>` : ''), 'Habituación aprendida en vida; la morfología es heredable.');
 }
-export function renderTileTelemetry(tile: WorldView['tiles'][number], seed?: number): string {
-  return facts([['Estado del cultivo', cropLabels[cropStage(tile.cultivation)]], ['Crecimiento', percentage(tile.growth)]]) + roadSection(tile) + geologySection(tile, seed);
+export function renderTileTelemetry(tile: WorldView['tiles'][number], seed?: number, causaAusencia: CausaAusencia = 'no-grabado'): string {
+  const resumida = causaAusencia === 'nivel-resumido';
+  const cultivo = resumida && !finite(tile.cultivation) ? undefined : cropLabels[cropStage(tile.cultivation)];
+  const camino = resumida && !finite(tile.traffic) && !finite(tile.paved) ? facts([['Camino', undefined]], causaAusencia) : roadSection(tile);
+  return facts([['Estado del cultivo', cultivo], ['Crecimiento', finite(tile.growth) ? percentage(tile.growth) : undefined]], causaAusencia) + camino + geologySection(tile, seed);
 }
 
 /* ------------------------------------------------------------------ */

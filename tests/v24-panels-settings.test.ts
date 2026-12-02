@@ -17,6 +17,11 @@ test('clampPanelRect deja intacto un rectángulo válido', () => {
   assert.deepEqual(clampPanelRect({ x: 100, y: 80, width: 400, height: 300 }, VP), { x: 100, y: 80, width: 400, height: 300 });
 });
 
+test('clampPanelRect respeta la cabecera y la navegación al restaurar una ventana alta en tablet', () => {
+  const rect = clampPanelRect({ x: 24, y: 88, width: 912, height: 640 }, { width: 960, height: 800, top: 228, bottom: 92 });
+  assert.deepEqual(rect, { x: 24, y: 228, width: 912, height: 480 });
+});
+
 test('clampPanelRect mantiene el panel dentro del viewport', () => {
   assert.deepEqual(clampPanelRect({ x: -50, y: -9, width: 400, height: 300 }, VP), { x: 0, y: 0, width: 400, height: 300 });
   assert.deepEqual(clampPanelRect({ x: 1200, y: 700, width: 400, height: 300 }, VP), { x: 880, y: 420, width: 400, height: 300 });

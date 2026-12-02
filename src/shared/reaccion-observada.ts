@@ -16,4 +16,9 @@ export interface ReaccionObservada {
   /** Celda del lote, si la proyección pudo localizarla. Ausente = no localizada, nunca 0,0. */
   x?: number;
   y?: number;
+  /** Celda de arena del lote registrada al aplicar la reacción (sin escaneos en la proyección). */
+  celda?: number;
+  /** Rol del lote al aplicar; el aire se representa con alcance de página, no de una tesela. */
+  rol?: number;
+  alcance?: 'lote' | 'pagina';
 }

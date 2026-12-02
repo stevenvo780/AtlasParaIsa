@@ -694,11 +694,13 @@ export function cooperate(world: World, person: Person, emit: Emit): boolean {
   const enCeldaDeObra = opportunity.kind === 'site' && ley(world, 'obra') && !!opportunity.siteCell;
   if (enCeldaDeObra ? distance(person, opportunity.siteCell!) > 0.5 : distanciaAlOtro(world, person, opportunity.person) > 1.5) return false;
   const other = opportunity.person; let detail = '', helperPaid = false;
+  let celdaAyuda: { x: number; y: number } | undefined;
   if (opportunity.kind === 'site' && ley(world, 'obra')) {
     const structure = world.structures.find(s => s.id === opportunity.siteId);
     if (!structure || !contribuirAyudaObraMaterial(world, person, structure, emit)) return false;
     // El cuerpo ya pagó el trabajo (`pagar`): sin segundo cobro escalar.
     helperPaid = true; count(world, 'constructionHelp');
+    celdaAyuda = opportunity.siteCell;
     detail = `Colocó piezas con su propio trabajo en la obra compartida ${structure.name}.`;
   } else if (opportunity.kind === 'site') {
     const structure = world.structures.find(s => s.id === opportunity.siteId), site = structure?.site;
@@ -709,6 +711,7 @@ export function cooperate(world: World, person: Person, emit: Emit): boolean {
     person.work += paid;
     if (!contributeConstruction(world, person, structure, emit)) return false;
     helperPaid = paid > 0; count(world, 'constructionHelp');
+    celdaAyuda = structure;
     detail = `Entregó materiales y trabajo pagado en la obra compartida ${structure.name}.`;
   } else if (opportunity.kind === 'supply') {
     const material = opportunity.supplyMaterial ?? (other.materials.wood < partnerConstructionCost(world, other).wood && person.materials.wood > 0 ? 'wood' : 'stone');
@@ -758,7 +761,12 @@ export function cooperate(world: World, person: Person, emit: Emit): boolean {
   }
   person.lastSocial = world.tick;
   if (!helperPaid) { person.energy = clamp(person.energy - 0.005); person.fatigue = clamp(person.fatigue + 0.004); }
-  if (ley(world, 'intentos')) return cooperarPorLado(world, person, other, opportunity.kind, detail, emit);
+  const suceso: Omit<ChronicleEvent, 'id' | 'tick'> = {
+    kind: 'cooperation', actors: [person.id, other.id], x: celdaAyuda?.x ?? person.x, y: celdaAyuda?.y ?? person.y,
+    source: 'simulation', text: `${person.name} cooperó con ${other.name}. ${detail}`,
+    cause: `Estrategia ${opportunity.kind}; ${celdaAyuda ? 'celda de obra registrada; ' : ''}recursos o trabajo transferidos realmente; confianza reforzada y prácticas locales aproximadas.`,
+  };
+  if (ley(world, 'intentos')) return cooperarPorLado(world, person, other, suceso, detail, emit);
   bond(world, person, other, 0.12); count(world, 'cooperation');
   const derivaCultural = paramsOf(world).social.derivaCultural;
   if (paramsOf(world).social.acuerdosMateriales) {
@@ -771,14 +779,14 @@ export function cooperate(world: World, person: Person, emit: Emit): boolean {
     other.culture.openness = clamp(other.culture.openness + opennessDelta);
   }
   const group = world.communities.find(c => c.id === person.communityId); if (group) group.cooperation++;
-  const event = emit({ kind: 'cooperation', actors: [person.id, other.id], x: person.x, y: person.y, source: 'simulation', text: `${person.name} cooperó con ${other.name}. ${detail}`, cause: `Estrategia ${opportunity.kind}; recursos o trabajo transferidos realmente; confianza reforzada y prácticas locales aproximadas.` });
+  const event = emit(suceso);
   for (const p of [person, other]) { p.experiences.push({ tick: world.tick, text: detail, causeId: event.id, placeId: '' }); p.experiences = p.experiences.slice(-8); p.recentMemory = detail; }
   return true;
 }
 
 /** Cierre social de `cooperate` con `v23.intentos`: lo mismo que la ley de hoy, pero al otro solo le llega un Vincular
  * (vínculo, cultura, resultado del acuerdo y la experiencia vivida). */
-function cooperarPorLado(world: World, person: Person, other: Person, kind: Opportunity['kind'], detail: string, emit: Emit): boolean {
+function cooperarPorLado(world: World, person: Person, other: Person, suceso: Omit<ChronicleEvent, 'id' | 'tick'>, detail: string, emit: Emit): boolean {
   count(world, 'cooperation');
   const extra: EfectoSocial = {}, derivaCultural = paramsOf(world).social.derivaCultural;
   if (paramsOf(world).social.acuerdosMateriales) {
@@ -789,7 +797,7 @@ function cooperarPorLado(world: World, person: Person, other: Person, kind: Oppo
     extra.cultura = [0, 0, opennessDelta];
   }
   const group = world.communities.find(c => c.id === person.communityId); if (group) group.cooperation++;
-  const event = emit({ kind: 'cooperation', actors: [person.id, other.id], x: person.x, y: person.y, source: 'simulation', text: `${person.name} cooperó con ${other.name}. ${detail}`, cause: `Estrategia ${kind}; recursos o trabajo transferidos realmente; confianza reforzada y prácticas locales aproximadas.` });
+  const event = emit(suceso);
   person.experiences.push({ tick: world.tick, text: detail, causeId: event.id, placeId: '' }); person.experiences = person.experiences.slice(-8); person.recentMemory = detail;
   extra.experiencia = { texto: detail, causa: event.id };
   vincularPorLado(world, person, other, 0.12, extra);

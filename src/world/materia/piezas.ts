@@ -304,7 +304,8 @@ const SELLO_Q = new Float64Array(16);
 export function selloObra(c: CtxLeyMateria, s: StructureView): string {
   const obra = estadoObra(s);
   if (!obra) return '';
-  let sello = `${obra.piezas.length}`;
+  let sello = `${obra.piezas.length}:${obra.terminada}:${obra.pendiente?.x},${obra.pendiente?.y}`;
+  for (const celda of s.cells ?? []) sello += `|${celda.x},${celda.y}`;
   for (const p of obra.piezas) {
     if (!c.materia.propio(p.lote)) { sello += `|${p.lote}:ajeno`; continue; }
     const n = c.materia.especies(p.lote, SELLO_IDS, SELLO_Q);
@@ -314,12 +315,29 @@ export function selloObra(c: CtxLeyMateria, s: StructureView): string {
   return sello;
 }
 
+/** Fase material explícita: qué celdas ya tienen pieza y cuáles siguen pendientes (la pendiente en curso incluida). */
+export function faseObraDe(s: StructureView): StructureView['faseObra'] {
+  const obra = estadoObra(s);
+  if (!obra) return undefined;
+  const colocadas = new Set(obra.piezas.map(p => `${p.x},${p.y}`));
+  const pendientes: { x: number; y: number }[] = [];
+  for (const cell of s.cells ?? [{ x: s.x, y: s.y }]) {
+    if (!colocadas.has(`${cell.x},${cell.y}`)) pendientes.push({ x: cell.x, y: cell.y });
+  }
+  if (obra.pendiente && !colocadas.has(`${obra.pendiente.x},${obra.pendiente.y}`)
+    && !pendientes.some(p => p.x === obra.pendiente!.x && p.y === obra.pendiente!.y)) {
+    pendientes.push({ x: obra.pendiente.x, y: obra.pendiente.y });
+  }
+  return { terminada: obra.terminada, pendientes };
+}
+
 /** Vista lenta de una obra: las piezas reales de sus lotes. Sin obra material, la estructura cruda. */
 export function vistaEstructuraLenta(c: CtxLeyMateria, s: StructureView): StructureView {
   const obra = estadoObra(s);
   if (!obra) return s;
   const piezas = piezasVisibles(c, s);
-  return piezas.length || s.piezas !== undefined ? { ...s, piezas } : s;
+  const faseObra = faseObraDe(s);
+  return piezas.length || s.piezas !== undefined || faseObra ? { ...s, piezas, ...(faseObra ? { faseObra } : {}) } : s;
 }
 
 function piezasVisibles(c: CtxLeyMateria, s: StructureView): LoteVisible[] {
@@ -426,7 +444,8 @@ function proyectarObra(c: CtxLeyMateria, vista: WorldView): void {
   vista.structures = vista.structures.map(s => {
     const obra = obras.get(s.id);
     if (!obra) return s;
-    return { ...s, piezas: piezasVisibles(c, obra), water: stockObra(c, obra, 'agua'), food: stockObra(c, obra, 'comida') };
+    const faseObra = faseObraDe(obra);
+    return { ...s, piezas: piezasVisibles(c, obra), ...(faseObra ? { faseObra } : {}), water: stockObra(c, obra, 'agua'), food: stockObra(c, obra, 'comida') };
   });
 }
 

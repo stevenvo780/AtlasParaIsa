@@ -16,10 +16,11 @@ import { vistaEstructuraLenta } from '../../world/materia/piezas.js';
 import { leerReceta } from '../../world/materia/proceso.js';
 import { tecnicaVisible } from '../../shared/tecnica-visible.js';
 import type { ServicioQuimicoAuditable } from '../../world/materia/servicio.js';
+import { paramsOf } from '../../world/params.js';
 import { projectChemistry, VIEW_EVENTS, VIEW_MEMORIES } from '../../world/proyeccion.js';
 import { PAGE_SIDE } from '../../world/soa/region.js';
 import { residentFastAccess } from '../../world/soa/terreno.js';
-import { estadisticasFotograma, ESTADISTICAS_CARAS_CADA_TICKS, agregadoTecnicaMundo, type EstadisticasCaras } from '../../world/statistics.js';
+import { estadisticasFotograma, ESTADISTICAS_CARAS_CADA_TICKS, agregadoTecnicaMundo, reducirTecnicaMundo, type EstadisticasCaras } from '../../world/statistics.js';
 import { projectTechnology, type TechnologyActor } from '../../world/technology.js';
 import { analyzeTechnologyOrganization, type TechnologyOrganizationActor } from '../../world/technology-organization.js';
 import { tileLookup } from '../../world/tile-index.js';
@@ -115,7 +116,10 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
     corte(c, f, paginas, mundo = c.mundo) {
       const muestra = necesitaCaras(f.tick, f.epoca, f.completo) ? null : carasConfirmadas!.muestra;
       const { stats, caras } = estadisticasFotograma(mundo, muestra);
-      const vista = projectTapeFrame(mundo, runtime, instancia, [], stats);
+      const tecnicaMundo = paramsOf(mundo).v23.tecnica
+        ? muestra ? muestra.tecnicaMundo : agregadoTecnicaMundo(mundo.people, f.tick)
+        : undefined;
+      const vista = projectTapeFrame(mundo, runtime, instancia, [], stats, tecnicaMundo ?? null);
       // El mundo reunido no tiene el contexto del dueño: los ganchos no corren. La técnica, las piezas
       // y la reacción tienen que salir igual que en el emisor del dueño, en este mismo tick.
       const porPersona = new Map(mundo.people.map(p => [p.id, p]));
@@ -132,7 +136,6 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
         .sort((a, b) => b.tick - a.tick)[0];
       if (observada) vista.reaccionObservada = observada;
       if (vista.reaccionObservada && !vista.reacciones) vista.reacciones = [vista.reaccionObservada];
-      if (!vista.tecnicaMundo && caras.tecnicaMundo) vista.tecnicaMundo = caras.tecnicaMundo;
       const { version: _version, sequence: _sequence, tick: _tick, day: _day, phase: _fase, tiles: _tiles,
         people, animals, places, events, memories, communities, structures, blueprints, technology, organization,
         whispers, weather, ...cabecera } = vista;
@@ -142,7 +145,7 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
       globalesSiguientes = new Map();
       paginasSiguientes = new Set();
       estructurasSiguientes = new Set();
-      carasSiguientes = { muestra: caras, fotograma: f };
+      carasSiguientes = { muestra: { ...caras, tecnicaMundo }, fotograma: f };
       caminoSiguiente = 'reunido';
 
       function cambiar(clave: string, suceso: Suceso, baja: Suceso, esGlobal: boolean) {
@@ -257,7 +260,9 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
       const partes = lote.partes;
       const resumenes = partes.map(p => p.resumen!);
       const renovarCaras = necesitaCaras(f.tick, f.epoca, f.completo);
-      if (renovarCaras && !resumenes.every(r => r.diversidad !== undefined)) return null;
+      const hayTecnica = paramsOf(m).v23.tecnica;
+      if (renovarCaras && !resumenes.every(r => r.diversidad !== undefined
+        && (!hayTecnica || r.tecnicaMundo !== undefined))) return null;
 
       // Cruces de fauna admitidos en F6: comprobar antes de construir sucesos que toda página destino en `f.paginas`
       // fue diferida por su dueño (`paginasPendientesCruce`); si alguna llegó sin diferir, fallback fail-closed.
@@ -384,10 +389,13 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
         lifeStage.juvenile += st.lifeStage.juvenile; lifeStage.adult += st.lifeStage.adult;
         lifeStage.senescent += st.lifeStage.senescent; lifeStage.unknown += st.lifeStage.unknown;
       }
+      const tecnicaMundo = !hayTecnica ? undefined : renovarCaras
+        ? reducirTecnicaMundo(resumenes.map(r => r.tecnicaMundo!), f.tick)
+        : carasConfirmadas!.muestra.tecnicaMundo;
       const caras = renovarCaras
-        ? estadisticasCarasDesdeTerreno(c.terreno, lote.chunksActivos, resumenes.map(r => r.diversidad!), f.tick)
+        ? estadisticasCarasDesdeTerreno(c.terreno, lote.chunksActivos, resumenes.map(r => r.diversidad!), f.tick, tecnicaMundo)
         : carasConfirmadas!.muestra;
-      carasSiguientes = { muestra: caras as EstadisticasCaras, fotograma: f };
+      carasSiguientes = { muestra: caras, fotograma: f };
 
       const totals = fundir(cab.totals, resumenes.map(r => r.totals)) as World['totals'];
       const animalDynamics = fundir(cab.animalDynamics, resumenes.map(r => r.animalDynamics)) as World['animalDynamics'];
@@ -428,8 +436,6 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
       for (const r of resumenes.flatMap(r => r.reacciones ?? (r.reaccionObservada ? [r.reaccionObservada] : [])))
         reaccionesMap.set(`${r.tick}:${r.lote}:${r.a}:${r.b}`, r);
       const reacciones = [...reaccionesMap.values()].sort((a, b) => b.tick - a.tick).slice(0, 8);
-      const tecnicaMundo = (m.people.some(p => p.technology?.tecnica) || resumenes.some(r => r.tecnicaMundo))
-        ? agregadoTecnicaMundo(m.people, m.tick) : undefined;
       const lotes = resumenes.flatMap(r => r.mundoV23?.lotes ?? []);
       const aire = Object.assign({}, ...resumenes.map(r => r.mundoV23?.aire));
       const cabeceraMundo: VistaMundoFotograma = {

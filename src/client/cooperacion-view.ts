@@ -36,7 +36,7 @@ export function seccionJuntos(view: WorldView, recibidos: readonly ChronicleEven
   const filas: [string, number, string, string][] = [
     ['Enseñanzas', d.ensenanzas, d.recetasEnsenadas !== null ? `De ellas, ${number(d.recetasEnsenadas)} ${d.recetasEnsenadas === 1 ? 'receta pasada' : 'recetas pasadas'} a otra persona; el resto, técnicas practicadas.` : 'Recetas y técnicas mostradas a alguien cerca.', 'teaching'],
     ['Trueques', d.trueques, 'Madera por piedra, u objetos a cambio de material.', 'trade'],
-    ['Ayuda en obras', d.ayudas, 'Trabajo aportado a la obra de otra persona (constructionHelp).', 'help-obra'],
+    ['Ayuda en obras y cacerías · histórico mixto', d.ayudas, 'Contador histórico único (constructionHelp): en los datos guardados suma la ayuda a obras (site) y a cacerías (assist), sin desglose posible. Las cazas totales van aparte.', 'help-obra'],
     ['Cazas', view.stats?.totals.hunts ?? 0, 'Cazas acumuladas del mundo; no se mezclan con la ayuda en obras.', 'caza'],
   ];
   if (d.aportesYTurnos !== null) filas.push(['Aportes de material y turnos', d.aportesYTurnos, 'Unidades de madera o piedra aportadas y turnos acordados ante una fuente escasa.', 'supply']);

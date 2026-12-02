@@ -36,10 +36,10 @@ export const MAP_LAYER_CATALOG: readonly MapLayerMeta[] = [
   { id: 'geology', label: 'Geología', short: 'Geología', color: '#7d7a8c', description: 'Tipo de roca y minerales bajo el terreno.' },
   { id: 'roads', label: 'Caminos y calzadas', short: 'Caminos', color: '#b89a64', description: 'Senderos y calzadas que la gente ha gastado al pasar.', legacyCapa: 'caminos' },
   { id: 'activeRegions', label: 'Regiones activas', short: 'Regiones', color: '#c0586f', description: 'Zonas del mundo donde ahora hay vida y actividad.' },
-  { id: 'oficios', label: 'Oficios', short: 'Oficios', color: '#d9a441', description: 'Procesos técnicos en curso, en su celda, y reacciones recientes.' },
+  { id: 'oficios', label: 'Oficios', short: 'Oficios', color: '#d9a441', description: 'Procesos técnicos en curso, en su celda.' },
   { id: 'densidad-fauna', label: 'Densidad de fauna', short: 'Fauna', color: '#7fb069', description: 'Fauna por chunk de 16×16 en niveles resumidos (L2–L4).' },
   { id: 'agotamiento', label: 'Agotamiento', short: 'Agotamiento', color: '#b5532e', description: 'Fertilidad actual frente a la primera recibida de cada tesela; sin base, no se pinta.' },
-  { id: 'reacciones', label: 'Reacciones', short: 'Reacciones', color: '#e0cf5a', description: 'Últimas reacciones químicas aplicadas, en su celda durante unos 40 pasos.' },
+  { id: 'reacciones', label: 'Reacciones', short: 'Reacciones', color: '#e0cf5a', description: 'Muestras de reacciones químicas aplicadas, en su celda o región durante 40 pasos.' },
 ];
 
 /** V23: se ofrecen solo cuando la vista trae el dato (ver `capasV23Disponibles`); ausente, el control queda como hoy. */

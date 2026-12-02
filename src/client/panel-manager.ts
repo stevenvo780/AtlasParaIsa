@@ -10,7 +10,7 @@
  */
 
 export interface PanelRect { x: number; y: number; width: number; height: number }
-export interface PanelViewport { width: number; height: number }
+export interface PanelViewport { width: number; height: number; top?: number; bottom?: number }
 
 export interface FloatingPanelOptions {
   id: string;
@@ -47,11 +47,14 @@ const INTERACTIVE = 'button, input, select, textarea, a, label, summary, [role="
  */
 export function clampPanelRect(rect: PanelRect, viewport: PanelViewport, minW = PANEL_MIN_WIDTH, minH = PANEL_MIN_HEIGHT): PanelRect {
   const vw = finite(viewport.width) ? Math.max(0, viewport.width) : 0;
-  const vh = finite(viewport.height) ? Math.max(0, viewport.height) : 0;
+  const vh = finite(viewport.height) ? Math.round(Math.max(0, viewport.height)) : 0;
+  const top = finite(viewport.top) ? Math.round(Math.max(0, Math.min(viewport.top, vh))) : 0;
+  const bottom = finite(viewport.bottom) ? Math.round(Math.max(0, Math.min(viewport.bottom, vh - top))) : 0;
+  const floor = vh - bottom;
   const width = Math.round(Math.min(Math.max(finite(rect.width) ? rect.width : minW, minW), vw));
-  const height = Math.round(Math.min(Math.max(finite(rect.height) ? rect.height : minH, minH), vh));
+  const height = Math.round(Math.min(Math.max(finite(rect.height) ? rect.height : minH, minH), floor - top));
   const x = Math.round(Math.min(Math.max(finite(rect.x) ? rect.x : 0, 0), Math.max(0, vw - width)));
-  const y = Math.round(Math.min(Math.max(finite(rect.y) ? rect.y : 0, 0), Math.max(0, vh - height)));
+  const y = Math.round(Math.min(Math.max(finite(rect.y) ? rect.y : top, top), Math.max(top, floor - height)));
   return { x, y, width, height };
 }
 
@@ -98,7 +101,16 @@ export function makeFloatingPanel(panel: HTMLElement, options: FloatingPanelOpti
   const storageKey = PANEL_STORAGE_PREFIX + options.id;
   const doc = panel.ownerDocument ?? (typeof document === 'undefined' ? undefined : document);
   const win = doc?.defaultView ?? (typeof window === 'undefined' ? null : window);
-  const viewport = (): PanelViewport => ({ width: win?.innerWidth ?? 0, height: win?.innerHeight ?? 0 });
+  // El cuaderno reserva la cabecera y la navegación en tablet, también al restaurar o arrastrar.
+  const margenes = (): Pick<PanelViewport, 'top' | 'bottom'> => {
+    const css = win?.getComputedStyle?.(panel);
+    return {
+      top: Number.parseFloat(css?.getPropertyValue('--inicio-panel-flotante') ?? '') || 0,
+      bottom: Number.parseFloat(css?.getPropertyValue('--reserva-navegacion-flotante') ?? '') || 0,
+    };
+  };
+  let limites = margenes();
+  const viewport = (): PanelViewport => ({ width: win?.innerWidth ?? 0, height: win?.innerHeight ?? 0, ...limites });
   const isMobile = (): boolean => viewport().width > 0 && viewport().width < PANEL_MOBILE_MAX_WIDTH;
 
   injectStyle(doc);
@@ -209,7 +221,10 @@ export function makeFloatingPanel(panel: HTMLElement, options: FloatingPanelOpti
   for (const target of [handle, grip]) { on(target, 'pointermove', move); on(target, 'pointerup', end); on(target, 'pointercancel', end); }
   on(panel, 'pointerdown', () => bringToFront(), true);
   on(panel, 'focusin', () => bringToFront());
-  on(win, 'resize', () => { if (rect && !isMobile()) { const next = fit(rect); if (next.x !== rect.x || next.y !== rect.y || next.width !== rect.width || next.height !== rect.height) apply(next); } });
+  on(win, 'resize', () => {
+    limites = margenes();
+    if (rect && !isMobile()) { const next = fit(rect); if (next.x !== rect.x || next.y !== rect.y || next.width !== rect.width || next.height !== rect.height) apply(next); }
+  });
 
   const clearStyles = (): void => {
     for (const key of STYLE_KEYS) panel.style[key] = '';

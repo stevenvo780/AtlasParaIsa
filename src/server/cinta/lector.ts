@@ -502,8 +502,12 @@ export class LectorCinta {
         const filas: string[] = [];
         if (cam) {
           for (let y = cam.y; y < cam.y + cam.height; y++) for (let x = cam.x; x < cam.x + cam.width; x++) {
-            const k = `${x},${y}`, t = f.teselas.get(k) ?? fondo(x, y);
-            if (t) { filas.push(t); visibles.set(k, t); }
+            const k = `${x},${y}`, grabada = f.teselas.get(k), t = grabada ?? fondo(x, y);
+            if (!t) continue;
+            filas.push(t);
+            visibles.set(k, t);
+            // La consulta de detalle tiene una sola casilla y un solo fotograma.
+            if (!grabada && o.n === 1 && cam.width === 1 && cam.height === 1) base.teselasFondo = [k];
           }
         } else for (const t of f.teselas.values()) filas.push(t);
         parte = conCampos(base, `"tiles":[${filas.join(',')}]`);

@@ -190,8 +190,10 @@ try {
           const extension = parseFloat(borde.outlineWidth) + parseFloat(borde.outlineOffset);
           const caja = selector => document.querySelector(selector).getBoundingClientRect();
           const barra = caja('#dvr-bar');
+          const etiquetas = document.querySelector('.dvr-readout') ?? document.querySelector('[data-dvr-estado]');
+          const etiquetasInicio = etiquetas && etiquetas.getBoundingClientRect().height > 0 ? etiquetas.getBoundingClientRect().top : barra.bottom;
           return { foco: control.matches(':focus-visible') && borde.outlineStyle !== 'none',
-            focoFin: control.getBoundingClientRect().bottom + extension, etiquetasInicio: caja('.dvr-readout').top,
+            focoFin: control.getBoundingClientRect().bottom + extension, etiquetasInicio,
             fichaFin: caja('#inspector-drawer').bottom, cintaInicio: barra.top,
             cintaFin: barra.bottom, navegacionInicio: caja('#population-toggle').top };
         });

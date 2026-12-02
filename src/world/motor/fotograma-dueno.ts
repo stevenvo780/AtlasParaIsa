@@ -33,6 +33,7 @@ import { escuchaDe } from '../genetics.js';
 import { paramsOf } from '../params.js';
 import { tecnicaVisible } from '../../shared/tecnica-visible.js';
 import { selloObra, vistaEstructuraLenta } from '../materia/piezas.js';
+import { Rol } from '../materia/tipos.js';
 import { leerReceta } from '../materia/proceso.js';
 import { projectCraft } from '../projection.js';
 import { progresoConstruccion, projectTile, specialty, proyectarPersonaV23, proyectarAnimalV23, proyectarMundoV23, type MundoV23 } from '../proyeccion.js';
@@ -426,6 +427,32 @@ function selloCuerpoAnimal(c: CtxLey, a: World['animals'][number]): string {
   return s;
 }
 
+let SELLO_LOTES = new Float64Array(32);
+
+function selloMundoV23(c: CtxLey): string {
+  if (!c.params.v23.materia || !('materia' in c) || !(c as CtxLeyMateria).materia) return '';
+  const cm = c as CtxLeyMateria, m = c.mundo;
+  let s = `${m.tiles.length}|${m.structures.length}|${Object.keys(m.chunks).length}|`;
+  const vistos = new Set<number>();
+  for (const t of m.tiles) {
+    const celda = c.terreno.celda(t.x, t.y);
+    if (celda < 0) continue;
+    const chunk = c.terreno.chunkDe(celda);
+    if (c.terreno.duenoChunk[chunk] !== c.hilo) continue;
+    if (!vistos.has(chunk)) {
+      vistos.add(chunk);
+      const na = cm.materia.lotes(chunk << 8, Rol.Aire, SELLO_LOTES);
+      if (na > 0) s += `A${chunk}:${selloLote(cm, SELLO_LOTES[0]!)}|`;
+    }
+    for (const rol of [Rol.Objeto, Rol.Cadaver, Rol.Pieza]) {
+      let n = cm.materia.lotes(celda, rol, SELLO_LOTES);
+      if (n > SELLO_LOTES.length) { SELLO_LOTES = new Float64Array(n); n = cm.materia.lotes(celda, rol, SELLO_LOTES); }
+      for (let i = 0; i < n; i++) s += `${rol}@${celda}:${selloLote(cm, SELLO_LOTES[i]!)}|`;
+    }
+  }
+  return s;
+}
+
 export class EmisorFotoDueno {
   readonly #limiteBytes: number;
   readonly #tecnologiaInicial: unknown;
@@ -449,7 +476,7 @@ export class EmisorFotoDueno {
   /** Vistas V23 cacheadas por uid (sello por lotes sin llamar a `materia.vista` si el cuerpo no cambió). */
   #personasV23 = new Map<number, { sello: string; vista: ReturnType<typeof proyectarPersonaV23> }>();
   #animalesV23 = new Map<number, { sello: string; vista: ReturnType<typeof proyectarAnimalV23> }>();
-  #mundoV23Cache: { tick: number; valor: MundoV23 } | null = null;
+  #mundoV23: { sello: string; valor: MundoV23 } | null = null;
   #resyncVisto = 0;
   #trasFallback = false;
 
@@ -480,7 +507,7 @@ export class EmisorFotoDueno {
       this.#obras.clear();
       this.#personasV23.clear();
       this.#animalesV23.clear();
-      this.#mundoV23Cache = null;
+      this.#mundoV23 = null;
       this.#tentativo = null;
       this.#resyncVisto = resync;
       this.#trasFallback = false;
@@ -804,8 +831,7 @@ export class EmisorFotoDueno {
       };
     }
 
-    const renovarMundoV23 = emitirTodo || chunksEscritos.length > 0 || !this.#mundoV23Cache || c.tick - this.#mundoV23Cache.tick >= 20;
-    const resumen = this.#resumenDueno(c, personasVivas, animalesVivos, estructurasVivas, retiraPos, conCaras, renovarMundoV23);
+    const resumen = this.#resumenDueno(c, personasVivas, animalesVivos, estructurasVivas, retiraPos, conCaras);
     // También los lotes visibles y la atmósfera están sujetos al presupuesto de transferencia.
     presupuesto.usados += serialize(resumen).byteLength;
     if (presupuesto.usados > presupuesto.limite) return {
@@ -834,15 +860,15 @@ export class EmisorFotoDueno {
     estructurasVivas: readonly StructureView[],
     retiraPos: (x: number, y: number) => boolean,
     conCaras: boolean,
-    renovarMundoV23: boolean,
   ): ResumenFotoDueno {
     const m = c.mundo, cuerpo = paramsOf(m).cuerpo;
-    // Las piezas de estructuras ya usan la caché #obras; este pase solo obtiene lotes y aire cuando hubo cambios o en el refresco periódico.
-    if (renovarMundoV23 || !this.#mundoV23Cache) {
+    // Las piezas de estructuras ya usan la caché #obras; este pase obtiene lotes y aire vivos solo si algún lote cambió.
+    const selloMundo = selloMundoV23(c);
+    if (!this.#mundoV23 || this.#mundoV23.sello !== selloMundo) {
       const { lotes, sustancias, aire } = proyectarMundoV23(c, []);
-      this.#mundoV23Cache = { tick: c.tick, valor: { lotes, sustancias, aire } };
+      this.#mundoV23 = { sello: selloMundo, valor: { lotes, sustancias, aire } };
     }
-    const { lotes, sustancias, aire } = this.#mundoV23Cache.valor;
+    const { lotes, sustancias, aire } = this.#mundoV23.valor;
     const actions: Record<string, number> = {}, biomes: Record<string, number> = {}, features: Record<string, number> = {};
     const generations: Record<string, number> = {}, wildlife: Record<string, number> = {}, structures: Record<string, number> = {};
     const materials = { wood: 0, stone: 0 };

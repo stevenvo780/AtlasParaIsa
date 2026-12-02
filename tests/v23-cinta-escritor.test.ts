@@ -70,14 +70,14 @@ test('B1: retirar teselas poda todos los espejos y graba bajas sin retirar las r
   } finally { db.close(); }
 });
 
-test('B1: confirmar flujos cada segundo conserva bloques de 32; la inactividad y cierre sí los sellan', t => {
+test('B1: confirmar flujos en ráfaga conserva bloques de 32 en L0 y retiene L1–L4 hasta 30 s', t => {
   const path = directorio(t), escritor = new EscritorCinta({ directorio: path });
   escritor.abrir({ instanciaId: 'cadencia', epoca: 0, tMundo: 0, motivo: 'reinicio' });
   const db = new DatabaseSync(join(path, INDICE_CINTA), { readOnly: true });
   try {
     for (let i = 0; i < 32; i++) {
       escritor.registrar(corte(i + 1, 0, i * 4, i === 0));
-      escritor.confirmarPorInactividad(performance.now() + 1000);
+      escritor.confirmarPorInactividad(performance.now() + 500);
     }
     assert.deepEqual(db.prepare('SELECT nivel,fotogramas FROM bloques').all().map(r => [r.nivel, r.fotogramas]), [[0, 32]]);
     assert.equal(db.prepare('SELECT count(*) AS n FROM serie').get()?.n, 1);
@@ -87,14 +87,14 @@ test('B1: confirmar flujos cada segundo conserva bloques de 32; la inactividad y
   } finally { escritor.close(); db.close(); }
 });
 
-test('Ola 4: inactividad corta (3 s) sella solo L0 parcial para Borde vivo y preserva L1–L4 hasta 30 s', t => {
+test('Ola 4: inactividad corta (1 s) sella solo L0 parcial para Borde vivo y preserva L1–L4 hasta 30 s', t => {
   const path = directorio(t), escritor = new EscritorCinta({ directorio: path });
   escritor.abrir({ instanciaId: 'borde-l0', epoca: 0, tMundo: 0, motivo: 'reinicio' });
   const db = new DatabaseSync(join(path, INDICE_CINTA), { readOnly: true });
   try {
     escritor.registrar(corte(1, 0, 0, true));
     escritor.registrar(corte(2, 0, 4));
-    escritor.confirmarPorInactividad(performance.now() + 3_500);
+    escritor.confirmarPorInactividad(performance.now() + 1_000);
     assert.deepEqual(db.prepare('SELECT nivel,fotogramas FROM bloques ORDER BY nivel').all().map(r => [r.nivel, r.fotogramas]), [[0, 2]]);
   } finally { escritor.close(); db.close(); }
 });

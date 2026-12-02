@@ -269,9 +269,9 @@ export class EscritorCinta {
     }
   }
 
-  /** El reloj confirma flujos; L0 parcial cierra tras unos segundos para que Borde vivo no quede atrás,
-   * y solo una pausa real (`inactividadMs`) cierra bloques L1–L4 incompletos. */
-  confirmarPorInactividad(ahora = performance.now(), inactividadMs = 30_000, inactividadL0Ms = 3_000): void {
+  /** El reloj confirma flujos; L0 parcial cierra cada segundo (900 ms) para que Borde vivo y turbo
+   * publiquen al día, y solo una pausa real (`inactividadMs`) cierra bloques L1–L4 incompletos. */
+  confirmarPorInactividad(ahora = performance.now(), inactividadMs = 30_000, inactividadL0Ms = 900): void {
     this.confirmarFlujos();
     if (ahora - this.ultimoCorteEn >= inactividadMs) {
       this.flush();

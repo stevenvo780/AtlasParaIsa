@@ -38,7 +38,8 @@ for (const hilos of [1, 2]) {
       for (const tipo of tipos) {
         const cola: Cola = tipo === TipoIntento.Migrante ? 'M'
           : tipo === TipoIntento.Activar || tipo === TipoIntento.Global ? 'F0'
-            : tipo === TipoIntento.Admitido ? 'C' : fase >= 1 && fase <= 4 ? 'A' : 'B';
+            : tipo === TipoIntento.Admitido || (tipo === TipoIntento.LiquidarTrueque && fase === 5) ? 'C'
+              : fase >= 1 && fase <= 4 ? 'A' : 'B';
         esperado[cola].push(seq);
         buzon.enviar(0, { ...mensaje(0, 0, seq++), tipo });
       }

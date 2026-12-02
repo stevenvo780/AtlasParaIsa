@@ -266,9 +266,15 @@ export function renderPersonTelemetry(p: PersonView): string {
   if (finite(madera)) vital.push(['Madera', number(madera)]);
   if (finite(piedra)) vital.push(['Piedra', number(piedra)]);
   const habilidades = skillsHtml || cultureRows.length ? section('Habilidades y cultura personal', `${skillsHtml}${cultureRows.length ? facts(cultureRows) : ''}`) : '';
+  const perfil = p.perfilActividad;
+  const actividad = perfil ? section('Actividad practicada', facts([
+    ['Concentración', percentage(perfil.concentracion)],
+    ...Object.entries(perfil.reparto).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([accion, cuota]): [string, string] => [skillLabels[accion] ?? accion, percentage(cuota)]),
+  ]), 'Acciones útiles registradas, sin comer, beber ni descansar.') : '';
   return progress + (vital.length ? section('Estado vital y etapa', facts(vital)) : '')
     + (p.craftFocus || p.craftTint ? section('Oficio emergente', `${swatch(p.craftTint)}<strong>${esc(p.craftFocus ?? 'Práctica material')}</strong>`) : '')
-    + personCompoundsSection(p) + habilidades;
+    + actividad + personCompoundsSection(p) + habilidades;
 }
 export function renderAnimalTelemetry(animal: AnimalView & { reproductiveReserve?: number }, causaAusencia: CausaAusencia = 'no-grabado'): string {
   const reserve = animal.reproReserve ?? animal.reproductiveReserve;

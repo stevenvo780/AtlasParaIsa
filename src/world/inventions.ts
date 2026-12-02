@@ -469,7 +469,7 @@ export function constructionCost(world: World, person: Person): BlueprintView['c
 }
 
 export function activeSiteAt(world: World, point: Point): StructureView | undefined {
-  if (ley(world, 'obra')) return obraCercana(world, point, 0.5).find(s => !!celdaPendiente(ctxMateriaDe(world), s));
+  if (ley(world, 'obra')) return obraCercana(world, point, 0.5).find(s => obraEnConstruccion(s) && !!celdaPendiente(ctxMateriaDe(world), s));
   if (!paramsOf(world).construccion.modular) return;
   return filtrarCerca(world.structures, point, 1.5, s => !!s.site && distance(point, s) <= 0.5)
     .sort((a, b) => distance(point, a) - distance(point, b) || a.id.localeCompare(b.id))[0];
@@ -493,7 +493,7 @@ export function partnerConstructionCost(world: World, person: Person): Blueprint
 export function constructionSite(world: World, person: Point): StructureView | undefined {
   if (ley(world, 'obra')) {
     const c = ctxMateriaDe(world);
-    return obraCercana(world, person, CONSTRUCTION_RADIUS).find(s => !!celdaPendiente(c, s));
+    return obraCercana(world, person, CONSTRUCTION_RADIUS).find(s => obraEnConstruccion(s) && !!celdaPendiente(c, s));
   }
   if (!paramsOf(world).construccion.modular) return;
   // V20 keeps the V19 reach for active sites: anchor 7 + warehouse anchor 7 from the site <= HALO 14.
@@ -1031,16 +1031,25 @@ function fuenteDePieza(c: CtxLeyMateria, persona: Person, p: Point): boolean {
   return cargaDePieza(c, persona) !== undefined || (tileAt(c.mundo, p)?.stone ?? 0) > 0;
 }
 
-function celdaPendiente(c: CtxLeyMateria, s: StructureView): Point | undefined {
+function obraEnConstruccion(s: StructureView): boolean {
+  const obra = estadoObra(s);
+  return !!obra && (!obra.terminada || !!obra.ampliando);
+}
+
+function celdaPendiente(c: CtxLeyMateria, s: StructureView, cobertura = COBERTURA_COBIJO,
+  elegible: (p: Point) => boolean = () => true): (Point & { area?: number }) | undefined {
   const obra = estadoObra(s);
   if (!obra) return;
-  if (obra.pendiente) return obra.pendiente;
+  if (obra.pendiente) return elegible(obra.pendiente) ? obra.pendiente : undefined;
   const areas = new Map<string, number>();
   for (const pieza of obra.piezas) if (c.materia.propio(pieza.lote)) {
     const key = cellKey(pieza);
     areas.set(key, (areas.get(key) ?? 0) + areaPortante(c.materia.vista(pieza.lote)));
   }
-  return (s.cells ?? [s]).find(p => (areas.get(cellKey(p)) ?? 0) < AREA_OBRA_M2 * COBERTURA_COBIJO);
+  for (const p of s.cells ?? [s]) {
+    const area = areas.get(cellKey(p)) ?? 0;
+    if (area < AREA_OBRA_M2 * cobertura && elegible(p)) return { x: p.x, y: p.y, area };
+  }
 }
 
 function oportunidadObraMaterial(c: CtxLeyMateria, persona: Person, placed: boolean): ConstructionOpportunity | undefined {
@@ -1048,14 +1057,16 @@ function oportunidadObraMaterial(c: CtxLeyMateria, persona: Person, placed: bool
   if (!persona.cuerpo) return;
   const { plano } = planoSeleccionado(c, persona);
   for (const s of obraCercana(mundo, persona, CONSTRUCTION_RADIUS)) {
-    const p = celdaPendiente(c, s);
+    const obra = estadoObra(s)!;
+    const p = obraEnConstruccion(s) ? celdaPendiente(c, s) : undefined;
     if (p) {
       // Sin pieza a medio asentar, solo se ofrece a quien tiene de dónde sacar una: sin ella cada tick allí fallaba.
-      if (estadoObra(s)!.pendiente || fuenteDePieza(c, persona, p)) return { target: { x: p.x, y: p.y },
+      if (obra.pendiente || fuenteDePieza(c, persona, p)) return { target: { x: p.x, y: p.y },
         score: 0.6 + persona.traits.industriousness * 0.2, delivery: 'site', workLeft: true, reason: 'La obra local necesita piezas y trabajo para asentarlas.' };
       continue;
     }
-    if (plano.area > (s.cells?.length ?? 1) && fittingMaterial(mundo, s, plano, s)) {
+    if (!obra.enRuinas && !obraEnConstruccion(s) && s.condition >= COBERTURA_COBIJO
+      && plano.area > (s.cells?.length ?? 1) && fittingMaterial(mundo, s, plano, s)) {
       return { target: { x: s.x, y: s.y }, score: 0.6 + persona.traits.industriousness * 0.2, delivery: 'expansion',
         workLeft: true, reason: 'La planta del plano admite una ampliación con más piezas.' };
     }
@@ -1082,9 +1093,9 @@ export function prepararPiezaObra(c: CtxLeyMateria, s: StructureView, p: Point, 
   return true;
 }
 
-function contribuirObraMaterial(c: CtxLeyMateria, persona: Person, s: StructureView, emit: Emit): boolean {
+function contribuirObraMaterial(c: CtxLeyMateria, persona: Person, s: StructureView, emit: Emit,
+  p = celdaPendiente(c, s), reparar = false): boolean {
   const mundo = c.mundo, obra = estadoObra(s), cuerpo = persona.cuerpo;
-  const p = celdaPendiente(c, s);
   if (!obra || !cuerpo || !p || distance(persona, p) > 0.5) return false;
   const celda = celdaObra(c, p);
   if (!puedeTrabajarEn(c, persona, celda)) return false;
@@ -1093,8 +1104,9 @@ function contribuirObraMaterial(c: CtxLeyMateria, persona: Person, s: StructureV
     const forma = formaDeCodigo(plano.forma);
     const carga = cargaDePieza(c, persona);
     const vistaCarga = carga === undefined ? undefined : c.materia.vista(carga);
+    const area = reparar ? AREA_OBRA_M2 - (p.area ?? 0) : forma.largo * forma.ancho;
     const lote = carga === undefined
-      ? rocaDe(c, celda, MASA_PORTANTE_KG_M2 * forma.largo * forma.ancho)
+      ? rocaDe(c, celda, MASA_PORTANTE_KG_M2 * area)
       : trasladarLoteObra(c, carga, Rol.Objeto, celda, vistaCarga!.forma);
     if (carga !== undefined) persona.carga!.splice(persona.carga!.indexOf(carga), 1);
     const pasos: Paso[] = vistaCarga && areaPortante(vistaCarga) > 0 ? [] : [{ op: 'romper', forma }];
@@ -1120,10 +1132,21 @@ function contribuirObraMaterial(c: CtxLeyMateria, persona: Person, s: StructureV
   const pago = falta > 0 ? pagar(c, cuerpo, falta) : 0;
   pendiente.trabajoJ += Math.min(falta, pago);
   if (pendiente.trabajoJ < coste) return pago > 0;
+  const masaColocada = c.materia.vista(pendiente.lote).masa;
+  const coberturaPrevia = reparar ? prestacionesObra(c, s).cobertura : 0;
   colocarPieza(c, s.id, pendiente.lote, celda);
   obra.pendiente = null;
   const servicio = prestacionesObra(c, s);
-  s.condition = servicio.cobertura >= COBERTURA_COBIJO ? servicio.cobertura : 0;
+  s.condition = servicio.cobertura;
+  if (reparar && servicio.cobertura > coberturaPrevia) {
+    const reabierta = !!obra.enRuinas && servicio.cobertura >= COBERTURA_COBIJO;
+    if (reabierta) delete obra.enRuinas;
+    mundo.inventionDynamics.repairs++;
+    emit({ kind: 'invention', actors: [persona.id], x: s.x, y: s.y, source: 'simulation',
+      text: `${persona.name} ${reabierta ? 'restauró' : 'reparó'} ${s.name.toLocaleLowerCase('es')}.`,
+      cause: `Asentó ${masaColocada.toFixed(3)} kg con ${coste} J de trabajo de colocación. Cobertura ${(coberturaPrevia * 100).toFixed(1)} → ${(servicio.cobertura * 100).toFixed(1)} %.` });
+  }
+  if (obra.ampliando && !celdaPendiente(c, s)) delete obra.ampliando;
   if (!obra.terminada && !celdaPendiente(c, s)) {
     obra.terminada = true;
     s.builtAt = mundo.tick;
@@ -1151,13 +1174,16 @@ function construirObraMaterial(c: CtxLeyMateria, persona: Person, tile: Tile, em
   const existente = obraCercana(mundo, tile, 0.5)[0];
   if (existente) {
     const obra = estadoObra(existente)!;
-    if (obra.terminada && !celdaPendiente(c, existente) && plano.area > (existente.cells?.length ?? 1)) {
+    if (!obraEnConstruccion(existente)) {
+      if (obra.enRuinas || existente.condition < COBERTURA_COBIJO || plano.area <= (existente.cells?.length ?? 1)) return null;
       const cells = fittingMaterial(mundo, existente, plano, existente);
       if (!cells) return null;
       existente.cells = cells;
       existente.blueprintId = blueprint.id;
       existente.name = blueprint.name;
       existente.components = [];
+      obra.ampliando = true;
+      existente.condition = prestacionesObra(c, existente).cobertura;
       return existente;
     }
     return contribuirObraMaterial(c, persona, existente, emit) ? existente : null;
@@ -1240,7 +1266,9 @@ function modularConstruction(world: World, person: Person, tile: Tile, emit: Emi
 
 /** V23 (`v23.obra`): la celda de la obra que aún espera una pieza; `undefined` si la ley no rige o la obra está completa. */
 export function celdaPendienteDe(world: World, s: StructureView): Point | undefined {
-  return ley(world, 'obra') ? celdaPendiente(ctxMateriaDe(world), s) : undefined;
+  if (!ley(world, 'obra')) return;
+  const celda = celdaPendiente(ctxMateriaDe(world), s);
+  if (celda) return { x: celda.x, y: celda.y };
 }
 
 /** V23: ¿puede el cuerpo pagar trabajo ahora? Exactamente lo que `pagar` hará: `quemar` necesita combustible Y O₂ para
@@ -1252,7 +1280,7 @@ function puedePagarTrabajo(c: CtxLeyMateria, cuerpo: NonNullable<Person['cuerpo'
 /** V23: ¿puede `persona` aportar ahora a la obra `s`? Con cuerpo propio de este dueño, con qué pagar (combustible y O₂) y
  * de dónde sacar una pieza (o una pieza ya a medio asentar). No mueve nada: es lectura pura para valorar la cooperación. */
 export function puedeAyudarObraMaterial(world: World, persona: Person, s: StructureView): boolean {
-  if (!ley(world, 'obra') || !persona.cuerpo) return false;
+  if (!ley(world, 'obra') || !persona.cuerpo || !obraEnConstruccion(s)) return false;
   const c = ctxMateriaDe(world), obra = estadoObra(s), p = celdaPendiente(c, s);
   if (!obra || !p || !puedeTrabajarEn(c, persona, celdaObra(c, p)) || !puedePagarTrabajo(c, persona.cuerpo)) return false;
   return obra.pendiente !== null || cargaDePieza(c, persona) !== undefined || fuenteDePieza(c, persona, p);
@@ -1262,7 +1290,7 @@ export function puedeAyudarObraMaterial(world: World, persona: Person, s: Struct
  * más trabajo de colocación pagado o un paso del proceso de la pieza (cortarla). Una pieza nueva que queda a medio
  * preparar sin pago, el descarte de una pendiente inválida o una espera devuelven false y no cuentan nada. */
 export function contribuirAyudaObraMaterial(world: World, persona: Person, s: StructureView, emit: Emit): boolean {
-  if (!ley(world, 'obra') || !persona.cuerpo) return false;
+  if (!ley(world, 'obra') || !persona.cuerpo || !obraEnConstruccion(s)) return false;
   const c = ctxMateriaDe(world), obra = estadoObra(s), p = celdaPendiente(c, s);
   // Sin con qué pagar (combustible y O₂) no hay trabajo: ni se saca una pieza de la carga para dejarla sin tocar.
   if (!obra || !p || distance(persona, p) > 0.5 || !puedePagarTrabajo(c, persona.cuerpo)) return false;
@@ -1414,6 +1442,8 @@ function thermalBonus(world: World, structure: StructureView): number {
 function observeUse(world: World, structure: StructureView, benefit: number): void {
   if (benefit <= 0) return;
   structure.uses++;
+  const obra = estadoObra(structure);
+  if (obra) obra.usosPendientes = (obra.usosPendientes ?? 0) + 1;
   const blueprint = world.blueprints.find(b => b.id === structure.blueprintId);
   if (blueprint) { blueprint.uses++; blueprint.usefulness = clamp(blueprint.usefulness + (clamp(benefit) - blueprint.usefulness) * 0.04); }
 }
@@ -1649,27 +1679,40 @@ export function recordFacilityRest(world: World, person: Person, before?: Pick<P
 }
 
 export function repairOpportunity(world: World, person: Person): StructureView | undefined {
-  if (ley(world, 'obra')) {
-    const c = ctxMateriaDe(world);
-    return obraCercana(world, person, CONSTRUCTION_RADIUS).find(s => estadoObra(s)!.terminada && !!celdaPendiente(c, s));
-  }
+  if (ley(world, 'obra')) return oportunidadReparacionMaterial(world, person)?.estructura;
   if (person.materials.wood + (paramsOf(world).construccion.modular ? storedMaterialsNear(world, person).wood : 0) < 1) return;
   const options = usefulRepairs(world, person);
   if (!options.length) return;
   const materials = localMaterials(world, person);
   return options.find(option => materials.wood >= option.steps)?.structure;
 }
+
+export function oportunidadReparacionMaterial(world: World, persona: Person, destino?: Point): { estructura: StructureView; celda: Point } | undefined {
+  const c = ctxMateriaDe(world), cuerpo = persona.cuerpo;
+  if (!cuerpo) return;
+  const alcance = destino ? 0.5 : CONSTRUCTION_RADIUS;
+  for (const estructura of obraCercana(world, destino ?? persona, alcance)) {
+    const obra = estadoObra(estructura)!;
+    if (!obra.terminada || obra.ampliando) continue;
+    const celda = celdaPendiente(c, estructura, REPAIR_CONDITION_LIMIT,
+      p => (destino || distance(persona, p) <= alcance) && celdaObra(c, p) >= 0 && (!!obra.pendiente || fuenteDePieza(c, persona, p)));
+    if (celda) return puedePagarTrabajo(c, cuerpo) ? { estructura, celda: { x: celda.x, y: celda.y } } : undefined;
+  }
+}
+
+export function repararEnCelda(world: World, persona: Person, punto: Point, emit: Emit): boolean {
+  const estructura = obraCercana(world, punto, 0.5)[0];
+  return !!estructura && repair(world, persona, estructura, emit);
+}
 /** V16 (`tecnologia.efectosHerramientas`): lashings (`binding`) and dressed stone (`abrasion`) make the same wood
  * and work restore more condition, +0.25·power per tool up to 1. Each tool pays real wear and is credited
  * exactly the condition it added. Perception (`usefulRepairs`) still plans the bare +0.4 step. */
 export function repair(world: World, person: Person, structure: StructureView, emit: Emit): boolean {
   if (ley(world, 'obra')) {
-    const obra = estadoObra(structure);
-    if (!obra?.terminada) return false;
-    const piezas = obra.piezas.length;
-    const reparada = contribuirObraMaterial(ctxMateriaDe(world), person, structure, emit);
-    if (obra.piezas.length > piezas) world.inventionDynamics.repairs++;
-    return reparada;
+    const c = ctxMateriaDe(world), obra = estadoObra(structure), cuerpo = person.cuerpo;
+    if (!obra?.terminada || obra.ampliando || !cuerpo || !world.structures.includes(structure) || !puedePagarTrabajo(c, cuerpo)) return false;
+    const p = celdaPendiente(c, structure, REPAIR_CONDITION_LIMIT, celda => distance(person, celda) <= 0.5);
+    return !!p && contribuirObraMaterial(c, person, structure, emit, p, true);
   }
   const modular = paramsOf(world).construccion.modular, load = modular ? maintenanceLoad(structure) : 1;
   if (!world.structures.includes(structure) || structure.site || structure.condition >= REPAIR_CONDITION_LIMIT || distance(person, structure) > 1.5

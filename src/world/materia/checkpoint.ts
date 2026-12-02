@@ -22,7 +22,7 @@ const BYTES_ENTERO = 8;
 const BYTES_CRC = 4;
 const BYTES_LOTE = 4 * BYTES_ENTERO + 1 + 4; // ref, celda, dueño, número de pares, rol y forma
 const BYTES_PAR = 12;
-const TIPOS_CON_GARANTIA = new Set<TipoIntento>([TipoIntento.Depositar, TipoIntento.Dar, TipoIntento.Concedido, TipoIntento.Devuelto]);
+const TIPOS_CON_GARANTIA = new Set<TipoIntento>([TipoIntento.Depositar, TipoIntento.Dar, TipoIntento.Concedido, TipoIntento.Devuelto, TipoIntento.LiquidarTrueque]);
 
 // El bloque original empieza con un conteo no negativo.
 const MARCA_DESTINOS_UID = -1;

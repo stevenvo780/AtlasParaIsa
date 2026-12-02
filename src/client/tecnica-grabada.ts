@@ -4,7 +4,7 @@ import type { WorldView } from '../shared/types.js';
 import { statCard } from './charts.js';
 import { datoAusente, fichaReaccion } from './inspector-view.js';
 import { tieneRecetas } from './telemetry-hud.js';
-import { esc, number } from './ui-catalog.js';
+import { actions, esc, number, percentage } from './ui-catalog.js';
 
 /**
  * Panel Oficios en tres bloques siempre visibles y etiquetados por alcance:
@@ -29,23 +29,30 @@ export function tecnicaGrabada(world: WorldView, nivel: Nivel | null, esperaCint
   }
   const resumida = nivel !== null && nivel > 0;
   const totals = world.stats?.totals;
+  const ruins = world.stats?.inventionDynamics?.ruins;
   const bloqueMundo = `<section class="stats-section" data-oficios-alcance="mundo"><h3>Oficios · mundo entero</h3>${totals
     ? `<div class="stats-grid">${statCard('Trueques', number(totals.trade), 'Acumulado del mundo')}
       ${statCard('Ayuda en obras y cacerías', number(totals.constructionHelp), 'Contador histórico mixto del mundo')}
       ${statCard('Cazas', number(totals.hunts), 'Acumulado del mundo')}
       ${statCard('Cultivos', number(totals.cultivations), 'Acumulado del mundo')}
-      ${statCard('Cooperaciones', number(totals.cooperation), 'Acumulado del mundo')}</div>
+      ${statCard('Cooperaciones', number(totals.cooperation), 'Acumulado del mundo')}
+      ${ruins === undefined ? '' : statCard('Transiciones a ruina', number(ruins), 'Pérdidas de cobertura portante acumuladas')}</div>
       <p class="stats-note">Alcance: todo el mundo (contadores acumulados del motor), no esta cámara.</p>`
     : `<p class="stats-empty">${datoAusente('no-grabado', 'Los contadores del mundo')}</p>`}</section>`;
 
   const tm = world.tecnicaMundo;
+  const cultura = tm?.perdidas !== undefined && tm.redescubrimientos !== undefined
+    ? `<div class="stats-grid" data-cultura-lotes>
+      ${statCard('Recetas perdidas', number(tm.perdidas), 'Veces que la receta se quedó sin portadores vivos')}
+      ${statCard('Recetas redescubiertas', number(tm.redescubrimientos), 'Recuperadas al repetir su proceso material')}</div>`
+    : '';
   const bloqueGlobal = `<section class="stats-section" data-oficios-alcance="tecnica-global"><h3>Técnica V23 · mundo entero</h3>${tm
     ? `<div class="stats-grid">${statCard('Recetas distintas recordadas', number(tm.recetasRecordadas), 'En todo el mundo')}
       ${statCard('Personas con recetas', number(tm.conRecetas), 'En todo el mundo')}
       ${statCard('Procesos en curso', number(tm.procesosEnCurso), 'En todo el mundo')}
       ${statCard('Intentos', number(tm.intentos), 'Acumulado de las personas vivas')}</div>
       <p class="stats-note">Alcance: mundo entero, medido en el paso ${number(tm.tick)} (cadencia de 200 pasos)${tm.porGeneracion.length ? ` · por generación: ${tm.porGeneracion.map(([g, n]) => `G${number(g)}: ${number(n)}`).join(' · ')}` : ''}.</p>`
-    : `<p class="stats-empty">${datoAusente('no-grabado', 'El agregado global de técnica')}</p>`}</section>`;
+    : `<p class="stats-empty">${datoAusente('no-grabado', 'El agregado global de técnica')}</p>`}${cultura}</section>`;
 
   const evidencia = fichas
     ? `<p class="stats-note">Alcance: esta cámara. La cámara muestra ${number(fichas)} fichas de técnica; las cifras de este bloque son solo de esas fichas.</p>
@@ -65,5 +72,14 @@ export function tecnicaGrabada(world: WorldView, nivel: Nivel | null, esperaCint
   const reacciones = world.reacciones ?? (world.reaccionObservada ? [world.reaccionObservada] : []);
   const bloqueReacciones = reacciones.length
     ? `<section class="stats-section" data-reacciones><h3>Últimas reacciones observadas</h3>${reacciones.slice(0, 8).map(r => fichaReaccion(r, 'mundo')).join('')}</section>` : '';
-  return bloqueMundo + bloqueGlobal + bloqueCamara + bloqueReacciones;
+  const actividad = world.stats?.actividadPracticada;
+  const bloqueActividad = actividad && actividad.conActividad > 0
+    ? `<section class="stats-section"><h3>Actividad practicada · mundo entero</h3>
+      <div class="stats-grid">${statCard('Concentración media', percentage(actividad.concentracionMedia ?? undefined), '100 % equivale a practicar una sola acción')}
+      ${statCard('Personas con actividad', number(actividad.conActividad), 'En todo el mundo')}</div>
+      <div class="stats-facts">${Object.entries(actividad.reparto).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([accion, cuota]) =>
+        `<span>${esc(Object.hasOwn(actions, accion) ? actions[accion as keyof typeof actions] : accion)}<strong>${percentage(cuota)}</strong></span>`).join('')}</div>
+      <p class="stats-note">Media de los repartos individuales sin comer, beber ni descansar, medida en el paso ${number(world.stats?.statsTick)}.</p></section>`
+    : '';
+  return bloqueMundo + bloqueActividad + bloqueGlobal + bloqueCamara + bloqueReacciones;
 }

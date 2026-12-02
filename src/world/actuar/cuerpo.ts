@@ -2,7 +2,7 @@ import type { World, Person } from '../mundo/tipos.js';
 import { type TileLookup, clamp, distance } from '../mundo/geometria.js';
 import { trackHuntingPrey, tendNearbyAnimal, pursuePrey } from './caza.js';
 import { soaCell, needRates, tileIsDesert, tileIsExposed, foodStock, localRestQuality } from '../decision/sentidos.js';
-import { MIN_FORAGE_STOCK, eat, drink } from './recursos.js';
+import { MIN_FORAGE_STOCK, eat, drink, truequePendiente } from './recursos.js';
 import { choose, outcome } from '../decision/personas.js';
 import { addEvent } from '../mundo/crear.js';
 import { move } from './mover.js';
@@ -165,7 +165,12 @@ export function actuarPersona(world: World, person: Person, paso: PasoPersona): 
   } else if ((person.action === 'gather' || person.action === 'farm' || person.action === 'build' || person.action === 'hunt' || person.action === 'invent' || person.action === 'repair' || person.action === 'forage') && distance(person, person.target) < 0.5) performWork(world, person, current);
   if (person.action === 'cooperate' && distance(person, person.target) <= 1.5) {
     person.work++;
-    if (person.work >= 18) { person.work = 0; const useful = cooperate(world, person, event => addEvent(world, event)); outcome(world, person, 'cooperate', useful ? 0.2 : -0.1, useful); person.decisionAt = world.tick + 1; }
+    if (person.work >= 18) {
+      person.work = 0;
+      const useful = cooperate(world, person, event => addEvent(world, event));
+      if (!truequePendiente(person, world.tick)) outcome(world, person, 'cooperate', useful ? 0.2 : -0.1, useful);
+      person.decisionAt = world.tick + 1;
+    }
   }
   anotarNecesidad(person);
 }

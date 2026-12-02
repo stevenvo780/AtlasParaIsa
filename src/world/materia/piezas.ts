@@ -27,6 +27,8 @@ export const DENSIDAD_AGUA_KG_M3 = 1000;
 export const DENSIDAD_GRANO_KG_M3 = 750;
 export const FLUJO_CAPTACION_KG_M2_TICK = 0.001;
 const MG_POR_KG = 1e6;
+const ABRASION_AMBIENTAL_J_M2_TICK = 700;
+const ABRASION_USO_J = 2700;
 export const KG_POR_CUANTO_AGUA = (2 * TABLA[ELEMENTOS.indexOf('H')].masa + TABLA[ELEMENTOS.indexOf('O')].masa) / MG_POR_KG;
 
 type Punto = { x: number; y: number };
@@ -41,6 +43,9 @@ export interface EstadoObra {
   agua: LoteRef;
   comida: LoteRef;
   terminada: boolean;
+  ampliando?: true;
+  enRuinas?: true;
+  usosPendientes?: number;
 }
 
 export type DepositoObra = 'agua' | 'comida';
@@ -68,6 +73,7 @@ export function materializarRefugioInicial(c: CtxLeyMateria, tile: Tile, silice:
   delete s.footprint;
   delete s.site;
   s.obraMaterial = { piezas: [{ x: tile.x, y: tile.y, lote }], pendiente: null, agua: -1, comida: -1, terminada: true };
+  s.condition = prestacionesObra(c, s).cobertura;
   c.propio.marcar(c.terreno.chunkDe(celda), true);
 }
 
@@ -148,8 +154,9 @@ export function prestacionesDePiezas(piezas: Iterable<VistaLote>, celdas: number
 }
 
 export function prestacionesObra(c: CtxLeyMateria, s: StructureView): Prestaciones {
+  const obra = estadoObra(s);
   const vistas: VistaLote[] = [], areas = new Map<number, number>();
-  for (const p of estadoObra(s)?.piezas ?? []) {
+  for (const p of obra?.piezas ?? []) {
     const celda = celdaObra(c, p);
     if (celda < 0 || !c.materia.propio(p.lote)) continue;
     const v = c.materia.vista(p.lote);
@@ -158,7 +165,9 @@ export function prestacionesObra(c: CtxLeyMateria, s: StructureView): Prestacion
   }
   let cubierta = 0;
   for (const area of areas.values()) cubierta += area;
-  return prestacionesDePiezas(vistas, s.cells?.length ?? 1, cubierta);
+  const servicio = prestacionesDePiezas(vistas, s.cells?.length ?? 1, cubierta);
+  if (obra?.enRuinas) servicio.cobijo = servicio.volumen = servicio.calor = 0;
+  return servicio;
 }
 
 export function servicioDe(c: CtxLeyMateria, estructura: string): Propiedades {
@@ -218,7 +227,7 @@ export function depositarEnObra(c: CtxLeyMateria, s: StructureView, tipo: Deposi
   return movido;
 }
 
-function pasoPieza(c: CtxLeyMateria, lote: LoteRef, celda: number): void {
+function pasoPieza(c: CtxLeyMateria, lote: LoteRef, celda: number, cargaDeUso = 0): void {
   const ctx: CtxPaso = { arena: c.materia, quimica: c.quimica, azar: () => c.azar() };
   rearmarMuestraReaccion(ctx, c.materia, () => c.tick);
   const entorno = lotesDeCelda(c, celda, { suelo: -1, agua: -1, vida: -1, aire: -1 });
@@ -229,9 +238,13 @@ function pasoPieza(c: CtxLeyMateria, lote: LoteRef, celda: number): void {
   const fuego = fuegoEn(c, celda);
   const caliente = fuego >= 0 ? fluirCalor(ctx, fuego, lote, g, INTERVALO_ECOLOGIA_TICKS) : 0;
   const ambiente = fluirCalor(ctx, lote, entorno.aire, g, INTERVALO_ECOLOGIA_TICKS);
-  // La variación térmica ejerce trabajo de dilatación. Lo desprendido vuelve al suelo con su calor.
-  desprender(c.materia, c.quimica, lote, entorno.suelo,
-    (Math.abs(caliente) + Math.abs(ambiente)) * FRACCION_FRACTURA_TERMICA * (1 - vista.tenacidad), ctx.azar);
+  // Dilatación, intemperie y carga de uso desprenden materia con su calor al suelo de la propia celda.
+  const termico = (Math.abs(caliente) + Math.abs(ambiente)) * FRACCION_FRACTURA_TERMICA;
+  const humedad = c.terreno.campo('humedad')[celda];
+  const abrasion = 1 / (1 + vista.dureza);
+  const intemperie = ABRASION_AMBIENTAL_J_M2_TICK * f.largo * f.ancho * INTERVALO_ECOLOGIA_TICKS
+    * (1 + (Number.isFinite(humedad) ? humedad : 0) + (c.mundo.weather === 'rain' ? 1 : 0)) / (1 + vista.sellado);
+  desprender(c.materia, c.quimica, lote, entorno.suelo, (termico + (intemperie + cargaDeUso) * abrasion) * (1 - vista.tenacidad), ctx.azar);
 }
 
 function retirarPiezaVacia(c: CtxLeyMateria, lote: LoteRef, celda: number): boolean {
@@ -266,17 +279,25 @@ function pasoObra(c: CtxLeyMateria): void {
     const obra = estadoObra(s);
     const celda = celdaObra(c, s);
     if (!obra || celda < 0) continue;
+    const cargaDeUso = ABRASION_USO_J * (obra.usosPendientes ?? 0) / Math.max(1, obra.piezas.length);
+    delete obra.usosPendientes;
     for (let i = obra.piezas.length - 1; i >= 0; i--) {
       const p = obra.piezas[i]!;
       const sitio = celdaObra(c, p);
       if (sitio < 0 || !c.materia.propio(p.lote)) continue;
-      pasoPieza(c, p.lote, sitio);
+      pasoPieza(c, p.lote, sitio, cargaDeUso);
       if (retirarPiezaVacia(c, p.lote, sitio)) obra.piezas.splice(i, 1);
       else ocupadas.add(p.lote);
       c.propio.marcar(c.terreno.chunkDe(sitio), true);
     }
     const servicio = prestacionesObra(c, s);
-    s.condition = servicio.cobertura >= COBERTURA_COBIJO ? servicio.cobertura : 0;
+    s.condition = servicio.cobertura;
+    if (obra.terminada && !obra.ampliando && !obra.enRuinas && servicio.cobertura < COBERTURA_COBIJO) {
+      obra.enRuinas = true;
+      c.mundo.inventionDynamics.ruins = (c.mundo.inventionDynamics.ruins ?? 0) + 1;
+      c.suceso({ kind: 'invention', actors: [], x: s.x, y: s.y, source: 'simulation', text: `Se arruinó ${s.name.toLocaleLowerCase('es')}.`,
+        cause: `La cobertura portante cayó al ${(servicio.cobertura * 100).toFixed(1)} %. Cesaron el abrigo y el almacenamiento.` });
+    }
     if (obra.agua >= 0 || obra.comida >= 0 || c.mundo.weather === 'rain' && servicio.volumen > 0) {
       const { suelo, agua } = lotesDeCelda(c, celda, { suelo: -1, agua: -1, vida: -1, aire: -1 });
       derramar(c, obra, suelo, servicio.volumen);
@@ -304,7 +325,8 @@ const SELLO_Q = new Float64Array(16);
 export function selloObra(c: CtxLeyMateria, s: StructureView): string {
   const obra = estadoObra(s);
   if (!obra) return '';
-  let sello = `${obra.piezas.length}:${obra.terminada}:${obra.pendiente?.x},${obra.pendiente?.y}`;
+  let sello = `${obra.piezas.length}:${obra.terminada}:${!!obra.enRuinas}:${obra.pendiente?.x},${obra.pendiente?.y}`;
+  sello += `:${stockObra(c, s, 'agua')}:${stockObra(c, s, 'comida')}`;
   for (const celda of s.cells ?? []) sello += `|${celda.x},${celda.y}`;
   for (const p of obra.piezas) {
     if (!c.materia.propio(p.lote)) { sello += `|${p.lote}:ajeno`; continue; }
@@ -328,16 +350,16 @@ export function faseObraDe(s: StructureView): StructureView['faseObra'] {
     && !pendientes.some(p => p.x === obra.pendiente!.x && p.y === obra.pendiente!.y)) {
     pendientes.push({ x: obra.pendiente.x, y: obra.pendiente.y });
   }
-  return { terminada: obra.terminada, pendientes };
+  const reparando = obra.terminada && !obra.ampliando && obra.pendiente;
+  return { terminada: obra.terminada, pendientes, ...(obra.enRuinas ? { enRuinas: obra.enRuinas } : {}),
+    ...(reparando ? { reparando: { x: reparando.x, y: reparando.y } } : {}) };
 }
 
 /** Vista lenta de una obra: las piezas reales de sus lotes. Sin obra material, la estructura cruda. */
-export function vistaEstructuraLenta(c: CtxLeyMateria, s: StructureView): StructureView {
+export function vistaEstructuraLenta(c: CtxLeyMateria, s: StructureView, base = s): StructureView {
   const obra = estadoObra(s);
-  if (!obra) return s;
-  const piezas = piezasVisibles(c, s);
-  const faseObra = faseObraDe(s);
-  return piezas.length || s.piezas !== undefined || faseObra ? { ...s, piezas, ...(faseObra ? { faseObra } : {}) } : s;
+  if (!obra) return base;
+  return { ...base, piezas: piezasVisibles(c, s), faseObra: faseObraDe(s), water: stockObra(c, s, 'agua'), food: stockObra(c, s, 'comida') };
 }
 
 function piezasVisibles(c: CtxLeyMateria, s: StructureView): LoteVisible[] {
@@ -444,8 +466,7 @@ function proyectarObra(c: CtxLeyMateria, vista: WorldView): void {
   vista.structures = vista.structures.map(s => {
     const obra = obras.get(s.id);
     if (!obra) return s;
-    const faseObra = faseObraDe(obra);
-    return { ...s, piezas: piezasVisibles(c, obra), ...(faseObra ? { faseObra } : {}), water: stockObra(c, obra, 'agua'), food: stockObra(c, obra, 'comida') };
+    return vistaEstructuraLenta(c, obra, s);
   });
 }
 
@@ -461,7 +482,10 @@ export const leyObra: Ley = {
     }
     c.publicarLugares([...lugares.values()]);
   },
-  iniciar: c => { for (const chunk of c.chunks) cargarEmpedrados(c as CtxLeyMateria, chunk); },
+  iniciar: c => {
+    c.mundo.inventionDynamics.ruins ??= 0;
+    for (const chunk of c.chunks) cargarEmpedrados(c as CtxLeyMateria, chunk);
+  },
   alActivar: (c, chunk) => cargarEmpedrados(c as CtxLeyMateria, chunk),
   alRetirar: (c, chunk) => { indiceCaminos(c).delete(chunk); },
   F4: c => pasoObra(c as CtxLeyMateria),

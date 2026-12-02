@@ -7,6 +7,7 @@ import { count } from './statistics.js';
 import { tileAt } from './spatial.js';
 import { activeSiteAt, celdaPendienteDe, contribuirAyudaObraMaterial, contributeConstruction, partnerConstructionCost, puedeAyudarObraMaterial, storedMaterialsNear, structureDistance, waterAvailable } from './inventions.js';
 import { hayTruequeMaterial, trocarMaterialMismoDueno } from './actuar/recursos.js';
+import { ALCANCE_TRUEQUE, ofrecerTrueque, sociosTrueque, type SocioTrueque } from './actuar/trueque.js';
 import { abandonarCaza } from './actuar/trabajo.js';
 import { CAPABILITIES, itemCapacities, MASS_UNIT, materialCapacities, recetaTecnicaParaEnsenar, shareTechnology, transferTechnologyItem } from './technology.js';
 import type { Capability, MaterialBatch, TechnologyProgram, TechnologyRecipe } from '../shared/technology.js';
@@ -287,14 +288,19 @@ export function convivir(world: World): void {
     }
   }
 }
-export interface Opportunity {
+interface LocalOpportunity {
   person: Person; kind: 'supply' | 'assist' | 'teach' | 'trade' | 'tools' | 'site'; score: number;
+  truequeEntreDuenos?: false;
   siteId?: string;
   /** V23: la celda de la obra que espera una pieza; el ayudante camina hasta ella (la ley exige estar a ≤ 0,5). */
   siteCell?: { x: number; y: number };
   recipeId?: string; supplyMaterial?: 'wood' | 'stone';
   exchange?: { itemId: string; material: 'wood' | 'stone'; amount: number };
 }
+export type Opportunity = LocalOpportunity | {
+  person: SocioTrueque; kind: 'trade'; score: number; truequeEntreDuenos: true;
+  recipeId?: never; supplyMaterial?: never; exchange?: never;
+};
 /** Instruction helps a material task the learner is actually undertaking. A skill
  * received from a lesson is not evidence that its holder has practised it. */
 function practicedSkillToTeach(world: World, teacher: Person, learner: Person): string | undefined {
@@ -632,7 +638,8 @@ export function cooperationOpportunity(world: World, person: Person, alcanzable?
   // Evaluación pura (nada del mundo cambia salvo la ventana de recetas): sesión de resolución.
   return withRecipeSession(world, () => evaluateCooperation(world, person, alcanzable));
 }
-function evaluateCooperation(world: World, person: Person, alcanzable?: (p: { x: number; y: number }) => boolean): Opportunity | undefined {
+function evaluateCooperation(world: World, person: Person, alcanzable?: (p: { x: number; y: number }) => boolean,
+  alcanceTrueque = 7): Opportunity | undefined {
   const opportunities: Opportunity[] = [];
   // Only this synchronous, read-only decision shares the census. Never cache across
   // people decisions: teaching, births and deaths can change it within one tick.
@@ -683,13 +690,22 @@ function evaluateCooperation(world: World, person: Person, alcanzable?: (p: { x:
     else if (!v23.obra && !v23.tecnica && person.materials.wood >= 2 && person.materials.stone < 2 && other.materials.stone >= 2 && other.materials.wood < 6) opportunities.push({ person: other, kind: 'trade', score: score + 0.08 });
     else if (practicedSkillToTeach(world, person, other)) opportunities.push({ person: other, kind: 'teach', score });
   }
+  if (v23.intentos && (v23.obra || v23.tecnica)) {
+    for (const other of sociosTrueque(world, person, alcanceTrueque)) {
+      const trust = person.bonds[other.id] ?? 0.2;
+      const score = 0.48 + person.genome.cooperation * 0.35 + trust * 0.16 + person.culture.openness * 0.07;
+      opportunities.push({ person: other, kind: 'trade', score, truequeEntreDuenos: true });
+    }
+  }
   return opportunities.sort((a, b) => b.score - a.score || distance(person, a.person) - distance(person, b.person) || a.person.id.localeCompare(b.person.id))[0];
 }
 export function cooperate(world: World, person: Person, emit: Emit): boolean {
   // V23 obra: al ejecutar, la ayuda solo vale desde la celda pendiente (≤ 0,5); una obra más lejos o aislada se descarta
   // ANTES de ordenar, para que no eclipse un trueque o una enseñanza ejecutables que `choose()` sí eligió.
-  const opportunity = cooperationOpportunity(world, person, p => distance(person, p) <= 0.5);
+  if (!world.cooperationEnabled) return false;
+  const opportunity = withRecipeSession(world, () => evaluateCooperation(world, person, p => distance(person, p) <= 0.5, ALCANCE_TRUEQUE));
   if (!opportunity) return false;
+  if (opportunity.truequeEntreDuenos) return ofrecerTrueque(world, person, opportunity.person);
   // V23 obra: la ayuda se presta desde la celda pendiente (≤ 0,5); para lo demás basta estar a ≤ 1,5 del otro.
   const enCeldaDeObra = opportunity.kind === 'site' && ley(world, 'obra') && !!opportunity.siteCell;
   if (enCeldaDeObra ? distance(person, opportunity.siteCell!) > 0.5 : distanciaAlOtro(world, person, opportunity.person) > 1.5) return false;

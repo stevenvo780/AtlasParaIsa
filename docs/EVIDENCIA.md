@@ -10,6 +10,30 @@
 > sus runbooks y los bancos de un solo uso se retiraron de main y se conservan en el tag
 > `archivo/campanas-20260922`; las evidencias JSON que produjeron siguen en `docs/evidencia-2026-09-22/`.
 
+## 2 de diciembre de 2026 — V26 T04A, sociedad y técnica físicas
+
+La rama `sprint/v26-t04a` parte de `327443d` (T03 y T05). El control y el candidato
+avanzaron 600 pasos por semilla (7 y 42), con un dueño, sin GPU, con verificación y
+en memoria. Los cuatro cortes cerraron el balance exacto de materia y energía con
+16 personas vivas cada uno. Este barrido corto permite comprobar integridad. La
+frecuencia de ruinas, redescubrimientos y trueques espontáneos queda por medir.
+
+Los casos dirigidos cubren intemperie, uso y reparación. En las semillas 7, 41 y
+51926 se desprendieron 7, 6 y 6 cuantos de sílice en seco, 10, 10 y 10 con lluvia,
+y 29, 29 y 28 en seco con ocho usos. El suelo recibió exactamente los cuantos y
+el calor desprendidos. Otras escenas comprueban el derrame al cruzar el umbral de
+ruina, el débito de la reparación, la pérdida y recuperación de un ID canónico
+tras recargar, y la entrega, devolución y depósito por muerte de una garantía de
+trueque entre dos dueños. [Pruebas dirigidas](../tests/v26-social-tecnico-fisico.test.ts)
+
+El perfil de Oficios usa la distribución de acciones útiles practicadas. Excluye el
+mantenimiento directo del cuerpo (comer, beber y descansar), que dominaba el reparto
+inicial. La concentración y las cuotas se recalculan al cambiar la práctica. El
+agregado da el mismo peso a cada persona con actividad registrada.
+
+Verificación local: 149 pruebas focales y de regresión aprobadas, `typecheck` y
+`build` aprobados, y cero diagnósticos en `src/` con `--noUnusedLocals`.
+
 ## 27 de noviembre de 2026 — Guardado y recuperación de un mundo de laboratorio con 512.000 vecinos sembrados
 
 En `de86ec9`, dos dueños CPU guardaron un corte en T6 con **511.921 vecinos, 511.923 personas y 40.195 animales**. El proceso lector verificó la copia del SQLite sellado de **1.800.577.024 bytes** por SHA-256 y cotejó UID, orden y filas, 108.527.676 pesos de políticas F64, agenda y 423.463.539 bytes de VMAT. Reabrió el corte y avanzó a T7 con los dos dueños activos y saldo material exacto.

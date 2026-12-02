@@ -2,6 +2,7 @@ import type { ChronicleEvent } from '../shared/types.js';
 import type { StructureView } from '../shared/life.js';
 import type { Capability, Composition, Material, MaterialBatch, MaterialProperties, MaterialRequirement, OperationInstruction, PhysicalOperation, ResourceMass, TechnologyExecution, TechnologyKnowledge, TechnologyProgram, TechnologyProject, TechnologyRecipe, TechnologyState, TechnologyView } from '../shared/technology.js';
 import { localRandom } from './genetics.js';
+import { culturaLotesDe } from './cultura-lotes.js';
 import { assertTechnologyCheckpoint } from './technology-checkpoint.js';
 import { assertTechnologyJournal } from './technology-journal.js';
 import { appendTechnologyExecution as appendExecution, technologyStock } from './technology-execution.js';
@@ -1143,6 +1144,8 @@ const hex = (b: Uint8Array) => Array.from(b, x => x.toString(16).padStart(2, '0'
 /** F0 de la época: crea el estado técnico de las personas propias que no lo tienen. */
 export function iniciarTecnica(c: CtxLeyMateria): void {
   for (const p of c.mundo.people) if (p.cuerpo) tecnicaDe(p);
+  const registro = c.globales.registro;
+  culturaLotesDe(registro)?.iniciarLocal(c.mundo);
 }
 
 /** F6: olvido de las personas propias (fuerza ← fuerza·e^(−Δt/τ), fuera por debajo de OLVIDO_RECETA). */
@@ -1151,6 +1154,8 @@ export function mantenerTecnica(c: CtxLeyMateria): void {
     const t = p.technology.tecnica;
     if (t && t.recetas.length) olvidarRecetas(t, c.tick, tauDe(p));
   }
+  const registro = c.globales.registro;
+  culturaLotesDe(registro)?.medir(c.mundo, e => c.suceso(e));
 }
 
 /** F5: los pasos que solo esperan al mundo (calentar junto a un fuego, mojar) siguen aunque nadie trabaje en ellos;
@@ -1346,8 +1351,8 @@ function perfilReceta(c: CtxLeyMateria, r: RecetaRecordada): PerfilFuncional {
 }
 const compuesta = (r: PerfilFuncional) => r.generation >= 2 && r.parents.length >= 2;
 
-/** Cierra el proceso terminado: el producto va a cuestas o se queda; fabricar refresca la receta; investigar la gana
- * solo si su producto es una novedad funcional (propiedades del lote × forma) frente a lo que sabe y a lo que ve. */
+/** El producto va a cuestas o se queda. Ganar una receta nueva o perdida exige terminar el proceso material y
+ * obtener una función que no cubre lo que la persona recuerda ni lo que ve a su alrededor. */
 function terminarTecnica(c: CtxLeyMateria, p: PersonaTecnica, t: TecnicaPersona): boolean {
   const pe = t.proceso!, lote = pe.proceso.lote, v = c.materia.vista(lote), vector = vectorFuncional(v);
   const celda = celdaPropia(c, pe.proceso.x, pe.proceso.y);
@@ -1357,20 +1362,30 @@ function terminarTecnica(c: CtxLeyMateria, p: PersonaTecnica, t: TecnicaPersona)
   if (v.masa > 0) llevarOdejar(c, p, lote, celda);
   interrumpir(p, t, c.tick, c);
   if (!(v.masa > 0)) return false;
-  if (pe.tipo === 'craft') {
-    recordarReceta(t, { id: pe.receta, usada: c.tick, generacion: pe.generacion, padres: pe.padres, vector });
+  const registro = c.globales.registro, cultura = culturaLotesDe(registro);
+  const fabrica = pe.tipo === 'craft';
+  const recordar = (id: number) => recordarReceta(t, { id, usada: c.tick, generacion: pe.generacion, padres: pe.padres, vector });
+  if (fabrica && !cultura?.perdida(pe.receta)) {
+    recordar(pe.receta);
     return true;
   }
-  const original = pe.original as Paso[] | undefined;
-  if (!original?.length) return false;
+  const original = fabrica ? leerReceta(registro, pe.receta) : pe.original;
+  if (!original?.length) return fabrica;
   const bytes = codificarReceta(original);
   const candidato: PerfilFuncional = { id: 'candidata', signature: hex(bytes), generation: pe.generacion,
     parents: pe.padres.map(String), capacities: perfilDeVector(vector) };
   const existentes = [...t.recetas.map(r => perfilReceta(c, r)), ...vistos];
-  if (!novedadFuncional(CLAVES_FUNCIONALES, candidato, existentes, c.params.tecnologia.mejoraLocal, compuesta)) return false;
-  const id = c.globales.registro.insertar(bytes);
-  recordarReceta(t, { id, usada: c.tick, generacion: pe.generacion, padres: pe.padres, vector });
+  if (!novedadFuncional(CLAVES_FUNCIONALES, candidato, existentes, c.params.tecnologia.mejoraLocal, compuesta)) return fabrica;
+  // Insertar los mismos bytes devuelve el id canónico existente, también cuando quedó perdido.
+  const id = registro.insertar(bytes);
+  recordar(id);
   for (const padre of pe.padres) usarReceta(t, padre, c.tick);
+  if (cultura?.perdida(id)) {
+    cultura.recuperar(id, { kind: 'invention', actors: [p.id], x: p.x, y: p.y, source: 'simulation',
+      text: `${p.name} redescubrió la receta n.º ${id}.`,
+      cause: `Terminó el proceso material y obtuvo un producto de ${v.masa.toFixed(2)} kg; ninguna persona viva recordaba la receta al cerrar el paso anterior.` });
+    return true;
+  }
   c.suceso({ kind: 'invention', actors: [p.id], x: p.x, y: p.y, source: 'simulation',
     text: `${p.name} dio con un proceso nuevo: ${original.map(s => s.op).join(' → ')}.`,
     cause: `Proceso sobre lotes de generación ${pe.generacion}; el producto (${v.masa.toFixed(2)} kg a ${Math.round(v.T)} K) hace algo que no hacía lo que sabía ni lo que veía.` });

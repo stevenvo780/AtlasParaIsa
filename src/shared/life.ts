@@ -54,14 +54,14 @@ export interface StructureView {
   /** V23 (`v23.obra`): las piezas de obra de esta estructura, como lotes con forma. Ausente sin la ley. */
   piezas?: import('./vistas-v23.js').LoteVisible[];
   /** V26: fase material explícita —terminada o en curso— y celdas aún pendientes de pieza. Ausente sin obra material. */
-  faseObra?: { terminada: boolean; pendientes: Array<{ x: number; y: number }> };
+  faseObra?: { terminada: boolean; pendientes: Array<{ x: number; y: number }>; enRuinas?: true; reparando?: { x: number; y: number } };
   installed?: Array<{ id: string; recipeId: string | null; mass: number; containment: number; insulation: number;
     cohesion: number; binding: number; condition: number;
     /** Fixed assets leave the portable technology ledger through its explicit estate outflow.
      * Retain their exact composition here, including after their installer dies. */
     composition?: import('./technology.js').Composition }>;
 }
-export interface InventionDynamics { attempts: number; accepted: number; repairs: number; waterCollected: number; foodStored: number; foodTaken: number; }
+export interface InventionDynamics { attempts: number; accepted: number; repairs: number; waterCollected: number; foodStored: number; foodTaken: number; ruins?: number; }
 
 /**
  * Cota anticorrupción para `people.length` al validar una instantánea (ruling R17).

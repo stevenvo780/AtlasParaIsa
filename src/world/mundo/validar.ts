@@ -240,6 +240,9 @@ export function assertWorld(value: unknown, expectedVersion = RULES_VERSION, con
   }
   if (expectedVersion >= 3) {
     if (typeof w.cooperationEnabled !== 'boolean' || typeof w.reproductionEnabled !== 'boolean' || !Array.isArray(w.communities) || !v23.comunidades && w.communities.length > limits.comunidades || !Number.isSafeInteger(w.communityCounter) || w.communityCounter < 0 || !Number.isSafeInteger(w.birthCounter) || w.birthCounter < 0 || !Array.isArray(w.history) || w.history.length > 96 || !totalesValidos(w.totals, expectedVersion >= 14 ? 13 : 12)) fail();
+    if (w.recetasLotesPerdidas !== undefined && (!esRegistro(w.recetasLotesPerdidas)
+      || !Object.entries(w.recetasLotesPerdidas).every(([id, perdida]) => perdida === true
+        && esReferencia(Number(id)) && String(Number(id)) === id))) fail();
     const communityIds = new Set<string>(), miembros = new Set<string>();
     for (const c of w.communities) {
       if (!c || typeof c.id !== 'string' || c.id.length > 80 || communityIds.has(c.id) || typeof c.name !== 'string' || c.name.length > 100 || !validCoordinate(c.x) || !validCoordinate(c.y) || typeof c.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(c.color) || !Array.isArray(c.members) || c.members.length > populationCap || new Set(c.members).size !== c.members.length || !c.members.every(id => alive.get(id)?.communityId === c.id) || !numericMap(c.culture, 0, 1, 3) || !Number.isSafeInteger(c.formedAt) || c.formedAt < 0 || c.formedAt > w.tick || !Number.isSafeInteger(c.cooperation) || c.cooperation < 0 || !Number.isSafeInteger(c.disputes) || c.disputes < 0) fail();

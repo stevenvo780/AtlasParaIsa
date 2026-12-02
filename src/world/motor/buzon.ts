@@ -15,7 +15,7 @@ export const MAX_BYTES_COLA = 2 ** 36;
 function colaDe(fase: FaseMotor, tipo: Intento['tipo']): Cola {
   if (tipo === TipoIntento.Migrante) return 'M';
   if (tipo === TipoIntento.Activar || tipo === TipoIntento.Global) return 'F0';
-  if (tipo === TipoIntento.Admitido) return 'C';
+  if (tipo === TipoIntento.Admitido || (tipo === TipoIntento.LiquidarTrueque && fase === 5)) return 'C';
   return fase >= 1 && fase <= 4 ? 'A' : 'B';
 }
 

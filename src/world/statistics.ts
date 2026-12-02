@@ -1,6 +1,6 @@
 import { especieVisual } from './animals.js';
-import type { Tile, WorldStats, WorldSample } from '../shared/types.js';
-import type { World } from './index.js';
+import type { ActividadPoblacion, PerfilActividad, Tile, WorldStats, WorldSample } from '../shared/types.js';
+import type { Person, World } from './index.js';
 import { CHUNK_SIZE, MAX_COORDINATE } from './terrain.js';
 import { indiceDiversidad } from './diversidad.js';
 import { lecturaResidente, regionesSinAgua as regionesSinAguaDe, type LecturaResidente } from './agua.js';
@@ -22,7 +22,7 @@ export interface WorldStatsRecursos extends WorldStats { giniRecursosPorRegion: 
  * recalculaba por cliente y por tick. Se refrescan cada 200 pasos (~20 s a 10 Hz) y entre
  * medias se reutiliza el último valor, marcado en la vista con `statsTick`. */
 export const ESTADISTICAS_CARAS_CADA_TICKS = 200;
-export type EstadisticasCaras = { statsTick: number; giniRecursosPorRegion: number; fraccionCeldasConComida: number; distanciaMediaAgua: number; regionesSinAgua: number; diversidad: { conducta: number; oficios: number; total: number }; tecnicaMundo?: TecnicaMundoVisible };
+export type EstadisticasCaras = { statsTick: number; giniRecursosPorRegion: number; fraccionCeldasConComida: number; distanciaMediaAgua: number; regionesSinAgua: number; diversidad: { conducta: number; oficios: number; total: number }; actividadPracticada: ActividadPoblacion; tecnicaMundo?: TecnicaMundoVisible };
 /** Cachés laterales (nunca viajan en la instantánea ni entran en `assertWorld`). */
 const carasPorMundo = new WeakMap<World, EstadisticasCaras>();
 const vistaPorMundo = new WeakMap<World, { tick: number; value: WorldStatsRecursos }>();
@@ -95,21 +95,78 @@ export function agregadoTecnicaMundo(personas: Parameters<typeof parcialTecnicaM
   return reducirTecnicaMundo([parcialTecnicaMundo(personas)], tick);
 }
 
+/** Los contadores de cultura están al día aunque el censo de recetas se calcule con cadencia. */
+export function conCulturaLotes(tecnica: TecnicaMundoVisible, totals: World['totals']): TecnicaMundoVisible {
+  const perdidas = totals.recetasPerdidas, redescubrimientos = totals.recetasRedescubiertas;
+  if (tecnica.perdidas === perdidas && tecnica.redescubrimientos === redescubrimientos) return tecnica;
+  return { ...tecnica, perdidas, redescubrimientos };
+}
+
 export function tecnicaMundoDe(world: World): TecnicaMundoVisible | undefined {
   if (!paramsOf(world).v23.tecnica) return undefined;
   const origen = origenTecnicaCorte.get(world);
   const cache = origen ? tecnicaPorOrigenReunido : tecnicaPorMundo, clave = origen ?? world;
   const anterior = cache.get(clave);
-  if (anterior && world.tick >= anterior.tick && world.tick - anterior.tick < ESTADISTICAS_CARAS_CADA_TICKS) return anterior;
-  const tecnica = agregadoTecnicaMundo(world.people, world.tick);
+  const censo = anterior && world.tick >= anterior.tick && world.tick - anterior.tick < ESTADISTICAS_CARAS_CADA_TICKS
+    ? anterior : agregadoTecnicaMundo(world.people, world.tick);
+  const tecnica = conCulturaLotes(censo, world.totals);
   cache.set(clave, tecnica);
   return tecnica;
 }
+/** Práctica útil registrada, excluido el mantenimiento directo del propio cuerpo. */
+export function perfilActividad(persona: Pick<Person, 'activity'>): PerfilActividad | undefined {
+  const acciones = Object.entries(persona.activity).filter(([accion, n]) =>
+    accion !== 'eat' && accion !== 'drink' && accion !== 'rest' && Number.isFinite(n) && n > 0);
+  let total = 0;
+  for (const [, n] of acciones) total += n;
+  if (total === 0) return undefined;
+  let concentracion = 0;
+  for (const accion of acciones) {
+    accion[1] /= total;
+    concentracion += accion[1] ** 2;
+  }
+  return { concentracion, reparto: Object.fromEntries(acciones) };
+}
+
+export interface ParcialActividad {
+  conActividad: number;
+  concentracion: number;
+  reparto: Record<string, number>;
+}
+
+export function parcialActividad(personas: readonly Pick<Person, 'activity'>[]): ParcialActividad {
+  const parcial: ParcialActividad = { conActividad: 0, concentracion: 0, reparto: Object.create(null) };
+  for (const persona of personas) {
+    const perfil = perfilActividad(persona);
+    if (!perfil) continue;
+    parcial.conActividad++;
+    parcial.concentracion += perfil.concentracion;
+    for (const [accion, fraccion] of Object.entries(perfil.reparto)) {
+      parcial.reparto[accion] = (parcial.reparto[accion] ?? 0) + fraccion;
+    }
+  }
+  return parcial;
+}
+
+export function reducirActividad(partes: readonly ParcialActividad[]): ActividadPoblacion {
+  let conActividad = 0, concentracion = 0;
+  const reparto = new Map<string, number>();
+  for (const parte of partes) {
+    conActividad += parte.conActividad;
+    concentracion += parte.concentracion;
+    for (const [accion, fraccion] of Object.entries(parte.reparto)) {
+      reparto.set(accion, (reparto.get(accion) ?? 0) + fraccion);
+    }
+  }
+  return { conActividad, concentracionMedia: conActividad ? concentracion / conActividad : null,
+    reparto: Object.fromEntries([...reparto].map(([accion, fraccion]) => [accion, fraccion / conActividad])) };
+}
+
 function calcularEstadisticasCaras(world: World, lectura: LecturaResidente | undefined): EstadisticasCaras {
   return { statsTick: world.tick,
     giniRecursosPorRegion: giniRecursosPorRegion(world.tiles, lectura), fraccionCeldasConComida: fraccionCeldasConComida(world.tiles, 0.1, lectura),
     distanciaMediaAgua: distanciaMediaAgua(world.tiles, lectura), regionesSinAgua: regionesSinAguaDe(world.tiles, 16, lectura),
-    diversidad: indiceDiversidad(world) };
+    diversidad: indiceDiversidad(world), actividadPracticada: reducirActividad([parcialActividad(world.people)]) };
 }
 
 // Claves enteras, no cadenas: estas tres estadisticas recorren todas las celdas cargadas en cada
@@ -438,6 +495,7 @@ function computeWorldStatistics(world: World, lectura: LecturaResidente | undefi
   const chemistry = world.chemistry as { formulas?: unknown[] } | undefined;
   const chemicalFormulas = chemistry?.formulas?.length ?? 0;
   return { population, meanEnergy: energy / n, meanHunger: hunger / n, meanFatigue: fatigue / n, meanThirst: thirst / n, materials, actions, biomes, features, totals: { ...world.totals }, generations, history: world.history.map(s => ({ ...s })), scope: 'active-regions', wildlife, freshWater, cultivatedTiles, trailTiles, animalDynamics:{...world.animalDynamics}, structures,blueprints:world.blueprints.length,inventionDynamics:{...world.inventionDynamics}, statsTick: caras.statsTick, giniRecursosPorRegion: caras.giniRecursosPorRegion, fraccionCeldasConComida: caras.fraccionCeldasConComida, distanciaMediaAgua: caras.distanciaMediaAgua, regionesSinAgua: caras.regionesSinAgua, diversidad: { ...caras.diversidad },
+    actividadPracticada: caras.actividadPracticada,
     census: { neighbors, identities, protectedCount, lifeStage: { ...lifeStage } },
     ...(pavedTiles > 0 ? { pavedTiles } : {}), ...(polyominoStructures > 0 ? { polyominoStructures } : {}),
     ...(synergyLinks > 0 ? { synergyLinks } : {}), ...(chemicalFormulas > 0 ? { chemicalFormulas } : {}) };

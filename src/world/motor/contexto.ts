@@ -43,6 +43,7 @@ import { tileIndexAppended, tileLookup } from '../tile-index.js';
 import { ctxSi, desenlazarCtx, enlazarCtx, type CtxF0, type Ley } from './acceso.js';
 import { aplicarCola, contarEnvioIntento, esIntentoDeLey } from './aplicar.js';
 import { Buzones, type FaseMotor } from './buzon.js';
+import { CulturaLotes, culturaLotesDe, type ParteCulturaLotes } from '../cultura-lotes.js';
 import { Contadores, crearLibros, type BalanceBuzones } from './contadores.js';
 import {
   Clase, DATO_MATERIA, DATO_TOMAR, ORDEN, REF_NULA, TipoIntento, genDe, refDe, slotDe,
@@ -112,7 +113,7 @@ export interface MigranteOrganismo {
 export type Migrante = MigranteChunk | MigranteOrganismo;
 
 /** Lo que cada dueño manda al coordinador al cerrar el tick. */
-export interface ParteTick { hilo: Hilo; sucesos: ChronicleEvent[]; visibles: SucesoVisible[]; altas: [uid: number, id: string][] }
+export interface ParteTick { hilo: Hilo; sucesos: ChronicleEvent[]; visibles: SucesoVisible[]; altas: [uid: number, id: string][]; cultura?: ParteCulturaLotes }
 
 /** Lo que un dueño recibe ya armado sobre la memoria compartida. Con un solo dueño lo arma `duenoDe`. */
 export interface PiezasDueno {
@@ -124,6 +125,7 @@ export interface PiezasDueno {
   /** null con un solo dueño: los ids salen de los contadores del propio mundo. */
   contadores: Contadores | null;
   registro: RegistroContenido;
+  culturaLotes?: SharedArrayBuffer;
   azar: () => number;
   control: Float64Array | null;
   /** Memoria de la materia ya creada (varios dueños) o null para que el dueño la cree al encender `v23.materia`. */
@@ -225,6 +227,7 @@ export class Dueno implements CtxF0 {
     this.#interno = piezas.buzon;
     this.libro = piezas.libros[piezas.hilo]!;
     this.registro = piezas.registro;
+    if (piezas.hilos === 1 || piezas.culturaLotes) new CulturaLotes(this.registro, piezas.culturaLotes);
     this.globales = { lugares: new Map(), comunidades: new Map(), registro: piezas.registro, version: 0 };
     this.buzon = {
       enviar: (destino, i) => {
@@ -1141,8 +1144,9 @@ export class Dueno implements CtxF0 {
   /** F6 con varios dueños: lo que el coordinador junta al cerrar el tick (crónica, visibles y altas del directorio). */
   parteDelTick(): ParteTick | null {
     this.#directorioPropio();
-    if (!this.sucesosTick.length && !this.visiblesTick.length && !this.#altas.length) return null;
-    return { hilo: this.hilo, sucesos: this.sucesosTick.splice(0), visibles: this.visiblesTick.splice(0), altas: this.#altas.splice(0) };
+    const cultura = culturaLotesDe(this.registro)?.tomarParte();
+    if (!this.sucesosTick.length && !this.visiblesTick.length && !this.#altas.length && !cultura) return null;
+    return { hilo: this.hilo, sucesos: this.sucesosTick.splice(0), visibles: this.visiblesTick.splice(0), altas: this.#altas.splice(0), ...(cultura && { cultura }) };
   }
   enviarParte(): void {
     const parte = this.parteDelTick();

@@ -92,7 +92,10 @@ function cobijoMaterial(world: World, point: Point): number {
   const c = ctxSi(world) as CtxLeyMateria | undefined;
   if (!c?.materia || celdaObra(c, point) < 0) return 0;
   let cobijo = 0;
-  for (const s of filtrarCerca(world.structures, point, CHUNK_SIZE, s => estadoObra(s) !== undefined, bodilyRoofs)) {
+  for (const s of filtrarCerca(world.structures, point, CHUNK_SIZE, s => {
+    const obra = estadoObra(s);
+    return obra !== undefined && !obra.enRuinas;
+  }, bodilyRoofs)) {
     const vistas: VistaLote[] = [];
     for (const pieza of estadoObra(s)!.piezas) {
       if (pieza.x === point.x && pieza.y === point.y && c.materia.propio(pieza.lote)) vistas.push(c.materia.vista(pieza.lote));

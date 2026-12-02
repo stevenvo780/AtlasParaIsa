@@ -381,16 +381,16 @@ export function vistaMateriales(c: CtxLeyMateria, person: Person): void {
 /** ¿Es `lote` carne que `person` lleva desde una caza? Nunca se trueca: es comida, no material. */
 export function esCarneACuestas(person: Person, lote: LoteRef): boolean { return carneACuestas.get(person)?.has(lote) === true; }
 
-type TipoTrueque = 'wood' | 'stone' | 'tool';
+export type TipoTrueque = 'wood' | 'stone' | 'tool';
 /** `conteoForma` y `utiles` cuentan TODA la carga viva con forma (también un recipiente con agua o comida dentro); `lotes.tool`
  * y `formaDe`, solo los útiles que se pueden dar como material. */
-interface InventarioTrueque { madera: number; piedra: number; lotes: Record<TipoTrueque, LoteRef[]>; conteoForma: Map<number, number>; utiles: number; formaDe: Map<LoteRef, number> }
-interface PiernaTrueque { tipo: TipoTrueque; lote: LoteRef }
+export interface InventarioTrueque { madera: number; piedra: number; lotes: Record<TipoTrueque, LoteRef[]>; conteoForma: Map<number, number>; utiles: number; formaDe: Map<LoteRef, number> }
+export interface PiernaTrueque { tipo: TipoTrueque; lote: LoteRef }
 /** `litros`: lo que ocupa lo que ENTRA al otro; `liberaLitros`: lo que deja de ocupar en quien lo da (el lote origen antes
  * menos lo que le queda de él, ambos a su T real). */
-interface MedidaPierna { entero: boolean; esp: number; cuantos: number; kg: number; litros: number; liberaLitros: number }
+export interface MedidaPierna { entero: boolean; esp: number; cuantos: number; kg: number; litros: number; liberaLitros: number }
 interface PropuestaTrueque { deA: PiernaTrueque; deB: PiernaTrueque; mA: MedidaPierna; mB: MedidaPierna }
-interface CargaTrueque { kg: number; volumen: number; masaCorporal: number }
+export interface CargaTrueque { kg: number; volumen: number; masaCorporal: number }
 interface ResumenTrueque {
   inventario: InventarioTrueque;
   carga?: CargaTrueque;
@@ -402,9 +402,13 @@ interface SesionTrueque {
   personas: Map<Person, ResumenTrueque>;
 }
 const sesionesTrueque = new WeakMap<World, SesionTrueque>();
+const ofertasPendientes = new WeakMap<Person, number>();
+
+export function marcarTruequePendiente(p: Person, tick: number): void { ofertasPendientes.set(p, tick); }
+export function truequePendiente(p: Person, tick: number): boolean { return ofertasPendientes.get(p) === tick; }
 
 /** Cuántos ticks tienen que pasar entre dos trueques de la misma persona (como `evaluateCooperation` con la suya). */
-const ENFRIAMIENTO_TRUEQUE = 30;
+export const ENFRIAMIENTO_TRUEQUE = 30;
 const KAPPA_DIGESTIVA = [KAPPA0, KAPPA0, KAPPA0, KAPPA0] as const;
 const digeribles = new WeakMap<object, Map<number, boolean>>();
 
@@ -431,7 +435,7 @@ function esMaterialDeTrueque(c: CtxLeyMateria, lote: LoteRef): boolean {
 
 /** Lo que `person` lleva y puede dar como material: madera en bruto y piedra (en unidades de `KG_POR_UNIDAD_MATERIAL`) y
  * objetos con forma. Nunca alimento, agua ni carne. Lectura pura: no escribe `materials`. */
-function inventarioTrueque(c: CtxLeyMateria, person: Person): InventarioTrueque {
+export function inventarioTrueque(c: CtxLeyMateria, person: Person): InventarioTrueque {
   const S = sustanciasDe(c), inv: InventarioTrueque = { madera: 0, piedra: 0, lotes: { wood: [], stone: [], tool: [] }, conteoForma: new Map(), utiles: 0, formaDe: new Map() };
   for (const lote of person.carga ?? []) {
     if (!c.materia.propio(lote)) continue;
@@ -506,7 +510,7 @@ function litrosCondensados(c: CtxLeyMateria, ids: Iterable<number>, cuantosDe: (
 /** Lo que `pierna` entrega, en el lote (entero si es un útil o cabe en una unidad) o en el cuantos de una unidad. Si es
  * parcial, el volumen es EXACTO con la T real: `moverParte` reparte el calor ⌊calor·átomos movidos/átomos del lote⌋, así
  * que lo que sale y lo que queda tienen cada uno su T (y pueden cruzar el punto de ebullición de alguna especie). */
-function medidaPierna(c: CtxLeyMateria, pierna: PiernaTrueque): MedidaPierna {
+export function medidaPierna(c: CtxLeyMateria, pierna: PiernaTrueque): MedidaPierna {
   const v = c.materia.vista(pierna.lote);
   if (pierna.tipo === 'tool' || v.masa <= KG_POR_UNIDAD_MATERIAL) {
     const litros = volumenLote(c, pierna.lote);
@@ -531,13 +535,14 @@ function medidaPierna(c: CtxLeyMateria, pierna: PiernaTrueque): MedidaPierna {
 /** El MISMO predicado de cupo para elegir y para ejecutar: tras dar `sale` y recibir `entra`, la carga de `p` cabe en
  * masa (`CARGA_MASA`·masa) Y en volumen (`CARGA_VOLUMEN`·masa/`DENSIDAD_CUERPO`), cada límite por separado (como
  * `llevarOdejar`): no se mezclan en un `min`. El volumen es el exacto de cada lote a su T. */
-function medirCargaTrueque(c: CtxLeyMateria, p: Person): CargaTrueque {
+export function medirCargaTrueque(c: CtxLeyMateria, p: Person): CargaTrueque {
   const carga = (p.carga ?? []).filter(l => c.materia.propio(l)), masaCorporal = masaDe(c, p.cuerpo!);
   const volumen = carga.reduce((s, l) => s + volumenLote(c, l), 0);
   return { kg: cargaKg(c, carga), volumen, masaCorporal };
 }
 
-function cabeDespuesDeIntercambio(carga: CargaTrueque, entra: MedidaPierna, sale: MedidaPierna): boolean {
+export function cabeDespuesDeIntercambio(carga: CargaTrueque, entra: Pick<MedidaPierna, 'kg' | 'litros'>,
+  sale: Pick<MedidaPierna, 'kg' | 'liberaLitros'>): boolean {
   return carga.kg - sale.kg + entra.kg <= CARGA_MASA * carga.masaCorporal
     && carga.volumen - sale.liberaLitros + entra.litros <= CARGA_VOLUMEN * carga.masaCorporal / DENSIDAD_CUERPO;
 }
@@ -567,8 +572,15 @@ function cargaTrueque(c: CtxLeyMateria, p: Person, resumen?: ResumenTrueque): Ca
   return resumen ? (resumen.carga ??= medirCargaTrueque(c, p)) : medirCargaTrueque(c, p);
 }
 
+export function inventarioParaElegirTrueque(c: CtxLeyMateria, p: Person): InventarioTrueque {
+  const sesion = sesionesTrueque.get(c.mundo);
+  const vigente = sesion?.dueno === c && sesion.tick === c.tick ? sesion : undefined;
+  return resumenTrueque(c, p, vigente)?.inventario ?? inventarioTrueque(c, p);
+}
+
 function propuestaTrueque(c: CtxLeyMateria, a: Person, b: Person, sesion?: SesionTrueque): PropuestaTrueque | undefined {
   if (!mismoDuenoConCarga(c, a, b)) return undefined;
+  if (truequePendiente(a, c.tick) || truequePendiente(b, c.tick)) return undefined;
   // Cooldown mutuo: dos personas no se devuelven lo mismo tick tras tick (ni el segundo trueque del mismo tick).
   if (c.mundo.tick - a.lastSocial < ENFRIAMIENTO_TRUEQUE || c.mundo.tick - b.lastSocial < ENFRIAMIENTO_TRUEQUE) return undefined;
   const resumenA = resumenTrueque(c, a, sesion), resumenB = resumenTrueque(c, b, sesion);
@@ -582,7 +594,7 @@ function propuestaTrueque(c: CtxLeyMateria, a: Person, b: Person, sesion?: Sesio
 
 /** En el bucle F3 con técnica la carga y la materia corporal no cambian entre decisiones. F4 vuelve a leerlas en vivo. */
 export function conResumenTruequeF3(world: World, elegir: () => void): void {
-  const dueno = ley(world, 'intentos') && ley(world, 'tecnica') ? contextoDeTrueque(world) : undefined;
+  const dueno = ley(world, 'intentos') && (ley(world, 'tecnica') || ley(world, 'obra')) ? contextoDeTrueque(world) : undefined;
   if (!dueno) return elegir();
   const anterior = sesionesTrueque.get(world);
   sesionesTrueque.set(world, { dueno, tick: world.tick, personas: new Map() });
@@ -603,7 +615,7 @@ export function hayTruequeMaterial(world: World, a: Person, b: Person): boolean 
 }
 
 /** El contexto con materia de este dueño, o `undefined` si el mundo no tiene motor (leyes encendidas sin él). */
-function contextoDeTrueque(world: World): CtxLeyMateria | undefined {
+export function contextoDeTrueque(world: World): CtxLeyMateria | undefined {
   if (!ley(world, 'cuerpos')) return undefined;
   const c = ctxSi(world) as Partial<CtxLeyMateria> | undefined;
   return c?.materia && c.quimica ? c as CtxLeyMateria : undefined;

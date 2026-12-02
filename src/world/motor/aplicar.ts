@@ -260,16 +260,23 @@ function resolver(c: CtxLey, i: Intento, leyes: ReturnType<typeof leyesActivas>)
   }
   // Ni una ley puede abonar un lote caducado ni tocar un organismo que ya no vive.
   const cm = c as CtxLeyMateria;
+  if (i.tipo === TipoIntento.LiquidarTrueque) {
+    const persona = s === REF_NULA ? undefined : c.personas.get(s);
+    if (!persona?.cuerpo || persona.demography.deathCause !== null) {
+      return alSuelo(cm, i, i.celda, i.materia!);
+    }
+  }
   const recibe = i.tipo === TipoIntento.Dar || i.tipo === TipoIntento.Depositar
     || i.tipo === TipoIntento.Concedido || i.tipo === TipoIntento.Devuelto;
-  if ((i.a !== REF_NULA && s === REF_NULA) || (i.lote !== REF_NULA && cm.materia && !cm.materia.vivo(i.lote))) {
+  if ((i.tipo !== TipoIntento.OfrecerTrueque && i.a !== REF_NULA && s === REF_NULA)
+    || (i.tipo !== TipoIntento.LiquidarTrueque && i.lote !== REF_NULA && cm.materia && !cm.materia.vivo(i.lote))) {
     if (recibe) return recibir(cm, i, s);
     return rechazar(c, i);
   }
   const tipo = NOMBRE_INTENTO[i.tipo];
   for (const l of leyes) {
     const r = l.aplicar?.[tipo]?.(c, i);
-    if (r === 'hecho') return 'aplicados';
+    if (r === 'hecho') return i.tipo === TipoIntento.LiquidarTrueque && i.bytes === null ? 'devueltos' : 'aplicados';
     if (r === 'rechazo') return rechazar(c, i);
   }
   if (i.tipo === TipoIntento.Tomar) return tomar(cm, i, s);

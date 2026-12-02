@@ -177,6 +177,8 @@ export interface TerrenoDueno extends Terreno {
  *   y `bytes` los define `DATO_VINCULAR` en `world/society.ts` (efecto del acto social sobre el receptor; NaN = ausente).
  *   Con aumento cero solo se registra el recuerdo.
  * - Ensenar, Migrante, Gesto, Global: `bytes` (v8.serialize). Activar: dato = [cx, cy] del chunk nuevo.
+ * - OfrecerTrueque: garantía de A, celda de retorno, inventario y forma en `bytes`. LiquidarTrueque: contravalor
+ *   o devolución, con referencia al lote reservado si todavía puede reponerse. F5 → C; un reenvío tardío usa B/A.
  * Enrutado con garantía: si `a` sigue vivo (`vivo === 1 && gen === genDe(a)`) pero ahora pertenece a otro dueño
  * (`frente.dueno[slotDe(a)] !== hilo`, por migración o rebalanceo), el intento se reenvía a su dueño actual (en F1 entra
  * en su cola A y se aplica en F5 del mismo tick). Solo si `a` ya no vive o `lote` caducó, la materia se deposita en el
@@ -190,6 +192,7 @@ export const TipoIntento = {
   Concedido: 7, Devuelto: 8,                                           // respuestas que llevan garantía
   Migrante: 9, Gesto: 10, Activar: 11, Global: 12,                     // motor: migración, gesto, chunk nuevo, coordinador
   Cruzar: 13, Admitido: 14,                                         // huella animal: petición a la celda y permiso al animal
+  OfrecerTrueque: 15, LiquidarTrueque: 16,
 } as const;
 export type TipoIntento = (typeof TipoIntento)[keyof typeof TipoIntento];
 
@@ -214,6 +217,8 @@ export interface Intento {
 /** Posiciones en `dato` de los intentos con materia: Rol del lote que la recibe cuando `lote` es REF_NULA y forma
  * (`codigoForma`, 0 = ninguna) del lote nuevo si hay que crearlo, para que un objeto no pierda su forma al cruzar. */
 export const DATO_MATERIA = { rol: 0, forma: 1 } as const;
+/** Forma y origen de la oferta; el contravalor confirmado añade masa y volumen para el cupo en la liquidación. */
+export const DATO_LIQUIDAR_TRUEQUE = { forma: 0, origen: 1, kg: 2, litros: 3 } as const;
 /** Posiciones en `dato` de un Tomar: qué lote del destino (Rol, si `lote` es REF_NULA), qué `Parte`, de qué sustancia,
  * cuántos cuantos, el lote propio donde se abonará (lo crea antes quien pide; vuelve como `lote` del Concedido) y,
  * solo con Parte.Digerible, los 4 κ del comedor en dato[kappa … kappa + 3], en el orden de las familias catalíticas
@@ -223,13 +228,13 @@ export const DATO_TOMAR = { rol: 0, parte: 1, esp: 2, cuantos: 3, loteDestino: 4
 export const DATO_GOLPEAR = { trabajo: 0, filo: 1, tenacidad: 2, esbeltez: 3, dureza: 4 } as const;
 
 /** Colas de cada dueño: M (migrantes, se vacía PRIMERO en F1 antes que B); B (respuestas y gestos, en F1); A (intentos
- * del tick, en F5); C (cruces admitidos, al abrir F6); F0 (solo la del coordinador, en F0 de t+1). */
+ * del tick, en F5); C (cruces y liquidación del trueque, al abrir F6); F0 (solo la del coordinador, en F0 de t+1). */
 export type Cola = 'M' | 'A' | 'B' | 'C' | 'F0';
 
 /** MPSC sobre SAB crecible. Implementa: M1 (`motor/buzon.ts`). Consumen: M4a, M4b, M5, W, N, F, S, E, T1. */
 export interface Buzon {
   /** Enruta según tipo y fase (el coordinador fija la fase en cada barrera): `Migrante` va siempre a M; `Activar` y
-   * `Global`, a F0 del coordinador; `Admitido`, a C; el resto, a A en F1–F4 y a B en F5–F6.
+   * `Global`, a F0 del coordinador; `Admitido` y la liquidación del trueque de F5, a C; el resto, a A en F1–F4 y a B en F5–F6.
    * `enviar` copia el intento al SAB: al volver, el emisor puede reutilizar sus arrays. */
   enviar(destino: Hilo, i: Intento): void;
   /** Solo el dueño, en la fase de esa cola; orden barajado con su azar (salvo M y F0). Los arrays del intento entregado

@@ -1,6 +1,7 @@
 // Isolated benchmark port, checked against the live EcosystemKernel; never imported by the app.
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
+import { EVAPORACION_LUZ, EVAPORACION_OSCURIDAD } from '../src/world/ecologia-constantes.ts';
 export const ECOLOGY_CONTRACT = Object.freeze({
   version: 4,
   fields: ['growth', 'fertility', 'life', 'moisture', 'drinkingWater', 'cultivation', 'traffic', 'vegetation', 'wood', 'feature', 'aquatic', 'ocean', 'mountain', 'wetland', 'woodPresent', 'x', 'y', 'food', 'forest', 'grassland', 'growthPresent'],
@@ -32,8 +33,9 @@ export const clamp = n => Math.max(0, Math.min(1, n));
  * del cuerpo de `step()` con comentarios y espacios colapsados, acepta
  * refactorizaciones de formato y rechaza cambios de reglas.
  *
- * `terms` declara cada aparición textual de un coeficiente de regla en el
- * cuerpo de `step()`. Una entrada por ocurrencia (los valores que aparecen
+ * `terms` declara cada aparición de un coeficiente de regla en el cuerpo
+ * de `step()`, incluidos los valores de las constantes importadas. Hay una
+ * entrada por ocurrencia (los valores que aparecen
  * dos veces —`0.45`, `0.6`, `0.4`, `0.15`, `0.35`, `0.0002`, `0.001`,
  * `0.002`, `0.008`, `0.25`, `2`— reciben varias entradas con sufijo
  * contextual). Bumpear `version` y `canonicalStepBodyHash` cuando cambia
@@ -120,8 +122,8 @@ export const ECOLOGY_KERNEL_SPEC = Object.freeze({
     woodCapacityPalm: 6,
     woodCapacityReeds: 2,
   }),
-  // SHA256 del cuerpo de step() con comentarios /* */, // y secuencias de
-  // espacios colapsadas. Hay que bumpear la versión (y este hash) junto con
+  // SHA256 de step() sin comentarios, con espacios colapsados y constantes
+  // resueltas. Hay que bumpear la versión (y este hash) junto con
   // cualquier cambio intencional de reglas.
   // La recuperación de GPU a CPU de 0D y `prepararGpu` de M3 (f260be2) cambian el despacho de step(), sin cambiar
   // las fórmulas (mismos términos).
@@ -165,19 +167,26 @@ function stripComments(body) {
   return s;
 }
 
-function normalizeStepBody(source) {
-  return stripComments(extractStepBody(source)).replace(/\s+/g, ' ').trim();
+function resolveStepBody(source) {
+  const body = stripComments(extractStepBody(source));
+  const evaporation = /\b(?:EVAPORACION_LUZ|EVAPORACION_OSCURIDAD)\b/g;
+  if (!body.match(evaporation)) return body;
+  const imports = stripComments(source).matchAll(/^\s*import\s*\{([^}]+)\}\s*from\s*['"]\.\/ecologia-constantes\.js['"]/gm);
+  const names = new Set([...imports].flatMap(([, specifiers]) => specifiers.split(',').map(name => name.trim())));
+  if (!names.has('EVAPORACION_LUZ') || !names.has('EVAPORACION_OSCURIDAD')) {
+    throw new Error('Expected evaporation constants from ecologia-constantes.js');
+  }
+  // El hash y el multiconjunto comparan el mismo cuerpo con los coeficientes resueltos.
+  return body.replace(evaporation, name => String(name === 'EVAPORACION_LUZ' ? EVAPORACION_LUZ : EVAPORACION_OSCURIDAD));
 }
 
-function extractNumericLiterals(source) {
-  const stripped = stripComments(extractStepBody(source));
-  const matches = stripped.match(/-?\d+\.?\d*(?:e[+-]?\d+)?/gi) || [];
+function extractNumericLiterals(body) {
+  const matches = body.match(/-?\d+\.?\d*(?:e[+-]?\d+)?/gi) || [];
   return matches.map(Number);
 }
 
-function extractTileFieldAccesses(source) {
-  const stripped = stripComments(extractStepBody(source));
-  const matches = stripped.match(/\btile\.([a-zA-Z_]\w*)/g) || [];
+function extractTileFieldAccesses(body) {
+  const matches = body.match(/\btile\.([a-zA-Z_]\w*)/g) || [];
   return new Set(matches.map(m => m.slice(5)));
 }
 
@@ -187,49 +196,28 @@ function multiset(arr) {
   return m;
 }
 
-function hashNormalizedStepBody(source) {
-  return createHash('sha256').update(normalizeStepBody(source)).digest('hex');
-}
-
 /**
  * Valida que el código fuente del kernel vivo cumple ECOLOGY_KERNEL_SPEC.
  * Devuelve `{valid:true, version}` o `{valid:false, version, reason}` con la
- * primera discrepancia encontrada (tér mino faltante/extra, campo fuera de
+ * primera discrepancia encontrada (término faltante/extra, campo fuera de
  * lista, o cuerpo de step() con hash distinto).
  */
 export function validateKernelSpecification(kernelSource) {
   if (typeof kernelSource !== 'string') throw new Error('kernelSource must be a string');
-  let srcLiterals;
+  let body;
   try {
-    srcLiterals = extractNumericLiterals(kernelSource).filter(n => !STRUCTURAL_NUMERIC_LITERALS.has(n));
+    body = resolveStepBody(kernelSource);
   } catch (error) {
     return {
       valid: false,
       version: ECOLOGY_KERNEL_SPEC.version,
-      reason: `Could not locate EcosystemKernel.step() body: ${error instanceof Error ? error.message : String(error)}`,
-    };
-  }
-  let srcFields;
-  try {
-    srcFields = extractTileFieldAccesses(kernelSource);
-  } catch (error) {
-    return {
-      valid: false,
-      version: ECOLOGY_KERNEL_SPEC.version,
-      reason: `Could not extract tile fields: ${error instanceof Error ? error.message : String(error)}`,
-    };
-  }
-  let actualHash;
-  try {
-    actualHash = hashNormalizedStepBody(kernelSource);
-  } catch (error) {
-    return {
-      valid: false,
-      version: ECOLOGY_KERNEL_SPEC.version,
-      reason: `Could not hash step() body: ${error instanceof Error ? error.message : String(error)}`,
+      reason: `Could not resolve EcosystemKernel.step() body: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
 
+  const srcLiterals = extractNumericLiterals(body).filter(n => !STRUCTURAL_NUMERIC_LITERALS.has(n));
+  const srcFields = extractTileFieldAccesses(body);
+  const actualHash = createHash('sha256').update(body.replace(/\s+/g, ' ').trim()).digest('hex');
   const specTerms = Object.values(ECOLOGY_KERNEL_SPEC.terms);
   const specMultiset = multiset(specTerms);
   const srcMultiset = multiset(srcLiterals);

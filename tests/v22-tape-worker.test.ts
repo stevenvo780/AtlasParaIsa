@@ -67,7 +67,8 @@ test('el hilo por puerto devuelve créditos, revoca el enlace al fallar y reabre
   await new Promise<void>(resolve => setTimeout(resolve, 1200));
   const db = new DatabaseSync(join(directorio, INDICE_CINTA), { readOnly: true });
   try {
-    assert.equal(db.prepare('SELECT count(*) AS n FROM bloques').get()?.n, 0, 'el reloj de 1 s no cierra bloques incompletos');
+    assert.equal(db.prepare('SELECT count(*) AS n FROM bloques WHERE nivel = 0').get()?.n, 1, 'el reloj de 1 s cierra L0');
+    assert.equal(db.prepare('SELECT count(*) AS n FROM bloques WHERE nivel > 0').get()?.n, 0, 'el reloj de 1 s deja abiertos los niveles superiores incompletos');
     assert.equal(db.prepare('SELECT count(*) AS n FROM serie').get()?.n, 1, 'el reloj sí confirma los flujos');
   } finally { db.close(); }
   enviar({ type: 'flush', id: 1 });

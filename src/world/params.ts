@@ -619,15 +619,20 @@ function setPath(target: Record<string, unknown>, dottedKey: string, value: Para
  * y reemplazar el objeto entero borraba en silencio lo que el override no nombra
  * (ronda de corrección R2). La validación no cambia con la base: cada override se sigue
  * midiendo contra `PARAM_RANGES`, y la base llegó por este mismo camino.
+ * Si hay una capa `encima`, la validación entre claves se hace sobre el resultado de ambas capas.
  */
-export function parseParams(input?: Record<string, unknown> | string, base: WorldParams = DEFAULT_PARAMS): WorldParams {
-  if (input === undefined) return base;
-  const raw = typeof input === 'string' ? parseParamString(input) : input;
-  const overrides: Record<string, unknown> = Object.create(null);
-  flatten(raw, '', overrides);
+export function parseParams(input?: Record<string, unknown> | string, base: WorldParams = DEFAULT_PARAMS,
+  encima?: Record<string, unknown>): WorldParams {
+  if (input === undefined && encima === undefined) return base;
   const draft = structuredClone(base) as unknown as Record<string, unknown>;
-  for (const [key, rawValue] of Object.entries(overrides)) {
-    setPath(draft, key, paramValue(key, rawValue, PARAM_DESCRIPTORS[key]!));
+  for (const capa of [input, encima]) {
+    if (capa === undefined) continue;
+    const raw = typeof capa === 'string' ? parseParamString(capa) : capa;
+    const overrides: Record<string, unknown> = Object.create(null);
+    flatten(raw, '', overrides);
+    for (const [key, rawValue] of Object.entries(overrides)) {
+      setPath(draft, key, paramValue(key, rawValue, PARAM_DESCRIPTORS[key]!));
+    }
   }
   const params = draft as unknown as WorldParams;
   // Cruce de claves: el rango por clave no puede verlo, y el tick es demasiado tarde.

@@ -7,7 +7,7 @@
  *        [--n N] [--ticks N] [--perfil] [--digesto] [--panel-corto]
  *
  *  --hasta X     enciende los interruptores hasta X incluido, en el orden de `ORDEN_ENCENDIDO` (`escalon()`); se aplica
- *                ENCIMA de `--params`. Sin él, rigen los interruptores de `--params` (todos apagados por defecto).
+ *                ENCIMA de `--params` y conserva sus interruptores adicionales.
  *  --hilos N     usa N dueños. Si N > 1, añade duenos sobre el escalón y exige que intentos ya esté encendido.
  *  --gpu         añade materiaGpu sobre el escalón y usa las tarjetas indicadas. Por defecto corre en CPU.
  *  --cada N      comprueba los invariantes y las leyes cada N ticks. Sin él, cada tick, cada invariante con su propia cadencia.
@@ -98,16 +98,15 @@ export function argumentosEncender(args: string[]): OpcionesEncender {
 
 /** Los params del mundo de referencia, con un dueño y CPU por defecto. */
 export function paramsDeEncender(o: Pick<OpcionesEncender, 'regimen' | 'params' | 'hasta' | 'hilos' | 'gpu'>): WorldParams {
-  let params: WorldParams = o.regimen === 'abierto' ? hostOpenWorldParams() : DEFAULT_PARAMS;
-  if (o.params) {
-    const texto = existsSync(o.params) ? readFileSync(o.params, 'utf8') : o.params;
-    params = parseParams(texto.trimStart().startsWith('{') ? JSON.parse(texto) : texto, params);
-  }
-  if (o.hasta) params = parseParams({ v23: escalon(o.hasta) }, params);
+  const base = o.regimen === 'abierto' ? hostOpenWorldParams() : DEFAULT_PARAMS;
+  const texto = o.params && existsSync(o.params) ? readFileSync(o.params, 'utf8') : o.params;
+  const escalonActivo = o.hasta && escalon(o.hasta);
   const hilos = o.hilos ?? 1, gpu = o.gpu ?? [];
-  return parseParams({ motor: { hilos, gpu }, v23: {
-    duenos: hilos > 1 || params.v23.duenos, materiaGpu: gpu.length > 0 || params.v23.materiaGpu,
-  } }, params);
+  const v23: Partial<InterruptoresV23> = {};
+  if (escalonActivo) for (const k of INTERRUPTORES) if (escalonActivo[k]) v23[k] = true;
+  if (hilos > 1) v23.duenos = true;
+  if (gpu.length > 0) v23.materiaGpu = true;
+  return parseParams(texto, base, { motor: { hilos, gpu }, v23 });
 }
 
 const interruptoresEncendidos = (v: Readonly<InterruptoresV23>): Interruptor[] => INTERRUPTORES.filter(k => v[k]);

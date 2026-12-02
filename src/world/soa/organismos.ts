@@ -63,6 +63,7 @@ export interface TablaCompartida {
   bajas: SharedArrayBuffer;
   indiceUid?: SharedArrayBuffer;
   sellos: SharedArrayBuffer | null;
+  cedidos: SharedArrayBuffer | null;
   verificar: boolean;
 }
 const C_CERROJO = 0, C_ALTAS = 1, C_CAPACIDAD = 2, C_LIBRES = 3, C_BAJAS = 4, C_CELDAS = 5;
@@ -127,6 +128,8 @@ export class TablaOrganismosSoA implements TablaOrganismos {
   private primerRetiro = 0;
   private readonly libres: Slot[] = [];
   private escritoPor: Int32Array = new Int32Array(0);
+  private cedidoPor: Int32Array = new Int32Array(0);
+  private totalRecienNacidosCedidos = 0;
   private readonly estado: Float64Array;
   /** Con varios dueños: control del reparto, pila de ranuras libres y bajas del tick. */
   private readonly ctl: Int32Array | null = null;
@@ -152,6 +155,7 @@ export class TablaOrganismosSoA implements TablaOrganismos {
       this.colaBajas = new Int32Array(compartida.bajas);
       if (compartida.indiceUid) this.indiceUid = new IndiceUid(compartida.indiceUid);
       if (compartida.sellos) this.escritoPor = new Int32Array(compartida.sellos);
+      if (compartida.cedidos) this.cedidoPor = new Int32Array(compartida.cedidos);
       compartida.frente.columnas.forEach((c, i) => {
         const { ancho, unLado } = compartida.formas[i]!;
         this.campos.set(c.nombre, { ancho, tipo: c.tipo, unLado, lados: [new VECTORES[c.tipo](c.lados[0]), new VECTORES[c.tipo](c.lados[1])] });
@@ -165,7 +169,10 @@ export class TablaOrganismosSoA implements TablaOrganismos {
         this.colaBajas = new Int32Array(pilaCompartida(reservaFilas));
         if (indiceUidCompartido && Number.isSafeInteger(reservaFilas) && reservaFilas > 0 && reservaFilas <= MAX_FILAS_INDICE_UID)
           this.indiceUid = new IndiceUid(reservaFilas);
-        if (this.verificar) this.escritoPor = new Int32Array(pilaCompartida(reservaFilas));
+        if (this.verificar) {
+          this.escritoPor = new Int32Array(pilaCompartida(reservaFilas));
+          this.cedidoPor = new Int32Array(pilaCompartida(reservaFilas));
+        }
       }
       for (const [nombre, tipo, ancho] of COLUMNAS_FIJAS) this.declarar(nombre, tipo, ancho);
     }
@@ -179,6 +186,8 @@ export class TablaOrganismosSoA implements TablaOrganismos {
 
   /** ¿La escriben varios dueños? */
   get deDuenos(): boolean { return this.ctl !== null; }
+  /** Altas cedidas en su primer tick y publicadas con verificación desde que se creó la tabla. */
+  get recienNacidosCedidos(): number { return this.totalRecienNacidosCedidos; }
   private get conectada(): boolean { return this.ctl !== null && this.hilo !== 0; }
   private get lado(): Lado { return this.estado[ESTADO_LADO] as Lado; }
   private get altas(): number { return this.ctl ? Atomics.load(this.ctl, C_ALTAS) : this.altasLocal; }
@@ -233,7 +242,8 @@ export class TablaOrganismosSoA implements TablaOrganismos {
       frente: this.compartir(), formas: [...this.campos.values()].map(({ ancho, unLado }) => ({ ancho, unLado })),
       control: this.ctl.buffer as SharedArrayBuffer, libres: this.pilaLibres!.buffer as SharedArrayBuffer,
       bajas: this.colaBajas!.buffer as SharedArrayBuffer, indiceUid: this.indiceUid?.memoria,
-      sellos: this.verificar ? this.escritoPor.buffer as SharedArrayBuffer : null, verificar: this.verificar,
+      sellos: this.verificar ? this.escritoPor.buffer as SharedArrayBuffer : null,
+      cedidos: this.verificar ? this.cedidoPor.buffer as SharedArrayBuffer : null, verificar: this.verificar,
     };
   }
 
@@ -290,12 +300,16 @@ export class TablaOrganismosSoA implements TablaOrganismos {
     if (slot === this.altasLocal) {
       if (slot === RANURAS_REF) throw new RangeError('No quedan ranuras representables por Ref.');
       this.crecer(lado, slot + 1);
-      this.altasLocal++;
       if (this.verificar && slot === this.escritoPor.length) {
-        const sellos = new Int32Array(this.capacidad[lado]).fill(-1);
-        sellos.set(this.escritoPor);
-        this.escritoPor = sellos;
+        const ampliar = (marcas: Int32Array): Int32Array => {
+          const nuevas = new Int32Array(this.capacidad[lado]).fill(-1, marcas.length);
+          nuevas.set(marcas);
+          return nuevas;
+        };
+        this.escritoPor = ampliar(this.escritoPor);
+        this.cedidoPor = ampliar(this.cedidoPor);
       }
+      this.altasLocal++;
     }
     return slot;
   }
@@ -324,9 +338,11 @@ export class TablaOrganismosSoA implements TablaOrganismos {
       for (const lado of lados) crecer(lado.buffer as SABCrece, capacidad * ancho * lado.BYTES_PER_ELEMENT);
     }
     if (this.verificar) {
-      const antes = this.escritoPor.length;
-      crecer(this.escritoPor.buffer as SABCrece, capacidad * Int32Array.BYTES_PER_ELEMENT);
-      this.escritoPor.fill(-1, antes);
+      for (const marcas of [this.escritoPor, this.cedidoPor]) {
+        const antes = marcas.length;
+        crecer(marcas.buffer as SABCrece, capacidad * Int32Array.BYTES_PER_ELEMENT);
+        marcas.fill(-1, antes);
+      }
     }
     ctl[C_CAPACIDAD] = capacidad;
   }
@@ -356,7 +372,13 @@ export class TablaOrganismosSoA implements TablaOrganismos {
     const slot = slotDe(ref), lado = this.siguiente;
     this.validarDueño(hilo, slot);
     if (this.vector('vivo', lado, 'u8')[slot] !== 1 || this.vector('gen', lado, 'i32')[slot] !== genDe(ref)) throw new Error('Ref caducada al ceder un organismo.');
-    this.vector('dueno', lado, 'i32')[slot] = destino;
+    const dueno = this.vector('dueno', lado, 'i32');
+    if (this.verificar && !this.actual.vivo[slot]) {
+      Atomics.compareExchange(this.cedidoPor, slot, -1, hilo);
+      Atomics.store(dueno, slot, destino);
+    } else {
+      dueno[slot] = destino;
+    }
   }
 
   verificarFrente(): void {
@@ -370,12 +392,20 @@ export class TablaOrganismosSoA implements TablaOrganismos {
     if (!Number.isSafeInteger(tick) || tick < this.lecturaActual.tick) throw new RangeError('Tick de frente inválido.');
     this.verificarFrente();
     const altas = this.altas;
+    let recienNacidosCedidos = 0;
     if (this.verificar) {
       const vivo = this.vector('vivo', this.siguiente, 'u8');
       for (let slot = 0; slot < altas; slot++) {
-        if (vivo[slot] && this.escritoPor[slot] !== this.dueñoVigente(slot)) {
-          throw new Error(`El dueño no selló la fila ${slot} al publicar el frente.`);
+        if (!vivo[slot]) continue;
+        const escritoPor = this.escritoPor[slot], esperado = this.dueñoVigente(slot), cedidoPor = this.cedidoPor[slot]!;
+        if (escritoPor !== esperado) {
+          const actual = this.actual, sigDueno = this.vector('dueno', this.siguiente, 'i32')[slot];
+          const capacidad = this.ctl ? this.ctl[C_CAPACIDAD] : this.capacidad[this.siguiente];
+          throw new Error(`El dueño no selló la fila ${slot} al publicar el frente: slot=${slot}, escritoPor=${escritoPor}, `
+            + `esperado=${esperado}, actualVivo=${actual.vivo[slot] ?? 0}, actualDueno=${actual.dueno[slot] ?? -1}, `
+            + `sigDueno=${sigDueno}, cedidoPor=${cedidoPor}, altas=${altas}, capacidad=${capacidad}.`);
         }
+        if (cedidoPor >= 0) recienNacidosCedidos++;
       }
     }
     if (this.indiceUid) {
@@ -390,6 +420,8 @@ export class TablaOrganismosSoA implements TablaOrganismos {
     if (this.verificar) {
       this.crc = this.sello(publicado);
       this.escritoPor.fill(-1);
+      this.cedidoPor.fill(-1);
+      this.totalRecienNacidosCedidos += recienNacidosCedidos;
     }
     if (this.ctl) {
       // Con todos los dueños detenidos en la barrera: sus bajas pasan a la cuarentena y lo cumplido, a la pila de libres.
@@ -414,7 +446,12 @@ export class TablaOrganismosSoA implements TablaOrganismos {
 
   private dueñoVigente(slot: Slot): Hilo {
     const actual = this.actual;
-    return actual.vivo[slot] ? actual.dueno[slot]! : this.vector('dueno', this.siguiente, 'i32')[slot]!;
+    if (actual.vivo[slot]) return actual.dueno[slot]!;
+    const dueno = this.vector('dueno', this.siguiente, 'i32');
+    if (!this.verificar) return dueno[slot]!;
+    // Leer en orden inverso a ceder(): quien ya ve el destino también ve al cedente.
+    const siguiente = Atomics.load(dueno, slot), cedente = Atomics.load(this.cedidoPor, slot);
+    return cedente >= 0 ? cedente : siguiente;
   }
 
   private validarDueño(hilo: Hilo, slot: Slot): void {

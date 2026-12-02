@@ -206,8 +206,6 @@ export function move(world: World, person: Person, tileInArg?: TileLookup, reade
     }
     return;
   }
-  // Pisar tierra ajena: se anota de dónde salió por si al cerrar el tick ya no hubiera a quién cederla.
-  if (!tileIn(nextStep.x, nextStep.y)) anotarCruce(person, start);
   const conCuerpo = person.cuerpo && ley(world, 'cuerpos') ? obraCamino ?? ctxMateriaDe(world) : undefined;
   if (conCuerpo && person.cuerpo) {
     const pagado = pagarPaso(conCuerpo, world, person, person.cuerpo, tileIn(start.x, start.y));
@@ -231,8 +229,10 @@ export function move(world: World, person: Person, tileInArg?: TileLookup, reade
   }
   person.x = nextStep.x; person.y = nextStep.y;
   personaMovida(world, person);
-  // Una celda de otro dueño no se pisotea ni se empiedra desde aquí: su tesela vive en otro heap. El esfuerzo es el base.
+  // Una celda de otro dueño no se pisotea ni se empiedra desde aquí: su tesela vive en otro heap. El esfuerzo es el base;
+  // se anota de dónde salió por si al cerrar el tick ya no hubiera a quién cederla.
   const steppedTile = tileIn(person.x, person.y);
+  if (!steppedTile) anotarCruce(person, start);
   const effort = physicalRoads && steppedTile ? roadEffortFactor(steppedTile) : 1;
   if (steppedTile) trampleTile(steppedTile);
   exertBody(person, { energy: 0.0008 * effort, fatigue: 0.0007 * (1.2 - person.traits.resilience * 0.4) * effort });
@@ -288,9 +288,11 @@ function pagarPaso(c: CtxLeyMateria, world: World, person: Person, cuerpo: Cuerp
  * otro dueño solo cambian la posición y la fatiga (alivio base): pisada, desgaste y empedrado son de su dueño. */
 function darPaso(world: World, person: Person, nextStep: Point, tileIn: TileLookup, physicalRoads: boolean,
   c: CtxLeyMateria, pagadoJ: number): void {
+  const desde = { x: person.x, y: person.y };
   person.x = nextStep.x; person.y = nextStep.y;
   personaMovida(world, person);
   const steppedTile = tileIn(person.x, person.y);
+  if (!steppedTile) anotarCruce(person, desde);
   if (steppedTile) trampleTile(steppedTile);
   const alivio = physicalRoads && steppedTile ? (ley(world, 'obra') ? alivioCamino(c, steppedTile) : roadEffortFactor(steppedTile)) : 1;
   exertBody(person, { energy: 0, fatigue: 0.0007 * (1.2 - person.traits.resilience * 0.4) * alivio });

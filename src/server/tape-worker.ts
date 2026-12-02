@@ -1,29 +1,9 @@
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { CINTA, type Apertura, type Corte, type Hito, type SeriePunto } from '../shared/cinta.js';
 import { CONTROL_ENLACE_BYTES, RANURA_F64, enlaceCinta, type DescriptorEnlace, type EnlaceCinta } from '../shared/fotograma.js';
-import type { WorldView } from '../shared/types.js';
 import { EscritorCinta, PASO_MAXIMO, type OpcionesEscritor } from './cinta/escritor.js';
 import { estadoVista, fotogramaAVista, leerFotograma, type EstadoVista } from './cinta/vista.js';
 import type { SucesosFotogramaDirectos } from '../world/motor/fotograma.js';
-
-/** V24: the costly, slow-moving summaries of a view (each walks every tile or a whole catalogue). A turbo
- * frame between two live mirror posts may leave them out: this writer carries the previous frame's values,
- * so they (and the terrain) are SAMPLED at the mirror's cadence, ≤ `TURBO_MIRROR_MS` of wall time behind.
- * What must agree with the people of the same tick — communities, demography (deaths), places and
- * memories — is projected on every frame and never carried. */
-export const CARRIED_VIEW_FIELDS = ['blueprints', 'stats', 'technology', 'organization', 'chemistry'] as const;
-const carriedFields: ReadonlySet<string> = new Set(CARRIED_VIEW_FIELDS);
-/** A carried frame completed with the previous frame's summaries, in the previous frame's key order. */
-export function withCarriedFields(view: WorldView, previous: WorldView): WorldView {
-  const current = view as unknown as Record<string, unknown>, before = previous as unknown as Record<string, unknown>;
-  const out: Record<string, unknown> = {};
-  for (const key of Object.keys(before)) {
-    if (carriedFields.has(key)) out[key] = before[key];
-    else if (key in current) out[key] = current[key];
-  }
-  for (const key of Object.keys(current)) if (!(key in out)) out[key] = current[key];
-  return out as unknown as WorldView;
-}
 
 const CREDITOS_CORTES = 16;
 const FLUSH_MS = 1000;

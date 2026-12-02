@@ -157,17 +157,13 @@ function projectMirror(world: World, context: WorldContext, options: MirrorProje
   // T134: `people` se recorta con la misma prueba de cámara que `projectTerrain` aplica a `tiles`,
   // con una celda de margen para que nadie parpadee al entrar en cuadro. El censo (`stats.census`)
   // sigue viendo toda la población.
-  const visible = (_p: { x: number; y: number }, _margin: number): boolean => true;
-  const peopleInView = world.people.filter(p => visible(p, 1));
+  const peopleInView = world.people;
   const visibleIds = new Set(peopleInView.map(p => p.id));
-  // Solo viajan los planos que referencia alguna estructura visible; el resto se pide a demanda.
-  const referencedBlueprintIds = new Set(projected.structures.map(s => s.blueprintId).filter((id): id is string => typeof id === 'string'));
-  const fastTiles = residentFastAccess(world.tiles);
   const view: WorldView = {
     version: PROTOCOL_VERSION, sequence: world.tick, tick: world.tick, geologyKey: publicGeologyKey(world.seed), day: Math.floor(world.tick / TICKS_PER_DAY) + 1,
     phase: phaseAt(world.tick), weather: world.weather, width: v.width, height: v.height,
     originX: v.x, originY: v.y, infinite: true, activeChunks: Object.keys(world.chunks).length, discoveredChunks: world.discoveredChunks, settlementCount: world.settlementCount,
-    tiles: projected.tiles.map(t => projectMirrorTile(t, fastTiles)),
+    tiles: [],
     people: peopleInView.map((p): PersonView => {
       const life = demographicTraits(p.genome, cuerpo);
       const view: PersonView = { id: p.id, name: p.name, role: p.role, x: p.x, y: p.y, color: p.color, action: p.action, reason: p.reason,

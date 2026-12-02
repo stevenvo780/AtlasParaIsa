@@ -19,7 +19,7 @@ import { candidatoCortejo, candidatoCuidar, deseoCria, provisionCrianza } from '
 import { containedWaterQuanta, canHandleContainedWater } from '../technology-water.js';
 import { vecinos } from '../rejilla.js';
 import { settlementOpportunity, cooperationOpportunity, updateCulturalNormsOnOutcome } from '../society.js';
-import { aguaMaterialDisponible, comidaEnObra, hayDepositoObraEnDisco, foodAvailable, waterAvailable, REST_FATIGUE_RATE, REST_ENERGY_RATE, constructionCost, constructionOpportunity, modularBuildReady, inventionOpportunity, repairOpportunity } from '../inventions.js';
+import { aguaMaterialDisponible, comidaEnObra, hayDepositoObraEnDisco, foodAvailable, waterAvailable, REST_FATIGUE_RATE, REST_ENERGY_RATE, constructionCost, constructionOpportunity, modularBuildReady, inventionOpportunity, oportunidadReparacionMaterial, repairOpportunity } from '../inventions.js';
 import { HAMBRE_POR_UNIDAD } from '../ecologia-constantes.js';
 import { familyOpportunity, observedForagersByCell, earlierForagerExhausts, reproductiveReadiness, closeKin, availableToShare } from '../family.js';
 import { filtrarCerca, algunoCerca, primeroCerca } from '../indice-puntos.js';
@@ -681,8 +681,11 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   if(invention) candidates.push({action:'invent',...invention});
   const technology = technologyOpportunity(world,person);
   if (technology) candidates.push({ action: technology.kind, target: person, score: technology.score, reason: technology.reason });
-  const damaged = repairOpportunity(world,person);
-  if(damaged) candidates.push({action:'repair',target:damaged,score:0.5+(1-damaged.condition)*0.35+workBias*0.12,reason:'Reparar una instalación que percibe recupera una función útil; exige material y trabajo.'});
+  const reparacion = obra ? oportunidadReparacionMaterial(world, person) : undefined;
+  const damaged = obra ? reparacion?.estructura : repairOpportunity(world, person);
+  if (damaged) candidates.push({ action: 'repair', target: reparacion?.celda ?? damaged,
+    score: 0.5 + (1 - damaged.condition) * 0.35 + workBias * 0.12,
+    reason: 'Reparar una instalación que percibe recupera una función útil con material y trabajo.' });
   const farmland = person.materials.wood >= 1 ? terrenoCultivable : undefined;
   if (farmland) candidates.push({ action: 'farm', target: farmland, score: 0.12 + workBias * 0.3 + person.culture.stewardship * 0.12 + (food && foodOf(food, fast ? soaCell(fast, food.x, food.y, food) : -1) < 0.2 ? 0.2 : 0), reason: 'Puede preparar tierra húmeda; el alimento llegará después con agua y luz.' });
   let reunionCandidate: Candidate | undefined;
@@ -947,7 +950,10 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     if (command.order === 'drink' && (portableWater || water)) directed.target = portableWater ? { x: person.x, y: person.y } : water!;
     if (command.order === 'hunt' && prey) directed.target = prey;
     if (command.order === 'cooperate' && help) directed.target = help.kind === 'site' && help.siteCell ? help.siteCell : help.person;
-    if (command.order === 'repair' && damaged) directed.target = damaged;
+    if (command.order === 'repair') {
+      const celda = obra ? oportunidadReparacionMaterial(world, person, command)?.celda : damaged;
+      if (celda) directed.target = celda;
+    }
     candidates.push(directed);
   }
   candidates.sort((a, b) => b.score - a.score);
@@ -990,6 +996,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   // after its route, function and cost have already been evaluated.
   if (selected.action===person.action && (selected.action==='build' || selected.action==='invent' || selected.action==='repair' || selected.action==='farm' || selected.action==='forage') && person.work>0
     && (!exposed || distance(person.target, selected.target) === 0)
+    && (!obra || selected.action !== 'repair' || distance(person.target, selected.target) === 0)
     && (selected !== familyForage || distance(person.target, selected.target) === 0)
     && (selected.action!=='forage' || foodStock(tileIn(person.target.x, person.target.y), soaCell(fast, person.target.x, person.target.y, tileIn(person.target.x, person.target.y)), fast)>=MIN_FORAGE_STOCK)) selected.target=person.target;
   if (person.action !== selected.action || distance(person.target, selected.target) > 0

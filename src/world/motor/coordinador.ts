@@ -20,6 +20,7 @@ import type { LegacyRecord } from '../../shared/demography.js';
 import { applyGesture } from '../actuar/gestos.js';
 import { syncFauna } from '../animals.js';
 import { digestCronicaHasta, type ChronicleJournal } from '../chronicle-journal.js';
+import { compartirCulturaLotes, culturaLotesDe, type ParteCulturaLotes } from '../cultura-lotes.js';
 import { olvidarPercepcion } from '../decision/percepcion.js';
 import { TerrenoPercepcion } from '../decision/terreno-percepcion.js';
 import { BrokerPercepcionGpu, resolverDuenosPercepcionGpu,
@@ -491,6 +492,7 @@ class MotorDuenos implements Motor {
     this.#clienteGpu = ligarCompartido(m, tabla, terreno, contadores, brokersGpuPorDueno[0]);
     for (const ley of leyesActivas(params.v23)) for (const [nombre, tipo, ancho] of ley.columnas ?? []) tabla.columna(nombre, tipo, ancho);
     const buzones = this.#buzones = new Buzones(hilos), libros = crearLibros(hilos), registro = new RegistroContenido(hilos);
+    const culturaLotes = params.v23.tecnica ? compartirCulturaLotes() : undefined;
     const control = this.#control = new Float64Array(new SharedArrayBuffer((CTL.porDueno + hilos * CTL_DUENO.celdas) * Float64Array.BYTES_PER_ELEMENT));
     const perfilActuar = this.#perfilActuar = this.#config.medirPaso
       ? new Float64Array(new SharedArrayBuffer(hilos * Float64Array.BYTES_PER_ELEMENT)) : undefined;
@@ -503,7 +505,7 @@ class MotorDuenos implements Motor {
     const quimica = !conMateria ? null : materia ? cargarSustancias(materia.sustancias, opcionesQuimica) : crearServicioQuimico(opcionesQuimica);
     const arenas = conMateria ? crearArenasMateria(this.#config.reservaLotesMateria, this.#config.materiaFisicaSeparada) : null;
     const d = this.#d = new Dueno(m, {
-      hilo: 0, hilos, buzones, buzon: buzones.dueno(0, azar), libros, contadores, registro, azar, control, enlace: this.#enlace,
+      hilo: 0, hilos, buzones, buzon: buzones.dueno(0, azar), libros, contadores, registro, culturaLotes, azar, control, enlace: this.#enlace,
       verificarMateria: verificar,
       materia: quimica && arenas ? { ...arenas, quimica } : null,
     });
@@ -530,6 +532,7 @@ class MotorDuenos implements Motor {
     }
     buzones.fijarFase(0);
     const garantias = materia ? d.cargarMateria(materia) : [];
+    culturaLotesDe(registro)?.iniciarMundo(m);
     // Cada dueño materializa en su `Ley.iniciar` los chunks que no traen lotes: la arena compartida solo crece aquí.
     d.reservarMateria(materia ? 0 : claves.length);
     const cabecera = serialize(cabeceraDe(m));
@@ -544,7 +547,7 @@ class MotorDuenos implements Motor {
 
     const datos: DatosDueno = {
       hilos, tabla: tabla.compartirTabla(), terreno: terreno.compartir(), buzones: buzones.memoria!, contadores: contadores.memoria!,
-      registro: registro.memoria!, libros, lotes: arenas?.lotes.compartir() ?? null, desborde: arenas?.desborde.compartir() ?? null,
+      registro: registro.memoria!, culturaLotes, libros, lotes: arenas?.lotes.compartir() ?? null, desborde: arenas?.desborde.compartir() ?? null,
       contenido: arenas?.contenido?.compartir(),
       sustancias: registroSustancias?.memoria ?? null, control: control.buffer as SharedArrayBuffer, enlace: this.#enlace,
       semilla: this.#config.semilla, cabecera, params, epoca: this.#epoca,
@@ -714,14 +717,17 @@ class MotorDuenos implements Motor {
    */
   #cronica(): void {
     const m = this.#mundo, d = this.#d, sucesos: ChronicleEvent[] = [];
+    const cultura: ParteCulturaLotes[] = [];
     for (const parte of this.#partesTick.splice(0)) {
       for (const suceso of parte.sucesos) sucesos.push(suceso);
       for (const visible of parte.visibles) d.visiblesTick.push(visible);
+      if (parte.cultura) cultura.push(parte.cultura);
       // Al cargar, un dueño puede comunicar más identificadores que los argumentos que admite V8.
       for (const alta of parte.altas) this.#altas.push(alta);
     }
     sucesos.sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
     for (const { id, tick: _tick, ...suceso } of sucesos) if (appendWorldEvent(m, suceso).id !== id) this.cronicaDesfasada++;
+    culturaLotesDe(d.registro)?.cerrar(m, cultura, suceso => appendWorldEvent(m, suceso));
     this.#contadores.fijarCronica(m.eventCounter + 1);
   }
   /** Sucesos cuyo id en el diario no es el que su dueño dio (debe ser 0: ver `#cronica`). */

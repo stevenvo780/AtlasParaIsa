@@ -20,7 +20,7 @@ import { paramsOf } from '../../world/params.js';
 import { projectChemistry, VIEW_EVENTS, VIEW_MEMORIES } from '../../world/proyeccion.js';
 import { PAGE_SIDE } from '../../world/soa/region.js';
 import { residentFastAccess } from '../../world/soa/terreno.js';
-import { estadisticasFotograma, ESTADISTICAS_CARAS_CADA_TICKS, agregadoTecnicaMundo, reducirTecnicaMundo, type EstadisticasCaras } from '../../world/statistics.js';
+import { estadisticasFotograma, ESTADISTICAS_CARAS_CADA_TICKS, agregadoTecnicaMundo, conCulturaLotes, reducirTecnicaMundo, type EstadisticasCaras } from '../../world/statistics.js';
 import { projectTechnology, type TechnologyActor } from '../../world/technology.js';
 import { analyzeTechnologyOrganization, type TechnologyOrganizationActor } from '../../world/technology-organization.js';
 import { tileLookup } from '../../world/tile-index.js';
@@ -116,9 +116,10 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
     corte(c, f, paginas, mundo = c.mundo) {
       const muestra = necesitaCaras(f.tick, f.epoca, f.completo) ? null : carasConfirmadas!.muestra;
       const { stats, caras } = estadisticasFotograma(mundo, muestra);
-      const tecnicaMundo = paramsOf(mundo).v23.tecnica
+      const censoTecnica = paramsOf(mundo).v23.tecnica
         ? muestra ? muestra.tecnicaMundo : agregadoTecnicaMundo(mundo.people, f.tick)
         : undefined;
+      const tecnicaMundo = censoTecnica && conCulturaLotes(censoTecnica, mundo.totals);
       const vista = projectTapeFrame(mundo, runtime, instancia, [], stats, tecnicaMundo ?? null);
       // El mundo reunido no tiene el contexto del dueño: los ganchos no corren. La técnica, las piezas
       // y la reacción tienen que salir igual que en el emisor del dueño, en este mismo tick.
@@ -261,7 +262,7 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
       const resumenes = partes.map(p => p.resumen!);
       const renovarCaras = necesitaCaras(f.tick, f.epoca, f.completo);
       const hayTecnica = paramsOf(m).v23.tecnica;
-      if (renovarCaras && !resumenes.every(r => r.diversidad !== undefined
+      if (renovarCaras && !resumenes.every(r => r.diversidad !== undefined && r.actividadPracticada !== undefined
         && (!hayTecnica || r.tecnicaMundo !== undefined))) return null;
 
       // Cruces de fauna admitidos en F6: comprobar antes de construir sucesos que toda página destino en `f.paginas`
@@ -389,15 +390,18 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
         lifeStage.juvenile += st.lifeStage.juvenile; lifeStage.adult += st.lifeStage.adult;
         lifeStage.senescent += st.lifeStage.senescent; lifeStage.unknown += st.lifeStage.unknown;
       }
-      const tecnicaMundo = !hayTecnica ? undefined : renovarCaras
+      const censoTecnica = !hayTecnica ? undefined : renovarCaras
         ? reducirTecnicaMundo(resumenes.map(r => r.tecnicaMundo!), f.tick)
         : carasConfirmadas!.muestra.tecnicaMundo;
+      const tecnicaMundo = censoTecnica && conCulturaLotes(censoTecnica, m.totals);
       const caras = renovarCaras
-        ? estadisticasCarasDesdeTerreno(c.terreno, lote.chunksActivos, resumenes.map(r => r.diversidad!), f.tick, tecnicaMundo)
+        ? estadisticasCarasDesdeTerreno(c.terreno, lote.chunksActivos, resumenes.map(r => r.diversidad!),
+          resumenes.map(r => r.actividadPracticada!), f.tick, tecnicaMundo)
         : carasConfirmadas!.muestra;
       carasSiguientes = { muestra: caras, fotograma: f };
 
-      const totals = fundir(cab.totals, resumenes.map(r => r.totals)) as World['totals'];
+      // El dueño 0 lleva los contadores que se cierran en la barrera, después de escribir los resúmenes.
+      const totals = fundir(cab.totals, [m.totals, ...resumenes.slice(1).map(r => r.totals)]) as World['totals'];
       const animalDynamics = fundir(cab.animalDynamics, resumenes.map(r => r.animalDynamics)) as World['animalDynamics'];
       const inventionDynamics = fundir(cab.inventionDynamics, resumenes.map(r => r.inventionDynamics)) as World['inventionDynamics'];
       const discoveredChunks = fundirNumero(cab.discoveredChunks, resumenes.map(r => r.discoveredChunks));
@@ -413,6 +417,7 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
         freshWater, cultivatedTiles, trailTiles, animalDynamics: { ...animalDynamics },
         structures: structCounts, blueprints: blueprints.length, inventionDynamics: { ...inventionDynamics },
         statsTick: caras.statsTick, giniRecursosPorRegion: caras.giniRecursosPorRegion, fraccionCeldasConComida: caras.fraccionCeldasConComida, distanciaMediaAgua: caras.distanciaMediaAgua, regionesSinAgua: caras.regionesSinAgua, diversidad: { ...caras.diversidad },
+        actividadPracticada: caras.actividadPracticada,
         census: { neighbors, identities, protectedCount, lifeStage: { ...lifeStage } },
         ...(pavedTiles > 0 ? { pavedTiles } : {}),
         ...(polyominoStructures > 0 ? { polyominoStructures } : {}),

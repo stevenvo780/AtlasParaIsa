@@ -19,9 +19,10 @@ import { leyTecnica } from '../materia/proceso.js';
 import { leyNatalidad } from '../natalidad.js';
 import type { Ley, PasoHeredado } from './acceso.js';
 import { leyInteracciones } from '../actuar/interacciones.js';
+import { leyTrueque } from '../actuar/trueque.js';
 
 export const LEYES: readonly Ley[] = [
-  leyMundo, leyCuerpos, leyFauna, leyCohesion, leyActuar, leyInteracciones, leyTecnica, leyObra, leyNatalidad, leyComunidades,
+  leyMundo, leyCuerpos, leyFauna, leyCohesion, leyActuar, leyInteracciones, leyTecnica, leyObra, leyNatalidad, leyComunidades, leyTrueque,
 ];
 
 /** Las leyes encendidas en un mundo, en orden. */

@@ -38,7 +38,7 @@ import { leerReceta } from '../materia/proceso.js';
 import { projectCraft } from '../projection.js';
 import { progresoConstruccion, projectTile, specialty, proyectarPersonaV23, proyectarAnimalV23, proyectarMundoV23, enriquecerReaccion, enriquecerReacciones, type MundoV23 } from '../proyeccion.js';
 import { reaccionObservadaDe, reaccionesObservadasDe } from '../materia/reaccion-observada.js';
-import { parcialTecnicaMundo, type ParcialTecnicaMundo } from '../statistics.js';
+import { parcialActividad, parcialTecnicaMundo, perfilActividad, reducirActividad, type ParcialActividad, type ParcialTecnicaMundo } from '../statistics.js';
 import type { Person, World } from '../mundo/tipos.js';
 import type { OrganismosMundo } from '../soa/organismos-mundo.js';
 import { PAGE_SIDE } from '../soa/region.js';
@@ -165,6 +165,7 @@ export interface ResumenFotoDueno {
   };
   readonly stats: ResumenStatsDueno;
   readonly diversidad?: ParcialDiversidad;
+  readonly actividadPracticada?: ParcialActividad;
   /** Observación pública de este dueño; el coordinador elige la más reciente. */
   readonly reaccionObservada?: WorldView['reaccionObservada'];
   readonly reacciones?: WorldView['reacciones'];
@@ -328,6 +329,7 @@ function proyectarPersonaLenta(world: World, p: Person, cuerpo: ReturnType<typeo
     fatigue: q2(p.fatigue),
     traits: { ...p.traits }, escucha: escuchaDe(p.genome),
     skills: { ...p.skills }, materials: { ...p.materials },
+    perfilActividad: perfilActividad(p),
     controlMode: p.controlMode, blueprintId: p.blueprintId ?? null,
     target: { x: p.target.x, y: p.target.y },
     foodReserve: q2opt(p.inventory), foodReserveCapacity: 0.25,
@@ -978,7 +980,7 @@ export class EmisorFotoDueno {
         freshWater, cultivatedTiles, trailTiles, pavedTiles, polyominoStructures, synergyLinks,
         neighbors, identities, protectedCount, lifeStage,
       },
-      ...(conCaras ? { diversidad: parcialDiversidad(personasVivas) } : {}),
+      ...(conCaras ? { diversidad: parcialDiversidad(personasVivas), actividadPracticada: parcialActividad(personasVivas) } : {}),
       ...(conCaras && paramsOf(m).v23.tecnica ? { tecnicaMundo: parcialTecnicaMundo(personasVivas) } : {}),
       ...(reaccionObservadaDe((c as Partial<CtxLeyMateria>).materia)
         ? { reaccionObservada: enriquecerReaccion(c, reaccionObservadaDe((c as Partial<CtxLeyMateria>).materia)!),
@@ -1137,6 +1139,7 @@ export interface EstadisticasCarasCinta {
   readonly distanciaMediaAgua: number;
   readonly regionesSinAgua: number;
   readonly diversidad: { conducta: number; oficios: number; total: number };
+  readonly actividadPracticada: ReturnType<typeof reducirActividad>;
   /** Agregado global confirmado que el llamador calculó en este muestreo (se reutiliza hasta el siguiente). */
   readonly tecnicaMundo?: import('../../shared/vistas-v23.js').TecnicaMundoVisible;
 }
@@ -1147,6 +1150,7 @@ export function estadisticasCarasDesdeTerreno(
   terreno: Terreno,
   chunksActivos: readonly ChunkId[],
   diversidadParciales: readonly ParcialDiversidad[],
+  actividadParciales: readonly ParcialActividad[],
   tick: number,
   tecnicaMundo?: import('../../shared/vistas-v23.js').TecnicaMundoVisible,
 ): EstadisticasCarasCinta {
@@ -1244,6 +1248,7 @@ export function estadisticasCarasDesdeTerreno(
     distanciaMediaAgua,
     regionesSinAgua,
     diversidad: reducirDiversidad(diversidadParciales),
+    actividadPracticada: reducirActividad(actividadParciales),
     ...(tecnicaMundo ? { tecnicaMundo } : {}),
   };
 }

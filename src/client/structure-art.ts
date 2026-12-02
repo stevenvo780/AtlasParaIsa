@@ -563,14 +563,14 @@ export function paintPiezasColocadas(g: CanvasRenderingContext2D, s: ExtendedStr
 /**
  * Una obra desde sus piezas reales (V26): por cada celda de la huella, cimiento, muro y cubierta con el color
  * de la sustancia principal de sus piezas. `condition` continua: grietas ∝ desgaste, tejado hundido si < 0,3
- * y montón de piezas en el suelo si la obra ya es ruina (< 0,15 con piezas). Hogar solo si una pieza está caliente.
+ * y montón de piezas en el suelo si la obra ya es ruina. Hogar solo si una pieza está caliente.
  * Dibuja en coordenadas de arte del mundo (celda = 16 px), como `paintModularHall`.
  */
 export function paintStructureFromPieces(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string): void {
   const cells = footprintCells(s);
   const piezas = s.piezas ?? [];
   const condition = clamp01(s.condition);
-  const ruina = condition < 0.15 && piezas.length > 0 && s.faseObra?.terminada !== false;
+  const ruina = s.faseObra?.enRuinas || condition < 0.15 && s.faseObra?.terminada !== false;
   const porCelda = new Map<string, LoteVisible[]>();
   for (const pz of piezas) { const k = `${pz.x},${pz.y}`; const l = porCelda.get(k) ?? []; l.push(pz); porCelda.set(k, l); }
   for (const cell of cells) {

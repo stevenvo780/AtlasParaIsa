@@ -2821,22 +2821,20 @@ export class Landscape {
         g.save(); g.globalAlpha = .35; g.strokeStyle = css(P.paper); g.strokeRect(cell.x * ART + 1, cell.y * ART + 1, ART - 2, ART - 2); g.restore();
       }
       const primera = ext.faseObra.pendientes[0];
-      if (primera) {
-        g.save(); g.strokeStyle = css(P.soilLight); g.beginPath();
-        g.moveTo(primera.x * ART + 1, primera.y * ART + 13); g.lineTo(primera.x * ART + 1, primera.y * ART);
-        g.moveTo(primera.x * ART + 15, primera.y * ART + 13); g.lineTo(primera.x * ART + 15, primera.y * ART);
-        g.moveTo(primera.x * ART + 1, primera.y * ART + 2); g.lineTo(primera.x * ART + 15, primera.y * ART + 2);
-        g.stroke(); g.restore();
-      }
+      if (primera) this.drawStructureScaffold(g, primera);
       this.drawCalls++;
       return;
     }
     if (ext.piezas?.length) {
       paintStructureFromPieces(g, ext, id => css(rgb(...(this.paleta.color(id) ?? LOTE_SIN_FICHA)))); this.drawCalls++;
-      if (ext.condition >= .15) paintCompactAccessories(g, ext, t, animate, true);
+      if (!ext.faseObra?.enRuinas && ext.condition >= .15) paintCompactAccessories(g, ext, t, animate, true);
+      if (ext.faseObra?.reparando) this.drawStructureScaffold(g, ext.faseObra.reparando);
       return;
     }
-    if (ext.faseObra && ext.piezas?.length === 0) return;
+    if (ext.faseObra && ext.piezas?.length === 0) {
+      if (ext.faseObra.reparando) this.drawStructureScaffold(g, ext.faseObra.reparando);
+      return;
+    }
     if (isModular(ext)) { this.drawModularHall(g, ext, t, animate); return; }
     const art = this.structureRaster(structure);
     g.drawImage(art, Math.round(structure.x * ART + 8) - 16, Math.round(structure.y * ART + 13) - 29); this.drawCalls++;
@@ -2849,6 +2847,15 @@ export class Landscape {
       px(g, structure.x * ART + 19, structure.y * ART - 3 + drop, 1, 2, css(P.waterGleam));
       this.effects.water++;
     }
+  }
+
+  private drawStructureScaffold(g: CanvasRenderingContext2D, cell: { x: number; y: number }): void {
+    const x = cell.x * ART, y = cell.y * ART;
+    g.save(); g.strokeStyle = css(P.soilLight); g.beginPath();
+    g.moveTo(x + 1, y + 13); g.lineTo(x + 1, y);
+    g.moveTo(x + 15, y + 13); g.lineTo(x + 15, y);
+    g.moveTo(x + 1, y + 2); g.lineTo(x + 15, y + 2);
+    g.stroke(); g.restore();
   }
 
   private drawRipples(g: CanvasRenderingContext2D, x: number, y: number, ox: number, oy: number, t: number): void {

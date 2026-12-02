@@ -50,6 +50,8 @@ function planoObraValido(v: unknown): boolean {
 }
 function obraMaterialValida(v: unknown): boolean {
   if(!object(v)||!Array.isArray(v.piezas)||!lote(v.agua)||!lote(v.comida)||typeof v.terminada!=='boolean')return false;
+  if((v.enRuinas!==undefined&&(v.enRuinas!==true||!v.terminada))||(v.ampliando!==undefined&&(v.ampliando!==true||!v.terminada||v.enRuinas))
+    ||(v.usosPendientes!==undefined&&!integer(v.usosPendientes,1e12)))return false;
   const pieza=(p: unknown): p is Record<string,unknown> => object(p)&&coordinate(p.x)&&coordinate(p.y)&&lote(p.lote)&&p.lote>=0;
   if(!v.piezas.every(pieza))return false;
   if(v.pendiente===null)return true;
@@ -228,8 +230,10 @@ export function assertLifeState(world: World): void {
     if(target&&(!ids.has(target.blueprintId)||blueprintSignature(target.components)!==blueprintSignature(world.blueprints.find(b=>b.id===target.blueprintId)!.components)))fail();
   }
   for(const [record,keys] of [[world.animalDynamics,['births','deaths','predations','humanHunts','waterConsumed','plantConsumed']],[world.inventionDynamics,['attempts','accepted','repairs','waterCollected','foodStored','foodTaken']]] as const) {
-    if(!object(record)||Object.keys(record).length!==keys.length||keys.some(key=>!number((record as Record<string,unknown>)[key],1e12)))fail();
+    const ruinas=record===world.inventionDynamics&&record.ruins!==undefined;
+    if(!object(record)||Object.keys(record).length!==keys.length+Number(ruinas)||keys.some(key=>!number((record as Record<string,unknown>)[key],1e12)))fail();
   }
+  if(world.inventionDynamics.ruins!==undefined&&!integer(world.inventionDynamics.ruins,1e12))fail();
   if(world.inventionDynamics.accepted>world.inventionDynamics.attempts||world.animalDynamics.predations+world.animalDynamics.humanHunts>world.animalDynamics.deaths)fail();
   for(const n of [world.animalDynamics.births,world.animalDynamics.deaths,world.animalDynamics.predations,world.animalDynamics.humanHunts,world.inventionDynamics.attempts,world.inventionDynamics.accepted,world.inventionDynamics.repairs])if(!integer(n,1e12))fail();
   for(const person of world.people) {

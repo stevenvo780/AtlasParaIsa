@@ -5,7 +5,7 @@ import { clamp } from '../mundo/geometria.js';
 import { addEvent } from '../mundo/crear.js';
 import { outcome } from '../decision/personas.js';
 import { paramsOf } from '../params.js';
-import { constructionCost, completeConstruction, invent, repair } from '../inventions.js';
+import { constructionCost, completeConstruction, invent, repair, repararEnCelda } from '../inventions.js';
 import { constructionWorkFactor, huntingWorkFactor, useTool, recordTechnologyBenefit, consumeHuntingTools } from '../technology.js';
 import type { Tile } from '../../shared/types.js';
 import { exertBody, assimilateFood } from '../body.js';
@@ -50,6 +50,8 @@ export function performWork(world: World, person: Person, tile: Tile): void {
   if (person.cuerpo && ley(world, 'cuerpos')) {
     const c = ctxMateriaDe(world);
     if (person.action === 'hunt' && ley(world, 'fauna')) { cazarPorTick(c, person, person.cuerpo); return; }
+    // Tallar y asentar una reparación ya pagan sus propios julios en el proceso material.
+    if (person.action === 'repair' && ley(world, 'obra')) { obraPorTick(world, person, tile, 1); return; }
     // El trabajo se paga quemando reserva; quien no alcanza a pagarlo avanza solo la parte pagada.
     const parte = pagar(c, person.cuerpo, TRABAJO_J_TICK) / TRABAJO_J_TICK;
     exertBody(person, { energy: 0, fatigue: workEffort(person).fatigue * parte });
@@ -58,7 +60,7 @@ export function performWork(world: World, person: Person, tile: Tile): void {
       person.decisionAt = world.tick + 1;
       return;
     }
-    if (ley(world, 'obra') && (person.action === 'build' || person.action === 'repair')) { obraPorTick(world, person, tile, parte); return; }
+    if (person.action === 'build' && ley(world, 'obra')) { obraPorTick(world, person, tile, parte); return; }
     person.work += parte;
   } else {
     exertBody(person, workEffort(person));
@@ -156,16 +158,14 @@ const cadaveres = new Float64Array(8);
  * cadencia de siempre, sin el examen heredado de `person.work` y `person.materials`. */
 function obraPorTick(world: World, person: Person, tile: Tile, parte: number): void {
   const emit = (event: Parameters<typeof addEvent>[1]) => addEvent(world, event);
-  let aporto = false;
-  if (person.action === 'build') aporto = completeConstruction(world, person, tile, emit) !== null;
-  else {
-    const structure = primeroCerca(world.structures, tile, 1, s => s.x === tile.x && s.y === tile.y);
-    aporto = !!structure && repair(world, person, structure, emit);
-  }
-  if (aporto) aportoObra.add(person);
+  const reparar = person.action === 'repair', reparaciones = world.inventionDynamics.repairs;
+  const aporto = reparar ? repararEnCelda(world, person, tile, emit) : completeConstruction(world, person, tile, emit) !== null;
+  if (reparar && aporto) exertBody(person, { energy: 0, fatigue: workEffort(person).fatigue });
+  if (!reparar && aporto) aportoObra.add(person);
+  const reparada = reparar && world.inventionDynamics.repairs > reparaciones;
   person.work += parte;
-  if (person.work < Math.ceil(18 * (1 - (person.skills[person.action] ?? 0) * 0.25))) return;
-  const success = aportoObra.has(person);
+  if (!reparada && person.work < Math.ceil(18 * (1 - (person.skills[person.action] ?? 0) * 0.25))) return;
+  const success = reparar ? reparada : aportoObra.has(person);
   aportoObra.delete(person);
   person.work = 0;
   outcome(world, person, person.action, success ? person.action === 'build' ? 0.3 : 0.14 : -0.2, success);

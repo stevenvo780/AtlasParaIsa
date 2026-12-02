@@ -33,9 +33,21 @@ export interface Tile { x: number; y: number; terrain: Terrain; moisture: number
    * en la vista que viaja (los pone la proyección): la tesela del mundo no los lleva ni el guardado los escribe. */
   mat?: import('./materia.js').MatTesela; T?: number; }
 export type Action = 'explore' | 'eat' | 'forage' | 'drink' | 'hunt' | 'rest' | 'approach' | 'accompany' | 'retreat' | 'share' | 'gather' | 'farm' | 'build' | 'cooperate' | 'invent' | 'repair' | 'research' | 'craft';
+export interface PerfilActividad {
+  /** Probabilidad de obtener el mismo tipo al tomar dos acciones del historial con reemplazo. */
+  concentracion: number;
+  reparto: Record<string, number>;
+}
+export interface ActividadPoblacion {
+  conActividad: number;
+  concentracionMedia: number | null;
+  /** Media de los perfiles individuales. Cada persona con actividad aporta el mismo peso. */
+  reparto: Record<string, number>;
+}
 export type Order = 'move' | 'explore' | 'forage' | 'gather' | 'farm' | 'build' | 'hunt' | 'drink' | 'rest' | 'cooperate' | 'invent' | 'repair' | 'research' | 'craft' | 'auto';
 export interface GenomeView { generation: number; parents: string[]; learningRate: number; cooperation: number; mutations: number; }
 export interface PersonView {
+  perfilActividad?: PerfilActividad;
   id: string; name: string; role: 'S' | 'I' | 'neighbor'; x: number; y: number;
   color: string; action: Action; reason: string;
   energy: number; hunger: number; fatigue: number; need: string;
@@ -155,6 +167,7 @@ export interface WorldSample { tick: number; population: number; energy: number;
 export interface WorldStats { population: number; meanEnergy: number; meanHunger: number; meanFatigue: number; meanThirst: number; materials: { wood: number; stone: number }; actions: Record<string, number>; biomes: Record<string, number>; features: Record<string, number>; totals: Record<string, number>; generations: Record<string, number>; history: WorldSample[]; scope: 'active-regions'; wildlife: Record<string, number>; freshWater: number; cultivatedTiles: number; trailTiles: number; animalDynamics?: AnimalDynamics; structures?: Record<string, number>; blueprints?: number; inventionDynamics?: InventionDynamics;
   /** T019/T036(e): diversidad de conducta y de oficios de la población viva (0..1 cada una). */
   diversidad?: { conducta: number; oficios: number; total: number };
+  actividadPracticada?: ActividadPoblacion;
   /** R1 (SC-004, T035/T036e): métricas de recursos/agua declaradas para que crucen el tipo del
    * cable (antes viajaban en runtime vía WorldStatsRecursos pero eran invisibles al cliente). */
   giniRecursosPorRegion?: number; fraccionCeldasConComida?: number;

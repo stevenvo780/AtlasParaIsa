@@ -86,6 +86,9 @@ export interface TecnicaMundoVisible {
   conRecetas: number;
   procesosEnCurso: number;
   intentos: number;
+  /** Transiciones acumuladas desde que se empezó a observar la pérdida cultural. Ausentes en cintas V25. */
+  perdidas?: number;
+  redescubrimientos?: number;
   /** [generación, recetas distintas de esa generación], ordenado por generación. */
   porGeneracion: [number, number][];
 }

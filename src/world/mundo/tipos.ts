@@ -110,6 +110,8 @@ export interface World {
   adaptationEnabled: boolean; noveltyEnabled: boolean; shelterBenefitEnabled: boolean;
   cooperationEnabled: boolean; reproductionEnabled: boolean; communities: CommunityView[]; communityCounter: number; birthCounter: number;
   history: WorldSample[]; totals: Record<string, number>;
+  /** Recetas de lotes que quedaron sin portadores en un paso observado. Ausente en guardados previos. */
+  recetasLotesPerdidas?: Record<number, true>;
   animals: Animal[]; animalCounter: number; animalDynamics: AnimalDynamics;
   /** V23: el próximo uid de la tabla de organismos, común a personas y fauna (ausente hasta la primera alta). */
   siguienteUid?: number;

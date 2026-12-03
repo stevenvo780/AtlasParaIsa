@@ -9,8 +9,9 @@ import { demographicTraits, exposureDamage, updateDemography } from './demograph
 import { ley, paramsOf } from './params.js';
 import { tileAt } from './spatial.js';
 import { BROKEN_CONDITION } from './inventions.js';
-import { consumeInsulationTools, portableInsulationPower, toolEffectsEnabled } from './technology.js';
-import { bodilyShelter } from './decision/sentidos.js';
+import { consumeInsulationTools } from './technology.js';
+import { abrigoContraLluvia, bodilyShelter } from './decision/sentidos.js';
+import { exposicionClimatica } from './clima.js';
 import { masaDe, reservaJ } from './materia/cuerpo.js';
 import { sustanciasDe } from './materia/ley-mundo.js';
 import { ctxMateriaDe, ctxSi, type CtxLeyMateria } from './motor/acceso.js';
@@ -22,7 +23,7 @@ const canalExposicion = channel(CANAL_EXPOSICION);
 
 export interface MuestraExposicion {
   semilla: number; tick: number; id: string; uid?: number; rol: Person['role']; x: number; y: number;
-  lluvia: boolean; tipoTecho: 'material' | 'legado' | 'ninguno' | 'no-evaluado'; techo: number | null;
+  lluvia: boolean; intensidadLluvia: number; tipoTecho: 'material' | 'legado' | 'ninguno' | 'no-evaluado'; techo: number | null;
   aportePrenda: number; abrigoEfectivo: number;
   hambre: number; sed: number; energia: number; fatiga: number; resiliencia: number; edadInicioVejez: number; edadMaxima: number;
   cuerpo: { masaKg: number; aguaReservaKg: number; reservaJ: number; gestacion: boolean } | null;
@@ -312,15 +313,13 @@ export function advancePopulation(world: World, callbacks: PopulationCallbacks):
     const key = `${structure.x},${structure.y}`, bucket = structuresByCell.get(key);
     if (bucket) bucket.push(structure); else structuresByCell.set(key, [structure]);
   }
-  const tecnica = ley(world, 'tecnica'), toolsActive = (tecnica || toolEffectsEnabled(world))
-    && world.weather === 'rain' && world.shelterBenefitEnabled;
-  const materia = toolsActive && tecnica ? ctxMateriaDe(world) : undefined;
   const cloakWear: { person: Person; avoided: number; util: ReturnType<typeof utilPortatil> }[] = [];
   const muestras: MuestraExposicion[] | undefined = canalExposicion.hasSubscribers ? [] : undefined;
   const contextoMaterial = muestras && (ctxSi(world) as CtxLeyMateria | undefined);
   // La ley del cuerpo es la del mundo durante todo el paso (nada en este bucle la cambia).
-  const cuerpo = paramsOf(world).cuerpo, exposure = world.weather === 'rain' ? 1 : 0, wearTick = world.tick % 10 === 0;
+  const cuerpo = paramsOf(world).cuerpo, wearTick = world.tick % 10 === 0;
   const transitions = world.people.map(person => {
+    const exposure = exposicionClimatica(world, person);
     const tile = obra ? undefined : tileAt(world, person);
     const shelter = obra ? (exposure ? bodilyShelter(world, person) : 0) : structuresByCell && tile?.terrain === 'shelter' ? Math.max(0,
       ...(structuresByCell.get(`${person.x},${person.y}`) ?? []).map(structure => structure.condition)) : 0;
@@ -329,12 +328,7 @@ export function advancePopulation(world: World, callbacks: PopulationCallbacks):
       hunger: person.hunger, thirst: person.thirst, fatigue: person.fatigue, energy: person.energy };
     const envBase = { exposure, shelter, protected: person.role === 'S' || person.role === 'I',
       seed: world.seed, tick: world.tick, senescence: cuerpo };
-    let effectiveShelter = shelter;
-    const util = materia && toolsActive && shelter < 1 ? utilPortatil(materia, person, 'abrigo') : undefined;
-    if (toolsActive && shelter < 1) {
-      const insul = tecnica ? util?.potencia ?? 0 : portableInsulationPower(person);
-      if (insul > 0) effectiveShelter = Math.min(1, shelter + insul * 0.55);
-    }
+    const { shelter: effectiveShelter, util } = exposure > 0 ? abrigoContraLluvia(world, person, shelter) : { shelter, util: undefined };
     const detalle = muestras && { reparacion: 0, desgasteEdad: 0, saludAntesSorteo: 0 };
     const transition = updateDemography(bodyInput, effectiveShelter === shelter ? envBase : { ...envBase, shelter: effectiveShelter }, 1, detalle);
     let soloTecho: number | undefined;
@@ -352,7 +346,7 @@ export function advancePopulation(world: World, callbacks: PopulationCallbacks):
       const techo = exposure ? shelter : null;
       const resultadoTerminal = transition.death ?? transition.preventedDeath;
       muestras.push({ semilla: world.seed, tick: world.tick, id: person.id, uid: person.uid, rol: person.role, x: person.x, y: person.y,
-        lluvia: exposure === 1, tipoTecho: techo === null ? 'no-evaluado' : techo > 0 ? (obra ? 'material' : 'legado') : 'ninguno', techo,
+        lluvia: exposure > 0, intensidadLluvia: exposure, tipoTecho: techo === null ? 'no-evaluado' : techo > 0 ? (obra ? 'material' : 'legado') : 'ninguno', techo,
         aportePrenda: effectiveShelter - shelter, abrigoEfectivo: exposure ? effectiveShelter : 0,
         hambre: bodyInput.hunger, sed: bodyInput.thirst, energia: bodyInput.energy, fatiga: bodyInput.fatigue,
         resiliencia: traits.resilience, edadInicioVejez: traits.senescenceStart, edadMaxima: traits.maximumAge,
@@ -364,7 +358,7 @@ export function advancePopulation(world: World, callbacks: PopulationCallbacks):
     return { person, transition, traits };
   });
   for (const { person, avoided, util } of cloakWear) {
-    if (materia && util) desgastarUtil(materia, person, util, TRABAJO_J_TICK * util.potencia);
+    if (util) desgastarUtil(ctxMateriaDe(world), person, util, TRABAJO_J_TICK * util.potencia);
     else consumeInsulationTools(world, person, avoided);
   }
   const dying = transitions.filter(result => result.transition.death !== null).sort((a, b) => a.person.id.localeCompare(b.person.id));

@@ -1,4 +1,5 @@
-import { ROUTE_CELLS, needRatesScratch, type Candidate, ventajaComparativa, copyBody, bodilyShelter, bodilyDamage, immediateMeal, avoidedDamageScore, needRates, tileIsDesert, tileIsExposed, personById, canRecoverWaterHandling, soaCell, placeById, drinkingBody, RASGO_DEL_OFICIO, foodStock } from './sentidos.js';
+import { exposicionClimatica } from '../clima.js';
+import { ROUTE_CELLS, needRatesScratch, type Candidate, ventajaComparativa, copyBody, bodilyShelter, bodilyDamage, immediateMeal, avoidedDamageScore, needRates, tileIsDesert, tileExposure, personById, canRecoverWaterHandling, soaCell, placeById, drinkingBody, RASGO_DEL_OFICIO, foodStock } from './sentidos.js';
 import { type Person, type World, RADIUS, TICKS_PER_DAY } from '../mundo/tipos.js';
 import { type Point, type TileLookup, distance, clamp } from '../mundo/geometria.js';
 import { creditCausalOutcome, ensurePersonPolicy, localPolicyObservation } from './politica-persona.js';
@@ -295,19 +296,18 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     const physiology = demographicTraits(person.genome, params.cuerpo);
     // The exact future route climate is unknown. The largest perceived basal
     // rates give a conservative desert/rain forecast without reading remote land.
-    // `bodilyNeedRates` only depends on the tile through (desert?, shelter?), so with the
-    // resident arrays one representative per combination gives the same componentwise max.
+    // En modo legado basta una tesela por combinación de desierto y techo.
     const firstCell = fast ? reachableCells[0]! : -1;
-    const worst = needRates(world, tileIsDesert(reachableTiles[0]!, firstCell, fast), tileIsExposed(reachableTiles[0]!, firstCell, fast), physiology, own ? chooseWorst : { ...needRatesScratch });
+    const worst = needRates(world, tileIsDesert(reachableTiles[0]!, firstCell, fast), tileExposure(world, reachableTiles[0]!, firstCell, fast), physiology, own ? chooseWorst : { ...needRatesScratch });
     let seenCombos = 0;
     for (let i = 0; i < reachableTiles.length; i++) {
       const tile = reachableTiles[i]!, cell = reachableCells[i]!;
-      if (fast && cell >= 0 && biomeArr && terrainArr) {
+      if (!params.v23.materia && fast && cell >= 0 && biomeArr && terrainArr) {
         const combo = (biomeArr[cell] === fast.BIOME_DESERT ? 1 : 0) | (terrainArr[cell] === SHELTER_CODE ? 2 : 0);
         if (seenCombos & (1 << combo)) continue;
         seenCombos |= 1 << combo;
       }
-      const rates = needRates(world, tileIsDesert(tile, cell, fast), tileIsExposed(tile, cell, fast), physiology);
+      const rates = needRates(world, tileIsDesert(tile, cell, fast), tileExposure(world, tile, cell, fast), physiology);
       worst.hunger = Math.max(worst.hunger, rates.hunger); worst.thirst = Math.max(worst.thirst, rates.thirst);
       worst.energy = Math.max(worst.energy, rates.energy); worst.stressEnergy = Math.max(worst.stressEnergy, rates.stressEnergy);
       worst.fatigue = Math.max(worst.fatigue, rates.fatigue);
@@ -326,7 +326,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
         continues: (other, ticks) => {
           const body = copyBody(other, own ? choosePaid : { hunger: 0, thirst: 0, fatigue: 0, energy: 0 });
           const otherCell = reachableCells[sourceIndex]!;
-          advanceNeeds(body, needRates(world, tileIsDesert(tile, otherCell, fast), tileIsExposed(tile, otherCell, fast), demographicTraits(other.genome, params.cuerpo)), ticks);
+          advanceNeeds(body, needRates(world, tileIsDesert(tile, otherCell, fast), tileExposure(world, tile, otherCell, fast), demographicTraits(other.genome, params.cuerpo)), ticks);
           return body.hunger <= 0.9 && body.thirst <= 0.9;
         },
       })) continue;
@@ -457,7 +457,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     else if (recuerdo && !water && !localWater && distance(person, recuerdo) >= 0.5) {
       const here = tileIn(person.x, person.y)!;
       const hereCell = soaCell(fast, person.x, person.y, here);
-      const sedPorPaso = needRates(world, tileIsDesert(here, hereCell, fast), tileIsExposed(here, hereCell, fast), demographicTraits(person.genome, params.cuerpo)).thirst;
+      const sedPorPaso = needRates(world, tileIsDesert(here, hereCell, fast), tileExposure(world, here, hereCell, fast, person), demographicTraits(person.genome, params.cuerpo)).thirst;
       sedAlLlegar = person.thirst - containedWaterQuanta(person) / WATER_QUANTA_PER_UNIT * 3 + distance(person, recuerdo) * 6 * sedPorPaso;
       if (sedAlLlegar > umbralMemoria) aguaRecordada = { x: recuerdo.x, y: recuerdo.y };
     }
@@ -758,7 +758,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     const relevant = memory.context === 'partner-tired' ? !!partner && partner.fatigue > 0.45 && person.socialLoad < 0.7
       : memory.context === 'shelter-tired' ? person.fatigue > 0.4
       : memory.context === 'food-hungry' ? person.hunger > 0.4
-      : memory.context === 'rain-shelter' ? world.weather === 'rain' && person.fatigue > 0.2 : false;
+      : memory.context === 'rain-shelter' ? exposicionClimatica(world, person) > 0 && person.fatigue > 0.2 : false;
     if (!relevant) continue;
     for (const candidate of candidates) if (candidate.action === memory.action) {
       candidate.score += memory.weight + (world.reminders.some(reminder => reminder.memoryId === memory.id) ? 0.1 : 0);
@@ -768,7 +768,8 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   // A roof protects the body during any action at that cell, including useful
   // indoor work. Compare with being outdoors, so staying under cover retains its
   // value instead of losing the motive as soon as the actor arrives.
-  const exposed = world.weather === 'rain' && world.shelterBenefitEnabled;
+  const lluviaLocal = exposicionClimatica(world, person);
+  const exposed = lluviaLocal > 0 && world.shelterBenefitEnabled;
   const outdoorDamage = exposed ? bodilyDamage(world, person, body, 0) : damage;
   let coverGather: Candidate | undefined, gatherWork = 0, gatherSteps = 0;
   if (!obra && exposed && !shelter && construction && buildable && stepsTo(buildable) !== undefined && cost.wood <= 12 && cost.stone <= 8) {
@@ -805,7 +806,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     const steps = stepsTo(candidate.target);
     const bypassEffort = desperateSubsistence && (candidate.action === 'eat' || candidate.action === 'drink');
     if (steps === undefined || (!bypassEffort && !puedePagar(steps))) continue;
-    let cover = exposed && !(candidate.target.x === person.x && candidate.target.y === person.y)
+    let cover = (exposed || params.v23.materia) && !(candidate.target.x === person.x && candidate.target.y === person.y)
       ? bodilyShelter(world, candidate.target, tileIn, fast) : protection, work = 0, travel = steps;
     // Accompany stops within 1.5 cells: another person's roof is not the follower's roof.
     if (candidate.action === 'accompany' && steps > 0) cover = 0;
@@ -818,7 +819,6 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
       if (planAffordable(person, payload, steps, work)) cover = 1;
     }
     if (candidate === coverGather) { cover = 1; work = gatherWork; travel = gatherSteps; }
-    if (cover > 0 && exposed) protectionPlan = true;
     let forecast = copyBody(body, forecastBody);
     if (candidate.action === 'eat') {
       if (cuerpo && masa > 0) forecast.hunger = clamp(person.hunger - comidaJ / (RESERVA_OBJETIVO_J_KG * masa));
@@ -846,8 +846,12 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
       assimilateFood(forecast, meat - saved, { hungerPerUnit: HAMBRE_POR_UNIDAD, energyPerUnit: 0 }); work = huntPlan.work;
       if (params.quimica.emergente) candidate.score += (Math.min(person.hunger, (meat - saved) * HAMBRE_POR_UNIDAD) + saved * 2) / (1 + (travel * 6 + work) / 24);
     }
-    const relief = avoidedDamageScore(person, outdoorDamage, bodilyDamage(world, person, forecast, cover), travel * 6 + work);
+    const relief = avoidedDamageScore(person, outdoorDamage, bodilyDamage(world, person, forecast, cover, candidate.target), travel * 6 + work);
     candidate.score += relief;
+    const lugarMasSeco = exposed && params.v23.materia
+      && exposicionClimatica(world, candidate.target) < lluviaLocal;
+    if (exposed && (params.v23.materia ? relief > 0 && (cover > 0 || lugarMasSeco) : cover > 0)) protectionPlan = true;
+    if (lugarMasSeco && relief > 0) candidate.reason += ' El destino percibido está menos expuesto a la lluvia.';
     if (exposed && cover > 0 && relief > 0) candidate.reason += !obra && (candidate.action === 'repair' || candidate.action === 'build' || candidate === coverGather)
       ? ' Completar el trabajo pagado puede reducir el daño que le causa la lluvia.'
       : ' El techo funcional que percibe reduce el daño corporal de la lluvia.';

@@ -1,7 +1,7 @@
 import type { World, Person } from '../mundo/tipos.js';
 import { type TileLookup, clamp, distance } from '../mundo/geometria.js';
 import { trackHuntingPrey, tendNearbyAnimal, pursuePrey } from './caza.js';
-import { soaCell, needRates, tileIsDesert, tileIsExposed, foodStock, localRestQuality } from '../decision/sentidos.js';
+import { soaCell, needRates, tileIsDesert, tileExposure, foodStock, localRestQuality } from '../decision/sentidos.js';
 import { MIN_FORAGE_STOCK, eat, drink, truequePendiente } from './recursos.js';
 import { choose, outcome } from '../decision/personas.js';
 import { addEvent } from '../mundo/crear.js';
@@ -67,7 +67,7 @@ export function elegirPersona(world: World, person: Person, paso: PasoPersona, p
   }
   const { tileIn, fast, tile, tileCell, physiology } = paso;
   // Con cuerpos, `advanceBody` solo avanza la fatiga: hambre, sed y energía las escribe b en F4 desde el cuerpo.
-  advanceNeeds(person, needRates(world, tileIsDesert(tile, tileCell, fast), tileIsExposed(tile, tileCell, fast), physiology));
+  advanceNeeds(person, needRates(world, tileIsDesert(tile, tileCell, fast), tileExposure(world, tile, tileCell, fast, person), physiology));
   person.closeness = clamp(person.closeness + 0.0001);
   person.socialLoad = clamp(person.socialLoad - 0.0008);
   if (person.technology.waterPreparation) {

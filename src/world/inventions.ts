@@ -3,6 +3,7 @@ import type { BlueprintView, StructureComponent, StructureView } from '../shared
 import type { StructureMaterialProfile, StructureSynergyView } from '../shared/chemistry.js';
 import { codigoForma, formaDeCodigo } from '../shared/materia.js';
 import { KG_POR_UNIDAD_MATERIAL, TRABAJO_J_TICK } from '../shared/naturaleza.js';
+import { calidadReposoAlAireLibre, exposicionClimatica } from './clima.js';
 import { blendMaterialProfile, compoundCarryUnits, enrichSoilFromLots, KILN_FUEL_POWER, unfiredCompoundShare } from './chemistry.js';
 import type { ChronicleEvent, Tile } from '../shared/types.js';
 import type { Person, World } from './index.js';
@@ -1012,7 +1013,7 @@ function puedeTrabajarEn(c: CtxLeyMateria, quien: Person, celda: number): boolea
 }
 
 /** Material en bruto o una pieza de tamaño portante. La madera en bruto se reserva para labrar. */
-function cargaDePieza(c: CtxLeyMateria, persona: Person): LoteRef | undefined {
+function cargaDePieza(c: CtxLeyMateria, persona: Person, reparar = false): LoteRef | undefined {
   const { madera } = sustanciasDe(c);
   return persona.carga?.find(l => {
     if (!c.materia.propio(l)) return false;
@@ -1021,14 +1022,33 @@ function cargaDePieza(c: CtxLeyMateria, persona: Person): LoteRef | undefined {
       const { largo, ancho } = formaDeCodigo(v.forma);
       return largo * ancho >= AREA_OBRA_M2 * COBERTURA_COBIJO && areaPortante(v) > 0;
     }
-    return v.masa > 0 && (v.fase === 0 || v.fase === 3) && v.principal !== madera
-      && v.digerible === 0 && (v.dureza > 0 || v.tenacidad > 0);
+    const materialPortante = v.principal === madera ? reparar : v.digerible === 0;
+    return v.masa > 0 && (v.fase === 0 || v.fase === 3) && materialPortante && (v.dureza > 0 || v.tenacidad > 0);
   });
 }
 
 /** Si quien está en `p` tiene de dónde sacar una pieza: un lote duro a cuestas o roca latente en esa celda. */
 function fuenteDePieza(c: CtxLeyMateria, persona: Person, p: Point): boolean {
   return cargaDePieza(c, persona) !== undefined || (tileAt(c.mundo, p)?.stone ?? 0) > 0;
+}
+
+const VECINDAD_DE_MANO = [[0, 0], [0, -1], [-1, 0], [1, 0], [0, 1]] as const;
+
+/** La roca de la celda y de sus bordes inmediatos se puede labrar a pie de obra. */
+function canteraDeReparacion(c: CtxLeyMateria, p: Point): number {
+  for (const [dx, dy] of VECINDAD_DE_MANO) {
+    const punto = { x: p.x + dx, y: p.y + dy };
+    const tile = tileAt(c.mundo, punto);
+    if (tile && tile.terrain !== 'water' && (tile.stone ?? 0) > 0) {
+      const celda = celdaObra(c, punto);
+      if (celda >= 0) return celda;
+    }
+  }
+  return -1;
+}
+
+function fuenteDeReparacion(c: CtxLeyMateria, persona: Person, p: Point): boolean {
+  return cargaDePieza(c, persona, true) !== undefined || canteraDeReparacion(c, p) >= 0;
 }
 
 function obraEnConstruccion(s: StructureView): boolean {
@@ -1102,15 +1122,17 @@ function contribuirObraMaterial(c: CtxLeyMateria, persona: Person, s: StructureV
   if (!obra.pendiente) {
     const plano = formaDePlano(c, s.blueprintId);
     const forma = formaDeCodigo(plano.forma);
-    const carga = cargaDePieza(c, persona);
+    const carga = cargaDePieza(c, persona, reparar);
     const vistaCarga = carga === undefined ? undefined : c.materia.vista(carga);
     const area = reparar ? AREA_OBRA_M2 - (p.area ?? 0) : forma.largo * forma.ancho;
-    const lote = carga === undefined
-      ? rocaDe(c, celda, MASA_PORTANTE_KG_M2 * area)
-      : trasladarLoteObra(c, carga, Rol.Objeto, celda, vistaCarga!.forma);
+    const origen = reparar && carga === undefined ? canteraDeReparacion(c, p) : celda;
+    const lote = carga === undefined ? rocaDe(c, origen, MASA_PORTANTE_KG_M2 * area) : carga;
+    if (lote < 0) return false;
+    const pieza = carga !== undefined || origen !== celda
+      ? trasladarLoteObra(c, lote, Rol.Objeto, celda, vistaCarga?.forma ?? 0) : lote;
     if (carga !== undefined) persona.carga!.splice(persona.carga!.indexOf(carga), 1);
     const pasos: Paso[] = vistaCarga && areaPortante(vistaCarga) > 0 ? [] : [{ op: 'romper', forma }];
-    if (lote < 0 || !prepararPiezaObra(c, s, p, lote, pasos)) return false;
+    if (!prepararPiezaObra(c, s, p, pieza, pasos)) return false;
   }
   const pendiente = obra.pendiente!;
   if (pendiente.proceso) {
@@ -1639,10 +1661,11 @@ function restFacility(world: World, person: Person): StructureView | undefined {
   return functionalNear(world, person, 0.5).sort((a, b) => b.condition - a.condition || a.id.localeCompare(b.id))[0];
 }
 function hearthFuel(world: World, person: Person, structure: StructureView): number {
-  return world.weather === 'rain' || world.tick % 2400 >= 1800 ? blueprintAffordances(structure.components).hearths * 0.0005 : 0;
+  const lluvia = exposicionClimatica(world, person);
+  return blueprintAffordances(structure.components).hearths * 0.0005 * (world.tick % 2400 >= 1800 ? 1 : lluvia);
 }
 export function facilityRestQuality(world: World, person: Person): number {
-  const outdoor = world.weather === 'rain' ? 0.2 : 0.55;
+  const outdoor = calidadReposoAlAireLibre(world, person);
   if (!world.shelterBenefitEnabled) return outdoor;
   if (ley(world, 'obra')) {
     return outdoor + (1 - outdoor) * cobijoCercano(ctxMateriaDe(world), person).calidad;
@@ -1662,7 +1685,7 @@ export function recordFacilityRest(world: World, person: Person, before?: Pick<P
     ? cobijoCercano(ctxMateriaDe(world), person).estructura
     : restFacility(world, person);
   if (!structure) return;
-  const outdoor = world.weather === 'rain' ? 0.2 : 0.55, quality = facilityRestQuality(world, person);
+  const outdoor = calidadReposoAlAireLibre(world, person), quality = facilityRestQuality(world, person);
   const energyRate = REST_ENERGY_RATE * clamp((1 - Math.max(person.hunger, person.thirst)) / 0.5);
   const actualFatigue = Math.max(0, Math.min(before.fatigue - person.fatigue, before.fatigue, REST_FATIGUE_RATE * quality));
   const actualEnergy = Math.max(0, Math.min(person.energy - before.energy, 1 - before.energy, energyRate * quality));
@@ -1695,14 +1718,13 @@ export function oportunidadReparacionMaterial(world: World, persona: Person, des
     const obra = estadoObra(estructura)!;
     if (!obra.terminada || obra.ampliando) continue;
     const celda = celdaPendiente(c, estructura, REPAIR_CONDITION_LIMIT,
-      p => (destino || distance(persona, p) <= alcance) && celdaObra(c, p) >= 0 && (!!obra.pendiente || fuenteDePieza(c, persona, p)));
+      p => (destino || distance(persona, p) <= alcance) && celdaObra(c, p) >= 0 && (!!obra.pendiente || fuenteDeReparacion(c, persona, p)));
     if (celda) return puedePagarTrabajo(c, cuerpo) ? { estructura, celda: { x: celda.x, y: celda.y } } : undefined;
   }
 }
 
 export function repararEnCelda(world: World, persona: Person, punto: Point, emit: Emit): boolean {
-  const estructura = obraCercana(world, punto, 0.5)[0];
-  return !!estructura && repair(world, persona, estructura, emit);
+  return obraCercana(world, punto, 0.5).some(estructura => repair(world, persona, estructura, emit));
 }
 /** V16 (`tecnologia.efectosHerramientas`): lashings (`binding`) and dressed stone (`abrasion`) make the same wood
  * and work restore more condition, +0.25·power per tool up to 1. Each tool pays real wear and is credited
@@ -1711,7 +1733,8 @@ export function repair(world: World, person: Person, structure: StructureView, e
   if (ley(world, 'obra')) {
     const c = ctxMateriaDe(world), obra = estadoObra(structure), cuerpo = person.cuerpo;
     if (!obra?.terminada || obra.ampliando || !cuerpo || !world.structures.includes(structure) || !puedePagarTrabajo(c, cuerpo)) return false;
-    const p = celdaPendiente(c, structure, REPAIR_CONDITION_LIMIT, celda => distance(person, celda) <= 0.5);
+    const p = celdaPendiente(c, structure, REPAIR_CONDITION_LIMIT,
+      celda => distance(person, celda) <= 0.5 && (!!obra.pendiente || fuenteDeReparacion(c, person, celda)));
     return !!p && contribuirObraMaterial(c, person, structure, emit, p, true);
   }
   const modular = paramsOf(world).construccion.modular, load = modular ? maintenanceLoad(structure) : 1;

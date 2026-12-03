@@ -10,6 +10,67 @@
 > sus runbooks y los bancos de un solo uso se retiraron de main y se conservan en el tag
 > `archivo/campanas-20260922`; las evidencias JSON que produjeron siguen en `docs/evidencia-2026-09-22/`.
 
+## 3 de diciembre de 2026 — V26 T06, exposición local y mantenimiento
+
+El cambio parte de `79f2071` y usa la Ronda 1 como control histórico. En
+25103 hubo 44 muertes por exposición y quedaban 3 vecinos al día 15. La
+extinción ocurrió al día 22. En 19105 quedaban 19 vecinos al día 9 tras 33
+muertes por exposición.
+
+Con materia activa, la lesión, el pronóstico de daño y la recuperación al
+aire libre dependen de la lluvia en la posición que evalúan. El parte de
+`(16, 16)` sigue siendo la referencia global para la crónica y el modo
+escalar mantiene su regla binaria. El frente recorre media escala climática
+en 15 horas, condensa por encima de 0,18 y la estación modula el caudal
+resultante. El balance cuenta los mismos ocho elementos y la energía.
+
+Muestreo de `climaMaterial` cada tick durante 60 días en `(16, 16)`, con
+la estación desactivada. Las ocho semillas del panel tuvieron un 38,34 %
+de lluvia en promedio. La duración P10, P50 y P90 fue 8,23, 16,14 y 38,81
+horas. El 89,8 % de las rachas duró entre 6 y 48 horas y la más larga duró
+92,49 horas. Se comprobó el umbral de cinco días en otros dos puntos y con
+25105 como control adicional.
+
+La pieza se desgasta según la humedad y la intensidad de su celda. La
+abrasión ambiental de referencia es de 1.150 J/m² por tick y la de uso es
+de 900 J por descanso con beneficio observado. En la prueba aislada, una
+cubierta intacta de 8 kg se arruinó tras 22,62 días a la intemperie. La
+reparación puede labrar carga portante, incluida madera ya recogida, o
+extraer roca de la celda y sus bordes inmediatos. Los trabajos de labrado
+y colocación se cobran al cuerpo. La prueba sin roca bajo la obra
+comprobó el débito de masa y julios y el saldo exacto.
+
+Con `scripts/lab/encender.mts --hasta intentos --hilos 4 --cada 2400`,
+en régimen abierto y con cuatro dueños CPU, se ejecutó una réplica por
+semilla. La amplitud estacional fue 0,25. Los 25 cortes diarios y ambos
+cierres dieron cero violaciones. Cada corte diario cerró exactamente los
+nueve saldos de materia y energía.
+
+- **25103, 15 días.** De 14 a 84 vecinos, con salud media final de 0,777.
+  Hubo 102 nacimientos, 4 muertes por exposición y 28 por senescencia.
+  La fauna terminó en 320 (rango diario de 320 a 503). La humedad terrestre
+  diaria estuvo entre 0,433 y 0,608 y terminó en 0,433. Los percentiles
+  interiores finales fueron 0,113, 0,359 y 0,872. El P90 diario llegó a
+  0,970, por debajo de la capacidad de campo de 1. Hubo 76 reparaciones
+  y 22 ruinas.
+- **19105, 10 días.** De 14 a 98 vecinos, con salud media final de 0,788.
+  Hubo 86 nacimientos, cero muertes por exposición y dos por senescencia.
+  La fauna terminó en 1.023 (rango diario de 456 a 1.134). La humedad
+  terrestre diaria estuvo entre 0,398 y 0,451 y terminó en 0,398. Los
+  percentiles interiores finales fueron 0,178, 0,371 y 0,653. Hubo 93
+  reparaciones y 93 ruinas.
+
+Estas ventanas miden el tramo donde la Ronda 1 ya había sufrido la mayor
+parte de su mortalidad por exposición. La observación demográfica del
+candidato cubre 15 y 10 días. El muestreo de 60 días corresponde al campo
+climático.
+
+`typecheck` y `build` aprobados. Las pruebas focales dieron 200 aprobadas y
+cuatro casos de CUDA física omitidos. La suite completa dio 3.482 aprobadas,
+84 omitidas y cero fallos en el segundo intento, con dos procesos de prueba
+concurrentes. En el primero apareció un hueco de cinta de la prueba del
+servidor turbo. La prueba pasó también en ejecución aislada.
+
 ## 2 de diciembre de 2026 — V26 T04A, sociedad y técnica físicas
 
 La rama `sprint/v26-t04a` parte de `327443d` (T03 y T05). El control y el candidato

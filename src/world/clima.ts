@@ -2,6 +2,7 @@
 import type { ChronicleEvent } from '../shared/types.js';
 import { PROB_LLUVIA } from './ecologia-constantes.js';
 import { TICKS_PER_DAY } from './mundo/tipos.js';
+import { paramsOf } from './params.js';
 
 const HASH_SALT = 0x6d2b79f5;
 const TAU = 2 * Math.PI;
@@ -55,15 +56,32 @@ export interface ClimaMaterial {
   viento: readonly [number, number];
 }
 
-/** Un frente cruza su longitud característica en dos días. La estación modula su humedad y la evaporación local. */
+/** Un frente cruza su longitud característica en 15 horas. La estación modula el caudal tras condensar. */
 export function climaMaterial(seed: number, tick: number, x: number, y: number,
   amplitud: number, periodoDias = 20, escalaCeldas = 64): ClimaMaterial {
   const { rainScale, evapScale, growthScale } = regionalClimateFactor(seed, tick, x, y, amplitud, periodoDias, escalaCeldas);
   const angulo = TAU * unit(seed, 0, 0), vx = Math.cos(angulo), vy = Math.sin(angulo);
-  const escalaFrente = escalaCeldas / 2, deriva = tick * (escalaFrente / (2 * TICKS_PER_DAY));
+  const escalaFrente = escalaCeldas / 2, deriva = tick * (1.6 * escalaFrente / TICKS_PER_DAY);
   const frente = spatialNoise(seed ^ 0x5241_494e, x - vx * deriva, y - vy * deriva, escalaFrente);
-  const lluviaEscala = Math.max(0, (1 + frente) * rainScale - 1);
+  // Solo condensa por encima de la saturación. Se concentra el caudal en los tramos húmedos del frente.
+  const lluviaEscala = Math.max(0, frente - 0.18) * 1.8 * rainScale;
   return { lluvia: lluviaEscala > 0, lluviaEscala, evapScale, growthScale, viento: [vx, vy] };
+}
+
+type TiempoMundo = { seed: number; tick: number; weather: 'clear' | 'rain' };
+type PuntoClima = { x: number; y: number };
+
+export function exposicionClimatica(world: TiempoMundo, { x, y }: PuntoClima): number {
+  const params = paramsOf(world);
+  if (!params.v23.materia) return world.weather === 'rain' ? 1 : 0;
+  const { amplitudEstacional, periodoEstacionalDias, escalaClimaticaCeldas } = params.ecologia;
+  const { lluviaEscala } = climaMaterial(world.seed, world.tick, x, y, amplitudEstacional, periodoEstacionalDias, escalaClimaticaCeldas);
+  return Math.min(1, lluviaEscala);
+}
+
+export function calidadReposoAlAireLibre(world: TiempoMundo, punto: PuntoClima): number {
+  const lluvia = exposicionClimatica(world, punto);
+  return lluvia === 1 ? 0.2 : lerp(0.55, 0.2, lluvia);
 }
 
 /**

@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { channel } from 'node:diagnostics_channel';
 import test from 'node:test';
 import { balanceConservacion, paramsDeEncender } from '../scripts/lab/encender.mjs';
 import { BASAL_J_KG_TICK, CAPACIDAD_ATOMO } from '../src/shared/naturaleza.js';
 import { assertAnimal, materializeAnimals } from '../src/world/animals.js';
-import { climaMaterial } from '../src/world/clima.js';
+import { climaMaterial, exposicionClimatica } from '../src/world/clima.js';
+import { bodilyDamage, tileExposure } from '../src/world/decision/sentidos.js';
 import { GEN, decisionVacia, elegirFaunaV23, vidaMaxima } from '../src/world/decision/fauna.js';
 import { createWorld, stepWorld, TICKS_PER_DAY } from '../src/world/index.js';
+import { facilityRestQuality } from '../src/world/inventions.js';
 import { genomaFundador, leyFauna, muertesFaunaPorCausa, plantillaFauna } from '../src/world/ley-fauna.js';
 import { basalJ, beber, concebir, entorno, funcionVitalFauna, fundarCuerpo, gestar, ingerirSelecto, metabolizar, plantillaDe } from '../src/world/materia/cuerpo.js';
 import { aguaPotableDeCelda, lotesDeCelda, sustanciasDe } from '../src/world/materia/ley-mundo.js';
@@ -18,6 +21,8 @@ import { crearMotor } from '../src/world/motor/coordinador.js';
 import { duenoSi } from '../src/world/motor/contexto.js';
 import { REF_NULA, TipoIntento, unSoloDueno, type Intento } from '../src/world/motor/contratos.js';
 import { assertLifeState } from '../src/world/validation.js';
+import { advancePopulation, CANAL_EXPOSICION, type MuestraExposicion } from '../src/world/lineage.js';
+import { DEFAULT_PARAMS, parseParams } from '../src/world/params.js';
 
 const mundoFauna = () => createWorld(7, paramsDeEncender({ regimen: 'abierto', hasta: 'fauna' }));
 const exacta = (esp: number, cuantos: number) => ({ parte: Parte.Exacta, esp, cuantos, kappa: null });
@@ -232,6 +237,66 @@ test('en el mismo tick conviven un frente húmedo y una región seca, con persis
   assert.notEqual(humeda.k.evapScale, templada.evapScale);
   assert.notEqual(humeda.k.growthScale, templada.growthScale);
   assert.notEqual(humeda.k.lluviaEscala, templada.lluviaEscala);
+});
+
+test('el parte del claro no daña a quien está seco y la llovizna predice la misma lesión que la demografía', () => {
+  const mundo = createWorld(25103, parseParams({ v23: { materia: true } }));
+  const local = (x: number, y: number) => climaMaterial(mundo.seed, mundo.tick, x, y, 0).lluviaEscala;
+  while (local(16, 16) < 0.3 && mundo.tick < 15 * TICKS_PER_DAY) mundo.tick++;
+  mundo.weather = 'rain';
+  const seco = mundo.tiles.find(p => p.terrain === 'meadow' && local(p.x, p.y) === 0)!;
+  const humedo = mundo.tiles.find(p => p.terrain === 'meadow' && local(p.x, p.y) > 0.1 && local(p.x, p.y) < 0.2)!;
+  assert.ok(seco && humedo && local(16, 16) >= 0.3);
+  const vecinos = mundo.people.filter(p => p.role === 'neighbor');
+  const personas = [vecinos[0]!, vecinos[1]!];
+  const intensidades = [seco, humedo].map((punto, i) => {
+    const persona = personas[i]!;
+    Object.assign(persona, { x: punto.x, y: punto.y, hunger: 0, thirst: 0, fatigue: 0, energy: 1 });
+    const intensidad = local(persona.x, persona.y);
+    assert.equal(exposicionClimatica(mundo, persona), intensidad);
+    assert.equal(tileExposure(mundo, punto, -1), intensidad);
+    assert.ok(Math.abs(facilityRestQuality(mundo, persona) - (0.55 - 0.35 * intensidad)) < 1e-12);
+    return intensidad;
+  });
+  const seca = personas[0]!, mojada = personas[1]!;
+  assert.equal(bodilyDamage(mundo, mojada, mojada, 0, seco), 0);
+  const esperado = personas.map(persona => bodilyDamage(mundo, persona, persona, 0));
+  const muestras: MuestraExposicion[] = [], sonda = channel(CANAL_EXPOSICION);
+  const observar = (muestra: unknown) => muestras.push(muestra as MuestraExposicion);
+  sonda.subscribe(observar);
+  try { advancePopulation(mundo, { emit() {} }); }
+  finally { sonda.unsubscribe(observar); }
+  for (const [i, persona] of personas.entries()) {
+    const muestra = muestras.find(m => m.id === persona.id)!;
+    assert.equal(muestra.intensidadLluvia, intensidades[i]);
+    assert.equal(muestra.lluvia, i === 1);
+    assert.equal(muestra.dano.exposure, esperado[i]);
+  }
+  assert.equal(esperado[0], 0);
+  assert.ok(esperado[1]! > 0);
+  assert.equal(exposicionClimatica({ seed: mundo.seed, tick: mundo.tick, weather: 'rain' }, seca), 1);
+});
+
+test('las semillas de control conservan períodos secos y no tienen diluvios de cinco días', () => {
+  // Las ocho semillas del panel y 25105, mencionada en el rango 25101..25106.
+  const semillas = [25101, 25102, 25103, 25104, 25105, 25106, 19105, 51926, 99999];
+  const { amplitudEstacional, periodoEstacionalDias, escalaClimaticaCeldas } = DEFAULT_PARAMS.ecologia;
+  const ticks = 60 * TICKS_PER_DAY;
+  for (const semilla of semillas) {
+    let fraccion = 0;
+    for (const [x, y] of [[16, 16], [-32, 48], [64, -16]] as const) {
+      let mojados = 0, racha = 0, max = 0;
+      for (let tick = 0; tick < ticks; tick++) {
+        const { lluvia } = climaMaterial(semilla, tick, x, y, amplitudEstacional, periodoEstacionalDias, escalaClimaticaCeldas);
+        racha = lluvia ? racha + 1 : 0;
+        max = Math.max(max, racha);
+        mojados += Number(lluvia);
+      }
+      assert.ok(max < 5 * TICKS_PER_DAY, `semilla ${semilla}, (${x}, ${y}): ${max / TICKS_PER_DAY} días`);
+      fraccion += mojados / ticks;
+    }
+    assert.ok(fraccion / 3 >= 0.28 && fraccion / 3 <= 0.48, `semilla ${semilla}: ${fraccion / 3}`);
+  }
 });
 
 test('el interior seco carece de mar propio y las plantas pasan agua real al aire', async () => {

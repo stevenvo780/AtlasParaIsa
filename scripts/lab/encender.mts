@@ -143,6 +143,13 @@ export function vistasMedias(tiles: Readonly<World['tiles']>) {
     alimento: teselas ? alimento / teselas : null, humedad: teselas ? humedad / teselas : null };
 }
 
+function cuantilesHumedad(tiles: Readonly<World['tiles']>) {
+  const valores = tiles.filter(tile => tile.terrain !== 'water' && tile.biome !== 'ocean')
+    .map(tile => tile.moisture).sort((a, b) => a - b);
+  const cuantil = (q: number) => valores[Math.floor((valores.length - 1) * q)] ?? null;
+  return { n: valores.length, p10: cuantil(0.1), p50: cuantil(0.5), p90: cuantil(0.9) };
+}
+
 export async function encender(o: OpcionesEncender, escribirFila: (fila: Record<string, unknown>) => void): Promise<number> {
   const params = paramsDeEncender(o);
   const mundo = createWorld(o.semilla, params);
@@ -337,6 +344,7 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, es
     const nacimientos = mundo.totals.births ?? 0;
     escribirFila({
       tipo: 'dia', dia, tick: mundo.tick, poblacion: mortales, personas: mundo.people.length,
+      saludMediaMortales: mortales ? vecinos.reduce((total, p) => total + p.demography.health, 0) / mortales : null,
       ...(panel && { fundadoresMortalesVivos: vecinos.filter(p => fundadores.has(p.id)).length, regionesArchivadas: archivo.size, tiemposMs: tiemposPanel() }),
       nacimientos, nacidosDia: nacimientos - nacidosAntes, muertes: dinamica.deaths, muertesDia: dinamica.deaths - muertesAntes,
       muertesPorCausa: { ...dinamica.causes }, muertesPorCausaDia: Object.fromEntries(Object.entries(dinamica.causes).map(([k, v]) => [k, v - (causasAntes[k as keyof typeof causasAntes] ?? 0)])),
@@ -348,7 +356,9 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, es
       },
       faunaMuertesPorCausaDia: causasFauna,
       vistasMedias: vistasMedias(mundo.tiles),
+      humedadInterior: cuantilesHumedad(mundo.tiles),
       comunidades: mundo.communities.length, estructuras: mundo.structures.length,
+      reparacionesAcumuladas: mundo.inventionDynamics.repairs, ruinasAcumuladas: mundo.inventionDynamics.ruins ?? 0,
       totales: { ...mundo.totals }, conservacion: balanceConservacion(mundo), violaciones, duras,
       ...(params.motor.gpu.length ? { gpuMateria: diagnosticoMateriaGpu(mundo) } : {}),
     });

@@ -3,13 +3,14 @@ import test from 'node:test';
 import { channel } from 'node:diagnostics_channel';
 import { choose } from '../src/world/decision/personas.js';
 import { advancePopulation, CANAL_EXPOSICION, type MuestraExposicion } from '../src/world/lineage.js';
+import { exposicionClimatica, calidadReposoAlAireLibre } from '../src/world/clima.js';
 import { escalon } from '../src/shared/interruptores.js';
-import { assertWorld, createWorld, stepWorld } from '../src/world/index.js';
+import { assertWorld, createWorld, stepWorld, TICKS_PER_DAY } from '../src/world/index.js';
 import { parseParams, setParams } from '../src/world/params.js';
 import { codigoForma } from '../src/shared/materia.js';
 import { beberConCuerpo, recogerACuestas } from '../src/world/actuar/recursos.js';
 import { performWork } from '../src/world/actuar/trabajo.js';
-import { bodilyShelter } from '../src/world/decision/sentidos.js';
+import { bodilyDamage, bodilyShelter } from '../src/world/decision/sentidos.js';
 import { transferEstate } from '../src/world/demografia/morir.js';
 import { constructionCost, facilityRestQuality, waterAvailable } from '../src/world/inventions.js';
 import { conservacion, lotesDeCelda, sustanciasDe } from '../src/world/materia/ley-mundo.js';
@@ -131,7 +132,6 @@ test('MundoMaterial produce más biomasa con cultivo y conserva sus átomos', ()
 
 test('las tres cubiertas iniciales tienen piezas propias, cobijo y descanso material', () => {
   const { mundo, c, persona } = escenarioMaterial();
-  mundo.weather = 'rain';
   const iniciales = mundo.structures.filter(s => s.id.startsWith('structure-legacy-'));
   assert.equal(iniciales.length, 3);
   for (const s of iniciales) {
@@ -140,7 +140,7 @@ test('las tres cubiertas iniciales tienen piezas propias, cobijo y descanso mate
     assert.ok(c.materia.propio(obra.piezas[0]!.lote));
     assert.ok(bodilyShelter(mundo, s) > 0);
     persona.x = s.x; persona.y = s.y;
-    assert.ok(facilityRestQuality(mundo, persona) > 0.2);
+    assert.ok(facilityRestQuality(mundo, persona) > calidadReposoAlAireLibre(mundo, persona));
   }
   comprobarBalance(c);
 });
@@ -206,15 +206,19 @@ test('el abrigo a cuestas reduce la exposición y pierde materia por desgaste', 
   const manto = cargarPieza(c, carga, madera, 60_000, codigoForma({ largo: 1.1, ancho: 1.1, grueso: .005, hueco: .45, filo: 0 }));
   const expuesta = mundo.tiles.find(t => t.terrain === 'meadow' && bodilyShelter(mundo, t) === 0)!;
   persona.x = expuesta.x; persona.y = expuesta.y;
-  mundo.weather = 'rain';
   mundo.tick = 10;
+  while (exposicionClimatica(mundo, persona) < 0.4 && mundo.tick < 15 * TICKS_PER_DAY) mundo.tick += 10;
+  assert.ok(exposicionClimatica(mundo, persona) >= 0.4);
+  for (const p of mundo.people) p.demography.age = mundo.tick - p.bornAt;
   const muestra: MuestraExposicion[] = [], canal = channel(CANAL_EXPOSICION);
   const observar = (dato: unknown) => muestra.push(dato as MuestraExposicion);
   canal.subscribe(observar);
   const masa = c.materia.vista(manto).masa;
+  const previsto = bodilyDamage(mundo, persona, persona, 0);
   try { advancePopulation(mundo, { emit() {} }); } finally { canal.unsubscribe(observar); }
   const propio = muestra.find(m => m.id === persona.id);
   assert.ok(propio && propio.aportePrenda > 0);
+  assert.equal(previsto, propio.dano.starvation + propio.dano.dehydration + propio.dano.exposure);
   assert.ok(propio.dano.exposure < propio.exposicionSoloTecho);
   assert.ok(c.materia.vista(manto).masa < masa);
   comprobarBalance(c);

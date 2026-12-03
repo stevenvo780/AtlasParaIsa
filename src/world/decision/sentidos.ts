@@ -7,7 +7,7 @@ import { tileLookup } from '../tile-index.js';
 import { filtrarCerca } from '../indice-puntos.js';
 import { BROKEN_CONDITION, foodAvailable, waterAvailable, facilityRestQuality, REST_FATIGUE_RATE, REST_ENERGY_RATE } from '../inventions.js';
 import { ley, paramsOf } from '../params.js';
-import { ctxSi, type CtxLeyMateria } from '../motor/acceso.js';
+import { ctxMateriaDe, ctxSi, type CtxLeyMateria } from '../motor/acceso.js';
 import { tasasBasales } from '../materia/cuerpo.js';
 import { celdaObra, estadoObra, prestacionesDePiezas } from '../materia/piezas.js';
 import type { VistaLote } from '../materia/tipos.js';
@@ -18,6 +18,9 @@ import { SED_POR_UNIDAD, HAMBRE_POR_PASO, SED_POR_PASO } from '../ecologia-const
 import { canHandleContainedWater, WATER_WORK_ENERGY, WATER_WORK_FATIGUE } from '../technology-water.js';
 import { WATER_QUANTA_PER_UNIT, flowQuantized } from '../material-affordances.js';
 import { advanceNeeds } from '../needs.js';
+import { exposicionClimatica } from '../clima.js';
+import { portableInsulationPower, toolEffectsEnabled } from '../technology.js';
+import { utilPortatil } from '../materia/proceso.js';
 
 
 export interface Candidate { action: Action; target: Point; score: number; reason: string; memory?: Memory; directed?: boolean; policyDelta?: number; prePolicyScore?: number; }
@@ -69,8 +72,11 @@ export function tileIsDesert(tile: Tile, cell: number, fast?: ResidentFastAccess
   return fast && cell >= 0 ? fast.biomeArr[cell] === fast.BIOME_DESERT : tile.biome === 'desert';
 }
 
-export function tileIsExposed(tile: Tile, cell: number, fast?: ResidentFastAccess): boolean {
-  return fast && cell >= 0 ? fast.terrainArr[cell] !== fast.TERRAIN_SHELTER : tile.terrain !== 'shelter';
+export function tileExposure(world: World, tile: Tile, cell: number, fast?: ResidentFastAccess, point: Point = tile): number {
+  const exposure = exposicionClimatica(world, point);
+  if (exposure === 0) return 0;
+  if (ley(world, 'materia')) return exposure * (1 - bodilyShelter(world, point, undefined, fast));
+  return shelterTerrain(tile, cell, fast) ? 0 : exposure;
 }
 
 function shelterTerrain(tile: Tile | undefined, cell: number, fast?: ResidentFastAccess): boolean {
@@ -131,11 +137,23 @@ export function avoidedDamageScore(person: Person, before: number, after: number
 }
 
 
-export function bodilyDamage(world: World, person: Person, body: Pick<Person, 'hunger' | 'thirst' | 'fatigue' | 'energy'>, shelter: number): number {
+/** El mismo abrigo portátil que usa la transición posacción, sin cobrar aquí su desgaste. */
+export function abrigoContraLluvia(world: World, person: Person, shelter: number) {
+  if (!world.shelterBenefitEnabled || shelter >= 1) return { shelter, util: undefined };
+  const tecnica = ley(world, 'tecnica');
+  const util = tecnica ? utilPortatil(ctxMateriaDe(world), person, 'abrigo') : undefined;
+  const insulation = tecnica ? util?.potencia ?? 0 : toolEffectsEnabled(world) ? portableInsulationPower(person) : 0;
+  return { shelter: Math.min(1, shelter + insulation * 0.55), util };
+}
+
+export function bodilyDamage(world: World, person: Person, body: Pick<Person, 'hunger' | 'thirst' | 'fatigue' | 'energy'>,
+  shelter: number, point: Point = person): number {
   const cuerpo = paramsOf(world).cuerpo;
+  const exposure = exposicionClimatica(world, point);
+  if (exposure > 0 && ley(world, 'materia')) shelter = abrigoContraLluvia(world, person, shelter).shelter;
   const transition = updateDemography({ id: person.id, state: person.demography, traits: demographicTraits(person.genome, cuerpo),
     hunger: body.hunger, thirst: body.thirst, fatigue: body.fatigue, energy: body.energy },
-    { exposure: world.weather === 'rain' ? 1 : 0, shelter, protected: person.role !== 'neighbor',
+    { exposure, shelter, protected: person.role !== 'neighbor',
       seed: world.seed, tick: world.tick, senescence: cuerpo }, 1);
   // Senescence remains separate from avoidable bodily damage so elders still value food, water and shelter.
   return transition.damage.starvation + transition.damage.dehydration + transition.damage.exposure;
@@ -187,32 +205,31 @@ export const needRatesScratch: BodyRates = { hunger: 0, thirst: 0, energy: 0.000
  * el objetivo de la reserva; evaporación y tránsito sobre el objetivo de agua). El desierto y la demanda heredable ya
  * no entran aquí: el calor se cobra en agua sudada y el frío en reserva quemada, en el propio cuerpo. La energía no
  * deriva (vuelve respirando) y la fatiga sigue siendo la escalar. */
-function needRatesDelCuerpo(world: World, exposed: boolean, out: BodyRates): BodyRates {
+function needRatesDelCuerpo(world: World, exposure: number, out: BodyRates): BodyRates {
   const c = ctxSi(world) as Partial<CtxLeyMateria> | undefined;
   out.hunger = 0; out.thirst = 0;
   if (c?.materia && c.quimica) tasasBasales(c as CtxLeyMateria, out);
   out.energy = 0; out.stressEnergy = 0;
-  out.fatigue = 0.00009 + (world.weather === 'rain' && exposed ? 0.0001 : 0);
+  out.fatigue = 0.00009 + exposure * 0.0001;
   return out;
 }
 
-export function needRates(world: World, desert: boolean, exposed: boolean, physiology: ReturnType<typeof demographicTraits>, out: BodyRates = needRatesScratch): BodyRates {
-  if (ley(world, 'cuerpos')) return needRatesDelCuerpo(world, exposed, out);
+export function needRates(world: World, desert: boolean, exposure: number, physiology: ReturnType<typeof demographicTraits>, out: BodyRates = needRatesScratch): BodyRates {
+  if (ley(world, 'cuerpos')) return needRatesDelCuerpo(world, exposure, out);
   out.hunger = HAMBRE_POR_PASO * physiology.foodDemand;
   out.thirst = (SED_POR_PASO + (desert ? 0.0002 : 0)) * physiology.waterDemand;
   out.energy = 0.00007; out.stressEnergy = 0.00015;
-  out.fatigue = 0.00009 + (world.weather === 'rain' && exposed ? 0.0001 : 0);
+  out.fatigue = 0.00009 + exposure * 0.0001;
   return out;
 }
 
 export function bodilyNeedRates(world: World, tile: Tile, physiology: ReturnType<typeof demographicTraits>) {
-  return { ...needRates(world, tile.biome === 'desert', tile.terrain !== 'shelter', physiology) };
+  return { ...needRates(world, tile.biome === 'desert', tileExposure(world, tile, -1), physiology) };
 }
 
 
 export function localRestQuality(world: World, person: Person): number {
-  const exposedQuality = world.weather === 'rain' ? 0.2 : 0.55;
-  return world.shelterBenefitEnabled ? Math.max(facilityRestQuality(world, person), exposedQuality) : exposedQuality;
+  return facilityRestQuality(world, person);
 }
 
 
@@ -227,7 +244,7 @@ export function canRecoverWaterHandling(world: World, person: Person, lookup?: T
   const tileIn = lookup ?? tileLookup(world.tiles);
   const here = tileIn(person.x, person.y)!;
   const hereCell = soaCell(fast, person.x, person.y, here);
-  const rates = needRates(world, tileIsDesert(here, hereCell, fast), tileIsExposed(here, hereCell, fast), demographicTraits(person.genome, paramsOf(world).cuerpo));
+  const rates = needRates(world, tileIsDesert(here, hereCell, fast), tileExposure(world, here, hereCell, fast, person), demographicTraits(person.genome, paramsOf(world).cuerpo));
   for (let elapsed = 1; elapsed <= 30; elapsed++) {
     restBody(forecast, { fatigue: REST_FATIGUE_RATE, energy: REST_ENERGY_RATE }, quality);
     // The next choice happens after the following tick's basal needs, as in bodyAndAction.

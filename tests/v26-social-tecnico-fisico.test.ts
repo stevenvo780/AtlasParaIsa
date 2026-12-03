@@ -14,12 +14,13 @@ import { projectWorld } from '../src/world/projection.js';
 import { parcialActividad, perfilActividad, reducirActividad, tecnicaMundoDe } from '../src/world/statistics.js';
 import { type StructureView } from '../src/shared/life.js';
 import { codigoForma } from '../src/shared/materia.js';
+import { exposicionClimatica } from '../src/world/clima.js';
 import { CAPACIDAD_ATOMO } from '../src/shared/naturaleza.js';
 import { performWork } from '../src/world/actuar/trabajo.js';
 import { bodilyShelter } from '../src/world/decision/sentidos.js';
 import { INTERVALO_ECOLOGIA_TICKS } from '../src/world/ecologia-constantes.js';
 import { COLOCACION_J_POR_KG, oportunidadReparacionMaterial, recordFacilityRest, repair } from '../src/world/inventions.js';
-import { conservacion, lotesDeCelda, sustanciasDe } from '../src/world/materia/ley-mundo.js';
+import { conservacion, lotesDeCelda, rocaDe, sustanciasDe } from '../src/world/materia/ley-mundo.js';
 import {
   celdaObra, colocarPieza, depositarEnObra, leyObra, prestacionesObra, selloObra, vistaEstructuraLenta, type EstadoObra,
 } from '../src/world/materia/piezas.js';
@@ -36,7 +37,7 @@ import { advancePopulation } from '../src/world/lineage.js';
 import { reservaJ } from '../src/world/materia/cuerpo.js';
 import { celdaPropia, iniciarProceso, leerReceta, registrarReceta } from '../src/world/materia/proceso.js';
 import { RegistroContenido } from '../src/world/motor/registro.js';
-import { type Person } from '../src/world/mundo/tipos.js';
+import { TICKS_PER_DAY, type Person } from '../src/world/mundo/tipos.js';
 import { recordarReceta, tauRecetaTicks, vidaReceta } from '../src/world/technology-memory.js';
 import { craftTechnology, mantenerTecnica, researchTechnology, tecnicaDe } from '../src/world/technology.js';
 import { conResumenTruequeF3 } from '../src/world/actuar/recursos.js';
@@ -135,9 +136,16 @@ function balanceObra(c: CtxLeyMateria): void {
 
 test('T04A obra: lluvia y uso desgastan las piezas y dejan materia exacta en el suelo', t => {
   function brazo(semilla: number, lluvia: boolean, usos: number) {
-    const { c, S, mundo, persona, suelo, estructura, obra, pasarObra } = escenaObra(semilla, 7, { hueco: 0 });
+    const { c, S, mundo, persona, punto, suelo, estructura, obra, pasarObra } = escenaObra(semilla, 7, { hueco: 0 });
     mundo.structures = [estructura];
-    mundo.weather = lluvia ? 'rain' : 'clear';
+    mundo.weather = lluvia ? 'clear' : 'rain';
+    const paso = INTERVALO_ECOLOGIA_TICKS;
+    mundo.tick = 0;
+    const climaDeseado = () => lluvia ? exposicionClimatica(mundo, punto) >= 0.65 : exposicionClimatica(mundo, punto) === 0;
+    do { mundo.tick += paso; }
+    while (!climaDeseado() && mundo.tick < 15 * TICKS_PER_DAY);
+    assert.ok(climaDeseado());
+    mundo.tick -= paso;
     const l = obra.piezas[0]!.lote;
     const { suelo: terreno, aire } = lotesDeCelda(c, suelo, { suelo: -1, agua: -1, vida: -1, aire: -1 });
     const antes = c.materia.cuantos(l, S.SiO2), antesSuelo = c.materia.cuantos(terreno, S.SiO2);
@@ -167,7 +175,6 @@ test('T04A obra: lluvia y uso desgastan las piezas y dejan materia exacta en el 
 
 test('T04A obra: una ruina derrama ambos depósitos y solo vuelve a dar servicio tras una reparación pagada', () => {
   const { mundo, c, S, persona, suelo, estructura, obra, lotePieza, pasarObra } = escenaObra(7, 4.00006);
-  mundo.weather = 'rain';
   const tierra = lotesDeCelda(c, suelo, { suelo: -1, agua: -1, vida: -1, aire: -1 }).suelo;
   const agua = c.materia.nuevo(Rol.Objeto, suelo, 0), grano = c.materia.nuevo(Rol.Objeto, suelo, 0);
   const cuantoGrano = S.CH2;
@@ -217,6 +224,18 @@ test('T04A obra: una ruina derrama ambos depósitos y solo vuelve a dar servicio
   balanceObra(c);
 });
 
+test('un techo intacto abandonado se arruina tras diez a veinticinco días de intemperie', t => {
+  const { c, mundo, estructura, obra, pasarObra } = escenaObra(7, 8, { hueco: 0 });
+  mundo.structures = [estructura];
+  const inicio = mundo.tick;
+  while (!obra.enRuinas && mundo.tick - inicio < 26 * TICKS_PER_DAY) pasarObra();
+  const dias = (mundo.tick - inicio) / TICKS_PER_DAY;
+  assert.ok(obra.enRuinas && dias >= 10 && dias <= 25, `ruina a los ${dias} días`);
+  assert.equal(mundo.inventionDynamics.repairs, 0);
+  balanceObra(c);
+  t.diagnostic(`Ruina a los ${dias.toFixed(2)} días`);
+});
+
 test('T04A obra: el mantenimiento preventivo actúa en la celda no ancla y no duplica el cobro ni la obra', () => {
   const { mundo, c, persona, punto, estructura, obra, lotePieza } = escenaObra(7, 3.2, { dosCeldas: true });
   assert.ok(estructura.condition > 0.5);
@@ -237,6 +256,35 @@ test('T04A obra: el mantenimiento preventivo actúa en la celda no ancla y no du
   assert.equal(obra.piezas.length, 3);
   assert.equal(mundo.inventionDynamics.repairs, 1);
   assert.doesNotThrow(() => assertWorld(mundo));
+  balanceObra(c);
+});
+
+test('se labra y coloca madera recogida para mantener una cubierta sin roca debajo', () => {
+  const { mundo, c, S, persona, punto, suelo, estructura, obra } = escenaObra(7, 4.5);
+  mundo.structures = [estructura];
+  for (const [dx, dy] of [[0, 0], [0, -1], [-1, 0], [1, 0], [0, 1]] as const) {
+    const celda = celdaObra(c, { x: punto.x + dx, y: punto.y + dy });
+    rocaDe(c, celda, 100);
+  }
+  assert.equal(tileAt(mundo, punto)!.stone ?? 0, 0);
+  assert.equal(oportunidadReparacionMaterial(mundo, persona), undefined);
+
+  const madera = c.materia.nuevo(Rol.Objeto, -1, 0);
+  const cuantos = Math.ceil(3.6e6 / c.quimica.sustancia(S.madera).masa);
+  c.materia.fuente(madera, Float64Array.of(S.madera, cuantos, 0, cuantos * 22), c.libro);
+  persona.carga!.push(madera);
+  assert.deepEqual(oportunidadReparacionMaterial(mundo, persona)?.celda, punto);
+  const reserva = persona.cuerpo!.reserva, calorAntes = c.materia.calor(reserva), estado = estructura.condition;
+  const emitir: Parameters<typeof repair>[3] = evento => addEvent(mundo, evento);
+  for (let i = 0; i < 60 && mundo.inventionDynamics.repairs === 0; i++) repair(mundo, persona, estructura, emitir);
+  assert.equal(mundo.inventionDynamics.repairs, 1);
+  assert.ok(estructura.condition > estado);
+  assert.ok(!persona.carga!.includes(madera));
+  const pieza = obra.piezas.at(-1)!.lote;
+  const colocados = c.materia.cuantos(pieza, S.madera);
+  assert.ok(colocados > 0 && colocados <= cuantos);
+  assert.ok(c.materia.calor(reserva) - calorAntes >= Math.ceil(c.materia.vista(pieza).masa * COLOCACION_J_POR_KG));
+  assert.equal(celdaObra(c, obra.piezas.at(-1)!), suelo);
   balanceObra(c);
 });
 

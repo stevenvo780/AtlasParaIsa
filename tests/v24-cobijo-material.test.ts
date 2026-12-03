@@ -5,13 +5,14 @@ import { registrarSustanciasBase } from '../scripts/lab-materia.mjs';
 import { balanceConservacion, paramsDeEncender } from '../scripts/lab/encender.mjs';
 import type { StructureView } from '../src/shared/life.js';
 import { codigoForma } from '../src/shared/materia.js';
+import { exposicionClimatica } from '../src/world/clima.js';
 import { move } from '../src/world/actuar/mover.js';
 import { choose } from '../src/world/decision/personas.js';
 import { bodilyDamage, bodilyShelter } from '../src/world/decision/sentidos.js';
 import { demographicTraits } from '../src/world/demography.js';
 import { transferEstate } from '../src/world/demografia/morir.js';
 import { digestoCanonico } from '../src/world/digesto.js';
-import { createWorld, stepWorld, tileAt } from '../src/world/index.js';
+import { createWorld, stepWorld, tileAt, TICKS_PER_DAY } from '../src/world/index.js';
 import { advancePopulation, CANAL_EXPOSICION, type MuestraExposicion } from '../src/world/lineage.js';
 import { codificarCheckpoint } from '../src/world/materia/checkpoint.js';
 import { celdaObra, colocarPieza, estadoObra, trasladarLoteObra, type EstadoObra } from '../src/world/materia/piezas.js';
@@ -23,7 +24,7 @@ import { paramsOf, parseParams } from '../src/world/params.js';
 import { personaMovida } from '../src/world/rejilla.js';
 import { chunkKey } from '../src/world/terrain.js';
 
-function escena(estado: 'intacta' | 'desgastada' | 'desmontada' | 'sinPieza') {
+function escena(estado: 'intacta' | 'desgastada' | 'desmontada' | 'sinPieza', lluvia = true) {
   const mundo = createWorld(7, paramsDeEncender({ regimen: 'abierto', hasta: 'obra' }));
   stepWorld(mundo);
   const c = ctxMateriaDe(mundo), persona = mundo.people.find(p => p.role === 'neighbor')!;
@@ -55,7 +56,12 @@ function escena(estado: 'intacta' | 'desgastada' | 'desmontada' | 'sinPieza') {
       trasladarLoteObra(c, obra.piezas.pop()!.lote, Rol.Objeto, celda, forma);
     }
   }
-  mundo.weather = 'rain';
+  const escenarioClimatico = () => lluvia
+    ? exposicionClimatica(mundo, punto) >= 0.6 && exposicionClimatica(mundo, contigua) >= 0.6
+    : exposicionClimatica(mundo, punto) === 0;
+  while (!escenarioClimatico() && mundo.tick < 15 * TICKS_PER_DAY) mundo.tick++;
+  assert.ok(escenarioClimatico());
+  for (const p of mundo.people) p.demography.age = mundo.tick - p.bornAt;
   return { mundo, persona, punto, contigua };
 }
 
@@ -142,8 +148,7 @@ test('la sonda observa el daño posacción y el techo material sin alterar el ba
 test('en seco el techo queda sin evaluar y la sonda conserva el checkpoint material', () => {
   const sonda = channel(CANAL_EXPOSICION);
   function brazo(medir: boolean) {
-    const { mundo, persona } = escena('intacta');
-    mundo.weather = 'clear';
+    const { mundo, persona } = escena('intacta', false);
     const lote = estadoObra(mundo.structures.at(-1)!)!.piezas[0]!.lote;
     const { materia } = ctxMateriaDe(mundo), vista = materia.vista;
     let lecturasDelTecho = 0;

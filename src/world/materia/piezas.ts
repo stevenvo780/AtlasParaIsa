@@ -5,6 +5,7 @@ import { CAPACIDAD_ATOMO, ELEMENTOS, TABLA } from '../../shared/naturaleza.js';
 import type { PlaceView, Tile, WorldView } from '../../shared/types.js';
 import type { LoteVisible } from '../../shared/vistas-v23.js';
 import { INTERVALO_ECOLOGIA_TICKS } from '../ecologia-constantes.js';
+import { exposicionClimatica } from '../clima.js';
 import { algunoCerca, filtrarCerca } from '../indice-puntos.js';
 import type { Violacion } from '../invariantes.js';
 import type { CtxLey, CtxLeyMateria, Ley } from '../motor/acceso.js';
@@ -27,8 +28,8 @@ export const DENSIDAD_AGUA_KG_M3 = 1000;
 export const DENSIDAD_GRANO_KG_M3 = 750;
 export const FLUJO_CAPTACION_KG_M2_TICK = 0.001;
 const MG_POR_KG = 1e6;
-const ABRASION_AMBIENTAL_J_M2_TICK = 700;
-const ABRASION_USO_J = 2700;
+const ABRASION_AMBIENTAL_J_M2_TICK = 1150;
+const ABRASION_USO_J = 900;
 export const KG_POR_CUANTO_AGUA = (2 * TABLA[ELEMENTOS.indexOf('H')].masa + TABLA[ELEMENTOS.indexOf('O')].masa) / MG_POR_KG;
 
 type Punto = { x: number; y: number };
@@ -227,7 +228,7 @@ export function depositarEnObra(c: CtxLeyMateria, s: StructureView, tipo: Deposi
   return movido;
 }
 
-function pasoPieza(c: CtxLeyMateria, lote: LoteRef, celda: number, cargaDeUso = 0): void {
+function pasoPieza(c: CtxLeyMateria, lote: LoteRef, celda: number, punto: Punto, cargaDeUso = 0): void {
   const ctx: CtxPaso = { arena: c.materia, quimica: c.quimica, azar: () => c.azar() };
   rearmarMuestraReaccion(ctx, c.materia, () => c.tick);
   const entorno = lotesDeCelda(c, celda, { suelo: -1, agua: -1, vida: -1, aire: -1 });
@@ -242,8 +243,9 @@ function pasoPieza(c: CtxLeyMateria, lote: LoteRef, celda: number, cargaDeUso = 
   const termico = (Math.abs(caliente) + Math.abs(ambiente)) * FRACCION_FRACTURA_TERMICA;
   const humedad = c.terreno.campo('humedad')[celda];
   const abrasion = 1 / (1 + vista.dureza);
+  const lluvia = exposicionClimatica(c.mundo, punto);
   const intemperie = ABRASION_AMBIENTAL_J_M2_TICK * f.largo * f.ancho * INTERVALO_ECOLOGIA_TICKS
-    * (1 + (Number.isFinite(humedad) ? humedad : 0) + (c.mundo.weather === 'rain' ? 1 : 0)) / (1 + vista.sellado);
+    * (1 + (Number.isFinite(humedad) ? humedad : 0) + lluvia) / (1 + vista.sellado);
   desprender(c.materia, c.quimica, lote, entorno.suelo, (termico + (intemperie + cargaDeUso) * abrasion) * (1 - vista.tenacidad), ctx.azar);
 }
 
@@ -285,7 +287,7 @@ function pasoObra(c: CtxLeyMateria): void {
       const p = obra.piezas[i]!;
       const sitio = celdaObra(c, p);
       if (sitio < 0 || !c.materia.propio(p.lote)) continue;
-      pasoPieza(c, p.lote, sitio, cargaDeUso);
+      pasoPieza(c, p.lote, sitio, p, cargaDeUso);
       if (retirarPiezaVacia(c, p.lote, sitio)) obra.piezas.splice(i, 1);
       else ocupadas.add(p.lote);
       c.propio.marcar(c.terreno.chunkDe(sitio), true);
@@ -298,20 +300,23 @@ function pasoObra(c: CtxLeyMateria): void {
       c.suceso({ kind: 'invention', actors: [], x: s.x, y: s.y, source: 'simulation', text: `Se arruinó ${s.name.toLocaleLowerCase('es')}.`,
         cause: `La cobertura portante cayó al ${(servicio.cobertura * 100).toFixed(1)} %. Cesaron el abrigo y el almacenamiento.` });
     }
-    if (obra.agua >= 0 || obra.comida >= 0 || c.mundo.weather === 'rain' && servicio.volumen > 0) {
+    const lluvia = servicio.volumen > 0 ? exposicionClimatica(c.mundo, s) : 0;
+    if (obra.agua >= 0 || obra.comida >= 0 || lluvia > 0) {
       const { suelo, agua } = lotesDeCelda(c, celda, { suelo: -1, agua: -1, vida: -1, aire: -1 });
       derramar(c, obra, suelo, servicio.volumen);
-      if (c.mundo.weather === 'rain') {
+      if (lluvia > 0) {
         c.mundo.inventionDynamics.waterCollected += depositarEnObra(c, s, 'agua', agua >= 0 ? agua : suelo,
-          FLUJO_CAPTACION_KG_M2_TICK * servicio.cobijo * (s.cells?.length ?? 1) * AREA_OBRA_M2 * INTERVALO_ECOLOGIA_TICKS);
+          lluvia * FLUJO_CAPTACION_KG_M2_TICK * servicio.cobijo * (s.cells?.length ?? 1) * AREA_OBRA_M2 * INTERVALO_ECOLOGIA_TICKS);
       }
     }
   }
   for (const [chunk, celdas] of indiceCaminos(c)) for (const celda of celdas) {
     let queda = false;
+    const punto = { x: c.terreno.paginaX[chunk]! * CHUNK_SIZE + (celda & 15),
+      y: c.terreno.paginaY[chunk]! * CHUNK_SIZE + ((celda >> 4) & 15) };
     for (const l of lotesEnObra(c, celda, Rol.Pieza)) {
       if (!c.materia.propio(l) || ocupadas.has(l)) continue;
-      pasoPieza(c, l, celda);
+      pasoPieza(c, l, celda, punto);
       queda = !retirarPiezaVacia(c, l, celda) || queda;
       c.propio.marcar(chunk, true);
     }

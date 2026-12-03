@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { balanceConservacion } from '../scripts/lab/encender.mjs';
 import { CAPACIDAD_ATOMO } from '../src/shared/naturaleza.js';
 import { aportarEscalar, encender, extraerEscalar, fuegoEn, lotesDeCelda, sustanciasDe } from '../src/world/materia/ley-mundo.js';
 import { Rol } from '../src/world/materia/tipos.js';
@@ -56,13 +57,17 @@ test('una página que vuelve a su dueño conserva la roca que queda y continúa 
     const atomos = d.quimica.sustancia(madera).atomos.reduce((suma, n) => suma + n, 0) * cuantos;
     const fuego = d.materia.nuevo(Rol.Objeto, celda, 0);
     d.materia.fuente(fuego, Float64Array.of(madera, cuantos), d.libro);
-    assert.ok(encender(c, celda, fuego, CAPACIDAD_ATOMO * atomos * 1_100));
+    // Deja madera para dos pasos de fuego. A 1100 K la pirólisis del primer paso
+    // puede consumirla toda y dejar solo otros combustibles (H₂ y carbono).
+    assert.ok(encender(c, celda, fuego, CAPACIDAD_ATOMO * atomos * 750));
 
     ceder(0, 1);
     const combustibleEnVuelo = d.materia.cuantos(fuego, madera);
     assert.ok(combustibleEnVuelo > 0);
+    assert.deepEqual(balanceConservacion(mundo)?.diferencias, {});
     motor.paso([]);
     assert.ok(d.materia.cuantos(fuego, madera) < combustibleEnVuelo, 'el fuego sigue consumiendo madera en el dueño original');
+    assert.deepEqual(balanceConservacion(mundo)?.diferencias, {});
     assert.equal(aportarEscalar(c, celda, 'agua', 1), 0);
     const ajenos = lotesDeCelda(c, celda, { suelo, agua: -1, vida: -1, aire: -1 });
     assert.deepEqual(ajenos, { suelo: -1, agua: -1, vida: -1, aire: -1 });

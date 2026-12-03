@@ -12,15 +12,18 @@ test('la cadencia material conserva el orden del barrido al cambiar páginas o p
   const params = { ...DEFAULT_PARAMS, v23: { ...DEFAULT_PARAMS.v23, materia: true, cadenciaMateria: 2 } };
   const mundo = createWorld(semilla, params), motor = crearMotor(mundo, unSoloDueno(semilla));
   const pasos: number[] = [];
+  const ventanas: number[] = [];
   const pasarAntes = MundoMaterial.prototype.pasarAntes;
   // El despacho ocurre antes de la química. Sus reacciones se ejercitan en la prueba de cesión material.
   t.mock.method(MundoMaterial.prototype, 'quimicaSuelos', () => {});
   t.mock.method(MundoMaterial.prototype, 'pasarAntes', function(this: MundoMaterial, p: number, f: Forzamiento) {
     pasos.push(p);
+    ventanas.push(f.dt);
     pasarAntes.call(this, p, f);
   });
   const comprobar = (periodo: number): Int32Array => {
     pasos.length = 0;
+    ventanas.length = 0;
     motor.paso([]);
     const d = duenoSi(mundo);
     assert.ok(d);
@@ -60,6 +63,7 @@ test('la cadencia material conserva el orden del barrido al cambiar páginas o p
     const reactivadas = comprobar(3);
     assert.notStrictEqual(reactivadas, nuevas);
     assert.ok(reactivadas.some(p => primeras.includes(p)));
+    assert.deepEqual(ventanas, [1, 1, 1], 'el barrido residente solo integra el tick final del despertar');
 
     setParams(mundo, { ...params, v23: { ...params.v23, cadenciaMateria: 1 } });
     assert.strictEqual(comprobar(1), reactivadas);

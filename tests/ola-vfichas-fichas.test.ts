@@ -36,7 +36,7 @@ test('barra de átomos reparte exactamente 16 píxeles', () => {
 test('ficha de sustancia: con dato y sin dato', () => {
   assert.match(sustanciaFicha(agua, 7, 300), /H₂O/);
   assert.match(sustanciaFicha(agua, 7, 300), /líquido a 300 K/);
-  assert.match(sustanciaFicha(undefined, 9), /sin dato/);
+  assert.match(sustanciaFicha(undefined, 9), /data-dato-ausente="no-grabado">Sin dato para «La estructura de esta sustancia»: este fotograma no lo grabó\.<\/em>/);
 });
 
 test('ficha de tesela y de lotes', () => {
@@ -53,7 +53,7 @@ test('cuerpo: «sin dato» si falta y campos ausentes no son cero', () => {
   assert.match(cuerpoFicha(undefined), /data-cuerpo-ficha="sin-dato"/);
   const html = cuerpoFicha(cuerpo, [agua]);
   assert.match(html, /60 kg/); assert.match(html, /Tejido principal/);
-  assert.match(cuerpoFicha({ ...cuerpo, T: NaN }), /sin dato/);
+  assert.match(cuerpoFicha({ ...cuerpo, T: NaN }), /Temperatura<\/span><strong><em class="sin-dato" data-dato-ausente="no-grabado">Sin dato para «Temperatura»: este fotograma no lo grabó\.<\/em><\/strong>/);
   assert.match(temperaturaTexto(310)!, /36,9 °C/); assert.equal(temperaturaTexto(undefined), null);
 });
 

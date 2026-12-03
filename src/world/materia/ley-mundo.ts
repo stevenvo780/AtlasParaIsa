@@ -105,7 +105,8 @@ interface Estado {
   /** Chunks residentes que aún no pudieron materializarse (sin teselas todavía, o sin sitio en el libro del hilo). */
   pendientes: Map<ChunkId, { cedido: boolean; reactivar: boolean }>;
   continuidad: { puestasAlDia: number; ticksIntegrados: number };
-  despertadas: Set<ChunkId>;
+  /** Páginas cuyo fuego y ecología ya avanzaron hasta el tick del despertar. */
+  alDiaAlDespertar: Set<ChunkId>;
   asientoPagina: number;
   /** Lotes que arden, por celda. */
   fuegos: Map<number, LoteRef[]>;
@@ -183,7 +184,7 @@ function crear(c0: CtxLeyMateria): Estado {
   });
   const e: Estado = {
     caja, m, teselas, ultimo: new Float64Array(0), pendientes: new Map(), asientoPagina: 0,
-    continuidad: { puestasAlDia: 0, ticksIntegrados: 0 }, despertadas: new Set(),
+    continuidad: { puestasAlDia: 0, ticksIntegrados: 0 }, alDiaAlDespertar: new Set(),
     fuegos: new Map(), cuentas: Array<bigint>(N_CUENTAS).fill(0n),
     libro: { ancla: null, neto: Array<bigint>(NE + 1).fill(0n), vistoF: new Float64Array(NE + 1), vistoS: new Float64Array(NE + 1) },
     gpu: { tarjetas: [], fallo: '', fallos: 0, tandas: 0, tripletas: 0 },
@@ -290,11 +291,16 @@ function activar(e: Estado, chunk: ChunkId, cedido: boolean, reactivar: boolean)
   const dormida = dtTotal > 0 && !generada;
   if (adoptada || cedido || dormida) buscarFuegos(e, chunk, cedido);
   if (dormida) {
-    avanzarDormida(e, chunk, desde, dtTotal);
+    // Si la página vence hoy, el barrido residente aplica el tick final en su orden habitual.
+    const periodo = periodoMateria(c);
+    const vence = (c.tick + salDePagina(c.terreno, chunk) % periodo) % periodo === 0;
+    const ticksDormidos = dtTotal - Number(vence);
+    if (ticksDormidos > 0) avanzarDormida(e, chunk, desde, ticksDormidos);
+    e.ultimo[chunk] = desde + ticksDormidos;
     if (meta) meta.lastTick = c.tick;
     e.continuidad.puestasAlDia++;
     e.continuidad.ticksIntegrados += dtTotal;
-    e.despertadas.add(chunk);
+    if (!vence) e.alDiaAlDespertar.add(chunk);
   }
   if (adoptada || dormida) escribirVistas(e, chunk, 0);
   anotarAire(e, chunk);
@@ -434,6 +440,8 @@ function salDePagina(terreno: CtxLey['terreno'], p: ChunkId): number {
   return (Math.imul(terreno.paginaX[p]!, 0x9e3779b1) ^ Math.imul(terreno.paginaY[p]!, 0x85ebca77)) >>> 0;
 }
 
+function periodoMateria(c: CtxLey): number { return Math.max(1, Math.floor(c.params.v23.cadenciaMateria)); }
+
 function paginasVencidas(e: Estado, c: CtxLey, periodo: number): Int32Array | readonly ChunkId[] {
   const chunks = c.chunks, tick = c.tick;
   if (periodo === 1) return chunks;
@@ -463,7 +471,7 @@ function paginasVencidas(e: Estado, c: CtxLey, periodo: number): Int32Array | re
  * ticks, a su propio paso.
  */
 function eco(c: CtxLey): void {
-  const e = estado(c), m = e.m, tick = c.tick, K = Math.max(1, Math.floor(c.params.v23.cadenciaMateria));
+  const e = estado(c), m = e.m, tick = c.tick, K = periodoMateria(c);
   m.tickObservacion = tick;
   enlazarMateria(e.puente);
   asentar(e);
@@ -473,7 +481,7 @@ function eco(c: CtxLey): void {
   const tocan = e.tocan;
   tocan.length = 0;
   for (const p of paginasVencidas(e, c, K)) {
-    if (!m.tiene(p) || m.activa[p] !== 1 || e.despertadas.has(p)) continue;
+    if (!m.tiene(p) || m.activa[p] !== 1) continue;
     const f = ventana(e, tick, Math.min(K, Math.max(1, tick - e.ultimo[p]!)));
     const k = climaEn(c, c.terreno.paginaX[p]! * 16 + 8, c.terreno.paginaY[p]! * 16 + 8, tick - Math.floor(f.dt / 2));
     m.dT[p] = (k.growthScale - 1) * AMPLITUD_TERMICA_K;
@@ -494,7 +502,7 @@ function eco(c: CtxLey): void {
     }
     cerrarPerfil?.(tocan.length, paginasCpu, e.gpu.fallos - fallosAntes);
   }
-  e.despertadas.clear();
+  e.alDiaAlDespertar.clear();
   m.volcarCuentas(e.cuentas);
   asentar(e);
 }
@@ -842,7 +850,7 @@ function arderFuegos(e: Estado): void {
   const c = e.caja.c, m = e.m;
   for (const celda of e.fuegos.keys()) {
     const p = c.terreno.chunkDe(celda);
-    if (!m.tiene(p) || m.activa[p] !== 1 || e.despertadas.has(p)) continue;
+    if (!m.tiene(p) || m.activa[p] !== 1 || e.alDiaAlDespertar.has(p)) continue;
     arderEnCelda(e, celda, m.aire[p]!, 1);
   }
 }

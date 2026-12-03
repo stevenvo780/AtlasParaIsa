@@ -85,7 +85,7 @@ test('la guardia de fauna conserva V8 para el dueño que produciría JSON con p�
       assert.equal(faunaVerificadaDe(canonica!.animals), undefined);
       assert.equal(faunaCorteDe(canonica!.animals), undefined);
       assert.deepEqual(canonica!.animals, deserialize(serialize(world.animals)));
-      if (!Number.isFinite(world.animals[0]!.health)) assert.throws(() => assertAnimal(canonica!.animals[0], tick), /inválido/);
+      if (!Number.isFinite(world.animals[0]!.health)) assert.throws(() => assertAnimal(canonica!.animals[0], tick, true), /inválido/);
       if (world.animals[0]!.target === world.tiles[0]) assert.equal(canonica!.animals[0]!.target, canonica!.tiles[0]);
       assert.ok(faunaVerificadaDe(directa!.animals));
     }
@@ -98,7 +98,7 @@ test('las claves propias undefined de genes y morfología conservan el rechazo c
     for (const [campo, clave] of [['genes', 'extra'], ['morphology', 'extra'], ['genes', 'uid']] as const) {
       const world = mundoConFauna(), animal = world.animals[0]!;
       animal.morphology = { caution: 0.5, size: 0.5, coat: 0.5, defense: 0.5 };
-      assertAnimal(animal, tick);
+      assertAnimal(animal, tick, true);
       Object.assign(animal[campo]!, { [clave]: undefined });
 
       const solicitud = canales.pedir('directa');
@@ -106,7 +106,7 @@ test('las claves propias undefined de genes y morfología conservan el rechazo c
       const fauna = canales.recibir(solicitud, epoca, tick)[0]!.animals;
       assert.equal(faunaVerificadaDe(fauna), undefined);
       assert.equal(Object.hasOwn(fauna[0]![campo]!, clave), true);
-      assert.throws(() => assertAnimal(fauna[0], tick), /inválid/);
+      assert.throws(() => assertAnimal(fauna[0], tick, true), /inválid/);
     }
   } finally { canales.cerrar(); }
 });

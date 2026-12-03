@@ -147,7 +147,7 @@ test('persona: el cuerpo L0 muestra lo registrado, cero incluido, y no rellena r
   assert.match(html, /data-cuerpo="carga"[\s\S]*0 kg/);
   assert.match(html, /36,9 °C/);
   assert.match(html, /H₂O/);
-  assert.doesNotMatch(html, /Reserva de energía|Agua del tejido|tubo digestivo|sin dato/);
+  assert.doesNotMatch(html, /Reserva de energía|Agua del tejido|tubo digestivo|data-dato-ausente/);
   const conCeros = cuerpoPersonaFicha(persona({
     cuerpoVisto: { masa: 10, masaAdulta: 20, reserva: 0, agua: 0, digestivo: 0, carga: 0, T: 310, principal: 7 },
   }), view);
@@ -155,12 +155,13 @@ test('persona: el cuerpo L0 muestra lo registrado, cero incluido, y no rellena r
   assert.match(conCeros, /Agua del tejido/);
   assert.match(conCeros, /En el tubo digestivo/);
   assert.match(conCeros, /0%/);
-  assert.doesNotMatch(conCeros, /sin dato/);
+  assert.doesNotMatch(conCeros, /data-dato-ausente/);
   assert.match(inheritedAndLearned(p, view, undefined, null).story, /sin progenitores registrados/);
   const legado = cuerpoFicha(parcial, [agua]);
-  assert.match(legado, /Reserva de energía[\s\S]*sin dato/);
-  assert.match(legado, /Agua del tejido[\s\S]*sin dato/);
-  assert.match(legado, /En el tubo digestivo[\s\S]*sin dato/);
+  for (const campo of ['Reserva de energía', 'Agua del tejido']) {
+    assert.ok(legado.includes(`${campo}</span><em class="sin-dato" data-dato-ausente="no-grabado">Sin dato para «${campo}»: este fotograma no lo grabó.</em></div>`));
+  }
+  assert.match(legado, /En el tubo digestivo<\/span><strong><em class="sin-dato" data-dato-ausente="no-grabado">Sin dato para «En el tubo digestivo»: este fotograma no lo grabó\.<\/em><\/strong>/);
   assert.match(legado, /62 kg/);
   assert.match(legado, /H₂O/);
 });
@@ -169,7 +170,7 @@ test('etapa ausente sigue en sin dato y la edad no la inventa', () => {
   const p = persona({ energy: 0.5, hunger: 0.2, fatigue: 0.1, age: 999999 });
   delete (p as { lifeStage?: string }).lifeStage;
   const html = inheritedAndLearned(p, mundo([p])).now;
-  assert.match(html, /Etapa del modelo<\/span><strong>Sin dato/);
+  assert.match(html, /Etapa del modelo<\/span><strong><em class="sin-dato" data-dato-ausente="no-grabado">Sin dato para «Etapa del modelo»: este fotograma no lo grabó\.<\/em><\/strong>/);
   assert.doesNotMatch(html, /<strong>Vejez|<strong>Edad de crianza|<strong>Mayor/);
   assert.doesNotMatch(html, /data-grabacion="resumida"/);
   assert.doesNotMatch(renderPersonTelemetry(p), /Etapa<strong>/);

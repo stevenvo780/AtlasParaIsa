@@ -1,0 +1,477 @@
+{
+  "version": "v26",
+  "fecha": "2026-12-03",
+  "commitCodigoFinal": "ed08d519634763ec48d87e5cbbd34398d75f2e7c",
+  "hardware": {
+    "host": "kratos",
+    "cpu": "Ryzen 9 9950X3D (32 hilos)",
+    "ramGiB": 125,
+    "gpus": [
+      "RTX 5070 Ti (GPU 0)",
+      "RTX 2060 (GPU 1)"
+    ]
+  },
+  "rebalanceoT03": {
+    "fuente": "AtlasParaIsa-anexo/archivo/v26/evidencia-t03.json",
+    "intercaladoN350": {
+      "base-h4": {
+        "hilos": 4,
+        "hz": 27.75,
+        "p95Ms": 67.96,
+        "ocupacionF3F4Pct": 74.35,
+        "cpuMs": 116.82,
+        "picoRssMiB": 703.3,
+        "duenosConPaginas": 4,
+        "conservacion": true
+      },
+      "t03-h4": {
+        "hilos": 4,
+        "hz": 27.88,
+        "p95Ms": 66.08,
+        "ocupacionF3F4Pct": 83.42,
+        "cpuMs": 122.62,
+        "picoRssMiB": 727.4,
+        "duenosConPaginas": 4,
+        "conservacion": true
+      },
+      "t03-h16": {
+        "hilos": 16,
+        "hz": 32.41,
+        "p95Ms": 59.94,
+        "ocupacionF3F4Pct": 50.14,
+        "cpuMs": 231.8,
+        "picoRssMiB": 1828.7,
+        "duenosConPaginas": 16,
+        "conservacion": true
+      },
+      "base-h16": {
+        "hilos": 16,
+        "hz": 30.06,
+        "p95Ms": 64.05,
+        "ocupacionF3F4Pct": 26.17,
+        "cpuMs": 146.22,
+        "picoRssMiB": 1542.2,
+        "duenosConPaginas": 6,
+        "conservacion": true
+      },
+      "aa1-h4": {
+        "hilos": 4,
+        "hz": 31.99,
+        "p95Ms": 58.58,
+        "ocupacionF3F4Pct": 77.32,
+        "cpuMs": 106.06,
+        "picoRssMiB": 586.1,
+        "duenosConPaginas": 4,
+        "conservacion": true
+      },
+      "aa2-h4": {
+        "hilos": 4,
+        "hz": 32.26,
+        "p95Ms": 60.2,
+        "ocupacionF3F4Pct": 79.38,
+        "cpuMs": 109.95,
+        "picoRssMiB": 639.3,
+        "duenosConPaginas": 4,
+        "conservacion": true
+      }
+    },
+    "perfilEscalaHilos": [
+      {
+        "hilos": 4,
+        "hz": 16.21,
+        "p95Ms": 121.59,
+        "ocupacionF3F4Pct": 80.97,
+        "cpuMs": 156.09,
+        "picoRssMiB": 835.0,
+        "duenosConPaginas": 4,
+        "conservacion": true
+      },
+      {
+        "hilos": 8,
+        "hz": 21.23,
+        "p95Ms": 89.11,
+        "ocupacionF3F4Pct": 72.43,
+        "cpuMs": 182.08,
+        "picoRssMiB": 1077.4,
+        "duenosConPaginas": 8,
+        "conservacion": true
+      },
+      {
+        "hilos": 16,
+        "hz": 22.19,
+        "p95Ms": 77.5,
+        "ocupacionF3F4Pct": 49.13,
+        "cpuMs": 216.32,
+        "picoRssMiB": 1927.6,
+        "duenosConPaginas": 16,
+        "conservacion": true
+      },
+      {
+        "hilos": 32,
+        "hz": 21.99,
+        "p95Ms": 86.85,
+        "ocupacionF3F4Pct": 25.11,
+        "cpuMs": 264.62,
+        "picoRssMiB": 3322.0,
+        "duenosConPaginas": 25,
+        "conservacion": true
+      }
+    ]
+  },
+  "bancoMotorV24": {
+    "commit": "2093d08837cf32ce3593bcb73787c7bfaaac4241",
+    "notaCommit": "Medido sobre 2093d088 (mismo motor T03 y puente GPU; ed08d519 no toca src/world/motor ni GPU; 1 réplica por brazo — medir ≥3 réplicas en V27).",
+    "repeticiones": 1,
+    "escenas": [
+      {
+        "escena": "n350",
+        "digestoInicial": "acabff536b2d81ff29734cc4440f7511e4af1513cd621298825bc8d3b75b039d",
+        "brazos": [
+          {
+            "brazo": "cpu4",
+            "hilos": 4,
+            "gpu": [],
+            "rutaGpu": "siempre",
+            "hz": 30.17,
+            "paredMsMedia": 33.15,
+            "paredMsP50": 31.81,
+            "paredMsP95": 59.55,
+            "cpuProcesoMsMedia": 111.53,
+            "maxRssMiB": 756.4,
+            "duenosConPaginas": 4,
+            "mortalesVivos": 348,
+            "faunaResidente": 461,
+            "conservacion": true,
+            "violaciones": 0,
+            "tramosMsMedia": {
+              "percibir": 17.02,
+              "actuar": 12.37,
+              "aplicar": 1.09,
+              "publicar": 1.97
+            },
+            "digestoMundo": "f283ad6a45fd9595f283f032cd68c63a2ce85154bd5bd29a32354b8564f49dbb",
+            "digestoMateria": "0338079a58d0afe0ace962c40a1e79ccaa9d8eccf9fb25ad2b75ef1a09f9b5db",
+            "percepcionGpu": null
+          },
+          {
+            "brazo": "cpu8",
+            "hilos": 8,
+            "gpu": [],
+            "rutaGpu": "siempre",
+            "hz": 28.83,
+            "paredMsMedia": 34.69,
+            "paredMsP50": 27.87,
+            "paredMsP95": 64.66,
+            "cpuProcesoMsMedia": 182.36,
+            "maxRssMiB": 991.4,
+            "duenosConPaginas": 8,
+            "mortalesVivos": 348,
+            "faunaResidente": 450,
+            "conservacion": true,
+            "violaciones": 0,
+            "tramosMsMedia": {
+              "percibir": 17.93,
+              "actuar": 13.23,
+              "aplicar": 1.01,
+              "publicar": 1.73
+            },
+            "digestoMundo": "39a13357cc07cd1ef8fef316972f69b4fcbff53df480556953bf18eee33e5def",
+            "digestoMateria": "a6c397d0e218f08e0492c127e084a2fd59e994bf728126d52d8e61c32d4cf0d7",
+            "percepcionGpu": null
+          },
+          {
+            "brazo": "gpu0-h8",
+            "hilos": 8,
+            "gpu": [
+              0
+            ],
+            "rutaGpu": "siempre",
+            "hz": 28.04,
+            "paredMsMedia": 35.67,
+            "paredMsP50": 29.71,
+            "paredMsP95": 63.65,
+            "cpuProcesoMsMedia": 188.63,
+            "maxRssMiB": 1057.3,
+            "duenosConPaginas": 8,
+            "mortalesVivos": 348,
+            "faunaResidente": 450,
+            "conservacion": true,
+            "violaciones": 0,
+            "tramosMsMedia": {
+              "percibir": 18.09,
+              "actuar": 14.12,
+              "aplicar": 0.95,
+              "publicar": 1.78
+            },
+            "digestoMundo": "86d4d907507e065b5613d42045a55de1e63ca99facc1cd8c1bbb059958ba3123",
+            "digestoMateria": "2860e600be3e42c52ed3faa7dcb95da0c68dc1e0642eb4bd4814eaabdc6346f6",
+            "percepcionGpu": null
+          },
+          {
+            "brazo": "dual-h8",
+            "hilos": 8,
+            "gpu": [
+              0,
+              1
+            ],
+            "rutaGpu": "siempre",
+            "hz": 28.14,
+            "paredMsMedia": 35.54,
+            "paredMsP50": 28.3,
+            "paredMsP95": 63.63,
+            "cpuProcesoMsMedia": 187.65,
+            "maxRssMiB": 1112.6,
+            "duenosConPaginas": 8,
+            "mortalesVivos": 348,
+            "faunaResidente": 462,
+            "conservacion": true,
+            "violaciones": 0,
+            "tramosMsMedia": {
+              "percibir": 18.42,
+              "actuar": 13.65,
+              "aplicar": 0.99,
+              "publicar": 1.75
+            },
+            "digestoMundo": "2e91cf601c4dfec7bcab24f48cf18dcbca8ac229238acb072cb9bbc8fedcad1f",
+            "digestoMateria": "c7f1ba777f7d78d2b231af1c32eb2a4d498dcd63a8696a9d58156d7fe9f8c481",
+            "percepcionGpu": null
+          },
+          {
+            "brazo": "dual-h8-coste",
+            "hilos": 8,
+            "gpu": [
+              0,
+              1
+            ],
+            "rutaGpu": "porCoste",
+            "hz": 27.86,
+            "paredMsMedia": 35.89,
+            "paredMsP50": 29.0,
+            "paredMsP95": 69.77,
+            "cpuProcesoMsMedia": 187.78,
+            "maxRssMiB": 1123.6,
+            "duenosConPaginas": 8,
+            "mortalesVivos": 348,
+            "faunaResidente": 483,
+            "conservacion": true,
+            "violaciones": 0,
+            "tramosMsMedia": {
+              "percibir": 18.57,
+              "actuar": 13.74,
+              "aplicar": 1.02,
+              "publicar": 1.82
+            },
+            "digestoMundo": "24abcb260fb9446264acb3b332ef3551e98e5e1a9582a59e87ac654a7c42a39d",
+            "digestoMateria": "d304dc7792a93de9eaad9358a7db45f6b6a52e258edfcfcb528059ca56922453",
+            "percepcionGpu": null
+          }
+        ]
+      },
+      {
+        "escena": "n700",
+        "digestoInicial": "29272108080283f1bc524228eb21b403ed98ce64fc8a9b09fb70e86c2345e977",
+        "brazos": [
+          {
+            "brazo": "cpu4",
+            "hilos": 4,
+            "gpu": [],
+            "rutaGpu": "siempre",
+            "hz": 19.29,
+            "paredMsMedia": 51.84,
+            "paredMsP50": 50.03,
+            "paredMsP95": 89.67,
+            "cpuProcesoMsMedia": 183.49,
+            "maxRssMiB": 660.0,
+            "duenosConPaginas": 4,
+            "mortalesVivos": 696,
+            "faunaResidente": 591,
+            "conservacion": true,
+            "violaciones": 0,
+            "tramosMsMedia": {
+              "percibir": 23.84,
+              "actuar": 22.11,
+              "aplicar": 1.79,
+              "publicar": 3.06
+            },
+            "digestoMundo": "222eb72c23ab004fd090c2460840c4c6f62855515e0f057a43d1af1eacb8bf41",
+            "digestoMateria": "fd416d5ae9184af002b5ff4398d77c3c3e38e63e03afbbaaffc17ae35945d821",
+            "percepcionGpu": null
+          },
+          {
+            "brazo": "cpu8",
+            "hilos": 8,
+            "gpu": [],
+            "rutaGpu": "siempre",
+            "hz": 18.65,
+            "paredMsMedia": 53.63,
+            "paredMsP50": 52.43,
+            "paredMsP95": 95.57,
+            "cpuProcesoMsMedia": 307.37,
+            "maxRssMiB": 1125.4,
+            "duenosConPaginas": 8,
+            "mortalesVivos": 696,
+            "faunaResidente": 573,
+            "conservacion": true,
+            "violaciones": 0,
+            "tramosMsMedia": {
+              "percibir": 25.77,
+              "actuar": 22.29,
+              "aplicar": 1.6,
+              "publicar": 2.9
+            },
+            "digestoMundo": "3e1eab259d610a2f9a0cc866348ce83a51b74d22967717d2a91af3ffb4abbd92",
+            "digestoMateria": "c955beb3b8d02503211628f364cf1902b714f123cbaccef8dc6a08dd8dbb3dab",
+            "percepcionGpu": null
+          },
+          {
+            "brazo": "gpu0-h8",
+            "hilos": 8,
+            "gpu": [
+              0
+            ],
+            "rutaGpu": "siempre",
+            "hz": 18.9,
+            "paredMsMedia": 52.9,
+            "paredMsP50": 51.77,
+            "paredMsP95": 79.8,
+            "cpuProcesoMsMedia": 311.6,
+            "maxRssMiB": 1150.9,
+            "duenosConPaginas": 8,
+            "mortalesVivos": 696,
+            "faunaResidente": 543,
+            "conservacion": true,
+            "violaciones": 0,
+            "tramosMsMedia": {
+              "percibir": 23.89,
+              "actuar": 24.08,
+              "aplicar": 1.44,
+              "publicar": 2.49
+            },
+            "digestoMundo": "c5f9c85a3d1f0b598097f4354c761c7c2db9b47e3dcc131d29625f1bdc7364d7",
+            "digestoMateria": "927659ee8212f97df6b560a4a8fee434b0fca839da8ba0e9dfce9c48bd8177e9",
+            "percepcionGpu": null
+          },
+          {
+            "brazo": "dual-h8",
+            "hilos": 8,
+            "gpu": [
+              0,
+              1
+            ],
+            "rutaGpu": "siempre",
+            "hz": 17.86,
+            "paredMsMedia": 56.01,
+            "paredMsP50": 54.14,
+            "paredMsP95": 95.66,
+            "cpuProcesoMsMedia": 326.86,
+            "maxRssMiB": 1213.2,
+            "duenosConPaginas": 8,
+            "mortalesVivos": 696,
+            "faunaResidente": 542,
+            "conservacion": true,
+            "violaciones": 0,
+            "tramosMsMedia": {
+              "percibir": 25.0,
+              "actuar": 26.07,
+              "aplicar": 1.41,
+              "publicar": 2.52
+            },
+            "digestoMundo": "32679a5c40ccf3e08365d302a9c69f76557b37bd4b4cc6670c183c3341634c4b",
+            "digestoMateria": "7ef6e5f494c946212d3395560fab8062661d73f49f86fba443d6f8eb218cb90a",
+            "percepcionGpu": null
+          },
+          {
+            "brazo": "dual-h8-coste",
+            "hilos": 8,
+            "gpu": [
+              0,
+              1
+            ],
+            "rutaGpu": "porCoste",
+            "hz": 20.77,
+            "paredMsMedia": 48.14,
+            "paredMsP50": 47.63,
+            "paredMsP95": 77.39,
+            "cpuProcesoMsMedia": 280.84,
+            "maxRssMiB": 1180.6,
+            "duenosConPaginas": 8,
+            "mortalesVivos": 696,
+            "faunaResidente": 540,
+            "conservacion": true,
+            "violaciones": 0,
+            "tramosMsMedia": {
+              "percibir": 23.45,
+              "actuar": 19.73,
+              "aplicar": 1.42,
+              "publicar": 2.55
+            },
+            "digestoMundo": "1a58eda22f5f8933a3f1d9cfcb1cb13bd4b558ca38a7431da9f433fdbe5bc05c",
+            "digestoMateria": "0b8825c3f82d661b360bdd98c08ffec1df096c072f4c7450409c155aa7e8614e",
+            "percepcionGpu": null
+          }
+        ]
+      }
+    ]
+  },
+  "suiteCudaReal": {
+    "commit": "ed08d519634763ec48d87e5cbbd34398d75f2e7c",
+    "fuente": "AtlasParaIsa-anexo/archivo/v26/gpu-v26/cuda-tests-ed08d519.tap",
+    "total": 124,
+    "passed": 123,
+    "failed": 0,
+    "skipped": 1,
+    "notaSkip": "M3 Dual-GPU (tests/gpu-percibir.test.ts) omitida sin CARTA_TEST_GPU_PERCIBIR=1; ejecutada aparte abajo."
+  },
+  "pruebaM3DualGpu": {
+    "fuente": "AtlasParaIsa-anexo/archivo/v26/gpu-v26/m3-gpu-percibir.tap",
+    "total": 26,
+    "passed": 24,
+    "failed": 2,
+    "actores": 4000,
+    "paredMs": {
+      "p50": 1.75,
+      "p95": 2.13,
+      "max": 2.35
+    },
+    "pcieEstacionarioBytes": {
+      "p50": 1141296,
+      "p95": 1227824,
+      "max": 1227920
+    },
+    "pcieInicialBytes": 20277728,
+    "umbralAsertoInicialBytes": 2000000,
+    "reparto": {
+      "gpu0ActoresP50": 3590,
+      "gpu0MsP50": 0.401,
+      "gpu1ActoresP50": 410,
+      "gpu1MsP50": 0.396
+    },
+    "distanciaVariacionTotalVsCpu": {
+      "celdas": 0,
+      "pasos": 0,
+      "organismos": 0,
+      "acciones": 0
+    },
+    "maxErrorUtilidadFp32": 2.384185791015625e-07,
+    "sigkillResilienciaOk": true,
+    "salvedadS3": "Falla el aserto de espejo inicial (20,28 MB > 2 MB en arranque con 2 GPUs); régimen estacionario sí cumple (1,14–1,23 MB/tick) y paridad de acciones es 0 diffs."
+  },
+  "bancoLegadoDualGpuMundoVivo": {
+    "fuente": "AtlasParaIsa-anexo/archivo/v26/gpu-v26/dual-gpu-mundo-vivo.log",
+    "estado": "FALLO",
+    "politicaDiffs": 0,
+    "ecologyDiffs1M": 617814,
+    "ecologyDiffs4M": 2468941,
+    "solapeGanadoMs": [
+      -0.14,
+      -1.02,
+      -0.31,
+      -0.8
+    ],
+    "salvedadS3": "Falla paridad de ecología legado V15 (V26 no toca los kernels .cu ni ecology-kernel.ts; las pruebas unitarias CUDA de ecology() sí pasan 123/123). Pendiente diagnóstico en V27; recomendación para publicar V26: CPU (CARTA_MOTOR_GPU='') o porCoste con ecología en CPU."
+  },
+  "veredictoDualGpu": {
+    "aportaEnNMenorIgual700": false,
+    "recomendacionPublicacionV26": "Ejecutar en CPU (sin CARTA_MOTOR_GPU) o con ruta porCoste solo en percepción hasta diagnosticar ecologyDiffs del banco legado y rediseñar qué carga va a GPU en V27 (salvedad S3)."
+  }
+}

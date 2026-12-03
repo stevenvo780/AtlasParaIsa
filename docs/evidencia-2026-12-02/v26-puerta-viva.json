@@ -1,0 +1,142 @@
+{
+  "version": "v26",
+  "fecha": "2026-12-03",
+  "commitPuertaViva": "79f20713 (captura CSS/HUD/Q6B) y verificado código sin cambios de cliente en ed08d519",
+  "commitCodigoFinal": "ed08d519634763ec48d87e5cbbd34398d75f2e7c",
+  "suiteTests": {
+    "npmTypecheck": "PASS (0 errores)",
+    "npmBuild": "PASS (0 errores, en worktree v26)",
+    "npmTest": {
+      "total": 3566,
+      "passed": 3482,
+      "failed": 0,
+      "skipped": 84,
+      "notaSkipped": "Pruebas CUDA sin COMPUTE_NVRTC en npm test estándar; verificadas aparte en suite CUDA real (123/123 PASS)."
+    }
+  },
+  "demoObservacionOficial": {
+    "tick": 373,
+    "ultimoTickGuardado": 200,
+    "vistas": [
+      {
+        "nombre": "escritorio",
+        "ancho": 1440,
+        "alto": 900,
+        "controlesConHistoria": true
+      },
+      {
+        "nombre": "movil",
+        "ancho": 390,
+        "alto": 844,
+        "controlesConHistoria": true,
+        "cintaSeparaControles": true,
+        "accesoTactilCompleto": true
+      },
+      {
+        "nombre": "movil-compacto",
+        "ancho": 320,
+        "alto": 720,
+        "controlesConHistoria": true,
+        "cintaSeparaControles": true,
+        "accesoTactilCompleto": true
+      }
+    ],
+    "perfil": {
+      "hilos": 4,
+      "guardadoEnHilo": false,
+      "adelantoMaximoTicks": 0
+    },
+    "recargaCinta": {
+      "tick": 101,
+      "epoca": 0,
+      "sha256": "d3ba8175093f2b4aa125ab77acdb0fa214b0c5dc283609226bc2c50a8e7fa18a",
+      "huellaExacta": true
+    }
+  },
+  "puertaVivaChromium": {
+    "fuente": "AtlasParaIsa-anexo/archivo/v26/visual-v26/puerta-viva.json",
+    "tickAlcanzado": 1438,
+    "simHzCampoScript": 0,
+    "simHzObservadoEnHudYReloj": {
+      "hud": "51,2 Hz",
+      "reloj": "76 Hz"
+    },
+    "erroresPagina": [],
+    "erroresConsola": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "viewports": {
+      "desktop1440x900": {
+        "docOverflow": false,
+        "headerOverflow": false,
+        "navOverflow": false
+      },
+      "tablet768x1024": {
+        "docOverflow": false,
+        "topOverflow": false,
+        "navOverflow": false,
+        "solapeKpi": 0
+      },
+      "mobile390x844": {
+        "docOverflow": false
+      }
+    },
+    "queSeVea": {
+      "oficiosTresAlcances": true,
+      "oficiosReacciones": true,
+      "contieneNA": false,
+      "datosAusentesPersona": 0,
+      "chipsSustancias": 32,
+      "contrasteChipsSustancias": "WCAG AAA 14.35:1 (#dce8ef sobre #15212c)",
+      "capasDisponibles": [
+        "food",
+        "vegetation",
+        "water",
+        "fertility",
+        "wood",
+        "moisture",
+        "geology",
+        "roads",
+        "activeRegions",
+        "oficios",
+        "densidad-fauna",
+        "agotamiento",
+        "reacciones",
+        "hilos",
+        "aire"
+      ]
+    },
+    "q5aLimpiezaLegada": {
+      "decision": "Q5=A",
+      "archivoCortesEliminado": true,
+      "apiCortesEliminado": true,
+      "scriptsArchivadosEn": "AtlasParaIsa-anexo/archivo/scripts-legados-v24/"
+    },
+    "q6bAgenciaAutenticada": {
+      "sinBandera": {
+        "session": {
+          "authenticated": true,
+          "observerOnly": true,
+          "tapeEnabled": true,
+          "turbo": true
+        },
+        "gestureStatus": 410
+      },
+      "conBandera": {
+        "session": {
+          "authenticated": true,
+          "observerOnly": true,
+          "agencyEnabled": true,
+          "turbo": true
+        },
+        "unauthStatus": 401,
+        "authStatus": 200
+      }
+    },
+    "salvedadesHonestasE5": [
+      "Captura tomada en día 1 (tick 1.438): valida ausencia de N/A, 3 alcances, capas y Q6B, pero no muestra todavía ruina, reparación ni redescubrimiento en pantalla (pendiente puerta viva sobre mundo ≥15 días en V27).",
+      "El campo simHz del script auxiliar marcó 0 por desajuste de lectura frente a 51,2 Hz en el HUD y 76 Hz en el reloj.",
+      "1 error 404 en consola (recurso auxiliar), Materia mostró 'sin libro' en tick 1.405, la obra heredada en (11,13) no tenía piezas físicas observadas aún, y el panel Vidas se solapa parcialmente con el minimapa en 1440×900."
+    ]
+  }
+}

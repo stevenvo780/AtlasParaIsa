@@ -2,6 +2,7 @@ import { deserialize } from 'node:v8';
 import type { StructureView } from '../../shared/life.js';
 import { ClaseSustancia, codigoForma, formaDeCodigo, type SustanciaId } from '../../shared/materia.js';
 import { CAPACIDAD_ATOMO, ELEMENTOS, TABLA } from '../../shared/naturaleza.js';
+import { AREA_OBRA_M2, MASA_PORTANTE_KG_M2, COBERTURA_COBIJO, areaPortantePorForma } from '../../shared/obra-material.js';
 import type { PlaceView, Tile, WorldView } from '../../shared/types.js';
 import type { LoteVisible } from '../../shared/vistas-v23.js';
 import { INTERVALO_ECOLOGIA_TICKS } from '../ecologia-constantes.js';
@@ -18,9 +19,7 @@ import { rearmarMuestraReaccion } from './reaccion-observada.js';
 import { desprender } from './romper.js';
 import { Parte, Rol, type LoteRef, type Pedido, type ProcesoMaterial, type VistaLote } from './tipos.js';
 
-export const AREA_OBRA_M2 = 1;
-export const MASA_PORTANTE_KG_M2 = 8;
-export const COBERTURA_COBIJO = 0.5;
+export { AREA_OBRA_M2, MASA_PORTANTE_KG_M2, COBERTURA_COBIJO };
 export const CONDUCTANCIA_PIEZA_J_POR_K_TICK_M2 = 0.25;
 export const FRACCION_FRACTURA_TERMICA = 0.01;
 export const T_HOGAR_K = 330;
@@ -123,9 +122,8 @@ export function piezasDe(c: CtxLeyMateria, estructura: string, out: LoteRef[]): 
 }
 
 export function areaPortante(pieza: VistaLote): number {
-  const f = formaDeCodigo(pieza.forma);
-  if (pieza.dureza <= 0 && pieza.tenacidad <= 0 || pieza.fase === 1 || pieza.fase === 2 || f.grueso === 0) return 0;
-  return Math.min(f.largo * f.ancho, pieza.masa / MASA_PORTANTE_KG_M2);
+  if (pieza.dureza <= 0 && pieza.tenacidad <= 0 || pieza.fase === 1 || pieza.fase === 2) return 0;
+  return areaPortantePorForma(formaDeCodigo(pieza.forma), pieza.masa);
 }
 
 export function prestacionesDePiezas(piezas: Iterable<VistaLote>, celdas: number, areaCubierta = Infinity): Prestaciones {
@@ -154,7 +152,7 @@ export function prestacionesDePiezas(piezas: Iterable<VistaLote>, celdas: number
   return r;
 }
 
-export function prestacionesObra(c: CtxLeyMateria, s: StructureView): Prestaciones {
+export function prestacionesObra(c: CtxLeyMateria, s: StructureView, piezas?: LoteVisible[]): Prestaciones {
   const obra = estadoObra(s);
   const vistas: VistaLote[] = [], areas = new Map<number, number>();
   for (const p of obra?.piezas ?? []) {
@@ -162,7 +160,11 @@ export function prestacionesObra(c: CtxLeyMateria, s: StructureView): Prestacion
     if (celda < 0 || !c.materia.propio(p.lote)) continue;
     const v = c.materia.vista(p.lote);
     vistas.push(v);
-    areas.set(celda, Math.min(AREA_OBRA_M2, (areas.get(celda) ?? 0) + areaPortante(v)));
+    const aporte = areaPortante(v);
+    areas.set(celda, Math.min(AREA_OBRA_M2, (areas.get(celda) ?? 0) + aporte));
+    if (piezas && v.forma && v.masa > 0) {
+      piezas.push({ x: p.x, y: p.y, rol: 'pieza', forma: v.forma, principal: v.principal, masa: v.masa, T: v.T, areaPortante: aporte });
+    }
   }
   let cubierta = 0;
   for (const area of areas.values()) cubierta += area;
@@ -362,19 +364,12 @@ export function faseObraDe(s: StructureView): StructureView['faseObra'] {
 
 /** Vista lenta de una obra: las piezas reales de sus lotes. Sin obra material, la estructura cruda. */
 export function vistaEstructuraLenta(c: CtxLeyMateria, s: StructureView, base = s): StructureView {
-  const obra = estadoObra(s);
-  if (!obra) return base;
-  return { ...base, piezas: piezasVisibles(c, s), faseObra: faseObraDe(s), water: stockObra(c, s, 'agua'), food: stockObra(c, s, 'comida') };
-}
-
-function piezasVisibles(c: CtxLeyMateria, s: StructureView): LoteVisible[] {
+  const fase = faseObraDe(s);
+  if (!fase) return base;
   const piezas: LoteVisible[] = [];
-  for (const { x, y, lote } of estadoObra(s)?.piezas ?? []) {
-    if (!c.materia.propio(lote)) continue;
-    const { forma, principal, masa, T } = c.materia.vista(lote);
-    if (forma && masa > 0) piezas.push({ x, y, rol: 'pieza', forma, principal, masa, T });
-  }
-  return piezas;
+  const { cobertura, cobijo } = prestacionesObra(c, s, piezas);
+  return { ...base, ...(s.cells && { cells: s.cells.map(({ x, y }) => ({ x, y })) }), piezas,
+    faseObra: { ...fase, cobertura, cobijo }, water: stockObra(c, s, 'agua'), food: stockObra(c, s, 'comida') };
 }
 
 function comprobarObra(c: CtxLeyMateria): Violacion[] {

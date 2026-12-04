@@ -3,7 +3,7 @@ import {existsSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {chromium, expect, type WebSocketRoute} from '@playwright/test';
 import {createBrowserTestServer as createServer} from './lib/vite.js';
-import {structureCard, resourceQuantity} from '../src/client/inspector-view.js';
+import {structureCard, structureName, resourceQuantity} from '../src/client/inspector-view.js';
 import {treeForm} from '../src/client/life-art.js';
 import {createWorld, projectWorld} from '../src/world/index.js';
 import type {StructureView} from '../src/shared/types.js';
@@ -28,12 +28,47 @@ test('facility facts separate cumulative benefits, stored water, empty reserves 
 
 test('material work labels follow the recorded phase independently of legacy condition', () => {
   const site = { ...structure, condition: 0, piezas: [], faseObra: { terminada: false, pendientes: [{ x: 0, y: 0 }] } };
+  assert.equal(structureName(site), 'Proyecto de obra');
   assert.match(structureCard(site, null), /Proyecto sin piezas colocadas/);
   assert.doesNotMatch(structureCard(site, null), /necesita reparación/);
   const ruin = { ...site, condition: .8, faseObra: { terminada: true, pendientes: [], enRuinas: true as const } };
+  assert.equal(structureName(ruin), 'Ruina');
   assert.match(structureCard(ruin, null), /En ruinas/);
   assert.doesNotMatch(structureCard(ruin, null), /En condiciones de uso/);
   assert.match(structureCard({ ...ruin, faseObra: { ...ruin.faseObra, reparando: { x: 0, y: 0 } } }, null), /Ruina en reparación/);
+});
+
+test('la ficha separa diseño, superficie cubierta y cobijo verificado', () => {
+  const obra: StructureView = {
+    ...structure,
+    name: 'Casa del claro',
+    cells: [{ x: 0, y: 0 }, { x: 1, y: 0 }],
+    piezas: [{ x: 0, y: 0, rol: 'pieza', forma: 1, principal: 7, masa: 8, T: 290, areaPortante: 1 }],
+    faseObra: { terminada: true, pendientes: [{ x: 1, y: 0 }], cobertura: .5, cobijo: .3 },
+  };
+  assert.equal(structureName(obra), 'Refugio');
+  const html = structureCard(obra, null);
+  assert.match(html, /Terminada con cobijo/);
+  assert.match(html, /Cobijo efectivo/);
+  assert.match(html, /Planta<\/span><strong>2×1 <small>2 casillas/);
+  assert.match(html, /Superficie cubierta<\/span><strong>1 m² <small>· 50%/);
+  assert.match(html, /Diseño: Casa del claro/);
+  assert.match(html, /sustancia nº 7/);
+  assert.match(html, /1 m² portantes/);
+
+  const sinCobijo = { ...obra, faseObra: { ...obra.faseObra!, cobertura: .25, cobijo: 0 } };
+  assert.equal(structureName(sinCobijo), 'Obra sin cobijo');
+  assert.match(structureCard(sinCobijo, null), /Terminada sin cobijo/);
+  assert.match(structureCard(sinCobijo, null), /0,5 m² <small>· 25%/);
+
+  const ruina = { ...sinCobijo, faseObra: { ...sinCobijo.faseObra, enRuinas: true as const } };
+  assert.match(structureCard(ruina, null), /Área portante remanente/);
+  assert.doesNotMatch(structureCard(ruina, null), /Superficie cubierta/);
+
+  const antigua = { ...obra, faseObra: { terminada: true, pendientes: [] } };
+  assert.equal(structureName(antigua), 'Obra terminada');
+  assert.match(structureCard(antigua, null), /Cobijo sin dato/);
+  assert.doesNotMatch(structureCard(antigua, null), /data-structure-coverage/);
 });
 
 test('selected facility is visible in the mobile first fold and reserve-only changes keep focus with no orders',{timeout:30_000},async t=>{
@@ -42,12 +77,13 @@ test('selected facility is visible in the mobile first fold and reserve-only cha
  try{
   server=await createServer();await server.listen();browser=await chromium.launch({headless:true});
   const p=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'}),w=projectWorld(createWorld(51926));
-  w.structures=[structuredClone(structure)];w.tiles[0]={...w.tiles[0]!,x:0,y:0,terrain:'meadow',drinkingWater:0};w.places=[{id:'fixture',x:0,y:0,name:'Refugio',description:'Componentes frame, roof, cistern, hearth.',gatherings:0}];
+  w.structures=[structuredClone(structure)];w.tiles[0]={...w.tiles[0]!,x:0,y:0,terrain:'meadow',drinkingWater:0};w.places=[{id:'fixture',x:0,y:0,name:'Lugar de reunión',description:'Componentes frame, roof, cistern, hearth.',gatherings:0}];
   const preserved=JSON.stringify(w),messages:{type:string}[]=[],errors:string[]=[];let socket:WebSocketRoute|undefined;
   p.on('pageerror',e=>errors.push(e.name));await p.route('**/api/session',r=>r.fulfill({json:{authenticated:true}}));await p.route('**/api/world**',r=>r.fulfill({json:w}));
   await p.route('**/api/gesture',r=>{messages.push({type:'gesture'});return r.fulfill({status:500});});await p.routeWebSocket(/\/ws(\?.*)?$/,s=>{socket=s;s.onMessage(m=>messages.push(JSON.parse(String(m))));});
   await p.goto(server.resolvedUrls!.local[0]!);await expect(p.locator('#connection-label')).toHaveText('En vivo');if(await p.locator('#letter-dialog').isVisible())await p.getByRole('button',{name:'Entrar al mundo'}).click();
   await p.locator('#layers-toggle').click();await p.locator('#tile-x').fill('0');await p.locator('#tile-y').fill('0');await p.locator('#tile-form button').click();await expect(p.locator('#camera-coordinates')).toHaveText('0, 0');
+  await expect(p.locator('#inspector-title')).toHaveText('Refugio');
   const water=p.locator('[data-structure-water]');await expect(water).toContainText('0,6 / 0,6 u.');
   const box=await water.boundingBox(),drawer=await p.locator('#inspector-drawer').boundingBox();assert.ok(box&&drawer&&box.y>=drawer.y&&box.y+box.height<=drawer.y+drawer.height);
   await expect(p.locator('#inhabitant-card')).not.toContainText('frame, roof');const summary=p.locator('[data-detail="structure-ground"] summary');await summary.focus();

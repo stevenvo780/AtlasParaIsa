@@ -185,12 +185,17 @@ test('T04A obra: una ruina derrama ambos depósitos y solo vuelve a dar servicio
   assert.ok(depositarEnObra(c, estructura, 'comida', grano, 0.5) > 0);
   const vistaSana = vistaEstructuraLenta(c, estructura), selloSano = selloObra(c, estructura);
   assert.ok(vistaSana.water > 0 && vistaSana.food > 0);
+  assert.ok(vistaSana.faseObra!.cobertura! >= .5);
+  assert.ok(vistaSana.faseObra!.cobijo! > 0);
+  assert.ok(vistaSana.piezas![0]!.areaPortante! > 0);
   const aguaEsperada = c.materia.cuantos(tierra, S.H2O) + c.materia.cuantos(obra.agua, S.H2O);
   const comidaEsperada = c.materia.cuantos(tierra, cuantoGrano) + c.materia.cuantos(obra.comida, cuantoGrano);
   pasarObra();
   const ruina = vistaEstructuraLenta(c, estructura);
   assert.notEqual(selloObra(c, estructura), selloSano);
   assert.equal(ruina.faseObra?.enRuinas, true);
+  assert.equal(ruina.faseObra.cobijo, 0);
+  assert.equal(ruina.faseObra.cobertura, ruina.condition);
   assert.ok(ruina.condition > 0 && ruina.condition < 0.5);
   assert.equal(ruina.water + ruina.food + prestacionesObra(c, estructura).volumen + bodilyShelter(mundo, persona), 0);
   assert.equal(c.materia.cuantos(tierra, S.H2O), aguaEsperada);

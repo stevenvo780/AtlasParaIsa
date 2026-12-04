@@ -34,7 +34,7 @@ export interface VistasV23Corte {
   personas: [string, PersonaV23][];
   animales: [string, AnimalV23][];
   teselas: [string, TeselaV23][];
-  estructuras: [string, Pick<NonNullable<WorldView['structures']>[number], 'piezas' | 'water' | 'food' | 'faseObra'>][];
+  estructuras: [string, Pick<NonNullable<WorldView['structures']>[number], 'piezas' | 'water' | 'food' | 'faseObra' | 'cells'>][];
   mundo: MundoV23;
 }
 const vistasCorte = new WeakMap<World, VistasV23Corte>();
@@ -135,7 +135,7 @@ export function capturarVistasV23(world: World): VistasV23Corte | undefined {
       const v = projectTile(t);
       for (const gancho of ganchos) gancho.tesela?.(c, t, v);
       return [`${t.x},${t.y}`, { mat: v.mat, T: v.T, paved: v.paved }];
-    }) : [], estructuras: (vista.structures ?? []).map(s => [s.id, { piezas: s.piezas, water: s.water, food: s.food, faseObra: s.faseObra }]),
+    }) : [], estructuras: (vista.structures ?? []).map(s => [s.id, { piezas: s.piezas, water: s.water, food: s.food, faseObra: s.faseObra, ...(s.cells && { cells: s.cells }) }]),
     mundo: { lotes, sustancias, aire, reaccionObservada, reacciones, regionesVivas: Object.keys(world.chunks).sort() },
   };
 }

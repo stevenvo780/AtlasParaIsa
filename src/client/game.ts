@@ -10,10 +10,11 @@ import type { AnimalView, ChronicleEvent, Gesture, Order, PersonDetail, PersonVi
 import { validWorldInstanceId } from '../shared/world-instance.js';
 import { Connection, type ConnectionStatus } from './connection.js';
 import { Landscape, type Selection, type VinculoMapa } from './landscape.js';
+import { footprintCells } from './structure-art.js';
 import { ClientTileCache } from './tile-cache.js';
 import { actions, phases, terrains, biomes, deathCauses, icon, esc, number, percentage } from './ui-catalog.js';
 import { aPaleta, rgbDeEntero } from './terrain-field.js';
-import { meter, deathHistory, animalSilhouette, blueprintCard, personBlueprint, structureCard, resourceQuantity, inheritedAndLearned, destinationLink, faunaFicha, materiaTeselaFicha, lotesFicha, lotesDeCelda, fichaMateriales, necesidadesPersona, necesidadesAnimal, lineaNivel, formulaDe, datoAusente } from './inspector-view.js';
+import { meter, deathHistory, animalSilhouette, blueprintCard, personBlueprint, structureCard, structureName, resourceQuantity, inheritedAndLearned, destinationLink, faunaFicha, materiaTeselaFicha, lotesFicha, lotesDeCelda, fichaMateriales, necesidadesPersona, necesidadesAnimal, lineaNivel, formulaDe, datoAusente } from './inspector-view.js';
 import { applyObserverOnly, OBSERVER_NOTE, worldShell } from './world-shell.js';
 import { DvrPlayer, PerfilCinta, crearRedCinta, leerEscenaArchivo, type DvrFrameInfo, type DvrState } from './dvr-player.js';
 import { DetalleCinta, personaDeDetalleExactoParaContexto, personaYaCompleta, sePuedePedir, type ContextoDetalle } from './detalle-cinta.js';
@@ -1053,7 +1054,15 @@ function renderPopulation(): void {
     const species = el<HTMLSelectElement>('species-filter').value;
     rows = rows.filter(row => (!species || row.species === species) && (!tameOnly || row.tame));
   } else if (populationKind === 'communities') rows = (directorio?.communities ?? world.communities ?? []).map(c => ({ kind: 'community', id: c.id, name: c.name, x: c.x, y: c.y, detail: `${c.memberCount ?? ('members' in c ? c.members.length : 0)} habitantes · comunidad` }));
-  else rows = (directorio?.structures ?? world.structures ?? []).map(s => ({ kind: 'place', name: s.name, x: s.x, y: s.y, detail: `${typeof s.cells === 'number' ? s.cells : s.cells?.length ?? 1} casillas · obra / poliominó · estado ${percentage(s.condition)}` }));
+  else {
+    const recibidas = new Map((world.structures ?? []).map(s => [s.id, s]));
+    rows = (directorio?.structures ?? world.structures ?? []).map(s => {
+      const observada = recibidas.get(s.id);
+      const celdas = typeof s.cells === 'number' ? s.cells : s.cells?.length ?? 1;
+      return { kind: 'place', name: observada ? structureName(observada) : s.name, x: s.x, y: s.y,
+        detail: `${celdas} ${celdas === 1 ? 'casilla' : 'casillas'} · ${s.name}` };
+    });
+  }
   const matches = rows.filter(row => `${row.name} ${row.detail} ${row.species ?? ''} ${row.x},${row.y} ${row.x}, ${row.y}`.toLocaleLowerCase('es').includes(query));
   const totals = populationKind === 'people' ? directorio?.totalPeople : fauna ? directorio?.totalAnimals : populationKind === 'structures' ? directorio?.totalStructures : directorio?.communities.length;
   const shown = matches.slice(0, DIRECTORY_ROWS);
@@ -1075,9 +1084,12 @@ function replacePersonCard(html: string): void {
 }
 /** Contexto del habitante en pantalla. Null si el cajón está cerrado, no hay fotograma o el mundo no es ese instante. */
 function obrasEnCelda(vista: WorldView, x: number, y: number): NonNullable<WorldView['structures']> {
-  return vista.structures?.filter(s => s.cells?.length
-    ? s.cells.some(c => c.x === x && c.y === y)
-    : x >= s.x && x < s.x + (s.footprint?.width ?? 1) && y >= s.y && y < s.y + (s.footprint?.height ?? 1)) ?? [];
+  return vista.structures?.filter(s => {
+    if (s.cells?.length) return s.cells.some(c => c.x === x && c.y === y);
+    if (s.faseObra || s.piezas?.length) return footprintCells(s).some(c => c.x === x && c.y === y);
+    return x >= s.x && x < s.x + (s.footprint?.width ?? 1)
+      && y >= s.y && y < s.y + (s.footprint?.height ?? 1);
+  }) ?? [];
 }
 function contextoDetalle(): ContextoDetalle | null {
   const cajon = document.getElementById('inspector-drawer');
@@ -1236,13 +1248,15 @@ function renderInspector(): void {
       const firma = JSON.stringify(['sin-tesela', position, linea, structures, fuente.blueprints]);
       if (firma === inspectorSignature) return;
       inspectorSignature = firma;
-      el('inspector-title').textContent = structures[0]?.name ?? 'Otra región';
+      el('inspector-title').textContent = structures[0] ? structureName(structures[0]) : 'Otra región';
       const detalle = structures.map(structure => structureCard(structure, fuente)).join('');
       const aviso = datoAusente(resumido ? 'nivel-resumido' : 'fuera-de-camara', 'Tesela');
       replacePersonCard(linea + detalle + `<p class="drawer-note">${aviso}</p>`);
       return;
     }
-    const place = world.places.find(p => Math.hypot(p.x - tile.x, p.y - tile.y) < 1.5); const reposo = enReposo(world, tile.x, tile.y) === true; const sustanciasVista = fuente.sustancias; const lotes = detalleCelda?.lotes ?? world.lotes; const signature = JSON.stringify([linea, tile, place, structures, fuente.blueprints, world.animals?.filter(a => a.x === tile.x && a.y === tile.y), reposo, lotesDeCelda(lotes, tile.x, tile.y), tile.mat?.map(([id]) => sustanciasVista?.some(s => s.id === id))]); if (signature === inspectorSignature) return; inspectorSignature = signature; el('inspector-title').textContent = place?.name ?? (reposo ? biomes[tile.biome ?? ''] ?? terrains[tile.terrain] : terrains[tile.terrain]);
+    const place = world.places.find(p => Math.hypot(p.x - tile.x, p.y - tile.y) < 1.5); const reposo = enReposo(world, tile.x, tile.y) === true; const sustanciasVista = fuente.sustancias; const lotes = detalleCelda?.lotes ?? world.lotes; const signature = JSON.stringify([linea, tile, place, structures, fuente.blueprints, world.animals?.filter(a => a.x === tile.x && a.y === tile.y), reposo, lotesDeCelda(lotes, tile.x, tile.y), tile.mat?.map(([id]) => sustanciasVista?.some(s => s.id === id))]); if (signature === inspectorSignature) return; inspectorSignature = signature;
+    el('inspector-title').textContent = structures[0] ? structureName(structures[0])
+      : place?.name ?? (reposo ? biomes[tile.biome ?? ''] ?? terrains[tile.terrain] : terrains[tile.terrain]);
     replacePersonCard(`${linea}<p class="tile-biome">${esc(biomes[tile.biome ?? ''] ?? terrains[tile.terrain])} <span>· ${esc(tile.x)}, ${esc(tile.y)}</span></p>${reposo ? '<p class="rest-zone-note" data-rest-zone>Zona en reposo: el servidor no simula esta región ahora; lo que ves es su estado guardado o una vista previa generada con la semilla. Cambiará cuando alguien llegue.</p>' : ''}${structures.map(structure=>structureCard(structure, fuente)).join('')}${structures.length ? '<details class="person-detail" data-detail="structure-ground"><summary>Suelo y recursos del lugar</summary>' : ''}<p class="game-reason">${esc((structures.length ? undefined : place?.description) ?? 'El terreno y los recursos abren posibilidades distintas para cada habitante.')}</p><div class="game-needs"><h3>Recursos del lugar</h3>${meter('Humedad', tile.moisture, causaNivel(!!detalleCelda?.tesela))}${meter('Vegetación', tile.vegetation, causaNivel(!!detalleCelda?.tesela))}${meter('Alimento', tile.food, causaNivel(!!detalleCelda?.tesela))}</div>${tile.wood !== undefined || tile.stone !== undefined ? `<div class="material-pouch">${tile.wood !== undefined ? `<span>${icon.leaf}<strong>${resourceQuantity(tile.wood)}</strong> madera</span>` : ''}${tile.stone !== undefined ? `<span>${icon.hammer}<strong>${resourceQuantity(tile.stone)}</strong> piedra</span>` : ''}</div>` : ''}${renderTileTelemetry(tile, world.geologyKey, !detalleCelda?.tesela && (dvr?.nivel ?? 0) >= 2 ? 'nivel-resumido' : 'no-grabado')}${materiaTeselaFicha(tile, sustanciasVista)}${lotesFicha(lotes, sustanciasVista, tile.x, tile.y)}<div class="tile-facts">${tile.drinkingWater !== undefined ? `<span>Agua en el terreno<strong>${resourceQuantity(tile.drinkingWater)} u.</strong></span>` : ''}${world.animals === undefined && tile.species && tile.fauna !== undefined ? `<span>${esc(({ hare: 'Liebres', deer: 'Venados', boar: 'Jabalíes', fish: 'Peces' } as Record<string, string>)[tile.species] ?? tile.species)}<strong>${number(tile.fauna)} animales</strong></span>` : ''}${tile.cultivation !== undefined ? `<span>Cultivo<strong>${percentage(tile.cultivation)}</strong></span>` : ''}${tile.fertility !== undefined ? `<span>Fertilidad<strong>${percentage(tile.fertility)}</strong></span>` : ''}${tile.traffic !== undefined ? `<span>Huellas de paso<strong>${number(tile.traffic, 1)}</strong></span>` : ''}</div>${structures.length ? '</details>' : ''}${world.animals ? `<p class="drawer-note">${world.animals.filter(a => a.x === tile.x && a.y === tile.y).length} animales individuales en esta casilla.</p>` : ''}${place ? `<p class="drawer-note" data-place-gatherings>${place.gatherings ? `Aquí se compartió comida ${number(place.gatherings)} ${place.gatherings === 1 ? 'vez' : 'veces'}.` : 'Aquí todavía no se ha compartido comida.'}</p>` : ''}<p class="drawer-note">${observerOnly ? OBSERVER_NOTE : 'Selecciona un habitante para dar una orden; puedes compartir un susurro desde Susurros.'}</p>`);
   }
 }

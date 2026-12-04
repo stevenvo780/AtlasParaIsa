@@ -54,7 +54,9 @@ export interface StructureView {
   /** V23 (`v23.obra`): las piezas de obra de esta estructura, como lotes con forma. Ausente sin la ley. */
   piezas?: import('./vistas-v23.js').LoteVisible[];
   /** V26: fase material explícita —terminada o en curso— y celdas aún pendientes de pieza. Ausente sin obra material. */
-  faseObra?: { terminada: boolean; pendientes: Array<{ x: number; y: number }>; enRuinas?: true; reparando?: { x: number; y: number } };
+  faseObra?: { terminada: boolean; pendientes: Array<{ x: number; y: number }>; enRuinas?: true; reparando?: { x: number; y: number };
+    /** Cobertura portante y abrigo efectivo, ambos en [0,1]. Ausentes si el fotograma no los guardó. */
+    cobertura?: number; cobijo?: number };
   installed?: Array<{ id: string; recipeId: string | null; mass: number; containment: number; insulation: number;
     cohesion: number; binding: number; condition: number;
     /** Fixed assets leave the portable technology ledger through its explicit estate outflow.

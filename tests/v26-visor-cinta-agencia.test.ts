@@ -17,7 +17,7 @@ import { anotarReaccionAplicada, reaccionesObservadasDe, reaccionObservadaDe, ub
 import { Rol } from '../src/world/materia/tipos.js';
 import { faseObraDe } from '../src/world/materia/piezas.js';
 import { codigoForma } from '../src/shared/materia.js';
-import { paintPiezasColocadas, paintStructureFromPieces } from '../src/client/structure-art.js';
+import { materialStructureAt, materialStructureGeometry, paintPiezasColocadas, paintStructureFromPieces, structureExtent } from '../src/client/structure-art.js';
 import { recipeCard } from '../src/client/technology-art.js';
 import { reducir } from '../src/server/cinta/reducir.js';
 import { extraerDetalleCelda } from '../src/shared/cinta.js';
@@ -181,10 +181,10 @@ test('V26 B: cooperación separa ayuda en obras de cazas', () => {
 
 test('V26 B: una placa cubre su celda y deja el frente abierto hasta una ruina registrada', () => {
   const s = vistaBase().structures![0]!;
-  const pieza = { ...s.piezas![0]!, forma: codigoForma({ largo: 1, ancho: 1, grueso: 0.12, hueco: 0.25, filo: 0 }) };
+  const pieza = { ...s.piezas![0]!, masa: 8, forma: codigoForma({ largo: 1, ancho: 1, grueso: 0.12, hueco: 0.25, filo: 0 }) };
   const obra = { ...s, piezas: [pieza], cells: [{ x: s.x, y: s.y }, { x: s.x + 1, y: s.y }] };
   const color = '#7a5d41', base = s.y * 16 + 13, centro = s.x * 16 + 8;
-  const pintar = (condition: number, enRuinas?: true, grueso = 0.12) => {
+  const pintar = (condition: number, enRuinas?: true) => {
     const trazos: { x: number; y: number; w: number; h: number; color: string }[] = [];
     const g = {
       fillStyle: '',
@@ -192,22 +192,55 @@ test('V26 B: una placa cubre su celda y deja el frente abierto hasta una ruina r
         trazos.push({ x, y, w, h, color: this.fillStyle });
       },
     };
-    paintStructureFromPieces(g as unknown as CanvasRenderingContext2D, {
-      ...obra, condition, piezas: [{ ...pieza, forma: codigoForma({ largo: 1, ancho: 1, grueso, hueco: 0.25, filo: 0 }) }],
+    const structure = {
+      ...obra, condition,
       faseObra: { terminada: true, pendientes: [obra.cells[1]!], enRuinas },
-    }, () => color);
-    return trazos;
+    };
+    paintStructureFromPieces(g as unknown as CanvasRenderingContext2D, structure, () => color);
+    return { structure, trazos };
   };
   const cubierta = pintar(0.5);
-  assert.ok(cubierta.some(t => t.color === color && t.w >= 12 && t.y <= base - 8));
-  assert.ok(cubierta.every(t => t.x + t.w <= (s.x + 1) * 16), 'la celda pendiente queda libre');
-  assert.ok(cubierta.every(t => t.y > base - 4 || t.y + t.h <= base - 4 || t.x > centro || t.x + t.w <= centro),
-    'el centro del frente queda abierto debajo del alero');
-  assert.ok(pintar(0.1).some(t => t.color === color && t.y <= base - 8), 'el desgaste conserva la cubierta');
-  assert.ok(pintar(1, undefined, 0.22).every(t => t.y >= s.y * 16), 'una placa gruesa queda en su propia celda');
+  assert.ok(cubierta.trazos.some(t => t.color === color && t.w >= 12 && t.y <= base - 8));
+  assert.ok(cubierta.trazos.every(t => t.x + t.w <= (s.x + 1) * 16), 'la celda pendiente queda libre');
+  assert.equal(materialStructureAt(cubierta.structure, centro, base - 4), false, 'el alero deja el vano central abierto');
+  assert.ok(pintar(0.1).trazos.some(t => t.color === color && t.y <= base - 8), 'el desgaste conserva la cubierta');
   const ruina = pintar(1, true);
-  assert.ok(ruina.some(t => t.color === color));
-  assert.ok(ruina.every(t => t.y > base - 8), 'la ruina explícita lleva sus piezas a ras de suelo');
+  assert.ok(ruina.trazos.some(t => t.color === color));
+  assert.ok(ruina.trazos.every(t => t.y > base - 8), 'la ruina explícita lleva sus piezas a ras de suelo');
+});
+
+test('V26 B: la cubierta reúne tramos portantes contiguos y deja libre el hueco de una obra en L', () => {
+  const s = vistaBase().structures![0]!;
+  const { x, y } = s;
+  const pieza = { ...s.piezas![0]!, masa: 8, areaPortante: 1,
+    forma: codigoForma({ largo: 1, ancho: 1, grueso: 0.6, hueco: 0.12, filo: 0 }) };
+  const cells = [{ x, y }, { x: x + 1, y }, { x, y: y + 1 }];
+  const obra = { ...s, condition: 0.8, cells, piezas: cells.map(cell => ({ ...pieza, ...cell })),
+    faseObra: { terminada: true, pendientes: [] } };
+  const { tramos, extent } = materialStructureGeometry(obra);
+  assert.equal(tramos.length, 3, 'el grueso no excluye una pieza portante');
+  assert.deepEqual(materialStructureGeometry({ ...obra, cells: undefined }).tramos, tramos,
+    'una cinta anterior conserva las celdas registradas de cada pieza');
+  assert.deepEqual(structureExtent(obra), extent);
+  const [noroeste, noreste, suroeste] = tramos;
+  assert.equal(noroeste!.techo.x + noroeste!.techo.w, noreste!.techo.x, 'plano superior continuo este-oeste');
+  assert.equal(noroeste!.techo.y + noroeste!.techo.h, suroeste!.techo.y, 'plano superior continuo norte-sur');
+  assert.equal(noroeste!.alero, null, 'la unión interior no tiene alero propio');
+  assert.ok(noreste!.alero && noreste!.alero.h > 2, 'el canto de una pieza gruesa tiene profundidad visible');
+  assert.equal(noroeste!.postes.length, 2, 'se marcan las esquinas del contorno, no la unión plana');
+  const huecoX = (x + 1) * 16 + 8, huecoY = suroeste!.techo.y + 8;
+  assert.equal(materialStructureAt(obra, huecoX, huecoY), false);
+  assert.equal(materialStructureAt(obra, x * 16 + 8, huecoY), true);
+  assert.equal(materialStructureAt(obra, x * 16 + 8, noroeste!.techo.y + 1), true, 'la cubierta elevada es seleccionable');
+
+  const inutilizada = { ...obra, piezas: [{ ...pieza, areaPortante: 0 }] };
+  assert.equal(materialStructureGeometry(inutilizada).tramos.length, 0, 'un cero medido prevalece sobre masa y forma');
+  assert.equal(materialStructureGeometry(inutilizada).piezasBajas.length, 1);
+  const desgastada = { ...obra, piezas: [{ ...pieza, areaPortante: 0.523 }] };
+  const tramo = materialStructureGeometry(desgastada).tramos[0]!;
+  assert.equal(tramo.techo.w, 12, 'la superficie portante medida reduce el ancho visible');
+  assert.equal(tramo.techo.h, 12);
+  assert.equal(materialStructureAt(desgastada, x * 16, tramo.techo.y + 1), false);
 });
 
 test('V26 B5: la reacción registra celda/rol al aplicar y el aire se ubica por página, sin escanear', () => {

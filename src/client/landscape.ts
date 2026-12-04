@@ -30,7 +30,7 @@ import { claveRegion, LADO_REGION } from './regiones.js';
 import { cropSignature, cropStage, cropWorkMode, drawCropWork, paintCropField } from './crop-art.js';
 import { paintGeologyVeins, paintRoadTile, paintVetasComposicion } from './road-geology-art.js';
 import { footprintBox, footprintCells, isModular, paintCompactAccessories, paintConstructionSite, paintModularHall, structureExtent, type ExtendedStructure,
-  claveLote, figuraDeLote, humoDeFuego, paintFuego, paintLote, LOTE_SPRITE, paintStructureFromPieces, paintPiezasColocadas } from './structure-art.js';
+  claveLote, figuraDeLote, humoDeFuego, paintFuego, paintLote, LOTE_SPRITE, materialStructureAt, paintStructureFromPieces, paintPiezasColocadas } from './structure-art.js';
 import { brilloTermico, classifyTerrainPixel, colorCuerpoNegro, colorTermico, escarcha, hash3, materialNoise, newFieldPixel, prepareTerrainStencil, rnd,
   sustanciaDelPixel, umbralBayer as umbralTrama, waterDepthTone, type FieldSample, type Rgb } from './terrain-field.js';
 
@@ -2290,10 +2290,10 @@ export class Landscape {
       const box = footprintBox(structure as ExtendedStructure);
       if (box.x0 + box.w - 1 < x0 || box.x0 > x1 || box.y0 + box.h - 1 < y0 || box.y0 > y1) continue;
       this.visibleStructures++;
-      const foot = structureExtent(structure as ExtendedStructure).foot;
-      dynamic.push({ kind: SpriteKind.Structure, sortY: foot, ax: (box.x0 + box.w / 2) * ART, ay: foot, seed: 0, size: 0, person: null, structure });
+      const extent = structureExtent(structure);
+      dynamic.push({ kind: SpriteKind.Structure, sortY: extent.foot, ax: (extent.left + extent.right) / 2, ay: extent.foot, seed: 0, size: 0, person: null, structure });
     }
-    this.pushLotes(world, dynamic, x0, x1, y0, y1, selectedTile);
+    this.pushLotes(world, dynamic, x0, x1, y0, y1);
     for (const animal of animals) {
       if (animal.x < x0 || animal.x > x1 || animal.y < y0 || animal.y > y1) continue;
       this.visibleAnimals++;
@@ -2369,9 +2369,10 @@ export class Landscape {
       }
       else if (s.animal) this.drawAnimal(g, s.animal, t);
       else if (s.structure) {
-        const extent = structureExtent(s.structure as ExtendedStructure);
+        const extent = structureExtent(s.structure);
         const material = s.structure.faseObra || s.structure.piezas?.length;
-        const hidden = !material && behind(s, Math.max(28, extent.foot - extent.top), Math.max(30, extent.right - extent.left));
+        const height = extent.foot - extent.top, width = extent.right - extent.left;
+        const hidden = material ? behind(s, height, width) : behind(s, Math.max(28, height), Math.max(30, width));
         if (hidden) { g.save(); g.globalAlpha = .45; }
         this.drawStructure(g, s.structure, t);
         if (hidden) g.restore();
@@ -2421,26 +2422,34 @@ export class Landscape {
   /* ------------------ V23: lotes con forma ------------------ */
 
   /**
-   * Lotes visibles (`WorldView.lotes`) y piezas de obra (`StructureView.piezas`) como sprites ordenados por su pie. Las piezas
-   * de una obra terminada ya están en el dibujo del edificio: se ven en la obra en marcha, calientes (un horno) o al
-   * inspeccionar su casilla. Varios lotes en una celda se apilan en un montón legible.
+   * La ficha conserva todos los lotes de la celda. El mapa muestra el depósito
+   * frío sin forma de mayor volumen y sitúa los demás objetos a ras del suelo.
    */
-  private pushLotes(world: WorldView, dynamic: Sprite[], x0: number, x1: number, y0: number, y1: number, selectedTile: { x: number; y: number } | null): void {
+  private pushLotes(world: WorldView, dynamic: Sprite[], x0: number, x1: number, y0: number, y1: number): void {
     const enCelda = new Map<number, number>();
-    const push = (lote: LoteVisible): void => {
-      if (lote.x < x0 || lote.x > x1 || lote.y < y0 || lote.y > y1) return;
+    const depositos = new Map<number, { lote: LoteVisible; volumen: number }>();
+    const visible = (lote: LoteVisible): boolean => lote.x >= x0 && lote.x <= x1 && lote.y >= y0 && lote.y <= y1;
+    const push = (lote: LoteVisible, deposito = false): void => {
       const cx = Math.floor(lote.x), cy = Math.floor(lote.y), key = cellKey(cx, cy), k = enCelda.get(key) ?? 0;
-      enCelda.set(key, k + 1);
-      // Celda de 16 px: hasta tres lotes por hilera, la siguiente hilera un poco más arriba (montón).
-      const ax = cx * ART + 8 + ((k % 3) - 1) * 5, ay = cy * ART + 13 - Math.floor(k / 3) * 3;
-      dynamic.push({ kind: SpriteKind.Lote, sortY: cy * ART + 13 + (k % 3) * .01, ax, ay, seed: 0, size: 0, person: null, lote });
+      const ax = cx * ART + 8 + (deposito ? 0 : ((k % 3) - 1) * 4);
+      const ay = cy * ART + (deposito ? 12 : 11 + (k % 2) * 2);
+      if (!deposito) enCelda.set(key, k + 1);
+      dynamic.push({ kind: SpriteKind.Lote, sortY: ay, ax, ay, seed: 0, size: 0, person: null, lote });
     };
-    for (const lote of world.lotes ?? []) push(lote);
+    for (const lote of world.lotes ?? []) {
+      if (!visible(lote)) continue;
+      if (lote.rol !== 'objeto' || lote.forma > 0 || brilloTermico(lote.T) > 0) {
+        push(lote);
+        continue;
+      }
+      const key = cellKey(Math.floor(lote.x), Math.floor(lote.y));
+      const volumen = lote.masa / (this.paleta.densidad(lote.principal) ?? 1);
+      if (volumen > (depositos.get(key)?.volumen ?? 0)) depositos.set(key, { lote, volumen });
+    }
+    for (const { lote } of depositos.values()) push(lote, true);
     for (const structure of world.structures ?? []) {
-      if (!structure.piezas?.length) continue;
-      const enObra = structure.site !== undefined;
-      const inspeccionada = selectedTile !== null && footprintCells(structure as ExtendedStructure).some(c => c.x === selectedTile.x && c.y === selectedTile.y);
-      for (const pieza of structure.piezas) if (enObra || inspeccionada || brilloTermico(pieza.T) > 0) push(pieza);
+      // La geometría de la obra ya dibuja las piezas instaladas. Solo se superpone su brillo térmico.
+      for (const pieza of structure.piezas ?? []) if (visible(pieza) && brilloTermico(pieza.T) > 0) push(pieza);
     }
   }
 
@@ -4170,7 +4179,8 @@ export class Landscape {
    */
   private drawCuerposV23(people: RenderPerson[], animals: RenderAnimal[], near: boolean): void {
     const fauna = animals.some(a => a.view.v23 && (a.view.v23.persigue !== undefined || a.view.v23.huyeDe !== undefined));
-    const crias = near && people.some(p => p.view.crianza?.cuidadores.length);
+    const persona = this.selection?.kind === 'person' ? this.selection.id : undefined;
+    const crias = near && persona !== undefined;
     if (!fauna && !crias) return;
     const ctx = this.labelCtx;
     ctx.save(); ctx.lineCap = 'square';
@@ -4213,11 +4223,12 @@ export class Landscape {
       ctx.setLineDash([2, 3]); ctx.lineWidth = 1.5;
       for (const p of people) {
         const c = p.view.crianza;
-        if (!c?.cuidadores.length) continue;
+        if (!c || p.view.id !== persona && !c.cuidadores.includes(persona)) continue;
         const a = this.worldToScreen(p.x + .5, p.y + .6);
         // Cuanto más depende la cría (menos madura), más se ve el hilo.
         ctx.globalAlpha = .35 + .5 * (1 - clamp01(c.madurez)); ctx.strokeStyle = '#e9b07a';
         for (const id of c.cuidadores) {
+          if (p.view.id !== persona && id !== persona) continue;
           const q = porId.get(id);
           if (!q) continue;
           const b = this.worldToScreen(q.x + .5, q.y + .6);
@@ -4465,23 +4476,35 @@ export class Landscape {
 
     // Tall artwork belongs to its root cell; overlays explicitly inspect the ground beneath it.
     if (this.pickMode === 'inspect' && this.layer === 'none' && !this.activeLayers.size) {
-      const decorations: { x: number; y: number; foot: number; left: number; top: number; raster: () => HTMLCanvasElement }[] = [];
+      const decorations: { x: number; y: number; foot: number; contains: () => boolean }[] = [];
       const cellX = Math.floor(w.x), cellY = Math.floor(w.y);
+      const artX = Math.floor(w.x * ART), artY = Math.floor(w.y * ART);
+      const containsRaster = (art: HTMLCanvasElement, left: number, top: number): boolean => {
+        const x = artX - left, y = artY - top;
+        return x >= 0 && y >= 0 && x < art.width && y < art.height
+          && art.getContext('2d')!.getImageData(x, y, 1, 1).data[3]! >= 96;
+      };
       for (let y = cellY; y <= cellY + 3; y++) for (let x = cellX - 1; x <= cellX + 1; x++) {
         const tile = this.tileAt(x, y), sprite = tile ? this.treeSprite(tile) : null;
-        if (sprite) decorations.push({x,y,foot:sprite.ay,left:Math.round(sprite.ax)-16,top:Math.round(sprite.ay)-44,raster:()=>this.treeRaster(sprite.tree!,1)});
+        if (sprite) decorations.push({ x, y, foot: sprite.ay,
+          contains: () => containsRaster(this.treeRaster(sprite.tree!, 1), Math.round(sprite.ax) - 16, Math.round(sprite.ay) - 44) });
       }
       for (const structure of world.structures ?? []) {
-        if (structure.faseObra || structure.piezas?.length) continue;
+        if (structure.faseObra || structure.piezas?.length) {
+          if (!structure.piezas?.length) continue;
+          const extent = structureExtent(structure);
+          if (artX < extent.left || artX >= extent.right || artY < extent.top || artY >= extent.bottom) continue;
+          decorations.push({ x: structure.x, y: structure.y, foot: extent.foot,
+            contains: () => materialStructureAt(structure, artX, artY) });
+          continue;
+        }
         if (Math.abs(structure.x-cellX)>1 || structure.y<cellY || structure.y>cellY+1) continue;
-        decorations.push({x:structure.x,y:structure.y,foot:structure.y*ART+13,left:structure.x*ART-8,top:structure.y*ART-16,raster:()=>this.structureRaster(structure)});
+        decorations.push({ x: structure.x, y: structure.y, foot: structure.y * ART + 13,
+          contains: () => containsRaster(this.structureRaster(structure), structure.x * ART - 8, structure.y * ART - 16) });
       }
       decorations.sort((a,b)=>b.foot-a.foot);
       for (const decoration of decorations) {
-        const px = Math.floor(w.x*ART-decoration.left), py = Math.floor(w.y*ART-decoration.top);
-        const art = decoration.raster();
-        if (px < 0 || py < 0 || px >= art.width || py >= art.height) continue;
-        if (art.getContext('2d')!.getImageData(px,py,1,1).data[3]! < 96) continue;
+        if (!decoration.contains()) continue;
         this.selection = {kind:'tile',x:decoration.x,y:decoration.y}; this.onSelect(this.selection); return;
       }
     }

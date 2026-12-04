@@ -10,6 +10,7 @@ import type { Tile } from '../shared/types.js';
 import type { StructureView } from '../shared/life.js';
 import { brilloTermico, colorCuerpoNegro, colorTermico, hash3, type Rgb } from './terrain-field.js';
 import { formaDeCodigo, type Forma } from '../shared/materia.js';
+import { AREA_OBRA_M2, areaPortantePorForma } from '../shared/obra-material.js';
 import type { LoteVisible } from '../shared/vistas-v23.js';
 
 export interface FootprintCell { x: number; y: number }
@@ -26,7 +27,11 @@ const ratio = (done: number, required: number): number => required > 0 ? clamp01
 
 /** V20: la planta real es `cells` (poliominó contiguo); sin ella manda `footprint`, y sin ninguno, la casilla ancla. */
 function polyominoCells(s: ExtendedStructure): FootprintCell[] | null {
-  const raw = s.cells;
+  let raw = s.cells;
+  if (!raw?.length && !s.footprint && (s.faseObra || s.piezas?.length)) {
+    // Algunas grabaciones traen las coordenadas de obra por pieza y fase.
+    raw = [s, ...(s.piezas ?? []), ...(s.faseObra?.pendientes ?? [])];
+  }
   if (!raw?.length) return null;
   const seen = new Set<string>(), out: FootprintCell[] = [];
   for (const c of raw) {
@@ -143,8 +148,11 @@ export function stockLevel(value: number | undefined): number {
 
 export const installedCount = (s: ExtendedStructure): number => s.installed?.length ?? 0;
 
+interface StructureExtent { left: number; right: number; top: number; bottom: number; foot: number }
+
 /** Rectángulo (en píxeles de arte) que ocupa el dibujo de la estructura: para ordenar por profundidad y recortar. */
-export function structureExtent(s: ExtendedStructure): { left: number; right: number; top: number; bottom: number; foot: number } {
+export function structureExtent(s: ExtendedStructure): StructureExtent {
+  if (!s.site && (s.faseObra || s.piezas?.length)) return materialStructureGeometry(s).extent;
   const box = footprintBox(s), tier = structureTier(s);
   const foot = (box.y0 + box.h - 1) * ART + 13;
   // Planta V20: placa de tejado de 16 filas por casilla de alto, muro y cimiento, más chimenea y humo.
@@ -523,79 +531,181 @@ export interface StructureSurface {
   culture?: { sharing: number; stewardship: number; openness: number };
 }
 
-/** Una placa portante se lee como cubierta abierta dentro de su celda. */
-function paintMaterialShelter(g: CanvasRenderingContext2D, pieza: Forma, x: number, base: number, color: string, condition: number): void {
-  const ancho = Math.max(4, Math.min(ART, Math.round(Math.sqrt(pieza.largo * pieza.ancho) * ART)));
-  const izq = x * ART + Math.floor((ART - ancho) / 2);
-  const alero = base - 8 + Math.round((1 - condition) * 3);
-  const alto = Math.max(2, Math.min(5, Math.round(pieza.grueso * ART + 2)));
-  const techo = alero - alto;
-
-  px(g, izq, base - 1, ancho, 2, K.shadow);
-  for (const poste of [izq + 1, izq + ancho - 2]) {
-    px(g, poste, alero, 1, base - alero, color);
-    px(g, poste, alero, 1, base - alero, K.shadow);
-  }
-  for (let fila = 0; fila < alto; fila++) {
-    const borde = fila === 0 ? 1 : 0;
-    px(g, izq + borde, techo + fila, ancho - 2 * borde, 1, color);
-    if (fila % 2 === 0) px(g, izq + borde, techo + fila, ancho - 2 * borde, 1, 'rgba(255,243,205,.24)');
-  }
-  px(g, izq, alero, ancho, 1, color);
-  px(g, izq, alero, ancho, 1, K.shadow);
-  for (let i = 0; i < Math.round((1 - condition) * 4); i++) {
-    px(g, izq + 1 + hash3(x, base, i) % (ancho - 2), techo + i % alto, 1, 1, K.shadow);
-  }
+interface RectObra { x: number; y: number; w: number; h: number }
+interface PiezaBaja { pieza: LoteVisible; rect: RectObra; pie: number }
+interface TramoCubierta {
+  cell: FootprintCell;
+  principal: number;
+  techo: RectObra;
+  alero: RectObra | null;
+  sombra: RectObra;
+  postes: RectObra[];
+  norte: boolean;
+  este: boolean;
+  oeste: boolean;
+  desgaste: number;
+  pie: number;
+}
+interface GeometriaObra {
+  tramos: TramoCubierta[];
+  piezasBajas: PiezaBaja[];
+  extent: StructureExtent;
 }
 
-function paintPiezaColocada(g: CanvasRenderingContext2D, pz: LoteVisible, color: string): void {
+function piezaBaja(pz: LoteVisible): PiezaBaja {
   const f = formaDeCodigo(pz.forma);
   const w = Math.max(3, Math.min(ART - 4, Math.round(f.largo * ART)));
   const h = Math.max(2, Math.min(6, Math.round(f.grueso * ART) + 2));
-  const ox = pz.x * ART + Math.round((ART - w) / 2), base = pz.y * ART + 13;
-  px(g, ox, base - 1, w, 2, K.shadow);
-  px(g, ox, base - 1 - h, w, h, color);
-  px(g, ox, base - 1 - h, w, 1, 'rgba(255,243,205,.25)');
+  const pie = pz.y * ART + 13;
+  return { pieza: pz, pie, rect: { x: pz.x * ART + Math.round((ART - w) / 2), y: pie - 1 - h, w, h } };
+}
+
+function pintarPiezaBaja(g: CanvasRenderingContext2D, p: PiezaBaja, color: string): void {
+  const { x, y, w, h } = p.rect;
+  px(g, x, p.pie - 1, w, 2, K.shadow);
+  px(g, x, y, w, h, color);
+  px(g, x, y, w, 1, 'rgba(255,243,205,.25)');
 }
 
 /** Solo las piezas realmente colocadas de una obra en curso: un bloque por pieza, con su forma y sustancia, sin tejado ni muros inventados. */
 export function paintPiezasColocadas(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string): void {
-  for (const pz of s.piezas ?? []) paintPiezaColocada(g, pz, colorDe(pz.principal));
+  for (const pz of s.piezas ?? []) pintarPiezaBaja(g, piezaBaja(pz), colorDe(pz.principal));
 }
 
-/**
- * La proyección material da formas y celdas, sin orientación ni componentes de edificio.
- * Mostramos una cubierta abierta si hay placa y conservamos las piezas restantes a ras de suelo.
- * La fase decide si queda cubierta. La condición solo cambia su desgaste visible.
- */
-export function paintStructureFromPieces(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string): void {
-  if (s.faseObra?.enRuinas || s.faseObra?.terminada === false) {
-    paintPiezasColocadas(g, s, colorDe);
-    return;
-  }
-  const porCelda = new Map<string, LoteVisible[]>();
-  for (const pz of s.piezas ?? []) {
-    const key = `${pz.x},${pz.y}`;
-    const piezas = porCelda.get(key);
-    if (piezas) piezas.push(pz);
-    else porCelda.set(key, [pz]);
-  }
-  const condition = clamp01(s.condition);
-  for (const cell of footprintCells(s)) {
-    const propias = porCelda.get(`${cell.x},${cell.y}`);
-    if (!propias?.length) continue;
-    let cubierta: { pieza: LoteVisible; forma: Forma; area: number } | undefined;
-    for (const pieza of propias) {
-      const forma = formaDeCodigo(pieza.forma), area = forma.largo * forma.ancho;
-      if (area > (cubierta?.area ?? 0) && forma.grueso > 0 && forma.grueso < Math.min(forma.largo, forma.ancho) * .28) {
-        cubierta = { pieza, forma, area };
+const geometriasObra = new WeakMap<ExtendedStructure, GeometriaObra>();
+const celdaObra = (x: number, y: number): string => `${x},${y}`;
+
+/** Planta proyectada de la cubierta abierta, compartida por dibujo, orden y selección. */
+export function materialStructureGeometry(s: ExtendedStructure): GeometriaObra {
+  const conocida = geometriasObra.get(s);
+  if (conocida) return conocida;
+  const celdas = footprintCells(s);
+  const huella = new Set(celdas.map(c => celdaObra(c.x, c.y)));
+  const rasDeSuelo = s.faseObra?.enRuinas || s.faseObra?.terminada === false;
+  const piezasBajas: PiezaBaja[] = [];
+  const portantes = new Map<string, { principal: number; forma: Forma; area: number; dominante: number }>();
+  for (const pieza of s.piezas ?? []) {
+    const key = celdaObra(pieza.x, pieza.y);
+    if (!huella.has(key)) continue;
+    const forma = formaDeCodigo(pieza.forma);
+    const area = pieza.areaPortante ?? areaPortantePorForma(forma, pieza.masa);
+    if (rasDeSuelo || !(area > 0) || forma.largo <= 0 || forma.ancho <= 0) {
+      piezasBajas.push(piezaBaja(pieza));
+      continue;
+    }
+    const anterior = portantes.get(key);
+    if (!anterior) {
+      portantes.set(key, { principal: pieza.principal, forma, area, dominante: area });
+    } else {
+      anterior.area += area;
+      if (area > anterior.dominante) {
+        anterior.principal = pieza.principal;
+        anterior.forma = forma;
+        anterior.dominante = area;
       }
     }
-    for (const pieza of propias) {
-      if (pieza !== cubierta?.pieza) paintPiezaColocada(g, pieza, colorDe(pieza.principal));
+  }
+
+  const condition = clamp01(s.condition);
+  const altura = 13 - Math.round((1 - condition) * 3);
+  const tramos: TramoCubierta[] = [];
+  const ocupada = (x: number, y: number): boolean => portantes.has(celdaObra(x, y));
+  for (const cell of [...celdas].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const { x, y } = cell;
+    const material = portantes.get(celdaObra(x, y));
+    if (!material) continue;
+    const norte = !ocupada(x, y - 1), sur = !ocupada(x, y + 1);
+    const oeste = !ocupada(x - 1, y), este = !ocupada(x + 1, y);
+    const escala = Math.sqrt(clamp01(material.area / AREA_OBRA_M2));
+    const proporcion = Math.sqrt(Math.max(material.forma.largo, material.forma.ancho) / Math.min(material.forma.largo, material.forma.ancho));
+    const ancho = Math.max(4, Math.min(ART, Math.round(ART * escala * proporcion)));
+    const fondo = Math.max(4, Math.min(ART, Math.round(ART * escala / proporcion)));
+    const ox = x * ART, oy = y * ART - altura;
+    const x0 = ox + (oeste ? Math.floor((ART - ancho) / 2) : 0);
+    const x1 = ox + (este ? Math.ceil((ART + ancho) / 2) : ART);
+    const y0 = oy + (norte ? Math.floor((ART - fondo) / 2) : 0);
+    const y1 = oy + (sur ? Math.ceil((ART + fondo) / 2) : ART);
+    const techo = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    const grosor = Math.max(2, Math.min(5, Math.round(2 + material.forma.grueso * 5)));
+    const alero = sur ? { x: x0, y: y1, w: techo.w, h: grosor } : null;
+    const pie = y * ART + 13;
+    const postes: RectObra[] = [];
+    for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+      const caraX = dx < 0 ? oeste : este, caraY = dy < 0 ? norte : sur;
+      // Se perfila el perímetro, incluidas las esquinas entrantes de las plantas en L.
+      const esquina = caraX && caraY || !caraX && !caraY && !ocupada(x + dx, y + dy);
+      if (!esquina) continue;
+      const px = dx < 0 ? x0 + 1 : x1 - 3;
+      const py = dy < 0 ? y0 + 1 : y1 - 2;
+      const suelo = py + altura + (dy > 0 ? -1 : 1);
+      postes.push({ x: px, y: py, w: 2, h: suelo - py });
     }
-    if (cubierta) {
-      paintMaterialShelter(g, cubierta.forma, cell.x, cell.y * ART + 13, colorDe(cubierta.pieza.principal), condition);
+    const sombra = { x: x0, y: y0 + altura, w: techo.w, h: techo.h };
+    const desgaste = 1 - Math.min(condition, clamp01(material.area / AREA_OBRA_M2));
+    tramos.push({ cell, principal: material.principal, techo, alero, sombra, postes, norte, este, oeste, desgaste, pie });
+  }
+
+  const extent = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity, foot: -Infinity };
+  const medir = (r: RectObra, pie: number): void => {
+    extent.left = Math.min(extent.left, r.x);
+    extent.right = Math.max(extent.right, r.x + r.w);
+    extent.top = Math.min(extent.top, r.y);
+    extent.bottom = Math.max(extent.bottom, r.y + r.h, pie + 1);
+    extent.foot = Math.max(extent.foot, pie);
+  };
+  for (const t of tramos) {
+    medir(t.techo, t.pie);
+    medir(t.sombra, t.pie);
+    if (t.alero) medir(t.alero, t.pie);
+    for (const poste of t.postes) medir(poste, t.pie);
+  }
+  for (const pieza of piezasBajas) medir(pieza.rect, pieza.pie);
+  if (!tramos.length && !piezasBajas.length) {
+    medir({ x: s.x * ART, y: s.y * ART, w: ART, h: ART }, s.y * ART + 13);
+  }
+  const geometria = { tramos, piezasBajas, extent };
+  geometriasObra.set(s, geometria);
+  return geometria;
+}
+
+/** La cubierta y sus apoyos se pueden señalar sin seleccionar también el suelo de los huecos. */
+export function materialStructureAt(s: ExtendedStructure, artX: number, artY: number): boolean {
+  const { tramos, piezasBajas } = materialStructureGeometry(s);
+  const dentro = (r: RectObra): boolean => artX >= r.x && artX < r.x + r.w && artY >= r.y && artY < r.y + r.h;
+  return tramos.some(t => dentro(t.techo) || t.alero !== null && dentro(t.alero) || t.postes.some(dentro))
+    || piezasBajas.some(p => dentro(p.rect));
+}
+
+/** Pinta la forma de la cubierta como un conjunto. Los vanos quedan libres entre apoyos. */
+export function paintStructureFromPieces(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string): void {
+  const { tramos, piezasBajas } = materialStructureGeometry(s);
+  for (const { sombra } of tramos) {
+    px(g, sombra.x, sombra.y, sombra.w, sombra.h, K.shadow);
+  }
+  for (const pieza of piezasBajas) pintarPiezaBaja(g, pieza, colorDe(pieza.pieza.principal));
+  for (const tramo of tramos) {
+    const { techo: { x, y, w, h }, alero, postes, norte, este, oeste, cell, desgaste } = tramo;
+    const color = colorDe(tramo.principal);
+    for (const poste of postes) {
+      px(g, poste.x, poste.y, poste.w, poste.h, color);
+      px(g, poste.x + 1, poste.y, 1, poste.h, 'rgba(30,22,16,.60)');
+    }
+    px(g, x, y, w, h, color);
+    px(g, x, y, w, Math.max(1, Math.floor(h / 2)), 'rgba(255,244,216,.16)');
+    if (norte) px(g, x, y, w, 1, 'rgba(255,246,215,.48)');
+    if (oeste) px(g, x, y, 1, h, 'rgba(255,238,198,.28)');
+    if (este) px(g, x + w - 2, y + 1, 2, h - 1, 'rgba(33,25,20,.34)');
+    if (alero) {
+      px(g, alero.x, alero.y, alero.w, alero.h, color);
+      px(g, alero.x, alero.y, alero.w, alero.h, 'rgba(35,25,19,.48)');
+      px(g, alero.x, alero.y, alero.w, 1, 'rgba(255,243,205,.32)');
+      px(g, alero.x, alero.y + alero.h - 1, alero.w, 1, 'rgba(30,21,16,.42)');
+    }
+    for (let i = 0; i < Math.round(desgaste * 5); i++) {
+      const largo = Math.min(3, w - 2);
+      const marcaX = x + 1 + hash3(cell.x, cell.y, 400 + i) % (w - largo);
+      const marcaY = y + 1 + hash3(cell.x, cell.y, 410 + i) % (h - 2);
+      px(g, marcaX, marcaY, largo, 1, K.shadow);
     }
   }
 }

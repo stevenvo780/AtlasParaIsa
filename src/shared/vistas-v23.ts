@@ -33,6 +33,8 @@ export interface LoteVisible {
   principal: SustanciaId;
   masa: number;            // kg
   T: number;               // K (un horno o un metal al rojo se pintan por su temperatura)
+  /** m² portantes de una pieza instalada. Ausente en grabaciones que solo guardan su forma y masa. */
+  areaPortante?: number;
 }
 
 /** Lo que la fauna añade a `AnimalView` (f): sin especie en las reglas, el dibujo sale de la masa y los genes. */

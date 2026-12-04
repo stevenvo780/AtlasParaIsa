@@ -6,6 +6,7 @@ import type { AnimalView, BlueprintView, ChronicleEvent, PersonDetail, PersonVie
 import type { CrianzaVisible, CuerpoVisible, LoteVisible, SustanciasVisibles } from '../shared/vistas-v23.js';
 import { ClaseSustancia, TIPOS, type Propiedades, type SustanciaVista } from '../shared/materia.js';
 import { ELEMENTOS } from '../shared/naturaleza.js';
+import { AREA_OBRA_M2 } from '../shared/obra-material.js';
 import { fertilidadFicha } from './natalidad-view.js';
 import { momento } from './cronica.js';
 import { enClaro } from './textos.js';
@@ -102,13 +103,46 @@ export function blueprintCard(blueprint: BlueprintView, world: WorldView | null)
 export function personBlueprint(person: PersonView, world: WorldView | null): BlueprintView | undefined {
   return world?.blueprints?.find(blueprint => blueprint.id === person.blueprintId);
 }
+
+const estadosObra = {
+  ruina: { titulo: 'Ruina', etiqueta: 'En ruinas' },
+  proyecto: { titulo: 'Proyecto de obra', etiqueta: 'Proyecto sin piezas colocadas' },
+  construccion: { titulo: 'Obra en construcción', etiqueta: 'En construcción' },
+  refugio: { titulo: 'Refugio', etiqueta: 'Terminada con cobijo' },
+  sinCobijo: { titulo: 'Obra sin cobijo', etiqueta: 'Terminada sin cobijo' },
+  terminada: { titulo: 'Obra terminada', etiqueta: 'Terminada · Cobijo sin dato' },
+};
+
+function estadoObraVisible(structure: StructureView): (typeof estadosObra)[keyof typeof estadosObra] | undefined {
+  const fase = structure.faseObra;
+  if (fase?.enRuinas) return estadosObra.ruina;
+  if (fase?.terminada === false || (!fase && structure.site && !structure.site.expansion)) {
+    return structure.piezas?.length === 0 ? estadosObra.proyecto : estadosObra.construccion;
+  }
+  if (!fase) return undefined;
+  if (!numeroFinito(fase.cobijo)) return estadosObra.terminada;
+  return fase.cobijo > 0 ? estadosObra.refugio : estadosObra.sinCobijo;
+}
+
+/** La cabecera nombra lo que se puede comprobar en este fotograma. */
+export function structureName(structure: StructureView): string {
+  return estadoObraVisible(structure)?.titulo ?? (structure.name?.trim() || 'Obra');
+}
+
 /** V19: obra, planta, bodega y piezas instaladas; cada línea solo aparece si el servidor mandó ese dato. */
 function structureV19Facts(structure: ExtendedStructure): string {
   const lines: string[] = [];
   const site = structure.site;
   if (site) lines.push(`<div data-structure-site><span>Obra en curso</span><strong>Madera ${number(site.depositedWood, 1)}/${number(site.requiredWood, 1)} · Piedra ${number(site.depositedStone, 1)}/${number(site.requiredStone, 1)} · Obra ${Math.round(siteFractions(site).work * 100)}%</strong></div>`);
-  const footprint = footprintLabel(structure);
-  if (footprint) lines.push(`<div data-structure-footprint><span>Planta</span><strong>${esc(footprint)}${structure.cells?.length ? ` <small>${number(footprintCells(structure).length)} ${footprintCells(structure).length === 1 ? 'casilla' : 'casillas'}</small>` : ''}</strong></div>`);
+  const footprint = footprintLabel(structure) || (structure.faseObra ? '1×1' : '');
+  const cells = footprint ? footprintCells(structure).length : 0;
+  if (footprint) lines.push(`<div data-structure-footprint><span>Planta</span><strong>${esc(footprint)} <small>${number(cells)} ${cells === 1 ? 'casilla' : 'casillas'}</small></strong></div>`);
+  const cobertura = structure.faseObra?.cobertura;
+  if (numeroFinito(cobertura)) {
+    const area = cobertura * cells * AREA_OBRA_M2;
+    const label = structure.faseObra?.enRuinas ? 'Área portante remanente' : 'Superficie cubierta';
+    lines.push(`<div data-structure-coverage><span>${label}</span><strong>${resourceQuantity(area)} m² <small>· ${resourceQuantity(cobertura * 100)}%</small></strong></div>`);
+  }
   const almacen = [
     numeroFinito(structure.storedWood) ? `${resourceQuantity(structure.storedWood)} madera` : '',
     numeroFinito(structure.storedStone) ? `${resourceQuantity(structure.storedStone)} piedra` : '',
@@ -148,18 +182,22 @@ export function structureCard(structure: StructureView, world: WorldView | null)
   const fecha = numeroFinito(structure.builtAt) && (world === null || structure.builtAt <= world.tick)
     ? `<p class="drawer-note" data-structure-built>Registro de construcción · paso ${number(structure.builtAt)}${world && autor ? ` · ${personLink(world, autor.id)}` : ''}</p>` : '';
   const fase = structure.faseObra;
+  const estadoVisible = estadoObraVisible(structure);
   let estado = '';
-  if (fase) {
-    const label = fase.enRuinas ? (fase.reparando ? 'Ruina en reparación' : 'En ruinas')
-      : !fase.terminada ? (structure.piezas?.length === 0 ? 'Proyecto sin piezas colocadas' : 'En construcción')
-      : fase.reparando ? 'En reparación' : 'Terminada';
+  if (estadoVisible) {
+    const label = fase?.reparando
+      ? fase.enRuinas ? 'Ruina en reparación' : `${estadoVisible.etiqueta} · En reparación`
+      : estadoVisible.etiqueta;
     estado = `<p class="drawer-note" data-structure-phase>${label}</p>`;
-    if (fase.terminada && !fase.enRuinas && numeroFinito(structure.condition)) estado += meter('Condición', structure.condition);
+    if (fase?.terminada && !fase.enRuinas && numeroFinito(fase.cobijo)) estado += meter('Cobijo efectivo', fase.cobijo);
   } else if (numeroFinito(structure.condition)) {
-    estado = meter('Estado', structure.condition)
-      + `<p class="drawer-note">${structure.condition <= .1 ? 'Dañada: necesita reparación para funcionar.' : structure.condition < .65 ? 'El desgaste reduce sus prestaciones.' : 'En condiciones de uso.'}</p>`;
+    estado = meter('Condición', structure.condition);
+    if (structure.condition <= .1) estado += '<p class="drawer-note">Dañada: necesita reparación.</p>';
+    else if (structure.condition < .65) estado += '<p class="drawer-note">Presenta desgaste.</p>';
   }
-  return `<section class="structure-card" data-structure="${esc(structure.id)}">${estado}<div class="structure-reserves">${cisterns ? `<div data-structure-water><span>Agua en la cisterna</span><strong>${agua} <small>/ ${number(cisterns * .6, 2)} u.</small></strong></div>` : ''}${granaries ? `<div data-structure-food><span>Alimento en el granero</span><strong>${comida} <small>/ ${number(granaries * .7, 2)} u.</small></strong></div>` : ''}</div>${structureV19Facts(structure as ExtendedStructure)}${structureV20Facts(structure)}${parts.length ? `<p class="structure-components" data-structure-design>Diseño: ${parts.join(' · ')}</p>` : ''}${piezasObra(structure, world)}${fichaReaccion(reaccionDeObra(structure, world), 'obra')}${fecha}<div class="structure-benefit"><span>Usos con beneficio</span><strong>${usos}</strong></div><p class="drawer-note structure-history-note">Acumulados desde su construcción; no indican ocupación actual.</p>${blueprint ? `<details class="person-detail" data-detail="structure-blueprint-${esc(structure.id)}"><summary>Proyecto y materiales</summary>${blueprintCard(blueprint, world)}</details>` : ''}</section>`;
+  const nombreDiseno = structure.name?.trim();
+  const diseno = [nombreDiseno && nombreDiseno !== structureName(structure) ? nombreDiseno : '', ...parts].filter(Boolean).join(' · ');
+  return `<section class="structure-card" data-structure="${esc(structure.id)}">${estado}<div class="structure-reserves">${cisterns ? `<div data-structure-water><span>Agua en la cisterna</span><strong>${agua} <small>/ ${number(cisterns * .6, 2)} u.</small></strong></div>` : ''}${granaries ? `<div data-structure-food><span>Alimento en el granero</span><strong>${comida} <small>/ ${number(granaries * .7, 2)} u.</small></strong></div>` : ''}</div>${structureV19Facts(structure as ExtendedStructure)}${structureV20Facts(structure)}${diseno ? `<p class="structure-components" data-structure-design>Diseño: ${esc(diseno)}</p>` : ''}${piezasObra(structure, world)}${fichaReaccion(reaccionDeObra(structure, world), 'obra')}${fecha}<div class="structure-benefit"><span>Usos con beneficio</span><strong>${usos}</strong></div><p class="drawer-note structure-history-note">Acumulados desde su construcción; no indican ocupación actual.</p>${blueprint ? `<details class="person-detail" data-detail="structure-blueprint-${esc(structure.id)}"><summary>Proyecto y materiales</summary>${blueprintCard(blueprint, world)}</details>` : ''}</section>`;
 }
 
 /** A positive reserve smaller than the display precision must never read as zero. */
@@ -576,9 +614,11 @@ function piezasObra(structure: StructureView, world: WorldView | null): string {
   const filas = structure.piezas.map(l => {
     const s = sustanciaPorId(world?.sustancias, l.principal);
     const nombre = s ? `${formulaDe(s.atomos)} · ${nombreDerivado(s)}` : (finitoV23(l.principal) && l.principal > 0 ? `sustancia nº ${l.principal} (su estructura no vino en esta vista)` : 'sustancia no grabada');
-    return `<li data-pieza="${esc(l.principal)}">${esc(nombre)} · ${esc(kg(l.masa) ?? 'masa no grabada')} · ${esc(temperaturaTexto(l.T) ?? 'temperatura no grabada')}</li>`;
+    const color = finitoV23(s?.prop.color) ? swatch(hex(s.prop.color)) : '';
+    const area = finitoV23(l.areaPortante) ? ` · ${resourceQuantity(l.areaPortante)} m² portantes` : '';
+    return `<li data-pieza="${esc(l.principal)}">${color}${esc(nombre)} · ${esc(kg(l.masa) ?? 'masa no grabada')}${area} · ${esc(temperaturaTexto(l.T) ?? 'temperatura no grabada')}</li>`;
   }).join('');
-  return `<div data-structure-pieces><span>Piezas físicas · ${esc(structure.piezas.length)}</span><ul>${filas}</ul></div>`;
+  return `<div data-structure-pieces><span>Materiales · ${number(structure.piezas.length)} ${structure.piezas.length === 1 ? 'pieza' : 'piezas'}</span><ul>${filas}</ul></div>`;
 }
 
 /**

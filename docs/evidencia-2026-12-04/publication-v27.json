@@ -1,0 +1,558 @@
+{
+  "release": "V27",
+  "commit": "87f4e27d3a691320c732509099790e7e1fa72273",
+  "publishedAt": "2026-12-04T15:40:19-05:00",
+  "releaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v27-87f4e27",
+  "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v27-20261204-1530",
+  "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v27-20261204-1530-cinta",
+  "assetJs": "/assets/index-ByPZr6qu.js",
+  "assetJsSha256": "840cbb2aafca8bc391935607869e6e32264455abb1a101d621700abb9cbad59e",
+  "rulesVersion": 14,
+  "protocolVersion": 10,
+  "sqliteUserVersion": 5,
+  "snapshotFormat": "snapshot-parts-v5",
+  "tapeFormat": "CNT2 n0–n4",
+  "tapeByteLimit": 50000000000,
+  "profile": {
+    "motorHilos": 32,
+    "gpuGroups": [
+      [
+        0,
+        24
+      ],
+      [
+        1,
+        8
+      ]
+    ],
+    "rebalanceo": true,
+    "observerOnly": true,
+    "previousProfilePreserved": true
+  },
+  "deployCheck": {
+    "repository": "/datos/workspaces/personal/AtlasParaIsa",
+    "revision": "87f4e27d3a691320c732509099790e7e1fa72273",
+    "helperSha256": "502f6ab727ae8c00d01526026aa55fd2f46f0bd45dff4214b5534550d690da1c",
+    "dependencies": "/datos/workspaces/personal/AtlasParaIsa/node_modules",
+    "worktree": "/tmp/atlas-deploy-check.ZNR0dZ/worktree",
+    "startedAt": "2026-12-04T20:29:12Z",
+    "finishedAt": "2026-12-04T20:29:25.721Z",
+    "status": "passed",
+    "phase": "complete",
+    "exitCode": 0,
+    "buildExitCode": 0,
+    "smokeExitCode": 0,
+    "cleanup": true
+  },
+  "tests": {
+    "total": 3572,
+    "passed": 3488,
+    "skipped": 84,
+    "parallelFailuresConfirmedPassingSerially": [
+      "createApp turbo + tape: DVR content from the tape thread, viewport clipping, gzip, simHz and no leaked immediates",
+      "vencer en cola o tras reclamar el envío permite que ambos dueños recuperen sus ranuras"
+    ],
+    "timingPassedWithAffinity": [
+      10,
+      13,
+      14,
+      15
+    ],
+    "timingMs": [
+      48.18,
+      42.5
+    ],
+    "typecheckPassed": true,
+    "matchingBuildInIsolatedBrowser": [
+      {
+        "name": "Mapa de escritorio 1440×900",
+        "status": "passed",
+        "viewportRequests": 2,
+        "from": "16, 12",
+        "to": "22, 9"
+      },
+      {
+        "name": "Mapa táctil 390×844",
+        "status": "passed",
+        "viewportRequests": 2,
+        "from": "16, 12",
+        "to": "20, 10"
+      }
+    ],
+    "timingSamplesMs": {
+      "timing": [
+        47.71,
+        58.83
+      ],
+      "retest": [
+        50.67,
+        44.65
+      ],
+      "timing-isolated": [
+        51.56,
+        46.53
+      ],
+      "tower-timing": [
+        94.41,
+        45.47
+      ],
+      "tower-timing-v26": [
+        51.27,
+        44.26
+      ],
+      "timing-affinity": [
+        48.18,
+        42.5
+      ]
+    },
+    "browserLegacyCasesWithSameFailureInV26AndV27": [
+      "free camera requests signed distant terrain and layers without a finite map edge (#layer-toggle)",
+      "mobile touch: full-screen canvas, one drawer, three gestures, synthetic memories and readable letter (#focus-i)"
+    ],
+    "browserDaylightCasePassed": true
+  },
+  "previousActiveRelease": {
+    "release": "V26",
+    "commit": "eb88876b",
+    "stoppedCleanly": true,
+    "stoppedAt": "2026-12-04T20:39:48Z",
+    "lastLiveSample": {
+      "estado": "degradado",
+      "tick": 329666,
+      "ticksPorSegundo": 3.0516551630602993,
+      "segundosDesdeUltimoPaso": 0.43947252801060677,
+      "ultimoGuardado": 1796416714161,
+      "gpu": [
+        {
+          "dispositivo": 0,
+          "estado": "ok"
+        },
+        {
+          "dispositivo": 1,
+          "estado": "ok"
+        }
+      ],
+      "recargas": 1,
+      "diagnostico": {
+        "duras24h": 1,
+        "blandas24h": 0,
+        "ultimaViolacion": "motor.recuperacion",
+        "errorBitacora": null,
+        "registrosSinBitacora": 0
+      },
+      "operacion": null,
+      "epoca": 1,
+      "ultimoTickGuardado": 329600,
+      "status": "ok"
+    },
+    "lastServiceCounters": [
+      "MainPID=1543627",
+      "NRestarts=0",
+      "MemoryCurrent=13520449536"
+    ],
+    "sizesBytes": [
+      "783863588\t/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v26-20261203-0920",
+      "36247956603\t/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v26-20261203-0920-cinta"
+    ],
+    "finalWorldSnapshot": "/mnt/Data2/respaldos-atlas-v26-20261203-0920/corte-v27-20261204-153940/world-20261204-1539.sqlite.gz",
+    "finalTapeSnapshotLevels1Through4": "/mnt/Data2/respaldos-atlas-v26-20261203-0920/cinta/cinta-20261204T204019Z-VTOA8Ors",
+    "fullOriginalTapePreservedAt": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v26-20261203-0920-cinta",
+    "rollbackEnv": "~/.config/atlas-para-isa/publicacion-v26-eb88876.env",
+    "rollback": "Detener atlas-publico.service, restaurar ese entorno atómicamente sobre publicacion-v24.env y arrancar atlas-publico.service."
+  },
+  "backups": {
+    "paths": "/mnt/Data2/respaldos-atlas-v27-20261204-1530",
+    "tape": "/mnt/Data2/respaldos-atlas-v27-20261204-1530/cinta",
+    "firstWorld": "/mnt/Data2/respaldos-atlas-v27-20261204-1530/world-20261204-1543.sqlite.gz",
+    "firstTape": "/mnt/Data2/respaldos-atlas-v27-20261204-1530/cinta/cinta-20261204T204315Z-5g7r950Y",
+    "timers": [
+      "atlas-respaldo-publico.timer",
+      "atlas-respaldo-cinta.timer"
+    ]
+  },
+  "live": {
+    "access": [
+      {
+        "name": "dominio",
+        "url": "https://atlas.humanizar.tech",
+        "html": 200,
+        "sha256": "840cbb2aafca8bc391935607869e6e32264455abb1a101d621700abb9cbad59e",
+        "unauth": 401,
+        "health": {
+          "estado": "ok",
+          "tick": 770
+        }
+      },
+      {
+        "name": "vpn",
+        "url": "https://100.64.0.1:3443",
+        "html": 200,
+        "sha256": "840cbb2aafca8bc391935607869e6e32264455abb1a101d621700abb9cbad59e",
+        "unauth": 401,
+        "health": {
+          "estado": "ok",
+          "tick": 770
+        }
+      },
+      {
+        "name": "lan",
+        "url": "https://192.168.78.211:3443",
+        "html": 200,
+        "sha256": "840cbb2aafca8bc391935607869e6e32264455abb1a101d621700abb9cbad59e",
+        "unauth": 401,
+        "health": {
+          "estado": "ok",
+          "tick": 770
+        }
+      }
+    ],
+    "publicLoginScreens": [
+      {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "document": 200,
+        "asset": 200,
+        "scriptHash": "840cbb2aafca8bc391935607869e6e32264455abb1a101d621700abb9cbad59e",
+        "unauthorized": 401,
+        "errors": []
+      },
+      {
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "document": 200,
+        "asset": 200,
+        "scriptHash": "840cbb2aafca8bc391935607869e6e32264455abb1a101d621700abb9cbad59e",
+        "unauthorized": 401,
+        "errors": []
+      }
+    ],
+    "authenticatedPublicMapExercised": false,
+    "firstHealthyProbe": {
+      "estado": "ok",
+      "tick": 280,
+      "ticksPorSegundo": 107.23019222651777,
+      "segundosDesdeUltimoPaso": 0.09648097899999993,
+      "ultimoGuardado": 1796416824020,
+      "gpu": [
+        {
+          "dispositivo": 0,
+          "estado": "ok"
+        },
+        {
+          "dispositivo": 1,
+          "estado": "ok"
+        }
+      ],
+      "recargas": 0,
+      "diagnostico": {
+        "duras24h": 0,
+        "blandas24h": 0,
+        "ultimaViolacion": null,
+        "errorBitacora": null,
+        "registrosSinBitacora": 0
+      },
+      "operacion": null,
+      "epoca": 0,
+      "ultimoTickGuardado": 200,
+      "status": "ok"
+    },
+    "firstHealthyProbeAt": "2026-12-04T20:40:25Z",
+    "samples": [
+      {
+        "at": "2026-12-04T20:40:35Z",
+        "status": "ok",
+        "restarts": 0,
+        "rssMiB": 3149,
+        "cpuPct": 769,
+        "tapeBytes": 25092714,
+        "gpuHardware": [
+          {
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti",
+            "utilizationPct": 15,
+            "memoryMiB": 3743
+          },
+          {
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060",
+            "utilizationPct": 23,
+            "memoryMiB": 293
+          }
+        ],
+        "estado": "ok",
+        "tick": 693,
+        "ticksPorSegundo": 61.57241612381563,
+        "segundosDesdeUltimoPaso": 0.07100097800000185,
+        "ultimoGuardado": 1796416832820,
+        "gpu": [
+          {
+            "dispositivo": 0,
+            "estado": "ok"
+          },
+          {
+            "dispositivo": 1,
+            "estado": "ok"
+          }
+        ],
+        "recargas": 0,
+        "diagnostico": {
+          "duras24h": 0,
+          "blandas24h": 0,
+          "ultimaViolacion": null,
+          "errorBitacora": null,
+          "registrosSinBitacora": 0
+        },
+        "operacion": null,
+        "epoca": 0,
+        "ultimoTickGuardado": 600
+      },
+      {
+        "at": "2026-12-04T20:41:05Z",
+        "status": "ok",
+        "restarts": 0,
+        "rssMiB": 4283,
+        "cpuPct": 750,
+        "tapeBytes": 81033465,
+        "gpuHardware": [
+          {
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti",
+            "utilizationPct": 24,
+            "memoryMiB": 3834
+          },
+          {
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060",
+            "utilizationPct": 20,
+            "memoryMiB": 295
+          }
+        ],
+        "estado": "ok",
+        "tick": 1617,
+        "ticksPorSegundo": 66.0666422721623,
+        "segundosDesdeUltimoPaso": 0.14375937399999383,
+        "ultimoGuardado": 1796416864642,
+        "gpu": [
+          {
+            "dispositivo": 0,
+            "estado": "ok"
+          },
+          {
+            "dispositivo": 1,
+            "estado": "ok"
+          }
+        ],
+        "recargas": 0,
+        "diagnostico": {
+          "duras24h": 0,
+          "blandas24h": 0,
+          "ultimaViolacion": null,
+          "errorBitacora": null,
+          "registrosSinBitacora": 0
+        },
+        "operacion": null,
+        "epoca": 0,
+        "ultimoTickGuardado": 1600
+      },
+      {
+        "at": "2026-12-04T20:41:35Z",
+        "status": "ok",
+        "restarts": 0,
+        "rssMiB": 4552,
+        "cpuPct": 752,
+        "tapeBytes": 141806099,
+        "gpuHardware": [
+          {
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti",
+            "utilizationPct": 20,
+            "memoryMiB": 3782
+          },
+          {
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060",
+            "utilizationPct": 20,
+            "memoryMiB": 295
+          }
+        ],
+        "estado": "ok",
+        "tick": 2567,
+        "ticksPorSegundo": 46.105788624397235,
+        "segundosDesdeUltimoPaso": 0.09357087300000422,
+        "ultimoGuardado": 1796416889622,
+        "gpu": [
+          {
+            "dispositivo": 0,
+            "estado": "ok"
+          },
+          {
+            "dispositivo": 1,
+            "estado": "ok"
+          }
+        ],
+        "recargas": 0,
+        "diagnostico": {
+          "duras24h": 0,
+          "blandas24h": 0,
+          "ultimaViolacion": null,
+          "errorBitacora": null,
+          "registrosSinBitacora": 0
+        },
+        "operacion": null,
+        "epoca": 0,
+        "ultimoTickGuardado": 2400
+      },
+      {
+        "at": "2026-12-04T20:42:05Z",
+        "status": "ok",
+        "restarts": 0,
+        "rssMiB": 4686,
+        "cpuPct": 729,
+        "tapeBytes": 199469902,
+        "gpuHardware": [
+          {
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti",
+            "utilizationPct": 21,
+            "memoryMiB": 3792
+          },
+          {
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060",
+            "utilizationPct": 20,
+            "memoryMiB": 295
+          }
+        ],
+        "estado": "ok",
+        "tick": 3305,
+        "ticksPorSegundo": 50.836179392668484,
+        "segundosDesdeUltimoPaso": 0.0927723549999937,
+        "ultimoGuardado": 1796416920713,
+        "gpu": [
+          {
+            "dispositivo": 0,
+            "estado": "ok"
+          },
+          {
+            "dispositivo": 1,
+            "estado": "ok"
+          }
+        ],
+        "recargas": 0,
+        "diagnostico": {
+          "duras24h": 0,
+          "blandas24h": 0,
+          "ultimaViolacion": null,
+          "errorBitacora": null,
+          "registrosSinBitacora": 0
+        },
+        "operacion": null,
+        "epoca": 0,
+        "ultimoTickGuardado": 3200
+      },
+      {
+        "at": "2026-12-04T20:42:35Z",
+        "status": "ok",
+        "restarts": 0,
+        "rssMiB": 4814,
+        "cpuPct": 713,
+        "tapeBytes": 242710386,
+        "gpuHardware": [
+          {
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti",
+            "utilizationPct": 22,
+            "memoryMiB": 3748
+          },
+          {
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060",
+            "utilizationPct": 20,
+            "memoryMiB": 297
+          }
+        ],
+        "estado": "ok",
+        "tick": 4019,
+        "ticksPorSegundo": 37.76708051034915,
+        "segundosDesdeUltimoPaso": 0.06833221799999592,
+        "ultimoGuardado": 1796416954606,
+        "gpu": [
+          {
+            "dispositivo": 0,
+            "estado": "ok"
+          },
+          {
+            "dispositivo": 1,
+            "estado": "ok"
+          }
+        ],
+        "recargas": 0,
+        "diagnostico": {
+          "duras24h": 0,
+          "blandas24h": 0,
+          "ultimaViolacion": null,
+          "errorBitacora": null,
+          "registrosSinBitacora": 0
+        },
+        "operacion": null,
+        "epoca": 0,
+        "ultimoTickGuardado": 4000
+      },
+      {
+        "at": "2026-12-04T20:43:05Z",
+        "status": "ok",
+        "restarts": 0,
+        "rssMiB": 4848,
+        "cpuPct": 715,
+        "tapeBytes": 311137347,
+        "gpuHardware": [
+          {
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti",
+            "utilizationPct": 23,
+            "memoryMiB": 3786
+          },
+          {
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060",
+            "utilizationPct": 21,
+            "memoryMiB": 299
+          }
+        ],
+        "estado": "ok",
+        "tick": 4837,
+        "ticksPorSegundo": 53.960623565516705,
+        "segundosDesdeUltimoPaso": 0.25744273500001874,
+        "ultimoGuardado": 1796416983886,
+        "gpu": [
+          {
+            "dispositivo": 0,
+            "estado": "ok"
+          },
+          {
+            "dispositivo": 1,
+            "estado": "ok"
+          }
+        ],
+        "recargas": 0,
+        "diagnostico": {
+          "duras24h": 0,
+          "blandas24h": 0,
+          "ultimaViolacion": null,
+          "errorBitacora": null,
+          "registrosSinBitacora": 0
+        },
+        "operacion": null,
+        "epoca": 0,
+        "ultimoTickGuardado": 4800
+      }
+    ],
+    "sampleSeconds": 150,
+    "meanTicksPerSecond": 27.626666666666665,
+    "note": "Ventana de arranque de un mundo nuevo. V26 se midió al final de un mundo maduro."
+  }
+}

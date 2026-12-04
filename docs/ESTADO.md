@@ -5,7 +5,23 @@ estas cifras. Se actualiza en cada publicación, junto con su contrato
 `docs/evidencia-AAAA-MM-DD/publication*.json`; si este fichero y el contrato discrepan, manda
 el contrato.
 
-## Vigente (mundo nuevo V26 desde el 3 de diciembre de 2026, 09:19:44 -05, en la torre)
+## Vigente (mundo nuevo V27 desde el 4 de diciembre de 2026, 15:40:19 -05, en la torre)
+
+V27 sirve el commit `87f4e27d` desde el worktree aislado `publico-v27-87f4e27`. Conserva las reglas 14, el protocolo 10, el perfil de 32 dueños CPU y las dos GPU, con 24 dueños asociados a la RTX 5070 Ti y 8 a la RTX 2060. Sigue en modo de observación. [Contrato de publicación](evidencia-2026-12-04/publication-v27.json) · [Revisión V27](REVISION-V27-2026-12-04.md).
+
+| Qué | Publicación V27 |
+|---|---|
+| Acceso | `atlas-publico.service` en `100.64.0.1:3000` y TLS en `:3443`. Dominio, VPN y LAN devolvieron 200, con SHA-256 del bundle `/assets/index-ByPZr6qu.js` cotejado en las tres entradas. Los metadatos de cinta sin sesión devolvieron 401. |
+| Mundo y cinta | `AtlasParaIsa-anexo/mundos/v27-20261204-1530` y `v27-20261204-1530-cinta`, con la credencial de V26. Cinta CNT2 n0–n4 con tope de 50 GB. |
+| Respaldos | `/mnt/Data2/respaldos-atlas-v27-20261204-1530` y su subdirectorio `cinta`. Primeras copias verificadas y timers horarios activos. |
+| Primera observación | En 150 segundos de muestras, el paso avanzó de 693 a 4.837, alcanzó 4.800 guardado y promedió 27,63 pasos/s. Ambas GPU operativas, cero recuperaciones y cero reinicios. Son cifras del mundo recién iniciado. |
+| Visor | El bundle de la torre pasó zoom, paneo y capas en Chromium con un mundo aislado autenticado, en escritorio y móvil. En producción se comprobó la pantalla de acceso. |
+| Validación | Typecheck, build, smoke y 3.488 casos por tandas, con 84 omisiones. Tres casos pasaron en repetición controlada. Los resultados de latencia y los dos fallos de interfaz reproducidos en V26 están en el contrato. |
+| Vuelta a V26 | Detener `atlas-publico.service`, restaurar `publicacion-v26-eb88876.env` sobre `publicacion-v24.env` mediante sustitución atómica y arrancar el servicio. El mundo y la cinta originales siguen en sus rutas. |
+
+## Anteriores, conservados
+
+### V26 (mundo del 3 al 4 de diciembre de 2026, en la torre)
 
 Steven autorizó la fusión y publicación de **V26** con el perfil de máximo rendimiento. Se publicó `eb88876b` a las 09:19:44 -05, con mundo nuevo y cinta dedicada, tras la auditoría de Claude Opus 5.5 sobre `ed08d519` (**`APROBADO CON SALVEDADES`**, 0 bloqueantes y salvedades científicas S1–S4), el build y smoke de `scripts/deploy-check.sh eb88876b` y el respaldo final del mundo y la cinta de V25. [Informe V26](REVISION-V26-2026-12-02.md) · [Contrato de publicación V26](evidencia-2026-12-02/publication-v26.json) · [Panel 8 semillas](evidencia-2026-12-02/v26-panel-8semillas.json) · [Ritmo y GPU](evidencia-2026-12-02/v26-ritmo-gpu.json) · [Puerta viva](evidencia-2026-12-02/v26-puerta-viva.json).
 
@@ -23,7 +39,7 @@ Steven autorizó la fusión y publicación de **V26** con el perfil de máximo r
 
 El [seguimiento pospublicación](REVISION-POSTPUBLICACION-V26.md) compara los días simulados 14, 93 y 127 de esta ejecución y documenta la verificación del visor sobre el último respaldo.
 
-## Anteriores, conservados
+V26 cerró limpiamente a las 15:39:48 -05, tras observar el paso 329.666. El corte guardó `/mnt/Data2/respaldos-atlas-v26-20261203-0920/corte-v27-20261204-153940/world-20261204-1539.sqlite.gz` y `/mnt/Data2/respaldos-atlas-v26-20261203-0920/cinta/cinta-20261204T204019Z-VTOA8Ors`. La copia de cinta archiva n1–n4. El directorio original conserva también n0.
 
 ### V25 (mundo del 2 al 3 de diciembre de 2026, en la torre)
 

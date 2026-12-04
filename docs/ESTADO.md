@@ -5,9 +5,29 @@ estas cifras. Se actualiza en cada publicación, junto con su contrato
 `docs/evidencia-AAAA-MM-DD/publication*.json`; si este fichero y el contrato discrepan, manda
 el contrato.
 
-## Vigente (mundo nuevo V25 desde el 2 de diciembre de 2026, 15:32:17 -05, en la torre)
+## Vigente (mundo nuevo V26 desde el 3 de diciembre de 2026, 09:19:44 -05, en la torre)
 
-A las 15:32:17 -05 se publicó **V25** (`8cbe455f`, código `ce98c869`) con mundo nuevo limpio y cinta CNT2 dedicada en la torre (`kratos`), tras auditar el corte con veredicto **`GO CON SALVEDADES`** de Claude Opus 5.5 (0 bloqueantes, 6 salvedades explícitas + 1 nota menor), pasar `scripts/deploy-check.sh 8cbe455f` (código `0`), completar `seed-99999` a 15/15 días con `verificar: true` (`0` violaciones, `1.158` organismos vivos `> 1.024` filas) y respaldar el mundo y la cinta previos de V24 antes del corte. [Informe V25](REVISION-V25-2026-12-02.md) · [Contrato de publicación V25](evidencia-2026-12-02/publication-v25.json) · [Rendimiento/GPU/RSS](evidencia-2026-12-02/v25-rendimiento-gpu-rss.json) · [A/B y puerta viva](evidencia-2026-12-02/v25-ab-y-puerta-viva.json) · [Panel semillas nuevas y 99999](evidencia-2026-12-02/v25-panel-semillas-nuevas-y-99999.json).
+Steven autorizó la fusión y publicación de **V26** con el perfil de máximo rendimiento. Se publicó `eb88876b` a las 09:19:44 -05, con mundo nuevo y cinta dedicada, tras la auditoría de Claude Opus 5.5 sobre `ed08d519` (**`APROBADO CON SALVEDADES`**, 0 bloqueantes y salvedades científicas S1–S4), el build y smoke de `scripts/deploy-check.sh eb88876b` y el respaldo final del mundo y la cinta de V25. [Informe V26](REVISION-V26-2026-12-02.md) · [Contrato de publicación V26](evidencia-2026-12-02/publication-v26.json) · [Panel 8 semillas](evidencia-2026-12-02/v26-panel-8semillas.json) · [Ritmo y GPU](evidencia-2026-12-02/v26-ritmo-gpu.json) · [Puerta viva](evidencia-2026-12-02/v26-puerta-viva.json).
+
+| Qué | Perfil de V26 |
+|---|---|
+| Código compilado y servido | `eb88876b` (código `ed08d519`), worktree detached `AtlasParaIsa-anexo/worktrees/publico-v26-eb88876` con Node 22.23.3. El dominio sirve `/assets/index-zWXILf0r.js` (`sha256` verificado). |
+| Reglas, protocolo y guardado | `RULES_VERSION=14`, `PROTOCOL_VERSION=10`, SQLite `user_version=5` y formato `snapshot-parts-v5`. |
+| Servicio y acceso | `atlas-publico.service` en `100.64.0.1:3000` + `atlas-lan-tls.service` en `:3443`, una sola instancia. Observación pura; `CARTA_AGENCIA_AUTENTICADA` apagada. |
+| Mundo | `AtlasParaIsa-anexo/mundos/v26-20261203-0920` (`access.scrypt` heredado de V25). |
+| Motor | 32 dueños CPU, rebalanceo ponderado T03 y ambas GPU (24 dueños en RTX 5070 Ti y 8 en RTX 2060, percepción por coste). La salvedad S3 sigue abierta para V27 por las divergencias del banco legado de ecología dual y la carga inicial de espejos de 20,28 MB frente al tope de 2 MB. |
+| Cinta | `AtlasParaIsa-anexo/mundos/v26-20261203-0920-cinta`, CNT2 n0–n4, tope de 50 GB. |
+| Respaldos | `/mnt/Data2/respaldos-atlas-v26-20261203-0920` y su `cinta`, con los timers horarios activos. |
+| Verificación en vivo | Dominio, LAN y VPN `200`, `/api/cinta/meta` sin sesión `401`. A los 64 s: `ok`, tick 4.606, `76,4 Hz`, ambas GPU `ok`. A las 24 h (04-dic 09:29 -05): tick 305.483 (día 127), `2,37 Hz` (media 3,5 Hz), RSS 11 GiB, 0 reinicios del servicio y estado **`degradado`** por **1 recuperación del motor**. El paso 244.921 falló a las 04:56 UTC del 4 de diciembre. El mundo volvió a 244.800 y siguió. La causa quedó sin determinar con los registros disponibles. |
+| Vuelta atrás | Copiar `~/.config/atlas-para-isa/publicacion-v25-8cbe455.env` sobre `publicacion-v24.env` y reiniciar el servicio; el mundo V25 quedó intacto. No arrancar ambos en paralelo. |
+
+## Anteriores, conservados
+
+### V25 (mundo del 2 al 3 de diciembre de 2026, en la torre)
+
+Mundo `AtlasParaIsa-anexo/mundos/v25-20261202-1532` detenido limpiamente el 3 de diciembre a las 09:19:19 -05 y conservado con su cinta, su worktree `publico-v25-8cbe455` y su respaldo previo al corte `/mnt/Data2/respaldos-atlas-v25-20261202-1532/world-20261203-0919.sqlite.gz` + cinta `cinta-20261203T141930Z-kxo3kyis`. **No arrancarlo en paralelo.**
+
+A las 15:32:17 -05 del 2 de diciembre se publicó **V25** (`8cbe455f`, código `ce98c869`) con mundo nuevo limpio y cinta CNT2 dedicada en la torre (`kratos`), tras auditar el corte con veredicto **`GO CON SALVEDADES`** de Claude Opus 5.5 (0 bloqueantes, 6 salvedades explícitas + 1 nota menor), pasar `scripts/deploy-check.sh 8cbe455f` (código `0`), completar `seed-99999` a 15/15 días con `verificar: true` (`0` violaciones, `1.158` organismos vivos `> 1.024` filas) y respaldar el mundo y la cinta previos de V24 antes del corte. [Informe V25](REVISION-V25-2026-12-02.md) · [Contrato de publicación V25](evidencia-2026-12-02/publication-v25.json) · [Rendimiento/GPU/RSS](evidencia-2026-12-02/v25-rendimiento-gpu-rss.json) · [A/B y puerta viva](evidencia-2026-12-02/v25-ab-y-puerta-viva.json) · [Panel semillas nuevas y 99999](evidencia-2026-12-02/v25-panel-semillas-nuevas-y-99999.json).
 
 | Qué | Perfil de V25 |
 |---|---|
@@ -19,8 +39,6 @@ A las 15:32:17 -05 se publicó **V25** (`8cbe455f`, código `ce98c869`) con mund
 | Cinta y visor | En `AtlasParaIsa-anexo/mundos/v25-20261202-1532-cinta`. Cinta dedicada `CNT2` de niveles n0–n4, catálogo `cinta.idx.sqlite`, tope de 50 GB decimales, fotogramas por dueño y sucesos directos. |
 | Respaldos | Mundo y cinta en `/mnt/Data2/respaldos-atlas-v25-20261202-1532` y su subdirectorio `cinta` (respaldo inicial `world-20261202-1533.sqlite.gz` `gzip -t` OK y `cinta.idx.sqlite` `quick_check=ok`, `0` FK), con ambos timers horarios activos. |
 | Verificación en vivo | Dominio, LAN y VPN `200`, `/api/cinta/*` sin sesión `401`; tras 1 h 22 m en vivo: `estado: ok`, `tick 38.586` (día 16, `ultimoTickGuardado 38.400`), `9,44 Hz`, `0` duras, `0` recargas, ambas GPUs `ok`. |
-
-## Anteriores, conservados
 
 ### V24 (mundos del 27 de noviembre al 2 de diciembre de 2026, 15:32 -05, en la torre)
 

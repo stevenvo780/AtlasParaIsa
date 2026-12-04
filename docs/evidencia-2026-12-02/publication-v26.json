@@ -1,0 +1,131 @@
+{
+  "published": true,
+  "dateGroup": "2026-12-02",
+  "version": "V26",
+  "kind": "V26 · Ecología local (exposición por punto, retención hídrica, fauna sin guillotina), historia material (desgaste, ruina, reparación pagada, trueque entre dueños, pérdida y redescubrimiento cultural), continuidad fuera de cámara, rebalanceo ponderado y visor fiel; 32 dueños CPU + Dual-GPU",
+  "commit": "eb88876b5e6b7dbaab01a5c9da0d86dabcdd94ef",
+  "codeRevision": "ed08d519634763ec48d87e5cbbd34398d75f2e7c",
+  "publishedAt": "2026-12-03T09:19:44-05:00",
+  "approvedBy": "Steven (2026-12-03 09:09 -05: «Despliega fusiona pero usando toda la CPU y GPU para que vaya a máximo rendimiento»)",
+  "auditVerdict": "APROBADO CON SALVEDADES (Claude Opus 5.5 high: 0 bloqueantes de código; salvedades científicas S1–S4)",
+  "revisionReport": "docs/REVISION-V26-2026-12-02.md",
+  "evidenceFiles": [
+    "docs/evidencia-2026-12-02/v26-panel-8semillas.json",
+    "docs/evidencia-2026-12-02/v26-ritmo-gpu.json",
+    "docs/evidencia-2026-12-02/v26-puerta-viva.json"
+  ],
+  "rulesVersion": 14,
+  "protocolVersion": 10,
+  "sqliteUserVersion": 5,
+  "snapshotFormat": "snapshot-parts-v5",
+  "tapeCatalogUserVersion": 4,
+  "tapeFormat": "CNT2 multinivel n0..n4 + cinta.idx.sqlite",
+  "releaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v26-eb88876",
+  "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v26-20261203-0920",
+  "worldNote": "Mundo nuevo limpio; access.scrypt heredado del mundo V25.",
+  "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v26-20261203-0920-cinta",
+  "assetJs": "/assets/index-zWXILf0r.js",
+  "assetJsSha256": "ab863c6231a9fd60051a70f94b07e2a545cb79a93087f3c500538c59cb850b9a",
+  "urls": [
+    "https://atlas.humanizar.tech",
+    "https://100.64.0.1:3443",
+    "https://192.168.78.211:3443"
+  ],
+  "profile": {
+    "baseScript": "scripts/systemd/torre/perfil-v24.sh",
+    "presentationScript": "scripts/systemd/torre/perfil-presentacion-v24.sh",
+    "launcherScript": "scripts/systemd/torre/publico-v24.sh",
+    "motorHilos": 32,
+    "motorGpu": [0, 1],
+    "gpuGroups": "24 dueños en RTX 5070 Ti + 8 dueños en RTX 2060 (percepción por coste: lotes pequeños a CPU)",
+    "rebalanceo": true,
+    "observerOnly": true,
+    "agenciaAutenticada": false,
+    "turbo": true,
+    "tape": true,
+    "tapeTopeBytes": 50000000000,
+    "gpuSalvedadS3": "Steven eligió rendimiento máximo con ambas GPU. M3 registró 0 diferencias de acciones frente a CPU y 20,28 MB de carga inicial de espejos frente al tope de 2 MB. El banco legado de ecología dual registró 617.814 y 2.468.941 diferencias. Ambas comprobaciones siguen abiertas para V27."
+  },
+  "deployCheck": {
+    "revision": "eb88876b5e6b7dbaab01a5c9da0d86dabcdd94ef",
+    "helperSha256": "502f6ab727ae8c00d01526026aa55fd2f46f0bd45dff4214b5534550d690da1c",
+    "report": "/datos/workspaces/personal/AtlasParaIsa-anexo/publicaciones/deploy-check/v26-eb88876b/report.json",
+    "startedAt": "2026-12-03T14:18:48Z",
+    "finishedAt": "2026-12-03T14:18:51.725Z",
+    "status": "passed",
+    "exitCode": 0,
+    "buildExitCode": 0,
+    "smokeExitCode": 0,
+    "cleanup": true
+  },
+  "previousActiveRelease": {
+    "release": "V25",
+    "commit": "8cbe455f4500d1dbfcb3110d9a1dd8f2c7840c49",
+    "worktreePreserved": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v25-8cbe455",
+    "worldDirPreserved": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v25-20261202-1532",
+    "cintaDirPreserved": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v25-20261202-1532-cinta",
+    "stoppedAt": "2026-12-03T09:19:19-05:00",
+    "stoppedCleanly": true,
+    "preCutoverWorldBackup": "/mnt/Data2/respaldos-atlas-v25-20261202-1532/world-20261203-0919.sqlite.gz",
+    "preCutoverCintaBackup": "/mnt/Data2/respaldos-atlas-v25-20261202-1532/cinta/cinta-20261203T141930Z-kxo3kyis",
+    "rollbackEnvFile": "/home/stev/.config/atlas-para-isa/publicacion-v25-8cbe455.env",
+    "rollbackRule": "Para volver a V25: copiar publicacion-v25-8cbe455.env sobre publicacion-v24.env y reiniciar atlas-publico.service; el mundo V25 quedó intacto. No arrancar ambos en paralelo."
+  },
+  "backups": {
+    "dest": "/mnt/Data2/respaldos-atlas-v26-20261203-0920",
+    "cinta": "/mnt/Data2/respaldos-atlas-v26-20261203-0920/cinta",
+    "timers": ["atlas-respaldo-publico.timer", "atlas-respaldo-cinta.timer"]
+  },
+  "liveVerification": {
+    "httpDomain": 200,
+    "httpLanTls": 200,
+    "httpVpnTls": 200,
+    "unauthCintaMeta": 401,
+    "assetSha256Match": true,
+    "after64s": {
+      "estado": "ok",
+      "tick": 4606,
+      "ultimoTickGuardado": 4600,
+      "ticksPorSegundo": 76.39,
+      "duras24h": 0,
+      "blandas24h": 0,
+      "recargas": 0,
+      "gpu": ["0:ok", "1:ok"],
+      "procesoCpuPct": 628,
+      "rssMiB": 3664
+    },
+    "after24h": {
+      "medidoEn": "2026-12-04T14:29:03Z",
+      "estado": "degradado",
+      "motivoEstado": "1 violación dura en 24 h (motor.recuperacion); se limpia sola a las 24 h del suceso si no se repite",
+      "tick": 305483,
+      "diaMundo": 127,
+      "ultimoTickGuardado": 305400,
+      "ticksPorSegundo": 2.37,
+      "ticksPorSegundoMedio24h": 3.5,
+      "epoca": 1,
+      "recargas": 1,
+      "reiniciosServicio": 0,
+      "gpu": ["0:ok", "1:ok"],
+      "procesoCpuPct": 583,
+      "rssMiB": 11193,
+      "memAvailableGiB": 47,
+      "cintaGiB": 33,
+      "mundoMiB": 710,
+      "datosLibresGiB": 73,
+      "respaldosHorarios": "ok (último world-20261204-0900.sqlite.gz)"
+    },
+    "incidentes": [
+      {
+        "t": "2026-12-04T04:56:13Z",
+        "tipo": "motor.recuperacion",
+        "tickFallido": 244921,
+        "tickRestaurado": 244800,
+        "epoca": 1,
+        "resultado": "El mundo recargó la última instantánea verificable y siguió sin reiniciar el servicio.",
+        "causa": "Sin determinar. El journal disponible no contiene el mensaje del paso fallido. Queda para V27 conservar la excepción junto al evento de recuperación en diagnostico/invariantes.jsonl.",
+        "nota": "El registro de bitácora muestra hilos=1 y gpu=[] en los parámetros del mundo recargado; /health sigue informando ambas GPU ok y el proceso usa ~5,8 núcleos. Verificar en V27 que la recarga conserva la configuración del motor."
+      }
+    ]
+  }
+}

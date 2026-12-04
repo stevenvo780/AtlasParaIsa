@@ -2,7 +2,7 @@
 
 ## Estado actual
 
-- **Estado publicado vigente**: consultar únicamente [docs/ESTADO.md](docs/ESTADO.md) (mundo V13 en la torre, `RULES_VERSION` 11 + COM + COM-D′, `PROTOCOL_VERSION` 10, SQLite `user_version` 5).
+- El [estado publicado](docs/ESTADO.md) registra el mundo, las reglas, el protocolo y el formato de guardado vigentes.
 - **Meta y revisiones vigentes**: [GOAL.md](GOAL.md), [revisión del 24 de septiembre](docs/REVISION-2026-09-24.md), [revisión del 22 de septiembre](docs/REVISION-2026-09-22.md) y [revisión de la noche del 22](docs/REVISION-NOCHE-2026-09-22.md).
 - **Corte operativo archivado (2026-10-03 → 2026-10-06 14:49 UTC)**: marcador histórico **7/24** (`C1–C7`); ninguna aceptación científica nueva (`C8–C24` abiertos). En el worktree `AtlasParaIsa-anexo/worktrees/criterios-realismo-20261003` cerró el gate técnico **G1** (`ROOT-G1-GO v9c`, T004–T006, 1733/0/9) y siguen abiertos **G2** (replay completo de App y 6 semillas técnicas × 1200, `B9 NO_GO`), **G3** (48 casos + 8 controles RAW), **G4** y `T019` (6 semillas nuevas × 60d). El registro completo de los 24 cortes del 2026-10-06 y las notas del 03–04 oct quedó archivado sin pérdida en `AtlasParaIsa-anexo/archivo/PLAN-cortes-20261003-20261006.md` (y el respaldo previo en `AtlasParaIsa-anexo/archivo/PLAN.md.pre-g1-g2-0cc2ce345d91.bak`); la matriz fila por fila está en `AtlasParaIsa-anexo/worktrees/criterios-realismo-20261003/specs/003-criterios-realismo/acceptance-status.md`.
 

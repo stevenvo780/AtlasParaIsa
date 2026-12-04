@@ -381,7 +381,9 @@ test('con cadencia 20 el paso no reescribe el mundo en cada tick, un gesto fuerz
   for(let n=0;n<5;n++)f.app.stepOnce();
   assert.equal(f.app.world.tick,5);assert.equal(savedTick(),0,'entre múltiplos de la cadencia no se persiste');
   const inflight=f.send({...gesture,id:'cadence-gesture-01'});
-  await new Promise<void>(resolve=>setTimeout(resolve,25));
+  const plazo = performance.now() + 5000;
+  while (!f.app.gestosPendientes && performance.now() < plazo) await new Promise<void>(resolve => setTimeout(resolve, 5));
+  assert.equal(f.app.gestosPendientes, 1, 'el gesto está en cola antes del paso manual');
   f.app.stepOnce();
   assert.equal((await inflight).status,200);
   assert.equal(savedTick(),6,'un gesto confirmado obliga a guardar en su propio paso');

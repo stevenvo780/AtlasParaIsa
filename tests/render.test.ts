@@ -253,13 +253,13 @@ test('render browser: dirty chunks, negative coordinates, selection, bounded cac
   } finally { await browser.close(); await server.close(); }
 });
 
-test('render browser: modo observador limita dpr a 1×, throttlea a 30 fps y fuerza reduceMotion (T024, P1)', { timeout: 60_000 }, async t => {
+test('render browser: modo observador limita dpr a 1×, throttlea a 30 fps y respeta reduceMotion', { timeout: 60_000 }, async t => {
   if (!existsSync(chromium.executablePath())) { t.skip('Chromium executable absent: dpr/fps/reduceMotion de modo observador no se ejecutaron.'); return; }
   const server = await createServer();
   await server.listen();
   const browser = await chromium.launch({ headless: true });
   try {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, reducedMotion: 'no-preference' });
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript('window.__name = value => value');
     await page.route('**/__render_test.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="margin:0"><canvas style="position:absolute;inset:0;width:100%;height:100%"></canvas></body>' }));
@@ -273,8 +273,12 @@ test('render browser: modo observador limita dpr a 1×, throttlea a 30 fps y fue
       const deadline = performance.now() + 3000;
       let fps = renderer.getDiagnostics().fps;
       while (fps <= 0 && performance.now() < deadline) { await new Promise(r => setTimeout(r, 100)); fps = renderer.getDiagnostics().fps; }
-      return { canvasW: canvas.width, cssW: canvas.clientWidth, dpr: window.devicePixelRatio, fps, reduceMotion: (renderer as unknown as { reduceMotion: boolean }).reduceMotion };
+      const reduceMotion = () => (renderer as unknown as { reduceMotion: boolean }).reduceMotion;
+      (window as unknown as { testReducedMotion: () => boolean }).testReducedMotion = reduceMotion;
+      return { canvasW: canvas.width, cssW: canvas.clientWidth, dpr: window.devicePixelRatio, fps, reduceMotion: reduceMotion() };
     });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.waitForFunction(() => (window as unknown as { testReducedMotion: () => boolean }).testReducedMotion());
     await page.goto(url); // Recarga: descarta el rAF y los observers de la instancia anterior antes de medir "completo".
     await page.evaluate(() => localStorage.setItem('atlas-modo', 'completo'));
     const completo = await page.evaluate(async () => {
@@ -287,7 +291,7 @@ test('render browser: modo observador limita dpr a 1×, throttlea a 30 fps y fue
     assert.ok(observador.dpr >= 2, `este test necesita deviceScaleFactor≥2 para ser significativo (fue ${observador.dpr})`);
     assert.equal(observador.canvasW, observador.cssW, 'observador: el dpr efectivo debe quedar en 1×, no en el dpr real del dispositivo');
     assert.ok(observador.fps > 0 && observador.fps <= 31, `observador debe throttlear el bucle a ~30 fps (medido ${observador.fps})`);
-    assert.equal(observador.reduceMotion, true, 'observador fuerza reduceMotion (no interpola)');
+    assert.equal(observador.reduceMotion, false, 'observador permite interpolar sin una preferencia de movimiento reducido');
     assert.ok(completo.canvasW > completo.cssW, 'completo: sin el techo de observador, un dispositivo de alta densidad sigue redibujando a más de 1×');
   } finally { await browser.close(); await server.close(); }
 });

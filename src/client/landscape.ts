@@ -2159,8 +2159,8 @@ export class Landscape {
     this.render(now);
     const elapsed = performance.now() - renderAt;
     this.frameMs = this.frameMs === 0 ? elapsed : this.frameMs * .9 + elapsed * .1;
-    this.fpsFrames++;
-    if (!this.fpsAt) this.fpsAt = now;
+    if (this.fpsAt) this.fpsFrames++;
+    else this.fpsAt = now;
     if (now - this.fpsAt >= 750) { this.fps = this.fpsFrames * 1000 / (now - this.fpsAt); this.fpsFrames = 0; this.fpsAt = now; }
     this.raf = requestAnimationFrame((t) => this.frame(t));
   }

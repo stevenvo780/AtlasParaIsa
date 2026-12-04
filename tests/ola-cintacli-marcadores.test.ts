@@ -114,11 +114,14 @@ test('consultaChunk: t, n y nivel siempre; época y cámara solo si existen', ()
 test('red: meta y chunk van a /api/cinta/* con la sesión de la página y sin caché', async () => {
   const { red, llamadas } = redSimulada(url => json(url.includes('/meta') ? { version: 3 } : { nivel: 2, deltas: [] }));
   assert.deepEqual(await red.fetchMeta(), { version: 3 });
-  const señal = new AbortController().signal;
-  await red.fetchChunk({ t: 100, n: 50, nivel: 'auto', x: 1, y: 2, w: 3, h: 4, signal: señal });
+  const control = new AbortController();
+  await red.fetchChunk({ t: 100, n: 50, nivel: 'auto', x: 1, y: 2, w: 3, h: 4, signal: control.signal });
   assert.equal(llamadas[0]!.url, '/api/cinta/meta');
   assert.equal(llamadas[1]!.url, '/api/cinta/chunk?t=100&n=50&nivel=auto&x=1&y=2&w=3&h=4');
-  assert.equal(llamadas[1]!.init.signal, señal, 'el aborto del reproductor llega a la petición');
+  const señal = llamadas[1]!.init.signal;
+  assert.ok(señal && !señal.aborted);
+  control.abort();
+  assert.equal(señal.aborted, true, 'el aborto del reproductor llega a la petición con plazo propio');
   assert.ok(llamadas.every(l => l.init.credentials === 'same-origin' && l.init.cache === 'no-store'));
   assert.ok(!llamadas.some(l => l.url.includes('/api/tape/')), 'ya no se usa /api/tape/*');
 });

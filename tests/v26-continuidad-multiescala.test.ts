@@ -216,8 +216,8 @@ test('30 días se integran en menos de 50 ms por página y repiten los mismos by
   const { ms, ...primera } = await reanimar(t, 1, 30);
   const { ms: repetida, ...segunda } = await reanimar(t, 1, 30);
   t.diagnostic(`Despertar de una página tras 72 000 ticks: ${ms.toFixed(2)} y ${repetida.toFixed(2)} ms.`);
-  assert.ok(Math.max(ms, repetida) < 50);
   assert.deepEqual(primera, segunda);
+  assert.ok(Math.max(ms, repetida) < 50);
 });
 
 test('el suelo archivado recibe agua con su calor y se adopta desde un checkpoint', async () => {

@@ -7,7 +7,7 @@ import type { StructureView } from '../src/shared/life.js';
 import { codigoForma } from '../src/shared/materia.js';
 import type { WorldView } from '../src/shared/types.js';
 import { blueprintCap, completeConstruction, MAX_BLUEPRINTS, MAX_STRUCTURES, structureCap } from '../src/world/inventions.js';
-import { colocarPieza, depositarEnObra, estadoObra, leyObra, loteDepositoObra, piezasDe, prestacionesDePiezas, servicioDe } from '../src/world/materia/piezas.js';
+import { areaPortante, colocarPieza, depositarEnObra, estadoObra, leyObra, loteDepositoObra, piezasDe, prestacionesDePiezas, servicioDe } from '../src/world/materia/piezas.js';
 import { Rol, type VistaLote } from '../src/world/materia/tipos.js';
 import { ctxMateriaDe, type CtxF0, type CtxLeyMateria } from '../src/world/motor/acceso.js';
 import { crearMotor } from '../src/world/motor/coordinador.js';
@@ -63,7 +63,7 @@ test('colocar cambia rol, conserva átomos y calor, y publica la pieza desde la 
     const vista = { structures: [{ id: s.id }] } as WorldView;
     leyObra.proyectar?.mundo?.(c, vista);
     const [visible] = (vista.structures![0] as StructureView).piezas!;
-    assert.deepEqual(visible, { x: 0, y: 0, rol: 'pieza', forma, principal: S.SiO2, masa: antes.masa, T: antes.T });
+    assert.deepEqual(visible, { x: 0, y: 0, rol: 'pieza', forma, principal: S.SiO2, masa: antes.masa, T: antes.T, areaPortante: areaPortante(antes) });
     const agua = material.lote({ H2O: 100_000 }, 285);
     const almacenado = depositarEnObra(c, s as unknown as StructureView, 'agua', agua, 1);
     assert.ok(almacenado > 0.999 && almacenado <= 1);

@@ -256,10 +256,21 @@ test('Landscape 60 fps: caches estáticas, LOD lejano, rejilla espacial de behin
         r.destroy();
         out.dvr = { ...dvr, live };
       }
+      // El tope de Ligero conserva el ritmo cuando el reloj del navegador cae justo bajo 60 Hz.
+      {
+        const r = new Landscape(document.querySelector('canvas')!, () => {}, undefined, undefined, { modo: 'observador' }) as any;
+        r.reduceMotion = false;
+        let frames = 0;
+        r.render = () => { frames++; };
+        for (let i = 0; i < 60; i++) r.frame(1000 + i * 16.64);
+        out.ligero = { frames, reduceMotion: r.reduceMotion };
+        r.destroy();
+      }
       return out;
     });
     assert.deepEqual(errors, [], 'sin excepciones en la página');
     const r = result as Record<string, any>;
+    assert.deepEqual(r.ligero, { frames: 30, reduceMotion: false });
 
     // A
     assert.equal(r.structured.builds0, 1, 'structuredTiles se calcula una vez con la primera vista');

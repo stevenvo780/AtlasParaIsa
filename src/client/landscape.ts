@@ -30,7 +30,7 @@ import { claveRegion, LADO_REGION } from './regiones.js';
 import { cropSignature, cropStage, cropWorkMode, drawCropWork, paintCropField } from './crop-art.js';
 import { paintGeologyVeins, paintRoadTile, paintVetasComposicion } from './road-geology-art.js';
 import { footprintBox, footprintCells, isModular, paintCompactAccessories, paintConstructionSite, paintModularHall, structureExtent, type ExtendedStructure,
-  claveLote, figuraDeLote, humoDeFuego, paintFuego, paintLote, LOTE_SPRITE, materialStructureAt, paintStructureFromPieces, paintPiezasColocadas } from './structure-art.js';
+  claveLote, figuraDeLote, humoDeFuego, paintFuego, paintLote, LOTE_SPRITE, materialStructureAt, paintStructureFromPieces, paintStructureOverview, paintPiezasColocadas } from './structure-art.js';
 import { brilloTermico, classifyTerrainPixel, colorCuerpoNegro, colorTermico, escarcha, hash3, materialNoise, newFieldPixel, prepareTerrainStencil, rnd,
   sustanciaDelPixel, umbralBayer as umbralTrama, waterDepthTone, type FieldSample, type Rgb } from './terrain-field.js';
 
@@ -136,6 +136,7 @@ const WINDOW_ALIGN = CHUNK_ART_TILES, WINDOW_MARGIN = 8;
 const LOADING_DELAY_MS = 250, LOADING_MAX_MS = 6000;
 /** V22: por debajo de estos px/tesela (zoom lejano) no se dibujan recortes, vaivenes ni sombras y el arbolado va en una capa estática. */
 const FAR_ZOOM = 14;
+const DETAIL_ZOOM = 48;
 /**
  * V24 — nivel «mapa»: por debajo de estos px/tesela, o si el nivel lejano necesitaría más de `FAR_CHUNK_CAP` trozos de suelo
  * visibles, el suelo y el arbolado se pintan con trozos de baja resolución (`MAP_ART` px/tesela) y los cuerpos como puntos.
@@ -940,10 +941,10 @@ export class Landscape {
     // recomponía/rehorneaba la ventana entera: al alejar, decenas de miles de teselas 6 veces por segundo).
     if (!first && !resubmitted && this.canPatch(world, view)) this.patchTiles(changedTiles ?? world.tiles, changedTiles === undefined, world.tiles);
     else if (view && !this.windowCovers(this.serverWindow, view)) this.composeWindow(view, world.tiles);
-    else if (this.rebuildGrid(world, resubmitted)) this.bakeGround(resubmitted, cut && !this.cutArchive ? BAKE_BUDGET_MS : undefined);
-
-    if (first) {
-      this.fitWorld();
+    else if (this.rebuildGrid(world, resubmitted)) {
+      if (first) this.fitWorld();
+      const budget = this.tileCache && !this.cutArchive ? BAKE_BUDGET_MS : undefined;
+      this.bakeGround(resubmitted, budget);
     }
   }
 
@@ -1406,19 +1407,25 @@ export class Landscape {
     const budgeted = syncBudget !== undefined && Number.isFinite(syncBudget);
     const prepStart = performance.now();
     const refs = new Map<string, (Tile | undefined)[]>(), keys: string[] = [];
-    const pending: { cx: number; cy: number }[] = [];
-    let prepOpen = true;
+    const pending: { cx: number; cy: number }[] = [], zonas: { cx: number; cy: number }[] = [];
     for (let cy = Math.floor(this.originY / CHUNK_ART_TILES); cy <= Math.floor((this.originY + this.worldH - 1) / CHUNK_ART_TILES); cy++) {
       for (let cx = Math.floor(this.originX / CHUNK_ART_TILES); cx <= Math.floor((this.originX + this.worldW - 1) / CHUNK_ART_TILES); cx++) {
-        const key = `${cx}:${cy}`, previous = this.chunkRefs.get(key);
-        if (budgeted && prepOpen && performance.now() - prepStart >= (syncBudget ?? 0)) prepOpen = false;
-        if (!prepOpen) {
-          // Lo ya firmado sigue en pantalla; la firma nueva espera a los fotogramas siguientes.
-          if (previous && this.chunkStamp.has(key)) { refs.set(key, previous); keys.push(key); }
-          pending.push({ cx, cy });
-          continue;
-        }
-        this.prepareChunk(cx, cy, previous, refs, keys);
+        zonas.push({ cx, cy });
+      }
+    }
+    if (budgeted) {
+      const x = this.cam.x / CHUNK_ART_TILES - .5, y = this.cam.y / CHUNK_ART_TILES - .5;
+      const distancia = ({ cx, cy }: { cx: number; cy: number }) => Math.abs(cx - x) + Math.abs(cy - y);
+      zonas.sort((a, b) => distancia(a) - distancia(b));
+    }
+    let prepOpen = true;
+    for (const { cx, cy } of zonas) {
+      const key = `${cx}:${cy}`, previous = this.chunkRefs.get(key);
+      if (budgeted && prepOpen && performance.now() - prepStart >= (syncBudget ?? 0)) prepOpen = false;
+      if (prepOpen) this.prepareChunk(cx, cy, previous, refs, keys);
+      else {
+        if (previous && this.chunkStamp.has(key)) { refs.set(key, previous); keys.push(key); }
+        pending.push({ cx, cy });
       }
     }
     for (const key of this.chunkStamp.keys()) if (!refs.has(key)) this.chunkStamp.delete(key);
@@ -1450,7 +1457,7 @@ export class Landscape {
   /** Sigue la firma aplazada por un paneo o un zoom, sin ocupar el fotograma. */
   private resumePrep(budgetMs: number): void {
     const pending = this.pendingPrep;
-    if (!pending?.length || this.lodTier() === 'map') return;
+    if (!pending?.length || budgetMs <= 0 || this.lodTier() === 'map') return;
     const start = performance.now();
     const refs = this.chunkRefs, keys = this.windowChunkKeys;
     const still: { cx: number; cy: number }[] = [];
@@ -1506,10 +1513,15 @@ export class Landscape {
     if (this.worldW === 0 || this.worldH === 0) return;
     if (this.lodTier() === 'map') { this.chunks = []; return; }
     const start = performance.now(), chunks: GroundChunk[] = [];
-    for (const key of this.neededChunkKeys()) {
+    const needed = this.neededChunkKeys();
+    const keys = priority ? [...needed.filter(key => priority.has(key)), ...needed.filter(key => !priority.has(key))] : needed;
+    for (const key of keys) {
       let chunk = this.terrainCache.get(key);
       const stamp = this.chunkStamp.get(key) ?? 0;
-      if ((!chunk || chunk.stamp !== stamp || chunk.canvas.width === 0) && (budgetMs === Infinity || priority?.has(key) || performance.now() - start < budgetMs)) chunk = this.bakeChunk(key, chunk, stamp);
+      if ((!chunk || chunk.stamp !== stamp || chunk.canvas.width === 0)
+          && (budgetMs === Infinity || !this.tileCache && priority?.has(key) || performance.now() - start < budgetMs)) {
+        chunk = this.bakeChunk(key, chunk, stamp);
+      }
       if (chunk && chunk.canvas.width > 0) chunks.push(chunk);
     }
     this.chunks = chunks;
@@ -2103,15 +2115,16 @@ export class Landscape {
     // se estiran los de la escala anterior y se rehacen al asentarse (≈ ¼ s), sin tirones a mitad del gesto.
     if (this.cam.zoom !== this.lastFrameZoom) { this.lastFrameZoom = this.cam.zoom; this.zoomMovedAt = now; }
     this.zoomSettled = now - this.zoomMovedAt >= ZOOM_SETTLE_MS;
-    // R5: tope de fps por `this.modo` (ver `rendererProfile`, sin DOM). P1 observador: 30 fps
-    // (mitad de un rAF típico de 60 Hz) y sin interpolar — reutiliza `reduceMotion`, que ya
-    // congela la pose y detiene la interpolación en todo el resto. Completo no tiene tope propio.
+    // Se conserva la fase del límite de FPS aunque el reloj de pantalla oscile.
+    // El modo Ligero interpola estados recibidos salvo preferencia de movimiento reducido.
     const fpsCap = rendererProfile(this.modo).fpsCap;
-    if (fpsCap !== null) {
-      this.reduceMotion = true;
-      if (now - this.lastFrameAt < 1000 / fpsCap) { this.raf = requestAnimationFrame((t) => this.frame(t)); return; }
-    }
-    this.lastFrameAt = now;
+    if (fpsCap !== null && this.lastFrameAt) {
+      const periodo = 1000 / fpsCap;
+      const periodos = Math.floor((now - this.lastFrameAt + .5) / periodo);
+      if (periodos < 1) { this.raf = requestAnimationFrame((t) => this.frame(t)); return; }
+      this.lastFrameAt += periodos * periodo;
+    } else this.lastFrameAt = now;
+    const renderAt = performance.now();
     this.tickFocus(now);
     if (!this.reduceMotion && !this.dvrMode) {
       this.syncPlaybackCamera(); this.playback.advance(now, this.cadence.tickIntervalMs);
@@ -2128,10 +2141,10 @@ export class Landscape {
       if (body) { this.cam.x = body.x + 0.5; this.cam.y = body.y + 0.5; }
     }
     this.reportViewport();
+    const bakeAt = performance.now();
     this.ensureWindow(now);
-    this.resumePrep(BAKE_BUDGET_MS);
-    this.syncTerrain(BAKE_BUDGET_MS); // V24: lo visible que falte se hornea por tandas, sin bloquear el fotograma
-    const renderAt = performance.now();
+    this.resumePrep(Math.min(BAKE_BUDGET_MS / 2, BAKE_BUDGET_MS - (performance.now() - bakeAt)));
+    this.syncTerrain(Math.max(0, BAKE_BUDGET_MS - (performance.now() - bakeAt)));
     this.render(now);
     const elapsed = performance.now() - renderAt;
     this.frameMs = this.frameMs === 0 ? elapsed : this.frameMs * .9 + elapsed * .1;
@@ -2234,7 +2247,7 @@ export class Landscape {
     const selectedBody = this.selection?.kind === 'animal' ? this.selection.id : '';
     const selectedTile = this.selection?.kind === 'tile' ? this.selection : null;
     const far = this.cam.zoom < FAR_ZOOM; // solo en llamadas directas (pruebas): `render` usa `drawFar` lejos
-    const gridId = `${this.originX}:${this.originY}:${this.worldW}:${this.worldH}:${this.gridRevision}:${this.propsRevision}:${this.structureRevision}:${this.vivasKey}:${[...(this.activeLayers ?? [])].join(',')}:${this.layer}:${this.capaCalor ?? ''}:${far ? 'far' : 'near'}`;
+    const gridId = `${this.originX}:${this.originY}:${this.worldW}:${this.worldH}:${this.gridRevision}:${this.propsRevision}:${this.structureRevision}:${this.vivasKey}:${[...(this.activeLayers ?? [])].join(',')}:${this.layer}:${this.capaCalor ?? ''}:${far ? 'far' : 'near'}:${this.cam.zoom >= DETAIL_ZOOM}`;
     const sceneKey = glide
       ? `${gridId}:${this.sceneRevision}:${vx0}:${vx1}:${vy0}:${vy1}:${pose}:${selectedBody}:${selectedTile?.x}:${selectedTile?.y}`
       : `${gridId}:${this.sceneRevision}:${pose}:${selectedBody}:${selectedTile?.x}:${selectedTile?.y}`;
@@ -2426,6 +2439,7 @@ export class Landscape {
    * frío sin forma de mayor volumen y sitúa los demás objetos a ras del suelo.
    */
   private pushLotes(world: WorldView, dynamic: Sprite[], x0: number, x1: number, y0: number, y1: number): void {
+    const detalle = this.cam.zoom >= DETAIL_ZOOM;
     const enCelda = new Map<number, number>();
     const depositos = new Map<number, { lote: LoteVisible; volumen: number }>();
     const visible = (lote: LoteVisible): boolean => lote.x >= x0 && lote.x <= x1 && lote.y >= y0 && lote.y <= y1;
@@ -2438,7 +2452,9 @@ export class Landscape {
     };
     for (const lote of world.lotes ?? []) {
       if (!visible(lote)) continue;
-      if (lote.rol !== 'objeto' || lote.forma > 0 || brilloTermico(lote.T) > 0) {
+      const caliente = lote.rol === 'fuego' || brilloTermico(lote.T) > 0;
+      if (!detalle && !caliente && lote.rol !== 'cadaver') continue;
+      if (lote.rol !== 'objeto' || lote.forma > 0 || caliente) {
         push(lote);
         continue;
       }
@@ -2800,6 +2816,13 @@ export class Landscape {
 
   private drawStructure(g: CanvasRenderingContext2D, structure: StructureView, t = 0, still = false): void {
     const ext = structure as ExtendedStructure, animate = !still && !this.reduceMotion && this.actionActive;
+    if (!ext.site && (still || this.cam.zoom < DETAIL_ZOOM) && (ext.faseObra || ext.piezas?.length)) {
+      if (ext.piezas?.length) {
+        paintStructureOverview(g, ext, id => css(rgb(...(this.paleta.color(id) ?? LOTE_SIN_FICHA))));
+        this.drawCalls++;
+      }
+      return;
+    }
     if (ext.site) {
       paintConstructionSite(g, ext, ext.site, t, animate); this.drawCalls++;
       // Solo las piezas colocadas; las celdas sin pieza quedan como silueta pendiente, nunca como edificio terminado.
@@ -2996,25 +3019,16 @@ export class Landscape {
     y0: number,
     y1: number,
   ): void {
+    if (this.cam.zoom < DETAIL_ZOOM) return;
     for (const place of places) {
       const px0 = Math.floor(place.x);
       const py0 = Math.floor(place.y);
       if (px0 < x0 || px0 > x1 || py0 < y0 || py0 > y1) continue;
       const cx = place.x * ART + ART / 2;
       const cy = place.y * ART + ART / 2;
-      const lively = place.gatherings > 0;
-      const tier = Math.min(3, Math.ceil((place.gatherings ?? 0) / 5));
-      const count = 7 + tier;
-      for (let i = 0; i < count; i++) {
-        const a = (i / count) * 6.283 + (hash3(px0, py0, 1400) % 100) / 100;
-        const sx = Math.round(cx + Math.cos(a) * (5.5 + tier * 0.4));
-        const sy = Math.round(cy + Math.sin(a) * (3.8 + tier * 0.3));
-        px(g, sx, sy, 2, 1, css(lively ? lighten(P.stone, 0.16) : P.stone, 0.88));
-        px(g, sx, sy + 1, 2, 1, css(P.stoneShade, 0.75));
-      }
-      if (tier >= 2) {
-        px(g, Math.round(cx) - 1, Math.round(cy), 2, 2, css(P.amber, 0.72));
-      }
+      if (place.gatherings <= 0 || this.structuredTiles.has(cellKey(px0, py0))) continue;
+      ellipse(g, cx, cy, 3, 2, css(P.shadow, .35));
+      px(g, Math.round(cx) - 1, Math.round(cy) - 1, 2, 2, css(P.amber, .72));
     }
   }
 
@@ -4491,7 +4505,7 @@ export class Landscape {
       }
       for (const structure of world.structures ?? []) {
         if (structure.faseObra || structure.piezas?.length) {
-          if (!structure.piezas?.length) continue;
+          if (this.cam.zoom < DETAIL_ZOOM || !structure.piezas?.length) continue;
           const extent = structureExtent(structure);
           if (artX < extent.left || artX >= extent.right || artY < extent.top || artY >= extent.bottom) continue;
           decorations.push({ x: structure.x, y: structure.y, foot: extent.foot,

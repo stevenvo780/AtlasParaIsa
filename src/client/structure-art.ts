@@ -586,7 +586,7 @@ export function materialStructureGeometry(s: ExtendedStructure): GeometriaObra {
   const portantes = new Map<string, { principal: number; forma: Forma; area: number; dominante: number }>();
   for (const pieza of s.piezas ?? []) {
     const key = celdaObra(pieza.x, pieza.y);
-    if (!huella.has(key)) continue;
+    if (!huella.has(key) || !(pieza.masa > 0)) continue;
     const forma = formaDeCodigo(pieza.forma);
     const area = pieza.areaPortante ?? areaPortantePorForma(forma, pieza.masa);
     if (rasDeSuelo || !(area > 0) || forma.largo <= 0 || forma.ancho <= 0) {
@@ -706,6 +706,54 @@ export function paintStructureFromPieces(g: CanvasRenderingContext2D, s: Extende
       const marcaX = x + 1 + hash3(cell.x, cell.y, 400 + i) % (w - largo);
       const marcaY = y + 1 + hash3(cell.x, cell.y, 410 + i) % (h - 2);
       px(g, marcaX, marcaY, largo, 1, K.shadow);
+    }
+  }
+}
+
+/** La misma planta vista desde lejos, con el borde y la pendiente de luz legibles a pocos píxeles. */
+export function paintStructureOverview(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string): void {
+  const { tramos, piezasBajas } = materialStructureGeometry(s);
+  const borde = '#382b22';
+  for (const { sombra, postes, principal } of tramos) {
+    px(g, sombra.x, sombra.y, sombra.w, sombra.h, K.shadow);
+    for (const { x, y, w, h } of postes) {
+      px(g, x, y, w, h, colorDe(principal));
+      px(g, x + w - 1, y, 1, h, borde);
+    }
+  }
+
+  const ordenPorCelda = new Map<string, number>();
+  for (const { pieza, rect, pie } of piezasBajas) {
+    const key = celdaObra(pieza.x, pieza.y), orden = ordenPorCelda.get(key) ?? 0;
+    ordenPorCelda.set(key, orden + 1);
+    const ruina = s.faseObra?.enRuinas;
+    const w = orden === 0 ? rect.w : Math.min(7, rect.w);
+    const h = Math.min(ruina ? 3 : 5, rect.h);
+    const centro = pieza.x * ART + ART / 2 + [0, -3, 3][orden % 3]!;
+    const x = Math.max(pieza.x * ART + 1, Math.min((pieza.x + 1) * ART - 1 - w, Math.round(centro - w / 2)));
+    const y = pie - h - 1 - Math.min(2, orden);
+    const color = colorDe(pieza.principal);
+    px(g, x, y + 1, w, h, borde);
+    px(g, x + 1, y, w - 2, h, color);
+    px(g, x + 1, y, w - 2, h, ruina ? 'rgba(49,39,31,.38)' : 'rgba(87,71,55,.22)');
+  }
+
+  for (const { techo: { x, y, w, h }, alero, norte, este, oeste, desgaste, principal } of tramos) {
+    const grosor = Math.min(w, h) < 8 ? 1 : 2;
+    const caraX = x + (oeste ? grosor : 0), caraY = y + (norte ? grosor : 0);
+    const caraW = w - (oeste ? grosor : 0) - (este ? grosor : 0);
+    const caraH = h - (norte ? grosor : 0);
+    const color = colorDe(principal);
+    px(g, x, y, w, h, borde);
+    px(g, caraX, caraY, caraW, caraH, color);
+    px(g, caraX, caraY, caraW, caraH, 'rgba(255,226,174,.22)');
+    const luz = desgaste >= .6 ? 'rgba(255,226,174,.38)' : 'rgba(255,237,193,.58)';
+    if (norte) px(g, caraX, caraY, caraW, Math.min(caraH, grosor), luz);
+    if (oeste) px(g, caraX, caraY, grosor, caraH, luz);
+    if (alero) {
+      px(g, alero.x, alero.y, alero.w, alero.h, borde);
+      px(g, caraX, alero.y, caraW, Math.max(1, alero.h - 1), color);
+      px(g, caraX, alero.y, caraW, Math.max(1, alero.h - 1), 'rgba(48,34,26,.58)');
     }
   }
 }

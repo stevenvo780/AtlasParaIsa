@@ -1,8 +1,8 @@
 /**
  * Una carta para Isa — modo ligero móvil (corrige P1, FR-008).
  *
- * `completo` dibuja con toda la resolución posible; `observador` recorta dpr,
- * fps e interpolación para un móvil de gama baja. La elección es del visitante
+ * `completo` dibuja con toda la resolución posible; `observador` recorta dpr
+ * y fps para un móvil de gama baja. La elección es del visitante
  * (`?modo=`, recordado en `localStorage`) o, a falta de eso, una heurística
  * conservadora del dispositivo: pantalla pequeña, poca memoria o sin WebGL2.
  */

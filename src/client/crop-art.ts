@@ -61,17 +61,18 @@ function px(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: num
 export function paintCropField(g: CanvasRenderingContext2D, tile: CropTile & { x: number; y: number }, stage: CropStage, art: number, left: boolean, right: boolean): void {
   const { x, y } = tile, ox = x * art, oy = y * art, cultivation = Math.max(0, Math.min(1, tile.cultivation ?? 0));
   const xStart = left ? ox : ox + 2, span = (right ? ox + art : ox + art - 2) - xStart;
-  const rows = 2 + Math.round(cultivation * 2);
+  const parcelaContinua = left || right;
+  const rows = parcelaContinua ? 2 + Math.round(cultivation) : 2 + Math.round(cultivation * 2);
   const alpha = (stage === 0 ? .72 : .55) + cultivation * .25;
   for (let row = 0; row < rows; row++) {
-    const fy = oy + 3 + row * 3;
+    const fy = oy + 3 + row * (parcelaContinua ? 4 : 3);
     px(g, xStart, fy, span, 2, `rgba(${stage === 0 ? C.furrowRich : C.furrow},${alpha.toFixed(2)})`);
     px(g, xStart, fy, span, 1, stage === 0 ? C.ridgeRich : C.ridge);
     if (stage === 0) {
       if (tile.moisture > CROP_MOIST) for (let sx = xStart + (hash3(x, y, 640 + row) & 3); sx < xStart + span - 1; sx += 5) px(g, sx, fy, 2, 1, C.sheen);
       continue;
     }
-    const step = stage === 1 ? 3 : 2;
+    const step = stage === 1 || parcelaContinua ? 3 : 2;
     for (let sx = xStart + (hash3(x, y, 660 + row) & 1); sx < xStart + span; sx += step) {
       const roll = hash3(x, y, 700 + row * 8 + (sx - ox));
       if (stage === 1) {
@@ -86,7 +87,7 @@ export function paintCropField(g: CanvasRenderingContext2D, tile: CropTile & { x
         const h = Math.min(fy - oy, 3 + (roll & 1));
         px(g, sx, fy - h + 1, 1, h, C.stalk);
         px(g, sx, fy - h, 2, 2, (roll & 2) ? C.head : C.headDeep);
-        px(g, sx, fy - h, 1, 1, C.glint);
+        if (!parcelaContinua || (roll & 3) === 0) px(g, sx, fy - h, 1, 1, C.glint);
         if (roll & 4) px(g, sx - 1, fy - h + 2, 1, 1, C.head);
       }
     }

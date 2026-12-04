@@ -228,6 +228,8 @@ export class DvrPlayer {
   private generacion = 0;
   private inFlight = false;
   private aborter: AbortController | null = null;
+  /** Se puede cancelar una precarga de otra cámara sin interrumpir un salto o un paso manual. */
+  private precarga: AbortController | null = null;
   /** Hay un salto (seek/arranque/paso atrás) esperando su fotograma: el cabezal no corre. */
   private jumping = false;
   /** La cámara cambió y falta pedir el trozo con la ventana nueva. */
@@ -309,7 +311,7 @@ export class DvrPlayer {
     this.guardarMarcador(true);
     this.stopTimers();
     this.generacion++; this.aborter?.abort(); this.aborter = null; this.inFlight = false; this.loading = false; this.jumping = false; this.refreshPending = false;
-    this.cargando = null; this.frames = [];
+    this.cargando = null; this.precarga = null; this.frames = [];
   }
 
   /** Vuelve a leer `/api/cinta/meta`: refresca límites, serie, bifurcaciones y lagunas, y rellena el búfer si hace falta. */
@@ -729,6 +731,11 @@ export class DvrPlayer {
     this.viewport = next;
     if (!this.enabled || !this.started) return Promise.resolve();
     this.refreshPending = true; this.refreshReintentos = 0;
+    if (this.precarga && this.aborter === this.precarga) {
+      this.precarga.abort();
+      this.cargando = null;
+      this.aborter = null; this.inFlight = false; this.loading = false;
+    }
     return this.refresh();
   }
 
@@ -737,11 +744,15 @@ export class DvrPlayer {
     if (!this.refreshPending || this.inFlight || this.jumping || !this.enabled || !this.started) return;
     this.refreshPending = false;
     const gen = this.generacion, viewport = this.viewport;
-    const chunk = await this.fetchChunk(this.currentTick, this.chunkCount(), gen);
+    // En pausa o paseo interesa la primera imagen de la cámara. El resto se puede pedir después.
+    const n = !this.playing || this.esRelojDeTicks() ? 1 : this.chunkCount();
+    const chunk = await this.fetchChunk(this.currentTick, n, gen);
     if (gen !== this.generacion) return; // un salto lo reemplazó
     if (!chunk) { this.notify(); return; }
     this.applyChunkBounds(chunk); this.error = null;
     if (viewport !== this.viewport) { this.refreshPending = true; this.refreshReintentos = 0; } // la cámara volvió a moverse mientras volaba
+    const deseada = this.pendingViewport ?? this.viewport;
+    if (viewport && deseada && !DvrPlayer.cubreCentro(viewport, deseada)) return;
     // El cabezal siguió avanzando mientras volaba: el trozo se corta en el tick que se ve ahora.
     const list = DvrPlayer.ordered(chunk, this.currentTick - 1);
     const first = list.shift();
@@ -757,6 +768,11 @@ export class DvrPlayer {
     // Mismo tick con la ventana nueva: se repinta sin discontinuidad (los cuerpos siguen su interpolación).
     this.emit(decoded.frame, 'refresh', 0, false, first, undefined);
     this.prefetch();
+  }
+
+  private static cubreCentro(ventana: Viewport, deseada: Viewport): boolean {
+    const x = deseada.x + deseada.width / 2, y = deseada.y + deseada.height / 2;
+    return x >= ventana.x && x < ventana.x + ventana.width && y >= ventana.y && y < ventana.y + ventana.height;
   }
 
   private hasFrames(): boolean { return this.niveles.length > 0 && this.maxTick >= this.minTick; }
@@ -893,21 +909,22 @@ export class DvrPlayer {
 
   private notify(): void { this.options.onStateChange?.(this.snapshot()); }
 
-  private async fetchChunk(t: number, n: number, gen: number, nivel: Nivel | 'auto' = this.nivelPedido,
-    v = this.viewport): Promise<ChunkResp | null> {
-    const aborter = new AbortController();
+  private async fetchChunk(t: number, n: number, gen: number,
+    { nivel = this.nivelPedido, v = this.viewport, aborter = new AbortController() }: {
+      nivel?: Nivel | 'auto'; v?: Viewport | null; aborter?: AbortController;
+    } = {}): Promise<ChunkResp | null> {
     this.aborter = aborter; this.inFlight = true; this.loading = true;
     try {
       const chunk = await this.options.fetchChunk({
         t, n, nivel, ...(this.epocaVista !== null ? { epoca: this.epocaVista } : {}),
         ...(v ? { x: v.x, y: v.y, w: v.width, h: v.height } : {}), signal: aborter.signal,
       });
-      return gen === this.generacion ? chunk : null; // respuesta de antes de un salto: se descarta
+      return gen === this.generacion && !aborter.signal.aborted ? chunk : null;
     } catch (error) {
-      if (gen === this.generacion) this.error = describe(error);
+      if (gen === this.generacion && !aborter.signal.aborted) this.error = describe(error);
       return null;
     } finally {
-      if (gen === this.generacion) { this.inFlight = false; this.loading = false; }
+      if (gen === this.generacion && this.aborter === aborter) { this.aborter = null; this.inFlight = false; this.loading = false; }
     }
   }
 
@@ -955,7 +972,8 @@ export class DvrPlayer {
     const { camaraMaxAncho, camaraMaxAlto } = DVR_LIMITS;
     const ventana = escena ? normalizeViewport({ x: escena.x - camaraMaxAncho / 2, y: escena.y - camaraMaxAlto / 2,
       width: camaraMaxAncho, height: camaraMaxAlto }) : this.viewport;
-    const chunk = await this.fetchChunk(target, this.chunkCount(), gen, this.nivelPedido, ventana);
+    const n = reason === 'start' && !alPresente && !this.options.abrirEnInicio ? 1 : this.chunkCount();
+    const chunk = await this.fetchChunk(target, n, gen, { v: ventana });
     if (gen !== this.generacion) return false; // otro salto lo reemplazó
     this.jumping = false;
     if (!chunk) { this.notify(); return false; }
@@ -1019,22 +1037,27 @@ export class DvrPlayer {
 
   /** Pide el siguiente trozo si quedan pocos fotogramas por delante y la cinta tiene más. */
   private prefetch(): void {
-    if (!this.enabled || !this.started || this.inFlight || this.jumping || this.error) return;
+    if (!this.enabled || !this.started || this.inFlight || this.jumping || this.error || this.refreshPending || this.pendingViewport) return;
     const count = this.chunkCount();
     if (this.frames.length >= this.prefetchThreshold() || this.frames.length + count > DVR_LIMITS.maxFrames) return;
-    void this.cargarMas();
+    void this.cargarMas(true);
   }
 
   /** Trae el trozo que sigue a lo cargado y lo añade a la cola. Una sola petición a la vez. */
-  private cargarMas(): Promise<void> {
-    if (this.cargando) return this.cargando;
+  private cargarMas(esPrecarga = false): Promise<void> {
+    if (this.cargando) {
+      if (!esPrecarga) this.precarga = null; // el paso manual espera esta respuesta
+      return this.cargando;
+    }
     if (!this.enabled || !this.started || this.inFlight || this.jumping) return Promise.resolve();
     const cargado = this.maxLoadedTick;
     if (cargado >= this.maxTick) return Promise.resolve();
     if (this.agotado && this.agotado.cargado === cargado && this.agotado.presente === this.maxTick) return Promise.resolve();
     const gen = this.generacion;
+    const aborter = new AbortController();
+    if (esPrecarga) this.precarga = aborter;
     const run = (async () => {
-      const chunk = await this.fetchChunk(this.siguienteT(cargado), this.chunkCount(), gen);
+      const chunk = await this.fetchChunk(this.siguienteT(cargado), this.chunkCount(), gen, { aborter });
       if (!chunk || gen !== this.generacion) { this.notify(); return; }
       this.applyChunkBounds(chunk); this.error = null;
       const fresh = DvrPlayer.ordered(chunk, this.maxLoadedTick);
@@ -1043,7 +1066,11 @@ export class DvrPlayer {
       this.notify();
       if (this.refreshPending) void this.refresh();
     })();
-    const rastreada = run.finally(() => { if (this.cargando === rastreada) this.cargando = null; this.prefetch(); });
+    const rastreada = run.finally(() => {
+      if (this.precarga === aborter) this.precarga = null;
+      if (this.cargando === rastreada) this.cargando = null;
+      this.prefetch();
+    });
     this.cargando = rastreada;
     return rastreada;
   }
@@ -1203,7 +1230,8 @@ export function crearRedCinta(opciones: OpcionesRedCinta = {}): RedCinta {
     return respuesta;
   };
   const cinta = async <T>(url: string, signal?: AbortSignal): Promise<T> => {
-    const respuesta = await pedir(url, { signal: signal ?? AbortSignal.timeout(timeout) });
+    const limite = AbortSignal.timeout(timeout);
+    const respuesta = await pedir(url, { signal: signal ? AbortSignal.any([signal, limite]) : limite });
     if (!respuesta.ok) throw new Error('La cinta del mundo no está disponible todavía.');
     return await respuesta.json() as T;
   };

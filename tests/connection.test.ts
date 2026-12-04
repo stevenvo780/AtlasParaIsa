@@ -70,6 +70,21 @@ function harness(t: TestContext, snapshots: WorldView[], rejectHttp = false, htt
   return { connection, worlds, errors, pending, posted, statuses, browserEvents, worldQueries, recipes, expired: () => expired };
 }
 
+test('existing tape mode does not download the live HTTP snapshot', async t => {
+  const h = harness(t, [view(100)]);
+  h.connection.setTapeMode(true);
+  h.connection.start(); await flush();
+  const socket = BrowserSocket.instances[0]!; socket.open();
+  assert.deepEqual(h.worldQueries, []);
+  socket.message({ type: 'state', world: view(100) });
+  assert.equal(h.worlds.length, 0);
+  assert.deepEqual(socket.sent.map(value => JSON.parse(value)), [{ type: 'suscripcion', intervaloMs: 3_600_000 }, { type: 'ack', sequence: 100 }]);
+  h.connection.setTapeMode(false); await flush();
+  BrowserSocket.instances[1]!.open();
+  assert.equal(h.worldQueries.length, 1);
+  assert.equal(h.worlds[0]!.sequence, 100);
+});
+
 test('same-sequence pause is shown while older state is discarded, including version negotiation', async t => {
   const h = harness(t, [view(100)]);
   h.connection.start(); await flush();

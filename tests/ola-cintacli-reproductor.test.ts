@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { applyClientTapeDelta, type TapeClientDelta } from '../src/shared/tape-delta.js';
 import { CINTA, type Bifurcacion, type ChunkReq, type ChunkResp, type CintaMeta, type Laguna, type Marcador, type Nivel } from '../src/shared/cinta.js';
 import { PROTOCOL_VERSION, type Tile, type WorldView } from '../src/shared/types.js';
-import { DVR_LIMITS, DvrPlayer, PerfilCinta, leerEscenaArchivo, normalizeViewport, tickDeHistoria, type DvrChunkRequest, type DvrFrameInfo, type DvrMarca, type DvrState, type EscenaArchivo } from '../src/client/dvr-player.js';
+import { DVR_LIMITS, DvrPlayer, PerfilCinta, crearRedCinta, leerEscenaArchivo, normalizeViewport, tickDeHistoria, type DvrChunkRequest, type DvrFrameInfo, type DvrMarca, type DvrState, type EscenaArchivo } from '../src/client/dvr-player.js';
 
 const flush = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
@@ -281,7 +281,7 @@ test('start: sin marcador abre en la historia, en paseo, y no en el borde vivo',
   assert.equal(await h.player.start(), true);
   assert.equal(h.player.enabled, true);
   const primera = h.requests[0]!;
-  assert.equal(primera.nivel, 'auto'); assert.equal(primera.t, tickDeHistoria(0, 240_000)); assert.equal(primera.n, DVR_LIMITS.chunkCount);
+  assert.equal(primera.nivel, 'auto'); assert.equal(primera.t, tickDeHistoria(0, 240_000)); assert.equal(primera.n, 1);
   assert.deepEqual(h.emitted.map(e => e.tick), [239_936]);
   assert.equal(h.emitted[0]!.info.reason, 'start'); assert.equal(h.emitted[0]!.info.nivel, 0); assert.equal(h.emitted[0]!.info.paso, 4);
   assert.equal(h.emitted[0]!.info.discontinuity, true);
@@ -730,9 +730,73 @@ test('setViewport: se fusiona, pide x/y/w/h y refresca el trozo en currentTick s
   assert.equal(h.requests.length >= 1, true);
   const pedido = h.requests[0]!;
   assert.deepEqual([pedido.x, pedido.y, pedido.w, pedido.h], [12, 4, 41, 30]);
+  assert.equal(pedido.n, 1, 'en Paseo la cámara pinta un fotograma antes de precargar');
   assert.equal(pedido.t, 98_400);
   assert.ok(h.emitted.length === 1 && h.emitted[0]!.info.reason === 'refresh' && h.emitted[0]!.info.discontinuity === false && h.emitted[0]!.tick === 98_400);
   h.player.stop();
+});
+
+test('la cámara nueva pinta sin esperar una precarga de la ventana anterior', async () => {
+  const cinta = cintaSintetica({ coberturas: [{ nivel: 0, t0: 0, t1: 480 }], bloque: 100 });
+  let liberarPrecarga: (() => void) | undefined;
+  const pedidos: DvrChunkRequest[] = [], emitidos: WorldView[] = [];
+  const player = new DvrPlayer({
+    metaPollMs: 0, fetchMeta: async () => cinta.meta(),
+    fetchChunk: async req => {
+      pedidos.push(req);
+      if (req.n > 1 && req.x === undefined) await new Promise<void>(resolve => { liberarPrecarga = resolve; });
+      const chunk = cinta.chunk(req);
+      if (chunk.baseFrame) chunk.baseFrame = { ...chunk.baseFrame, originX: req.x };
+      return chunk;
+    },
+    onFrame: frame => emitidos.push(frame),
+  });
+  await player.start();
+  assert.equal(pedidos[0]!.n, 1);
+  const precargaVencida = pedidos[1]!;
+  assert.equal(precargaVencida.n, DVR_LIMITS.chunkCount);
+  const tick = player.currentTick;
+  player.setViewport({ x: 200, y: 100, width: 50, height: 30 });
+  await player.flushViewport();
+  assert.equal(precargaVencida.signal?.aborted, true);
+  assert.equal(emitidos.at(-1)?.originX, 200);
+  assert.equal(player.currentTick, tick);
+  liberarPrecarga!(); await flush();
+  assert.equal(emitidos.length, 2);
+  player.stop();
+});
+
+test('una respuesta de cámara fuera de la ventana pedida no cambia la escena', async () => {
+  const h = harness({ coberturas: [{ nivel: 0, t0: 0, t1: 480 }], bloque: 100 });
+  await h.player.start(); await flush();
+  h.emitted.length = 0;
+  h.holdResponses(true);
+  h.player.setViewport({ x: 20, y: 0, width: 40, height: 30 });
+  const lenta = h.player.flushViewport();
+  h.player.setViewport({ x: 400, y: 300, width: 40, height: 30 });
+  await h.player.flushViewport();
+  h.holdResponses(false); h.release(); await lenta;
+  assert.equal(h.emitted.length, 0);
+  h.player.advance(100); await flush();
+  assert.equal(h.requests.some(req => req.x === 400 && req.y === 300 && req.n === 1), true);
+  assert.equal(h.emitted.length, 1);
+  h.player.stop();
+});
+
+test('el límite de la red de cinta sigue activo con una señal del reproductor', async () => {
+  const red = crearRedCinta({ timeoutMs: 10, fetch: async (_url, init) => new Promise<Response>((_, reject) => {
+    const signal = init?.signal;
+    signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }) });
+  const mantener = setTimeout(() => undefined, 100);
+  try {
+    const control = new AbortController();
+    await assert.rejects(red.fetchChunk({ t: 0, n: 1, signal: control.signal }), { name: 'TimeoutError' });
+    assert.equal(control.signal.aborted, false);
+    const peticion = red.fetchChunk({ t: 0, n: 1, signal: control.signal });
+    control.abort();
+    await assert.rejects(peticion, { name: 'AbortError' });
+  } finally { clearTimeout(mantener); }
 });
 
 test('setViewport antes de start: el primer trozo ya sale con esa cámara y no se repide', async () => {

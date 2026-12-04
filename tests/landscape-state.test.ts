@@ -258,6 +258,7 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
       const objetos = Array.from({ length: 27 }, (_, i) => ({ ...pieza, rol: 'objeto', forma: 0, masa: i + 1 }));
       const vistaRefugio = { ...world, structures: [refugio], lotes: objetos };
       renderer.update(vistaRefugio);
+      renderer.cam.zoom = 54;
       const techo = materialStructureGeometry(refugio).tramos[0].techo;
       const puntoTecho = renderer.worldToScreen((techo.x + techo.w / 2) / 16, (techo.y + 1) / 16);
       renderer.pick(puntoTecho.x, puntoTecho.y);
@@ -265,6 +266,9 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
       const lotes: { ay: number; lote: { masa: number } }[] = [];
       renderer.pushLotes(vistaRefugio, lotes, -5, 8, -5, 8);
       const depositos = lotes.map(l => ({ ay: l.ay, masa: l.lote.masa }));
+      renderer.cam.zoom = 32;
+      const lotesPanorama: unknown[] = [];
+      renderer.pushLotes(vistaRefugio, lotesPanorama, -5, 8, -5, 8);
       const layouts = [[], ['cistern'], ['granary'], ['garden'], ['hearth'], ['frame','roof']].map(parts => building({ components: [...base.components, ...parts] }));
       const emptyTank = building({ components: [...base.components, 'cistern'] }), fullTank = building({ components: [...base.components, 'cistern'], water: .6 });
       const damaged = building({ condition: .1 }), repaired = building({ condition: 1 });
@@ -282,7 +286,7 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
       renderer.reduceMotion = true; renderer.render(0);
       (window as unknown as { stateRenderer: unknown }).stateRenderer = renderer;
       return { grounds: [before,dry,wet,poor,rich,bare,lush,farm,trail].map(p=>p.join(',')), cacheBefore, cacheAfter, treeCount: sprites.length, emptyCount: empty.length,
-        treeHeight, cutaways, bodyContrastPixels, bodySelection, crownSelection, blankSelection, blankCell, overlaySelection, crownCell, roofSelection, materialRoofSelection, depositos, defaultGroundSelection, directedSelection,
+        treeHeight, cutaways, bodyContrastPixels, bodySelection, crownSelection, blankSelection, blankCell, overlaySelection, crownCell, roofSelection, materialRoofSelection, depositos, lotesPanorama: lotesPanorama.length, defaultGroundSelection, directedSelection,
         preserved: preserved === JSON.stringify(forest), layouts: layouts.map(p=>p.join(',')),
         tankDiff: emptyTank.join(',') !== fullTank.join(','), repairDiff: damaged.join(',') !== repaired.join(','), materialDiff: timber.join(',') !== masonry.join(','),
         cropDiff: noCrops.join(',') !== planted.join(','), usesDoNotBurn: idle.join(',') === used.join(','),
@@ -304,6 +308,7 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
     assert.deepEqual(result.roofSelection, { kind: 'tile', x: 3, y: 0 }, 'roof hit selects the building cell instead of the ground behind it');
     assert.deepEqual(result.materialRoofSelection, { kind: 'tile', x: 3, y: 0 }, 'a material roof uses its drawn shape as the hit area');
     assert.deepEqual(result.depositos, [{ ay: 12, masa: 27 }], 'loose lots remain grounded and the installed roof only appears once');
+    assert.equal(result.lotesPanorama, 0, 'cold loose materials do not compete with buildings at map-reading zoom');
     assert.equal(result.preserved, true, 'rendering does not rewrite the authoritative scene');
     assert.equal(new Set(result.layouts).size, 6, 'components and repeated frames change structure silhouettes');
     for (const key of ['tankDiff','repairDiff','materialDiff','cropDiff','usesDoNotBurn','flowMoves','noFlowStable'] as const) assert.equal(result[key], true, key);

@@ -291,7 +291,9 @@ export class Connection {
     if (this.stopped || this.browserOffline) return;
     this.updateStatus(this.retries ? 'offline' : 'connecting');
     try {
-      if (!await this.getWorld() || this.browserOffline) return;
+      // En cinta el primer fotograma y la sesión los comprueba el DVR. El socket
+      // trae su propia base inicial, así que la instantánea HTTP se descartaría.
+      if ((!this.tapeMode && !await this.getWorld()) || this.stopped || this.browserOffline) return;
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
       // `ack=1`: este cliente acusa cada `state` y el servidor nunca le tiene más de uno en vuelo
       // (contrapresión: por un enlace lento recibe menos estados, siempre el más reciente, en vez
@@ -311,7 +313,7 @@ export class Connection {
         if (this.tapeMode) { if (this.transmit({ type: 'suscripcion', intervaloMs: Connection.TAPE_THROTTLE_MS })) this.throttleEnviado = true; }
         else if (this.subscribeMs) this.transmit({ type: 'suscripcion', intervaloMs: this.subscribeMs });
         // La cámara de la URL ya sirvió el primer `state`; repetirla pediría otro igual.
-        if (JSON.stringify(this.viewport) !== this.urlViewport) this.sendViewport();
+        if (!this.tapeMode && JSON.stringify(this.viewport) !== this.urlViewport) this.sendViewport();
         if (this.pending) this.deliver();
       };
       socket.onmessage = (event: MessageEvent<string>) => {

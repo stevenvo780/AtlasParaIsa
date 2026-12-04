@@ -1802,7 +1802,10 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       failed = true; aMedioPaso = !restaurado; salirFatal(75); return;
     }
     if (!restaurado && !duranteOperacion('recargando', () => recargar(motivo, tickObjetivo))) return;
-    if (motor && !restaurado) muestreador?.recuperacion(world, epoca, tickObjetivo);
+    if (motor && !restaurado && muestreador) {
+      const { hilos, gpuEstado } = motor.telemetria();
+      muestreador.recuperacion(world, epoca, tickObjetivo, { motivo, intentos: fallo.intentos, hilosEnEjecucion: hilos, gpuEstado });
+    }
     if (restaurado) {
       console.warn(`El paso ${tickObjetivo} falló (${motivo}); quedó deshecho y el mundo sigue desde el paso ${world.tick}.`);
     }

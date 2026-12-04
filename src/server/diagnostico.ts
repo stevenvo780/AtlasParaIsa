@@ -207,9 +207,15 @@ export class Muestreador {
     return { chunkX: Math.floor(tile.x / CHUNK_SIZE), chunkY: Math.floor(tile.y / CHUNK_SIZE) };
   }
 
-  recuperacion(mundo: World, epoca: number, tickFallido: number): void {
+  recuperacion(mundo: World, epoca: number, tickFallido: number, causa: {
+    motivo: string;
+    intentos: number;
+    hilosEnEjecucion: number;
+    gpuEstado: readonly ('ok' | 'cpu' | 'sin')[];
+  }): void {
     this.registrar(mundo, [{ id: 'motor.recuperacion', gravedad: 'dura', tick: mundo.tick,
-      detalle: 'El motor volvió a la última instantánea verificable.', contexto: { epoca, tickFallido } }]);
+      detalle: 'El motor volvió a la última instantánea verificable.',
+      contexto: { epoca, tickFallido, ...causa } }]);
   }
 
   private registrar(mundo: World, violaciones: Violacion[], region?: RegionRef): void {

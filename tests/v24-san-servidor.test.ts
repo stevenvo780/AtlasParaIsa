@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
@@ -14,12 +14,31 @@ import { type Fotograma, type Suceso, SERIE_CAMPOS } from '../src/shared/fotogra
 import { escalon } from '../src/shared/interruptores.js';
 import type { WorldView } from '../src/shared/types.js';
 import { parseParams } from '../src/world/params.js';
+import { createWorld } from '../src/world/index.js';
 
 function entorno(t: TestContext, valores: Record<string, string>) {
   const previos = Object.keys(valores).map(k => [k, process.env[k]] as const);
   Object.assign(process.env, valores);
   t.after(() => { for (const [k, v] of previos) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
 }
+
+test('V27: la bitácora conserva la causa del paso y el perfil tras recuperar', async t => {
+  const dir = mkdtempSync('/tmp/atlas-v27-diagnostico-');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const world = createWorld(7);
+  const muestreador = new Muestreador({ directorio: dir });
+  muestreador.recuperacion(world, 2, 201, {
+    motivo: 'La barrera de percepción no respondió.', intentos: 1, hilosEnEjecucion: 32, gpuEstado: ['ok', 'cpu'],
+  });
+  await muestreador.vaciar();
+  const entrada = JSON.parse(readFileSync(muestreador.fichero, 'utf8'));
+  assert.equal(entrada.tick, world.tick);
+  assert.equal(entrada.violacion.id, 'motor.recuperacion');
+  assert.deepEqual(entrada.violacion.contexto, {
+    epoca: 2, tickFallido: 201, motivo: 'La barrera de percepción no respondió.',
+    intentos: 1, hilosEnEjecucion: 32, gpuEstado: ['ok', 'cpu'],
+  });
+});
 
 test('B1: expirar sesiones libera mapas y revoca sus SAB sin borrar sesiones activas', () => {
   const flag = () => { const v = new Int32Array(new SharedArrayBuffer(4)); v[0] = 1; return v; };

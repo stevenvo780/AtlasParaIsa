@@ -10,6 +10,10 @@
 > sus runbooks y los bancos de un solo uso se retiraron de main y se conservan en el tag
 > `archivo/campanas-20260922`; las evidencias JSON que produjeron siguen en `docs/evidencia-2026-09-22/`.
 
+## 4 de diciembre de 2026 — candidato V27, continuidad visual
+
+La [revisión V27](REVISION-V27-2026-12-04.md) registra el contraste de cámara sobre el respaldo del día 127 de V26, el diagnóstico de recuperación y el perfil CPU/GPU sobre la misma copia.
+
 ## 3 de diciembre de 2026 — V26 T06, exposición local y mantenimiento
 
 El cambio parte de `79f2071` y usa la Ronda 1 como control histórico. En

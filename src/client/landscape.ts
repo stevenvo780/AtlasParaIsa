@@ -521,7 +521,7 @@ interface GroundChunk extends TerrainRaster { signature: number; stamp: number; 
 /** V24: copas de un trozo (nivel lejano). `canvas` nulo = trozo sin árboles ni cabañas. */
 interface CanopyChunk { sig: string; stamp: number; structureRevision: number; scale: number; canvas: HTMLCanvasElement | null; }
 /** V24: suelo + arbolado de un trozo a `MAP_ART` px/tesela (nivel mapa). */
-interface MapChunk { stamp: number; canvas: HTMLCanvasElement; x: number; y: number; }
+interface MapChunk { signature: string; canvas: HTMLCanvasElement; x: number; y: number; }
 export type LodTier = 'near' | 'far' | 'map';
 interface LayerImage { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; data: ImageData; key: string; x: number; y: number; w: number; h: number; }
 /** V24: con más teselas parcheadas que esto entre dos fotogramas, la imagen de capas se rehace entera. */
@@ -569,9 +569,6 @@ export class Landscape {
   private readonly groundStamp = Object.assign(document.createElement('canvas'), { width: ART, height: ART });
   private readonly groundStampContext = this.groundStamp.getContext('2d')!;
   private readonly groundPixels = this.groundStampContext.createImageData(ART, ART);
-  private readonly restVeil = Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
-  private readonly restVeilContext = this.restVeil.getContext('2d')!;
-  private restVeilPixels: ImageData | null = null;
   private groundMaterials = new WeakMap<Tile, GroundMaterial>();
   private biomeFractions = new WeakMap<Tile, number>();
   private treeForms = new WeakMap<Tile, TreeForm>();
@@ -601,11 +598,11 @@ export class Landscape {
   private gridRevision = 0;
   private gridTilesRef: readonly Tile[] | null = null;
   private bakedSeed: number | undefined;
-  private veilKey = '';
   private gridOriginX = 0;
   private gridOriginY = 0;
   private structuresRef: readonly StructureView[] | undefined | null = null;
   private structureRevision = 0;
+  private footprintRevision = 0;
   private structuredTiles = new Set<number>();
   private sceneProps: SceneProps | null = null;
   private staticPropsCanvas: HTMLCanvasElement | null = null;
@@ -629,6 +626,8 @@ export class Landscape {
   private tileRevision = 0;
   private readonly canopyCache = new BoundedCache<CanopyChunk>(CANOPY_CACHE_LIMIT, chunk => { if (chunk.canvas) chunk.canvas.width = chunk.canvas.height = 0; });
   private readonly mapCache = new BoundedCache<MapChunk>(MAP_CACHE_LIMIT, chunk => { chunk.canvas.width = chunk.canvas.height = 0; });
+  private groundPreview: { key: string; canvas: HTMLCanvasElement } | null = null;
+  private previewNeeded = false;
   private personSprites: BoundedCache<HTMLCanvasElement> | null = null;
   private spriteHits = 0; private spriteDirect = 0; private spriteFresh = 0;
   private communityColors = new Map<string, string>();
@@ -650,7 +649,6 @@ export class Landscape {
   private worldSeed: number | undefined;
   private sceneKey = '';
   /** Identidad de la rejilla retenida. Si no cambia, un paneo no vuelve a pintar la escena. */
-  private sceneGridKey = '';
   private ambientKey = '';
   private eventAccents: EventAccent[] = [];
   private effects = { water: 0, vegetation: 0, rain: 0, events: 0, shadows: 0 };
@@ -959,7 +957,7 @@ export class Landscape {
     this.reparto = null; this.repartoKey = ''; this.migraciones.clear(); this.loteCache.clear();
     this.fertilidadInicial.clear(); this.densidadPorChunk.clear();
 
-    this.sceneKey = ''; this.sceneGridKey = ''; this.ambientKey = ''; this.veilKey = '';
+    this.sceneKey = ''; this.ambientKey = ''; this.groundPreview = null;
     this.sceneProps = null; this.staticPropsOwner = null;
     this.spriteCache.clear(); this.animalCache.clear(); this.personSprites?.clear(); this.hallSlots.clear();
     this.layerImages.data = this.layerImages.legacy = null; this.heatImage = null; this.layerDirty = [];
@@ -1153,11 +1151,10 @@ export class Landscape {
     this.grid = [];
     this.prev = null;
     this.curr = null;
-    this.terrainCache.clear(); this.spriteCache.clear(); this.animalCache.clear(); this.chunks = []; this.gpu?.destroy();
+    this.terrainCache.clear(); this.spriteCache.clear(); this.animalCache.clear(); this.chunks = []; this.groundPreview = null; this.gpu?.destroy();
     for (const slot of this.hallSlots.values()) slot.canvas.width = slot.canvas.height = 0;
     this.hallSlots.clear(); this.sceneProps = null; this.staticPropsOwner = null; if (this.staticPropsCanvas) this.staticPropsCanvas.width = this.staticPropsCanvas.height = 0;
     this.groundStamp.width = this.groundStamp.height = 0;
-    this.restVeil.width = this.restVeil.height = 0;
     this.scene.width = this.scene.height = 0;
     this.labels.width = this.labels.height = 0; this.labels.remove(); this.phaseLayer.remove(); this.rainLayer.remove();
   }
@@ -1190,6 +1187,7 @@ export class Landscape {
         : footprintCells(structure as ExtendedStructure);
       for (const cell of ocupadas) cells.add(cellKey(cell.x, cell.y));
     }
+    if (cells.size !== this.structuredTiles.size || [...cells].some(cell => !this.structuredTiles.has(cell))) this.footprintRevision++;
     this.structuredTiles = cells;
   }
 
@@ -1345,10 +1343,21 @@ export class Landscape {
     return this.grid[localY * this.worldW + localX];
   }
 
-  /** A viewport boundary is not a coastline. Unknown neighbours repeat the edge terrain. */
-  private terrainAt(x: number, y: number): Terrain {
-    const t = this.tileAt(x, y);
-    return t?.terrain ?? this.tileAt(clamp(x, this.originX, this.originX + this.worldW - 1), clamp(y, this.originY, this.originY + this.worldH - 1))?.terrain ?? 'meadow';
+  /** El borde de la ventana puede apoyarse en teselas conocidas fuera del encuadre. */
+  private terrainNeighbour(x: number, y: number): Tile | undefined {
+    return this.tileAt(x, y) ?? this.tileCache?.peek(x, y);
+  }
+
+  private touchesLand(x: number, y: number): boolean {
+    return (this.terrainNeighbour(x, y - 1)?.terrain ?? 'water') !== 'water'
+      || (this.terrainNeighbour(x, y + 1)?.terrain ?? 'water') !== 'water'
+      || (this.terrainNeighbour(x - 1, y)?.terrain ?? 'water') !== 'water'
+      || (this.terrainNeighbour(x + 1, y)?.terrain ?? 'water') !== 'water';
+  }
+
+  private chunkSample(x: number, y: number, startX: number, startY: number): Tile | undefined {
+    const inside = x >= startX && x < startX + CHUNK_ART_TILES && y >= startY && y < startY + CHUNK_ART_TILES;
+    return inside ? this.tileAt(x, y) : this.terrainNeighbour(x, y);
   }
 
   private chunkSignature(startX: number, startY: number): number {
@@ -1356,7 +1365,7 @@ export class Landscape {
     if (this.worldSeed !== undefined) h = Math.imul(h ^ (this.worldSeed | 0), 16777619) >>> 0; // otra semilla = otras vetas
     // Include the one-cell border: a neighbouring coastline change invalidates both chunks.
     for (let y = startY - 1; y <= startY + CHUNK_ART_TILES; y++) for (let x = startX - 1; x <= startX + CHUNK_ART_TILES; x++) {
-      const t = this.tileAt(x, y);
+      const t = this.chunkSample(x, y, startX, startY);
       if (!t) { h = Math.imul(h ^ -1, 16777619) >>> 0; continue; }
       const typeCode = (TERRAIN_SIG[t.terrain] ?? 0) | ((BIOME_SIG[t.biome ?? ''] ?? 0) << 4) | ((FEATURE_SIG[t.feature ?? ''] ?? 0) << 8);
       h = Math.imul(h ^ typeCode, 16777619) >>> 0;
@@ -1457,7 +1466,7 @@ export class Landscape {
   /** Sigue la firma aplazada por un paneo o un zoom, sin ocupar el fotograma. */
   private resumePrep(budgetMs: number): void {
     const pending = this.pendingPrep;
-    if (!pending?.length || budgetMs <= 0 || this.lodTier() === 'map') return;
+    if (!pending?.length || budgetMs <= 0) return;
     const start = performance.now();
     const refs = this.chunkRefs, keys = this.windowChunkKeys;
     const still: { cx: number; cy: number }[] = [];
@@ -1475,7 +1484,7 @@ export class Landscape {
   private chunkTileRefs(x0: number, y0: number): (Tile | undefined)[] {
     const out = new Array<Tile | undefined>((CHUNK_ART_TILES + 2) * (CHUNK_ART_TILES + 2));
     let i = 0;
-    for (let y = y0 - 1; y <= y0 + CHUNK_ART_TILES; y++) for (let x = x0 - 1; x <= x0 + CHUNK_ART_TILES; x++) out[i++] = this.tileAt(x, y);
+    for (let y = y0 - 1; y <= y0 + CHUNK_ART_TILES; y++) for (let x = x0 - 1; x <= x0 + CHUNK_ART_TILES; x++) out[i++] = this.chunkSample(x, y, x0, y0);
     return out;
   }
 
@@ -1525,6 +1534,7 @@ export class Landscape {
       if (chunk && chunk.canvas.width > 0) chunks.push(chunk);
     }
     this.chunks = chunks;
+    this.previewNeeded = !!this.pendingPrep?.length || chunks.length < keys.length;
   }
 
   private bakeChunk(key: string, chunk: GroundChunk | undefined, stamp: number): GroundChunk {
@@ -1645,7 +1655,8 @@ export class Landscape {
     if (!tile.biome) return 1;
     let same = 0;
     for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
-      if (this.tileAt(tile.x + dx, tile.y + dy)?.biome === tile.biome) same++;
+      const neighbour = this.terrainNeighbour(tile.x + dx, tile.y + dy);
+      if (!neighbour || neighbour.biome === tile.biome) same++;
     }
     const fraction = Math.max(.4, same / 4);
     this.biomeFractions.set(tile, fraction);
@@ -1660,7 +1671,7 @@ export class Landscape {
     const owner = this.groundMaterial(tile), samples: GroundMaterial[] = [];
     // Only the immediate 3 × 3 neighbours affect this cell and its one-pixel edges.
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      const neighbour = this.tileAt(x + dx, y + dy);
+      const neighbour = this.terrainNeighbour(x + dx, y + dy);
       samples.push(neighbour ? this.groundMaterial(neighbour) : owner);
     }
     if (owner.water && samples.every(sample => sample.water)) {
@@ -1681,7 +1692,7 @@ export class Landscape {
     const waveX0 = Math.floor(rnd(x, y, 10) * ART), waveY0 = Math.floor(rnd(x, y, 40) * ART);
     const waveX1 = Math.floor(rnd(x, y, 11) * ART), waveY1 = Math.floor(rnd(x, y, 41) * ART);
     const slopeShade = tile.elevation !== undefined
-      ? clamp(Math.round(((this.tileAt(x - 1, y - 1)?.elevation ?? tile.elevation) - (this.tileAt(x + 1, y + 1)?.elevation ?? tile.elevation)) * 32), -7, 7)
+      ? clamp(Math.round(((this.terrainNeighbour(x - 1, y - 1)?.elevation ?? tile.elevation) - (this.terrainNeighbour(x + 1, y + 1)?.elevation ?? tile.elevation)) * 32), -7, 7)
       : 0;
     const pixel = newFieldPixel();
     const data = this.groundPixels.data;
@@ -2170,18 +2181,24 @@ export class Landscape {
     if (tier === 'map') {
       ctx.fillStyle = '#425f50'; ctx.fillRect(0, 0, cw, ch);
       this.drawMapChunks(ctx);
-    } else if (!accelerated) {
-      ctx.fillStyle = '#425f50'; ctx.fillRect(0, 0, cw, ch);
-      ctx.imageSmoothingEnabled = false;
-      for (const chunk of this.chunks) {
-        if (chunk.canvas.width === 0) continue; // expulsado de la caché: nunca rompe el bucle de dibujo
-        const x = Math.round((this.cssW/2+(chunk.x-this.cam.x)*this.cam.zoom)*this.dpr);
-        const y = Math.round((this.cssH/2+(chunk.y-this.cam.y)*this.cam.zoom)*this.dpr);
-        const x1 = Math.round((this.cssW/2+(chunk.x+CHUNK_ART_TILES-this.cam.x)*this.cam.zoom)*this.dpr);
-        const y1 = Math.round((this.cssH/2+(chunk.y+CHUNK_ART_TILES-this.cam.y)*this.cam.zoom)*this.dpr);
-        if (x1 < 0 || y1 < 0 || x > cw || y > ch) continue;
-        // V24: lejos (menos de 1 px de pantalla por px de arte) se copia una versión reducida a la escala de la pantalla.
-        ctx.drawImage(tier === 'far' ? this.reducedTerrain(chunk, x1 - x) : chunk.canvas,x,y,x1-x,y1-y); this.drawCalls++;
+    } else {
+      if (!accelerated) { ctx.fillStyle = '#425f50'; ctx.fillRect(0, 0, cw, ch); }
+      if (this.previewNeeded) {
+        this.drawGroundPreview(ctx, CHUNK_ART_TILES,
+          new Set(this.chunks.filter(chunk => chunk.canvas.width > 0).map(chunk => chunk.key)));
+      }
+      if (!accelerated) {
+        ctx.imageSmoothingEnabled = false;
+        for (const chunk of this.chunks) {
+          if (chunk.canvas.width === 0) continue;
+          const x = Math.round((this.cssW/2+(chunk.x-this.cam.x)*this.cam.zoom)*this.dpr);
+          const y = Math.round((this.cssH/2+(chunk.y-this.cam.y)*this.cam.zoom)*this.dpr);
+          const x1 = Math.round((this.cssW/2+(chunk.x+CHUNK_ART_TILES-this.cam.x)*this.cam.zoom)*this.dpr);
+          const y1 = Math.round((this.cssH/2+(chunk.y+CHUNK_ART_TILES-this.cam.y)*this.cam.zoom)*this.dpr);
+          if (x1 < 0 || y1 < 0 || x > cw || y > ch) continue;
+          // Lejos se copia una versión reducida a la escala de la pantalla.
+          ctx.drawImage(tier === 'far' ? this.reducedTerrain(chunk, x1 - x) : chunk.canvas,x,y,x1-x,y1-y); this.drawCalls++;
+        }
       }
     }
 
@@ -2203,21 +2220,19 @@ export class Landscape {
       if (tier === 'near') {
         // Las imágenes de capas del nivel lejano no se mantienen de cerca: se rehacen al volver a alejar.
         if (this.layerImages) { this.layerDirty.length = 0; this.layerImages.data = this.layerImages.legacy = null; this.heatImage = null; }
-        this.drawScene(world, people, animals, t);
-
-        // Volcado nítido de la escena al panel.
-        const scale = (this.cam.zoom / ART) * this.dpr;
-        const originX = (this.cssW / 2 + (this.originX - this.cam.x) * this.cam.zoom) * this.dpr;
-        const originY = (this.cssH / 2 + (this.originY - this.cam.y) * this.cam.zoom) * this.dpr;
-        ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(
-          this.scene,
-          Math.round(originX),
-          Math.round(originY),
-          Math.round(this.scene.width * scale),
-          Math.round(this.scene.height * scale),
-        );
-        this.drawCalls++;
+        const bounds = this.sceneBounds();
+        const { x0, x1, y0, y1 } = bounds;
+        this.drawScene(world, people, animals, t, bounds);
+        if (x1 >= x0 && y1 >= y0) {
+          // Al cambiar el tamaño de la ventana, la misma zona mantiene el mismo rectángulo de muestreo.
+          const a = this.worldToScreen(x0, y0), b = this.worldToScreen(x1 + 1, y1 + 1);
+          const left = Math.round(a.x * this.dpr), top = Math.round(a.y * this.dpr);
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(this.scene, (x0 - this.originX) * ART, (y0 - this.originY) * ART,
+            (x1 - x0 + 1) * ART, (y1 - y0 + 1) * ART,
+            left, top, Math.round(b.x * this.dpr) - left, Math.round(b.y * this.dpr) - top);
+          this.drawCalls++;
+        }
       } else {
         // V24: lejos no hay lienzo de escena a 16 px/tesela (decenas de megapíxeles): todo va directo al panel.
         if (this.scene.width > 1) { this.scene.width = this.scene.height = 1; this.sceneKey = ''; }
@@ -2230,16 +2245,15 @@ export class Landscape {
     }
   }
 
-  private drawScene(world: WorldView, people: RenderPerson[], animals: RenderAnimal[], t: number): void {
-    const g = this.sceneCtx;
+  private sceneBounds(): ViewBounds {
+    const v = this.visibleBounds();
+    return { x0: Math.max(this.originX, v.x0), x1: Math.min(this.originX + this.worldW - 1, v.x1),
+      y0: Math.max(this.originY, v.y0), y1: Math.min(this.originY + this.worldH - 1, v.y1) };
+  }
 
-    // Ventana visible en tiles (con holgura para copas altas).
-    const halfW = this.cssW / this.cam.zoom / 2;
-    const halfH = this.cssH / this.cam.zoom / 2;
-    const vx0 = Math.max(this.originX, Math.floor(this.cam.x - halfW) - 1);
-    const vx1 = Math.min(this.originX + this.worldW - 1, Math.ceil(this.cam.x + halfW) + 1);
-    const vy0 = Math.max(this.originY, Math.floor(this.cam.y - halfH) - 3);
-    const vy1 = Math.min(this.originY + this.worldH - 1, Math.ceil(this.cam.y + halfH) + 3);
+  private drawScene(world: WorldView, people: RenderPerson[], animals: RenderAnimal[], t: number, bounds = this.sceneBounds()): void {
+    const g = this.sceneCtx;
+    const { x0, x1, y0, y1 } = bounds;
     // Quien se desliza entre dos ticks rehace lo visible cada fotograma. Si nadie se mueve, la rejilla
     // retenida se pinta una vez y el paneo solo mueve el volcado; la pose (8/s) refresca lo que se ve.
     const glide = people.some(person => person.moving) || animals.some(animal => animal.moving);
@@ -2247,21 +2261,14 @@ export class Landscape {
     const selectedBody = this.selection?.kind === 'animal' ? this.selection.id : '';
     const selectedTile = this.selection?.kind === 'tile' ? this.selection : null;
     const far = this.cam.zoom < FAR_ZOOM; // solo en llamadas directas (pruebas): `render` usa `drawFar` lejos
-    const gridId = `${this.originX}:${this.originY}:${this.worldW}:${this.worldH}:${this.gridRevision}:${this.propsRevision}:${this.structureRevision}:${this.vivasKey}:${[...(this.activeLayers ?? [])].join(',')}:${this.layer}:${this.capaCalor ?? ''}:${far ? 'far' : 'near'}:${this.cam.zoom >= DETAIL_ZOOM}`;
-    const sceneKey = glide
-      ? `${gridId}:${this.sceneRevision}:${vx0}:${vx1}:${vy0}:${vy1}:${pose}:${selectedBody}:${selectedTile?.x}:${selectedTile?.y}`
-      : `${gridId}:${this.sceneRevision}:${pose}:${selectedBody}:${selectedTile?.x}:${selectedTile?.y}`;
+    const regiones = this.activeLayers?.has('activeRegions') ? this.vivasKey : '';
+    const gridId = `${this.originX}:${this.originY}:${this.worldW}:${this.worldH}:${this.gridRevision}:${this.propsRevision}:${this.structureRevision}:${regiones}:${[...(this.activeLayers ?? [])].join(',')}:${this.layer}:${this.capaCalor ?? ''}:${far ? 'far' : 'near'}:${this.cam.zoom >= DETAIL_ZOOM}`;
+    const sceneKey = `${gridId}:${this.sceneRevision}:${x0}:${x1}:${y0}:${y1}:${pose}:${selectedBody}:${selectedTile?.x}:${selectedTile?.y}`;
     // V24: el lienzo de escena (16 px/tesela sobre la ventana) solo vive en el nivel cercano.
     const sceneW = Math.max(1, this.worldW * ART), sceneH = Math.max(1, this.worldH * ART);
-    if (this.scene.width !== sceneW || this.scene.height !== sceneH) { this.scene.width = sceneW; this.scene.height = sceneH; this.sceneCtx.imageSmoothingEnabled = false; this.sceneKey = ''; this.sceneGridKey = ''; }
+    if (this.scene.width !== sceneW || this.scene.height !== sceneH) { this.scene.width = sceneW; this.scene.height = sceneH; this.sceneCtx.imageSmoothingEnabled = false; this.sceneKey = ''; }
     if (sceneKey === this.sceneKey) return;
-    const paintAll = !glide && this.sceneGridKey !== gridId;
-    this.sceneGridKey = gridId;
     this.sceneKey = sceneKey;
-    const x0 = paintAll ? this.originX : vx0;
-    const x1 = paintAll ? this.originX + this.worldW - 1 : vx1;
-    const y0 = paintAll ? this.originY : vy0;
-    const y1 = paintAll ? this.originY + this.worldH - 1 : vy1;
     this.perf.sceneBuilds++;
     // V24: solo se borra lo que se va a volcar (lo visible con la holgura de copas); el resto del lienzo nunca se ve.
     {
@@ -2426,9 +2433,6 @@ export class Landscape {
         if (tile) this.drawLayerCell(g, tile, x * ART, y * ART);
       }
     }
-    // M10: un velo tenue sobre las zonas en reposo (el servidor no las simula ahora; se ve su estado
-    // guardado o una vista previa). Sin `regionesVivas` no se vela nada: no se sabe.
-    if (this.vivas) this.drawRestVeil(g, x0, x1, y0, y1);
     g.restore();
   }
 
@@ -2582,39 +2586,6 @@ export class Landscape {
       }
     }
     g.restore();
-  }
-
-  /** M10: velo de las regiones en reposo (una máscara de 1 px por celda, suavizada al escalar). */
-  private drawRestVeil(g: CanvasRenderingContext2D, x0: number, x1: number, y0: number, y1: number): void {
-    if (!this.vivas) return;
-      // One mask pixel per cell, plus a one-cell halo so a region crossing the
-      // visible edge blends against its real neighbours. Reuse the mask storage.
-      const maskX = x0 - 1, maskY = y0 - 1;
-      const maskW = x1 - x0 + 3, maskH = y1 - y0 + 3;
-      let resized = false;
-      if (this.restVeil.width < maskW || this.restVeil.height < maskH || !this.restVeilPixels) {
-        this.restVeil.width = Math.max(this.restVeil.width, maskW);
-        this.restVeil.height = Math.max(this.restVeil.height, maskH);
-        this.restVeilPixels = this.restVeilContext.createImageData(this.restVeil.width, this.restVeil.height);
-        resized = true;
-      }
-      // V22: la máscara solo depende de la rejilla, las regiones vivas y los límites: no se rehace 60×/s.
-      const veilKey = `${this.gridRevision}:${this.vivasKey}:${x0}:${x1}:${y0}:${y1}`;
-      if (resized || veilKey !== this.veilKey) {
-        this.veilKey = veilKey;
-        const mask = this.restVeilPixels.data;
-        const stride = this.restVeil.width;
-        for (let y = 0; y < maskH; y++) for (let x = 0; x < maskW; x++) {
-          const worldX = maskX + x, worldY = maskY + y;
-          const offset = (y * stride + x) * 4;
-          mask[offset] = 24; mask[offset + 1] = 38; mask[offset + 2] = 32;
-          mask[offset + 3] = this.tileAt(worldX, worldY) && !this.vivas.has(claveRegion(worldX, worldY)) ? 87 : 0;
-        }
-        this.restVeilContext.putImageData(this.restVeilPixels, 0, 0, 0, 0, maskW, maskH);
-      }
-      g.save(); g.imageSmoothingEnabled = true;
-      g.drawImage(this.restVeil, 0, 0, maskW, maskH, maskX * ART, maskY * ART, maskW * ART, maskH * ART);
-      g.restore();
   }
 
   /* ----------------- V22: cachés de escena (60 fps lejos) ---------------- */
@@ -2896,12 +2867,7 @@ export class Landscape {
 
   private drawReeds(g: CanvasRenderingContext2D, x: number, y: number, ox: number, oy: number, t: number): void {
     // Sólo en el agua que toca tierra: la orilla es donde crece el junco.
-    const touches =
-      this.terrainAt(x, y - 1) !== 'water' ||
-      this.terrainAt(x, y + 1) !== 'water' ||
-      this.terrainAt(x - 1, y) !== 'water' ||
-      this.terrainAt(x + 1, y) !== 'water';
-    if (!touches) return;
+    if (!this.touchesLand(x, y)) return;
     const n = Math.floor(rnd(x, y, 810) * 4);
     for (let i = 0; i < n; i++) {
       const rx = ox + 2 + Math.floor(rnd(x, y, 830 + i) * (ART - 4));
@@ -3110,7 +3076,6 @@ export class Landscape {
     this.drawLotesCalientes(ctx, world, x0, x1, y0, y1, tier, t);
     this.drawLayerImage(ctx, 'legacy'); // los datos clásicos quedan visibles sobre el arbolado, como de cerca
     this.layerDirty.length = 0;
-    if (this.vivas) this.drawRestVeil(ctx, x0, x1, y0, y1);
     // Cuerpos: Y-ordenados (el de más al sur, encima).
     const bodies: (RenderPerson | RenderAnimal)[] = [];
     this.visibleAnimals = 0;
@@ -3168,6 +3133,57 @@ export class Landscape {
     return canvas;
   }
 
+  private coarseGround(tile: Tile): RGB {
+    if (tile.terrain === 'water') return this.touchesLand(tile.x, tile.y) ? P.water : P.waterDeep;
+    if (tile.terrain === 'shelter') return P.shelterGround;
+    if ((tile.paved ?? 0) >= .5) return P.stone;
+    const m = this.groundMaterial(tile);
+    let color = mix(m.mat?.colores[0] ?? m.soil, m.leaf, m.cover);
+    if (cropStage(tile) !== null) color = mix(color, P.amber, .35);
+    return (tile.traffic ?? 0) >= .25 ? mix(color, P.soilLight, .5) : color;
+  }
+
+  /** Suelo de una tesela por píxel mientras llegan los rasterizados detallados.
+   * La transparencia en los trozos ya listos deja pasar su suelo, también con WebGL. */
+  private drawGroundPreview(ctx: CanvasRenderingContext2D, blockSize: number, ready: ReadonlySet<string>): void {
+    if (!this.groundBaked) return;
+    const view = this.visibleBounds();
+    const x0 = Math.max(this.originX, view.x0), y0 = Math.max(this.originY, view.y0);
+    const x1 = Math.min(this.originX + this.worldW, view.x1 + 1), y1 = Math.min(this.originY + this.worldH, view.y1 + 1);
+    const width = x1 - x0, height = y1 - y0;
+    if (width <= 0 || height <= 0) return;
+    const missing: [number, number][] = [];
+    for (let by = Math.floor(y0 / blockSize); by <= Math.floor((y1 - 1) / blockSize); by++) {
+      for (let bx = Math.floor(x0 / blockSize); bx <= Math.floor((x1 - 1) / blockSize); bx++) {
+        if (!ready.has(`${bx}:${by}`)) missing.push([bx * blockSize, by * blockSize]);
+      }
+    }
+    if (!missing.length) return;
+    const key = `${this.gridRevision}:${this.tileRevision}:${this.paleta.version}:${x0}:${y0}:${x1}:${y1}:${blockSize}:${missing.join(';')}`;
+    if (this.groundPreview?.key !== key) {
+      const canvas = this.groundPreview?.canvas ?? document.createElement('canvas');
+      if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+      const preview = canvas.getContext('2d')!;
+      const pixels = preview.createImageData(width, height);
+      for (const [bx, by] of missing) {
+        const xe = Math.min(x1, bx + blockSize), ye = Math.min(y1, by + blockSize);
+        for (let y = Math.max(y0, by); y < ye; y++) for (let x = Math.max(x0, bx); x < xe; x++) {
+          const tile = this.tileAt(x, y);
+          if (!tile) continue;
+          const color = this.coarseGround(tile), offset = ((y - y0) * width + x - x0) * 4;
+          pixels.data[offset] = color.r; pixels.data[offset + 1] = color.g; pixels.data[offset + 2] = color.b; pixels.data[offset + 3] = 255;
+        }
+      }
+      preview.putImageData(pixels, 0, 0);
+      this.groundPreview = { key, canvas };
+    }
+    const a = this.worldToScreen(x0, y0), b = this.worldToScreen(x1, y1);
+    const x = Math.round(a.x * this.dpr), y = Math.round(a.y * this.dpr);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(this.groundPreview.canvas, x, y, Math.round(b.x * this.dpr) - x, Math.round(b.y * this.dpr) - y);
+    this.drawCalls++;
+  }
+
   /** Copas y cabañas de un trozo de 8×8 a la escala de la pantalla (≤ 1 px de arte, en octavos), cacheadas por contenido. */
   private drawCanopy(g: CanvasRenderingContext2D, x0: number, x1: number, y0: number, y1: number, k: number): void {
     const scale = k >= 1 ? 1 : Math.max(.25, Math.ceil(k * 8) / 8);
@@ -3182,7 +3198,7 @@ export class Landscape {
       const key = `${cx}:${cy}`, stamp = this.chunkStamp.get(key);
       if (stamp === undefined) continue;
       let entry = this.canopyCache.get(key);
-      if (!entry || entry.stamp !== stamp || entry.structureRevision !== this.structureRevision || (entry.scale !== scale && this.zoomSettled)) {
+      if (!entry || entry.stamp !== stamp || entry.structureRevision !== this.footprintRevision || (entry.scale !== scale && this.zoomSettled)) {
         if (!syncCanopy && performance.now() - start > BAKE_BUDGET_MS) { /* la anterior, o ninguna, hasta el fotograma siguiente */ }
         else entry = this.buildCanopy(key, cx * CHUNK_ART_TILES, cy * CHUNK_ART_TILES, entry && !this.zoomSettled ? entry.scale : scale, stamp, entry);
       }
@@ -3202,9 +3218,9 @@ export class Landscape {
       const tree = this.treeSprite(tile);
       if (tree) { sprites.push(tree); sig += `${x},${y}:${formKey(tree.tree)};`; }
     }
-    const result: CanopyChunk = entry ?? { sig: '', stamp, structureRevision: this.structureRevision, scale, canvas: null };
+    const result: CanopyChunk = entry ?? { sig: '', stamp, structureRevision: this.footprintRevision, scale, canvas: null };
     const sameScale = result.scale === scale;
-    result.stamp = stamp; result.structureRevision = this.structureRevision; result.scale = scale;
+    result.stamp = stamp; result.structureRevision = this.footprintRevision; result.scale = scale;
     if (entry && entry.sig === sig && sameScale) return entry;
     result.sig = sig;
     if (!sprites.length) { if (result.canvas) result.canvas.width = result.canvas.height = 0; result.canvas = null; }
@@ -3236,26 +3252,28 @@ export class Landscape {
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     const zoom = this.cam.zoom, dpr = this.dpr, per = MAP_BLOCK / CHUNK_ART_TILES;
+    const drawn = new Set<string>();
     for (let by = by0; by <= by1; by++) for (let bx = bx0; bx <= bx1; bx++) {
-      // Sello del bloque: el mayor de sus trozos (los sellos solo crecen) y cuántos hay.
-      let stamp = 0, present = 0;
+      // A clipped block can retain its largest stamp and still lose a different tile chunk.
+      const stamps: number[] = [];
       for (let cy = by * per; cy < (by + 1) * per; cy++) for (let cx = bx * per; cx < (bx + 1) * per; cx++) {
-        const value = this.chunkStamp.get(`${cx}:${cy}`);
-        if (value !== undefined) { present++; if (value > stamp) stamp = value; }
+        stamps.push(this.chunkStamp.get(`${cx}:${cy}`) ?? 0);
       }
-      if (!present) continue;
-      const key = `${bx}:${by}`, version = stamp * 64 + present;
+      if (!stamps.some(Boolean)) continue;
+      const key = `${bx}:${by}`, signature = `${this.footprintRevision}:${this.paleta.version}:${stamps.join(',')}`;
       let block = this.mapCache.get(key);
-      if ((!block || block.stamp !== version) && performance.now() - start < BAKE_BUDGET_MS) block = this.buildMapBlock(key, bx * MAP_BLOCK, by * MAP_BLOCK, version, block);
+      if ((!block || block.signature !== signature) && performance.now() - start < BAKE_BUDGET_MS) block = this.buildMapBlock(key, bx * MAP_BLOCK, by * MAP_BLOCK, signature, block);
       if (!block || block.canvas.width === 0) continue;
       const x = Math.round((this.cssW / 2 + (block.x - this.cam.x) * zoom) * dpr), y = Math.round((this.cssH / 2 + (block.y - this.cam.y) * zoom) * dpr);
       const xe = Math.round((this.cssW / 2 + (block.x + MAP_BLOCK - this.cam.x) * zoom) * dpr), ye = Math.round((this.cssH / 2 + (block.y + MAP_BLOCK - this.cam.y) * zoom) * dpr);
       ctx.drawImage(block.canvas, x, y, xe - x, ye - y); this.drawCalls++;
+      drawn.add(key);
     }
     ctx.restore();
+    if (drawn.size < (bx1 - bx0 + 1) * (by1 - by0 + 1)) this.drawGroundPreview(ctx, MAP_BLOCK, drawn);
   }
 
-  private buildMapBlock(key: string, x0: number, y0: number, stamp: number, block: MapChunk | undefined): MapChunk {
+  private buildMapBlock(key: string, x0: number, y0: number, signature: string, block: MapChunk | undefined): MapChunk {
     const size = MAP_BLOCK * MAP_ART;
     const canvas = block && block.canvas.width > 0 ? block.canvas : Object.assign(document.createElement('canvas'), { width: size, height: size });
     const c = canvas.getContext('2d')!;
@@ -3269,18 +3287,8 @@ export class Landscape {
       const x = x0 + tx, y = y0 + ty, tile = this.tileAt(x, y);
       if (!tile) continue;
       const px0 = tx * MAP_ART, py0 = ty * MAP_ART;
-      if (tile.terrain === 'water') {
-        const shore = this.tileAt(x - 1, y)?.terrain === 'meadow' || this.tileAt(x + 1, y)?.terrain === 'meadow' || this.tileAt(x, y - 1)?.terrain === 'meadow' || this.tileAt(x, y + 1)?.terrain === 'meadow';
-        put(px0, py0, MAP_ART, MAP_ART, shore ? P.water : P.waterDeep);
-        continue;
-      }
-      const m = this.groundMaterial(tile);
-      let base = mix(m.mat?.colores[0] ?? m.soil, m.leaf, m.cover);
-      if (cropStage(tile) !== null) base = mix(base, P.amber, .35);
-      if ((tile.paved ?? 0) >= .5) base = P.stone; else if ((tile.traffic ?? 0) >= .25) base = mix(base, P.soilLight, .5);
-      if (tile.terrain === 'shelter') base = P.shelterGround;
-      put(px0, py0, MAP_ART, MAP_ART, base);
-      if (this.structuredTiles.has(cellKey(x, y))) continue;
+      put(px0, py0, MAP_ART, MAP_ART, this.coarseGround(tile));
+      if (tile.terrain === 'water' || this.structuredTiles.has(cellKey(x, y))) continue;
       const form = tile.terrain !== 'shelter' ? this.treeForms.get(tile) : undefined;
       if (form) {
         // Árbol agregado: copa de 3×3 con un píxel de luz; el tronco asoma debajo.
@@ -3290,8 +3298,8 @@ export class Landscape {
     }
     c.putImageData(image, 0, 0);
     this.perf.mapChunkBuilds++;
-    if (block && block.canvas === canvas) { block.stamp = stamp; return block; }
-    const fresh: MapChunk = { stamp, canvas, x: x0, y: y0 };
+    if (block && block.canvas === canvas) { block.signature = signature; return block; }
+    const fresh: MapChunk = { signature, canvas, x: x0, y: y0 };
     this.mapCache.set(key, fresh);
     return fresh;
   }
@@ -3306,7 +3314,8 @@ export class Landscape {
     const legacy = which === 'legacy' ? this.layer : 'none';
     if ((which === 'data' ? !layers.length : legacy === 'none') || !this.worldW || !this.worldH) { this.layerImages[which] = null; return; }
     const v23Key = layers.some(meta => meta.id === 'hilos') ? this.repartoKey : '', aireKey = layers.some(meta => meta.id === 'aire') ? this.aireKey : '';
-    const key = `${which === 'data' ? layers.map(meta => meta.id).join(',') : legacy}:${this.gridRevision}:${this.vivasKey}:${this.worldSeed}:${this.originX}:${this.originY}:${this.worldW}:${this.worldH}:${v23Key}:${aireKey}`;
+    const regiones = layers.some(meta => meta.id === 'activeRegions') ? this.vivasKey : '';
+    const key = `${which === 'data' ? layers.map(meta => meta.id).join(',') : legacy}:${this.gridRevision}:${regiones}:${this.worldSeed}:${this.originX}:${this.originY}:${this.worldW}:${this.worldH}:${v23Key}:${aireKey}`;
     const colors = layers.map(meta => hexRgb(meta.color)), base = Math.min(.36, .7 / Math.sqrt(Math.max(1, layers.length)));
     const legacyColor = legacy === 'moisture' ? P.waterShallow : P.amber;
     const paint = (img: LayerImage, tile: Tile): void => {

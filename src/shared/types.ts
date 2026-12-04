@@ -154,7 +154,7 @@ export interface WorldView {
   instanceId?: string;
   /** M10: claves «cx,cy» (regiones de 16 × 16) que el servidor simula ahora dentro de esta ventana; el resto
    * de las teselas recibidas son estado guardado o vista previa. La añade el servidor, como `instanceId`;
-   * como mucho 35 claves. Ausente = no se sabe (no se vela nada). */
+   * como mucho 35 claves. Ausente = no se conoce la residencia de estas regiones. */
   regionesVivas?: string[];
   demography?: { deaths: number; causes: Record<string, number>; recent: { id: string; name: string; generation: number; parents: string[]; bornAt: number; diedAt: number; cause: string }[] };
 }

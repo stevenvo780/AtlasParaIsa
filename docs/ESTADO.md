@@ -21,6 +21,8 @@ Steven autorizó la fusión y publicación de **V26** con el perfil de máximo r
 | Verificación en vivo | Dominio, LAN y VPN `200`, `/api/cinta/meta` sin sesión `401`. A los 64 s: `ok`, tick 4.606, `76,4 Hz`, ambas GPU `ok`. A las 24 h (04-dic 09:29 -05): tick 305.483 (día 127), `2,37 Hz` (media 3,5 Hz), RSS 11 GiB, 0 reinicios del servicio y estado **`degradado`** por **1 recuperación del motor**. El paso 244.921 falló a las 04:56 UTC del 4 de diciembre. El mundo volvió a 244.800 y siguió. La causa quedó sin determinar con los registros disponibles. |
 | Vuelta atrás | Copiar `~/.config/atlas-para-isa/publicacion-v25-8cbe455.env` sobre `publicacion-v24.env` y reiniciar el servicio; el mundo V25 quedó intacto. No arrancar ambos en paralelo. |
 
+El [seguimiento pospublicación](REVISION-POSTPUBLICACION-V26.md) compara los días simulados 14, 93 y 127 de esta ejecución y documenta la verificación del visor sobre el último respaldo.
+
 ## Anteriores, conservados
 
 ### V25 (mundo del 2 al 3 de diciembre de 2026, en la torre)

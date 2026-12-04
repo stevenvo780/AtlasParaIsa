@@ -9,7 +9,7 @@
 import type { Tile } from '../shared/types.js';
 import type { StructureView } from '../shared/life.js';
 import { brilloTermico, colorCuerpoNegro, colorTermico, hash3, type Rgb } from './terrain-field.js';
-import { formaDeCodigo } from '../shared/materia.js';
+import { formaDeCodigo, type Forma } from '../shared/materia.js';
 import type { LoteVisible } from '../shared/vistas-v23.js';
 
 export interface FootprintCell { x: number; y: number }
@@ -523,95 +523,80 @@ export interface StructureSurface {
   culture?: { sharing: number; stewardship: number; openness: number };
 }
 
-/** Cubierta abierta de una obra material compacta, del mismo tamaño que su huella. */
-export function paintMaterialShelter(g: CanvasRenderingContext2D, forma: number, color: string, worn: boolean): void {
-  const pieza = formaDeCodigo(forma);
-  const ancho = Math.max(12, Math.min(22, Math.round(Math.sqrt(pieza.largo * pieza.ancho) * ART + 2)));
-  const izq = Math.floor((32 - ancho) / 2);
-  const alero = worn ? 17 : 15;
-  const alto = Math.max(4, Math.min(7, Math.round(pieza.grueso * ART + 3)));
+/** Una placa portante se lee como cubierta abierta dentro de su celda. */
+function paintMaterialShelter(g: CanvasRenderingContext2D, pieza: Forma, x: number, base: number, color: string, condition: number): void {
+  const ancho = Math.max(4, Math.min(ART, Math.round(Math.sqrt(pieza.largo * pieza.ancho) * ART)));
+  const izq = x * ART + Math.floor((ART - ancho) / 2);
+  const alero = base - 8 + Math.round((1 - condition) * 3);
+  const alto = Math.max(2, Math.min(5, Math.round(pieza.grueso * ART + 2)));
   const techo = alero - alto;
 
-  px(g, izq - 1, 27, ancho + 2, 3, K.shadow);
-  for (const x of [izq + 2, izq + ancho - 4]) {
-    px(g, x - 1, 26, 4, 2, K.stoneShade);
-    px(g, x, alero - 1, 2, 28 - alero, K.timber);
-    px(g, x, alero + 1, 1, 25 - alero, K.timberLight);
+  px(g, izq, base - 1, ancho, 2, K.shadow);
+  for (const poste of [izq + 1, izq + ancho - 2]) {
+    px(g, poste, alero, 1, base - alero, color);
+    px(g, poste, alero, 1, base - alero, K.shadow);
   }
-  px(g, izq + 2, techo - 1, ancho - 4, 1, K.door);
   for (let fila = 0; fila < alto; fila++) {
-    const borde = fila < 2 ? 2 - fila : 0;
+    const borde = fila === 0 ? 1 : 0;
     px(g, izq + borde, techo + fila, ancho - 2 * borde, 1, color);
     if (fila % 2 === 0) px(g, izq + borde, techo + fila, ancho - 2 * borde, 1, 'rgba(255,243,205,.24)');
   }
-  px(g, izq, alero, ancho, 2, K.timber);
-  px(g, izq + 1, alero, ancho - 2, 1, 'rgba(255,243,205,.20)');
+  px(g, izq, alero, ancho, 1, color);
+  px(g, izq, alero, ancho, 1, K.shadow);
+  for (let i = 0; i < Math.round((1 - condition) * 4); i++) {
+    px(g, izq + 1 + hash3(x, base, i) % (ancho - 2), techo + i % alto, 1, 1, K.shadow);
+  }
+}
+
+function paintPiezaColocada(g: CanvasRenderingContext2D, pz: LoteVisible, color: string): void {
+  const f = formaDeCodigo(pz.forma);
+  const w = Math.max(3, Math.min(ART - 4, Math.round(f.largo * ART)));
+  const h = Math.max(2, Math.min(6, Math.round(f.grueso * ART) + 2));
+  const ox = pz.x * ART + Math.round((ART - w) / 2), base = pz.y * ART + 13;
+  px(g, ox, base - 1, w, 2, K.shadow);
+  px(g, ox, base - 1 - h, w, h, color);
+  px(g, ox, base - 1 - h, w, 1, 'rgba(255,243,205,.25)');
 }
 
 /** Solo las piezas realmente colocadas de una obra en curso: un bloque por pieza, con su forma y sustancia, sin tejado ni muros inventados. */
 export function paintPiezasColocadas(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string): void {
-  for (const pz of s.piezas ?? []) {
-    const f = formaDeCodigo(pz.forma);
-    const w = Math.max(3, Math.min(ART - 4, Math.round(f.largo * ART))), h = Math.max(2, Math.min(6, Math.round(f.grueso * ART) + 2));
-    const ox = pz.x * ART + Math.round((ART - w) / 2), base = pz.y * ART + 13;
-    g.fillStyle = 'rgba(20,34,26,.28)'; g.fillRect(ox, base - 1, w, 2);
-    g.fillStyle = colorDe(pz.principal); g.fillRect(ox, base - 1 - h, w, h);
-    g.fillStyle = 'rgba(255,243,205,.25)'; g.fillRect(ox, base - 1 - h, w, 1);
-  }
+  for (const pz of s.piezas ?? []) paintPiezaColocada(g, pz, colorDe(pz.principal));
 }
 
 /**
- * Una obra desde sus piezas reales (V26): por cada celda de la huella, cimiento, muro y cubierta con el color
- * de la sustancia principal de sus piezas. `condition` continua: grietas ∝ desgaste, tejado hundido si < 0,3
- * y montón de piezas en el suelo si la obra ya es ruina. Hogar solo si una pieza está caliente.
- * Dibuja en coordenadas de arte del mundo (celda = 16 px), como `paintModularHall`.
+ * La proyección material da formas y celdas, sin orientación ni componentes de edificio.
+ * Mostramos una cubierta abierta si hay placa y conservamos las piezas restantes a ras de suelo.
+ * La fase decide si queda cubierta. La condición solo cambia su desgaste visible.
  */
 export function paintStructureFromPieces(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string): void {
-  const cells = footprintCells(s);
-  const piezas = s.piezas ?? [];
-  const condition = clamp01(s.condition);
-  const ruina = s.faseObra?.enRuinas || condition < 0.15 && s.faseObra?.terminada !== false;
+  if (s.faseObra?.enRuinas || s.faseObra?.terminada === false) {
+    paintPiezasColocadas(g, s, colorDe);
+    return;
+  }
   const porCelda = new Map<string, LoteVisible[]>();
-  for (const pz of piezas) { const k = `${pz.x},${pz.y}`; const l = porCelda.get(k) ?? []; l.push(pz); porCelda.set(k, l); }
-  for (const cell of cells) {
-    const ox = cell.x * ART, oy = cell.y * ART, base = oy + 13;
+  for (const pz of s.piezas ?? []) {
+    const key = `${pz.x},${pz.y}`;
+    const piezas = porCelda.get(key);
+    if (piezas) piezas.push(pz);
+    else porCelda.set(key, [pz]);
+  }
+  const condition = clamp01(s.condition);
+  for (const cell of footprintCells(s)) {
     const propias = porCelda.get(`${cell.x},${cell.y}`);
-    // Una celda sin pieza colocada es pendiente: nunca se cubre con cimiento, muro ni tejado.
     if (!propias?.length) continue;
-    if (ruina) {
-      // Montón: las piezas vuelven al suelo, sin edificio fantasma.
-      propias.slice(0, 6).forEach((pz, i) => {
-        g.fillStyle = colorDe(pz.principal);
-        g.fillRect(ox + 2 + (i % 3) * 4, base - 2 - Math.floor(i / 3) * 3, 3, 2);
-      });
-      continue;
-    }
-    let muro = propias[0]!, cubierta: LoteVisible | undefined, areaCubierta = 0;
+    let cubierta: { pieza: LoteVisible; forma: Forma; area: number } | undefined;
     for (const pieza of propias) {
-      if (pieza.masa > muro.masa) muro = pieza;
       const forma = formaDeCodigo(pieza.forma), area = forma.largo * forma.ancho;
-      if (area > areaCubierta && forma.grueso < Math.min(forma.largo, forma.ancho) * .28) {
-        cubierta = pieza; areaCubierta = area;
+      if (area > (cubierta?.area ?? 0) && forma.grueso > 0 && forma.grueso < Math.min(forma.largo, forma.ancho) * .28) {
+        cubierta = { pieza, forma, area };
       }
     }
-    const caliente = propias.some(pz => pz.T > (s.components.includes('hearth') ? 300 : 320));
-    const formaMuro = figuraDeLote(muro), anchoMuro = Math.max(6, Math.min(ART - 4, formaMuro.largo));
-    const altoMuro = Math.max(4, Math.min(9, formaMuro.alto + 3)), xMuro = ox + (ART - anchoMuro) / 2;
-    g.fillStyle = colorDe(muro.principal); g.fillRect(xMuro, base - altoMuro, anchoMuro, altoMuro);
-    g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(xMuro, base - 2, anchoMuro, 2);
-    if (cubierta) {
-      const anchoCubierta = Math.max(anchoMuro, Math.min(ART, figuraDeLote(cubierta).largo));
-      const alero = base - altoMuro + Math.round(Math.max(0, .3 - condition) * 12);
-      const izq = ox + (ART - anchoCubierta) / 2;
-      g.fillStyle = colorDe(cubierta.principal);
-      g.beginPath(); g.moveTo(izq, alero); g.lineTo(ox + ART / 2, alero - Math.max(2, anchoCubierta / 4)); g.lineTo(izq + anchoCubierta, alero); g.closePath(); g.fill();
+    for (const pieza of propias) {
+      if (pieza !== cubierta?.pieza) paintPiezaColocada(g, pieza, colorDe(pieza.principal));
     }
-    if (cell.x === s.x && cell.y === s.y) { g.fillStyle = K.door; g.fillRect(ox + ART / 2 - 2, base - Math.min(6, altoMuro - 1), 4, Math.min(6, altoMuro - 1)); }
-    if (caliente) { g.fillStyle = K.stoneShade; g.fillRect(ox + ART - 5, base - 17, 3, 4); }
-    // Grietas proporcionales al desgaste (continuas, no 3 cubetas).
-    const grietas = Math.round((1 - condition) * 6);
-    g.fillStyle = 'rgba(20,12,8,.55)';
-    for (let i = 0; i < grietas; i++) g.fillRect(xMuro + 1 + ((i * 5 + Math.abs(cell.x)) % (anchoMuro - 2)), base - altoMuro + (i % (altoMuro - 2)), 1, 2);
+    if (cubierta) {
+      paintMaterialShelter(g, cubierta.forma, cell.x, cell.y * ART + 13, colorDe(cubierta.pieza.principal), condition);
+    }
   }
 }
 

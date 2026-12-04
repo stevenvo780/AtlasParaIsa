@@ -15,12 +15,12 @@ function vistaInicial(): WorldView {
       comunidades: 0, reproduccion: 0, checkpoint: 0, muestreo: 0, save: 0, broadcast: 0 }, fraccionSerial: 0 } };
 }
 
-test('390×844 y escritorio: la barra cabe y la salud se actualiza aun sin nuevos pasos', { timeout: 120_000 }, async t => {
+test('Móvil, tablet y escritorio: HUD, Vidas, minimapa y salud', { timeout: 120_000 }, async t => {
   if (!existsSync(chromium.executablePath())) { t.skip('Chromium absent: mobile HUD checks not run.'); return; }
   let server: Awaited<ReturnType<typeof createServer>> | undefined, browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
     server = await createServer(); await server.listen(); browser = await chromium.launch({ headless: true });
-    for (const [width, height] of [[390, 844], [1440, 900]] as const) {
+    for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]] as const) {
       const context = await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' }), page = await context.newPage();
       const view = vistaInicial(), errors: string[] = [];
       let salud: SaludVisible = { estado: 'ok', tick: 4321, ticksPorSegundo: 6.1, gpu: [{ dispositivo: 0, estado: 'ok' }], recargas: 0 };
@@ -45,6 +45,25 @@ test('390×844 y escritorio: la barra cabe y la salud se actualiza aun sin nuevo
         .map(b => { const r = b.getBoundingClientRect(); return { id: b.id || b.textContent, w: r.width, h: r.height }; })
         .filter(r => r.w < 44 || r.h < 44));
       if (width === 390) assert.deepEqual(small, [], `objetivos menores de 44 px: ${JSON.stringify(small)}`);
+      const minimap = page.locator('#world-minimap');
+      const expand = page.locator('#minimap-expand');
+      const population = page.locator('#population-drawer');
+      await expect(minimap).toBeVisible();
+      await page.locator('#population-toggle').click();
+      await expect(population).toBeVisible();
+      if (width === 390) {
+        await expect(minimap).toBeHidden();
+      } else {
+        for (const expanded of [false, true]) {
+          await expect(expand).toHaveAttribute('aria-expanded', String(expanded));
+          const [mapBox, drawerBox] = await Promise.all([minimap.boundingBox(), population.boundingBox()]);
+          assert.ok(mapBox && drawerBox && mapBox.x + mapBox.width <= drawerBox.x,
+            `Vidas y minimapa ${expanded ? 'ampliado' : 'normal'} tienen espacio separado a ${width}px`);
+          await expand.click();
+        }
+      }
+      await population.locator('[data-close="population"]').click();
+      await expect(minimap).toBeVisible();
       await chip.click();
       await expect(page.locator('#stats-drawer')).toBeVisible();
       await expect(page.locator('#stats-tab-performance')).toHaveAttribute('aria-selected', 'true');

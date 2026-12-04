@@ -211,6 +211,7 @@ html:has(.game-shell),body:has(.game-shell){width:100%;height:100%;overflow:hidd
 .layer-legend-row button { min-width:28px; min-height:28px; }
 #heat-legend > button { min-height:30px; margin-top:4px; padding:4px 12px; border:1px solid #81977780; border-radius:6px; color:inherit; font-size:11px; }
 #heat-legend { width:300px; max-width:calc(100vw - 36px); max-height:34dvh; overflow:auto; bottom:185px; z-index:13; }
+.game-shell:has(:is(#inspector-drawer,#settings-drawer,#stats-drawer):not([hidden])) #heat-legend:not(:has(.layer-legend-row)) { visibility:hidden; }
 /* A la derecha: la izquierda es del minimapa. */
 @media (min-width:761px) { #heat-legend { left:auto; right:20px; } }
 .whisper-place { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:13px; }

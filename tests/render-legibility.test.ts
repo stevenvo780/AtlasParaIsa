@@ -26,6 +26,16 @@ test('facility facts separate cumulative benefits, stored water, empty reserves 
  assert.equal(treeForm({...tile,feature:'stump'}),null);
 });
 
+test('material work labels follow the recorded phase independently of legacy condition', () => {
+  const site = { ...structure, condition: 0, piezas: [], faseObra: { terminada: false, pendientes: [{ x: 0, y: 0 }] } };
+  assert.match(structureCard(site, null), /Proyecto sin piezas colocadas/);
+  assert.doesNotMatch(structureCard(site, null), /necesita reparación/);
+  const ruin = { ...site, condition: .8, faseObra: { terminada: true, pendientes: [], enRuinas: true as const } };
+  assert.match(structureCard(ruin, null), /En ruinas/);
+  assert.doesNotMatch(structureCard(ruin, null), /En condiciones de uso/);
+  assert.match(structureCard({ ...ruin, faseObra: { ...ruin.faseObra, reparando: { x: 0, y: 0 } } }, null), /Ruina en reparación/);
+});
+
 test('selected facility is visible in the mobile first fold and reserve-only changes keep focus with no orders',{timeout:30_000},async t=>{
  if(!existsSync(chromium.executablePath())){t.skip('Chromium absent: mobile first-fold facility visibility and reserve-only focus checks not run.');return;}
  let server:Awaited<ReturnType<typeof createServer>>|undefined,browser:Awaited<ReturnType<typeof chromium.launch>>|undefined;

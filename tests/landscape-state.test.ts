@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { createBrowserTestServer as createServer } from './lib/vite.js';
 import { treeForm } from '../src/client/life-art.js';
-import type { Tile } from '../src/shared/types.js';
+import { PROTOCOL_VERSION, type Tile } from '../src/shared/types.js';
 
 const tree: Tile = { x: -3, y: 4, terrain: 'meadow', biome: 'forest', feature: 'tree', variety: 2,
   wood: 12, growth: 1, vegetation: 1, moisture: .7, fertility: .8, food: .3 };
@@ -28,6 +28,65 @@ test('woody art requires declared stock and keeps growth, depletion and seeded v
   assert.deepEqual(treeForm(JSON.parse(saved) as Tile), mature);
   assert.equal(JSON.stringify(tree), saved);
   assert.notDeepEqual(treeForm({ ...tree, variety: 3 }), mature);
+});
+
+test('a timeline cut replaces cached terrain and stops body interpolation across the gap', { timeout: 30_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium absent'); return; }
+  const server = await createServer();
+  await server.listen();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 240 } });
+    await page.addInitScript('window.__name = value => value');
+    await page.route('**/__timeline_test.html', route => route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><canvas style="width:320px;height:240px"></canvas>',
+    }));
+    await page.goto(new URL('__timeline_test.html', server.resolvedUrls!.local[0]).href);
+    const result = await page.evaluate(async version => {
+      const landscapePath = '/src/client/landscape.ts', cachePath = '/src/client/tile-cache.ts';
+      const { Landscape } = await import(/* @vite-ignore */ landscapePath);
+      const { ClientTileCache } = await import(/* @vite-ignore */ cachePath);
+      const renderer = new Landscape(document.querySelector('canvas')!, () => {}, undefined, undefined, { modo: 'observador' });
+      const cache = new ClientTileCache();
+      const tile = (x: number, y: number) => ({ x, y, terrain: 'meadow', vegetation: 1, moisture: .5, food: 0 });
+      const paved = { ...tile(2, 3), paved: 1 };
+      const otherWindow = tile(10, 3);
+      const body = { id: 'persona', x: 3, y: 3 };
+      const world = {
+        version, sequence: 900, tick: 900, day: 1, phase: 'day', weather: 'clear', width: 18, height: 12,
+        originX: -9, originY: -6, tiles: [tile(0, 0), paved], people: [body], animals: [],
+        structures: [], places: [], events: [], memories: [],
+      };
+      cache.ingest([...world.tiles, otherWindow], world.tick);
+      renderer.setTileCache(cache);
+      renderer.setDvrMode(true);
+      renderer.update(world);
+      renderer.focus(4, 3);
+      const camera = renderer.camera();
+      const firstWasPaved = renderer.tileAt(2, 3)?.paved === 1;
+      const onlyOnFullFrame = tile(3, 3);
+      const tiles = [tile(0, 0), onlyOnFullFrame];
+      renderer.update({ ...world, sequence: 901, tick: 901, tiles, people: [{ ...body, x: 6 }] }, [tiles[0]], true);
+      const newCamera = renderer.camera();
+      const result = {
+        firstWasPaved,
+        sameCamera: camera.x === newCamera.x && camera.y === newCamera.y && camera.zoom === newCamera.zoom,
+        oldGridGone: renderer.tileAt(2, 3) === undefined,
+        oldCacheGone: cache.peek(2, 3) === undefined && cache.peek(10, 3) === undefined,
+        fullFramePresent: renderer.tileAt(3, 3) === onlyOnFullFrame && cache.peek(3, 3) === onlyOnFullFrame,
+        bodySnapped: renderer.peopleMotion.sample(body.id, performance.now())?.x === 6,
+      };
+      renderer.destroy();
+      return result;
+    }, PROTOCOL_VERSION);
+    assert.deepEqual(result, {
+      firstWasPaved: true, sameCamera: true, oldGridGone: true, oldCacheGone: true, fullFramePresent: true, bodySnapped: true,
+    });
+  } finally {
+    await browser.close();
+    await server.close();
+  }
 });
 
 test('material raster keeps local transitions, exhausted cover and cache dependency boundaries honest', { timeout: 60_000 }, async t => {

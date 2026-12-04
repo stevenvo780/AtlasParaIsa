@@ -56,11 +56,17 @@ test('non-canopy wood stays visible as a size-dependent deposit beside pools, ro
       renderer.update(view);renderer.render(0);const before=renderer.getDiagnostics().terrainBuilds;
       renderer.update({...view,sequence:2,tick:2,tiles:view.tiles.map(t=>({...t,wood:0}))});renderer.render(0);
       const invalidated=renderer.getDiagnostics().terrainBuilds-before;
-      renderer.destroy();return{results,shelter,absent,invalidated};
+      const shelterGround = {...view, sequence:3, tick:3, tiles:view.tiles.map(t=>t.x===8&&t.y===8?{...t,terrain:'shelter'}:t)};
+      renderer.update(shelterGround);
+      const props = renderer.scenePropsFor(shelterGround,0,15,0,15);
+      const canopy = renderer.buildCanopy('0:0',0,0,1,1,undefined);
+      renderer.destroy();return{results,shelter,absent,invalidated,groundProps:props.props.length,canopy:!!canopy.canvas};
     });
     for(const row of result.results){assert.ok(row.small>0,row.feature);assert.ok(row.full>row.small,row.feature);assert.ok(row.waterStillVisible>0,row.feature);}
     assert.ok(result.shelter>0,'old stock under a shelter retains a ground deposit');
     assert.equal(result.absent,0,'absent or zero stock does not invent fallen wood');
     assert.ok(result.invalidated>0&&result.invalidated<=4,'depleting a sub-bucket remnant updates only its neighboring ground caches');
+    assert.equal(result.groundProps,0,'shelter terrain alone has no building at close zoom');
+    assert.equal(result.canopy,false,'shelter terrain alone has no building at far zoom');
   }finally{await browser.close();await server.close();}
 });

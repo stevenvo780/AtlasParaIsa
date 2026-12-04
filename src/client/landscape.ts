@@ -30,7 +30,7 @@ import { claveRegion, LADO_REGION } from './regiones.js';
 import { cropSignature, cropStage, cropWorkMode, drawCropWork, paintCropField } from './crop-art.js';
 import { paintGeologyVeins, paintRoadTile, paintVetasComposicion } from './road-geology-art.js';
 import { footprintBox, footprintCells, isModular, paintCompactAccessories, paintConstructionSite, paintModularHall, structureExtent, type ExtendedStructure,
-  claveLote, figuraDeLote, humoDeFuego, paintFuego, paintLote, LOTE_SPRITE, paintMaterialShelter, paintStructureFromPieces, paintPiezasColocadas } from './structure-art.js';
+  claveLote, figuraDeLote, humoDeFuego, paintFuego, paintLote, LOTE_SPRITE, paintStructureFromPieces, paintPiezasColocadas } from './structure-art.js';
 import { brilloTermico, classifyTerrainPixel, colorCuerpoNegro, colorTermico, escarcha, hash3, materialNoise, newFieldPixel, prepareTerrainStencil, rnd,
   sustanciaDelPixel, umbralBayer as umbralTrama, waterDepthTone, type FieldSample, type Rgb } from './terrain-field.js';
 
@@ -300,11 +300,6 @@ const P = {
   sandDark: rgb(203, 181, 137),
 
   shelterGround: rgb(184, 160, 124),
-  hutWall: rgb(196, 168, 124),
-  hutWallShade: rgb(160, 133, 94),
-  hutRoof: rgb(179, 141, 84),
-  hutRoofLight: rgb(211, 173, 110),
-  hutDoor: rgb(60, 45, 34),
   hutGlow: rgb(238, 186, 108),
 
   trunk: rgb(74, 58, 44),
@@ -487,7 +482,6 @@ export interface PerfCounters {
 
 const enum SpriteKind {
   Tree = 0,
-  Hut = 1,
   Person = 2,
   Fauna = 3,
   Animal = 4,
@@ -853,7 +847,7 @@ export class Landscape {
    * Recibe un snapshot del servidor. Guarda el anterior para interpolar. V24: `changedTiles` (de la cinta delta) dice qué
    * teselas cambiaron; sin él se compara por valor. Solo se re-sellan y rehornean los trozos de 8×8 afectados.
    */
-  update(world: WorldView, changedTiles?: readonly Tile[]): void {
+  update(world: WorldView, changedTiles?: readonly Tile[], discontinuity = false): void {
     if (this.destroyed) return;
 
     if (world.version !== PROTOCOL_VERSION && !this.warnedVersion) {
@@ -862,12 +856,19 @@ export class Landscape {
         `Landscape: versión de protocolo ${world.version}, esperada ${PROTOCOL_VERSION}. Se dibuja igualmente.`,
       );
     }
-    // Snapshot repetido o fuera de orden: se descarta sin tocar la interpolación.
-    // Connection owns ordering; a reconnect or explicit recovery can move the sequence backward.
-
     const now = performance.now();
-    const first = this.curr === null;
-    if (this.cutArchive && !first) this.clearCut();
+    const previous = this.curr;
+    const first = previous === null;
+    const cut = previous !== null && (this.cutArchive || discontinuity
+      || world.tick < previous.tick || world.instanceId !== previous.instanceId);
+    if (cut) {
+      // Un salto puede llegar como delta. La cadena ya entrega el fotograma completo y
+      // solo sus teselas pueden iniciar la caché del nuevo tramo.
+      this.clearCut();
+      this.tileCache?.clear();
+      this.tileCache?.ingest(world.tiles, world.tick);
+      changedTiles = undefined;
+    }
     const resubmitted = this.curr === world; // el mismo objeto otra vez: su contenido pudo mutarse en sitio
     // Un eco de cámara (misma `sequence`) no es un paso del servidor: no mide cadencia.
     if (!this.cutArchive) {
@@ -895,11 +896,6 @@ export class Landscape {
       this.currAt = now;
     }
     const newAccents = newEventAccents(this.curr, world, now);
-    if (this.curr && (world.tick < this.curr.tick || world.instanceId !== this.curr.instanceId)) {
-      this.eventAccents = [];
-      this.fertilidadInicial.clear();
-      this.sceneKey = ''; this.layerImages.data = null;
-    }
     this.eventAccents = [...this.eventAccents.filter(event => now - event.bornAt < EVENT_LIFETIME_MS), ...newAccents].slice(-VISUAL_BUDGET.events);
     this.curr = world;
     this.worldSeed = world.geologyKey;
@@ -944,7 +940,7 @@ export class Landscape {
     // recomponía/rehorneaba la ventana entera: al alejar, decenas de miles de teselas 6 veces por segundo).
     if (!first && !resubmitted && this.canPatch(world, view)) this.patchTiles(changedTiles ?? world.tiles, changedTiles === undefined, world.tiles);
     else if (view && !this.windowCovers(this.serverWindow, view)) this.composeWindow(view, world.tiles);
-    else if (this.rebuildGrid(world, resubmitted)) this.bakeGround(resubmitted);
+    else if (this.rebuildGrid(world, resubmitted)) this.bakeGround(resubmitted, cut && !this.cutArchive ? BAKE_BUDGET_MS : undefined);
 
     if (first) {
       this.fitWorld();
@@ -962,12 +958,13 @@ export class Landscape {
     this.reparto = null; this.repartoKey = ''; this.migraciones.clear(); this.loteCache.clear();
     this.fertilidadInicial.clear(); this.densidadPorChunk.clear();
 
-    this.sceneKey = ''; this.ambientKey = '';
+    this.sceneKey = ''; this.sceneGridKey = ''; this.ambientKey = ''; this.veilKey = '';
     this.sceneProps = null; this.staticPropsOwner = null;
     this.spriteCache.clear(); this.animalCache.clear(); this.personSprites?.clear(); this.hallSlots.clear();
     this.layerImages.data = this.layerImages.legacy = null; this.heatImage = null; this.layerDirty = [];
     this.terrainCache.clear(); this.canopyCache.clear(); this.mapCache.clear(); this.reducedCache?.clear();
     this.chunks = []; this.groundBaked = false; this.gridTilesRef = null;
+    this.chunkRefs.clear(); this.chunkStamp.clear(); this.windowChunkKeys = []; this.pendingPrep = null;
   }
 
   /** V18 capa 1.5: colapsa el colchón al estado más reciente (cámara movida u orden directa); luego se vuelve a llenar. */
@@ -1186,7 +1183,12 @@ export class Landscape {
     if (structures === this.structuresRef) return;
     this.structuresRef = structures; this.structureRevision++; this.perf.structuredTileBuilds++;
     const cells = new Set<number>();
-    for (const structure of structures ?? []) for (const cell of footprintCells(structure as ExtendedStructure)) cells.add(cellKey(cell.x, cell.y));
+    for (const structure of structures ?? []) {
+      const ocupadas = structure.faseObra || structure.piezas?.length
+        ? structure.piezas ?? []
+        : footprintCells(structure as ExtendedStructure);
+      for (const cell of ocupadas) cells.add(cellKey(cell.x, cell.y));
+    }
     this.structuredTiles = cells;
   }
 
@@ -1547,10 +1549,10 @@ export class Landscape {
     const green = tile.biome === 'wetland' ? mix(P.mossHigh, P.waterShallow, .25)
       : tile.biome === 'forest' ? mix(P.mossHigh, P.sageLow, .3) : mix(P.sageLow, P.mossHigh, .32);
     // Sin fertilidad recibida, sin tinte de fertilidad: el suelo queda mineral, no una fertilidad media inventada.
-    const legacySoil = fertility === undefined ? darken(mineral, moisture * .2) : darken(mix(mineral, humus, fertility * .72), moisture * .2);
-    const mat = this.materiaDeTesela(tile, legacySoil, moisture);
+    const soil = fertility === undefined ? darken(mineral, moisture * .2) : darken(mix(mineral, humus, fertility * .72), moisture * .2);
+    const mat = this.materiaDeTesela(tile, soil, moisture);
     const material: GroundMaterial = {
-      soil: mat ? mat.colores[0]! : legacySoil,
+      soil,
       leaf: mix(green, P.sandDark, (1 - moisture) * .6),
       cover: tile.terrain === 'water' ? 0 : groundValue(tile.vegetation) * (1 - cultivation * .6) * (1 - traffic * .88) * (tile.terrain === 'shelter' ? .25 : 1),
       moisture, traffic: tile.terrain === 'water' ? 0 : traffic,
@@ -1561,20 +1563,20 @@ export class Landscape {
   }
 
   /**
-   * V23: el suelo por composición. Cada sustancia de `Tile.mat` con ficha conocida aporta su color (oscurecido por la
-   * humedad como el suelo de siempre y al rojo si `Tile.T` pasa del punto de Draper) y su fracción; sin ninguna conocida
-   * pero con `T`, el suelo de siempre a su temperatura. `null` = la tesela no trae materia: se pinta como hoy.
+   * El color mineral tiñe el suelo del bioma. La temperatura puede llevarlo al rojo
+   * y la humedad determina cuánto se ve la escarcha bajo la temperatura de fusión.
    */
-  private materiaDeTesela(tile: Tile, legacySoil: RGB, moisture: number): GroundMaterial['mat'] {
+  private materiaDeTesela(tile: Tile, soil: RGB, moisture: number): GroundMaterial['mat'] {
     if (!tile.mat?.length && tile.T === undefined) return null;
     const colores: RGB[] = [], fracciones: number[] = [];
     for (const [id, fraccion] of tile.mat ?? []) {
       const color = this.paleta.color(id);
       if (!color || !(fraccion > 0)) continue;
-      colores.push(deRgb(colorTermico(aRgb(darken(deRgb(color), moisture * .2)), tile.T)));
+      const mineral = darken(deRgb(color), moisture * .2);
+      colores.push(deRgb(colorTermico(aRgb(mix(soil, mineral, .28)), tile.T)));
       fracciones.push(fraccion);
     }
-    if (!colores.length) { colores.push(deRgb(colorTermico(aRgb(legacySoil), tile.T))); fracciones.push(1); }
+    if (!colores.length) { colores.push(deRgb(colorTermico(aRgb(soil), tile.T))); fracciones.push(1); }
     return { colores, fracciones, escarcha: escarcha(tile.T, moisture) };
   }
 
@@ -1689,7 +1691,7 @@ export class Landscape {
         continue;
       }
       let soilR = 0, soilG = 0, soilB = 0, leafR = 0, leafG = 0, leafB = 0, total = 0;
-      // V23: con composición, el suelo es la sustancia que el tramado asigna a este píxel; nunca se funde con el vecino.
+      // El tramado mineral es local a la casilla. El color de fondo conserva la transición del bioma.
       const sustancia = owner.mat ? owner.mat.colores[sustanciaDelPixel(owner.mat.fracciones, wx, wy)] : undefined;
       for (let j = 0; j < 4; j++) {
         const sample = samples[pixel.corners[j]!]!;
@@ -1701,7 +1703,11 @@ export class Landscape {
       }
       if (total > 0) { soilR /= total; soilG /= total; soilB /= total; leafR /= total; leafG /= total; leafB /= total; }
       else { soilR = owner.soil.r; soilG = owner.soil.g; soilB = owner.soil.b; leafR = owner.leaf.r; leafG = owner.leaf.g; leafB = owner.leaf.b; }
-      if (sustancia) { soilR = sustancia.r; soilG = sustancia.g; soilB = sustancia.b; }
+      if (sustancia) {
+        soilR += sustancia.r - owner.soil.r;
+        soilG += sustancia.g - owner.soil.g;
+        soilB += sustancia.b - owner.soil.b;
+      }
       const grainSeed = rnd(wx, wy, 358);
       const pigment = pixel.grass && !pixel.wear ? 1 : pixel.grass && pixel.wear ? .35 : 0;
       const grain = (grainSeed - .5) * (pixel.wear ? 1 : 4);
@@ -1803,14 +1809,15 @@ export class Landscape {
     // A reservoir, bare patch or building may retain legacy wood without a living
     // tree feature. Show the actual deposit; never turn its water/rock into a tree.
     if ((tile.wood ?? 0) > 0 && !treeForm(tile) && !['stump', 'reeds', 'cactus'].includes(feature ?? 'none')) {
-      // Match the ground-cache stock buckets, keeping positive remnants visible with subtle world jitter.
-      const stock = Math.min(12, Math.max(.5, Math.round(tile.wood! * 2) / 2)), pieces = Math.min(3, Math.ceil(stock / 4));
-      const jx = Math.floor(rnd(x, y, 2701) * 4), jy = Math.floor(rnd(x, y, 2702) * 2);
-      for (let i = 0; i < pieces; i++) {
-        const width = Math.max(2, Math.round(2 + Math.sqrt(stock / 12) * 5));
-        px(g, ox+1+jx+i*2, oy+11+jy+i, width, 2, css(P.trunk));
-        px(g, ox+1+jx+i*2, oy+11+jy+i, width, 1, css(P.trunkLight));
-        px(g, ox+jx+i*2, oy+11+jy+i, 1, 2, css(P.soilLight));
+      const stock = Math.min(12, Math.round(tile.wood! * 2) / 2);
+      const jx = Math.floor(rnd(x, y, 2701) * 7), jy = Math.floor(rnd(x, y, 2702) * 4);
+      if (stock <= .5) px(g, ox + 1 + jx, oy + 10 + jy, 1, 1, css(P.trunk, .32));
+      else for (let i = 0; i < Math.min(3, Math.ceil(stock / 4)); i++) {
+        const width = Math.round(2 + Math.sqrt(stock / 12) * 5);
+        const rx = ox + (jx % 4) + i * 2, ry = oy + 11 + (jy % 2) + i;
+        px(g, rx + 1, ry, width, 2, css(P.trunk));
+        px(g, rx + 1, ry, width, 1, css(P.trunkLight));
+        px(g, rx, ry, 1, 2, css(P.soilLight));
       }
     }
     if ((tile.life ?? 0) > .45 && tile.vegetation > .25) {
@@ -2278,6 +2285,8 @@ export class Landscape {
     // Sprites vivos: estructuras, animales y personas (y la fauna antigua en zoom lejano, que sí se anima por reloj).
     const dynamic: Sprite[] = far ? props.fauna.slice() : [];
     for (const structure of world.structures ?? []) {
+      if (structure.faseObra && !structure.piezas?.length && !structure.faseObra.reparando
+          && (!selectedTile || !footprintCells(structure as ExtendedStructure).some(c => c.x === selectedTile.x && c.y === selectedTile.y))) continue;
       const box = footprintBox(structure as ExtendedStructure);
       if (box.x0 + box.w - 1 < x0 || box.x0 > x1 || box.y0 + box.h - 1 < y0 || box.y0 > y1) continue;
       this.visibleStructures++;
@@ -2303,7 +2312,7 @@ export class Landscape {
     dynamic.sort((a, b) => a.sortY - b.sortY);
     let sprites: Sprite[];
     if (far) {
-      // Zoom lejano: arbolado y cabañas = UNA capa estática (un `drawImage`); encima, solo lo que se mueve o cambia.
+      // Zoom lejano: una capa estática de arbolado y encima lo que se mueve o cambia.
       this.blitCanopy(g, props, x0, x1, y0, y1);
       sprites = dynamic;
     } else sprites = mergeBySortY(props.sprites, dynamic);
@@ -2358,11 +2367,11 @@ export class Landscape {
       if (s.kind === SpriteKind.Tree) {
         this.drawCachedTree(g, s, t, behind(s, s.tree!.height, s.tree!.width));
       }
-      else if (s.kind === SpriteKind.Hut) this.drawHut(g, s.ax, s.ay, s.seed);
       else if (s.animal) this.drawAnimal(g, s.animal, t);
       else if (s.structure) {
         const extent = structureExtent(s.structure as ExtendedStructure);
-        const hidden = behind(s, Math.max(28, extent.foot - extent.top), Math.max(30, extent.right - extent.left));
+        const material = s.structure.faseObra || s.structure.piezas?.length;
+        const hidden = !material && behind(s, Math.max(28, extent.foot - extent.top), Math.max(30, extent.right - extent.left));
         if (hidden) { g.save(); g.globalAlpha = .45; }
         this.drawStructure(g, s.structure, t);
         if (hidden) g.restore();
@@ -2623,23 +2632,18 @@ export class Landscape {
         } else {
           if ((tile.feature === 'pool' || tile.feature === 'spring') && (tile.drinkingWater ?? 0) > .04) animated.push({ kind: 1, tile, x, y });
           if (tile.feature === 'reeds' || tile.feature === 'flowers') animated.push({ kind: 2, tile, x, y });
-          const structured = this.structuredTiles.has(cellKey(x, y));
-          if (tile.terrain === 'shelter' && !structured) {
-            sprites.push({ kind: SpriteKind.Hut, sortY: oy + 13, ax: ox + 8, ay: oy + 13, seed: hash3(x, y, 900), size: 0, person: null });
-          } else if (!structured) {
-            this.collectTrees(sprites, x, y, ox, oy);
-          }
+          if (tile.terrain !== 'shelter' && !this.structuredTiles.has(cellKey(x, y))) this.collectTrees(sprites, x, y, ox, oy);
         }
         if (world.animals === undefined && tile.species && (tile.fauna ?? 0) > .04) sprites.push({ kind: SpriteKind.Fauna, sortY: oy + 11, ax: ox + 8, ay: oy + 11, seed: 0, size: 0, person: null, tile });
       }
     }
     sprites.sort((a, b) => a.sortY - b.sortY);
-    const props = sprites.filter(sprite => sprite.kind === SpriteKind.Tree || sprite.kind === SpriteKind.Hut);
+    const props = sprites.filter(sprite => sprite.kind === SpriteKind.Tree);
     const fauna = sprites.filter(sprite => sprite.kind === SpriteKind.Fauna);
     return this.sceneProps = { key, visibleTiles, animated, sprites, props, fauna };
   }
 
-  /** Capa estática de arbolado + cabañas (pose fija, sin recortes): se repinta solo cuando cambia su `SceneProps`. */
+  /** Capa estática de arbolado (pose fija, sin recortes): se repinta solo cuando cambia su `SceneProps`. */
   private blitCanopy(g: CanvasRenderingContext2D, props: SceneProps, x0: number, x1: number, y0: number, y1: number): void {
     const canvas = this.staticPropsCanvas ?? (this.staticPropsCanvas = document.createElement('canvas'));
     if (this.staticPropsOwner !== props || canvas.width !== this.scene.width || canvas.height !== this.scene.height) {
@@ -2649,8 +2653,7 @@ export class Landscape {
       c.clearRect(0, 0, canvas.width, canvas.height);
       c.save(); c.translate(-this.originX * ART, -this.originY * ART);
       for (const sprite of props.props) {
-        if (sprite.kind === SpriteKind.Tree) c.drawImage(this.treeRaster(sprite.tree!, 1), Math.round(sprite.ax) - 16, Math.round(sprite.ay) - 44);
-        else this.drawHut(c, sprite.ax, sprite.ay, sprite.seed);
+        c.drawImage(this.treeRaster(sprite.tree!, 1), Math.round(sprite.ax) - 16, Math.round(sprite.ay) - 44);
       }
       c.restore();
       this.staticPropsOwner = props; this.perf.canopyBuilds++;
@@ -2695,6 +2698,7 @@ export class Landscape {
   /* -------------------------- decorado vivo ------------------------ */
 
   private drawCastShadow(g: CanvasRenderingContext2D, sprite: Sprite): void {
+    if (sprite.structure?.faseObra || sprite.structure?.piezas?.length) return;
     const height = sprite.kind === SpriteKind.Tree ? sprite.size : sprite.kind === SpriteKind.Structure ? 1.8 : .65;
     const width = sprite.kind === SpriteKind.Person ? 2.5 : 4;
     const { shadowX, shadowY, shadowAlpha } = this.lighting;
@@ -2743,22 +2747,6 @@ export class Landscape {
   }
 
   private structureRaster(structure: StructureView): HTMLCanvasElement {
-    const pieza = structure.components.length === 0 && structure.condition > 0 && structure.piezas?.find(
-      p => p.x === structure.x && p.y === structure.y && p.rol === 'pieza' && p.masa > 0 && p.forma > 0,
-    );
-    if (pieza) {
-      const tono = css(rgb(...(this.paleta.color(pieza.principal) ?? LOTE_SIN_FICHA)));
-      const gastada = structure.condition < .3;
-      const clave = `cubierta:${pieza.forma}:${tono}:${gastada}`;
-      let raster = this.spriteCache.get(clave);
-      if (!raster) {
-        raster = document.createElement('canvas');
-        raster.width = raster.height = 32;
-        paintMaterialShelter(raster.getContext('2d')!, pieza.forma, tono, gastada);
-        this.cacheSprite(clave, raster);
-      }
-      return raster;
-    }
     const blueprint = this.curr?.blueprints?.find(b => b.id === structure.blueprintId);
     const materials = blueprint?.cost;
     const generation = blueprint?.generation;
@@ -2814,24 +2802,28 @@ export class Landscape {
       }
       return;
     }
-    if (ext.faseObra && !ext.faseObra.terminada) {
-      // Obra material en curso: piezas colocadas como piezas, pendientes como contorno + andamio. Nada de tejado.
-      paintPiezasColocadas(g, ext, id => css(rgb(...(this.paleta.color(id) ?? LOTE_SIN_FICHA))));
-      for (const cell of ext.faseObra.pendientes) {
-        g.save(); g.globalAlpha = .35; g.strokeStyle = css(P.paper); g.strokeRect(cell.x * ART + 1, cell.y * ART + 1, ART - 2, ART - 2); g.restore();
+    if (ext.faseObra && !ext.faseObra.terminada && !ext.faseObra.enRuinas) {
+      if (ext.piezas?.length) {
+        paintPiezasColocadas(g, ext, id => css(rgb(...(this.paleta.color(id) ?? LOTE_SIN_FICHA))));
+        this.drawCalls++;
       }
-      const primera = ext.faseObra.pendientes[0];
-      if (primera) this.drawStructureScaffold(g, primera);
-      this.drawCalls++;
+      const selection = this.selection;
+      if (!still && selection?.kind === 'tile'
+          && footprintCells(ext).some(c => c.x === selection.x && c.y === selection.y)) {
+        g.save();
+        g.strokeStyle = css(P.paper, .45);
+        for (const cell of ext.faseObra.pendientes) g.strokeRect(cell.x * ART + 2, cell.y * ART + 2, ART - 4, ART - 4);
+        g.restore();
+      }
       return;
     }
     if (ext.piezas?.length) {
       paintStructureFromPieces(g, ext, id => css(rgb(...(this.paleta.color(id) ?? LOTE_SIN_FICHA)))); this.drawCalls++;
-      if (!ext.faseObra?.enRuinas && ext.condition >= .15) paintCompactAccessories(g, ext, t, animate, true);
+      if (!ext.faseObra?.enRuinas) paintCompactAccessories(g, ext, t, animate, true);
       if (ext.faseObra?.reparando) this.drawStructureScaffold(g, ext.faseObra.reparando);
       return;
     }
-    if (ext.faseObra && ext.piezas?.length === 0) {
+    if (ext.faseObra) {
       if (ext.faseObra.reparando) this.drawStructureScaffold(g, ext.faseObra.reparando);
       return;
     }
@@ -2987,33 +2979,6 @@ export class Landscape {
     }
   }
 
-  private drawHut(g: CanvasRenderingContext2D, ax: number, ay: number, seed: number): void {
-    const wide = (seed & 1) === 1;
-    const w = wide ? 12 : 10;
-    const h = 6;
-    const left = ax - Math.floor(w / 2);
-    const top = ay - h;
-
-    ellipse(g, ax, ay + 1, w * 0.55, 2, css(P.shadow, 0.24));
-    px(g, left, top, w, h, css(P.hutWall));
-    px(g, left, top, 2, h, css(P.hutWallShade));
-    px(g, left, ay - 1, w, 1, css(darken(P.hutWall, 0.22)));
-
-    // Techo de paja: hiladas que se estrechan.
-    const roofH = 6;
-    for (let i = 0; i < roofH; i++) {
-      const rw = 2 + Math.round((i / (roofH - 1)) * (w + 1));
-      const rx = ax - Math.floor(rw / 2);
-      const ry = top - roofH + i;
-      px(g, rx, ry, rw, 1, css(i < 2 ? P.hutRoofLight : P.hutRoof));
-    }
-    px(g, left - 1, top - 1, w + 2, 1, css(darken(P.hutRoof, 0.25)));
-
-    // Puerta; de noche, un rescoldo cálido.
-    const dx = ax - 1;
-    px(g, dx, ay - 4, 3, 4, css(P.hutDoor));
-  }
-
   private drawPlaces(
     g: CanvasRenderingContext2D,
     places: readonly PlaceView[],
@@ -3113,6 +3078,7 @@ export class Landscape {
     if (tier === 'far') this.drawCanopy(ctx, x0, x1, y0, y1, k);
     this.visibleStructures = 0;
     for (const structure of world.structures ?? []) {
+      if (structure.faseObra && !structure.piezas?.length && !structure.faseObra.reparando) continue;
       const box = footprintBox(structure as ExtendedStructure);
       if (box.x0 + box.w - 1 < x0 || box.x0 > x1 || box.y0 + box.h - 1 < y0 || box.y0 > y1) continue;
       this.visibleStructures++;
@@ -3209,8 +3175,7 @@ export class Landscape {
     let sig = '';
     for (let y = y0; y < y0 + CHUNK_ART_TILES; y++) for (let x = x0; x < x0 + CHUNK_ART_TILES; x++) {
       const tile = this.tileAt(x, y);
-      if (!tile || tile.terrain === 'water' || this.structuredTiles.has(cellKey(x, y))) continue;
-      if (tile.terrain === 'shelter') { sprites.push({ kind: SpriteKind.Hut, sortY: y * ART + 13, ax: x * ART + 8, ay: y * ART + 13, seed: hash3(x, y, 900), size: 0, person: null }); sig += `h${x},${y};`; continue; }
+      if (!tile || tile.terrain === 'water' || tile.terrain === 'shelter' || this.structuredTiles.has(cellKey(x, y))) continue;
       const tree = this.treeSprite(tile);
       if (tree) { sprites.push(tree); sig += `${x},${y}:${formKey(tree.tree)};`; }
     }
@@ -3229,8 +3194,7 @@ export class Landscape {
       c.setTransform(scale, 0, 0, scale, -(x0 * ART - CANOPY_PAD.left) * scale, -(y0 * ART - CANOPY_PAD.top) * scale);
       sprites.sort((a, b) => a.sortY - b.sortY);
       for (const sprite of sprites) {
-        if (sprite.kind === SpriteKind.Tree) c.drawImage(this.treeRaster(sprite.tree!, 1), Math.round(sprite.ax) - 16, Math.round(sprite.ay) - 44);
-        else this.drawHut(c, sprite.ax, sprite.ay, sprite.seed);
+        c.drawImage(this.treeRaster(sprite.tree!, 1), Math.round(sprite.ax) - 16, Math.round(sprite.ay) - 44);
       }
       result.canvas = canvas;
       this.perf.canopyBuilds++;
@@ -3288,14 +3252,13 @@ export class Landscape {
         continue;
       }
       const m = this.groundMaterial(tile);
-      let base = mix(m.soil, m.leaf, m.cover);
+      let base = mix(m.mat?.colores[0] ?? m.soil, m.leaf, m.cover);
       if (cropStage(tile) !== null) base = mix(base, P.amber, .35);
       if ((tile.paved ?? 0) >= .5) base = P.stone; else if ((tile.traffic ?? 0) >= .25) base = mix(base, P.soilLight, .5);
       if (tile.terrain === 'shelter') base = P.shelterGround;
       put(px0, py0, MAP_ART, MAP_ART, base);
       if (this.structuredTiles.has(cellKey(x, y))) continue;
-      if (tile.terrain === 'shelter') { put(px0 + 1, py0 + 1, 2, 2, P.hutRoof); continue; }
-      const form = this.treeForms.get(tile);
+      const form = tile.terrain !== 'shelter' ? this.treeForms.get(tile) : undefined;
       if (form) {
         // Árbol agregado: copa de 3×3 con un píxel de luz; el tronco asoma debajo.
         const leaf = form.kind === 'pine' ? P.canopyDark : form.kind === 'palm' ? P.reed : form.foliage < .2 ? P.trunkLight : P.canopyMid;
@@ -4509,6 +4472,7 @@ export class Landscape {
         if (sprite) decorations.push({x,y,foot:sprite.ay,left:Math.round(sprite.ax)-16,top:Math.round(sprite.ay)-44,raster:()=>this.treeRaster(sprite.tree!,1)});
       }
       for (const structure of world.structures ?? []) {
+        if (structure.faseObra || structure.piezas?.length) continue;
         if (Math.abs(structure.x-cellX)>1 || structure.y<cellY || structure.y>cellY+1) continue;
         decorations.push({x:structure.x,y:structure.y,foot:structure.y*ART+13,left:structure.x*ART-8,top:structure.y*ART-16,raster:()=>this.structureRaster(structure)});
       }

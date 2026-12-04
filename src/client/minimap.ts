@@ -56,8 +56,8 @@ export function minimapPixelToWorld(
   const worldX = proj.minX + (px - proj.offsetX) / Math.max(1e-6, proj.scale);
   const worldY = proj.minY + (py - proj.offsetY) / Math.max(1e-6, proj.scale);
   return {
-    x: Math.round(Math.max(proj.minX, Math.min(proj.minX + proj.spanX, worldX))),
-    y: Math.round(Math.max(proj.minY, Math.min(proj.minY + proj.spanY, worldY))),
+    x: Math.max(proj.minX, Math.min(proj.minX + proj.spanX - 1, Math.floor(worldX))),
+    y: Math.max(proj.minY, Math.min(proj.minY + proj.spanY - 1, Math.floor(worldY))),
   };
 }
 
@@ -74,7 +74,8 @@ export function renderMinimap(
   ctx.fillRect(0, 0, width, height);
 
   const cellWorld = CHUNK_TILES / 4; // 4 tiles per nibble
-  const cellPx = Math.max(1, Math.ceil(cellWorld * proj.scale));
+  const screenX = (x: number): number => Math.round(proj.offsetX + (x - proj.minX) * proj.scale);
+  const screenY = (y: number): number => Math.round(proj.offsetY + (y - proj.minY) * proj.scale);
 
   for (let i = 0; i < map.chunks.length; i++) {
     const ch = map.chunks[i]!;
@@ -86,10 +87,11 @@ export function renderMinimap(
       const color = MINIMAP_PALETTE[Number.isFinite(nibble) && nibble >= 0 && nibble < MINIMAP_PALETTE.length ? nibble : 15]!;
       const lx = idx & 3;
       const ly = idx >> 2;
-      const sx = Math.floor(proj.offsetX + (baseWx + lx * cellWorld - proj.minX) * proj.scale);
-      const sy = Math.floor(proj.offsetY + (baseWy + ly * cellWorld - proj.minY) * proj.scale);
+      const x = baseWx + lx * cellWorld, y = baseWy + ly * cellWorld;
+      const sx = screenX(x), sy = screenY(y);
+      // Quantize shared edges so adjacent samples never paint over one another.
       ctx.fillStyle = color;
-      ctx.fillRect(sx, sy, cellPx, cellPx);
+      ctx.fillRect(sx, sy, screenX(x + cellWorld) - sx, screenY(y + cellWorld) - sy);
     }
     if (ch.active) {
       const ax = Math.floor(proj.offsetX + (baseWx - proj.minX) * proj.scale);

@@ -77,7 +77,7 @@ let observerOnly = false;
 let agencyEnabled = false;
 interface SessionFlags { tapeEnabled?: boolean; observerOnly?: boolean; archiveMode?: boolean; agencyEnabled?: boolean }
 let landscape: Landscape | null = null;
-/** V18: última verdad de teselas recibida (256 trozos); la cámara pinta lo ya visitado sin esperar al servidor. Se vacía al salir o cambiar de mundo. */
+/** La cámara conserva las teselas del tramo actual mientras espera una ventana nueva. */
 // V24: 640 trozos de 16×16 (≈ 164 k teselas): alejar al zoom mínimo (≈ 480×270 teselas a 1080p) cabe sin expulsar lo visible.
 const tileCache = new ClientTileCache(640);
 let selected: Selection = { kind: 'person', id: 's' };
@@ -300,24 +300,26 @@ async function saltarAlVivo(): Promise<void> {
 function receiveTapeFrame(frame: WorldView, info: DvrFrameInfo): void {
   if (info.reason !== 'refresh') bordeConfirmado = info.presente && dvr?.modoReloj === 'borde-vivo';
   const now = performance.now();
+  const corte = info.discontinuity || info.reason === 'start';
   // Paseo (y un hueco corto): el deslizamiento de cuerpos ya existente dura hasta el fotograma siguiente.
   // Un hueco largo o una discontinuidad no se estira: no se inventan acciones entre medias.
-  landscape?.setDvrHold(!info.discontinuity && info.tickIntervalMs > 0 && info.tickIntervalMs <= 8_000 ? info.tickIntervalMs : 0);
+  landscape?.setDvrHold(!corte && info.tickIntervalMs > 0 && info.tickIntervalMs <= 8_000 ? info.tickIntervalMs : 0);
   // V22: con trozos delta solo se ingieren las teselas que cambiaron (10–50) en vez de las ~6.000 de la vista.
   // Sin `changedTiles` (fotograma completo, base de trozo, salto) se ingiere la vista entera como siempre.
-  const tiles = info.changedTiles ?? frame.tiles;
+  const tiles = corte ? frame.tiles : info.changedTiles ?? frame.tiles;
   // V24: el paisaje también recibe `changedTiles`: solo rehornea los trozos de 8×8 que tocan esas teselas.
   const desplazamiento = info.reason === 'seek' || info.reason === 'step';
   if (info.reason === 'refresh') vistaRevision++;
-  if (world === null || info.discontinuity || desplazamiento || info.reason === 'refresh' || now - lastTapeHudAt >= 160) { lastTapeHudAt = now; receiveWorld(frame, tiles, info.changedTiles); }
-  else {
+  if (world === null || corte || desplazamiento || info.reason === 'refresh' || now - lastTapeHudAt >= 160) {
+    lastTapeHudAt = now;
+    receiveWorld(frame, tiles, info.changedTiles, corte);
+  } else {
     recordarVistos(frame);
     tileCache.ingest(tiles, frame.tick);
     world = frame;
     landscape?.update(frame, info.changedTiles);
     acumularCronica(frame.events);
   }
-  if (info.discontinuity) landscape?.flushPlayback();
   if (info.presente) registrarVisitaPresente(frame);
   refrescarDetalleCinta();
   if (desplazamiento && dvr && !dvr.tramo && dvr.modoReloj !== 'borde-vivo'
@@ -676,10 +678,12 @@ function navigateEntity(event: MouseEvent): void {
 /** Session-owned V24 windows, network refreshes and camera/audio bridge. */
 function startClientUi(): void {
   const vw = window.innerWidth, vh = window.innerHeight;
+  // El minimapa ampliado ocupa 330 px desde el margen izquierdo de 20 px.
+  const afterMinimap = 20 + 330 + 16;
   const rects = {
-    // Cascada inicial: cada ventana nace con su cabecera a la vista (Vidas y Susurros a la izquierda, Inspector y Ajustes a la derecha).
-    population: { x: 24, y: 96, width: 390, height: 560 },
-    whisper: { x: 64, y: 140, width: 380, height: 500 },
+    // Las ventanas de la izquierda dejan el mapa libre al abrirse por primera vez.
+    population: { x: afterMinimap, y: 96, width: 390, height: 560 },
+    whisper: { x: afterMinimap + 40, y: 140, width: 380, height: 500 },
     inspector: { x: vw - 414, y: 96, width: 390, height: 580 },
     settings: { x: vw - 454, y: 140, width: 360, height: 520 },
     stats: { x: Math.max(24, Math.round((vw - 920) / 2)), y: 88, width: Math.min(920, vw - 48), height: Math.min(720, vh - 160) },
@@ -964,17 +968,22 @@ function wireClientUi(): void {
 }
 
 
-function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.tiles, changedTiles?: readonly Tile[]): void {
-  if (!world || next.tick < world.tick) cicloMateria = cicloVacio();
-  if (next.tick !== world?.tick || next.materia !== world.materia) anotarMateria(next);
+function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.tiles, changedTiles?: readonly Tile[], corte = false): void {
+  if (!world || corte || next.tick < world.tick) cicloMateria = cicloVacio();
+  if (corte || next.tick !== world?.tick || next.materia !== world.materia) anotarMateria(next);
   // T036(g): un procedimiento puede reformularse mientras el mundo avanza. La caché describe un
   // paso concreto: al cambiar `tick` deja de ser válida y se vuelve a preguntar bajo demanda.
   // M3: la ficha a demanda ya no se borra en cada paso (ver PERSONA_REFRESCO); las definiciones de receta
   // son inmutables por id y nunca se invalidan por tick (T041).
   recordarVistos(next);
-  tileCache.ingest(tilesToIngest, next.tick);
+  if (!corte || !world) tileCache.ingest(tilesToIngest, next.tick);
   const sNow = next.people.find(p => p.role === 'S'); if (sNow) landscape?.setHome({ x: sNow.x, y: sNow.y });
-  const first = world === null; world = next; landscape?.update(next, changedTiles); el('map-loading').hidden = true; el('world-day').textContent = `Día ${next.day}`; el('world-phase').textContent = `${phases[next.phase]}${next.weather === 'rain' ? ' · lluvia' : ''}`;
+  const first = world === null;
+  world = next;
+  landscape?.update(next, changedTiles, corte);
+  el('map-loading').hidden = true;
+  el('world-day').textContent = `Día ${next.day}`;
+  el('world-phase').textContent = `${phases[next.phase]}${next.weather === 'rain' ? ' · lluvia' : ''}`;
   const territorio = rotuloTerritorio(next); el('world-extent').textContent = territorio.texto; el('world-extent').title = territorio.ayuda;
   renderTelemetryHud(next); renderSaludIndicador();
   const leyenda = leyendaSustancias(next);

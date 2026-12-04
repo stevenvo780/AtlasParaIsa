@@ -16,14 +16,14 @@ import type { TecnicaPersona } from '../src/shared/technology.js';
 import { anotarReaccionAplicada, reaccionesObservadasDe, reaccionObservadaDe, ubicarReaccion } from '../src/world/materia/reaccion-observada.js';
 import { Rol } from '../src/world/materia/tipos.js';
 import { faseObraDe } from '../src/world/materia/piezas.js';
-import { paintPiezasColocadas } from '../src/client/structure-art.js';
+import { codigoForma } from '../src/shared/materia.js';
+import { paintPiezasColocadas, paintStructureFromPieces } from '../src/client/structure-art.js';
 import { recipeCard } from '../src/client/technology-art.js';
 import { reducir } from '../src/server/cinta/reducir.js';
 import { extraerDetalleCelda } from '../src/shared/cinta.js';
 import { datoAusente, lineaNivel, reaccionDeObra } from '../src/client/inspector-view.js';
 import { tecnicaGrabada } from '../src/client/tecnica-grabada.js';
 import { juzgarDetalleCelda, ventanaMinima } from '../src/client/detalle-cinta.js';
-import { paintStructureFromPieces } from '../src/client/structure-art.js';
 import { desglose, seccionJuntos } from '../src/client/cooperacion-view.js';
 
 const password = 'synthetic-test-password-only';
@@ -179,16 +179,35 @@ test('V26 B: cooperación separa ayuda en obras de cazas', () => {
   assert.match(html, /Cazas/);
 });
 
-test('V26 B: una obra 1×1 con piezas se pinta desde sus piezas, con grietas según condition', () => {
-  const llamadas: string[] = [];
-  const g = {
-    set fillStyle(v: string) { llamadas.push(v); },
-    fillRect(x: number, y: number, w: number, h: number) { llamadas.push(`rect:${x},${y},${w},${h}`); },
-    beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, fill() { llamadas.push('fill'); },
-  } as unknown as CanvasRenderingContext2D;
-  paintStructureFromPieces(g, { ...vistaBase().structures![0]!, condition: 0.5 } as never, () => '#7a5d41');
-  assert.ok(llamadas.includes('#7a5d41'), 'el muro usa el color de la sustancia de la pieza');
-  assert.ok(llamadas.length > 8, 'cimiento, muro, cubierta y grietas se dibujan por celda');
+test('V26 B: una placa cubre su celda y deja el frente abierto hasta una ruina registrada', () => {
+  const s = vistaBase().structures![0]!;
+  const pieza = { ...s.piezas![0]!, forma: codigoForma({ largo: 1, ancho: 1, grueso: 0.12, hueco: 0.25, filo: 0 }) };
+  const obra = { ...s, piezas: [pieza], cells: [{ x: s.x, y: s.y }, { x: s.x + 1, y: s.y }] };
+  const color = '#7a5d41', base = s.y * 16 + 13, centro = s.x * 16 + 8;
+  const pintar = (condition: number, enRuinas?: true, grueso = 0.12) => {
+    const trazos: { x: number; y: number; w: number; h: number; color: string }[] = [];
+    const g = {
+      fillStyle: '',
+      fillRect(x: number, y: number, w: number, h: number) {
+        trazos.push({ x, y, w, h, color: this.fillStyle });
+      },
+    };
+    paintStructureFromPieces(g as unknown as CanvasRenderingContext2D, {
+      ...obra, condition, piezas: [{ ...pieza, forma: codigoForma({ largo: 1, ancho: 1, grueso, hueco: 0.25, filo: 0 }) }],
+      faseObra: { terminada: true, pendientes: [obra.cells[1]!], enRuinas },
+    }, () => color);
+    return trazos;
+  };
+  const cubierta = pintar(0.5);
+  assert.ok(cubierta.some(t => t.color === color && t.w >= 12 && t.y <= base - 8));
+  assert.ok(cubierta.every(t => t.x + t.w <= (s.x + 1) * 16), 'la celda pendiente queda libre');
+  assert.ok(cubierta.every(t => t.y > base - 4 || t.y + t.h <= base - 4 || t.x > centro || t.x + t.w <= centro),
+    'el centro del frente queda abierto debajo del alero');
+  assert.ok(pintar(0.1).some(t => t.color === color && t.y <= base - 8), 'el desgaste conserva la cubierta');
+  assert.ok(pintar(1, undefined, 0.22).every(t => t.y >= s.y * 16), 'una placa gruesa queda en su propia celda');
+  const ruina = pintar(1, true);
+  assert.ok(ruina.some(t => t.color === color));
+  assert.ok(ruina.every(t => t.y > base - 8), 'la ruina explícita lleva sus piezas a ras de suelo');
 });
 
 test('V26 B5: la reacción registra celda/rol al aplicar y el aire se ubica por página, sin escanear', () => {

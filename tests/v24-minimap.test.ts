@@ -34,7 +34,20 @@ test('minimapProjection and minimapPixelToWorld round-trip center and corners ac
   const topLeft = minimapPixelToWorld(proj.offsetX, proj.offsetY, proj);
   assert.deepEqual(topLeft, { x: -16, y: -16 });
   const bottomRight = minimapPixelToWorld(proj.offsetX + proj.spanX * proj.scale, proj.offsetY + proj.spanY * proj.scale, proj);
-  assert.deepEqual(bottomRight, { x: 16, y: 16 });
+  assert.deepEqual(bottomRight, { x: 15, y: 15 });
+});
+
+test('minimap rasterizes adjacent cells without overlap at mature-world scale', () => {
+  const cells: { x: number; w: number }[] = [];
+  const ctx = {
+    fillRect(x: number, _y: number, w: number) { cells.push({ x, w }); },
+  } as unknown as CanvasRenderingContext2D;
+  const map: WorldMapResponse = {
+    ...sampleMap(), bounds: { minCx: -8, maxCx: 21, minCy: -6, maxCy: 19 },
+    chunks: [{ cx: 0, cy: 0, cells: '0123012301230123' }], markers: [],
+  };
+  renderMinimap(ctx, 176, 176, map, null);
+  for (let i = 1; i <= 3; i++) assert.equal(cells[i]!.x + cells[i]!.w, cells[i + 1]!.x);
 });
 
 test('renderMinimap draws terrain nibbles, markers, active chunk outlines, and viewport box cleanly', () => {

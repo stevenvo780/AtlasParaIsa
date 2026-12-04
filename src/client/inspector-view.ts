@@ -147,8 +147,18 @@ export function structureCard(structure: StructureView, world: WorldView | null)
   const autor = structure.builderId ? world?.people.find(p => p.id === structure.builderId) : undefined;
   const fecha = numeroFinito(structure.builtAt) && (world === null || structure.builtAt <= world.tick)
     ? `<p class="drawer-note" data-structure-built>Registro de construcción · paso ${number(structure.builtAt)}${world && autor ? ` · ${personLink(world, autor.id)}` : ''}</p>` : '';
-  const estado = numeroFinito(structure.condition) ? meter('Estado', structure.condition)
-    + `<p class="drawer-note">${structure.condition <= .1 ? 'Dañada: necesita reparación para funcionar.' : structure.condition < .65 ? 'El desgaste reduce sus prestaciones.' : 'En condiciones de uso.'}</p>` : '';
+  const fase = structure.faseObra;
+  let estado = '';
+  if (fase) {
+    const label = fase.enRuinas ? (fase.reparando ? 'Ruina en reparación' : 'En ruinas')
+      : !fase.terminada ? (structure.piezas?.length === 0 ? 'Proyecto sin piezas colocadas' : 'En construcción')
+      : fase.reparando ? 'En reparación' : 'Terminada';
+    estado = `<p class="drawer-note" data-structure-phase>${label}</p>`;
+    if (fase.terminada && !fase.enRuinas && numeroFinito(structure.condition)) estado += meter('Condición', structure.condition);
+  } else if (numeroFinito(structure.condition)) {
+    estado = meter('Estado', structure.condition)
+      + `<p class="drawer-note">${structure.condition <= .1 ? 'Dañada: necesita reparación para funcionar.' : structure.condition < .65 ? 'El desgaste reduce sus prestaciones.' : 'En condiciones de uso.'}</p>`;
+  }
   return `<section class="structure-card" data-structure="${esc(structure.id)}">${estado}<div class="structure-reserves">${cisterns ? `<div data-structure-water><span>Agua en la cisterna</span><strong>${agua} <small>/ ${number(cisterns * .6, 2)} u.</small></strong></div>` : ''}${granaries ? `<div data-structure-food><span>Alimento en el granero</span><strong>${comida} <small>/ ${number(granaries * .7, 2)} u.</small></strong></div>` : ''}</div>${structureV19Facts(structure as ExtendedStructure)}${structureV20Facts(structure)}${parts.length ? `<p class="structure-components" data-structure-design>Diseño: ${parts.join(' · ')}</p>` : ''}${piezasObra(structure, world)}${fichaReaccion(reaccionDeObra(structure, world), 'obra')}${fecha}<div class="structure-benefit"><span>Usos con beneficio</span><strong>${usos}</strong></div><p class="drawer-note structure-history-note">Acumulados desde su construcción; no indican ocupación actual.</p>${blueprint ? `<details class="person-detail" data-detail="structure-blueprint-${esc(structure.id)}"><summary>Proyecto y materiales</summary>${blueprintCard(blueprint, world)}</details>` : ''}</section>`;
 }
 

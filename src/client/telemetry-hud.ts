@@ -57,7 +57,7 @@ export function viewportCensus(world: WorldView, nivel: Nivel | null = null) {
 }
 export function viewportCensusText(world: WorldView, nivel: Nivel | null = null): string {
   const c = viewportCensus(world, nivel);
-  return `En vista: ${number(c.people)} hab · ${number(c.animals)} fauna · ${number(c.structures)} obras · ${nivel === 1 && c.crops !== undefined ? '≈' : ''}${number(c.crops)} cultivos`;
+  return `Entorno cargado: ${number(c.people)} hab · ${number(c.animals)} fauna · ${number(c.structures)} obras registradas · ${nivel === 1 && c.crops !== undefined ? '≈' : ''}${number(c.crops)} cultivos`;
 }
 
 const axes = { sharing: 'Compartir', stewardship: 'Cuidado', openness: 'Apertura' } as const;

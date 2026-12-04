@@ -131,7 +131,7 @@ test('crop stages and camera census reflect the received view without using glob
   const world = worldFixture(); world.people = [personFixture()]; world.animals = [animalFixture()]; world.structures = [structureFixture()];
   assert.deepEqual(cropCounts(world.tiles), { unplowed: 1, plowed: 1, sprout: 1, growing: 1, ripe: 1 });
   assert.deepEqual(viewportCensus(world), { people: 1, animals: 1, structures: 1, crops: 4 });
-  assert.equal(viewportCensusText(world), 'En vista: 1 hab · 1 fauna · 1 obras · 4 cultivos');
+  assert.equal(viewportCensusText(world), 'Entorno cargado: 1 hab · 1 fauna · 1 obras registradas · 4 cultivos');
   for (const label of ['Sin arar', 'Arado', 'Brote', 'En crecimiento', 'Cosecha madura']) assert.ok(renderLandTelemetry(world).includes(label));
   assert.match(renderTileTelemetry(world.tiles[4]!), /Estado del cultivo.*Cosecha madura/);
   delete world.animals; assert.match(viewportCensusText(world), /— fauna/);

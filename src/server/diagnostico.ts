@@ -1,5 +1,6 @@
+import { statSync } from 'node:fs';
 import { appendFile, mkdir, open, rename, stat, unlink } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import type { World } from '../world/index.js';
 import { comprobarInvariante, listaInvariantes, type RegionRef, type Violacion } from '../world/invariantes.js';
@@ -171,6 +172,14 @@ export class Muestreador {
       throw new RangeError('fraccionPaso debe estar entre 0 y 1.');
     this.commit = opciones.commit ?? 'desconocido';
     this.fichero = join(opciones.directorio, 'diagnostico', 'invariantes.jsonl');
+    try { statSync(dirname(this.fichero)); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        this.historialBitacora = 'completo';
+        this.cola = Promise.resolve();
+        return;
+      }
+    }
     // Las nuevas escrituras esperan la lectura para que una entrada no se cuente dos veces.
     this.cola = this.restaurarHistorial().catch(error => {
       this.errorLecturaBitacora = String(error);

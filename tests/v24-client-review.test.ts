@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Landscape } from '../src/client/landscape.js';
+import { PaletaSustancias } from '../src/client/tile-cache.js';
 import { PRESET_SETTINGS } from '../src/client/graphics-settings.js';
 import { fetchJson, modoDeAjustes, validDirectory, validMap, validWhisper, validWhisperResult, validWhispers } from '../src/client/ui-guards.js';
 import { SpatialSoundscape } from '../src/client/soundscape.js';
@@ -141,7 +142,7 @@ test('un trozo de suelo nuevo se dimensiona a 128×128 aunque el lienzo nazca de
   const canvases: { width: number; height: number }[] = [];
   (globalThis as any).document = { createElement: () => { const canvas = { width: 300, height: 150, getContext: () => noOpContext() }; canvases.push(canvas); return canvas; } };
   try {
-    const r = harness({ terrainCache: new Map(), perf: { terrainBakes: 0 }, cacheBuilds: 0, chunkSignature: () => 's', tileAt: () => undefined });
+    const r = harness({ terrainCache: new Map(), paleta: new PaletaSustancias(), perf: { terrainBakes: 0 }, cacheBuilds: 0, chunkSignature: () => 's', tileAt: () => undefined });
     const chunk = r.bakeChunk('0:0', undefined, 1);
     assert.equal(chunk.canvas.width, 128); assert.equal(chunk.canvas.height, 128);
     // Un lienzo con otra medida (p. ej. reutilizado) también se corrige.

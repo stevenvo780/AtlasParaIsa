@@ -6,6 +6,7 @@ import { Notebook, type NotebookPage } from '../src/client/notebook.js';
 import type { FloatingPanel } from '../src/client/panel-manager.js';
 import type { StructureView } from '../src/shared/types.js';
 import { Landscape } from '../src/client/landscape.js';
+import { PaletaSustancias } from '../src/client/tile-cache.js';
 import { PRESET_SETTINGS } from '../src/client/graphics-settings.js';
 import { MAP_LAYER_CATALOG, type MapLayerId } from '../src/client/layers-control.js';
 import { renderTelemetry, telemetryKpis } from '../src/client/telemetry-hud.js';
@@ -215,6 +216,7 @@ test('production scene immediately gates water, vegetation, cast shadows and sel
   const calls = { water: 0, plant: 0, shadow: 0, structure: 0 };
   Object.assign(r, {
     cam: { x: .5, y: .5, zoom: 24 }, worldW: 1, worldH: 1, originX: 0, originY: 0,
+    paleta: new PaletaSustancias(),
     sceneRevision: 0, vivasKey: '', vivas: null, scene: { width: 16, height: 16 }, sceneCtx: noOpContext(),
     effects: {}, perf: { sceneBuilds: 0, spritesSorted: 0 }, selection: { kind: 'tile', x: 0, y: 0 }, reduceMotion: true,
     bodyGridInfo: { gx0: 0, gy0: 0, gw: 0, gh: 0, outside: [] }, bodyHead: new Int32Array(), bodyNext: new Int32Array(),

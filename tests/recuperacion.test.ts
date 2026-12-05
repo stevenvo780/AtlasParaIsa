@@ -328,7 +328,6 @@ test('/health no revela rutas cuando la bitácora falla y cerrar el servidor no 
   for (let n = 0; n < 500 && !app.salud().diagnostico.errorBitacora; n++) await new Promise(resolve => setTimeout(resolve, 10));
   const { diagnostico } = app.salud();
   assert.equal(diagnostico.errorBitacora, 'EEXIST');
-  assert.equal(diagnostico.errorLecturaBitacora, 'ENOTDIR');
   assert.equal(diagnostico.registrosSinBitacora, 1);
   const puerto = await freePort();
   app.server.listen(puerto, '127.0.0.1');

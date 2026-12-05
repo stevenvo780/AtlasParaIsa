@@ -16,8 +16,16 @@ fi
 
 # En la torre el nombre del proceso evita la regla de ananicy para node.
 if [[ "$HOST" == 100.64.0.1 ]]; then
-  source scripts/systemd/torre/perfil-presentacion-v24.sh
+  afinidad=()
+  case ${CARTA_TORRE_PERFIL:-v24} in
+    v24) source scripts/systemd/torre/perfil-presentacion-v24.sh ;;
+    v28)
+      source scripts/systemd/torre/perfil-presentacion-v28.sh
+      afinidad=(taskset --cpu-list "$perfil_v28_cpus")
+      ;;
+    *) printf 'Perfil de presentación desconocido.\n' >&2; exit 1 ;;
+  esac
   ln -sf -- "$(command -v node)" dist/carta-isa
-  exec ./dist/carta-isa dist/server/server/main.js
+  exec "${afinidad[@]}" ./dist/carta-isa dist/server/server/main.js
 fi
 exec node dist/server/server/main.js

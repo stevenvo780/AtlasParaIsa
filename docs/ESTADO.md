@@ -5,9 +5,24 @@ estas cifras. Se actualiza en cada publicación, junto con su contrato
 `docs/evidencia-AAAA-MM-DD/publication*.json`; si este fichero y el contrato discrepan, manda
 el contrato.
 
-## Vigente (mundo nuevo V28 desde el 4 de diciembre de 2026, 23:49:12 -05, en la torre)
+## Vigente (V29 desde el 05-12-2026 a las 11:27:56 -05, en la torre)
 
-V28 sirve `283c6cfd` desde el worktree aislado `publico-v28-283c6cf`. El visor agrupa los objetos del suelo, distingue obras y ruinas y aplica las respuestas de cinta solo para la cámara vigente. El motor corrige los cruces antes de publicar el frente compartido y la salud recupera el historial de incidencias tras un reinicio. [Contrato de publicación](evidencia-2026-12-05/publication-v28.json) · [Revisión V28](REVISION-V28-2026-12-05.md).
+V29 sirve `bedd7c84` desde el worktree aislado `publico-v29-bedd7c84`. Conserva el mundo de V28 a partir del guardado confirmado **115.800**. Los refugios, obras y ruinas se distinguen al cambiar de escala y la cinta registra la acción real de los habitantes. [Contrato de publicación](evidencia-2026-12-05/publication-v29.json) · [Revisión V29](REVISION-V29-2026-12-05.md).
+
+| Qué | Publicación V29 |
+|---|---|
+| Perfil | 16 dueños en los hilos `8-15,24-31` del CCD de 32 MiB. RTX 5070 Ti y RTX 2060 con grupos 12+4. Se conservó el perfil durante la reanudación. |
+| Mundo y cinta | `AtlasParaIsa-anexo/mundos/v29-20261205-continuidad` y `v29-20261205-continuidad-cinta`. La cinta conserva los niveles n0–n4 previos y registra la bifurcación al retomar el paso durable. |
+| Acceso | Dominio, VPN y LAN responden con el bundle `/assets/index-Uqo8znMi.js` verificado. La cinta exige sesión y el servidor sigue en modo observación. |
+| Verificación | La réplica aislada y el servidor público cruzaron el paso 116.000. Última muestra 116.131, con 116.000 duradero, cero recargas y cero reinicios. El build, smoke y las pruebas por tandas pasaron. |
+| Respaldos | `/mnt/Data2/respaldos-atlas-v29-20261205-continuidad` y su subdirectorio `cinta`. Primera copia verificada en el paso 116.000. |
+| Vuelta a V28 | Detener `atlas-publico.service`, copiar `publicacion-v28-antes-de-v29.env` a `publicacion-v24.env` mediante sustitución atómica y arrancar el servicio. Ambos directorios originales de V28 siguen disponibles. |
+
+## Anteriores, conservados
+
+### V28 (mundo iniciado el 4 de diciembre de 2026, 23:49:12 -05)
+
+V28 sirvió `283c6cfd` desde el worktree aislado `publico-v28-283c6cf`. El visor agrupa los objetos del suelo, distingue obras y ruinas y aplica las respuestas de cinta solo para la cámara vigente. El motor corrige los cruces antes de publicar el frente compartido y la salud recupera el historial de incidencias tras un reinicio. [Contrato de publicación](evidencia-2026-12-05/publication-v28.json) · [Revisión V28](REVISION-V28-2026-12-05.md).
 
 | Qué | Publicación V28 |
 |---|---|
@@ -19,7 +34,7 @@ V28 sirve `283c6cfd` desde el worktree aislado `publico-v28-283c6cf`. El visor a
 | Validación | El código pasó 3.500 pruebas por tandas con 84 omisiones. El perfil pasó 20 casos de configuración y despliegue, typecheck, build y smoke oficiales y un arranque aislado con ambas GPU. |
 | Vuelta a V27 | Detener `atlas-publico.service`, restaurar `publicacion-v27-87f4e27.env` sobre `publicacion-v24.env` mediante sustitución atómica y arrancar el servicio. |
 
-## Anteriores, conservados
+V28 se detuvo tras rechazar el guardado del paso 116.000. Sus directorios originales de mundo y cinta quedan conservados. La publicación V29 continuó desde una copia verificada de su cabeza durable en el paso 115.800.
 
 ### V27 (mundo del 4 de diciembre de 2026, en la torre)
 

@@ -1,0 +1,243 @@
+{
+  "release": "V29",
+  "commit": "bedd7c84a75a86f5728374fc9133bac77cc01004",
+  "publishedAt": "2026-12-05T11:27:56-05:00",
+  "releaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v29-bedd7c84",
+  "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v29-20261205-continuidad",
+  "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v29-20261205-continuidad-cinta",
+  "rulesVersion": 14,
+  "protocolVersion": 10,
+  "sqliteUserVersion": 5,
+  "snapshotFormat": "snapshot-parts-v5",
+  "tapeFormat": "CNT2 n0–n4",
+  "tapeByteLimit": 50000000000,
+  "assetJs": "/assets/index-Uqo8znMi.js",
+  "assetJsSha256": "c735abd2577112ddf2c7fa1d92e27454e52f86eae93f35b4c6f50ce3c1c48b61",
+  "profile": {
+    "cpuList": "8-15,24-31",
+    "ccdL3MiB": 32,
+    "logicalCpus": 16,
+    "owners": 16,
+    "gpuGroups": [
+      [
+        0,
+        2,
+        3,
+        4,
+        6,
+        7,
+        8,
+        10,
+        11,
+        12,
+        14,
+        15
+      ],
+      [
+        1,
+        5,
+        9,
+        13
+      ]
+    ],
+    "observerOnly": true,
+    "selection": "Se conservó el perfil vigente de V28 durante la reanudación."
+  },
+  "continuity": {
+    "fromRelease": "V28",
+    "baseTick": 115800,
+    "tapeSegmentsAtCopy": 446,
+    "originalWorld": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v28-20261204-2347",
+    "originalTape": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v28-20261204-2347-cinta",
+    "oldStoppedAt": "2026-12-05T16:26:35Z",
+    "oldHealth": {
+      "estado": "parado",
+      "tick": 115999,
+      "ultimoTickGuardado": 115800,
+      "epoca": 0,
+      "recargas": 0,
+      "gpu": [
+        {
+          "dispositivo": 0,
+          "estado": "ok"
+        },
+        {
+          "dispositivo": 1,
+          "estado": "ok"
+        }
+      ],
+      "ticksPorSegundo": 1.257142885292513
+    },
+    "oldBackup": "/mnt/Data2/respaldos-atlas-v28-20261204-2347/world-20261205-1120.sqlite.gz",
+    "epochs": [
+      {
+        "id": 0,
+        "tMundo": 0,
+        "t1": 115997,
+        "visibleHasta": 115800
+      },
+      {
+        "id": 1,
+        "tMundo": 115800,
+        "t1": 116129,
+        "visibleHasta": null
+      }
+    ],
+    "forks": [
+      {
+        "epoca": 0,
+        "desde": 115800,
+        "hasta": 115997,
+        "motivo": "reinicio"
+      }
+    ]
+  },
+  "backups": {
+    "dest": "/mnt/Data2/respaldos-atlas-v29-20261205-continuidad",
+    "tape": "/mnt/Data2/respaldos-atlas-v29-20261205-continuidad/cinta",
+    "firstWorld": "/mnt/Data2/respaldos-atlas-v29-20261205-continuidad/world-20261205-1129.sqlite.gz",
+    "firstTape": "/mnt/Data2/respaldos-atlas-v29-20261205-continuidad/cinta/cinta-20261205T163104Z-qTBBaMTC",
+    "verifiedTick": 116000,
+    "tapeLevels": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "timers": [
+      "atlas-respaldo-publico.timer",
+      "atlas-respaldo-cinta.timer"
+    ]
+  },
+  "rollback": {
+    "environment": "~/.config/atlas-para-isa/publicacion-v28-antes-de-v29.env",
+    "activeEnvironment": "~/.config/atlas-para-isa/publicacion-v24.env",
+    "preserveV29": true
+  },
+  "deployCheck": {
+    "repository": "/datos/workspaces/personal/AtlasParaIsa",
+    "revision": "bedd7c84a75a86f5728374fc9133bac77cc01004",
+    "helperSha256": "502f6ab727ae8c00d01526026aa55fd2f46f0bd45dff4214b5534550d690da1c",
+    "dependencies": "/datos/workspaces/personal/AtlasParaIsa/node_modules",
+    "worktree": "/tmp/atlas-deploy-check.LOFYuk/worktree",
+    "startedAt": "2026-12-05T16:21:47Z",
+    "finishedAt": "2026-12-05T16:21:51.129Z",
+    "status": "passed",
+    "phase": "complete",
+    "exitCode": 0,
+    "buildExitCode": 0,
+    "smokeExitCode": 0,
+    "cleanup": true
+  },
+  "verification": {
+    "canary": {
+      "estado": "ok",
+      "tick": 116001,
+      "ultimoTickGuardado": 116000,
+      "epoca": 1,
+      "recargas": 0,
+      "gpu": [
+        {
+          "dispositivo": 0,
+          "estado": "ok"
+        },
+        {
+          "dispositivo": 1,
+          "estado": "ok"
+        }
+      ],
+      "ticksPorSegundo": 5.793612837246235
+    },
+    "typecheck": "passed",
+    "focusedPassed": 121,
+    "suitePassed": 3506,
+    "skipped": 84,
+    "timingRetry": "3/3 V29 y 3/3 V28 con afinidad fija, igualdad de bytes.",
+    "scope": "Se verificó la continuidad de una copia madura con las mismas leyes y formatos. Esta reanudación autorizada conserva el mundo."
+  },
+  "live": {
+    "browser": [
+      {
+        "vista": "escritorio",
+        "accesoPrivado": true,
+        "bundle": "/assets/index-Uqo8znMi.js",
+        "erroresJavascript": 0
+      },
+      {
+        "vista": "móvil",
+        "accesoPrivado": true,
+        "bundle": "/assets/index-Uqo8znMi.js",
+        "erroresJavascript": 0
+      }
+    ],
+    "first": {
+      "estado": "ok",
+      "tick": 116002,
+      "ultimoTickGuardado": 116000,
+      "epoca": 1,
+      "recargas": 0,
+      "gpu": [
+        {
+          "dispositivo": 0,
+          "estado": "ok"
+        },
+        {
+          "dispositivo": 1,
+          "estado": "ok"
+        }
+      ],
+      "ticksPorSegundo": 1.0559015802746852
+    },
+    "last": {
+      "estado": "ok",
+      "tick": 116131,
+      "ultimoTickGuardado": 116000,
+      "epoca": 1,
+      "recargas": 0,
+      "gpu": [
+        {
+          "dispositivo": 0,
+          "estado": "ok"
+        },
+        {
+          "dispositivo": 1,
+          "estado": "ok"
+        }
+      ],
+      "ticksPorSegundo": 1.2473670888204318
+    },
+    "access": [
+      {
+        "entrada": "dominio",
+        "url": "https://atlas.humanizar.tech",
+        "bundle": "/assets/index-Uqo8znMi.js",
+        "sha256": "c735abd2577112ddf2c7fa1d92e27454e52f86eae93f35b4c6f50ce3c1c48b61",
+        "http": 200,
+        "cintaSinSesion": 401
+      },
+      {
+        "entrada": "vpn",
+        "url": "https://100.64.0.1:3443",
+        "bundle": "/assets/index-Uqo8znMi.js",
+        "sha256": "c735abd2577112ddf2c7fa1d92e27454e52f86eae93f35b4c6f50ce3c1c48b61",
+        "http": 200,
+        "cintaSinSesion": 401
+      },
+      {
+        "entrada": "lan",
+        "url": "https://192.168.78.211:3443",
+        "bundle": "/assets/index-Uqo8znMi.js",
+        "sha256": "c735abd2577112ddf2c7fa1d92e27454e52f86eae93f35b4c6f50ce3c1c48b61",
+        "http": 200,
+        "cintaSinSesion": 401
+      }
+    ],
+    "session": {
+      "authenticated": false,
+      "observerOnly": true,
+      "tapeEnabled": true,
+      "turbo": true
+    },
+    "restarts": 0
+  }
+}

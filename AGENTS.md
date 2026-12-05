@@ -1,16 +1,41 @@
-# Una Carta Para Isa — guía para Codex
+# Una Carta Para Isa — guía para agentes
 
-- Lee `GOAL.md`, `PLAN.md`, `docs/REGLAS.md`, `docs/EVIDENCIA.md` antes de tocar reglas. La constitución del proyecto está en `.specify/memory/constitution.md` y manda.
-- Estado publicado (qué commit, qué reglas, qué mundo): **`docs/ESTADO.md`**, la única fuente; README, PLAN y esta guía enlazan a ella en vez de copiarla.
-- Revisiones vigentes (leerlas antes de tocar reglas): `docs/REVISION-2026-09-24.md` (C8 v3 auditado: no alcanzable por un mundo sano estacionario; la nueva lectura de C8 la decide Steven; NAT-L refutada en el cribado), `docs/REVISION-2026-09-22.md` y `docs/REVISION-NOCHE-2026-09-22.md` (extinción pública V7, gobernador `techo`, congelación de 002 —descongelada el 23-09—). `docs/REVISION-2026-09-19.md` es histórica.
-- Flujo SDD (Spec Kit): `specs/001-mundo-solido-masivo/` quedó cerrada el 2026-09-19 (T001–T049; sus casillas no se mantienen). `specs/002-mundo-ilimitado/` (mundo que crece hasta el límite del hardware, determinista) tiene la Etapa A integrada; las etapas B–F se congelaron el 2026-09-22 (`docs/REVISION-NOCHE-2026-09-22.md`) y **Steven las descongeló el 2026-09-23** para no probar solo mundos de techo bajo: la torre se reparte en ≈ 8 hilos de biología (panel fijo de 8 semillas, un brazo a la vez), ≈ 4 de mundos grandes sin techo de laboratorio y ≈ 16 + GPU de escala. Ya están integrados en `main` (y desplegados en V13): PERF3, E.0 olas 1–2 (T141–T143, `b5def74`), Etapa B tareas T111–T114 y T116, Etapa D tareas T134/T136 y **T100** (cerrada funcionalmente el 2026-09-28, `docs/T100-LIMITES-CONTRATO.md`). La ola 2 de B (T115/T117/T120, en ramas `sprint/t115..t120-20260930`) queda en espera de integración y Gate B porque el perfil a 700 habitantes (bitácora 23-09 17:50) señala enseñanza/recetas (20 %), fauna (13 %) y ecología (7 %) como el coste principal (decisión D4 del plan maestro del 23-09). De la etapa A siguen en `tasks.md` T103 y T104 con nota de reescritura (superadas por ARCH/PERF3 y por el perfil) y el **Gate A (T110)** abierto. La prioridad es la biología (criterio de 60 días de `GOAL.md`), con diagnóstico barato antes que escala. **Para ejecutar tareas SDD: `/speckit-implement`.** Reparte las tareas `[P]` entre subagentes en paralelo (ficheros disjuntos) y cierra cada fase con `npm run typecheck && npm test` y un barrido de control del laboratorio. Cada tarea de `tasks.md` lleva su modelo y esfuerzo asignado; delegar vía `delegar_a_cloud` con `access=write` y `cwd` del worktree correspondiente.
-- **Orden del espacio de trabajo** (Steven, 2026-09-23): junto al repositorio solo existe `/datos/workspaces/personal/AtlasParaIsa-anexo/` con `worktrees/` (todo worktree nuevo va ahí: `git worktree add ../AtlasParaIsa-anexo/worktrees/<nombre> …`), `mundos/` (mundos de la torre, p. ej. `v13-20260930`), `publicaciones/` (respaldos) y `archivo/`. Nunca crear carpetas `AtlasParaIsa-*` sueltas en `/datos/workspaces/personal` ni worktrees dentro del repositorio principal; al terminar un trabajo, `git worktree remove` (la rama conserva los commits).
-- Comandos: `npm run typecheck`, `npm test` (201,5 s en la suite de la publicación V10, según `publication-v10.json`, que no registra la carga de la torre; con el laboratorio en marcha tarda varias veces más y alguna prueba de tiempos puede fallar, `docs/EVIDENCIA.md` del 2026-09-22. El script ya lleva `--test-timeout` de 600 s; lánzalo en segundo plano con `timeout 1200`), `npm run build`. Laboratorio: `npm run lab -- --replicas N --dias D [--param a.b=v1,v2]` con `CARTA_DATA_DIR` temporal (T016–T018, hecho).
-- Hardware disponible en esta torre: 32 hilos, 125 GiB, RTX 5070 Ti + RTX 2060. Usa procesos paralelos para experimentos; la GPU solo para render/benchmark.
-- NO toques `data/`, `AtlasParaIsa-anexo/mundos/` del servidor público ni `~/.local/bin/atlas-servidor*`; el laboratorio usa `CARTA_DATA_DIR` temporal. El servidor público sirve `https://atlas.humanizar.tech` desde el commit desplegado (ver `docs/ESTADO.md`), no necesariamente el HEAD de `main`.
-- Histórico: hasta 2026-09-23 11:17 el servidor público corría con `cwd` en ESTE árbol y servía `dist/client` en caliente (crítico 2026-09-19); del 23-09 al 24-09 08:35 corrió en el portátil detrás de `atlas-puente.service`; desde el 24-09 08:35 corre en la torre desde un worktree detached aislado (siguiente viñeta). Por seguridad: **Nunca `npm run build` ni `npm run check` en el árbol principal**; construye siempre en worktrees (`dist/` es local). El respaldo del mundo público antes de cualquier publicación se lanza con `systemctl --user start atlas-respaldo-publico.service`.
-- Consulta [el estado publicado](docs/ESTADO.md) y el contrato enlazado allí para el SHA servido, mundo, cinta, perfil, respaldos y procedimiento de vuelta. Construye siempre en worktrees separados y conserva los releases y mundos anteriores.
-- Prioridad en la torre: ananicy-cpp pone todo proceso `node` en BG_CPUIO (SCHED_IDLE, nice 16, E/S idle); el público se lanza como «carta-isa» (enlace al binario de node) para no caer en esa regla, y su drop-in le da CPUWeight/IOWeight 10000. Las réplicas del laboratorio siguen siendo `node` (SCHED_IDLE): no le quitan CPU al público.
-- GitHub: el remoto es https sin credential helper; empuja con `git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin <rama>`. Se publican las ramas de trabajo (`sprint/*`, `codex/*`); `main` solo con OK de Steven y con typecheck+tests+build verdes.
-- Límite de población: lo pone el HARDWARE (FR-013, ruling R17): sin topes fijos en el software; `POPULATION_HARD_LIMIT` = 1e6 es solo anticorrupción; el gobernador (`gobernador.presupuestoMs`, `src/server/governor.ts`) actúa cuando el p95 del paso supera el presupuesto. La política vigente es `techo` (`gobernador.politica`): fija como techo la población del momento del frenazo y por debajo de él solo **repone** muertes, no crece; el techo nunca baja y se retira cuando la carga vuelve a un margen sano. La política antigua `apagar` (pausar nacimientos) causó la extinción de la V7 pública. Además hoy existe un cupo global de nacimientos (`poblacion.nacimientosPorComprobacion` = 2 cada 120 pasos = 40/día, `src/world/params.ts`) que por sí solo produce la meseta ≈ 690 del público; es un regulador de software, declarado como tal en reglas 11, pendiente de volverse local tras cerrar la campaña C8 (decisión D2 del plan maestro del 23-09).
+- **Brújula:** lee [meta viva](docs/META-VIVA.md) (intención de Steven,
+  02-dic-2026), [GOAL.md](GOAL.md), [PLAN.md](PLAN.md) y
+  [constitución](.specify/memory/constitution.md) (v2, principios I–VIII;
+  manda sobre planes y tareas) antes de tocar reglas. Lee también
+  [validación](docs/VALIDACION.md) (incluye la Puerta V30) y
+  [reglas](docs/REGLAS.md) / [evidencia](docs/EVIDENCIA.md) del área que tocas.
+- **Estado publicado** (qué commit, qué reglas, qué mundo):
+  [docs/ESTADO.md](docs/ESTADO.md), la única fuente; README, PLAN y esta guía
+  enlazan a ella en vez de copiarla. Hoy sirve V29; no asumas que es el HEAD
+  de `main`.
+- **Seguridad de producción:** nunca `npm run build` ni `npm run check` en el
+  árbol principal; construye siempre en worktrees aislados (`dist/` es local).
+  No toques `data/`, los mundos del servidor público en
+  `AtlasParaIsa-anexo/mundos/` ni `~/.local/bin/atlas-servidor*`; el
+  laboratorio usa `CARTA_DATA_DIR` temporal. El respaldo del mundo público
+  antes de cualquier publicación se lanza con
+  `systemctl --user start atlas-respaldo-publico.service`. Conserva releases
+  y mundos anteriores y el procedimiento de vuelta de ESTADO.
+- **Worktrees:** junto al repositorio solo existe
+  `AtlasParaIsa-anexo/` con `worktrees/`, `mundos/`, `publicaciones/` y
+  `archivo/`. Todo worktree nuevo va a `AtlasParaIsa-anexo/worktrees/<nombre>`
+  (`git worktree add ../AtlasParaIsa-anexo/worktrees/<nombre> …`); nunca
+  carpetas `AtlasParaIsa-*` sueltas ni worktrees dentro del repositorio. Al
+  terminar, `git worktree remove` (la rama conserva los commits).
+- **Comandos:** `npm run typecheck`, `npm test` (suite larga; lánzala en
+  segundo plano con `timeout 1200`), `npm run build` y la
+  [Puerta V30](docs/VALIDACION.md) antes de publicar. Laboratorio:
+  `npm run lab -- --replicas N --dias D [--param a.b=v1,v2]` con
+  `CARTA_DATA_DIR` temporal.
+- **Hardware de la torre:** 32 hilos, 125 GiB, RTX 5070 Ti + RTX 2060. El
+  límite lo pone el hardware (Principio V): sin topes de software ni
+  reguladores por reloj de pared. Docker de pruebas solo con
+  `DOCKER_CONTEXT=lab`, nunca en el Docker del host. Prioridad: el público se
+  lanza como `carta-isa` con CPUWeight/IOWeight 10000; las réplicas de
+  laboratorio son `node` (SCHED_IDLE) y no le quitan CPU al público.
+- **GitHub:** empuja ramas de trabajo (`sprint/*`, `codex/*`) con
+  `git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin <rama>`.
+  `main` solo con OK de Steven y con typecheck+tests+build verdes.
 - La carta (S e I, recuerdos) solo la cambia Steven.

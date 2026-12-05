@@ -140,12 +140,9 @@ const uiTimers: ReturnType<typeof setInterval>[] = [];
 let uiRaf = 0;
 let directory: WorldDirectoryResponse | null = null;
 let focoTrasDirectorio: Selection | null = null;
-let bordeConfirmado = false;
-let saltosAlVivo = 0;
 let ambitoHistorico = false;
 const esHistoria = (): boolean => !!sessionFlags.archiveMode
-  || !!dvr?.enabled && (dvr.modoReloj !== 'borde-vivo' || !bordeConfirmado || saltosAlVivo > 0
-    || !dvr.atLiveEdge || dvr.epocaFotograma !== dvr.epoca || dvr.epocaVista !== null);
+  || !!dvr?.enabled && !dvr.presenteConfirmado;
 /** V24-1C: ver un fotograma grabado = estar en Historia. Con la cinta en Borde vivo (`!esHistoria()`) la vista es el
  * presente: las fichas `persona` por WS y la Red de confianza siguen vivas (antes `vistaGrabada()` era `true` con la
  * cinta activa y dejaba 0 aristas, arcos ocultos y detalle incompleto). */
@@ -286,25 +283,12 @@ function refrescarAmbitoTemporal(): void {
   renderInspector(); renderStatus();
 }
 
-async function saltarAlVivo(): Promise<void> {
-  const player = dvr;
-  if (!player) return;
-  bordeConfirmado = false;
-  saltosAlVivo++;
-  refrescarAmbitoTemporal();
-  try { await player.jumpToLiveEdge(); }
-  finally {
-    if (dvr === player) { saltosAlVivo--; refrescarAmbitoTemporal(); }
-  }
-}
-
 function receiveTapeFrame(frame: WorldView, info: DvrFrameInfo): void {
-  if (info.reason !== 'refresh') bordeConfirmado = info.presente && dvr?.modoReloj === 'borde-vivo';
   const now = performance.now();
   const corte = info.discontinuity || info.reason === 'start';
   // Paseo (y un hueco corto): el deslizamiento de cuerpos ya existente dura hasta el fotograma siguiente.
   // Un hueco largo o una discontinuidad no se estira: no se inventan acciones entre medias.
-  landscape?.setDvrHold(!corte && info.tickIntervalMs > 0 && info.tickIntervalMs <= 8_000 ? info.tickIntervalMs : 0);
+  landscape?.setDvrHold(!corte && dvr?.playing ? info.tickIntervalMs : 0);
   // V22: con trozos delta solo se ingieren las teselas que cambiaron (10–50) en vez de las ~6.000 de la vista.
   // Sin `changedTiles` (fotograma completo, base de trozo, salto) se ingiere la vista entera como siempre.
   const tiles = corte ? frame.tiles : info.changedTiles ?? frame.tiles;
@@ -340,7 +324,7 @@ function startTape(retryOnFailure = false): void {
     setTiempoReal: () => dvr?.entrarEnTiempoReal(),
     setPaseo: () => dvr?.entrarEnPaseo(),
     reproducirTramo: (desde, hasta) => void dvr?.reproducirTramo(desde, hasta),
-    seek: tick => void dvr?.seek(tick), jumpLive: () => void saltarAlVivo(),
+    seek: tick => void dvr?.seek(tick), jumpLive: () => void dvr?.jumpToLiveEdge(),
   });
   const red = crearRedCinta({
     alSesionTerminada: () => {
@@ -398,7 +382,7 @@ function startTape(retryOnFailure = false): void {
 }
 
 function stopTape(): void {
-  bordeConfirmado = false; saltosAlVivo = 0; ambitoHistorico = false;
+  ambitoHistorico = false;
   if (tapeRetry !== null) clearTimeout(tapeRetry);
   tapeRetry = null;
   tapeStartup = 'idle';
@@ -421,7 +405,7 @@ function tapeShortcut(event: KeyboardEvent): void {
   if (event.key === ' ') dvr.togglePlaying();
   else if (event.key === ',') void dvr.step(-1);
   else if (event.key === '.') void dvr.step(1);
-  else if (event.key === '0') void saltarAlVivo();
+  else if (event.key === '0') void dvr.jumpToLiveEdge();
   else return;
   event.preventDefault();
 }

@@ -497,13 +497,16 @@ test('CUDA real: F2 distribuida usa el corredor desde el motor de dos dueños', 
   const base = hostOpenWorldParams();
   const params = parseParams({ v23: escalon('duenos'), motor: { ...base.motor, hilos: 2, gpu: [0] } }, base);
   const mundo = createWorld(semilla, params);
-  const motor = crearMotor(mundo, { hilos: 2, gpu: [0], decisionGpu: 'siempre', verificar: true, semilla });
+  // Ofrece trabajo real después de que arranque el corredor, también si la primera tanda vence durante la compilación.
+  const ultimoVencimiento = mundo.people.length;
+  for (const [i, p] of mundo.people.entries()) p.decisionAt = i + 1;
+  const motor = crearMotor(mundo, { hilos: 2, gpu: [0], decisionGpu: 'siempre', verificar: true, semilla, medirBrokerGpu: true });
   try {
-    motor.paso([]);
-    if (motor.telemetria().gpuEstado[0] !== 'ok') await esperar(1000);
-    for (let i = 0; i < 20 && motor.telemetria().gpuEstado[0] !== 'ok'; i++) motor.paso([]);
-    assert.equal(motor.telemetria().gpuEstado[0], 'ok');
-    assert.ok(motor.telemetria().gpuBytes[0]! > 0);
+    assert.equal(await motor.prepararBrokerGpu?.(), true);
+    for (let i = 0; i < ultimoVencimiento && motor.telemetria().gpuEstado[0] !== 'ok'; i++) motor.paso([]);
+    const medidas = motor.telemetria();
+    assert.equal(medidas.gpuEstado[0], 'ok', JSON.stringify(medidas.gpuBrokers));
+    assert.ok(medidas.gpuBytes[0]! > 0);
     assert.ok(mundo.tick >= 1);
   } finally {
     if (anterior === undefined) delete process.env.CARTA_PERCEPCION_DUENOS;

@@ -185,6 +185,9 @@ test('una comprobación con miles de violaciones las cuenta todas pero registra 
     assert.equal(muestreador.resumen().duras24h, 5000);
     const lineas = readFileSync(muestreador.fichero, 'utf8').trim().split('\n').filter(l => l.includes('prueba.masiva'));
     assert.ok(lineas.length > 0 && lineas.length <= 8, `${lineas.length} registros`);
+    const reabierto = new Muestreador({ directorio: dir });
+    await reabierto.vaciar();
+    assert.equal(reabierto.resumen().duras24h, 5000);
   } finally { quitar(); rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -201,6 +204,29 @@ test('la bitácora rota por tamaño y nunca conserva más de ocho ficheros', asy
     assert.ok(existsSync(muestreador.fichero) && existsSync(`${muestreador.fichero}.1`));
     for (const f of ficheros) assert.ok(statSync(join(dir, 'diagnostico', f)).size <= maximo, f);
   } finally { quitar(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('un append tras un registro incompleto se restaura una sola vez', async t => {
+  const dir = temporal();
+  const ruta = join(dir, 'diagnostico', 'invariantes.jsonl');
+  mkdirSync(join(dir, 'diagnostico'));
+  const anterior = { t: new Date(Date.now() - 1_000).toISOString(), violacion: { id: 'motor.recuperacion', gravedad: 'dura' } };
+  writeFileSync(ruta, `${JSON.stringify(anterior)}\n{"t":`);
+  try {
+    const m = createWorld(51926), muestreador = new Muestreador({ directorio: dir });
+    muestreador.recuperacion(m, 1, 2, { motivo: 'fallo de prueba', intentos: 1, hilosEnEjecucion: 2, gpuEstado: [] });
+    await muestreador.vaciar();
+    assert.equal(muestreador.resumen().duras24h, 2);
+    assert.equal(muestreador.resumen().historialBitacora, 'parcial');
+    const reabierto = new Muestreador({ directorio: dir });
+    await reabierto.vaciar();
+    assert.equal(reabierto.resumen().duras24h, 2);
+    assert.equal(reabierto.resumen().historialBitacora, 'parcial');
+    const manana = Date.now() + 90_000_000;
+    t.mock.method(Date, 'now', () => manana);
+    assert.equal(reabierto.resumen().duras24h, 0);
+    assert.equal(reabierto.resumen().historialBitacora, 'completo');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('los errores de escritura de bitácora son visibles y no se descartan al cerrar', async () => {

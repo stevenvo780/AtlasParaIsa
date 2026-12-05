@@ -12,7 +12,7 @@ import { sustanciasDe } from '../src/world/materia/ley-mundo.js';
 import { Rol } from '../src/world/materia/tipos.js';
 import type { CtxLeyMateria } from '../src/world/motor/acceso.js';
 import { repartirPorTramos } from '../src/world/motor/bloques.js';
-import { duenoSi, type Dueno } from '../src/world/motor/contexto.js';
+import { duenoSi, ORDEN, type Dueno } from '../src/world/motor/contexto.js';
 import { REF_NULA, slotDe, unSoloDueno, type Motor } from '../src/world/motor/contratos.js';
 import { crearMotor } from '../src/world/motor/coordinador.js';
 import { createWorld } from '../src/world/mundo/crear.js';
@@ -33,26 +33,27 @@ function duenosIniciales(mundo: World, hilos: number): (x: number, y: number) =>
   return (x, y) => porClave.get(`${x >> 4},${y >> 4}`) ?? -1;
 }
 
-/** Tierra a ambos lados de una frontera 0 | d: origen (dueño 0), la celda vecina y dos más adentro (dueño d), y una
+/** Tierra a ambos lados de una frontera: origen, la celda vecina y dos más adentro (otro dueño), y una
  * celda propia detrás del origen para volver. */
-function frontera(mundo: World, hilos: number) {
+function frontera(mundo: World, hilos: number, duenoOrigen: number | null = 0) {
   const dueno = duenosIniciales(mundo, hilos);
   const tierra = new Map(mundo.tiles.filter(t => t.terrain !== 'water').map(t => [`${t.x},${t.y}`, t]));
   const esTierra = (x: number, y: number) => tierra.has(`${x},${y}`);
   const orden = [...tierra.values()].sort((a, b) => a.x - b.x || a.y - b.y);
   for (const t of orden) {
-    if (dueno(t.x, t.y) !== 0) continue;
+    const h = dueno(t.x, t.y);
+    if (h < 0 || (duenoOrigen !== null && h !== duenoOrigen)) continue;
     for (const [dx, dy] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) {
       const d = dueno(t.x + dx, t.y + dy);
-      if (d <= 0) continue;
+      if (d <= 0 || d === h) continue;
       const dentro = [1, 2, 3].map(k => ({ x: t.x + dx * k, y: t.y + dy * k }));
       const atras = { x: t.x - dx, y: t.y - dy };
       if (!dentro.every(p => esTierra(p.x, p.y) && dueno(p.x, p.y) === d)) continue;
-      if (!esTierra(atras.x, atras.y) || dueno(atras.x, atras.y) !== 0) continue;
-      return { origen: { x: t.x, y: t.y }, atras, dentro, destino: d };
+      if (!esTierra(atras.x, atras.y) || dueno(atras.x, atras.y) !== h) continue;
+      return { origen: { x: t.x, y: t.y }, hiloOrigen: h, atras, dentro, destino: d };
     }
   }
-  throw new Error(`sin frontera de tierra 0 | d con ${hilos} dueños`);
+  throw new Error(`sin frontera de tierra entre dos de los ${hilos} dueños`);
 }
 
 /** Cuerpo y ánimo tranquilos: ninguna urgencia le gana a la tarea. */
@@ -87,6 +88,51 @@ function balanceExacto(d: Dueno, etiqueta: string): void {
   assert.deepEqual(hallado, esperado, `${etiqueta}: el libro de materia no cuadra`);
   const { enviados, recibidos, pendientes } = d.balanceIntentos();
   assert.equal(enviados, recibidos + pendientes, `${etiqueta}: intentos sin cuadrar`);
+}
+
+for (const [hilos, retirar] of [[2, false], [2, true], [32, false]] as const) {
+  test(`F2 del dueño remoto con ${hilos} dueños tras cruzar a una página que ${retirar ? 'se retira' : 'pasa a ese mismo dueño'} en F6`, async t => {
+    const mundo = createWorld(SEMILLA, parseParams({ v23: escalon('duenos'), motor: { hilos } }));
+    const f = frontera(mundo, hilos, null), salida = f.dentro[0]!, llegada = f.origen;
+    // Como en una retirada real, el chunk de llegada está vacío al ordenar su archivo.
+    for (const p of mundo.people) {
+      tranquila(p, f.dentro[2]!);
+      p.decisionAt = 1_000_000;
+    }
+    const persona = mundo.people.find(p => p.role === 'neighbor')!;
+    tranquila(persona, salida);
+    persona.action = 'explore'; persona.target = { ...llegada };
+    const motor = crearMotor(mundo, { ...unSoloDueno(SEMILLA), hilos, verificar: true });
+    t.after(() => motor.cerrar());
+    // Las personas andan cada seis ticks. Su primer paso coincide con la cesión o retirada del destino.
+    for (let tick = 1; tick < 6; tick++) motor.paso([]);
+    const d = duenoSi(mundo)!, terreno = d.terrenoPercibido;
+    const chunk = terreno.paginaDe(llegada.x >> 4, llegada.y >> 4);
+    assert.equal(terreno.duenoChunk[chunk], f.hiloOrigen);
+    assert.equal(duenoDePersona(d, persona.id), f.destino);
+    d.ordenar(f.hiloOrigen, [ORDEN.ceder, chunk, retirar ? -1 : f.destino]);
+    motor.paso([]);
+    const ref = d.ref(d.uidDe(persona.id)), slot = slotDe(ref);
+    const publicada = { x: d.frente.x[slot], y: d.frente.y[slot] };
+    assert.equal(d.frente.tick, 6);
+    const corte = motor.instantanea(), residente = corte.world.people.find(p => p.id === persona.id)!;
+    if (!retirar) { terreno.asignar(chunk, f.destino); terreno.duenoSiguiente[chunk] = -1; }
+    motor.paso([]);
+    const esperada = retirar ? salida : llegada;
+    assert.deepEqual(publicada, esperada);
+    assert.deepEqual({ x: residente.x, y: residente.y }, esperada);
+    assert.equal(d.frente.tick, 7);
+    assert.equal(d.ref(d.uidDe(persona.id)), ref);
+    assert.equal(d.frente.dueno[slot], f.destino);
+    balanceExacto(d, 'tras el cambio de dueño de la página');
+    if (hilos === 2) {
+      motor.cargar(corte, 1);
+      assert.equal(motor.paso([]).tick, 7);
+      const recargado = motor.instantanea().world.people.filter(p => p.uid === residente.uid);
+      assert.equal(recargado.length, 1);
+      assert.deepEqual({ x: recargado[0]!.x, y: recargado[0]!.y }, esperada);
+    }
+  });
 }
 
 for (const hilos of [2, 4]) {

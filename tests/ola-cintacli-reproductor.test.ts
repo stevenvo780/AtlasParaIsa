@@ -9,6 +9,7 @@ import { applyClientTapeDelta, type TapeClientDelta } from '../src/shared/tape-d
 import { CINTA, type Bifurcacion, type ChunkReq, type ChunkResp, type CintaMeta, type Laguna, type Marcador, type Nivel } from '../src/shared/cinta.js';
 import { PROTOCOL_VERSION, type Tile, type WorldView } from '../src/shared/types.js';
 import { DVR_LIMITS, DvrPlayer, PerfilCinta, crearRedCinta, leerEscenaArchivo, normalizeViewport, tickDeHistoria, type DvrChunkRequest, type DvrFrameInfo, type DvrMarca, type DvrState, type EscenaArchivo } from '../src/client/dvr-player.js';
+import { desfaseLabel, horaVisible } from '../src/client/dvr-bar.js';
 
 const flush = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
@@ -773,14 +774,144 @@ test('una respuesta de cámara fuera de la ventana pedida no cambia la escena', 
   h.holdResponses(true);
   h.player.setViewport({ x: 20, y: 0, width: 40, height: 30 });
   const lenta = h.player.flushViewport();
+  const vencida = h.requests.at(-1)!;
+  h.holdResponses(false);
   h.player.setViewport({ x: 400, y: 300, width: 40, height: 30 });
   await h.player.flushViewport();
-  h.holdResponses(false); h.release(); await lenta;
-  assert.equal(h.emitted.length, 0);
-  h.player.advance(100); await flush();
+  assert.equal(vencida.signal.aborted, true);
   assert.equal(h.requests.some(req => req.x === 400 && req.y === 300 && req.n === 1), true);
   assert.equal(h.emitted.length, 1);
+  h.release(); await lenta; await flush();
+  assert.equal(h.emitted.length, 1);
   h.player.stop();
+});
+
+test('0,5× conserva escena y reloj al panear y volver a acercar con las respuestas reordenadas', async t => {
+  const cinta = cintaSintetica({ coberturas: [{ nivel: 0, t0: 0, t1: 480 }], bloque: 100 });
+  const pendientes: { req: DvrChunkRequest; responder: (chunk: ChunkResp) => void }[] = [];
+  const vistos: { frame: WorldView; info: DvrFrameInfo; hora: string }[] = [];
+  let demorar = false;
+  function proyectar(req: DvrChunkRequest, saltarTick?: number): ChunkResp {
+    const chunk = cinta.chunk(req);
+    if (!chunk.baseFrame) return chunk;
+    const x = req.x ?? 0;
+    const base = chunk.baseFrame;
+    const personas = (tick: number): WorldView['people'] => fullFrame(tick).people.map((p, i) => ({ ...p, id: i === 0 ? p.id : `${p.id}-${x}`, x: p.x + x }));
+    let previo = base.tick;
+    return { ...chunk, baseFrame: { ...base, originX: x, width: req.w ?? base.width, people: personas(base.tick), tiles: base.tiles.map(tile => ({ ...tile, x: tile.x + x })) },
+      deltas: chunk.deltas?.filter(delta => delta.tick !== saltarTick).map(delta => {
+        const entrada = deltaOf(previo, delta.tick); previo = delta.tick;
+        return { ...entrada, peoplePatch: { upserts: personas(delta.tick), removed: [] }, tilesPatch: entrada.tilesPatch?.map(tile => ({ ...tile, x: tile.x + x })) };
+      }) ?? [] };
+  }
+  const player = new DvrPlayer({
+    metaPollMs: 0, fetchMeta: async () => cinta.meta(),
+    fetchChunk: req => demorar ? new Promise(responder => pendientes.push({ req, responder })) : Promise.resolve(proyectar(req)),
+    onFrame: (frame, info) => vistos.push({ frame, info, hora: horaVisible(player.snapshot()) }),
+  });
+  t.after(() => player.stop());
+  const a = { x: 0, y: 0, width: 46, height: 30 }, b = { x: 90, y: -16, width: 96, height: 62 };
+  const c = { x: 115, y: 0, width: 46, height: 30 }; // mismo centro que B; zoom 24 → 5 → 24
+  player.setViewport(a);
+  await player.start(); await player.seek(40); player.setSpeed(0.5);
+  player.advance(0);
+  demorar = true;
+  player.setViewport(b); const lento = player.flushViewport();
+  player.advance(334);
+  player.setViewport(c); const rapido = player.flushViewport();
+  assert.deepEqual(pendientes.map(({ req }) => [req.x, req.w, req.t]), [[90, 96, 40], [115, 46, 44]]);
+  assert.equal(pendientes[0]!.req.signal.aborted, true);
+  player.advance(667);
+  assert.deepEqual(vistos.slice(-2).map(v => [v.frame.tick, v.frame.originX]), [[44, a.x], [48, a.x]]);
+  pendientes[1]!.responder(proyectar(pendientes[1]!.req, 48)); await rapido;
+  pendientes[0]!.responder(proyectar(pendientes[0]!.req)); await lento; await flush();
+  assert.equal(vistos.at(-1)!.frame.tick, 48, 'la primera foto nueva estará en el tick 52');
+  player.advance(1000);
+  const adoptado = vistos.at(-1)!;
+  assert.deepEqual([adoptado.frame.tick, adoptado.frame.originX, adoptado.frame.width, adoptado.info.nivel, adoptado.info.paso], [52, c.x, c.width, 0, 4]);
+  assert.equal(adoptado.info.tickIntervalMs, 1000 / 3);
+  assert.equal(adoptado.info.discontinuity, false);
+  assert.equal(adoptado.info.changedTiles, undefined, 'la primera proyección C repone la vista entera aunque se reconstruya desde un delta');
+  assert.equal(adoptado.frame.tiles.length, TESELAS);
+  assert.deepEqual(adoptado.frame.people.map(p => p.id), ['p0', 'p1-115', 'p2-115']);
+  assert.equal(adoptado.hora, 'Día 1 · 00:31');
+  player.advance(1334);
+  assert.equal(vistos.at(-1)!.frame.tick, 56);
+  assert.ok(vistos.at(-1)!.info.changedTiles?.length, 'los fotogramas de C vuelven a aplicar sólo sus cambios');
+
+  const atras = player.seek(16);
+  player.setViewport(a); await player.flushViewport(); await flush();
+  const [cVencida, aVigente] = pendientes.slice(-2);
+  assert.equal(cVencida!.req.signal.aborted, true);
+  assert.deepEqual([aVigente!.req.x, aVigente!.req.t], [a.x, 16]);
+  assert.equal(player.currentTick, 56, 'la escena conserva la hora anterior hasta aterrizar');
+  aVigente!.responder(proyectar(aVigente!.req)); await atras;
+  cVencida!.responder(proyectar(cVencida!.req)); await flush();
+  assert.deepEqual([vistos.at(-1)!.frame.tick, vistos.at(-1)!.frame.originX, vistos.at(-1)!.hora], [16, a.x, 'Día 1 · 00:09']);
+  assert.equal(vistos.at(-1)!.info.discontinuity, true);
+
+  const vivo = player.jumpToLiveEdge(); await flush();
+  assert.equal(desfaseLabel(player.snapshot()), 'Buscando el borde vivo…');
+  assert.equal(player.currentTick, 16);
+  const alBorde = pendientes.at(-1)!;
+  assert.equal(alBorde.req.t, 450);
+  alBorde.responder(proyectar(alBorde.req)); await vivo;
+  assert.equal(player.currentTick, 480);
+  assert.equal(player.snapshot().presenteConfirmado, true);
+  assert.equal(desfaseLabel(player.snapshot()), 'en el presente');
+});
+
+test('el borde confirmado descarta una meta anterior y un trozo huérfano que llegan tarde', async t => {
+  const anterior = cintaSintetica({ coberturas: [{ nivel: 0, t0: 0, t1: 480 }], bloque: 100 });
+  const nueva = cintaSintetica({ coberturas: [{ nivel: 0, t0: 0, t1: 320 }], bloque: 100, epoca: 2,
+    bifurcaciones: [{ epoca: 1, desde: 240, hasta: 480, motivo: 'restauracion' }] });
+  let demorarMeta = false, servirViejo = false, usarNueva = false;
+  let responderMeta!: (meta: CintaMeta) => void;
+  const vistos: { tick: number; epoca: number | null; corte: boolean }[] = [];
+  const player = new DvrPlayer({
+    metaPollMs: 0,
+    fetchMeta: () => {
+      if (demorarMeta) { demorarMeta = false; return new Promise(resolve => { responderMeta = resolve; }); }
+      return Promise.resolve((usarNueva ? nueva : anterior).meta());
+    },
+    fetchChunk: async req => (servirViejo || !usarNueva ? anterior : nueva).chunk(req),
+    onFrame: (frame, info) => vistos.push({ tick: frame.tick, epoca: player.epocaFotograma, corte: info.discontinuity }),
+  });
+  t.after(() => player.stop());
+  await player.start(); await player.seek(120);
+  demorarMeta = true;
+  const vieja = player.pollMeta();
+  usarNueva = true; servirViejo = true;
+  await player.jumpToLiveEdge();
+  assert.equal(player.currentTick, 120);
+  assert.equal(player.maxTick, 320, 'el trozo huérfano no altera los límites de la época restaurada');
+  assert.equal(player.snapshot().presenteConfirmado, false);
+  servirViejo = false;
+  await player.jumpToLiveEdge();
+  assert.deepEqual(vistos.at(-1), { tick: 320, epoca: 2, corte: true });
+  responderMeta(anterior.meta()); await vieja;
+  assert.equal(player.maxTick, 320); assert.equal(player.epoca, 2);
+  assert.equal(player.snapshot().presenteConfirmado, true);
+  servirViejo = true;
+  await player.verEpoca(1, 260);
+  assert.deepEqual(vistos.at(-1), { tick: 260, epoca: 1, corte: true });
+  assert.equal(player.maxTick, 320, 'pedir la rama huérfana de forma explícita conserva el borde vigente');
+  assert.equal(player.snapshot().presenteConfirmado, false);
+});
+
+test('el borde recién restaurado alcanza la época viva aunque el margen caiga en la historia anterior', async t => {
+  const anterior = cintaSintetica({ coberturas: [{ nivel: 0, t0: 0, t1: 236 }], bloque: 100 });
+  const nueva = cintaSintetica({ coberturas: [{ nivel: 0, t0: 240, t1: 252 }], bloque: 100, epoca: 2,
+    bifurcaciones: [{ epoca: 1, desde: 240, hasta: 480, motivo: 'restauracion' }] });
+  const player = new DvrPlayer({
+    metaPollMs: 0, fetchMeta: async () => ({ ...nueva.meta(), t0: 0 }),
+    fetchChunk: async req => (req.t < 240 ? anterior : nueva).chunk(req), onFrame: () => undefined,
+  });
+  t.after(() => player.stop());
+  await player.start();
+  assert.equal(player.epocaFotograma, 1);
+  await player.jumpToLiveEdge();
+  assert.deepEqual([player.currentTick, player.epocaFotograma, player.presenteConfirmado], [252, 2, true]);
 });
 
 test('el límite de la red de cinta sigue activo con una señal del reproductor', async () => {

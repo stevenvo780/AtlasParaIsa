@@ -85,6 +85,24 @@ test('existing tape mode does not download the live HTTP snapshot', async t => {
   assert.equal(h.worlds[0]!.sequence, 100);
 });
 
+test('tape mode retains the newest camera and cadence for the live connection', async t => {
+  const h = harness(t, [view(100)]);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  h.connection.start(); await flush();
+  const socket = BrowserSocket.instances[0]!; socket.open();
+  h.connection.setViewport({ x: 5, y: 0, width: 32, height: 16 });
+  h.connection.setTapeMode(true);
+  h.connection.setViewport({ x: 9, y: 4, width: 40, height: 20 });
+  h.connection.suscribir(5000);
+  t.mock.timers.tick(200);
+  assert.deepEqual(socket.sent.map(value => JSON.parse(value)), [{ type: 'suscripcion', intervaloMs: 3_600_000 }]);
+  h.connection.setTapeMode(false);
+  const viewport = { x: 9, y: 4, width: 40, height: 20 };
+  assert.deepEqual(socket.sent.slice(1).map(value => JSON.parse(value)), [
+    { type: 'suscripcion', intervaloMs: 5000 }, { type: 'viewport', viewport }, { type: 'resync', viewport },
+  ]);
+});
+
 test('same-sequence pause is shown while older state is discarded, including version negotiation', async t => {
   const h = harness(t, [view(100)]);
   h.connection.start(); await flush();

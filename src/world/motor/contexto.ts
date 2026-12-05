@@ -17,11 +17,9 @@ import { NE, NU, R } from '../../shared/naturaleza.js';
 import type { ChronicleEvent, CommunityView, Gesture, PlaceView, Tile } from '../../shared/types.js';
 import type { StructureView } from '../../shared/life.js';
 import { applyGesture } from '../actuar/gestos.js';
-import { deshacerCruce, olvidarCruce } from '../actuar/frontera.js';
-import { personaMovida } from '../rejilla.js';
 import { faunaCacheAppended, faunaCacheFiltered, type Animal } from '../animals.js';
 import { percepcionDe, olvidarPercepcion } from '../decision/percepcion.js';
-import type { TerrenoPercepcion } from '../decision/terreno-percepcion.js';
+import { PAGINA_EN_RETIRADA, type TerrenoPercepcion } from '../decision/terreno-percepcion.js';
 import { ArenaLotes, desbordeDeEspecies, LOTES_POR_BLOQUE } from '../materia/arena.js';
 import { ArchivoMateriaFria } from '../materia/archivo-frio.js';
 import { codificarEnVuelo, codificarPaginas, decodificarEnVuelo, indexarPaginas, saldoEnVuelo, type GarantiaGuardada, type LoteGuardado } from '../materia/checkpoint.js';
@@ -945,7 +943,12 @@ export class Dueno implements CtxF0 {
         return true;
       }
       case ORDEN.replica: this.#ponerReplica(deserialize(i.bytes!) as { comunidades?: CommunityView[]; lugares?: PlaceView[] }); return true;
-      case ORDEN.ceder: this.cesiones.push([i.dato[1]!, i.dato[2]!]); return true;
+      case ORDEN.ceder: {
+        const chunk = i.dato[1]!, destino = i.dato[2]!;
+        this.cesiones.push([chunk, destino]);
+        this.terrenoPercibido.duenoSiguiente[chunk] = destino < 0 ? PAGINA_EN_RETIRADA : destino;
+        return true;
+      }
       case ORDEN.directorio: this.anotarAjenas(deserialize(i.bytes!) as [number, string][]); return true;
       case ORDEN.detalle: {
         const uid = i.dato[1]!, slot = slotDe(this.ref(uid));
@@ -1092,24 +1095,11 @@ export class Dueno implements CtxF0 {
         this.#interno.enviar(0, intento(TipoIntento.Global, [AVISO.chunk, chunk], serialize(mig)));
       }
     }
-    const duenoDe = (o: { x: number; y: number }): Hilo => {
-      const celda = terreno.celda(o.x, o.y);
-      if (celda < 0) return this.hilo;
-      // El organismo llega en F1, una vez que F0 ya aplicó las cesiones del rebalanceo.
-      const chunk = terreno.chunkDe(celda), siguiente = terreno.duenoSiguiente[chunk]!;
-      return siguiente >= 0 ? siguiente : terreno.duenoChunk[chunk]!;
-    };
     const control = this.#piezas.control;
-    let seVan: Person[] | undefined, propia: ((o: { x: number; y: number }) => boolean) | undefined;
+    let seVan: Person[] | undefined;
     for (const p of m.people) {
-      const destino = duenoDe(p);
-      if (destino === this.hilo || destino < 0) {
-        // Pisó tierra ajena (mover.ts) y ya no hay dueño que la reciba: vuelve a la celda de la que salió.
-        propia ??= (() => { const tileIn = tileLookup(m.tiles); return (o: { x: number; y: number }) => tileIn(o.x, o.y) !== undefined; })();
-        if (deshacerCruce(p, propia)) personaMovida(m, p);
-        continue;
-      }
-      olvidarCruce(p);
+      const destino = terreno.duenoAlAdoptar(p.x, p.y);
+      if (destino === this.hilo || destino < 0) continue;
       if (this.#parteFotoLocal && p.compounds?.length) this.#parteFotoLocal = null;
       const ref = organismos.personas.soltar(p);
       tabla.ceder(this.hilo, ref, destino);
@@ -1126,7 +1116,7 @@ export class Dueno implements CtxF0 {
     if (seVan) { const fuera = new Set(seVan); m.people = m.people.filter(p => !fuera.has(p)); }
     let animales: Animal[] | undefined;
     for (const a of m.animals) {
-      const destino = duenoDe(a);
+      const destino = terreno.duenoAlAdoptar(a.x, a.y);
       if (destino === this.hilo || destino < 0) continue;
       const ref = organismos.fauna.soltar(a);
       if (ref !== REF_NULA) tabla.ceder(this.hilo, ref, destino);

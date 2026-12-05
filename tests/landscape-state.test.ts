@@ -204,6 +204,45 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
       renderer.update(world); renderer.render(0); const cacheBefore = renderer.getDiagnostics().terrainBuilds;
       renderer.update({ ...world, tick: 901, sequence: 901, tiles: tiles.map(t => t.x === 0 && t.y === 0 ? { ...t, fertility: 1 } : t) });
       renderer.render(0); const cacheAfter = renderer.getDiagnostics().terrainBuilds;
+      const teselasConMineral = tiles.map(tile => ({ ...tile, mat: [[81, 1]], T: 290, vegetation: 0, moisture: tile.y < 0 ? 0 : 1 }));
+      const colorMineral = { id: 81, prop: { color: 0xf8f8f8, densidad: 2.6 } };
+      const mundoMineral = { ...world, tiles: teselasConMineral };
+      renderer.update(mundoMineral); renderer.syncTerrain(Infinity);
+      const chunk = (key: string) => renderer.chunks.find((c: { key: string }) => c.key === key);
+      const rasterRojo = (key: string, y: number) => {
+        const data: Uint8ClampedArray = chunk(key).canvas.getContext('2d').getImageData(0, y, 128, 1).data;
+        return data.reduce((s, v, i) => s + (i % 4 === 0 ? v : 0), 0) / 128;
+      };
+      const sinFicha = rasterRojo('0:-1', 87);
+      const revisionSinFicha = chunk('0:-1').revision;
+      renderer.update({ ...mundoMineral, sustancias: [colorMineral] }, []); renderer.syncTerrain(Infinity);
+      const colorAprendido = rasterRojo('0:-1', 87);
+      const revisionConFicha = chunk('0:-1').revision;
+      const diferenciaHumedad = colorAprendido - rasterRojo('0:0', 40);
+      const saltoSuelo = Math.abs(rasterRojo('0:-1', 127) - rasterRojo('0:0', 0));
+      const ladoUniforme = renderer.coarseGround(renderer.tileAt(3, -4)).r;
+      renderer.update({ ...mundoMineral, sustancias: [colorMineral, { id: 82, prop: { color: 0xff5555 } }] }, []); renderer.syncTerrain(Infinity);
+      const revisionFichaAjena = chunk('0:-1').revision;
+      const primera = { ...tile, x: 0, y: 0 }, llegada = { ...tile, x: 1, y: 0 };
+      renderer.cam.x = renderer.cam.y = 4; renderer.cam.zoom = 32;
+      renderer.setWindow(0, 0, 8, 8, [primera]); renderer.bakeGround();
+      const revisionParcial = chunk('0:0').revision;
+      const alphaPreview = () => {
+        const preview = renderer.groundPreview.canvas as HTMLCanvasElement;
+        const pixels = preview.getContext('2d')!.getImageData(0, 0, 3, 1).data;
+        return [pixels[3], pixels[7], pixels[11]];
+      };
+      renderer.cam.zoom = 6; renderer.drawMapChunks(renderer.ctx);
+      renderer.cam.zoom = 32;
+      renderer.setWindow(0, 0, 8, 8, [primera, llegada]); renderer.bakeGround(false, 0); renderer.syncTerrain(0);
+      const revisionDuranteCarga = chunk('0:0').revision;
+      renderer.render(0);
+      const parcialCerca = alphaPreview();
+      renderer.cam.zoom = 6; renderer.drawMapChunks(renderer.ctx);
+      const parcialMapa = alphaPreview();
+      renderer.cam.zoom = 32;
+      renderer.resumePrep(Infinity); renderer.syncTerrain(Infinity);
+      const revisionCompleta = chunk('0:0').revision;
       const wooded = { ...tile, feature: 'tree', wood: 12, growth: 1, vegetation: 1, variety: 0 };
       const person = { id: 'visible-body', name: 'Persona de prueba', role: 'neighbor', color: '#d48060', x: 0, y: -1,
         action: 'rest', reason: 'Estado sintético', energy: .8, hunger: .2, fatigue: .1, need: 'descansar', recentMemory: null };
@@ -266,9 +305,39 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
       const lotes: { ay: number; lote: { masa: number } }[] = [];
       renderer.pushLotes(vistaRefugio, lotes, -5, 8, -5, 8);
       const depositos = lotes.map(l => ({ ay: l.ay, masa: l.lote.masa }));
-      renderer.cam.zoom = 32;
+      renderer.cam.zoom = 12;
+      const techoLejos = renderer.worldToScreen((techo.x + techo.w / 2) / 16, (techo.y + 1) / 16);
+      renderer.pick(techoLejos.x, techoLejos.y);
+      const materialRoofSelectionFar = selections.at(-1);
       const lotesPanorama: unknown[] = [];
       renderer.pushLotes(vistaRefugio, lotesPanorama, -5, 8, -5, 8);
+      const formaResiduo = codigoForma({ largo: .128, ancho: 2.58, grueso: 2.048, hueco: 0, filo: 0 });
+      const residuos = Array.from({ length: 19 }, () => ({ ...pieza, rol: 'objeto', forma: formaResiduo, masa: .00016 }));
+      const restos = { ...vistaRefugio, lotes: [...residuos, { ...residuos[0]!, principal: 22 }] };
+      const gruposLejos: unknown[] = [];
+      renderer.pushLotes(restos, gruposLejos, -5, 8, -5, 8);
+      renderer.cam.zoom = 54;
+      const gruposDetalle: { lote: { principal: number; masa: number } }[] = [];
+      renderer.pushLotes(restos, gruposDetalle, -5, 8, -5, 8);
+      const grupos = gruposDetalle.map(({ lote }) => [lote.principal, lote.masa]);
+      const doble = { ...refugio, cells: [{ x: 3, y: 0 }, { x: 3, y: 1 }], piezas: [pieza, { ...pieza, y: 1 }] };
+      const puesto = { ...world, structures: [doble], people: [
+        { ...person, id: 'norte', x: 3, y: -.2 }, { ...person, id: 'medio', x: 3, y: .4 }, { ...person, id: 'sur', x: 3, y: 1.3 },
+      ] };
+      renderer.update(puesto); renderer.setSelection(null); renderer.graphicsSettings.cutaways = false;
+      const pintores: string[] = [];
+      const originalObra = renderer.drawStructure, originalPersona = renderer.drawPerson;
+      renderer.drawStructure = (...args: any[]) => pintores.push(`obra ${args[4].extent.foot}`);
+      renderer.drawPerson = (_ctx: unknown, p: { view: { id: string } }) => pintores.push(p.view.id);
+      const cuerpos = renderer.interpolatePeople(renderer.motionClock);
+      renderer.drawScene(puesto, cuerpos, [], 0, { x0: -5, x1: 8, y0: -5, y1: 8 });
+      const ordenCerca = pintores.splice(0);
+      renderer.cam.x = 3; renderer.cam.y = 0; renderer.cam.zoom = 12;
+      renderer.drawFar(puesto, cuerpos, [], 0, 'far');
+      const ordenLejos = pintores.splice(0);
+      renderer.drawStructure = originalObra; renderer.drawPerson = originalPersona;
+      renderer.graphicsSettings.cutaways = true;
+      renderer.cam.zoom = 54;
       const layouts = [[], ['cistern'], ['granary'], ['garden'], ['hearth'], ['frame','roof']].map(parts => building({ components: [...base.components, ...parts] }));
       const emptyTank = building({ components: [...base.components, 'cistern'] }), fullTank = building({ components: [...base.components, 'cistern'], water: .6 });
       const damaged = building({ condition: .1 }), repaired = building({ condition: 1 });
@@ -286,7 +355,10 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
       renderer.reduceMotion = true; renderer.render(0);
       (window as unknown as { stateRenderer: unknown }).stateRenderer = renderer;
       return { grounds: [before,dry,wet,poor,rich,bare,lush,farm,trail].map(p=>p.join(',')), cacheBefore, cacheAfter, treeCount: sprites.length, emptyCount: empty.length,
-        treeHeight, cutaways, bodyContrastPixels, bodySelection, crownSelection, blankSelection, blankCell, overlaySelection, crownCell, roofSelection, materialRoofSelection, depositos, lotesPanorama: lotesPanorama.length, defaultGroundSelection, directedSelection,
+        treeHeight, cutaways, bodyContrastPixels, bodySelection, crownSelection, blankSelection, blankCell, overlaySelection, crownCell, roofSelection, materialRoofSelection, materialRoofSelectionFar,
+        depositos, lotesPanorama: lotesPanorama.length, grupos, gruposLejos: gruposLejos.length, ordenCerca, ordenLejos, defaultGroundSelection, directedSelection,
+        saltoSuelo, diferenciaHumedad, sinFicha, colorAprendido, ladoUniforme, revisionSinFicha, revisionConFicha, revisionFichaAjena,
+        parcialCerca, parcialMapa, revisionParcial, revisionDuranteCarga, revisionCompleta,
         preserved: preserved === JSON.stringify(forest), layouts: layouts.map(p=>p.join(',')),
         tankDiff: emptyTank.join(',') !== fullTank.join(','), repairDiff: damaged.join(',') !== repaired.join(','), materialDiff: timber.join(',') !== masonry.join(','),
         cropDiff: noCrops.join(',') !== planted.join(','), usesDoNotBurn: idle.join(',') === used.join(','),
@@ -294,6 +366,14 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
     });
     assert.equal(new Set(result.grounds).size, 9, 'moisture, fertility, living biomass, cultivation and traffic all affect the cell surface');
     assert.ok(result.cacheAfter > result.cacheBefore && result.cacheAfter - result.cacheBefore <= 4, 'fertility change invalidates only adjacent ground chunks');
+    assert.ok(result.colorAprendido > result.sinFicha && result.revisionConFicha > result.revisionSinFicha, 'a late palette entry repaints its tiles even when their references stay fixed');
+    assert.equal(result.revisionFichaAjena, result.revisionConFicha, 'unreferenced materials do not rebake the chunk');
+    assert.ok(result.saltoSuelo < 4 && result.diferenciaHumedad > 20, 'the moisture gradient survives without a second material-color seam at the chunk edge');
+    assert.ok(Math.abs(result.ladoUniforme - result.colorAprendido) < 7, 'placeholder and detailed terrain share the same material color');
+    assert.equal(result.revisionDuranteCarga, result.revisionParcial, 'the partial raster is still pending');
+    assert.deepEqual(result.parcialCerca, [0, 255, 0], 'a new known tile in a partial raster gets preview while the cached tile and fog stay untouched');
+    assert.deepEqual(result.parcialMapa, result.parcialCerca, 'map blocks use the same per-tile preview coverage');
+    assert.ok(result.revisionCompleta > result.revisionParcial, 'the bake queue replaces the partial raster');
     assert.equal(result.treeCount, 1, 'full woody cell does not manufacture a decorative second tree');
     assert.equal(result.emptyCount, 0);
     assert.ok(result.treeHeight >= 28 && result.treeHeight <= 44);
@@ -307,8 +387,14 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
     assert.deepEqual(result.directedSelection, result.crownCell, 'move/build/seed target mode cannot redirect a ground destination to a tree root');
     assert.deepEqual(result.roofSelection, { kind: 'tile', x: 3, y: 0 }, 'roof hit selects the building cell instead of the ground behind it');
     assert.deepEqual(result.materialRoofSelection, { kind: 'tile', x: 3, y: 0 }, 'a material roof uses its drawn shape as the hit area');
-    assert.deepEqual(result.depositos, [{ ay: 12, masa: 27 }], 'loose lots remain grounded and the installed roof only appears once');
-    assert.equal(result.lotesPanorama, 0, 'cold loose materials do not compete with buildings at map-reading zoom');
+    assert.deepEqual(result.materialRoofSelectionFar, result.materialRoofSelection, 'the same roof is selectable in both views');
+    assert.deepEqual(result.depositos, [{ ay: 12, masa: 378 }], 'compatible loose lots aggregate on the ground and the installed roof appears once');
+    assert.equal(result.lotesPanorama, 1, 'a readable deposit remains visible in the panorama');
+    assert.equal(result.gruposLejos, 0, 'individual fragments and their aggregate are below the visible size at panorama zoom');
+    assert.equal(result.grupos.length, 2, 'only fragments with the same substance are aggregated');
+    for (const [principal, masa] of result.grupos) assert.ok(Math.abs(masa! - (principal === 8 ? 19 : 1) * .00016) < 1e-12);
+    assert.deepEqual(result.ordenCerca, ['norte', 'obra 13', 'medio', 'obra 29', 'sur']);
+    assert.deepEqual(result.ordenLejos, result.ordenCerca, 'the panorama respects the same ordering of bodies and installed roofs');
     assert.equal(result.preserved, true, 'rendering does not rewrite the authoritative scene');
     assert.equal(new Set(result.layouts).size, 6, 'components and repeated frames change structure silhouettes');
     for (const key of ['tankDiff','repairDiff','materialDiff','cropDiff','usesDoNotBurn','flowMoves','noFlowStable'] as const) assert.equal(result[key], true, key);

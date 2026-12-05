@@ -7,13 +7,13 @@
  *  - `pisableAjena`: andar sobre tierra ajena sin tocarla (el paso lo cede `Dueno.emigrar` en F6);
  *  - `teselaAjena`: una vista de solo lectura de la celda ajena, con los mismos escalares que la percepción, para que
  *    `choose` pueda elegir un destino al otro lado de la frontera. Nunca se escribe: `esTeselaAjena` la distingue;
- *  - `origenCruce`: de dónde salió quien pisó tierra ajena en este tick. Si al cerrar el tick esa celda ya no tiene
- *    dueño al que cederlo (chunk archivado en la misma frontera), `deshacerCruce` lo devuelve a su celda.
+ *  - si la página que pisó alguien se retira en este tick, vuelve a su celda de origen al cerrar el movimiento.
  * Un dueño solo (o sin motor) no tiene celdas ajenas: todo esto devuelve «no» y la conducta es la de siempre.
  */
 import type { Terrain, Tile } from '../../shared/types.js';
 import type { Point } from '../mundo/geometria.js';
-import type { Person } from '../mundo/tipos.js';
+import type { Person, World } from '../mundo/tipos.js';
+import { personaMovida } from '../rejilla.js';
 import { Clase, REF_NULA, genDe, slotDe, type Terreno } from '../motor/contratos.js';
 import type { CtxLey } from '../motor/acceso.js';
 import { cercanos } from '../motor/vecinos.js';
@@ -86,19 +86,24 @@ export function teselaAjena(terreno: Terreno, celda: number, tick?: number): Til
   return tile;
 }
 
-/** Celda propia de la que salió quien pisó tierra ajena en este tick (se olvida en F6, al cederlo o al devolverlo). */
-const origenes = new WeakMap<Person, Point>();
-export function anotarCruce(person: Person, origen: Point): void { if (!origenes.has(person)) origenes.set(person, { x: origen.x, y: origen.y }); }
-export function olvidarCruce(person: Person): void { origenes.delete(person); }
-/** Si la persona pisó tierra ajena este tick y ya no hay a quién cederla, vuelve a la celda de la que salió. Devuelve
- * true si la devolvió. */
-export function deshacerCruce(person: Person, sigueEnTierraPropia: (p: Point) => boolean): boolean {
-  const origen = origenes.get(person);
-  if (!origen) return false;
-  origenes.delete(person);
-  if (sigueEnTierraPropia(person)) return false;
-  person.x = origen.x; person.y = origen.y;
-  return true;
+const cruces = new WeakMap<World, Map<Person, Point>>();
+export function anotarCruce(mundo: World, persona: Person, origen: Point): void {
+  let pendientes = cruces.get(mundo);
+  if (!pendientes) cruces.set(mundo, pendientes = new Map());
+  if (!pendientes.has(persona)) pendientes.set(persona, { x: origen.x, y: origen.y });
+}
+
+/** Fin de F4: se conoce el reparto para el siguiente tick y ningún dueño ha retirado todavía sus páginas.
+ * Así la demografía, el frente y el fotograma ven todos la posición definitiva. */
+export function resolverCruces(mundo: World, tieneDestino: (p: Point) => boolean): void {
+  const pendientes = cruces.get(mundo);
+  if (!pendientes) return;
+  for (const [persona, origen] of pendientes) {
+    if (tieneDestino(persona)) continue;
+    persona.x = origen.x; persona.y = origen.y;
+    personaMovida(mundo, persona);
+  }
+  pendientes.clear();
 }
 
 // ── Organismos al otro lado (por el frente: un tick atrás, nunca el objeto del otro heap) ──────────────────────────

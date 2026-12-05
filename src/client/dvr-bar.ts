@@ -12,7 +12,7 @@ import { CINTA, type Bifurcacion, type Laguna, type Nivel, type SeriePunto } fro
 import { esc } from './ui-catalog.js';
 import { SEGUNDOS_POR_TICK, TICKS_POR_DIA, VELOCIDADES, type DvrState, type ModoReloj, type Velocidad } from './dvr-player.js';
 
-export type DvrBarState = Pick<DvrState, 'playing' | 'speed' | 'currentTick' | 'minTick' | 'maxTick' | 'latestDay' | 'simHz' | 'serie' | 'bifurcaciones' | 'lagunas' | 'nivel' | 'aheadOfPlayhead' | 'atLiveEdge'> & Partial<Pick<DvrState, 'loading' | 'estado' | 'modoReloj' | 'playTick' | 'paso'>> & { archivo?: boolean };
+export type DvrBarState = Pick<DvrState, 'playing' | 'speed' | 'currentTick' | 'minTick' | 'maxTick' | 'latestDay' | 'simHz' | 'serie' | 'bifurcaciones' | 'lagunas' | 'nivel' | 'aheadOfPlayhead' | 'atLiveEdge'> & Partial<Pick<DvrState, 'loading' | 'estado' | 'modoReloj' | 'playTick' | 'paso' | 'pasoSiguiente' | 'presenteConfirmado'>> & { archivo?: boolean };
 
 export interface DvrBarHandlers {
   togglePlay(): void;
@@ -72,14 +72,14 @@ export function duracionDeMundo(segundos: number): string {
 export function duracionDeTicks(ticks: number): string { return duracionDeMundo(Math.max(0, num(ticks)) * SEGUNDOS_POR_TICK); }
 
 /** Segundos de mundo que pasan por cada segundo real al nivel y velocidad dados: fps del nivel × paso × velocidad. */
-export function segundosDeMundoPorSegundo(nivel: Nivel, velocidad: number): number {
-  return CINTA.fpsNormal * CINTA.pasos[nivel] * Math.max(0, num(velocidad)) * SEGUNDOS_POR_TICK;
+export function segundosDeMundoPorSegundo(nivel: Nivel, velocidad: number, paso: number = CINTA.pasos[nivel]): number {
+  return CINTA.fpsNormal * paso * Math.max(0, num(velocidad)) * SEGUNDOS_POR_TICK;
 }
 
 /** Insignia de escala: «Detalle completo · 1 s = 14 min de mundo». Sin nivel (aún sin fotograma) devuelve cadena vacía. */
-export function escalaLabel(nivel: Nivel | null | undefined, velocidad: number): string {
+export function escalaLabel(nivel: Nivel | null | undefined, velocidad: number, paso?: number): string {
   if (nivel === null || nivel === undefined || !(nivel in NOMBRE_NIVEL)) return '';
-  return `${NOMBRE_NIVEL[nivel]} · 1 s = ${duracionDeMundo(segundosDeMundoPorSegundo(nivel, velocidad))} de mundo`;
+  return `${NOMBRE_NIVEL[nivel]} · 1 s = ${duracionDeMundo(segundosDeMundoPorSegundo(nivel, velocidad, paso))} de mundo`;
 }
 
 /** Duración con los segundos que `duracionDeMundo` redondea: 144 s son «2 min 24 s», no «2 min». */
@@ -97,12 +97,12 @@ export function duracionPrecisa(segundos: number): string {
  * Insignia del reloj. Tiempo real dice 1 s = 1 s y cuánto tarda el fotograma: cada tick son 36 s y no hay
  * interpolación entre medias. Un ritmo conserva la escala de fotogramas.
  */
-export function relojLabel(state: Pick<DvrBarState, 'nivel' | 'speed'> & Partial<Pick<DvrBarState, 'modoReloj' | 'paso'>>): string {
+export function relojLabel(state: Pick<DvrBarState, 'nivel' | 'speed'> & Partial<Pick<DvrBarState, 'modoReloj' | 'paso' | 'pasoSiguiente'>>): string {
   if (state.modoReloj === 'borde-vivo') return 'Borde vivo · la imagen sigue el presente de la cinta';
-  const paso = state.paso && state.paso > 0 ? state.paso : state.nivel != null && state.nivel in NOMBRE_NIVEL ? CINTA.pasos[state.nivel] : 1;
+  const paso = state.pasoSiguiente ?? state.paso ?? (state.nivel != null && state.nivel in NOMBRE_NIVEL ? CINTA.pasos[state.nivel] : 1);
   if (state.modoReloj === 'tiempo-real') return `Tiempo real · 1 s = 1 s de mundo · fotograma cada ${duracionPrecisa(paso * SEGUNDOS_POR_TICK)} · cada tick son ${SEGUNDOS_POR_TICK} s · el terreno espera`;
   if (state.modoReloj === 'paseo') return `Paseo · 1 tick de mundo por segundo · fotograma cada ${duracionPrecisa(paso)} · los cuerpos se deslizan entre fotos cercanas`;
-  return escalaLabel(state.nivel, state.speed);
+  return escalaLabel(state.nivel, state.speed, paso);
 }
 
 /** Punto de la serie más cercano al tick (o `null` si no hay serie). */
@@ -118,7 +118,7 @@ export function nearestSeriePoint(serie: readonly SeriePunto[], tick: number): S
 /** «Día X · HH:MM» para el cabezal. Con `preciso`, incluye segundos: en tiempo real el reloj avanza entre fotogramas. */
 export function dvrTimeLabel(state: Pick<DvrBarState, 'currentTick'>, tick = state.currentTick, preciso = false): string {
   const t = Math.max(0, preciso ? num(tick) : int(tick)), dia = Math.floor(t / TICKS_POR_DIA) + 1;
-  const segundos = (t % TICKS_POR_DIA) / TICKS_POR_DIA * 86_400;
+  const segundos = (t % TICKS_POR_DIA) * SEGUNDOS_POR_TICK;
   if (!preciso) {
     const minutos = Math.floor(segundos / 60);
     return `Día ${dia} · ${String(Math.floor(minutos / 60)).padStart(2, '0')}:${String(minutos % 60).padStart(2, '0')}`;
@@ -158,10 +158,14 @@ export function sigueBorde(state: Pick<DvrBarState, 'aheadOfPlayhead'> & Partial
 }
 
 /** Distancia al presente, o al final si es archivo. «en el presente» solo mientras se sigue el borde. */
-export function desfaseLabel(state: Pick<DvrBarState, 'aheadOfPlayhead' | 'atLiveEdge'> & Partial<Pick<DvrBarState, 'archivo' | 'modoReloj'>>): string {
+export function desfaseLabel(state: Pick<DvrBarState, 'aheadOfPlayhead' | 'atLiveEdge'> & Partial<Pick<DvrBarState, 'archivo' | 'modoReloj' | 'presenteConfirmado' | 'loading'>>): string {
   const ahead = Math.max(0, num(state.aheadOfPlayhead));
   if (state.archivo) return ahead <= 0 ? 'Fin de la grabación' : `${duracionDeTicks(ahead)} de mundo hasta el final`;
-  if (state.modoReloj === 'borde-vivo') return 'en el presente';
+  if (state.modoReloj === 'borde-vivo') {
+    if (state.presenteConfirmado !== false) return 'en el presente';
+    if (state.loading) return 'Buscando el borde vivo…';
+    if (ahead <= 0) return 'Borde vivo sin confirmar';
+  }
   if (ahead <= 0) return 'en la última foto';
   return `${duracionDeTicks(ahead)} de mundo hasta el presente`;
 }

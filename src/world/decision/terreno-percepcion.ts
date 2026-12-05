@@ -7,6 +7,7 @@ import { ArenaTerreno, type ResidentFastAccess, type TerrenoCompartido } from '.
 import { CAMPOS_PERCEPCION, TERRENOS } from './planes.js';
 
 const COORDINADOR = 0;
+export const PAGINA_EN_RETIRADA = -2;
 const CELDAS_PAGINA = 256;
 /** Un NaN del SoA es un campo ausente: 0, como lo lee `choose`. */
 const numero = (v: number): number => v === v ? v : 0;
@@ -32,6 +33,7 @@ interface VistaLocalPagina {
  */
 export class TerrenoPercepcion extends ArenaTerreno implements DestinoBarrera {
   readonly valores: readonly Float64Array[];
+  /** −1 conserva el dueño actual, PAGINA_EN_RETIRADA se archiva y un índice de hilo recibe la página. */
   readonly duenoSiguiente: Int16Array;
   readonly #vistasLocales: (VistaLocalPagina | undefined)[] = [];
   /** Páginas comparadas con el mundo y cuántas de ellas habían cambiado, desde que se creó. */
@@ -88,6 +90,15 @@ export class TerrenoPercepcion extends ArenaTerreno implements DestinoBarrera {
     if (chunk < 0) return -1;
     const c = (chunk << 8) | ((y & 15) << 4) | (x & 15);
     return this.valores[0]![c]! > 0 ? c : -1;
+  }
+
+  /** Dueño que tendrá la celda cuando se adopten los migrantes en F1; −1 si no los puede recibir. */
+  duenoAlAdoptar(x: number, y: number): number {
+    const celda = this.celda(x, y);
+    if (celda < 0) return -1;
+    const chunk = this.chunkDe(celda), siguiente = this.duenoSiguiente[chunk]!;
+    if (siguiente === PAGINA_EN_RETIRADA) return -1;
+    return siguiente >= 0 ? siguiente : this.duenoChunk[chunk]!;
   }
 
   /** Página residente de (px, py) o −1. Solo se guarda un acierto: las páginas no salen, pero pueden entrar. */

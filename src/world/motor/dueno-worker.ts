@@ -15,6 +15,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { MessagePort } from 'node:worker_threads';
 import type { DescriptorEnlace } from '../../shared/fotograma.js';
 import { conRejillaFauna } from '../animals.js';
+import { resolverCruces } from '../actuar/frontera.js';
 import { PercepcionDelPaso, PercibidorCpu, registrarPercepcion } from '../decision/percepcion.js';
 import { TerrenoPercepcion } from '../decision/terreno-percepcion.js';
 import { PercibidorBroker, type EpocaBrokerPercepcion } from '../gpu/broker-percepcion.js';
@@ -212,6 +213,7 @@ function tramoDueno(d: Dueno, tramo: number, control: Float64Array, conMateriaCa
       conRejillaFauna(m, () => d.gancho('F3'));
       if (perfilActuar) perfilActuar[d.hilo] = performance.now() - inicio;
       d.gancho('F4');
+      resolverCruces(m, p => d.terrenoPercibido.duenoAlAdoptar(p.x, p.y) >= 0);
       const ms = performance.now() - inicio;
       control[celda(CTL_DUENO.msActuar)] = ms;
       control[celda(CTL_DUENO.msTick)]! += ms;

@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setTimeout as esperar } from 'node:timers/promises';
 import { freePort } from './lib/net.js';
 import { Store } from '../src/server/store.js';
 import { createApp } from '../src/server/app.js';
@@ -254,6 +255,38 @@ test('una violación dura degrada /health, deja avanzar y queda en bitácora al 
   assert.equal(registro.violacion.id, id);
 });
 
+test('GET /health conserva una recuperación en el historial tras reabrir el mundo', async t => {
+  const directorio = mkdtempSync('/tmp/atlas-v28-salud-');
+  const ruta = join(directorio, 'world.sqlite');
+  const diagnostico = join(directorio, 'diagnostico');
+  mkdirSync(diagnostico);
+  const ahora = Date.now();
+  const entrada = (edad: number, id: string, gravedad: string) =>
+    JSON.stringify({ t: new Date(ahora - edad).toISOString(), violacion: { id, gravedad } }) + '\n';
+  // Una corrección del reloj puede dejar una fecha antigua en el archivo más nuevo.
+  writeFileSync(join(diagnostico, 'invariantes.jsonl'), entrada(90_000_000, 'prueba.expirada', 'dura'));
+  writeFileSync(join(diagnostico, 'invariantes.jsonl.1'), entrada(3_600_000, 'prueba.blanda', 'blanda')
+    + entrada(1_000, 'motor.recuperacion', 'dura').trimEnd());
+  const store = new Store(ruta);
+  const port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const app = createApp({ store, origin, password: 'recuperacion-0d-password', manual: true });
+  t.after(async () => {
+    try { await app.close(); } finally { store.close(); rmSync(directorio, { recursive: true, force: true }); }
+  });
+  app.server.listen(port, '127.0.0.1');
+  await once(app.server, 'listening');
+  for (let i = 0; i < 40 && app.salud().diagnostico.historialBitacora === 'cargando'; i++) await esperar(10);
+  const respuesta = await fetch(`${origin}/health`);
+  assert.equal(respuesta.status, 200);
+  const salud = await respuesta.json();
+  assert.equal(salud.estado, 'degradado');
+  assert.equal(salud.recargas, 0, 'la instancia aún no tuvo que recargar');
+  assert.equal(salud.diagnostico.historialBitacora, 'completo');
+  assert.equal(salud.diagnostico.duras24h, 1);
+  assert.equal(salud.diagnostico.blandas24h, 1);
+  assert.equal(salud.diagnostico.ultimaViolacion, 'motor.recuperacion');
+});
+
 /** Mundo en un directorio de datos propio con una invariante dura que dispara en el primer paso. */
 function mundoConIncidencia(t: TestContext, id: string, comprobar: (mundo: World) => Violacion[]) {
   const base = '/tmp/atlas-v23-i0a';
@@ -295,6 +328,7 @@ test('/health no revela rutas cuando la bitácora falla y cerrar el servidor no 
   for (let n = 0; n < 500 && !app.salud().diagnostico.errorBitacora; n++) await new Promise(resolve => setTimeout(resolve, 10));
   const { diagnostico } = app.salud();
   assert.equal(diagnostico.errorBitacora, 'EEXIST');
+  assert.equal(diagnostico.errorLecturaBitacora, 'ENOTDIR');
   assert.equal(diagnostico.registrosSinBitacora, 1);
   const puerto = await freePort();
   app.server.listen(puerto, '127.0.0.1');

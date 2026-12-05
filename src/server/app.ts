@@ -888,8 +888,11 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     const resumen = muestreador?.resumen();
     const diagnostico = resumen ? { duras24h: resumen.duras24h, blandas24h: resumen.blandas24h,
       ultimaViolacion: resumen.ultimaViolacion ?? null, errorBitacora: errorPublico(resumen.errorBitacora),
-      registrosSinBitacora: resumen.registrosSinBitacora } : DIAGNOSTICO_VACIO;
-    return { estado: parado ? 'parado' : diagnostico.duras24h > 0 || gpu.some(g => g.estado !== 'ok') ? 'degradado' : 'ok',
+      registrosSinBitacora: resumen.registrosSinBitacora, historialBitacora: resumen.historialBitacora,
+      ...(resumen.errorLecturaBitacora && { errorLecturaBitacora: errorPublico(resumen.errorLecturaBitacora) ?? 'ERROR' }) } : DIAGNOSTICO_VACIO;
+    const degradado = diagnostico.duras24h > 0 || !!diagnostico.errorBitacora
+      || (resumen && resumen.historialBitacora !== 'completo') || gpu.some(g => g.estado !== 'ok');
+    return { estado: parado ? 'parado' : degradado ? 'degradado' : 'ok',
       tick: motor ? tickMotor : world.tick, ticksPorSegundo: runtime.tickHz, segundosDesdeUltimoPaso: segundos,
       ultimoGuardado: ultimoGuardadoEn, gpu, recargas, diagnostico, operacion: null, epoca, ultimoTickGuardado };
   }

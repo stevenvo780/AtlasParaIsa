@@ -1,4 +1,4 @@
-import { appendFile, mkdir, rename, stat, unlink } from 'node:fs/promises';
+import { appendFile, mkdir, open, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import type { World } from '../world/index.js';
@@ -28,6 +28,8 @@ export interface ResumenDiagnostico {
   muestreosDiferidosPorBitacora: number;
   registrosSinBitacora: number;
   errorBitacora?: string;
+  historialBitacora: 'cargando' | 'completo' | 'parcial';
+  errorLecturaBitacora?: string;
 }
 
 export interface RegistroBitacora {
@@ -45,11 +47,51 @@ export interface RegistroBitacora {
 const DIA_MS = 24 * 60 * 60 * 1000;
 const MAX_BITACORA_BYTES = 64 * 1024 * 1024;
 const ARCHIVOS_BITACORA = 8;
+const MAX_LECTURA_HISTORIAL = 8 * 1024 * 1024;
 const MAX_CREDITO_MS = 10;
 const MAX_PENDIENTES = 1024;
 /** Cada registro construye su entorno de forma síncrona: un mundo corrupto no puede bloquear el paso con miles. */
 const MAX_REGISTROS_POR_COMPROBACION = 8;
 const MAX_REGIONES_POR_RONDA = 16;
+
+interface Incidencias {
+  t: number;
+  duras: number;
+  blandas: number;
+}
+
+async function colaDeArchivo(ruta: string, limite: number) {
+  const fichero = await open(ruta, 'r').catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (!fichero) return undefined;
+  try {
+    const { size } = await fichero.stat();
+    if (!size) return undefined;
+    const inicio = Math.max(0, size - limite);
+    const partes: Buffer[] = [];
+    for await (const parte of fichero.createReadStream({ start: inicio, end: size - 1, autoClose: false })) {
+      partes.push(parte);
+    }
+    return { texto: Buffer.concat(partes).toString('utf8'), recortado: inicio > 0, bytes: size - inicio };
+  } finally {
+    await fichero.close();
+  }
+}
+
+function incidenciaGrabada(linea: string): (Incidencias & { id: string }) | undefined {
+  try {
+    const valor = JSON.parse(linea) as Partial<RegistroBitacora> & { omitidas?: Pick<Incidencias, 'duras' | 'blandas'> };
+    const t = typeof valor?.t === 'string' ? Date.parse(valor.t) : NaN;
+    const { id, gravedad } = valor?.violacion ?? {};
+    if (!Number.isFinite(t) || typeof id !== 'string' || (gravedad !== 'dura' && gravedad !== 'blanda')) return;
+    const conteo = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : 0;
+    return { t, id, duras: Number(gravedad === 'dura') + conteo(valor.omitidas?.duras),
+      blandas: Number(gravedad === 'blanda') + conteo(valor.omitidas?.blandas) };
+  } catch {
+    // Un corte de proceso puede dejar un registro incompleto. Los demás siguen siendo legibles.
+  }
+}
 
 /** Acota también las muestras que aporte un carril; NaN/Infinity deben sobrevivir al JSON. */
 function pequeno(valor: unknown, profundidad = 0, vistos = new Set<object>()): unknown {
@@ -110,13 +152,17 @@ export class Muestreador {
   private readonly costes = new Map<string, number>();
   private readonly siguientes = new Map<string, number>();
   private readonly cobertura = new Map<string, number>();
-  private readonly incidencias: { t: number; duras: number; blandas: number }[] = [];
-  private cola: Promise<void> = Promise.resolve();
+  private incidencias: Incidencias[] = [];
+  private cola: Promise<void>;
   private pendientes = 0;
   private diferidos = 0;
   private sinBitacora = 0;
   private errorBitacora: string | undefined;
   private bytesBitacora: number | undefined;
+  private readonly historialDesde = Date.now();
+  private historialBitacora: ResumenDiagnostico['historialBitacora'] = 'cargando';
+  private errorLecturaBitacora: string | undefined;
+  private separarCola = false;
 
   constructor(opciones: OpcionesMuestreador) {
     this.fraccionPaso = opciones.fraccionPaso ?? 0.01;
@@ -125,6 +171,44 @@ export class Muestreador {
       throw new RangeError('fraccionPaso debe estar entre 0 y 1.');
     this.commit = opciones.commit ?? 'desconocido';
     this.fichero = join(opciones.directorio, 'diagnostico', 'invariantes.jsonl');
+    // Las nuevas escrituras esperan la lectura para que una entrada no se cuente dos veces.
+    this.cola = this.restaurarHistorial().catch(error => {
+      this.errorLecturaBitacora = String(error);
+      this.historialBitacora = 'parcial';
+    });
+  }
+
+  private async restaurarHistorial(): Promise<void> {
+    const desde = this.historialDesde - DIA_MS;
+    let presupuesto = MAX_LECTURA_HISTORIAL;
+    let parcial = false;
+    const restauradas: (Incidencias & { id: string })[] = [];
+    for (let i = 0; i < ARCHIVOS_BITACORA && presupuesto > 0; i++) {
+      const ruta = i === 0 ? this.fichero : `${this.fichero}.${i}`;
+      const cola = await colaDeArchivo(ruta, presupuesto).catch(error => {
+        this.errorLecturaBitacora ??= String(error);
+        parcial = true;
+      });
+      if (!cola) continue;
+      presupuesto -= cola.bytes;
+      const lineas = cola.texto.split('\n');
+      if (cola.recortado) {
+        lineas.shift();
+        parcial = true;
+      }
+      if (i === 0 && !cola.texto.endsWith('\n')) this.separarCola = true;
+      for (let n = lineas.length - 1; n >= 0; n--) {
+        const linea = lineas[n]!;
+        if (!linea) continue;
+        const entrada = incidenciaGrabada(linea);
+        if (!entrada) { parcial = true; continue; }
+        if (entrada.t >= desde) restauradas.push(entrada);
+      }
+    }
+    restauradas.sort((a, b) => b.t - a.t);
+    this.ultimaViolacion ??= restauradas[0]?.id;
+    this.incidencias = [...restauradas.reverse(), ...this.incidencias].sort((a, b) => a.t - b.t);
+    this.historialBitacora = parcial || presupuesto === 0 ? 'parcial' : 'completo';
   }
 
   /** Acredita el tiempo de un paso saltado (varios dueños sin visor) sin reunir el mundo. */
@@ -233,11 +317,17 @@ export class Muestreador {
       reglas: mundo.version, commit: this.commit, hilos: motor.hilos, gpu: [...motor.gpu],
       rssMiB: process.memoryUsage.rss() / 1024 ** 2 };
     const registros = violaciones.slice(0, MAX_REGISTROS_POR_COMPROBACION).map(violacion => ({ violacion: pequeno(violacion), entorno: entorno(mundo, violacion, region) }));
+    const omitidas = { duras: 0, blandas: 0 };
+    for (let i = registros.length; i < violaciones.length; i++) {
+      if (violaciones[i]!.gravedad === 'dura') omitidas.duras++;
+      else omitidas.blandas++;
+    }
     let escritos = 0;
     this.pendientes += registros.length;
     this.cola = this.cola.then(async () => {
       for (const entrada of registros) {
-        await this.escribir(JSON.stringify({ ...registro, ...entrada }) + '\n');
+        await this.escribir(JSON.stringify({ ...registro, ...entrada,
+          ...(escritos === 0 && (omitidas.duras || omitidas.blandas) ? { omitidas } : {}) }) + '\n');
         escritos++;
       }
     }).catch(error => {
@@ -255,6 +345,7 @@ export class Muestreador {
         this.bytesBitacora = 0;
       }
     }
+    if (this.separarCola) linea = '\n' + linea;
     const bytes = Buffer.byteLength(linea);
     if (this.bytesBitacora + bytes > this.maxBitacoraBytes) {
       await unlink(`${this.fichero}.${ARCHIVOS_BITACORA - 1}`).catch(error => {
@@ -270,6 +361,7 @@ export class Muestreador {
     }
     await appendFile(this.fichero, linea, 'utf8');
     this.bytesBitacora += bytes;
+    this.separarCola = false;
   }
 
   private purgar(ahora: number): void {
@@ -279,7 +371,11 @@ export class Muestreador {
   }
 
   resumen(): ResumenDiagnostico {
-    this.purgar(Date.now());
+    const ahora = Date.now();
+    this.purgar(ahora);
+    // Pasado un día de observación, la parte desconocida del arranque ya quedó fuera de la ventana.
+    const historialBitacora = this.historialBitacora === 'parcial' && ahora - this.historialDesde >= DIA_MS
+      ? 'completo' : this.historialBitacora;
     return { tick: this.tick,
       duras24h: this.incidencias.reduce((s, c) => s + c.duras, 0),
       blandas24h: this.incidencias.reduce((s, c) => s + c.blandas, 0),
@@ -289,7 +385,8 @@ export class Muestreador {
       costeMs: this.costeMs, fraccionMedida: this.pasosMs > 0 ? this.costeMs / this.pasosMs : 0,
       deudaMs: Math.max(0, -this.creditoMs), pendientesBitacora: this.pendientes,
       muestreosDiferidosPorBitacora: this.diferidos, registrosSinBitacora: this.sinBitacora,
-      errorBitacora: this.errorBitacora };
+      errorBitacora: this.errorBitacora, historialBitacora,
+      errorLecturaBitacora: historialBitacora === 'parcial' ? this.errorLecturaBitacora : undefined };
   }
 
   /** Esperar al cerrar o antes de examinar la bitácora; un fallo de E/S es observable. */

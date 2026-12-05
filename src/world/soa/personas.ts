@@ -134,7 +134,8 @@ export class PersonasSoA<P extends PersonaFrente = PersonaFrente> {
       const fila = this.filas.get(p);
       if (!fila) return false;
       const s = slotDe(fila.ref);
-      if (s >= frente.alta || frente.gen[s] !== genDe(fila.ref) || frente.x[s] !== p.x || frente.y[s] !== p.y) return false;
+      if (s >= frente.alta || frente.vivo[s] !== 1 || frente.gen[s] !== genDe(fila.ref)
+        || frente.dueno[s] !== this.hilo || frente.uid[s] !== fila.uid || frente.x[s] !== p.x || frente.y[s] !== p.y) return false;
     }
     return true;
   }

@@ -22,14 +22,32 @@ const recorder = () => {
   return { g, rects };
 };
 
-test('figura de un lote con forma: medidas en píxeles desde la forma empaquetada, filo y hueco visibles', () => {
-  const hacha = figuraDeLote(lote({ forma: codigoForma({ largo: .5, ancho: .1, grueso: .05, hueco: 0, filo: .9 }) }));
+test('figura de un lote con materia suficiente: medidas según la forma, filo y hueco visibles', () => {
+  const hacha = figuraDeLote(lote({ masa: 3, forma: codigoForma({ largo: .5, ancho: .1, grueso: .05, hueco: 0, filo: .9 }) }));
   assert.equal(hacha.largo, Math.round(.5 * PIXELES_POR_METRO));
   assert.ok(hacha.filo && !hacha.hueco && !hacha.monton);
-  const vasija = figuraDeLote(lote({ forma: codigoForma({ largo: .3, ancho: .3, grueso: .4, hueco: .7, filo: 0 }) }));
+  const vasija = figuraDeLote(lote({ masa: 12, forma: codigoForma({ largo: .3, ancho: .3, grueso: .4, hueco: .7, filo: 0 }) }));
   assert.ok(vasija.hueco && vasija.alto >= 3);
   const enorme = figuraDeLote(lote({ forma: codigoForma({ largo: 40, ancho: 40, grueso: 40, hueco: 0, filo: 0 }) }));
   assert.ok(enorme.largo <= 28 && enorme.alto <= 28, 'cabe en su sprite');
+});
+
+test('una plantilla grande no convierte remanentes diminutos en bloques y el material denso ocupa menos', () => {
+  const forma = codigoForma({ largo: .128, ancho: 2.58, grueso: 2.048, hueco: 0, filo: 0 });
+  const residuo = lote({ forma, masa: .00016 });
+  const f = figuraDeLote(residuo, 2.6);
+  assert.deepEqual([f.largo, f.alto, f.fondo], [1, 1, 1]);
+  const puntos = recorder();
+  paintLote(puntos.g, residuo, f, [128, 120, 112], 16, 30);
+  assert.deepEqual(puntos.rects.map(({ y, w, h }) => [y, w, h]), [[29, 1, 1]]);
+  const pesado = lote({ forma, masa: 381 });
+  const denso = figuraDeLote(pesado, 2.6), liviano = figuraDeLote(pesado, .8);
+  assert.ok(liviano.largo > denso.largo && denso.largo > f.largo);
+  assert.ok(denso.largo > denso.fondo && denso.fondo > denso.alto, 'la cara ancha descansa sobre el suelo');
+  const material = recorder();
+  paintLote(material.g, pesado, denso, [120, 110, 100], 16, 30);
+  assert.ok(material.rects.every(r => r.h <= 2 && r.color !== '#231710'), 'el objeto tiene facetas sin un marco negro');
+  assert.notEqual(claveLote(pesado, denso, [10, 20, 30], 0), claveLote(residuo, f, [10, 20, 30], 0));
 });
 
 test('montón sin forma: crece con la masa y encoge con la densidad; un grano sigue siendo un píxel', () => {
@@ -45,7 +63,9 @@ test('cadáver: yace (más largo que alto) y se consume con la masa', () => {
   const forma = codigoForma({ largo: 1.6, ancho: .4, grueso: .3, hueco: 0, filo: 0 });
   const c = figuraDeLote(lote({ rol: 'cadaver', forma }));
   assert.ok(c.largo > c.alto);
-  assert.ok(figuraDeLote(lote({ rol: 'cadaver', masa: 5 })).largo < figuraDeLote(lote({ rol: 'cadaver', masa: 60 })).largo);
+  const adulto = figuraDeLote(lote({ rol: 'cadaver', masa: 60 }));
+  assert.ok(figuraDeLote(lote({ rol: 'cadaver', masa: 5 })).largo < adulto.largo);
+  assert.ok(!adulto.monton && adulto.largo > 4 * adulto.alto);
 });
 
 test('fuego: llama por el tamaño de la pila, humo que crece con la masa y sube con el tiempo', () => {

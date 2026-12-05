@@ -30,8 +30,9 @@ import { claveRegion, LADO_REGION } from './regiones.js';
 import { cropSignature, cropStage, cropWorkMode, drawCropWork, paintCropField } from './crop-art.js';
 import { paintGeologyVeins, paintRoadTile, paintVetasComposicion } from './road-geology-art.js';
 import { footprintBox, footprintCells, isModular, paintCompactAccessories, paintConstructionSite, paintModularHall, structureExtent, type ExtendedStructure,
-  claveLote, figuraDeLote, humoDeFuego, paintFuego, paintLote, LOTE_SPRITE, materialStructureAt, paintStructureFromPieces, paintStructureOverview, paintPiezasColocadas } from './structure-art.js';
-import { brilloTermico, classifyTerrainPixel, colorCuerpoNegro, colorTermico, escarcha, hash3, materialNoise, newFieldPixel, prepareTerrainStencil, rnd,
+  claveLote, figuraDeLote, humoDeFuego, paintFuego, paintLote, LOTE_SPRITE, materialStructureAt, materialStructureGeometry,
+  paintStructureFromPieces, paintStructureOverview, paintPiezasColocadas, structureCoversBody, type FiguraLote, type StructureLayer } from './structure-art.js';
+import { brilloTermico, classifyTerrainPixel, colorCuerpoNegro, escarcha, hash3, materialNoise, newFieldPixel, prepareTerrainStencil, rnd,
   sustanciaDelPixel, umbralBayer as umbralTrama, waterDepthTone, type FieldSample, type Rgb } from './terrain-field.js';
 
 /** Only discrete phenotype buckets enter the sprite key; continuous genetic noise never does. */
@@ -198,8 +199,8 @@ interface RGB {
 
 interface GroundMaterial extends FieldSample {
   soil: RGB; leaf: RGB; cover: number; moisture: number; traffic: number;
-  /** V23: colores de las sustancias de `Tile.mat` (ya con su temperatura) y sus fracciones; ausente = suelo de hoy. */
-  mat: { colores: RGB[]; fracciones: number[]; escarcha: number } | null;
+  /** Pigmentos locales; la humedad se aplica con el mismo interpolador que oscurece el suelo. */
+  mat: { colores: RGB[]; fracciones: number[]; escarcha: number; calor: number; emision: RGB | null } | null;
   /** Versión de la paleta con que se calculó (una sustancia aprendida después rehace el material). */
   paleta: number;
 }
@@ -238,7 +239,6 @@ const ESCARCHA = rgb(226, 236, 242);
 const HUMO = rgb(104, 100, 96);
 const LOTE_SIN_FICHA: Rgb = [136, 128, 120];
 const deRgb = (c: Rgb): RGB => rgb(c[0], c[1], c[2]);
-const aRgb = (c: RGB): Rgb => [c.r, c.g, c.b];
 const BLACK = rgb(0, 0, 0);
 
 function lighten(c: RGB, t: number): RGB {
@@ -502,8 +502,10 @@ interface Sprite {
   tile?: Tile;
   animal?: RenderAnimal;
   structure?: StructureView;
+  structureLayer?: StructureLayer;
   tree?: TreeForm;
   lote?: LoteVisible;
+  figuraLote?: FiguraLote;
 }
 
 export interface RenderDiagnostics {
@@ -517,11 +519,12 @@ export interface RenderDiagnostics {
   effectBudget: typeof VISUAL_BUDGET;
 }
 
-interface GroundChunk extends TerrainRaster { signature: number; stamp: number; }
+type GroundCoverage = Uint32Array | null;
+interface GroundChunk extends TerrainRaster { signature: number; stamp: number; paletteVersion: number; coverage: GroundCoverage; }
 /** V24: copas de un trozo (nivel lejano). `canvas` nulo = trozo sin árboles ni cabañas. */
 interface CanopyChunk { sig: string; stamp: number; structureRevision: number; scale: number; canvas: HTMLCanvasElement | null; }
 /** V24: suelo + arbolado de un trozo a `MAP_ART` px/tesela (nivel mapa). */
-interface MapChunk { signature: string; canvas: HTMLCanvasElement; x: number; y: number; }
+interface MapChunk { signature: string; canvas: HTMLCanvasElement; x: number; y: number; coverage: GroundCoverage; }
 export type LodTier = 'near' | 'far' | 'map';
 interface LayerImage { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; data: ImageData; key: string; x: number; y: number; w: number; h: number; }
 /** V24: con más teselas parcheadas que esto entre dos fotogramas, la imagen de capas se rehace entera. */
@@ -714,6 +717,7 @@ export class Landscape {
   /** Páginas que cambiaron de dueño y cuándo (ms de `performance.now`): destello de la migración en la capa «Hilos». */
   private readonly migraciones = new Map<number, number>();
   private readonly loteCache = new BoundedCache<HTMLCanvasElement>(LOTE_CACHE_LIMIT, canvas => { canvas.width = canvas.height = 0; });
+  private lotesDeEscena?: { world: WorldView; key: string; sprites: Sprite[] };
   private grid: (Tile | undefined)[] = [];
   private prevPeople = new Map<string, PersonView>();
   private prevAnimals = new Map<string, AnimalView>();
@@ -954,7 +958,7 @@ export class Landscape {
     this.atmosphere.reset();
 
     this.paleta.clear(); this.aire = null; this.aireKey = '';
-    this.reparto = null; this.repartoKey = ''; this.migraciones.clear(); this.loteCache.clear();
+    this.reparto = null; this.repartoKey = ''; this.migraciones.clear(); this.loteCache.clear(); this.lotesDeEscena = undefined;
     this.fertilidadInicial.clear(); this.densidadPorChunk.clear();
 
     this.sceneKey = ''; this.ambientKey = ''; this.groundPreview = null;
@@ -1392,7 +1396,13 @@ export class Landscape {
       h = Math.imul(h ^ stock, 16777619) >>> 0;
       // V23: composición, brillo térmico y escarcha en pasos visibles (0 sin materia: la huella de siempre).
       const materia = firmaMat(t.mat, t.T, t.moisture, this.conoceSustancia);
-      if (materia) h = Math.imul(h ^ materia, 16777619) >>> 0;
+      if (materia) {
+        h = Math.imul(h ^ materia, 16777619) >>> 0;
+        for (const [id] of t.mat ?? []) {
+          const color = this.paleta.color(id);
+          if (color) h = Math.imul(h ^ (color[0] << 16 | color[1] << 8 | color[2]), 16777619) >>> 0;
+        }
+      }
     }
     return h;
   }
@@ -1524,30 +1534,35 @@ export class Landscape {
     const start = performance.now(), chunks: GroundChunk[] = [];
     const needed = this.neededChunkKeys();
     const keys = priority ? [...needed.filter(key => priority.has(key)), ...needed.filter(key => !priority.has(key))] : needed;
+    let atrasados = false;
     for (const key of keys) {
       let chunk = this.terrainCache.get(key);
       const stamp = this.chunkStamp.get(key) ?? 0;
-      if ((!chunk || chunk.stamp !== stamp || chunk.canvas.width === 0)
+      if ((!chunk || chunk.stamp !== stamp || chunk.paletteVersion !== this.paleta.version || chunk.canvas.width === 0)
           && (budgetMs === Infinity || !this.tileCache && priority?.has(key) || performance.now() - start < budgetMs)) {
         chunk = this.bakeChunk(key, chunk, stamp);
       }
-      if (chunk && chunk.canvas.width > 0) chunks.push(chunk);
+      if (chunk && chunk.canvas.width > 0) { chunks.push(chunk); atrasados ||= chunk.stamp !== stamp; }
     }
     this.chunks = chunks;
-    this.previewNeeded = !!this.pendingPrep?.length || chunks.length < keys.length;
+    this.previewNeeded = !!this.pendingPrep?.length || atrasados || chunks.length < keys.length;
   }
 
   private bakeChunk(key: string, chunk: GroundChunk | undefined, stamp: number): GroundChunk {
     const sep = key.indexOf(':'), x0 = Number(key.slice(0, sep)) * CHUNK_ART_TILES, y0 = Number(key.slice(sep + 1)) * CHUNK_ART_TILES;
     const signature = this.chunkSignature(x0, y0);
-    if (chunk && chunk.signature === signature && chunk.canvas.width > 0) { chunk.stamp = stamp; return chunk; }
+    const paletteVersion = this.paleta.version;
+    if (chunk && chunk.signature === signature && chunk.canvas.width > 0) { chunk.stamp = stamp; chunk.paletteVersion = paletteVersion; return chunk; }
     const canvas = chunk && chunk.canvas.width > 0 ? chunk.canvas : document.createElement('canvas');
     // Un lienzo nuevo mide 300×150: se dimensiona siempre al trozo (si no, Canvas2D lo comprimiría y deformaría el suelo).
     if (canvas.width !== CHUNK_ART_TILES * ART || canvas.height !== CHUNK_ART_TILES * ART) canvas.width = canvas.height = CHUNK_ART_TILES * ART;
     const g = canvas.getContext('2d')!;
+    const rows = new Uint32Array(CHUNK_ART_TILES);
     g.clearRect(0, 0, canvas.width, canvas.height); g.save(); g.translate(-x0 * ART, -y0 * ART);
     for (let y = y0; y < y0 + CHUNK_ART_TILES; y++) for (let x = x0; x < x0 + CHUNK_ART_TILES; x++) {
-      if (this.tileAt(x, y)) this.bakeTileBase(g, x, y);
+      if (!this.tileAt(x, y)) continue;
+      rows[y - y0] = rows[y - y0]! | (1 << (x - x0));
+      this.bakeTileBase(g, x, y);
     }
     for (let y = y0; y < y0 + CHUNK_ART_TILES; y++) for (let x = x0; x < x0 + CHUNK_ART_TILES; x++) {
       const tile = this.tileAt(x, y);
@@ -1555,8 +1570,9 @@ export class Landscape {
     }
     g.restore();
     this.perf.terrainBakes++;
-    if (chunk && chunk.canvas === canvas) { chunk.signature = signature; chunk.stamp = stamp; chunk.revision = ++this.cacheBuilds; return chunk; }
-    const fresh: GroundChunk = { key, signature, stamp, revision: ++this.cacheBuilds, canvas, x: x0, y: y0 };
+    const coverage = rows.every(row => row === 0xff) ? null : rows;
+    if (chunk && chunk.canvas === canvas) { chunk.signature = signature; chunk.stamp = stamp; chunk.paletteVersion = paletteVersion; chunk.coverage = coverage; chunk.revision = ++this.cacheBuilds; return chunk; }
+    const fresh: GroundChunk = { key, signature, stamp, paletteVersion, coverage, revision: ++this.cacheBuilds, canvas, x: x0, y: y0 };
     this.terrainCache.set(key, fresh);
     return fresh;
   }
@@ -1572,7 +1588,7 @@ export class Landscape {
       : tile.biome === 'forest' ? mix(P.mossHigh, P.sageLow, .3) : mix(P.sageLow, P.mossHigh, .32);
     // Sin fertilidad recibida, sin tinte de fertilidad: el suelo queda mineral, no una fertilidad media inventada.
     const soil = fertility === undefined ? darken(mineral, moisture * .2) : darken(mix(mineral, humus, fertility * .72), moisture * .2);
-    const mat = this.materiaDeTesela(tile, soil, moisture);
+    const mat = this.materiaDeTesela(tile, moisture);
     const material: GroundMaterial = {
       soil,
       leaf: mix(green, P.sandDark, (1 - moisture) * .6),
@@ -1588,18 +1604,17 @@ export class Landscape {
    * El color mineral tiñe el suelo del bioma. La temperatura puede llevarlo al rojo
    * y la humedad determina cuánto se ve la escarcha bajo la temperatura de fusión.
    */
-  private materiaDeTesela(tile: Tile, soil: RGB, moisture: number): GroundMaterial['mat'] {
+  private materiaDeTesela(tile: Tile, moisture: number): GroundMaterial['mat'] {
     if (!tile.mat?.length && tile.T === undefined) return null;
     const colores: RGB[] = [], fracciones: number[] = [];
     for (const [id, fraccion] of tile.mat ?? []) {
       const color = this.paleta.color(id);
       if (!color || !(fraccion > 0)) continue;
-      const mineral = darken(deRgb(color), moisture * .2);
-      colores.push(deRgb(colorTermico(aRgb(mix(soil, mineral, .28)), tile.T)));
+      colores.push(deRgb(color));
       fracciones.push(fraccion);
     }
-    if (!colores.length) { colores.push(deRgb(colorTermico(aRgb(soil), tile.T))); fracciones.push(1); }
-    return { colores, fracciones, escarcha: escarcha(tile.T, moisture) };
+    const calor = brilloTermico(tile.T);
+    return { colores, fracciones, escarcha: escarcha(tile.T, moisture), calor, emision: calor > 0 ? deRgb(colorCuerpoNegro(tile.T!)) : null };
   }
 
   /** V23: aprende de la vista las sustancias, el aire y el reparto. Lo ausente deja el mapa como hoy. */
@@ -1713,8 +1728,8 @@ export class Landscape {
         data[offset] = color.r; data[offset + 1] = color.g; data[offset + 2] = color.b; data[offset + 3] = 255;
         continue;
       }
-      let soilR = 0, soilG = 0, soilB = 0, leafR = 0, leafG = 0, leafB = 0, total = 0;
-      // El tramado mineral es local a la casilla. El color de fondo conserva la transición del bioma.
+      let soilR = 0, soilG = 0, soilB = 0, leafR = 0, leafG = 0, leafB = 0, moisture = 0, total = 0;
+      // La composición es local. El pigmento y la tierra comparten el oscurecimiento por humedad interpolada.
       const sustancia = owner.mat ? owner.mat.colores[sustanciaDelPixel(owner.mat.fracciones, wx, wy)] : undefined;
       for (let j = 0; j < 4; j++) {
         const sample = samples[pixel.corners[j]!]!;
@@ -1722,14 +1737,22 @@ export class Landscape {
         const weight = pixel.weights[j]!;
         soilR += sample.soil.r * weight; soilG += sample.soil.g * weight; soilB += sample.soil.b * weight;
         leafR += sample.leaf.r * weight; leafG += sample.leaf.g * weight; leafB += sample.leaf.b * weight;
+        moisture += sample.moisture * weight;
         total += weight;
       }
-      if (total > 0) { soilR /= total; soilG /= total; soilB /= total; leafR /= total; leafG /= total; leafB /= total; }
-      else { soilR = owner.soil.r; soilG = owner.soil.g; soilB = owner.soil.b; leafR = owner.leaf.r; leafG = owner.leaf.g; leafB = owner.leaf.b; }
+      if (total > 0) { soilR /= total; soilG /= total; soilB /= total; leafR /= total; leafG /= total; leafB /= total; moisture /= total; }
+      else { soilR = owner.soil.r; soilG = owner.soil.g; soilB = owner.soil.b; leafR = owner.leaf.r; leafG = owner.leaf.g; leafB = owner.leaf.b; moisture = owner.moisture; }
       if (sustancia) {
-        soilR += sustancia.r - owner.soil.r;
-        soilG += sustancia.g - owner.soil.g;
-        soilB += sustancia.b - owner.soil.b;
+        const pigmento = .28 * (1 - moisture * .2);
+        soilR = soilR * .72 + sustancia.r * pigmento;
+        soilG = soilG * .72 + sustancia.g * pigmento;
+        soilB = soilB * .72 + sustancia.b * pigmento;
+      }
+      if (owner.mat?.emision) {
+        const { calor, emision } = owner.mat;
+        soilR += (emision.r - soilR) * calor;
+        soilG += (emision.g - soilG) * calor;
+        soilB += (emision.b - soilB) * calor;
       }
       const grainSeed = rnd(wx, wy, 358);
       const pigment = pixel.grass && !pixel.wear ? 1 : pixel.grass && pixel.wear ? .35 : 0;
@@ -2185,7 +2208,7 @@ export class Landscape {
       if (!accelerated) { ctx.fillStyle = '#425f50'; ctx.fillRect(0, 0, cw, ch); }
       if (this.previewNeeded) {
         this.drawGroundPreview(ctx, CHUNK_ART_TILES,
-          new Set(this.chunks.filter(chunk => chunk.canvas.width > 0).map(chunk => chunk.key)));
+          new Map(this.chunks.filter(chunk => chunk.canvas.width > 0).map(chunk => [chunk.key, chunk.coverage])));
       }
       if (!accelerated) {
         ctx.imageSmoothingEnabled = false;
@@ -2262,7 +2285,7 @@ export class Landscape {
     const selectedTile = this.selection?.kind === 'tile' ? this.selection : null;
     const far = this.cam.zoom < FAR_ZOOM; // solo en llamadas directas (pruebas): `render` usa `drawFar` lejos
     const regiones = this.activeLayers?.has('activeRegions') ? this.vivasKey : '';
-    const gridId = `${this.originX}:${this.originY}:${this.worldW}:${this.worldH}:${this.gridRevision}:${this.propsRevision}:${this.structureRevision}:${regiones}:${[...(this.activeLayers ?? [])].join(',')}:${this.layer}:${this.capaCalor ?? ''}:${far ? 'far' : 'near'}:${this.cam.zoom >= DETAIL_ZOOM}`;
+    const gridId = `${this.originX}:${this.originY}:${this.worldW}:${this.worldH}:${this.gridRevision}:${this.propsRevision}:${this.structureRevision}:${regiones}:${[...(this.activeLayers ?? [])].join(',')}:${this.layer}:${this.capaCalor ?? ''}:${far ? 'far' : 'near'}:${this.minVisibleLot()}`;
     const sceneKey = `${gridId}:${this.sceneRevision}:${x0}:${x1}:${y0}:${y1}:${pose}:${selectedBody}:${selectedTile?.x}:${selectedTile?.y}`;
     // V24: el lienzo de escena (16 px/tesela sobre la ventana) solo vive en el nivel cercano.
     const sceneW = Math.max(1, this.worldW * ART), sceneH = Math.max(1, this.worldH * ART);
@@ -2304,15 +2327,7 @@ export class Landscape {
 
     // Sprites vivos: estructuras, animales y personas (y la fauna antigua en zoom lejano, que sí se anima por reloj).
     const dynamic: Sprite[] = far ? props.fauna.slice() : [];
-    for (const structure of world.structures ?? []) {
-      if (structure.faseObra && !structure.piezas?.length && !structure.faseObra.reparando
-          && (!selectedTile || !footprintCells(structure as ExtendedStructure).some(c => c.x === selectedTile.x && c.y === selectedTile.y))) continue;
-      const box = footprintBox(structure as ExtendedStructure);
-      if (box.x0 + box.w - 1 < x0 || box.x0 > x1 || box.y0 + box.h - 1 < y0 || box.y0 > y1) continue;
-      this.visibleStructures++;
-      const extent = structureExtent(structure);
-      dynamic.push({ kind: SpriteKind.Structure, sortY: extent.foot, ax: (extent.left + extent.right) / 2, ay: extent.foot, seed: 0, size: 0, person: null, structure });
-    }
+    this.pushStructures(g, world, dynamic, { x0, x1, y0, y1 });
     this.pushLotes(world, dynamic, x0, x1, y0, y1);
     for (const animal of animals) {
       if (animal.x < x0 || animal.x > x1 || animal.y < y0 || animal.y > y1) continue;
@@ -2342,9 +2357,10 @@ export class Landscape {
       for (const sprite of sprites) if (this.effects.shadows < VISUAL_BUDGET.shadows && sprite.kind === SpriteKind.Tree && sprite.seed % 13 === 0) this.drawCastShadow(g, sprite);
     }
     const inspectedAnimal = selectedBody ? animals.find(a=>a.view.id===selectedBody) : undefined;
-    const inspectedStructures = selectedTile ? (world.structures ?? []).filter(s => footprintCells(s as ExtendedStructure).some(c => c.x === selectedTile.x && c.y === selectedTile.y)) : [];
+    const inspectedStructures = selectedTile ? (world.structures ?? []).filter(s => !s.faseObra && !s.piezas?.length
+      && footprintCells(s as ExtendedStructure).some(c => c.x === selectedTile.x && c.y === selectedTile.y)) : [];
     const siteTile = selectedTile ? this.tileAt(selectedTile.x, selectedTile.y) : undefined;
-    const inspectedWater = siteTile && !inspectedStructures.length && (siteTile.terrain === 'water'
+    const inspectedWater = siteTile && !inspectedStructures.length && !this.structuredTiles.has(cellKey(siteTile.x, siteTile.y)) && (siteTile.terrain === 'water'
       || (siteTile.drinkingWater ?? 0) > 0 && (siteTile.feature === 'pool' || siteTile.feature === 'spring')) ? siteTile : undefined;
     const site = selectedTile && (inspectedStructures.length || inspectedWater) ? {
       left: selectedTile.x * ART + (inspectedStructures.length ? -8 : 0),
@@ -2370,8 +2386,9 @@ export class Landscape {
       const test = (body: RenderPerson | RenderAnimal): void => {
         this.perf.behindCandidateTests++;
         const x = body.x * ART + 8, foot = body.y * ART + 12;
-        if (foot < sprite.ay && Math.abs(x - sprite.ax) < width / 2 + 4
-          && foot + 2 > sprite.ay - height && foot - 14 < sprite.ay - 8) {
+        const covered = sprite.structureLayer ? structureCoversBody(sprite.structureLayer, x, foot)
+          : foot < sprite.ay && Math.abs(x - sprite.ax) < width / 2 + 4 && foot + 2 > sprite.ay - height && foot - 14 < sprite.ay - 8;
+        if (covered) {
           intersects = true;
           if ('role' in body.view) coveredPeople.add(body.view.id);
         }
@@ -2389,15 +2406,15 @@ export class Landscape {
       }
       else if (s.animal) this.drawAnimal(g, s.animal, t);
       else if (s.structure) {
-        const extent = structureExtent(s.structure);
-        const material = s.structure.faseObra || s.structure.piezas?.length;
+        const extent = s.structureLayer?.extent ?? structureExtent(s.structure);
         const height = extent.foot - extent.top, width = extent.right - extent.left;
-        const hidden = material ? behind(s, height, width) : behind(s, Math.max(28, height), Math.max(30, width));
+        const hidden = s.structureLayer ? s.structureLayer.tramos.length > 0 && behind(s, height, width)
+          : behind(s, Math.max(28, height), Math.max(30, width));
         if (hidden) { g.save(); g.globalAlpha = .45; }
-        this.drawStructure(g, s.structure, t);
+        this.drawStructure(g, s.structure, t, false, s.structureLayer);
         if (hidden) g.restore();
       }
-      else if (s.lote) this.drawLote(g, s.lote, s.ax, s.ay, t);
+      else if (s.lote) this.drawLote(g, s.lote, s.ax, s.ay, t, s.figuraLote);
       else if (s.tile) this.drawFauna(g, s.tile, t);
       else if (s.person) this.drawPerson(g, s.person, t);
     }
@@ -2438,45 +2455,73 @@ export class Landscape {
 
   /* ------------------ V23: lotes con forma ------------------ */
 
-  /**
-   * La ficha conserva todos los lotes de la celda. El mapa muestra el depósito
-   * frío sin forma de mayor volumen y sitúa los demás objetos a ras del suelo.
-   */
+  /** Tres píxeles CSS de lado para que el lote se distinga de una mota del suelo. */
+  private minVisibleLot(): number { return Math.max(1, Math.ceil(3 * ART / this.cam.zoom)); }
+
+  /** Agrupa fragmentos compatibles en la misma celda. La vista conserva los lotes originales para la ficha. */
   private pushLotes(world: WorldView, dynamic: Sprite[], x0: number, x1: number, y0: number, y1: number): void {
-    const detalle = this.cam.zoom >= DETAIL_ZOOM;
-    const enCelda = new Map<number, number>();
-    const depositos = new Map<number, { lote: LoteVisible; volumen: number }>();
-    const visible = (lote: LoteVisible): boolean => lote.x >= x0 && lote.x <= x1 && lote.y >= y0 && lote.y <= y1;
-    const push = (lote: LoteVisible, deposito = false): void => {
+    const ladoMinimo = this.minVisibleLot();
+    const key = `${x0}:${x1}:${y0}:${y1}:${ladoMinimo}:${this.paleta.version}`;
+    const cached = this.lotesDeEscena;
+    if (cached?.world === world && cached.key === key) {
+      for (const sprite of cached.sprites) dynamic.push(sprite);
+      return;
+    }
+    const sprites: Sprite[] = [];
+    const enCelda = new Map<number, number>(), grupos = new Map<string, { lote: LoteVisible; masa: number; cantidad: number }>();
+    const frios = new Map<number, { lote: LoteVisible; f: FiguraLote }[]>();
+    const visible = (lote: LoteVisible): boolean => lote.x >= x0 && lote.x <= x1 && lote.y >= y0 && lote.y <= y1 && lote.masa > 0;
+    const figura = (lote: LoteVisible): FiguraLote => figuraDeLote(lote, this.paleta.densidad(lote.principal));
+    const lado = (f: FiguraLote): number => Math.max(f.largo, f.alto, f.fondo);
+    const colocar = (lote: LoteVisible, f: FiguraLote): void => {
       const cx = Math.floor(lote.x), cy = Math.floor(lote.y), key = cellKey(cx, cy), k = enCelda.get(key) ?? 0;
-      const ax = cx * ART + 8 + (deposito ? 0 : ((k % 3) - 1) * 4);
-      const ay = cy * ART + (deposito ? 12 : 11 + (k % 2) * 2);
-      if (!deposito) enCelda.set(key, k + 1);
-      dynamic.push({ kind: SpriteKind.Lote, sortY: ay, ax, ay, seed: 0, size: 0, person: null, lote });
+      const margen = Math.max(0, Math.min(4, Math.floor((ART - f.largo) / 2) - 1));
+      const ax = cx * ART + 8 + (k === 0 ? 0 : (k % 2 ? -1 : 1) * Math.min(margen, 2 + k % 3));
+      const ay = cy * ART + [12, 10, 14][k % 3]!;
+      enCelda.set(key, k + 1);
+      sprites.push({ kind: SpriteKind.Lote, sortY: ay, ax, ay, seed: 0, size: 0, person: null, lote, figuraLote: f });
+    };
+    const frio = (lote: LoteVisible, f: FiguraLote): void => {
+      if (lado(f) < ladoMinimo) return;
+      const key = cellKey(Math.floor(lote.x), Math.floor(lote.y));
+      const anteriores = frios.get(key);
+      if (!anteriores) frios.set(key, [{ lote, f }]);
+      else {
+        anteriores.push({ lote, f });
+        anteriores.sort((a, b) => lado(b.f) - lado(a.f) || b.lote.masa - a.lote.masa);
+        if (anteriores.length > 3) anteriores.pop();
+      }
     };
     for (const lote of world.lotes ?? []) {
       if (!visible(lote)) continue;
-      const caliente = lote.rol === 'fuego' || brilloTermico(lote.T) > 0;
-      if (!detalle && !caliente && lote.rol !== 'cadaver') continue;
-      if (lote.rol !== 'objeto' || lote.forma > 0 || caliente) {
-        push(lote);
+      const caliente = lote.rol === 'fuego' || brilloTermico(lote.T) > 0, f = figura(lote);
+      if (caliente) { colocar(lote, f); continue; }
+      if (lote.rol !== 'objeto' || lote.forma > 0 && lado(f) > Math.max(2, ladoMinimo - 1)) {
+        frio(lote, f);
         continue;
       }
-      const key = cellKey(Math.floor(lote.x), Math.floor(lote.y));
-      const volumen = lote.masa / (this.paleta.densidad(lote.principal) ?? 1);
-      if (volumen > (depositos.get(key)?.volumen ?? 0)) depositos.set(key, { lote, volumen });
+      const key = `${cellKey(Math.floor(lote.x), Math.floor(lote.y))}:${lote.principal}:${lote.forma}`;
+      const grupo = grupos.get(key);
+      if (grupo) { grupo.masa += lote.masa; grupo.cantidad++; }
+      else grupos.set(key, { lote, masa: lote.masa, cantidad: 1 });
     }
-    for (const { lote } of depositos.values()) push(lote, true);
+    for (const { lote, masa, cantidad } of grupos.values()) {
+      const deposito = cantidad === 1 ? lote : { ...lote, masa, forma: 0 };
+      frio(deposito, figura(deposito));
+    }
+    for (const cell of frios.values()) for (const { lote, f } of cell) colocar(lote, f);
     for (const structure of world.structures ?? []) {
       // La geometría de la obra ya dibuja las piezas instaladas. Solo se superpone su brillo térmico.
-      for (const pieza of structure.piezas ?? []) if (visible(pieza) && brilloTermico(pieza.T) > 0) push(pieza);
+      for (const pieza of structure.piezas ?? []) if (visible(pieza) && brilloTermico(pieza.T) > 0) colocar(pieza, figura(pieza));
     }
+    this.lotesDeEscena = { world, key, sprites };
+    for (const sprite of sprites) dynamic.push(sprite);
   }
 
   /** Un lote desde su sprite en caché (fuego con su llama por pose, y su humo encima, que sí cambia con el reloj). */
-  private drawLote(g: CanvasRenderingContext2D, lote: LoteVisible, ax: number, ay: number, t: number): void {
+  private drawLote(g: CanvasRenderingContext2D, lote: LoteVisible, ax: number, ay: number, t: number,
+    figura = figuraDeLote(lote, this.paleta.densidad(lote.principal))): void {
     const color = this.paleta.color(lote.principal) ?? LOTE_SIN_FICHA;
-    const figura = figuraDeLote(lote, this.paleta.densidad(lote.principal));
     const pose = this.reduceMotion ? 0 : Math.floor(t * 8) & 3;
     const pintar = (ctx: CanvasRenderingContext2D, x: number, y: number) => lote.rol === 'fuego'
       ? paintFuego(ctx, lote, color, x, y, pose) : paintLote(ctx, lote, figura, color, x, y);
@@ -2498,18 +2543,14 @@ export class Landscape {
     }
   }
 
-  /**
-   * Lejos solo se distingue lo que brilla: fuegos (con su llama de cerca del lejano) y lotes al rojo como un resplandor de
-   * una tesela del color de cuerpo negro de su T; en el mapa, un punto. Lo frío se ve al acercarse.
-   */
-  private drawLotesCalientes(g: CanvasRenderingContext2D, world: WorldView, x0: number, x1: number, y0: number, y1: number, tier: LodTier, t: number): void {
+  /** En el nivel mapa, el calor ocupa un punto del color de cuerpo negro de su T. */
+  private drawLotesCalientes(g: CanvasRenderingContext2D, world: WorldView, x0: number, x1: number, y0: number, y1: number): void {
     const brillan = (l: LoteVisible) => l.rol === 'fuego' || brilloTermico(l.T) > 0;
     const pinta = (l: LoteVisible): void => {
       if (l.x < x0 || l.x > x1 || l.y < y0 || l.y > y1 || !brillan(l)) return;
       const [r, gr, b] = colorCuerpoNegro(l.T), cx = Math.floor(l.x) * ART, cy = Math.floor(l.y) * ART;
       g.fillStyle = `rgba(${r},${gr},${b},${(.25 + .5 * Math.max(brilloTermico(l.T), l.rol === 'fuego' ? .6 : 0)).toFixed(3)})`;
-      if (tier === 'map') g.fillRect(cx + ART / 4, cy + ART / 4, ART / 2, ART / 2);
-      else { g.fillRect(cx, cy, ART, ART); if (l.rol === 'fuego') this.drawLote(g, l, cx + 8, cy + 13, t); }
+      g.fillRect(cx + ART / 4, cy + ART / 4, ART / 2, ART / 2);
       this.drawCalls++;
     };
     for (const lote of world.lotes ?? []) pinta(lote);
@@ -2785,49 +2826,59 @@ export class Landscape {
     return art;
   }
 
-  private drawStructure(g: CanvasRenderingContext2D, structure: StructureView, t = 0, still = false): void {
-    const ext = structure as ExtendedStructure, animate = !still && !this.reduceMotion && this.actionActive;
-    if (!ext.site && (still || this.cam.zoom < DETAIL_ZOOM) && (ext.faseObra || ext.piezas?.length)) {
-      if (ext.piezas?.length) {
-        paintStructureOverview(g, ext, id => css(rgb(...(this.paleta.color(id) ?? LOTE_SIN_FICHA))));
-        this.drawCalls++;
+  private pushStructures(g: CanvasRenderingContext2D, world: WorldView, sprites: Sprite[], bounds: ViewBounds): void {
+    const { x0, x1, y0, y1 } = bounds;
+    const selected = this.selection?.kind === 'tile' ? this.selection : null;
+    for (const structure of world.structures ?? []) {
+      const ext = structure as ExtendedStructure, phase = ext.faseObra;
+      const material = !ext.site && (phase || ext.piezas?.length);
+      if (material && !ext.piezas?.length && !phase?.reparando && !selected) continue;
+      const box = footprintBox(ext);
+      if (box.x0 + box.w < x0 || box.x0 > x1 + 1 || box.y0 + box.h < y0 || box.y0 > y1 + 2) continue;
+      const push = (extent: ReturnType<typeof structureExtent>, structureLayer?: StructureLayer): void => {
+        const { left, right, top, bottom, foot } = extent;
+        if (right <= x0 * ART || left >= (x1 + 1) * ART || bottom <= y0 * ART || top >= (y1 + 1) * ART) return;
+        sprites.push({ kind: SpriteKind.Structure, sortY: foot, ax: (left + right) / 2, ay: foot, seed: 0, size: 0, person: null, structure, structureLayer });
+      };
+      if (material) {
+        const count = sprites.length;
+        if (ext.piezas?.length) for (const layer of materialStructureGeometry(ext).layers) push(layer.extent, layer);
+        if (phase?.reparando) this.drawStructureMark(g, phase.reparando, 'repair');
+        if (phase && selected && footprintCells(ext).some(c => c.x === selected.x && c.y === selected.y)) {
+          if (phase.enRuinas) this.drawStructureMark(g, selected, 'ruin');
+          else if (!phase.terminada) {
+            this.drawStructureMark(g, selected, 'site');
+            for (const cell of phase.pendientes) if (cell.x !== selected.x || cell.y !== selected.y) this.drawStructureMark(g, cell, 'site');
+          }
+        }
+        if (sprites.length > count) this.visibleStructures++;
+      } else {
+        push(structureExtent(ext)); this.visibleStructures++;
       }
+    }
+  }
+
+  private drawStructure(g: CanvasRenderingContext2D, structure: StructureView, t = 0, still = false, layer?: StructureLayer): void {
+    const ext = structure as ExtendedStructure, animate = !still && !this.reduceMotion && this.actionActive;
+    const colorPieza = (id: number): string => css(deRgb(this.paleta.color(id) ?? LOTE_SIN_FICHA));
+    if (!ext.site && (ext.faseObra || ext.piezas?.length)) {
+      if (!ext.piezas?.length) return;
+      const vista = still || this.cam.zoom < DETAIL_ZOOM ? paintStructureOverview : paintStructureFromPieces;
+      vista(g, ext, colorPieza, layer);
+      this.drawCalls++;
+      if (vista === paintStructureFromPieces && !ext.faseObra?.enRuinas && ext.faseObra?.terminada !== false
+        && (!layer || layer.extent.foot === materialStructureGeometry(ext).extent.foot)) paintCompactAccessories(g, ext, t, animate, true);
       return;
     }
     if (ext.site) {
       paintConstructionSite(g, ext, ext.site, t, animate); this.drawCalls++;
       // Solo las piezas colocadas; las celdas sin pieza quedan como silueta pendiente, nunca como edificio terminado.
-      if (ext.piezas?.length) paintPiezasColocadas(g, ext, id => css(rgb(...(this.paleta.color(id) ?? LOTE_SIN_FICHA))));
+      if (ext.piezas?.length) paintPiezasColocadas(g, ext, colorPieza);
       const colocadas = new Set((ext.piezas ?? []).map(pz => `${pz.x},${pz.y}`));
       for (const cell of footprintCells(ext)) {
         if (colocadas.has(`${cell.x},${cell.y}`)) continue;
         g.save(); g.globalAlpha = .3; g.strokeStyle = css(P.paper); g.strokeRect(cell.x * ART + 1, cell.y * ART + 1, ART - 2, ART - 2); g.restore();
       }
-      return;
-    }
-    if (ext.faseObra && !ext.faseObra.terminada && !ext.faseObra.enRuinas) {
-      if (ext.piezas?.length) {
-        paintPiezasColocadas(g, ext, id => css(rgb(...(this.paleta.color(id) ?? LOTE_SIN_FICHA))));
-        this.drawCalls++;
-      }
-      const selection = this.selection;
-      if (!still && selection?.kind === 'tile'
-          && footprintCells(ext).some(c => c.x === selection.x && c.y === selection.y)) {
-        g.save();
-        g.strokeStyle = css(P.paper, .45);
-        for (const cell of ext.faseObra.pendientes) g.strokeRect(cell.x * ART + 2, cell.y * ART + 2, ART - 4, ART - 4);
-        g.restore();
-      }
-      return;
-    }
-    if (ext.piezas?.length) {
-      paintStructureFromPieces(g, ext, id => css(rgb(...(this.paleta.color(id) ?? LOTE_SIN_FICHA)))); this.drawCalls++;
-      if (!ext.faseObra?.enRuinas) paintCompactAccessories(g, ext, t, animate, true);
-      if (ext.faseObra?.reparando) this.drawStructureScaffold(g, ext.faseObra.reparando);
-      return;
-    }
-    if (ext.faseObra) {
-      if (ext.faseObra.reparando) this.drawStructureScaffold(g, ext.faseObra.reparando);
       return;
     }
     if (isModular(ext)) { this.drawModularHall(g, ext, t, animate); return; }
@@ -2844,13 +2895,13 @@ export class Landscape {
     }
   }
 
-  private drawStructureScaffold(g: CanvasRenderingContext2D, cell: { x: number; y: number }): void {
+  private drawStructureMark(g: CanvasRenderingContext2D, cell: { x: number; y: number }, kind: 'repair' | 'ruin' | 'site'): void {
     const x = cell.x * ART, y = cell.y * ART;
-    g.save(); g.strokeStyle = css(P.soilLight); g.beginPath();
-    g.moveTo(x + 1, y + 13); g.lineTo(x + 1, y);
-    g.moveTo(x + 15, y + 13); g.lineTo(x + 15, y);
-    g.moveTo(x + 1, y + 2); g.lineTo(x + 15, y + 2);
-    g.stroke(); g.restore();
+    const color = css(kind === 'ruin' ? P.trunk : kind === 'repair' ? P.amber : P.paper, .8);
+    for (const dx of [3, 10]) {
+      px(g, x + dx, y + 12, 3, 1, color);
+      if (kind !== 'ruin') px(g, x + dx + (dx === 3 ? 0 : 2), y + (kind === 'repair' ? 9 : 10), 1, kind === 'repair' ? 4 : 3, color);
+    }
   }
 
   private drawRipples(g: CanvasRenderingContext2D, x: number, y: number, ox: number, oy: number, t: number): void {
@@ -3066,43 +3117,47 @@ export class Landscape {
     this.drawPlaces(ctx, world.places, x0, x1, y0, y1);
     if (tier === 'far') this.drawCanopy(ctx, x0, x1, y0, y1, k);
     this.visibleStructures = 0;
-    for (const structure of world.structures ?? []) {
-      if (structure.faseObra && !structure.piezas?.length && !structure.faseObra.reparando) continue;
-      const box = footprintBox(structure as ExtendedStructure);
-      if (box.x0 + box.w - 1 < x0 || box.x0 > x1 || box.y0 + box.h - 1 < y0 || box.y0 > y1) continue;
-      this.visibleStructures++;
-      this.drawStructure(ctx, structure, t, true);
-    }
-    this.drawLotesCalientes(ctx, world, x0, x1, y0, y1, tier, t);
-    this.drawLayerImage(ctx, 'legacy'); // los datos clásicos quedan visibles sobre el arbolado, como de cerca
-    this.layerDirty.length = 0;
-    // Cuerpos: Y-ordenados (el de más al sur, encima).
-    const bodies: (RenderPerson | RenderAnimal)[] = [];
+    const sprites: Sprite[] = [];
+    this.pushStructures(ctx, world, sprites, { x0, x1, y0, y1 });
+    if (tier === 'far') this.pushLotes(world, sprites, x0, x1, y0, y1);
+    else this.drawLotesCalientes(ctx, world, x0, x1, y0, y1);
     this.visibleAnimals = 0;
-    for (const animal of animals) if (animal.x >= x0 && animal.x <= x1 && animal.y >= y0 && animal.y <= y1) { bodies.push(animal); this.visibleAnimals++; }
-    for (const person of people) if (person.x >= x0 - 2 && person.x <= x1 + 2 && person.y >= y0 - 2 && person.y <= y1 + 2) bodies.push(person);
-    bodies.sort((a, b) => a.y - b.y);
-    this.perf.bodiesDrawn += bodies.length;
-    if (tier === 'far') {
-      for (const body of bodies) if ('role' in body.view) this.drawPerson(ctx, body as RenderPerson, t); else this.drawAnimal(ctx, body as RenderAnimal, t);
-      this.settlePersonSprites();
-    } else {
-      // Mapa: un punto con contorno por cuerpo (≥ 2 px de pantalla); la ropa y la especie dan el color.
-      const unit = Math.max(2 / k, 4);
-      for (const body of bodies) {
-        const ax = body.x * ART + ART / 2, ay = body.y * ART + ART / 2;
-        const person = 'role' in body.view ? body as RenderPerson : null;
-        const animal = person ? null : body.view as AnimalView, species = animal?.species;
-        const fill = person ? this.personDotColor(person.view) : animal?.v23 ? pelajeDeLinaje(animal.v23.linaje) : species === 'deer' ? css(P.soil) : species === 'boar' || species === 'wolf' ? css(P.trunkLight) : css(P.soilLight);
-        const size = person ? unit * 1.5 : unit;
-        ctx.fillStyle = '#231710'; ctx.fillRect(ax - size / 2 - unit / 4, ay - size - unit / 4, size + unit / 2, size + unit / 2);
-        ctx.fillStyle = fill; ctx.fillRect(ax - size / 2, ay - size, size, size);
-      }
-      this.drawCalls += bodies.length;
+    for (const animal of animals) if (animal.x >= x0 && animal.x <= x1 && animal.y >= y0 && animal.y <= y1) {
+      this.visibleAnimals++;
+      const ay = animal.y * ART + 12;
+      sprites.push({ kind: SpriteKind.Animal, sortY: ay, ax: animal.x * ART + 8, ay, seed: 0, size: 0, person: null, animal });
     }
+    for (const person of people) if (person.x >= x0 - 2 && person.x <= x1 + 2 && person.y >= y0 - 2 && person.y <= y1 + 2) {
+      const ay = person.y * ART + 12;
+      sprites.push({ kind: SpriteKind.Person, sortY: ay, ax: person.x * ART + 8, ay, seed: person.seed, size: 0, person });
+    }
+    sprites.sort((a, b) => a.sortY - b.sortY);
+    for (const s of sprites) {
+      if (s.structure) this.drawStructure(ctx, s.structure, t, true, s.structureLayer);
+      else if (s.lote) this.drawLote(ctx, s.lote, s.ax, s.ay, t, s.figuraLote);
+      else if (s.person || s.animal) {
+        this.perf.bodiesDrawn++;
+        if (tier === 'map') this.drawBodyDot(ctx, s, Math.max(2 / k, 4));
+        else if (s.person) this.drawPerson(ctx, s.person, t);
+        else this.drawAnimal(ctx, s.animal!, t);
+      }
+    }
+    if (tier === 'far') this.settlePersonSprites();
+    this.drawLayerImage(ctx, 'legacy');
+    this.layerDirty.length = 0;
     ctx.restore();
   }
 
+  /** Mapa: un punto con contorno por cuerpo (≥ 2 px de pantalla). */
+  private drawBodyDot(g: CanvasRenderingContext2D, { ax, ay, person, animal }: Sprite, unit: number): void {
+    const view = animal?.view, species = view?.species;
+    const fill = person ? this.personDotColor(person.view) : view?.v23 ? pelajeDeLinaje(view.v23.linaje)
+      : species === 'deer' ? css(P.soil) : species === 'boar' || species === 'wolf' ? css(P.trunkLight) : css(P.soilLight);
+    const size = person ? unit * 1.5 : unit, y = ay - 4;
+    g.fillStyle = '#231710'; g.fillRect(ax - size / 2 - unit / 4, y - size - unit / 4, size + unit / 2, size + unit / 2);
+    g.fillStyle = fill; g.fillRect(ax - size / 2, y - size, size, size);
+    this.drawCalls++;
+  }
   /** Color de un habitante en el mapa: S e I con sus colores; el resto, el de su comunidad o el de su ropa. */
   private personDotColor(view: PersonView): string {
     if (view.role === 'S') return css(P.amber);
@@ -3138,36 +3193,48 @@ export class Landscape {
     if (tile.terrain === 'shelter') return P.shelterGround;
     if ((tile.paved ?? 0) >= .5) return P.stone;
     const m = this.groundMaterial(tile);
-    let color = mix(m.mat?.colores[0] ?? m.soil, m.leaf, m.cover);
+    let suelo = m.soil;
+    if (m.mat?.colores.length) {
+      let r = 0, g = 0, b = 0, total = 0;
+      for (const [i, color] of m.mat.colores.entries()) {
+        const peso = m.mat.fracciones[i]!;
+        r += color.r * peso; g += color.g * peso; b += color.b * peso; total += peso;
+      }
+      if (total > 0) suelo = mix(suelo, darken(rgb(r / total, g / total, b / total), m.moisture * .2), .28);
+    }
+    if (m.mat?.emision) suelo = mix(suelo, m.mat.emision, m.mat.calor);
+    let color = mix(suelo, m.leaf, m.cover);
     if (cropStage(tile) !== null) color = mix(color, P.amber, .35);
-    return (tile.traffic ?? 0) >= .25 ? mix(color, P.soilLight, .5) : color;
+    if ((tile.traffic ?? 0) >= .25) color = mix(color, P.soilLight, m.traffic * .25);
+    return mix(color, ESCARCHA, m.mat?.escarcha ?? 0);
   }
 
-  /** Suelo de una tesela por píxel mientras llegan los rasterizados detallados.
-   * La transparencia en los trozos ya listos deja pasar su suelo, también con WebGL. */
-  private drawGroundPreview(ctx: CanvasRenderingContext2D, blockSize: number, ready: ReadonlySet<string>): void {
+  /** Suelo de una tesela por píxel mientras llega el detalle; transparente donde el raster ya tiene suelo, también con WebGL. */
+  private drawGroundPreview(ctx: CanvasRenderingContext2D, blockSize: number, ready: ReadonlyMap<string, GroundCoverage>): void {
     if (!this.groundBaked) return;
     const view = this.visibleBounds();
     const x0 = Math.max(this.originX, view.x0), y0 = Math.max(this.originY, view.y0);
     const x1 = Math.min(this.originX + this.worldW, view.x1 + 1), y1 = Math.min(this.originY + this.worldH, view.y1 + 1);
     const width = x1 - x0, height = y1 - y0;
     if (width <= 0 || height <= 0) return;
-    const missing: [number, number][] = [];
+    const missing: { x: number; y: number; coverage?: Uint32Array }[] = [];
     for (let by = Math.floor(y0 / blockSize); by <= Math.floor((y1 - 1) / blockSize); by++) {
       for (let bx = Math.floor(x0 / blockSize); bx <= Math.floor((x1 - 1) / blockSize); bx++) {
-        if (!ready.has(`${bx}:${by}`)) missing.push([bx * blockSize, by * blockSize]);
+        const coverage = ready.get(`${bx}:${by}`);
+        if (coverage !== null) missing.push({ x: bx * blockSize, y: by * blockSize, coverage });
       }
     }
     if (!missing.length) return;
-    const key = `${this.gridRevision}:${this.tileRevision}:${this.paleta.version}:${x0}:${y0}:${x1}:${y1}:${blockSize}:${missing.join(';')}`;
+    const key = `${this.gridRevision}:${this.tileRevision}:${this.paleta.version}:${x0}:${y0}:${x1}:${y1}:${blockSize}:${missing.map(m => `${m.x},${m.y}:${m.coverage?.join(',') ?? ''}`).join(';')}`;
     if (this.groundPreview?.key !== key) {
       const canvas = this.groundPreview?.canvas ?? document.createElement('canvas');
       if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
       const preview = canvas.getContext('2d')!;
       const pixels = preview.createImageData(width, height);
-      for (const [bx, by] of missing) {
+      for (const { x: bx, y: by, coverage } of missing) {
         const xe = Math.min(x1, bx + blockSize), ye = Math.min(y1, by + blockSize);
         for (let y = Math.max(y0, by); y < ye; y++) for (let x = Math.max(x0, bx); x < xe; x++) {
+          if ((coverage?.[y - by] ?? 0) & (1 << (x - bx))) continue;
           const tile = this.tileAt(x, y);
           if (!tile) continue;
           const color = this.coarseGround(tile), offset = ((y - y0) * width + x - x0) * 4;
@@ -3252,7 +3319,8 @@ export class Landscape {
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     const zoom = this.cam.zoom, dpr = this.dpr, per = MAP_BLOCK / CHUNK_ART_TILES;
-    const drawn = new Set<string>();
+    const drawn = new Map<string, GroundCoverage>();
+    let partial = false;
     for (let by = by0; by <= by1; by++) for (let bx = bx0; bx <= bx1; bx++) {
       // A clipped block can retain its largest stamp and still lose a different tile chunk.
       const stamps: number[] = [];
@@ -3267,10 +3335,11 @@ export class Landscape {
       const x = Math.round((this.cssW / 2 + (block.x - this.cam.x) * zoom) * dpr), y = Math.round((this.cssH / 2 + (block.y - this.cam.y) * zoom) * dpr);
       const xe = Math.round((this.cssW / 2 + (block.x + MAP_BLOCK - this.cam.x) * zoom) * dpr), ye = Math.round((this.cssH / 2 + (block.y + MAP_BLOCK - this.cam.y) * zoom) * dpr);
       ctx.drawImage(block.canvas, x, y, xe - x, ye - y); this.drawCalls++;
-      drawn.add(key);
+      drawn.set(key, block.coverage);
+      partial ||= block.coverage !== null && (block.signature !== signature || !!this.pendingPrep?.length);
     }
     ctx.restore();
-    if (drawn.size < (bx1 - bx0 + 1) * (by1 - by0 + 1)) this.drawGroundPreview(ctx, MAP_BLOCK, drawn);
+    if (partial || drawn.size < (bx1 - bx0 + 1) * (by1 - by0 + 1)) this.drawGroundPreview(ctx, MAP_BLOCK, drawn);
   }
 
   private buildMapBlock(key: string, x0: number, y0: number, signature: string, block: MapChunk | undefined): MapChunk {
@@ -3278,6 +3347,7 @@ export class Landscape {
     const canvas = block && block.canvas.width > 0 ? block.canvas : Object.assign(document.createElement('canvas'), { width: size, height: size });
     const c = canvas.getContext('2d')!;
     const image = c.createImageData(size, size), data = image.data;
+    const rows = new Uint32Array(MAP_BLOCK);
     const put = (px0: number, py0: number, w: number, h: number, color: RGB): void => {
       for (let y = py0; y < py0 + h; y++) for (let x = px0; x < px0 + w; x++) {
         const o = (y * size + x) * 4; data[o] = color.r; data[o + 1] = color.g; data[o + 2] = color.b; data[o + 3] = 255;
@@ -3286,6 +3356,7 @@ export class Landscape {
     for (let ty = 0; ty < MAP_BLOCK; ty++) for (let tx = 0; tx < MAP_BLOCK; tx++) {
       const x = x0 + tx, y = y0 + ty, tile = this.tileAt(x, y);
       if (!tile) continue;
+      rows[ty] = rows[ty]! | (1 << tx);
       const px0 = tx * MAP_ART, py0 = ty * MAP_ART;
       put(px0, py0, MAP_ART, MAP_ART, this.coarseGround(tile));
       if (tile.terrain === 'water' || this.structuredTiles.has(cellKey(x, y))) continue;
@@ -3298,8 +3369,9 @@ export class Landscape {
     }
     c.putImageData(image, 0, 0);
     this.perf.mapChunkBuilds++;
-    if (block && block.canvas === canvas) { block.signature = signature; return block; }
-    const fresh: MapChunk = { signature, canvas, x: x0, y: y0 };
+    const coverage = rows.every(row => row === 0xffffffff) ? null : rows;
+    if (block && block.canvas === canvas) { block.signature = signature; block.coverage = coverage; return block; }
+    const fresh: MapChunk = { signature, canvas, x: x0, y: y0, coverage };
     this.mapCache.set(key, fresh);
     return fresh;
   }
@@ -4514,11 +4586,13 @@ export class Landscape {
       }
       for (const structure of world.structures ?? []) {
         if (structure.faseObra || structure.piezas?.length) {
-          if (this.cam.zoom < DETAIL_ZOOM || !structure.piezas?.length) continue;
-          const extent = structureExtent(structure);
-          if (artX < extent.left || artX >= extent.right || artY < extent.top || artY >= extent.bottom) continue;
-          decorations.push({ x: structure.x, y: structure.y, foot: extent.foot,
-            contains: () => materialStructureAt(structure, artX, artY) });
+          if (!structure.piezas?.length) continue;
+          for (const layer of materialStructureGeometry(structure).layers) {
+            const extent = layer.extent;
+            if (artX < extent.left || artX >= extent.right || artY < extent.top || artY >= extent.bottom) continue;
+            decorations.push({ x: structure.x, y: structure.y, foot: extent.foot,
+              contains: () => materialStructureAt(structure, artX, artY, layer) });
+          }
           continue;
         }
         if (Math.abs(structure.x-cellX)>1 || structure.y<cellY || structure.y>cellY+1) continue;

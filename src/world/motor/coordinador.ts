@@ -800,7 +800,10 @@ class MotorDuenos implements Motor {
       dueno = duenoPaginaNueva(cargas, vecino, peso);
     }
     const chunk = previa >= 0 ? previa : terreno.asegurarPagina(px, py, dueno);
-    if (previa >= 0) terreno.asignar(chunk, dueno);
+    if (previa >= 0) {
+      terreno.asignar(chunk, dueno);
+      terreno.duenoSiguiente[chunk] = -1;
+    }
     for (const lugar of meta.places) if (!m.places.some(p => p.id === lugar.id)) m.places.push(lugar);
     this.#paginas.set(clave, { chunk, px, py, key, estado: 'activo', peso, activadaEn: m.tick });
     d.enviarMigrante(dueno, { tipo: 'chunk', chunk, key, meta, tiles, structures: structures ?? [], animals: animals ?? [], personas: [], inicial: false });
@@ -848,7 +851,6 @@ class MotorDuenos implements Motor {
       const chunk = activas[i]!.chunk, de = medida.dueno[i]!, a = nuevo[i]!;
       if (a === de || a < 0 || a >= hilos) continue;
       this.#d.ordenar(de, [ORDEN.ceder, chunk, a]);
-      terreno.duenoSiguiente[chunk] = a;
       this.#cesiones.push([chunk, a]);
     }
     this.#ultimoReparto = m.tick;

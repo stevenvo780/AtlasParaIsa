@@ -1,4 +1,6 @@
 export interface DiagnosticoSalud {
+  historialBitacora?: 'cargando' | 'completo' | 'parcial';
+  errorLecturaBitacora?: string;
   duras24h: number;
   blandas24h: number;
   ultimaViolacion: string | null;

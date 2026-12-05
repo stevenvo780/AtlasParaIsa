@@ -11,7 +11,7 @@ import {
   DvrPlayer, PerfilCinta, SEGUNDOS_POR_TICK,
   type DvrChunkRequest, type DvrFrameInfo, type DvrState,
 } from '../src/client/dvr-player.js';
-import { desfaseLabel, horaVisible, mountDvrBar, renderDvrBar, sigueBorde, type DvrBarHandlers } from '../src/client/dvr-bar.js';
+import { desfaseLabel, horaVisible, mountDvrBar, relojLabel, renderDvrBar, sigueBorde, type DvrBarHandlers } from '../src/client/dvr-bar.js';
 import { CadenceEstimator, MotionTracker } from '../src/client/visual-state.js';
 
 const flush = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
@@ -131,6 +131,9 @@ test('el hueco real entre fotogramas manda, no el paso nominal ni 6 fps', async 
   await h.player.start();
   await h.player.seek(0);
   h.player.entrarEnTiempoReal();
+  assert.equal(h.player.snapshot().paso, 4);
+  assert.equal(h.player.snapshot().pasoSiguiente, 8);
+  assert.match(relojLabel(h.player.snapshot()), /fotograma cada 4 min 48 s/);
   h.emitted.length = 0;
   bombear(h.player, 1000, 100);
   assert.equal(h.emitted.filter(e => e.info.reason === 'play').length, 0, '1 s de pared no es un fotograma');
@@ -139,6 +142,18 @@ test('el hueco real entre fotogramas manda, no el paso nominal ni 6 fps', async 
   assert.deepEqual(plays.map(e => e.tick), [8]);
   assert.ok(h.player.playTick - 8 < 0.02, 'la fracción que sobra del tick se conserva');
   h.player.stop();
+});
+
+test('Paseo congela la hora al agotarse la cola y vuelve a avanzar cuando llega el siguiente intervalo', async t => {
+  const h = abrir({ t1: 80 });
+  t.after(() => h.player.stop());
+  await h.player.start(); await h.player.seek(80);
+  bombear(h.player, 10_000, 100);
+  assert.deepEqual([h.player.currentTick, h.player.playTick, horaVisible(h.player.snapshot())], [80, 80, 'Día 1 · 00:48:00']);
+  h.fin.t1 = 88; await h.player.pollMeta(); await flush();
+  h.player.advance(10_100);
+  assert.equal(h.player.currentTick, 84);
+  assert.equal(horaVisible(h.player.snapshot()), 'Día 1 · 00:50:27');
 });
 
 test('con la pestaña visible, 200 ms y 500 ms acumulan lo mismo que 60 Hz', async () => {

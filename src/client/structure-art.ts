@@ -546,30 +546,38 @@ interface TramoCubierta {
   desgaste: number;
   pie: number;
 }
-interface GeometriaObra {
+export interface StructureLayer {
   tramos: TramoCubierta[];
   piezasBajas: PiezaBaja[];
   extent: StructureExtent;
 }
+interface GeometriaObra extends StructureLayer { layers: readonly StructureLayer[] }
 
-function piezaBaja(pz: LoteVisible): PiezaBaja {
-  const f = formaDeCodigo(pz.forma);
-  const w = Math.max(3, Math.min(ART - 4, Math.round(f.largo * ART)));
-  const h = Math.max(2, Math.min(6, Math.round(f.grueso * ART) + 2));
+function piezaBaja(pz: LoteVisible, ruina: boolean, orden: number): PiezaBaja {
+  const figura = figuraDeLote(pz);
+  const w = Math.min(ART - 4, figura.largo), h = Math.min(ruina ? 3 : 5, figura.alto);
   const pie = pz.y * ART + 13;
-  return { pieza: pz, pie, rect: { x: pz.x * ART + Math.round((ART - w) / 2), y: pie - 1 - h, w, h } };
+  const centro = ART / 2 + (orden === 0 ? 0 : (orden & 1 ? -1 : 1) * (2 + orden % 3));
+  const x = pz.x * ART + Math.max(1, Math.min(ART - 1 - w, Math.round(centro - w / 2)));
+  return { pieza: pz, pie, rect: { x, y: pie - 1 - h - orden % 2, w, h } };
 }
 
-function pintarPiezaBaja(g: CanvasRenderingContext2D, p: PiezaBaja, color: string): void {
+function pintarPiezaBaja(g: CanvasRenderingContext2D, p: PiezaBaja, color: string, ruina: boolean): void {
   const { x, y, w, h } = p.rect;
-  px(g, x, p.pie - 1, w, 2, K.shadow);
-  px(g, x, y, w, h, color);
-  px(g, x, y, w, 1, 'rgba(255,243,205,.25)');
+  px(g, x, y + h, w, 1, K.shadow);
+  px(g, x, y + (ruina && h > 1 ? 1 : 0), w, ruina && h > 1 ? h - 1 : h, color);
+  if (h > 1) px(g, x + (ruina ? 1 : 0), y, w - (ruina ? 1 : 0), 1, color);
+  if (w > 2 && h > 1) px(g, x + 1, y, w - 2, 1, 'rgba(255,243,205,.25)');
 }
 
 /** Solo las piezas realmente colocadas de una obra en curso: un bloque por pieza, con su forma y sustancia, sin tejado ni muros inventados. */
 export function paintPiezasColocadas(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string): void {
-  for (const pz of s.piezas ?? []) pintarPiezaBaja(g, piezaBaja(pz), colorDe(pz.principal));
+  const ordenes = new Map<string, number>();
+  for (const pz of s.piezas ?? []) if (pz.masa > 0) {
+    const key = celdaObra(pz.x, pz.y), orden = ordenes.get(key) ?? 0;
+    ordenes.set(key, orden + 1);
+    pintarPiezaBaja(g, piezaBaja(pz, false, orden), colorDe(pz.principal), false);
+  }
 }
 
 const geometriasObra = new WeakMap<ExtendedStructure, GeometriaObra>();
@@ -583,6 +591,7 @@ export function materialStructureGeometry(s: ExtendedStructure): GeometriaObra {
   const huella = new Set(celdas.map(c => celdaObra(c.x, c.y)));
   const rasDeSuelo = s.faseObra?.enRuinas || s.faseObra?.terminada === false;
   const piezasBajas: PiezaBaja[] = [];
+  const ordenes = new Map<string, number>();
   const portantes = new Map<string, { principal: number; forma: Forma; area: number; dominante: number }>();
   for (const pieza of s.piezas ?? []) {
     const key = celdaObra(pieza.x, pieza.y);
@@ -590,7 +599,9 @@ export function materialStructureGeometry(s: ExtendedStructure): GeometriaObra {
     const forma = formaDeCodigo(pieza.forma);
     const area = pieza.areaPortante ?? areaPortantePorForma(forma, pieza.masa);
     if (rasDeSuelo || !(area > 0) || forma.largo <= 0 || forma.ancho <= 0) {
-      piezasBajas.push(piezaBaja(pieza));
+      const orden = ordenes.get(key) ?? 0;
+      ordenes.set(key, orden + 1);
+      piezasBajas.push(piezaBaja(pieza, !!s.faseObra?.enRuinas, orden));
       continue;
     }
     const anterior = portantes.get(key);
@@ -645,44 +656,71 @@ export function materialStructureGeometry(s: ExtendedStructure): GeometriaObra {
     tramos.push({ cell, principal: material.principal, techo, alero, sombra, postes, norte, este, oeste, desgaste, pie });
   }
 
-  const extent = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity, foot: -Infinity };
-  const medir = (r: RectObra, pie: number): void => {
-    extent.left = Math.min(extent.left, r.x);
-    extent.right = Math.max(extent.right, r.x + r.w);
-    extent.top = Math.min(extent.top, r.y);
-    extent.bottom = Math.max(extent.bottom, r.y + r.h, pie + 1);
-    extent.foot = Math.max(extent.foot, pie);
+  const layers = new Map<number, StructureLayer>();
+  const layerAt = (pie: number): StructureLayer => {
+    let layer = layers.get(pie);
+    if (!layer) {
+      layer = { tramos: [], piezasBajas: [], extent: extentVacio() };
+      layers.set(pie, layer);
+    }
+    return layer;
   };
+  const extent = extentVacio();
   for (const t of tramos) {
-    medir(t.techo, t.pie);
-    medir(t.sombra, t.pie);
-    if (t.alero) medir(t.alero, t.pie);
-    for (const poste of t.postes) medir(poste, t.pie);
+    const layer = layerAt(t.pie);
+    layer.tramos.push(t);
+    for (const rect of [t.techo, t.sombra, ...t.postes, ...(t.alero ? [t.alero] : [])]) {
+      ampliarExtent(layer.extent, rect, t.pie);
+      ampliarExtent(extent, rect, t.pie);
+    }
   }
-  for (const pieza of piezasBajas) medir(pieza.rect, pieza.pie);
-  if (!tramos.length && !piezasBajas.length) {
-    medir({ x: s.x * ART, y: s.y * ART, w: ART, h: ART }, s.y * ART + 13);
+  for (const pieza of piezasBajas) {
+    const layer = layerAt(pieza.pie);
+    layer.piezasBajas.push(pieza);
+    ampliarExtent(layer.extent, pieza.rect, pieza.pie);
+    ampliarExtent(extent, pieza.rect, pieza.pie);
   }
-  const geometria = { tramos, piezasBajas, extent };
+  if (!layers.size) {
+    ampliarExtent(extent, { x: s.x * ART, y: s.y * ART, w: ART, h: ART }, s.y * ART + 13);
+  }
+  const geometria = { tramos, piezasBajas, extent, layers: [...layers.values()].sort((a, b) => a.extent.foot - b.extent.foot) };
   geometriasObra.set(s, geometria);
   return geometria;
 }
 
+function extentVacio(): StructureExtent {
+  return { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity, foot: -Infinity };
+}
+
+function ampliarExtent(extent: StructureExtent, r: RectObra, pie: number): void {
+  extent.left = Math.min(extent.left, r.x);
+  extent.right = Math.max(extent.right, r.x + r.w);
+  extent.top = Math.min(extent.top, r.y);
+  extent.bottom = Math.max(extent.bottom, r.y + r.h, pie + 1);
+  extent.foot = Math.max(extent.foot, pie);
+}
+
 /** La cubierta y sus apoyos se pueden señalar sin seleccionar también el suelo de los huecos. */
-export function materialStructureAt(s: ExtendedStructure, artX: number, artY: number): boolean {
-  const { tramos, piezasBajas } = materialStructureGeometry(s);
+export function materialStructureAt(s: ExtendedStructure, artX: number, artY: number, layer = materialStructureGeometry(s) as StructureLayer): boolean {
+  const { tramos, piezasBajas } = layer;
   const dentro = (r: RectObra): boolean => artX >= r.x && artX < r.x + r.w && artY >= r.y && artY < r.y + r.h;
   return tramos.some(t => dentro(t.techo) || t.alero !== null && dentro(t.alero) || t.postes.some(dentro))
     || piezasBajas.some(p => dentro(p.rect));
 }
 
+/** Comprueba la cubierta contra el cuerpo y deja libres los vanos y las piezas a ras del suelo. */
+export function structureCoversBody(layer: StructureLayer, x: number, foot: number): boolean {
+  const toca = (r: RectObra): boolean => x + 4 > r.x && x - 4 < r.x + r.w && foot > r.y && foot - 14 < r.y + r.h;
+  return layer.tramos.some(t => foot < t.pie && (toca(t.techo) || t.alero !== null && toca(t.alero) || t.postes.some(toca)));
+}
+
 /** Pinta la forma de la cubierta como un conjunto. Los vanos quedan libres entre apoyos. */
-export function paintStructureFromPieces(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string): void {
-  const { tramos, piezasBajas } = materialStructureGeometry(s);
+export function paintStructureFromPieces(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string,
+  { tramos, piezasBajas }: StructureLayer = materialStructureGeometry(s)): void {
   for (const { sombra } of tramos) {
     px(g, sombra.x, sombra.y, sombra.w, sombra.h, K.shadow);
   }
-  for (const pieza of piezasBajas) pintarPiezaBaja(g, pieza, colorDe(pieza.pieza.principal));
+  for (const pieza of piezasBajas) pintarPiezaBaja(g, pieza, colorDe(pieza.pieza.principal), !!s.faseObra?.enRuinas);
   for (const tramo of tramos) {
     const { techo: { x, y, w, h }, alero, postes, norte, este, oeste, cell, desgaste } = tramo;
     const color = colorDe(tramo.principal);
@@ -711,8 +749,8 @@ export function paintStructureFromPieces(g: CanvasRenderingContext2D, s: Extende
 }
 
 /** La misma planta vista desde lejos, con el borde y la pendiente de luz legibles a pocos píxeles. */
-export function paintStructureOverview(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string): void {
-  const { tramos, piezasBajas } = materialStructureGeometry(s);
+export function paintStructureOverview(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string,
+  { tramos, piezasBajas }: StructureLayer = materialStructureGeometry(s)): void {
   const borde = '#382b22';
   for (const { sombra, postes, principal } of tramos) {
     px(g, sombra.x, sombra.y, sombra.w, sombra.h, K.shadow);
@@ -722,21 +760,7 @@ export function paintStructureOverview(g: CanvasRenderingContext2D, s: ExtendedS
     }
   }
 
-  const ordenPorCelda = new Map<string, number>();
-  for (const { pieza, rect, pie } of piezasBajas) {
-    const key = celdaObra(pieza.x, pieza.y), orden = ordenPorCelda.get(key) ?? 0;
-    ordenPorCelda.set(key, orden + 1);
-    const ruina = s.faseObra?.enRuinas;
-    const w = orden === 0 ? rect.w : Math.min(7, rect.w);
-    const h = Math.min(ruina ? 3 : 5, rect.h);
-    const centro = pieza.x * ART + ART / 2 + [0, -3, 3][orden % 3]!;
-    const x = Math.max(pieza.x * ART + 1, Math.min((pieza.x + 1) * ART - 1 - w, Math.round(centro - w / 2)));
-    const y = pie - h - 1 - Math.min(2, orden);
-    const color = colorDe(pieza.principal);
-    px(g, x, y + 1, w, h, borde);
-    px(g, x + 1, y, w - 2, h, color);
-    px(g, x + 1, y, w - 2, h, ruina ? 'rgba(49,39,31,.38)' : 'rgba(87,71,55,.22)');
-  }
+  for (const pieza of piezasBajas) pintarPiezaBaja(g, pieza, colorDe(pieza.pieza.principal), !!s.faseObra?.enRuinas);
 
   for (const { techo: { x, y, w, h }, alero, norte, este, oeste, desgaste, principal } of tramos) {
     const grosor = Math.min(w, h) < 8 ? 1 : 2;
@@ -1088,24 +1112,44 @@ export interface FiguraLote { largo: number; alto: number; fondo: number; filo: 
 
 const pxDe = (metros: number, max: number) => Math.max(1, Math.min(max, Math.round(metros * PIXELES_POR_METRO)));
 
-/** Figura de un lote a partir de su forma empaquetada; sin forma (montón, cadáver sin forma) sale de su masa y densidad. */
+/** Volumen aparente según la sustancia dominante, en m³. */
+export function volumenVisible(masa: number, densidadKgL?: number): number {
+  const densidad = densidadKgL !== undefined && Number.isFinite(densidadKgL) && densidadKgL > 0 ? densidadKgL : DENSIDAD_SUPUESTA_KG_L;
+  return Number.isFinite(masa) ? Math.max(0, masa) / densidad / 1000 : 0;
+}
+
+/** La forma guarda proporciones. Un remanente con menos materia encoge en los tres ejes. */
 export function figuraDeLote(lote: Pick<LoteVisible, 'rol' | 'forma' | 'masa'>, densidadKgL?: number): FiguraLote {
+  const volumen = volumenVisible(lote.masa, densidadKgL);
+  const tumbado = lote.rol === 'cadaver';
   if (lote.forma > 0) {
     const f = formaDeCodigo(lote.forma);
-    const tumbado = lote.rol === 'cadaver';
-    return {
-      largo: pxDe(Math.max(f.largo, f.ancho), MAX_LARGO),
-      alto: pxDe(tumbado ? Math.min(f.ancho, f.grueso) : f.grueso, MAX_ALTO),
-      fondo: Math.max(1, Math.min(8, Math.round(Math.min(f.largo, f.ancho) * PIXELES_POR_METRO / 2))),
-      filo: f.filo >= FILO_VISIBLE, hueco: f.hueco >= HUECO_VISIBLE, monton: false,
-    };
+    // La fracción sólida de una forma cuantizada como hueco=1 puede ser menor que un paso.
+    const volumenForma = f.largo * f.ancho * f.grueso * Math.max(1 / 63, 1 - f.hueco);
+    if (volumenForma > 0) {
+      const escala = Math.min(1, Math.cbrt(volumen / volumenForma));
+      const [corto, medio, largo] = [f.largo, f.ancho, f.grueso].sort((a, b) => a - b) as [number, number, number];
+      const boca = f.hueco >= HUECO_VISIBLE && Math.max(f.largo, f.ancho) <= 2 * Math.min(f.largo, f.ancho);
+      const enSuelo = tumbado || lote.rol === 'objeto' && !boca;
+      return figura(enSuelo ? largo : Math.max(f.largo, f.ancho), enSuelo ? corto : f.grueso,
+        enSuelo ? medio : Math.min(f.largo, f.ancho), escala, f.filo >= FILO_VISIBLE, boca);
+    }
   }
-  const densidad = densidadKgL && densidadKgL > 0 ? densidadKgL : DENSIDAD_SUPUESTA_KG_L;
-  const volumen = Math.max(0, lote.masa) / densidad / 1000; // m³
+  if (tumbado) {
+    // Los cadáveres de la simulación pueden llegar sin forma. Estimación elipsoidal de un cuerpo tendido.
+    const escala = Math.cbrt(volumen / (Math.PI / 6 * 1.7 * .43 * .19));
+    return figura(1.7, .19, .43, escala, false, false);
+  }
   // Cono de pendiente p: V = π·r³·p/3 → r = ∛(3V/(π·p)).
   const radio = Math.cbrt(3 * volumen / (Math.PI * PENDIENTE_MONTON));
   const largo = pxDe(2 * radio, MAX_LARGO);
   return { largo, alto: Math.max(1, Math.min(MAX_ALTO, Math.round(largo * PENDIENTE_MONTON / 2) || 1)), fondo: 1, filo: false, hueco: false, monton: true };
+}
+
+function figura(largo: number, alto: number, fondo: number, escala: number, filo: boolean, hueco: boolean): FiguraLote {
+  const profundidad = pxDe(fondo * escala / 2, 8);
+  return { largo: pxDe(largo * escala, MAX_LARGO), alto: pxDe(alto * escala, MAX_ALTO - profundidad),
+    fondo: profundidad, filo, hueco, monton: false };
 }
 
 /** Altura de la llama (px de arte) de un fuego de `masa` kg. */
@@ -1128,9 +1172,33 @@ const tono = (c: Rgb, k: number): Rgb => k >= 0
   : [c[0] * (1 + k), c[1] * (1 + k), c[2] * (1 + k)];
 const TINTA: Rgb = [35, 23, 16];
 
+/** Facetas de material a ras del suelo, con cantos recortados en píxeles de arte. */
+function paintObjetoSuelto(g: CanvasRenderingContext2D, f: FiguraLote, color: Rgb, x: number, base: number): void {
+  const { largo, alto, fondo } = f, top = base - alto - fondo;
+  const bisel = Math.max(1, Math.ceil(largo / 5));
+  const luz = hex(tono(color, .18)), lado = hex(tono(color, -.28));
+  px(g, x + 1, base - 1, largo, 2, hex(TINTA, .26));
+  for (let y = 0; y < fondo; y++) {
+    const izquierda = Math.round(bisel * (1 - (y + .5) / fondo));
+    const derecha = Math.round(bisel * ((y + .5) / fondo) / 2) + Number(y === 0);
+    const w = Math.max(1, largo - izquierda - derecha);
+    px(g, x + izquierda, top + y, w, 1, y < fondo / 2 ? luz : hex(color));
+    if (w > 3 && (y & 1) === 0) px(g, x + izquierda + w - 1, top + y, 1, 1, lado);
+  }
+  for (let y = 0; y < alto; y++) {
+    const esquina = Math.round(bisel * (y + 1) / alto / 2);
+    px(g, x + esquina, base - alto + y, Math.max(1, largo - esquina * 2 - 1), 1, lado);
+  }
+  if (f.filo && largo > 3) px(g, x + bisel, top + Math.floor(fondo / 2), largo - bisel * 2, 1, hex(tono(color, .54)));
+  if (f.hueco && largo >= 4 && fondo >= 2) {
+    const ancho = Math.max(1, Math.floor(largo / 3));
+    px(g, x + Math.floor((largo - ancho) / 2), top + Math.floor(fondo / 2), ancho, 1, hex(tono(color, -.46)));
+  }
+}
+
 /**
- * Pinta un lote con su pie en (`ax`, `ay`): caja de su color con cara de arriba más clara y contorno de tinta; el filo es una
- * línea de luz, el hueco una boca oscura (o encendida si está caliente), la pieza de obra lleva juntas y el cadáver yace.
+ * Pinta un lote con su pie en (`ax`, `ay`). Los objetos y cuerpos descansan en el suelo, los montones tienen hileras
+ * sueltas y las piezas de obra llevan juntas. El filo brilla y una boca proporcionada queda en sombra.
  * Lo caliente se tiñe con su color de cuerpo negro. El fuego se pinta con `paintFuego`.
  */
 export function paintLote(g: CanvasRenderingContext2D, lote: LoteVisible, figura: FiguraLote, color: Rgb, ax: number, ay: number): void {
@@ -1139,6 +1207,11 @@ export function paintLote(g: CanvasRenderingContext2D, lote: LoteVisible, figura
   const { largo, alto, fondo } = figura;
   const x0 = Math.round(ax - largo / 2), base = Math.round(ay);
   if (brillo > 0) px(g, x0 - 2, base - alto - fondo - 2, largo + 4, alto + fondo + 3, hex(colorCuerpoNegro(lote.T), .18 + .3 * brillo));
+  // El borde de tinta de un píxel ocuparía más espacio que un fragmento diminuto.
+  if (Math.max(largo, alto, fondo) <= 2) {
+    px(g, x0, base - alto, largo, alto, hex(visto, .78));
+    return;
+  }
   if (figura.monton) {
     // Hileras cada vez más cortas, con motas de luz deterministas: un montón suelto, no un bloque.
     for (let r = 0; r < alto; r++) {
@@ -1146,6 +1219,14 @@ export function paintLote(g: CanvasRenderingContext2D, lote: LoteVisible, figura
       px(g, x - 1, y, ancho + 2, 1, hex(TINTA));
       px(g, x, y, ancho, 1, hex(r === alto - 1 ? tono(visto, .18) : visto));
       for (let i = 0; i < ancho; i += 2) if (hash3(x + i, y, 271) % 5 === 0) px(g, x + i, y, 1, 1, hex(tono(visto, (hash3(x + i, y, 272) & 1) ? .25 : -.25)));
+    }
+    return;
+  }
+  if (lote.rol === 'objeto' || lote.rol === 'cadaver') {
+    paintObjetoSuelto(g, figura, visto, x0, base);
+    if (lote.rol === 'cadaver' && largo > 5) {
+      px(g, x0 + 2, base - alto - 1, Math.floor(largo / 2), 1, hex(tono(visto, .30)));
+      px(g, x0 + largo - 1, base - 1, 1, 1, hex(tono(visto, .15)));
     }
     return;
   }
@@ -1160,10 +1241,6 @@ export function paintLote(g: CanvasRenderingContext2D, lote: LoteVisible, figura
       px(g, x0, y, largo, 1, hex(tono(visto, -.3)));
       for (let x = x0 + (fila & 1 ? 2 : 4); x < x0 + largo; x += 5) px(g, x, y - 2, 1, 2, hex(tono(visto, -.3)));
     }
-  }
-  if (lote.rol === 'cadaver' && largo >= 4) {
-    // Costillar claro sobre el lomo: se lee como cuerpo tendido, no como tronco.
-    for (let x = x0 + 1; x < x0 + largo - 1; x += 2) px(g, x, top, 1, 1, hex(tono(visto, .3)));
   }
   if (figura.filo) px(g, x0, top - fondo, largo, 1, hex(tono(visto, .55)));
   if (figura.hueco && largo >= 3 && alto >= 3) {

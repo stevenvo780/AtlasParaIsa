@@ -233,7 +233,7 @@ export function move(world: World, person: Person, tileInArg?: TileLookup, reade
   // Una celda de otro dueño no se pisotea ni se empiedra desde aquí: su tesela vive en otro heap. El esfuerzo es el base;
   // se anota de dónde salió por si al cerrar el tick ya no hubiera a quién cederla.
   const steppedTile = tileIn(person.x, person.y);
-  if (!steppedTile) anotarCruce(person, start);
+  if (!steppedTile) anotarCruce(world, person, start);
   const effort = physicalRoads && steppedTile ? roadEffortFactor(steppedTile) : 1;
   if (steppedTile) trampleTile(steppedTile);
   exertBody(person, { energy: 0.0008 * effort, fatigue: 0.0007 * (1.2 - person.traits.resilience * 0.4) * effort });
@@ -293,7 +293,7 @@ function darPaso(world: World, person: Person, nextStep: Point, tileIn: TileLook
   person.x = nextStep.x; person.y = nextStep.y;
   personaMovida(world, person);
   const steppedTile = tileIn(person.x, person.y);
-  if (!steppedTile) anotarCruce(person, desde);
+  if (!steppedTile) anotarCruce(world, person, desde);
   if (steppedTile) trampleTile(steppedTile);
   const alivio = physicalRoads && steppedTile ? (ley(world, 'obra') ? alivioCamino(c, steppedTile) : roadEffortFactor(steppedTile)) : 1;
   exertBody(person, { energy: 0, fatigue: 0.0007 * (1.2 - person.traits.resilience * 0.4) * alivio });

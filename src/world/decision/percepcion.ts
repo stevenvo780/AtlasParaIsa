@@ -385,11 +385,16 @@ export class VistaMundo implements Lectura {
   persona(slot: number): Person | undefined { return this.organismos!.personas.persona(slot) as Person | undefined; }
   get ranurasPersonas(): IterableIterator<number> { return this.organismos!.personas.ranuras; }
 
-  /** F2: publica a `personas` en el frente si no lo están ya donde están ahora, y pone al día el terreno de los discos de
-   * `discos` (índices en `personas`). */
+  /** F2 lee el frente compartido que el coordinador selló tras F6. Con un solo dueño la vista privada puede
+   * actualizar sus filas antes de capturar el terreno de los discos. */
   capturar(personas: readonly Person[], tick: number, discos: Iterable<number>, tileIn: TileLookup, fast: ResidentFastAccess | undefined): void {
     const organismos = this.organismos!;
-    if (organismos.personas.sincronizar(personas) || !organismos.personas.alDia(personas)) organismos.publicar(tick, undefined, personas);
+    if (!organismos.personas.alDia(personas)) {
+      if (organismos.tabla.deDuenos) {
+        throw new Error(`F2 del dueño ${organismos.tabla.hilo} en el tick ${tick}: sus personas difieren del frente publicado en ${this.tick}.`);
+      }
+      organismos.publicar(tick, undefined, personas);
+    }
     this.terreno.empezarCaptura();
     for (const s of discos) this.terreno.capturarDisco(personas[s]!.x, personas[s]!.y, tileIn, fast);
     this.terreno.fijarCaptura();

@@ -116,6 +116,7 @@ export class Connection {
     this.tapeMode = enabled;
     if (this.stopped) return;
     if (enabled) {
+      clearTimeout(this.viewportTimer); this.viewportTimer = undefined;
       // Frena los empujes del mundo; `persona`/`recipe` puntuales siguen pasando por el mismo socket.
       if (this.transmit({ type: 'suscripcion', intervaloMs: Connection.TAPE_THROTTLE_MS })) this.throttleEnviado = true;
       return;
@@ -163,7 +164,7 @@ export class Connection {
   suscribir(intervaloMs: number): void {
     if (!Number.isFinite(intervaloMs) || intervaloMs < 0) return;
     this.subscribeMs = Math.floor(intervaloMs);
-    this.transmit({ type: 'suscripcion', intervaloMs: this.subscribeMs });
+    if (!this.tapeMode) this.transmit({ type: 'suscripcion', intervaloMs: this.subscribeMs });
   }
 
   /** A procedure's steps are not part of the snapshot; a reader asks for one at a time. */

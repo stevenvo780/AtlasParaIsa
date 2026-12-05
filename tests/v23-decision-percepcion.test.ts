@@ -665,6 +665,29 @@ test('F2 conserva los pesos estables y revisa una edición exacta sin cambiar la
   assert.ok(Object.is(pesos[offset], -0));
 });
 
+test('F2 de ningún dueño repara un frente compartido ni registra personas al detectar una discrepancia', () => {
+  const mundo = crear(7), tileIn = tileLookup(mundo.tiles);
+  const tabla = new TablaOrganismosSoA(false, { reservaFilas: 4096 });
+  const local = new OrganismosMundo(false, () => 1, tabla);
+  const remoto = new OrganismosMundo(false, () => 2, TablaOrganismosSoA.conectar(tabla.compartirTabla(), 31));
+  const duenos = [local, remoto], personas = mundo.people.slice(0, 2);
+  duenos.forEach((dueno, i) => dueno.escribir(5, undefined, [personas[i]!]));
+  const frente = tabla.publicar(5);
+  duenos.forEach((dueno, i) => {
+    const vista = VistaMundo.de(dueno, new TerrenoPercepcion(false));
+    const persona = personas[i]!, alta = structuredClone(persona);
+    const capturar = (ps: Person[]) => vista.capturar(ps, 6, [], tileIn, undefined);
+    capturar([persona]);
+    assert.throws(() => capturar([alta]), /F2.*frente publicado en 5/);
+    assert.equal(dueno.personas.slot(alta), -1);
+    assert.equal(vista.frente.tick, 5);
+    assert.equal(tabla.lectura(), frente);
+    assert.ok(dueno.personas.slot(persona) >= 0);
+  });
+  assert.throws(() => remoto.tabla.publicar(6), /Solo el coordinador/);
+  assert.throws(() => tabla.publicar(4), /Tick de frente inválido/);
+});
+
 test('F2 publica una sola revisión al adoptar una persona en otro dueño de la misma tabla', () => {
   const world = crear(51926, ABIERTO), tileIn = tileLookup(world.tiles);
   const persona = world.people[0]!;

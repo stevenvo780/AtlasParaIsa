@@ -70,7 +70,8 @@ test('paintRoadTile: la senda de tierra pinta cinta de tierra, roderas y guijarr
   const used = colors(lonely.rects);
   assert.ok([...used].some(c => c.startsWith('rgba(179,148,103') || c.startsWith('rgba(201,174,130')), 'tierra apisonada');
   assert.ok([...used].some(c => c.startsWith('rgba(141,113,73')), 'borde de la cinta');
-  assert.ok(used.has('#dccaa0') || [...used].some(c => c.startsWith('rgba(122,98,64')), 'guijarros o roderas');
+  assert.ok([...used].some(c => c.startsWith('rgba(220,202,160') || c.startsWith('rgba(122,98,64')), 'guijarros o roderas');
+  assert.ok([...used].every(c => Number(c.split(',').at(-1)?.slice(0, -1)) <= .5), 'la senda deja visible el suelo bajo todos sus trazos');
   assert.ok(![...used].some(c => ['#b9b2a0', '#625c4e', '#6f6a5c'].includes(c)), 'sin adoquín ni bordillo');
   const below = recorder();
   assert.equal(paintRoadTile(below.g, tile({ traffic: .2 }), {}), null);

@@ -94,6 +94,8 @@ export type DvrMarca =
 interface DeltaChain { frame: WorldView | null; tileIndex: Map<string, number> | null; }
 /** Entrada de la cola: un fotograma completo (base) o un delta aún sin expandir, con el nivel que lo sirvió. */
 interface QueuedFrame { tick: number; nivel: Nivel; paso: number; epoca: number; viewport: Viewport | null; full?: WorldView; delta?: TapeClientDelta; chain?: DeltaChain; }
+type FramePosition = Pick<QueuedFrame, 'tick' | 'nivel' | 'paso' | 'epoca' | 'viewport'>;
+const MAX_CAMERA_VIEWS = 4;
 
 export interface DvrChunkRequest extends ChunkReq { signal: AbortSignal; }
 
@@ -231,6 +233,7 @@ export class DvrPlayer {
   private viewport: Viewport | null = null;
   private pendingViewport: Viewport | null = null;
   private viewportFotograma: Viewport | null = null;
+  private cameraViews: { position: FramePosition; frame: WorldView }[] = [];
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
   private metaTimer: ReturnType<typeof setInterval> | undefined;
   private generacion = 0;
@@ -330,6 +333,7 @@ export class DvrPlayer {
     this.generacion++; this.secuenciaPasos++; this.cancelarTrozo(); this.jumping = false; this.refreshPending = false;
     this.metaLeida = this.metaPedida;
     this.frames = [];
+    this.cameraViews = [];
   }
 
   /** Vuelve a leer `/api/cinta/meta`: refresca límites, serie, bifurcaciones y lagunas, y rellena el búfer si hace falta. */
@@ -734,7 +738,9 @@ export class DvrPlayer {
    */
   private applyViewport(): Promise<void> {
     const next = this.pendingViewport; this.pendingViewport = null;
-    if (!next || mismaVentana(next, this.viewport)) return Promise.resolve();
+    if (!next) return Promise.resolve();
+    if (mismaVentana(next, this.viewport)
+        && (mismaVentana(next, this.viewportFotograma) || this.peticion)) return Promise.resolve();
     this.viewport = next;
     if (this.peticion && !this.peticion.fija && !mismaVentana(this.peticion.viewport, next)) this.cancelarTrozo();
     if (!this.enabled || !this.started || this.jumping) return Promise.resolve();
@@ -749,6 +755,15 @@ export class DvrPlayer {
     if (!this.refreshPending || this.peticion || this.jumping || this.pendingViewport || this.error || !this.enabled || !this.started) return;
     this.refreshPending = false;
     const gen = this.generacion, viewport = this.viewport;
+    const cached = !this.playing && this.cameraViews.find(({ position }) => position.tick === this.currentTick
+      && position.nivel === this.nivel && this.epocaValida(position.epoca, position.tick)
+      && position.tick >= this.minTick && mismaVentana(position.viewport, viewport));
+    if (cached) {
+      this.frames = this.frames.filter(frame => mismaVentana(frame.viewport, viewport));
+      this.emit(cached.frame, 'refresh', 0, false, cached.position, undefined);
+      this.prefetch();
+      return;
+    }
     // En pausa o paseo interesa la primera imagen de la cámara. El resto se puede pedir después.
     const n = !this.playing || this.esRelojDeTicks() ? 1 : this.chunkCount();
     const pedido = this.fetchChunk(this.currentTick, n, gen);
@@ -815,6 +830,10 @@ export class DvrPlayer {
     this.bifurcaciones = Array.isArray(meta.bifurcaciones) ? meta.bifurcaciones : [];
     this.lagunas = Array.isArray(meta.lagunas) ? meta.lagunas : [];
     this.serie = Array.isArray(meta.serie) ? meta.serie : [];
+    this.cameraViews = this.cameraViews.filter(({ position: { tick, nivel, epoca } }) =>
+      this.epocaValida(epoca, tick)
+      && this.niveles.some(n => n.nivel === nivel && n.t0 <= tick && tick <= n.t1)
+      && !this.lagunas.some(l => (l.nivel === undefined || l.nivel === nivel) && l.t0 < tick && tick < l.t1));
     this.frames = this.frames.filter(frame => this.epocaValida(frame.epoca, frame.tick) && frame.tick >= this.minTick);
     if (this.tramo && (this.tramo.desde < this.minTick || this.tramo.hasta > this.maxTick)) {
       this.tramo = null; this.playing = false;
@@ -900,7 +919,7 @@ export class DvrPlayer {
    * lo sabe: un salto siempre es discontinuo). Cruzar una laguna es discontinuo; cruzar una bifurcación solo avisa,
    * porque el mundo restaurado continúa desde el mismo punto.
    */
-  private emit(frame: WorldView, reason: DvrFrameReason, skipped: number, cambioDeNivel: boolean | 'salto', entry: QueuedFrame, changedTiles: Tile[] | undefined): void {
+  private emit(frame: WorldView, reason: DvrFrameReason, skipped: number, cambioDeNivel: boolean | 'salto', entry: FramePosition, changedTiles: Tile[] | undefined): void {
     const previo = this.currentTick, habiaFotograma = this.started;
     const salto = cambioDeNivel === 'salto';
     const cambio = cambioDeNivel === true || this.nivel !== null && this.nivel !== entry.nivel;
@@ -913,6 +932,11 @@ export class DvrPlayer {
       for (const b of this.bifurcaciones) if (previo < b.desde && frame.tick >= b.desde) this.options.onMarca?.({ tipo: 'bifurcacion', bifurcacion: b, texto: textoBifurcacion(b) });
     }
     this.actualizarCabezal();
+    // A paused observer may return to a previously decoded camera at this exact recorded instant.
+    if (discontinuity || frame.tick !== previo) this.cameraViews = [];
+    const { tick, nivel, paso, epoca, viewport } = entry;
+    this.cameraViews = [{ frame, position: { tick, nivel, paso, epoca, viewport } },
+      ...this.cameraViews.filter(view => !mismaVentana(view.position.viewport, viewport))].slice(0, MAX_CAMERA_VIEWS);
     const presente = !this.options.abrirEnInicio && this.epocaVista === null && entry.epoca === this.epoca && this.atLiveEdge;
     this.options.onFrame(frame, { reason, presente, tickIntervalMs: this.tickIntervalMs, skipped, discontinuity, nivel: entry.nivel, paso: entry.paso, cambioDeNivel: cambio, ...(changedTiles ? { changedTiles } : {}) });
     this.notify();
@@ -1001,6 +1025,7 @@ export class DvrPlayer {
     const gen = ++this.generacion;
     this.cancelarTrozo();
     this.frames = []; this.jumping = true; this.loading = true; this.refreshPending = false;
+    this.cameraViews = [];
     this.credito = 0; this.creditoTicks = 0; this.agotado = null;
     this.notify();
     return gen;

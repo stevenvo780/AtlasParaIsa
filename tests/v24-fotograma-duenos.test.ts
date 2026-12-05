@@ -181,6 +181,8 @@ function cotejarEmision(t: TestContext, directos: boolean): void {
     const ok = leerFotograma(enlace, leidosAntes, (frame: Fotograma, sucesosDuenos: readonly Suceso[]) => {
       seq++;
       const corteDuenos = fotogramaAVista(estadoDuenos, frame, sucesosDuenos, seq);
+      const accionesDelMundo = new Map(reunido.people.map(p => [p.id, p.action]));
+      for (const persona of corteDuenos.vista.people) assert.equal(persona.action, accionesDelMundo.get(persona.id));
       const fCurso = {
         ranura: descriptor.ranuras[Number(leidosAntes % BigInt(descriptor.ranuras.length))]!,
         completo: frame.completo,

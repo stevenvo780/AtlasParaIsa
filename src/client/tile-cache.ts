@@ -90,30 +90,39 @@ export class ClientTileCache {
     const w = Math.max(0, Math.floor(width)), h = Math.max(0, Math.floor(height));
     const x0 = Math.floor(originX), y0 = Math.floor(originY);
     if (!w || !h) return { tiles: [], coverage: 1 };
-    let live: Map<number, Tile> | null = null;
-    if (liveTiles?.length) {
-      live = new Map();
-      for (const tile of liveTiles) {
-        const x = Math.floor(tile.x) - x0, y = Math.floor(tile.y) - y0;
-        if (x >= 0 && y >= 0 && x < w && y < h) live.set(y * w + x, tile);
-      }
+    const x1 = x0 + w, y1 = y0 + h, mask = CHUNK_SIZE - 1;
+    const live = new Map<number, Map<number, Tile>>();
+    for (const tile of liveTiles ?? []) {
+      const x = Math.floor(tile.x), y = Math.floor(tile.y);
+      if (!(x >= x0 && y >= y0 && x < x1 && y < y1)) continue;
+      const key = chunkKey(x >> CHUNK_SHIFT, y >> CHUNK_SHIFT);
+      let cells = live.get(key);
+      if (!cells) { cells = new Map(); live.set(key, cells); }
+      cells.set((y & mask) * CHUNK_SIZE + (x & mask), tile);
     }
     const out: Tile[] = [];
     const read = new Map<number, CacheChunk>();
-    let last: CacheChunk | undefined;
-    for (let y = y0; y < y0 + h; y++) {
-      const cy = y >> CHUNK_SHIFT, row = (y & (CHUNK_SIZE - 1)) * CHUNK_SIZE;
-      for (let x = x0; x < x0 + w; x++) {
-        const fresh = live?.get((y - y0) * w + (x - x0));
-        if (fresh) { out.push(fresh); continue; }
-        const cx = x >> CHUNK_SHIFT;
-        if (!last || last.cx !== cx || last.cy !== cy) {
-          const key = chunkKey(cx, cy);
-          last = this.chunks.get(key);
-          if (last) read.set(key, last);
+    for (let cy = y0 >> CHUNK_SHIFT; cy <= ((y1 - 1) >> CHUNK_SHIFT); cy++) {
+      const columns: { key: number; chunk?: CacheChunk; fresh?: Map<number, Tile>; from: number; to: number }[] = [];
+      for (let cx = x0 >> CHUNK_SHIFT; cx <= ((x1 - 1) >> CHUNK_SHIFT); cx++) {
+        const key = chunkKey(cx, cy), chunk = this.chunks.get(key), fresh = live.get(key);
+        if (!chunk && !fresh) continue;
+        const left = cx * CHUNK_SIZE;
+        columns.push({ key, chunk, fresh, from: Math.max(0, x0 - left), to: Math.min(CHUNK_SIZE, x1 - left) });
+      }
+      if (!columns.length) continue;
+      const top = cy * CHUNK_SIZE;
+      for (let y = Math.max(0, y0 - top); y < Math.min(CHUNK_SIZE, y1 - top); y++) {
+        const row = y * CHUNK_SIZE;
+        for (const { key, chunk, fresh, from, to } of columns) for (let x = from; x < to; x++) {
+          const slot = row + x, tile = fresh?.get(slot);
+          if (tile) out.push(tile);
+          else if (chunk) {
+            const cached = chunk.tiles[slot];
+            if (cached) out.push(cached);
+            if (!read.has(key)) read.set(key, chunk);
+          }
         }
-        const tile = last?.tiles[row + (x & (CHUNK_SIZE - 1))];
-        if (tile) out.push(tile);
       }
     }
     for (const [key, chunk] of read) { this.chunks.delete(key); this.chunks.set(key, chunk); }

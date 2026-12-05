@@ -767,6 +767,75 @@ test('la cámara nueva pinta sin esperar una precarga de la ventana anterior', a
   player.stop();
 });
 
+test('la cámara pausada vuelve al mismo recorte sin volver a descargarlo', async t => {
+  const h = harness();
+  t.after(() => h.player.stop());
+  const a = { x: -74, y: -16, width: 96, height: 64 };
+  const b = { ...a, x: 74 };
+  h.player.setViewport(a);
+  await h.player.start();
+  h.player.setPlaying(false);
+  const tick = h.player.currentTick;
+  h.player.setViewport(b);
+  await h.player.flushViewport(); await flush();
+  const anotados = h.emitted.length;
+  h.requests.length = 0;
+  h.player.setViewport(a);
+  await h.player.flushViewport();
+  assert.equal(h.emitted.length, anotados + 1);
+  assert.equal(h.emitted.at(-1)!.tick, tick);
+  assert.equal(h.emitted.at(-1)!.info.reason, 'refresh');
+  assert.ok(!h.requests.some(pedido => pedido.x === a.x && pedido.t === tick));
+
+  await h.player.seek(h.player.minTick);
+  h.requests.length = 0;
+  h.player.setViewport(b);
+  await h.player.flushViewport();
+  assert.ok(h.requests.some(pedido => pedido.x === b.x && pedido.t === h.player.minTick));
+});
+
+test('la cámara pausada vuelve a pedir el fotograma si se podó su nivel', async t => {
+  const h = harness({ coberturas: [{ nivel: 0, t0: 0, t1: 9600 }, { nivel: 1, t0: 0, t1: 9600 }] });
+  t.after(() => h.player.stop());
+  const a = { x: 0, y: 0, width: 80, height: 64 };
+  const b = { ...a, x: 64 };
+  h.player.setViewport(a);
+  await h.player.start();
+  h.player.setPlaying(false);
+  await h.player.seek(4000);
+  assert.equal(h.player.nivel, 0);
+  h.player.setViewport(b);
+  await h.player.flushViewport(); await flush();
+
+  h.cinta.coberturas[0]!.t0 = 4800;
+  await h.player.pollMeta(); await flush();
+  h.requests.length = 0;
+  h.player.setViewport(a);
+  await h.player.flushViewport();
+  assert.ok(h.requests.some(pedido => pedido.x === a.x && pedido.t === 4000));
+  assert.equal(h.player.nivel, 1);
+  assert.equal(h.player.currentTick, 4000);
+});
+
+test('volver a la última cámara pedida repone un recorte que nunca llegó a mostrarse', async t => {
+  const h = harness();
+  t.after(() => { h.player.stop(); h.release(); });
+  await h.player.start(); await flush();
+  const b = { x: 32, y: 0, width: 80, height: 64 };
+  h.holdResponses(true);
+  h.player.setViewport(b);
+  const descartada = h.player.flushViewport();
+  h.player.setViewport({ ...b, x: 96 });
+  h.release();
+  await descartada;
+  h.holdResponses(false);
+  h.requests.length = 0;
+  h.player.setViewport(b);
+  await h.player.flushViewport();
+  assert.ok(h.requests.some(pedido => pedido.x === b.x && pedido.t === h.player.currentTick));
+  assert.equal(h.emitted.at(-1)!.info.reason, 'refresh');
+});
+
 test('una respuesta de cámara fuera de la ventana pedida no cambia la escena', async () => {
   const h = harness({ coberturas: [{ nivel: 0, t0: 0, t1: 480 }], bloque: 100 });
   await h.player.start(); await flush();

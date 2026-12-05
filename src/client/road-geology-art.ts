@@ -84,14 +84,15 @@ export function paintRoadTile(g: CanvasRenderingContext2D, tile: Tile, neighbors
 }
 
 function paintEarth(g: CanvasRenderingContext2D, tile: Tile, ox: number, oy: number, l: RoadLinks): void {
-  // Cuanto más pisada, más opaca y más clara (apisonada) queda la cinta.
+  // El desgaste se lee sobre el suelo original, incluso donde se cruzan varias sendas pisadas.
   const wear = Math.max(0, Math.min(1, (finite(tile.traffic) - DIRT_TRAFFIC) / (1 - DIRT_TRAFFIC)));
-  const alpha = (.62 + wear * .3).toFixed(2);
-  const fill = (hex: string, a = alpha) => `${hexToRgba(hex, a)}`;
+  const surface = hexToRgba(wear > .55 ? D.earthLight : D.earth, (.28 + wear * .22).toFixed(2));
+  const rim = hexToRgba(D.earthEdge, (.16 + wear * .18).toFixed(2));
+  const rut = hexToRgba(D.rut, (.18 + wear * .16).toFixed(2));
   const inside = (bx: number, by: number): boolean => inEarth(bx, by, ox + bx, oy + by, l);
   for (let by = 0; by < ART; by++) {
     let runStart = -1, runEdge = false;
-    const flush = (end: number) => { if (runStart >= 0) px(g, ox + runStart, oy + by, end - runStart, 1, runEdge ? fill(D.earthEdge) : fill(wear > .55 ? D.earthLight : D.earth)); runStart = -1; };
+    const flush = (end: number) => { if (runStart >= 0) px(g, ox + runStart, oy + by, end - runStart, 1, runEdge ? rim : surface); runStart = -1; };
     for (let bx = 0; bx < ART; bx++) {
       if (!inside(bx, by)) { flush(bx); continue; }
       const edge = !inside(bx - 1, by) && bx > 0 || !inside(bx + 1, by) && bx < ART - 1 || !inside(bx, by - 1) && by > 0 || !inside(bx, by + 1) && by < ART - 1;
@@ -104,14 +105,15 @@ function paintEarth(g: CanvasRenderingContext2D, tile: Tile, ox: number, oy: num
   const vertical = l.n || l.s, horizontal = l.w || l.e;
   for (let i = 0; i < ART; i++) {
     const wx = ox + i, wy = oy + i;
-    if (vertical && !(l.n === false && i < 5) && !(l.s === false && i > 10) && hash3(wx, oy, 73) % 5 !== 0) { px(g, ox + 6, wy, 1, 1, hexToRgba(D.rut, '.7')); px(g, ox + 9, wy, 1, 1, hexToRgba(D.rut, '.7')); }
-    if (horizontal && !(l.w === false && i < 5) && !(l.e === false && i > 10) && hash3(ox, wy, 74) % 5 !== 0) { px(g, wx, oy + 6, 1, 1, hexToRgba(D.rut, '.7')); px(g, wx, oy + 9, 1, 1, hexToRgba(D.rut, '.7')); }
+    if (vertical && !(l.n === false && i < 5) && !(l.s === false && i > 10) && hash3(wx, oy, 73) % 5 !== 0) { px(g, ox + 6, wy, 1, 1, rut); px(g, ox + 9, wy, 1, 1, rut); }
+    if (horizontal && !(l.w === false && i < 5) && !(l.e === false && i > 10) && hash3(ox, wy, 74) % 5 !== 0) { px(g, wx, oy + 6, 1, 1, rut); px(g, wx, oy + 9, 1, 1, rut); }
   }
   // Guijarros: puntos claros y su sombra, fijos por casilla.
-  for (let i = 0; i < 4; i++) {
+  const pebble = hexToRgba(D.pebble, '.38'), pebbleDark = hexToRgba(D.pebbleDark, '.27');
+  for (let i = 0; i < 2; i++) {
     const bx = 4 + hash3(tile.x, tile.y, 75 + i) % 8, by = 4 + hash3(tile.x, tile.y, 85 + i) % 8;
     if (!inside(bx, by) || !inside(bx + 1, by)) continue;
-    px(g, ox + bx, oy + by, 1, 1, D.pebble); px(g, ox + bx + 1, oy + by, 1, 1, hexToRgba(D.pebbleDark, '.6'));
+    px(g, ox + bx, oy + by, 1, 1, pebble); px(g, ox + bx + 1, oy + by, 1, 1, pebbleDark);
   }
 }
 

@@ -152,7 +152,7 @@ test('blueprints: default world caps at 64 (and generation <= 64) while open-wor
   };
 
   // Legacy assertBlueprint rejects generation > 64; open-world maxGeneration (4096) admits it.
-  assert.throws(() => assertBlueprint(bpGen65, 1200), /Estado de vida o estructuras inválido/);
+  assert.throws(() => assertBlueprint(bpGen65, 1200), /Datos, autoría o coste del plano de construcción/);
   assert.doesNotThrow(() => assertBlueprint(bpGen65, 1200, OPEN_WORLD_MAX_BLUEPRINTS));
 
   // Verify inventionOpportunity cap gating directly at 64 entries.

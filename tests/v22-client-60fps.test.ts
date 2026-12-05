@@ -87,7 +87,7 @@ test('Landscape 60 fps: caches estáticas, LOD lejano, rejilla espacial de behin
     const result = await page.evaluate(async () => {
       const landscapePath = '/src/client/landscape.ts', artPath = '/src/client/structure-art.ts', typesPath = '/src/shared/types.ts';
       const { Landscape } = await import(/* @vite-ignore */ landscapePath);
-      const { paintModularHall, structureExtent, footprintCells } = await import(/* @vite-ignore */ artPath);
+      const { paintModularHall, structureExtent } = await import(/* @vite-ignore */ artPath);
       const { PROTOCOL_VERSION } = await import(/* @vite-ignore */ typesPath);
       (window as unknown as { requestAnimationFrame: (cb: unknown) => number }).requestAnimationFrame = () => 0; // el bucle se maneja a mano
       const W = 96, H = 64, PEOPLE = 300;
@@ -151,7 +151,7 @@ test('Landscape 60 fps: caches estáticas, LOD lejano, rejilla espacial de behin
         r.destroy();
       }
 
-      /* ---- C. LOD cercano: behind() con rejilla espacial = misma semántica que el bucle O(árboles × gente) ---- */
+      /* ---- C. LOD cercano: behind() indexa los árboles; las cubiertas quedan enteras sin selección ---- */
       {
         const r = mount(true); // movimiento reducido: los cuerpos están exactamente en p.x, p.y
         const w = world(1, 0);
@@ -168,16 +168,8 @@ test('Landscape 60 fps: caches estáticas, LOD lejano, rejilla espacial de behin
             if (foot < ay && Math.abs(x - ax) < width / 2 + 4 && foot + 2 > ay - height && foot - 14 < ay - 8) covered.add(body.id);
           }
         };
-        const x0 = Math.max(0, Math.floor(r.cam.x - r.cssW / r.cam.zoom / 2) - 1), x1 = Math.min(W - 1, Math.ceil(r.cam.x + r.cssW / r.cam.zoom / 2) + 1);
-        const y0 = Math.max(0, Math.floor(r.cam.y - r.cssH / r.cam.zoom / 2) - 3), y1 = Math.min(H - 1, Math.ceil(r.cam.y + r.cssH / r.cam.zoom / 2) + 3);
         let trees = 0;
         for (const s of r.sceneProps.sprites) if (s.kind === 0) { trees++; behindNaive(s.ay, s.ax, s.tree.height, s.tree.width); }
-        for (const st of w.structures) {
-          const ext = structureExtent(st), cells = footprintCells(st);
-          const bx0 = Math.min(...cells.map((q: { x: number }) => q.x)), bx1 = Math.max(...cells.map((q: { x: number }) => q.x)), by0 = Math.min(...cells.map((q: { y: number }) => q.y)), by1 = Math.max(...cells.map((q: { y: number }) => q.y));
-          if (bx1 < x0 || bx0 > x1 || by1 < y0 || by0 > y1) continue;
-          behindNaive(ext.foot, (bx0 + (bx1 - bx0 + 1) / 2) * 16, Math.max(28, ext.foot - ext.top), Math.max(30, ext.right - ext.left));
-        }
         out.near = { farLod: c.farLod, queries: c.behindQueries, tests: c.behindCandidateTests, naiveTests: c.behindQueries * PEOPLE, cutaways: diag.bodyCutaways, expectedCutaways: covered.size, trees, skipped: c.behindSkipped };
         r.destroy();
       }
@@ -299,7 +291,7 @@ test('Landscape 60 fps: caches estáticas, LOD lejano, rejilla espacial de behin
     assert.ok(r.near.queries > 500, `muchos árboles y salones consultan behind() (${r.near.queries})`);
     assert.ok(r.near.tests * 8 < r.near.naiveTests, `la rejilla espacial prueba ${r.near.tests} candidatos en vez de ${r.near.naiveTests}`);
     assert.ok(r.near.expectedCutaways > 20, `la escena de prueba tiene recortes reales (${r.near.expectedCutaways})`);
-    assert.equal(r.near.cutaways, r.near.expectedCutaways, 'mismos cuerpos recortados que el bucle O(N×M) original');
+    assert.equal(r.near.cutaways, r.near.expectedCutaways, 'mismos cuerpos recortados por las copas que el bucle O(N×M)');
 
     // D
     assert.ok(r.parity.drawn > 1_000_000, 'la comparación cubre el panel entero');

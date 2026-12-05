@@ -88,10 +88,50 @@ test('V27: zoom, cámara y residencia conservan la escena visible', { timeout: 6
     const bordeCompleto = renderer.chunkSignature(8, 8);
     renderer.setWindow(8, 8, 24, 24, tiles);
     const bordeRecortado = renderer.chunkSignature(8, 8);
+
+    // La vista alejada incluye una obra que queda fuera de la nueva ventana de cámara.
+    const obra = (id: string, x: number) => ({
+      id, x, y: 24, blueprintId: id, name: id, components: ['frame', 'roof'] as Array<'frame' | 'roof'>,
+      condition: 1, water: 0, food: 0, uses: 0, builtAt: 2000, builderId: null,
+    });
+    renderer.setDvrMode(true);
+    const refugio = obra('refugio', 12), segundo = obra('segundo', 60);
+    const plano = (id: string) => ({
+      id, name: id, components: ['frame', 'roof'] as Array<'frame' | 'roof'>,
+      generation: 1, parents: [], inventorId: null, tick: 2000, uses: 1, usefulness: .5,
+      cost: { wood: 2, stone: 0, work: 20 },
+    });
+    const ventanaA = { ...initial, width: 48, tiles: tiles.filter(t => t.x < 48), structures: [refugio], blueprints: [plano(refugio.blueprintId)] };
+    const ventanaB = { ...initial, originX: 32, width: 48, tiles: tiles.filter(t => t.x >= 32 && t.x < 80), structures: [segundo], blueprints: [plano(segundo.blueprintId)] };
+    renderer.update(ventanaA);
+    renderer.update(ventanaB);
+    const obrasEnAmbas = renderer.curr.structures.map((s: { id: string }) => s.id).sort().join(',');
+    const planosEnAmbas = renderer.curr.blueprints.map((b: { id: string }) => b.id).sort().join(',');
+    renderer.update(ventanaA);
+    const sinDuplicados = renderer.curr.structures.length === 2;
+    renderer.update({ ...ventanaB, tick: initial.tick + 4, sequence: initial.sequence + 4 });
+    const soloInstanteActual = renderer.curr.structures.map((s: { id: string }) => s.id).join(',');
+    renderer.update(ventanaA, undefined, true);
+    renderer.update(ventanaB, undefined, true);
+    const soloTramoActual = renderer.curr.structures.map((s: { id: string }) => s.id).join(',');
+
+    renderer.setDvrMode(false);
+    renderer.reduceMotion = false;
+    let vaciados = 0;
+    renderer.playback.flushToLatest = () => { vaciados++; };
+    renderer.frame(1600);
+    cancelAnimationFrame(renderer.raf);
+    renderer.cam.x += 12;
+    renderer.cam.zoom *= 0.8;
+    renderer.frame(1617);
+    cancelAnimationFrame(renderer.raf);
+    const relojIndependiente = vaciados === 0;
     renderer.destroy();
     return { residencia, escenaSigueCamara, capaDeRegionesFunciona, sueloMientrasSePrepara, mapaCompletaTrozos,
-      mapaSeDibuja, bordeConservado: bordeCompleto === bordeRecortado };
+      mapaSeDibuja, bordeConservado: bordeCompleto === bordeRecortado, obrasEnAmbas, planosEnAmbas, sinDuplicados, soloInstanteActual, soloTramoActual, relojIndependiente };
   });
   assert.deepEqual(checks, { residencia: [true, true, true], escenaSigueCamara: true, capaDeRegionesFunciona: true,
-    sueloMientrasSePrepara: [true, true], mapaCompletaTrozos: true, mapaSeDibuja: true, bordeConservado: true });
+    sueloMientrasSePrepara: [true, true], mapaCompletaTrozos: true, mapaSeDibuja: true, bordeConservado: true,
+    obrasEnAmbas: 'refugio,segundo', planosEnAmbas: 'refugio,segundo', sinDuplicados: true,
+    soloInstanteActual: 'segundo', soloTramoActual: 'segundo', relojIndependiente: true });
 });

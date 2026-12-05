@@ -3,7 +3,7 @@ import test from 'node:test';
 import { serialize } from 'node:v8';
 import { estadoVista, fotogramaAVista, leerFotograma } from '../src/server/cinta/vista.js';
 import { CONTROL_ENLACE_BYTES, disposicion, enlaceCinta, ESQUEMA_CELDA, type EnlaceCinta, type Suceso } from '../src/shared/fotograma.js';
-import type { ChronicleEvent } from '../src/shared/types.js';
+import type { Action, ChronicleEvent } from '../src/shared/types.js';
 import type { CtxF0 } from '../src/world/motor/acceso.js';
 import { CAMPOS_CUERPO, Clase, CUERPO_ANCHO } from '../src/world/motor/contratos.js';
 import {
@@ -31,7 +31,7 @@ function contextos() {
     vivo: Uint8Array.of(1, 1), dueno: Int32Array.of(0, 1), clase: Uint8Array.of(Clase.Persona, Clase.Animal),
     chunk: Int32Array.of(0, -1),
     uid: Float64Array.of(2 ** 40 + 1, 2 ** 40 + 2), x: Float32Array.of(8, -3), y: Float32Array.of(-9, 11),
-    accion: Uint8Array.of(5, 1), cuerpo, principal: Int32Array.of(12, 0),
+    accion: Uint8Array.of(0, 1), cuerpo, principal: Int32Array.of(12, 0),
   };
   const columna = (nombre: keyof typeof campos) => campos[nombre];
   const escritura = { u8: columna, i32: columna, f64: columna, f32: columna };
@@ -41,8 +41,8 @@ function contextos() {
     celda: (x: number, y: number) => x === -16 && y === 32 ? 0 : -1, chunkDe: () => 0,
   };
   const comun = { mundo: {}, tick: 10, frente: { alta: 2, columnas: ['principal'] }, terreno, escritura, retiraChunk: () => false };
-  return { campos, terreno, coordinador: { ...comun, hilo: 0, chunks: Int32Array.of(0) },
-    otro: { ...comun, hilo: 1, chunks: new Int32Array(0) } };
+  return { campos, terreno, coordinador: { ...comun, hilo: 0, chunks: Int32Array.of(0), personas: new Map([[0, { action: 'rest' as Action }]]) },
+    otro: { ...comun, hilo: 1, chunks: new Int32Array(0), personas: new Map<number, { action: Action }>() } };
 }
 
 const evento: ChronicleEvent = { id: 'e7', tick: 11, kind: 'birth', actors: ['vecina'], text: 'Nació una vecina', cause: 'nacer', source: 'simulation' };
@@ -208,13 +208,16 @@ test('una fila cedida en F6 se graba una vez y el destino la graba tras adoptarl
   }));
 
   coordinador.tick++;
+  coordinador.personas.delete(0);
+  otro.personas.set(0, { action: 'build' });
   const despues = abrirFotograma(origen, link, 1)!;
   assert.ok(escribirFotograma(origen, despues, []));
   assert.ok(escribirFotograma(destino, despues, [0, 1]));
   assert.ok(cerrarFotograma(origen, link, despues, true));
   assert.ok(leerFotograma(link, 1n, (f, sucesos) => {
     assert.equal(f.n, 2);
-    assert.deepEqual(fotogramaAVista(vista, f, sucesos, 2).vista.people.map(p => p.id), ['vecina']);
+    const { people } = fotogramaAVista(vista, f, sucesos, 2).vista;
+    assert.deepEqual(people.map(p => [p.id, p.action]), [['vecina', 'build']]);
   }));
 });
 

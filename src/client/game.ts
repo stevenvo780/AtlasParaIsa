@@ -989,7 +989,7 @@ function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.til
     } else if (p) {
       selected = { kind: 'person', id: p.id };
       personaInspeccionada = p.id;
-      landscape?.select(selected);
+      landscape?.select(selected, false);
     }
     if (!mobile()) drawer('inspector', true);
   }

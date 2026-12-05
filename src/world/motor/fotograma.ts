@@ -28,6 +28,7 @@ export const ACCIONES_PERSONA_FOTOGRAMA: readonly Action[] = [
   'explore', 'eat', 'forage', 'drink', 'hunt', 'rest', 'approach', 'accompany', 'retreat', 'share', 'gather',
   'farm', 'build', 'cooperate', 'invent', 'repair', 'research', 'craft',
 ];
+const codigoAccionPersona = new Map(ACCIONES_PERSONA_FOTOGRAMA.map((accion, codigo) => [accion, codigo]));
 
 /** Campos públicos que no están en las columnas ni en los sucesos de texto. */
 export type { VistaAnimalFotograma, VistaMundoFotograma, VistaPaginaFotograma, VistaPersonaFotograma } from '../../shared/fotograma.js';
@@ -175,12 +176,20 @@ export function escribirFotograma(c: CtxLey, f: FotogramaEnCurso, filasLocales: 
   const genoma = campoO.escucha === undefined ? undefined : w.f32('genoma');
   let offset = r.organismos + desdeO * anchoOrganismo;
   for (const s of slots) {
+    // Las personas deciden en el heap del dueño; la columna SoA lleva la acción de la fauna.
+    let codigo = accion[s];
+    if (clase[s] === Clase.Persona) {
+      const persona = c.personas.get(s);
+      const local = persona && codigoAccionPersona.get(persona.action);
+      if (local === undefined) return false;
+      codigo = local;
+    }
     const base = s * CUERPO_ANCHO;
     binario.setFloat64(offset + campoO.uid, uid[s], true);
     binario.setUint8(offset + campoO.clase, clase[s]);
     binario.setFloat32(offset + campoO.x, x[s], true);
     binario.setFloat32(offset + campoO.y, y[s], true);
-    binario.setUint8(offset + campoO.accion, accion[s]);
+    binario.setUint8(offset + campoO.accion, codigo);
     binario.setUint8(offset + campoO.hambre, Math.round(cuerpo[base + CAMPOS_CUERPO.hambre] * escalaU8));
     binario.setUint8(offset + campoO.sed, Math.round(cuerpo[base + CAMPOS_CUERPO.sed] * escalaU8));
     binario.setUint8(offset + campoO.energia, Math.round(cuerpo[base + CAMPOS_CUERPO.energia] * escalaU8));

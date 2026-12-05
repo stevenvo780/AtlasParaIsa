@@ -114,7 +114,7 @@ test('la fauna nueva guarda diez animales de un linaje abierto en la misma tesel
   assert.throws(() => assertWorld(loaded), /Animal individual inválido/);
   loaded.animals[0]!.species = 'linaje-emergente';
   loaded.animals.pop();
-  assert.throws(() => assertWorld(loaded), /Estado de vida o estructuras inválido/);
+  assert.throws(() => assertWorld(loaded), /La fauna individual y el recuento por tesela no coinciden/);
   setParams(world, parseParams({ v23: { fauna: false } }, params));
   assert.throws(() => assertWorld(world), /Colección de fauna inválida/);
   assert.throws(() => encodeSnapshot(world, paramsOf(world)), /collection limit/);

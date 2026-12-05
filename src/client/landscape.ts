@@ -122,9 +122,6 @@ const SPRITE_CACHE_LIMIT = 320; // At most 1.875 MiB of 32 × 48 RGBA sprites.
 const MAX_ZOOM = 84;
 /** Radio de acierto al tocar una persona, en tiles. */
 const PERSON_HIT = 0.65;
-/** V18 capa 1.5: cuánto hay que mover (tiles) o acercar (ln del zoom) la cámara a mano para vaciar el colchón de reproducción. */
-const PLAYBACK_PAN_TILES = 3;
-const PLAYBACK_ZOOM_LOG = .15;
 const FOCUS_MS = 380;
 /** Teselas que recorre un cuerpo entre dos medios pasos de su zancada (andar sereno, ligado a la distancia real). */
 const STRIDE_TILES = .3;
@@ -678,7 +675,6 @@ export class Landscape {
   private readonly playback = new PlaybackBuffer<WorldView>();
   /** Reloj de muestreo de los cuerpos en este fotograma (`playback.visualMs`). */
   private motionClock = 0;
-  private playbackAnchor: { x: number; y: number; zoom: number } | null = null;
   /** V18: caché espacial del cliente (la posee `game.ts`). Sin ella el paisaje se comporta como antes. */
   private tileCache: ClientTileCache | null = null;
   /** Ventana (en teselas) que el servidor envió; la cuadrícula puede ser mayor si se compuso desde la caché. */
@@ -720,6 +716,8 @@ export class Landscape {
   private lotesDeEscena?: { world: WorldView; key: string; sprites: Sprite[] };
   private grid: (Tile | undefined)[] = [];
   private prevPeople = new Map<string, PersonView>();
+  private lastProjection: WorldView | null = null;
+  private readonly tapeStructureWindows = new Map<string, { structures: readonly StructureView[]; blueprints: WorldView['blueprints'] }>();
   private prevAnimals = new Map<string, AnimalView>();
   private followedKind: 'person' | 'animal' = 'person';
   private groundBaked = false;
@@ -739,6 +737,7 @@ export class Landscape {
   private rangoCalor: RangoCalor | null = null;
   private rangoCalorKey = '';
   private selection: LandscapeSelection | null = null;
+  private revelarCubiertaSeleccion = true;
   private pickMode: 'ground' | 'inspect' = 'ground';
   private pendingTarget: { x: number; y: number } | null = null;
   private vinculos: { origen: string; aristas: readonly VinculoMapa[] } | null = null;
@@ -872,7 +871,9 @@ export class Landscape {
       this.tileCache?.ingest(world.tiles, world.tick);
       changedTiles = undefined;
     }
-    const resubmitted = this.curr === world; // el mismo objeto otra vez: su contenido pudo mutarse en sitio
+    const resubmitted = this.lastProjection === world; // el mismo objeto otra vez: su contenido pudo mutarse en sitio
+    const projected = this.keepTapeStructures(world);
+    this.lastProjection = world;
     // Un eco de cámara (misma `sequence`) no es un paso del servidor: no mide cadencia.
     if (!this.cutArchive) {
       this.cadence.observe(world.sequence, world.tick, now);
@@ -900,7 +901,7 @@ export class Landscape {
     }
     const newAccents = newEventAccents(this.curr, world, now);
     this.eventAccents = [...this.eventAccents.filter(event => now - event.bornAt < EVENT_LIFETIME_MS), ...newAccents].slice(-VISUAL_BUDGET.events);
-    this.curr = world;
+    this.curr = projected;
     this.worldSeed = world.geologyKey;
     this.vivas = world.regionesVivas ? new Set(world.regionesVivas) : null;
     this.vivasKey = world.regionesVivas ? world.regionesVivas.join(';') : '';
@@ -933,7 +934,7 @@ export class Landscape {
     for (const community of world.communities ?? []) this.communityColors.set(community.id, community.color);
     this.ingestV23(world, this.fertilidadInicial.size ? changedTiles ?? world.tiles : world.tiles);
     this.sceneRevision++;
-    this.syncStructures(world);
+    this.syncStructures(projected);
 
     this.serverWindow = { x: world.originX ?? 0, y: world.originY ?? 0, w: Math.max(0, Math.floor(world.width)), h: Math.max(0, Math.floor(world.height)) };
     // La cámara pudo moverse mientras el servidor terminaba el paso: si su ventana ya no cubre lo que se ve,
@@ -950,9 +951,39 @@ export class Landscape {
     }
   }
 
+  /** Las obras ya leídas siguen visibles fuera del recorte si la cinta conserva el mismo fotograma. */
+  private keepTapeStructures(world: WorldView): WorldView {
+    const previous = this.lastProjection;
+    if (!this.dvrMode || !world.structures || !previous?.structures || previous.tick !== world.tick) {
+      this.tapeStructureWindows.clear();
+      return world;
+    }
+    const key = (frame: WorldView): string => `${frame.originX ?? 0}:${frame.originY ?? 0}:${frame.width}:${frame.height}`;
+    const windows = this.tapeStructureWindows;
+    if (windows.size === 0) windows.set(key(previous), { structures: previous.structures, blueprints: previous.blueprints });
+    const current = key(world);
+    windows.delete(current);
+    windows.set(current, { structures: world.structures, blueprints: world.blueprints });
+    if (windows.size > 4) windows.delete(windows.keys().next().value!);
+    if (windows.size === 1) return world;
+
+    const structures = new Map(world.structures.map(s => [s.id, s]));
+    for (const window of windows.values()) for (const structure of window.structures) {
+      if (!structures.has(structure.id)) structures.set(structure.id, structure);
+    }
+    if (structures.size === world.structures.length) return world;
+    const blueprints = new Map(world.blueprints?.map(blueprint => [blueprint.id, blueprint]));
+    for (const window of windows.values()) for (const blueprint of window.blueprints ?? []) {
+      if (!blueprints.has(blueprint.id)) blueprints.set(blueprint.id, blueprint);
+    }
+    return { ...world, structures: [...structures.values()], ...(blueprints.size ? { blueprints: [...blueprints.values()] } : {}) };
+  }
+
   /** Un corte reemplaza la escena completa, incluida la información que una vista continua puede heredar. */
   private clearCut(): void {
     this.curr = this.prev = null;
+    this.lastProjection = null;
+    this.tapeStructureWindows.clear();
     this.eventAccents = [];
     this.playback.clear(); this.peopleMotion.clear(); this.animalMotion.clear();
     this.atmosphere.reset();
@@ -970,7 +1001,7 @@ export class Landscape {
     this.chunkRefs.clear(); this.chunkStamp.clear(); this.windowChunkKeys = []; this.pendingPrep = null;
   }
 
-  /** V18 capa 1.5: colapsa el colchón al estado más reciente (cámara movida u orden directa); luego se vuelve a llenar. */
+  /** Una orden directa se presenta sobre el estado más reciente. */
   flushPlayback(): void { this.playback.flushToLatest(); }
 
   /**
@@ -985,6 +1016,11 @@ export class Landscape {
     this.dvrMode = active; this.perf.dvrMode = active;
     if (active) this.dvrPlaying = true;
     this.playback.clear(); this.peopleMotion.clear(); this.animalMotion.clear();
+    this.tapeStructureWindows.clear();
+    if (!active && this.lastProjection && this.curr !== this.lastProjection) {
+      this.curr = this.lastProjection;
+      this.syncStructures(this.curr);
+    }
     this.sceneKey = '';
     if (active && this.curr && !this.reduceMotion) { const now = performance.now(); this.peopleMotion.ingest(this.curr.people, now); this.animalMotion.ingest(this.curr.animals ?? [], now); }
   }
@@ -995,15 +1031,6 @@ export class Landscape {
   /** V22: contadores internos (pruebas y diagnóstico): cuántas veces se rehízo cada caché y cuánto trabajo evitó el LOD. */
   getPerfCounters(): PerfCounters {
     return { ...this.perf, dvrMode: this.dvrMode, farLod: this.lodTier() !== 'near', lod: this.lodTier(), gridRevision: this.gridRevision, personSprites: this.personSprites?.size ?? 0 };
-  }
-
-  /** Un paneo o zoom manual deja el colchón en vivo para ver el terreno y a la gente donde están ya. Seguir a alguien no. */
-  private syncPlaybackCamera(): void {
-    const anchor = this.playbackAnchor, cam = this.cam;
-    if (!anchor || this.followedId) { this.playbackAnchor = { x: cam.x, y: cam.y, zoom: cam.zoom }; return; }
-    if (Math.hypot(cam.x - anchor.x, cam.y - anchor.y) <= PLAYBACK_PAN_TILES && Math.abs(Math.log(cam.zoom / anchor.zoom)) <= PLAYBACK_ZOOM_LOG) return;
-    this.playback.flushToLatest();
-    this.playbackAnchor = { x: cam.x, y: cam.y, zoom: cam.zoom };
   }
 
   /** V18: la caché espacial del cliente (null la desactiva). */
@@ -1107,10 +1134,11 @@ export class Landscape {
     this.home = position && Number.isFinite(position.x) && Number.isFinite(position.y) ? { x: position.x, y: position.y } : null;
   }
 
-  select(selection: Selection): void { this.selection = selection; }
+  select(selection: Selection, revelarCubierta = true): void { this.setSelection(selection, revelarCubierta); }
 
-  setSelection(selection: LandscapeSelection | null): void {
+  setSelection(selection: LandscapeSelection | null, revelarCubierta = true): void {
     this.selection = selection;
+    this.revelarCubiertaSeleccion = revelarCubierta;
   }
 
   resize(): void {
@@ -1155,6 +1183,8 @@ export class Landscape {
     this.grid = [];
     this.prev = null;
     this.curr = null;
+    this.lastProjection = null;
+    this.tapeStructureWindows.clear();
     this.terrainCache.clear(); this.spriteCache.clear(); this.animalCache.clear(); this.chunks = []; this.groundPreview = null; this.gpu?.destroy();
     for (const slot of this.hallSlots.values()) slot.canvas.width = slot.canvas.height = 0;
     this.hallSlots.clear(); this.sceneProps = null; this.staticPropsOwner = null; if (this.staticPropsCanvas) this.staticPropsCanvas.width = this.staticPropsCanvas.height = 0;
@@ -2108,9 +2138,6 @@ export class Landscape {
   private interpolatePeople(now: number): RenderPerson[] {
     const world = this.curr;
     if (!world) return [];
-    // T137: `prevPeople` solo conserva ids del frame actual; sin esto acumula huérfanos.
-    const currentIds = new Set(world.people.map(p => p.id));
-    for (const id of this.prevPeople.keys()) if (!currentIds.has(id)) this.prevPeople.delete(id);
     const smooth = !this.reduceMotion;
     const out: RenderPerson[] = [];
     for (const p of world.people) {
@@ -2161,7 +2188,7 @@ export class Landscape {
     const renderAt = performance.now();
     this.tickFocus(now);
     if (!this.reduceMotion && !this.dvrMode) {
-      this.syncPlaybackCamera(); this.playback.advance(now, this.cadence.tickIntervalMs);
+      this.playback.advance(now, this.cadence.tickIntervalMs);
       // Los fotogramas que el colchón libera alimentan a los rastreadores: cada casilla se reparte en ≈ 5,2 pasos y el servidor, aunque se atrase, no deja a nadie parado.
       for (const frame of this.playback.takeReleased()) {
         this.peopleMotion.ingest(frame.view.people, this.playback.visualMs);
@@ -2281,12 +2308,12 @@ export class Landscape {
     // retenida se pinta una vez y el paneo solo mueve el volcado; la pose (8/s) refresca lo que se ve.
     const glide = people.some(person => person.moving) || animals.some(animal => animal.moving);
     const pose = glide ? t : this.reduceMotion ? 0 : Math.floor(t * 8);
-    const selectedBody = this.selection?.kind === 'animal' ? this.selection.id : '';
+    const selectedBody = this.selection?.kind !== 'tile' ? this.selection : null;
     const selectedTile = this.selection?.kind === 'tile' ? this.selection : null;
     const far = this.cam.zoom < FAR_ZOOM; // solo en llamadas directas (pruebas): `render` usa `drawFar` lejos
     const regiones = this.activeLayers?.has('activeRegions') ? this.vivasKey : '';
     const gridId = `${this.originX}:${this.originY}:${this.worldW}:${this.worldH}:${this.gridRevision}:${this.propsRevision}:${this.structureRevision}:${regiones}:${[...(this.activeLayers ?? [])].join(',')}:${this.layer}:${this.capaCalor ?? ''}:${far ? 'far' : 'near'}:${this.minVisibleLot()}`;
-    const sceneKey = `${gridId}:${this.sceneRevision}:${x0}:${x1}:${y0}:${y1}:${pose}:${selectedBody}:${selectedTile?.x}:${selectedTile?.y}`;
+    const sceneKey = `${gridId}:${this.sceneRevision}:${x0}:${x1}:${y0}:${y1}:${pose}:${this.cam.zoom >= DETAIL_ZOOM}:${selectedBody?.kind}:${selectedBody?.id}:${this.revelarCubiertaSeleccion}:${selectedTile?.x}:${selectedTile?.y}:${this.followedKind}:${this.followedId}`;
     // V24: el lienzo de escena (16 px/tesela sobre la ventana) solo vive en el nivel cercano.
     const sceneW = Math.max(1, this.worldW * ART), sceneH = Math.max(1, this.worldH * ART);
     if (this.scene.width !== sceneW || this.scene.height !== sceneH) { this.scene.width = sceneW; this.scene.height = sceneH; this.sceneCtx.imageSmoothingEnabled = false; this.sceneKey = ''; }
@@ -2356,7 +2383,7 @@ export class Landscape {
       for (const sprite of sprites) if (this.effects.shadows < VISUAL_BUDGET.shadows && (sprite.kind === SpriteKind.Structure || sprite.kind === SpriteKind.Person)) this.drawCastShadow(g, sprite);
       for (const sprite of sprites) if (this.effects.shadows < VISUAL_BUDGET.shadows && sprite.kind === SpriteKind.Tree && sprite.seed % 13 === 0) this.drawCastShadow(g, sprite);
     }
-    const inspectedAnimal = selectedBody ? animals.find(a=>a.view.id===selectedBody) : undefined;
+    const inspectedAnimal = selectedBody?.kind === 'animal' ? animals.find(a => a.view.id === selectedBody.id) : undefined;
     const inspectedStructures = selectedTile ? (world.structures ?? []).filter(s => !s.faseObra && !s.piezas?.length
       && footprintCells(s as ExtendedStructure).some(c => c.x === selectedTile.x && c.y === selectedTile.y)) : [];
     const siteTile = selectedTile ? this.tileAt(selectedTile.x, selectedTile.y) : undefined;
@@ -2370,34 +2397,49 @@ export class Landscape {
     } : null;
     const revealedBodies: (RenderPerson | RenderAnimal)[] = inspectedAnimal ? [...people, inspectedAnimal] : people;
     const coveredPeople = new Set<string>();
-    // V22: `behind()` mira solo los cuerpos de las celdas que el sprite puede tocar (rejilla espacial), no a todos.
+    const opaquePeople = new Set<string>();
+    const focusedBodies: (RenderPerson | RenderAnimal)[] = [];
+    if (this.graphicsSettings.cutaways && !far) {
+      const foco = this.revelarCubiertaSeleccion ? selectedBody : null;
+      const inspected = foco?.kind === 'person' ? people.find(p => p.view.id === foco.id) : foco ? inspectedAnimal : undefined;
+      if (inspected) focusedBodies.push(inspected);
+      if (this.followedId && (this.followedId !== foco?.id || this.followedKind !== foco.kind)) {
+        const followed = (this.followedKind === 'animal' ? animals : people).find(b => b.view.id === this.followedId);
+        if (followed) focusedBodies.push(followed);
+      }
+    }
+    const coveredAnimals = new Set<string>();
+    const occluded = (sprite: Sprite, height: number, width: number, body: RenderPerson | RenderAnimal): boolean => {
+      const x = body.x * ART + 8, foot = body.y * ART + 12;
+      return sprite.structureLayer ? structureCoversBody(sprite.structureLayer, x, foot)
+        : foot < sprite.ay && Math.abs(x - sprite.ax) < width / 2 + 4 && foot + 2 > sprite.ay - height && foot - 14 < sprite.ay - 8;
+    };
+    // En el arbolado se conserva el recorte automático, con vecinos de la rejilla espacial.
     // En zoom lejano (< 14 px/tesela) los recortes miden menos de un píxel: se omiten (queda el recorte de la selección).
     if (!far) this.indexBodies(revealedBodies, x0, x1, y0, y1);
     const bodyGrid = this.bodyGridInfo;
+    const visitBodies = (left: number, top: number, right: number, bottom: number, visit: (body: RenderPerson | RenderAnimal) => void): void => {
+      this.perf.behindQueries++;
+      const cx0 = Math.floor(left / ART) - bodyGrid.gx0, cx1 = Math.floor(right / ART) - bodyGrid.gx0;
+      const cy0 = Math.floor(top / ART) - bodyGrid.gy0, cy1 = Math.floor(bottom / ART) - bodyGrid.gy0;
+      const test = (i: number): void => { this.perf.behindCandidateTests++; visit(revealedBodies[i]!); };
+      for (let cy = Math.max(0, cy0); cy <= Math.min(bodyGrid.gh - 1, cy1); cy++) for (let cx = Math.max(0, cx0); cx <= Math.min(bodyGrid.gw - 1, cx1); cx++) {
+        for (let i = this.bodyHead[cy * bodyGrid.gw + cx]!; i >= 0; i = this.bodyNext[i]!) test(i);
+      }
+      if (cx0 < 0 || cy0 < 0 || cx1 >= bodyGrid.gw || cy1 >= bodyGrid.gh) for (const i of bodyGrid.outside) test(i);
+    };
     const behind = (sprite: Sprite, height: number, width: number) => {
       if (this.graphicsSettings?.cutaways === false) return false;
       let intersects = !!site && sprite.ay > site.foot && sprite.ax + width / 2 > site.left
         && sprite.ax - width / 2 < site.right && sprite.ay > site.top && sprite.ay - height < site.bottom;
       if (far) { this.perf.behindSkipped++; return intersects; }
-      this.perf.behindQueries++;
       const halfW = width / 2 + 4;
-      const cx0 = Math.floor((sprite.ax - halfW) / ART) - bodyGrid.gx0, cx1 = Math.floor((sprite.ax + halfW) / ART) - bodyGrid.gx0;
-      const cy0 = Math.floor((sprite.ay - height - 2) / ART) - bodyGrid.gy0, cy1 = Math.floor(sprite.ay / ART) - bodyGrid.gy0;
-      const test = (body: RenderPerson | RenderAnimal): void => {
-        this.perf.behindCandidateTests++;
-        const x = body.x * ART + 8, foot = body.y * ART + 12;
-        const covered = sprite.structureLayer ? structureCoversBody(sprite.structureLayer, x, foot)
-          : foot < sprite.ay && Math.abs(x - sprite.ax) < width / 2 + 4 && foot + 2 > sprite.ay - height && foot - 14 < sprite.ay - 8;
-        if (covered) {
+      visitBodies(sprite.ax - halfW, sprite.ay - height - 2, sprite.ax + halfW, sprite.ay, body => {
+        if (occluded(sprite, height, width, body)) {
           intersects = true;
           if ('role' in body.view) coveredPeople.add(body.view.id);
         }
-      };
-      for (let cy = Math.max(0, cy0); cy <= Math.min(bodyGrid.gh - 1, cy1); cy++) for (let cx = Math.max(0, cx0); cx <= Math.min(bodyGrid.gw - 1, cx1); cx++) {
-        for (let i = this.bodyHead[cy * bodyGrid.gw + cx]!; i >= 0; i = this.bodyNext[i]!) test(revealedBodies[i]!);
-      }
-      // Cuerpos fuera de la rejilla solo cuentan si el sprite también sale de ella (estructuras enormes en el borde).
-      if ((cx0 < 0 || cy0 < 0 || cx1 >= bodyGrid.gw || cy1 >= bodyGrid.gh) && bodyGrid.outside.length) for (const i of bodyGrid.outside) test(revealedBodies[i]!);
+      });
       return intersects;
     };
     for (const s of sprites) {
@@ -2407,12 +2449,25 @@ export class Landscape {
       else if (s.animal) this.drawAnimal(g, s.animal, t);
       else if (s.structure) {
         const extent = s.structureLayer?.extent ?? structureExtent(s.structure);
-        const height = extent.foot - extent.top, width = extent.right - extent.left;
-        const hidden = s.structureLayer ? s.structureLayer.tramos.length > 0 && behind(s, height, width)
-          : behind(s, Math.max(28, height), Math.max(30, width));
-        if (hidden) { g.save(); g.globalAlpha = .45; }
-        this.drawStructure(g, s.structure, t, false, s.structureLayer);
-        if (hidden) g.restore();
+        const height = Math.max(28, extent.foot - extent.top), width = Math.max(30, extent.right - extent.left);
+        let recorte = false;
+        for (const body of focusedBodies) if (occluded(s, height, width, body)) {
+          recorte = true;
+          if ('role' in body.view) coveredPeople.add(body.view.id);
+          else coveredAnimals.add(body.view.id);
+        }
+        const layer = s.structureLayer;
+        const legacyRoof = !layer && s.structure.components.includes('roof') && (!s.structure.site || s.structure.site.expansion);
+        if (!recorte && !far && this.graphicsSettings.cutaways && (layer?.tramos.length || legacyRoof)) {
+          // La cuadrícula indexa centros. La silueta se extiende cuatro píxeles por lado.
+          visitBodies(s.ax - width / 2 - 4, s.ay - height - 2, s.ax + width / 2 + 4, s.ay, body => {
+            if ('role' in body.view && occluded(s, height, width, body)) opaquePeople.add(body.view.id);
+          });
+        }
+        const recorteLegacy = recorte && !s.structureLayer;
+        if (recorteLegacy) { g.save(); g.globalAlpha = .45; }
+        this.drawStructure(g, s.structure, t, false, s.structureLayer, recorte);
+        if (recorteLegacy) g.restore();
       }
       else if (s.lote) this.drawLote(g, s.lote, s.ax, s.ay, t, s.figuraLote);
       else if (s.tile) this.drawFauna(g, s.tile, t);
@@ -2431,9 +2486,10 @@ export class Landscape {
       }
       g.restore();
     }
-    this.bodyCutaways = coveredPeople.size;
-    // Restore real bodies within a local cutaway. Contrast must not depend on selecting a person.
-    for (const person of people) if (coveredPeople.has(person.view.id)) {
+    // Los cuerpos siguen en su posición. El contorno los separa del arbolado y de una cubierta abierta al inspeccionar.
+    this.bodyCutaways = 0;
+    for (const person of people) if (coveredPeople.has(person.view.id) && !opaquePeople.has(person.view.id)) {
+      this.bodyCutaways++;
       const x = Math.round(person.x * ART + 8), y = Math.round(person.y * ART + 12);
       g.save(); g.lineJoin = 'round'; g.beginPath();
       g.moveTo(x - 3, y - 14); g.lineTo(x + 3, y - 14); g.lineTo(x + 3, y - 9);
@@ -2443,6 +2499,7 @@ export class Landscape {
       g.strokeStyle = css(P.paper, .9); g.lineWidth = 1; g.stroke();
       this.drawPerson(g, person, t); g.restore();
     }
+    for (const animal of animals) if (coveredAnimals.has(animal.view.id)) this.drawAnimal(g, animal, t);
     // Data stays visible over canopy, with people badges preserved above it.
     if (this.layer !== 'none') {
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -2858,13 +2915,13 @@ export class Landscape {
     }
   }
 
-  private drawStructure(g: CanvasRenderingContext2D, structure: StructureView, t = 0, still = false, layer?: StructureLayer): void {
+  private drawStructure(g: CanvasRenderingContext2D, structure: StructureView, t = 0, still = false, layer?: StructureLayer, recorte = false): void {
     const ext = structure as ExtendedStructure, animate = !still && !this.reduceMotion && this.actionActive;
     const colorPieza = (id: number): string => css(deRgb(this.paleta.color(id) ?? LOTE_SIN_FICHA));
     if (!ext.site && (ext.faseObra || ext.piezas?.length)) {
       if (!ext.piezas?.length) return;
       const vista = still || this.cam.zoom < DETAIL_ZOOM ? paintStructureOverview : paintStructureFromPieces;
-      vista(g, ext, colorPieza, layer);
+      vista(g, ext, colorPieza, layer, recorte);
       this.drawCalls++;
       if (vista === paintStructureFromPieces && !ext.faseObra?.enRuinas && ext.faseObra?.terminada !== false
         && (!layer || layer.extent.foot === materialStructureGeometry(ext).extent.foot)) paintCompactAccessories(g, ext, t, animate, true);
@@ -4564,8 +4621,8 @@ export class Landscape {
     }
 
     if (best) {
-      this.selection = best;
-      this.onSelect(this.selection);
+      this.select(best);
+      this.onSelect(best);
       return;
     }
 

@@ -322,12 +322,16 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
       const grupos = gruposDetalle.map(({ lote }) => [lote.principal, lote.masa]);
       const doble = { ...refugio, cells: [{ x: 3, y: 0 }, { x: 3, y: 1 }], piezas: [pieza, { ...pieza, y: 1 }] };
       const puesto = { ...world, structures: [doble], people: [
-        { ...person, id: 'norte', x: 3, y: -.2 }, { ...person, id: 'medio', x: 3, y: .4 }, { ...person, id: 'sur', x: 3, y: 1.3 },
+        { ...person, id: 'norte', x: 3, y: -.65 }, { ...person, id: 'medio', x: 3, y: .4 }, { ...person, id: 'sur', x: 3, y: 1.3 },
       ] };
       renderer.update(puesto); renderer.setSelection(null); renderer.graphicsSettings.cutaways = false;
       const pintores: string[] = [];
+      const cubiertasAbiertas: number[] = [];
       const originalObra = renderer.drawStructure, originalPersona = renderer.drawPerson;
-      renderer.drawStructure = (...args: any[]) => pintores.push(`obra ${args[4].extent.foot}`);
+      renderer.drawStructure = (...args: any[]) => {
+        pintores.push(`obra ${args[4].extent.foot}`);
+        if (args[5]) cubiertasAbiertas.push(args[4].extent.foot);
+      };
       renderer.drawPerson = (_ctx: unknown, p: { view: { id: string } }) => pintores.push(p.view.id);
       const cuerpos = renderer.interpolatePeople(renderer.motionClock);
       renderer.drawScene(puesto, cuerpos, [], 0, { x0: -5, x1: 8, y0: -5, y1: 8 });
@@ -335,9 +339,33 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
       renderer.cam.x = 3; renderer.cam.y = 0; renderer.cam.zoom = 12;
       renderer.drawFar(puesto, cuerpos, [], 0, 'far');
       const ordenLejos = pintores.splice(0);
-      renderer.drawStructure = originalObra; renderer.drawPerson = originalPersona;
       renderer.graphicsSettings.cutaways = true;
       renderer.cam.zoom = 54;
+      const tramosAbiertos = () => {
+        renderer.drawScene(puesto, cuerpos, [], 0, { x0: -5, x1: 8, y0: -5, y1: 8 });
+        return cubiertasAbiertas.splice(0);
+      };
+      const sinSeleccion = tramosAbiertos();
+      renderer.select({ kind: 'person', id: 'norte' }, false);
+      const seleccionInicial = tramosAbiertos();
+      renderer.setSelection({ kind: 'person', id: 'norte' });
+      const alSeleccionar = tramosAbiertos();
+      renderer.setSelection(null);
+      renderer.follow('medio');
+      const alSeguir = tramosAbiertos();
+      renderer.follow(null);
+      const alDejarDeSeguir = tramosAbiertos();
+      const scenePropsFor = renderer.scenePropsFor.bind(renderer);
+      renderer.scenePropsFor = (...args: any[]) => {
+        const props = scenePropsFor(...args);
+        return { ...props, sprites: [{ ...sprite, ax: 3 * 16 + 8, ay: 12, sortY: 12 }] };
+      };
+      renderer.sceneKey = '';
+      pintores.length = 0;
+      tramosAbiertos();
+      const dibujosNorteConArbol = pintores.filter(id => id === 'norte').length;
+      renderer.scenePropsFor = scenePropsFor;
+      renderer.drawStructure = originalObra; renderer.drawPerson = originalPersona;
       const layouts = [[], ['cistern'], ['granary'], ['garden'], ['hearth'], ['frame','roof']].map(parts => building({ components: [...base.components, ...parts] }));
       const emptyTank = building({ components: [...base.components, 'cistern'] }), fullTank = building({ components: [...base.components, 'cistern'], water: .6 });
       const damaged = building({ condition: .1 }), repaired = building({ condition: 1 });
@@ -357,6 +385,7 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
       return { grounds: [before,dry,wet,poor,rich,bare,lush,farm,trail].map(p=>p.join(',')), cacheBefore, cacheAfter, treeCount: sprites.length, emptyCount: empty.length,
         treeHeight, cutaways, bodyContrastPixels, bodySelection, crownSelection, blankSelection, blankCell, overlaySelection, crownCell, roofSelection, materialRoofSelection, materialRoofSelectionFar,
         depositos, lotesPanorama: lotesPanorama.length, grupos, gruposLejos: gruposLejos.length, ordenCerca, ordenLejos, defaultGroundSelection, directedSelection,
+        sinSeleccion, seleccionInicial, alSeleccionar, alSeguir, alDejarDeSeguir, dibujosNorteConArbol,
         saltoSuelo, diferenciaHumedad, sinFicha, colorAprendido, ladoUniforme, revisionSinFicha, revisionConFicha, revisionFichaAjena,
         parcialCerca, parcialMapa, revisionParcial, revisionDuranteCarga, revisionCompleta,
         preserved: preserved === JSON.stringify(forest), layouts: layouts.map(p=>p.join(',')),
@@ -395,6 +424,12 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
     for (const [principal, masa] of result.grupos) assert.ok(Math.abs(masa! - (principal === 8 ? 19 : 1) * .00016) < 1e-12);
     assert.deepEqual(result.ordenCerca, ['norte', 'obra 13', 'medio', 'obra 29', 'sur']);
     assert.deepEqual(result.ordenLejos, result.ordenCerca, 'the panorama respects the same ordering of bodies and installed roofs');
+    assert.deepEqual(result.sinSeleccion, [], 'nearby traffic keeps the shelter roofs intact');
+    assert.deepEqual(result.seleccionInicial, [], 'a default inspector selection keeps the roof opaque');
+    assert.deepEqual(result.alSeleccionar, [13], 'selection reveals only the roof layer obscuring that person');
+    assert.deepEqual(result.alSeguir, [29], 'following reveals the next roof layer with no new world frame');
+    assert.deepEqual(result.alDejarDeSeguir, [], 'releasing follow makes the roof opaque without a new world frame');
+    assert.equal(result.dibujosNorteConArbol, 1, 'automatic tree cutaways do not redraw a person on top of an opaque roof');
     assert.equal(result.preserved, true, 'rendering does not rewrite the authoritative scene');
     assert.equal(new Set(result.layouts).size, 6, 'components and repeated frames change structure silhouettes');
     for (const key of ['tankDiff','repairDiff','materialDiff','cropDiff','usesDoNotBurn','flowMoves','noFlowStable'] as const) assert.equal(result[key], true, key);

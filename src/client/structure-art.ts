@@ -564,10 +564,23 @@ function piezaBaja(pz: LoteVisible, ruina: boolean, orden: number): PiezaBaja {
 
 function pintarPiezaBaja(g: CanvasRenderingContext2D, p: PiezaBaja, color: string, ruina: boolean): void {
   const { x, y, w, h } = p.rect;
+  if (ruina) {
+    // Restos quebrados y mates. Los bordes rectos y el canto iluminado quedan para material en montaje.
+    const borde = Number(h > 1);
+    px(g, x, y + borde, w, h - borde, color);
+    px(g, x, y + borde, w, h - borde, 'rgba(83,67,53,.48)');
+    if (w > 3 && h > 1) {
+      const grieta = x + 1 + hash3(p.pieza.x, p.pieza.y, x + y) % (w - 2);
+      px(g, x + 1, y, grieta - x - 1, 1, 'rgba(186,160,132,.70)');
+      px(g, grieta, y + 1, 1, h - 1, 'rgba(54,45,38,.70)');
+      px(g, grieta + 1, y, x + w - grieta - 1, 1, 'rgba(186,160,132,.52)');
+    }
+    return;
+  }
+  px(g, x, y, w, h, color);
+  px(g, x, y, w, 1, 'rgba(255,224,163,.55)');
+  px(g, x, y + h - 1, w, 1, 'rgba(104,63,34,.55)');
   px(g, x, y + h, w, 1, K.shadow);
-  px(g, x, y + (ruina && h > 1 ? 1 : 0), w, ruina && h > 1 ? h - 1 : h, color);
-  if (h > 1) px(g, x + (ruina ? 1 : 0), y, w - (ruina ? 1 : 0), 1, color);
-  if (w > 2 && h > 1) px(g, x + 1, y, w - 2, 1, 'rgba(255,243,205,.25)');
 }
 
 /** Solo las piezas realmente colocadas de una obra en curso: un bloque por pieza, con su forma y sustancia, sin tejado ni muros inventados. */
@@ -716,42 +729,20 @@ export function structureCoversBody(layer: StructureLayer, x: number, foot: numb
 
 /** Pinta la forma de la cubierta como un conjunto. Los vanos quedan libres entre apoyos. */
 export function paintStructureFromPieces(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string,
-  { tramos, piezasBajas }: StructureLayer = materialStructureGeometry(s)): void {
-  for (const { sombra } of tramos) {
-    px(g, sombra.x, sombra.y, sombra.w, sombra.h, K.shadow);
-  }
-  for (const pieza of piezasBajas) pintarPiezaBaja(g, pieza, colorDe(pieza.pieza.principal), !!s.faseObra?.enRuinas);
-  for (const tramo of tramos) {
-    const { techo: { x, y, w, h }, alero, postes, norte, este, oeste, cell, desgaste } = tramo;
-    const color = colorDe(tramo.principal);
-    for (const poste of postes) {
-      px(g, poste.x, poste.y, poste.w, poste.h, color);
-      px(g, poste.x + 1, poste.y, 1, poste.h, 'rgba(30,22,16,.60)');
-    }
-    px(g, x, y, w, h, color);
-    px(g, x, y, w, Math.max(1, Math.floor(h / 2)), 'rgba(255,244,216,.16)');
-    if (norte) px(g, x, y, w, 1, 'rgba(255,246,215,.48)');
-    if (oeste) px(g, x, y, 1, h, 'rgba(255,238,198,.28)');
-    if (este) px(g, x + w - 2, y + 1, 2, h - 1, 'rgba(33,25,20,.34)');
-    if (alero) {
-      px(g, alero.x, alero.y, alero.w, alero.h, color);
-      px(g, alero.x, alero.y, alero.w, alero.h, 'rgba(35,25,19,.48)');
-      px(g, alero.x, alero.y, alero.w, 1, 'rgba(255,243,205,.32)');
-      px(g, alero.x, alero.y + alero.h - 1, alero.w, 1, 'rgba(30,21,16,.42)');
-    }
-    for (let i = 0; i < Math.round(desgaste * 5); i++) {
-      const largo = Math.min(3, w - 2);
-      const marcaX = x + 1 + hash3(cell.x, cell.y, 400 + i) % (w - largo);
-      const marcaY = y + 1 + hash3(cell.x, cell.y, 410 + i) % (h - 2);
-      px(g, marcaX, marcaY, largo, 1, K.shadow);
-    }
-  }
+  layer: StructureLayer = materialStructureGeometry(s), recorte = false): void {
+  paintMaterialStructure(g, s, colorDe, layer, true, recorte);
 }
 
-/** La misma planta vista desde lejos, con el borde y la pendiente de luz legibles a pocos píxeles. */
+/** El panorama conserva el contorno y el material del detalle. */
 export function paintStructureOverview(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string,
-  { tramos, piezasBajas }: StructureLayer = materialStructureGeometry(s)): void {
-  const borde = '#382b22';
+  layer: StructureLayer = materialStructureGeometry(s), recorte = false): void {
+  paintMaterialStructure(g, s, colorDe, layer, false, recorte);
+}
+
+function paintMaterialStructure(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string,
+  { tramos, piezasBajas }: StructureLayer, detalle: boolean, recorte: boolean): void {
+  const cobija = (s.faseObra?.cobijo ?? 0) > 0;
+  const borde = '#362b24';
   for (const { sombra, postes, principal } of tramos) {
     px(g, sombra.x, sombra.y, sombra.w, sombra.h, K.shadow);
     for (const { x, y, w, h } of postes) {
@@ -759,26 +750,39 @@ export function paintStructureOverview(g: CanvasRenderingContext2D, s: ExtendedS
       px(g, x + w - 1, y, 1, h, borde);
     }
   }
-
   for (const pieza of piezasBajas) pintarPiezaBaja(g, pieza, colorDe(pieza.pieza.principal), !!s.faseObra?.enRuinas);
-
-  for (const { techo: { x, y, w, h }, alero, norte, este, oeste, desgaste, principal } of tramos) {
-    const grosor = Math.min(w, h) < 8 ? 1 : 2;
-    const caraX = x + (oeste ? grosor : 0), caraY = y + (norte ? grosor : 0);
-    const caraW = w - (oeste ? grosor : 0) - (este ? grosor : 0);
-    const caraH = h - (norte ? grosor : 0);
+  for (const { techo: { x, y, w, h }, alero, norte, este, oeste, desgaste, principal, cell } of tramos) {
+    const caraX = x + Number(oeste), caraY = y + Number(norte);
+    const caraW = w - Number(oeste) - Number(este), caraH = h - Number(norte);
     const color = colorDe(principal);
-    px(g, x, y, w, h, borde);
+    if (recorte) { g.save(); g.globalAlpha *= .28; }
+    // El contraste en el perímetro deja visible la planta. Las uniones internas no añaden bordes.
+    if (norte) px(g, x, y, w, 1, borde);
+    if (oeste) px(g, x, caraY, 1, caraH, borde);
+    if (este) px(g, x + w - 1, caraY, 1, caraH, borde);
     px(g, caraX, caraY, caraW, caraH, color);
-    px(g, caraX, caraY, caraW, caraH, 'rgba(255,226,174,.22)');
-    const luz = desgaste >= .6 ? 'rgba(255,226,174,.38)' : 'rgba(255,237,193,.58)';
-    if (norte) px(g, caraX, caraY, caraW, Math.min(caraH, grosor), luz);
-    if (oeste) px(g, caraX, caraY, grosor, caraH, luz);
+    const caraLuz = cobija ? 'rgba(226,167,103,.41)' : 'rgba(255,236,194,.19)';
+    px(g, caraX, caraY, caraW, caraH, caraLuz);
+    if (norte) px(g, caraX, caraY + 1, caraW, Math.floor(caraH / 2), 'rgba(255,241,208,.26)');
+    if (alero) px(g, caraX, caraY + caraH - 2, caraW, 2, 'rgba(60,39,25,.21)');
+    const luz = desgaste >= .6 ? 'rgba(255,228,180,.40)' : 'rgba(255,240,201,.67)';
+    if (norte) px(g, caraX, caraY, caraW, 1, luz);
+    if (oeste) px(g, caraX, caraY, 1, caraH, luz);
     if (alero) {
       px(g, alero.x, alero.y, alero.w, alero.h, borde);
       px(g, caraX, alero.y, caraW, Math.max(1, alero.h - 1), color);
-      px(g, caraX, alero.y, caraW, Math.max(1, alero.h - 1), 'rgba(48,34,26,.58)');
+      px(g, caraX, alero.y, caraW, Math.max(1, alero.h - 1), cobija ? 'rgba(104,58,29,.64)' : 'rgba(48,34,26,.54)');
+      if (detalle) px(g, caraX, alero.y, caraW, 1, luz);
     }
+    if (detalle && caraW >= 4 && caraH >= 4) {
+      const largo = Math.min(3, caraW - 2);
+      for (let i = 0; i < Math.round(desgaste * 5); i++) {
+        const marcaX = caraX + 1 + hash3(cell.x, cell.y, 400 + i) % (caraW - largo - 1);
+        const marcaY = caraY + 1 + hash3(cell.x, cell.y, 410 + i) % (caraH - 2);
+        px(g, marcaX, marcaY, largo, 1, K.shadow);
+      }
+    }
+    if (recorte) g.restore();
   }
 }
 

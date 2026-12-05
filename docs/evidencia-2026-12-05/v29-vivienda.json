@@ -1,0 +1,636 @@
+{
+  "versionObservada": "V28",
+  "shaObservado": "283c6cfd",
+  "cinta": {
+    "respaldo": "cinta-20261205T150027Z-LM0CQGsn",
+    "epoca": 0,
+    "nivel": 1,
+    "primerTickSolicitado": 2096,
+    "ultimoTickSolicitado": 115105,
+    "ultimoTickLeido": 114881,
+    "muestras": 48,
+    "paso": 2400,
+    "omitidos": [],
+    "script": "scripts/analysis/vivienda-cinta.mts",
+    "parametros": [
+      "--desde",
+      "2096",
+      "--hasta",
+      "115105",
+      "--cada",
+      "2400"
+    ]
+  },
+  "reposo": {
+    "script": "scripts/analysis/reposo-guardado.mts",
+    "slot": 0,
+    "cortes": [
+      {
+        "respaldo": "world-20261204-2352.sqlite.gz",
+        "tick": 7000,
+        "fase": "night",
+        "mundo": {
+          "vecinos": 29,
+          "reposos": 3,
+          "repososConMejorCalidad": 0
+        },
+        "zonas": [
+          {
+            "z": [
+              60,
+              -124
+            ],
+            "vecinos": 0,
+            "reposos": 0,
+            "repososConMejorCalidad": 0
+          },
+          {
+            "z": [
+              104,
+              -120
+            ],
+            "vecinos": 0,
+            "reposos": 0,
+            "repososConMejorCalidad": 0
+          },
+          {
+            "z": [
+              88,
+              -80
+            ],
+            "vecinos": 0,
+            "reposos": 0,
+            "repososConMejorCalidad": 0
+          },
+          {
+            "z": [
+              8,
+              -144
+            ],
+            "vecinos": 0,
+            "reposos": 0,
+            "repososConMejorCalidad": 0
+          }
+        ]
+      },
+      {
+        "respaldo": "world-20261205-0200.sqlite.gz",
+        "tick": 55000,
+        "fase": "night",
+        "mundo": {
+          "vecinos": 115,
+          "reposos": 15,
+          "repososConMejorCalidad": 3
+        },
+        "zonas": [
+          {
+            "z": [
+              60,
+              -124
+            ],
+            "vecinos": 0,
+            "reposos": 0,
+            "repososConMejorCalidad": 0
+          },
+          {
+            "z": [
+              104,
+              -120
+            ],
+            "vecinos": 0,
+            "reposos": 0,
+            "repososConMejorCalidad": 0
+          },
+          {
+            "z": [
+              88,
+              -80
+            ],
+            "vecinos": 15,
+            "reposos": 0,
+            "repososConMejorCalidad": 0
+          },
+          {
+            "z": [
+              8,
+              -144
+            ],
+            "vecinos": 0,
+            "reposos": 0,
+            "repososConMejorCalidad": 0
+          }
+        ]
+      },
+      {
+        "respaldo": "world-20261205-0500.sqlite.gz",
+        "tick": 86200,
+        "fase": "night",
+        "mundo": {
+          "vecinos": 242,
+          "reposos": 30,
+          "repososConMejorCalidad": 7
+        },
+        "zonas": [
+          {
+            "z": [
+              60,
+              -124
+            ],
+            "vecinos": 12,
+            "reposos": 0,
+            "repososConMejorCalidad": 0
+          },
+          {
+            "z": [
+              104,
+              -120
+            ],
+            "vecinos": 15,
+            "reposos": 2,
+            "repososConMejorCalidad": 2
+          },
+          {
+            "z": [
+              88,
+              -80
+            ],
+            "vecinos": 14,
+            "reposos": 2,
+            "repososConMejorCalidad": 2
+          },
+          {
+            "z": [
+              8,
+              -144
+            ],
+            "vecinos": 1,
+            "reposos": 0,
+            "repososConMejorCalidad": 0
+          }
+        ]
+      },
+      {
+        "respaldo": "world-20261205-0600.sqlite.gz",
+        "tick": 93400,
+        "fase": "night",
+        "mundo": {
+          "vecinos": 276,
+          "reposos": 52,
+          "repososConMejorCalidad": 14
+        },
+        "zonas": [
+          {
+            "z": [
+              60,
+              -124
+            ],
+            "vecinos": 28,
+            "reposos": 6,
+            "repososConMejorCalidad": 3
+          },
+          {
+            "z": [
+              104,
+              -120
+            ],
+            "vecinos": 16,
+            "reposos": 1,
+            "repososConMejorCalidad": 0
+          },
+          {
+            "z": [
+              88,
+              -80
+            ],
+            "vecinos": 11,
+            "reposos": 1,
+            "repososConMejorCalidad": 1
+          },
+          {
+            "z": [
+              8,
+              -144
+            ],
+            "vecinos": 3,
+            "reposos": 0,
+            "repososConMejorCalidad": 0
+          }
+        ]
+      },
+      {
+        "respaldo": "world-20261205-0800.sqlite.gz",
+        "tick": 105400,
+        "fase": "night",
+        "mundo": {
+          "vecinos": 375,
+          "reposos": 76,
+          "repososConMejorCalidad": 33
+        },
+        "zonas": [
+          {
+            "z": [
+              60,
+              -124
+            ],
+            "vecinos": 64,
+            "reposos": 17,
+            "repososConMejorCalidad": 12
+          },
+          {
+            "z": [
+              104,
+              -120
+            ],
+            "vecinos": 24,
+            "reposos": 5,
+            "repososConMejorCalidad": 2
+          },
+          {
+            "z": [
+              88,
+              -80
+            ],
+            "vecinos": 4,
+            "reposos": 0,
+            "repososConMejorCalidad": 0
+          },
+          {
+            "z": [
+              8,
+              -144
+            ],
+            "vecinos": 5,
+            "reposos": 1,
+            "repososConMejorCalidad": 0
+          }
+        ]
+      },
+      {
+        "respaldo": "world-20261205-0900.sqlite.gz",
+        "tick": 110800,
+        "fase": "day",
+        "mundo": {
+          "vecinos": 442,
+          "reposos": 37,
+          "repososConMejorCalidad": 9
+        },
+        "zonas": [
+          {
+            "z": [
+              60,
+              -124
+            ],
+            "vecinos": 72,
+            "reposos": 6,
+            "repososConMejorCalidad": 3
+          },
+          {
+            "z": [
+              104,
+              -120
+            ],
+            "vecinos": 31,
+            "reposos": 0,
+            "repososConMejorCalidad": 0
+          },
+          {
+            "z": [
+              88,
+              -80
+            ],
+            "vecinos": 12,
+            "reposos": 1,
+            "repososConMejorCalidad": 0
+          },
+          {
+            "z": [
+              8,
+              -144
+            ],
+            "vecinos": 12,
+            "reposos": 1,
+            "repososConMejorCalidad": 0
+          }
+        ]
+      }
+    ],
+    "mundoNocturno": {
+      "reposos": 176,
+      "conMejorCalidad": 57
+    }
+  },
+  "zonas": [
+    {
+      "zona": {
+        "x": 60,
+        "y": -124,
+        "radioX": 20,
+        "radioY": 13
+      },
+      "obrasDistintasObservadas": 91,
+      "obrasConInicioObservado": 56,
+      "tiempoACobijo": {
+        "obras": 14,
+        "medianaLimiteInferiorTicks": 6790.5,
+        "medianaLimiteSuperiorTicks": 9190.5
+      },
+      "repososNocturnos": 23,
+      "repososNocturnosConMejorCalidad": 15,
+      "ultimoCorte": {
+        "tick": 114881,
+        "fase": "night",
+        "vecinos": 82,
+        "obras": {
+          "ruina": 49,
+          "parcialSinPiezaEnCurso": 25,
+          "vaciaSinPiezaEnCurso": 5,
+          "terminadaConCobijo": 12
+        },
+        "obrasConCobijo": 12,
+        "obrasConUsos": 54,
+        "obrasEstablesUnDia": 20,
+        "esperaSinRoca": 30,
+        "esperaConRoca": 0,
+        "esperaRocaSinDato": 0
+      }
+    },
+    {
+      "zona": {
+        "x": 104,
+        "y": -120,
+        "radioX": 20,
+        "radioY": 13
+      },
+      "obrasDistintasObservadas": 61,
+      "obrasConInicioObservado": 56,
+      "tiempoACobijo": {
+        "obras": 11,
+        "medianaLimiteInferiorTicks": 9305,
+        "medianaLimiteSuperiorTicks": 11705
+      },
+      "repososNocturnos": 8,
+      "repososNocturnosConMejorCalidad": 4,
+      "ultimoCorte": {
+        "tick": 114881,
+        "fase": "night",
+        "vecinos": 25,
+        "obras": {
+          "vaciaSinPiezaEnCurso": 21,
+          "ruina": 5,
+          "terminadaConCobijo": 11,
+          "parcialSinPiezaEnCurso": 24
+        },
+        "obrasConCobijo": 11,
+        "obrasConUsos": 14,
+        "obrasEstablesUnDia": 40,
+        "esperaSinRoca": 45,
+        "esperaConRoca": 0,
+        "esperaRocaSinDato": 0
+      }
+    },
+    {
+      "zona": {
+        "x": 88,
+        "y": -80,
+        "radioX": 20,
+        "radioY": 13
+      },
+      "obrasDistintasObservadas": 88,
+      "obrasConInicioObservado": 80,
+      "tiempoACobijo": {
+        "obras": 32,
+        "medianaLimiteInferiorTicks": 10047.5,
+        "medianaLimiteSuperiorTicks": 12447.5
+      },
+      "repososNocturnos": 3,
+      "repososNocturnosConMejorCalidad": 3,
+      "ultimoCorte": {
+        "tick": 114881,
+        "fase": "night",
+        "vecinos": 5,
+        "obras": {
+          "terminadaSinCobijo": 3,
+          "ruina": 40,
+          "parcialSinPiezaEnCurso": 25,
+          "vaciaSinPiezaEnCurso": 17,
+          "terminadaConCobijo": 3
+        },
+        "obrasConCobijo": 3,
+        "obrasConUsos": 41,
+        "obrasEstablesUnDia": 38,
+        "esperaSinRoca": 38,
+        "esperaConRoca": 4,
+        "esperaRocaSinDato": 0
+      }
+    },
+    {
+      "zona": {
+        "x": 8,
+        "y": -144,
+        "radioX": 20,
+        "radioY": 13
+      },
+      "obrasDistintasObservadas": 0,
+      "obrasConInicioObservado": 0,
+      "tiempoACobijo": {
+        "obras": 0,
+        "medianaLimiteInferiorTicks": null,
+        "medianaLimiteSuperiorTicks": null
+      },
+      "repososNocturnos": 1,
+      "repososNocturnosConMejorCalidad": 0,
+      "ultimoCorte": {
+        "tick": 114881,
+        "fase": "night",
+        "vecinos": 14,
+        "obras": {},
+        "obrasConCobijo": 0,
+        "obrasConUsos": 0,
+        "obrasEstablesUnDia": 0,
+        "esperaSinRoca": 0,
+        "esperaConRoca": 0,
+        "esperaRocaSinDato": 0
+      }
+    }
+  ],
+  "contrasteAccion": {
+    "snapshot": {
+      "tick": 110800,
+      "actions": {
+        "eat": 243,
+        "drink": 91,
+        "rest": 47,
+        "explore": 23,
+        "approach": 3,
+        "cooperate": 10,
+        "forage": 3,
+        "craft": 7,
+        "gather": 7,
+        "farm": 4,
+        "build": 3,
+        "hunt": 1,
+        "repair": 2
+      },
+      "zonas": [
+        {
+          "z": [
+            60,
+            -124
+          ],
+          "acciones": {
+            "rest": 10,
+            "forage": 2,
+            "eat": 40,
+            "drink": 17,
+            "gather": 1,
+            "craft": 1,
+            "cooperate": 1
+          }
+        },
+        {
+          "z": [
+            104,
+            -120
+          ],
+          "acciones": {
+            "drink": 6,
+            "rest": 1,
+            "cooperate": 1,
+            "eat": 21,
+            "forage": 1,
+            "gather": 1
+          }
+        },
+        {
+          "z": [
+            88,
+            -80
+          ],
+          "acciones": {
+            "drink": 5,
+            "eat": 5,
+            "rest": 1,
+            "explore": 1
+          }
+        },
+        {
+          "z": [
+            8,
+            -144
+          ],
+          "acciones": {
+            "drink": 3,
+            "eat": 7,
+            "farm": 1,
+            "rest": 1
+          }
+        }
+      ],
+      "slot": 0
+    },
+    "cinta": [
+      {
+        "tick": 110785,
+        "actions": {
+          "explore": 444
+        },
+        "zonas": [
+          {
+            "z": [
+              60,
+              -124
+            ],
+            "acciones": {
+              "explore": 73
+            }
+          },
+          {
+            "z": [
+              104,
+              -120
+            ],
+            "acciones": {
+              "explore": 30
+            }
+          },
+          {
+            "z": [
+              88,
+              -80
+            ],
+            "acciones": {
+              "explore": 12
+            }
+          },
+          {
+            "z": [
+              8,
+              -144
+            ],
+            "acciones": {
+              "explore": 12
+            }
+          }
+        ]
+      },
+      {
+        "tick": 110817,
+        "actions": {
+          "explore": 444
+        },
+        "zonas": [
+          {
+            "z": [
+              60,
+              -124
+            ],
+            "acciones": {
+              "explore": 72
+            }
+          },
+          {
+            "z": [
+              104,
+              -120
+            ],
+            "acciones": {
+              "explore": 29
+            }
+          },
+          {
+            "z": [
+              88,
+              -80
+            ],
+            "acciones": {
+              "explore": 13
+            }
+          },
+          {
+            "z": [
+              8,
+              -144
+            ],
+            "acciones": {
+              "explore": 13
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "alcance": [
+    "La acción humana en estos fotogramas V28 quedó codificada como explore. El análisis de reposo usa el estado de los respaldos SQLite y la calidad del motor sin ejecutar pasos.",
+    "El reposo se observa cuando el vecino ha llegado al objetivo. La mejora por abrigo se calcula con facilityRestQuality frente al valor al aire libre. Los recuentos por corte pueden repetir vecinos y no miden la duración de los episodios de sueño.",
+    "La mediana a cobijo se acota entre dos muestras consecutivas cuando una obra previamente observada en curso aparece por primera vez con cobijo. Los pendientes y las transiciones sin inicio observado quedan censurados.",
+    "Un día sin cambios observados en fase, huella, piezas o trabajo en curso aproxima estancamiento; no establece abandono.",
+    "Roca visible de la huella procede de las teselas L1. Que falte roca visible no implica ausencia de carga transportada ni identifica por sí solo la causa del estancamiento."
+  ],
+  "conclusion": {
+    "esperasUltimoCorte": 117,
+    "esperasSinRocaVisible": 113,
+    "sinCambiosDuranteUnDia": 98,
+    "ensayoSiguiente": "Cotejar la fuente local de roca de obras en curso, igualando semillas y presupuestos de materia y trabajo. Medir tiempo a cobijo, beneficio efectivo, quiebra por desgaste y coste de cómputo.",
+    "cambioDeReglas": false
+  }
+}

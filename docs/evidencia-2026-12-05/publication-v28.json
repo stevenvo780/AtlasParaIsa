@@ -1,0 +1,664 @@
+{
+  "release": "V28",
+  "commit": "283c6cfd521d34068816d17e280cc30a4485c09e",
+  "versionCode": "7f3eb6d",
+  "publishedAt": "2026-12-04T23:49:12-05:00",
+  "releaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v28-283c6cf",
+  "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v28-20261204-2347",
+  "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v28-20261204-2347-cinta",
+  "rulesVersion": 14,
+  "protocolVersion": 10,
+  "sqliteUserVersion": 5,
+  "snapshotFormat": "snapshot-parts-v5",
+  "tapeFormat": "CNT2 n0–n4",
+  "tapeByteLimit": 50000000000,
+  "assetJs": "/assets/index-ChIQXaNB.js",
+  "assetJsSha256": "1460103f5a942115a452fe00379afa2ac0a21262cc3d0f38edf215ca51af99fa",
+  "profile": {
+    "cpuModel": "AMD Ryzen 9 9950X3D",
+    "cpuList": "8-15,24-31",
+    "ccdL3MiB": 32,
+    "physicalCores": 8,
+    "logicalCpus": 16,
+    "owners": 16,
+    "gpuGroups": [
+      [
+        0,
+        2,
+        3,
+        4,
+        6,
+        7,
+        8,
+        10,
+        11,
+        12,
+        14,
+        15
+      ],
+      [
+        1,
+        5,
+        9,
+        13
+      ]
+    ],
+    "gpuModels": [
+      "RTX 5070 Ti",
+      "RTX 2060"
+    ],
+    "gpuAdmissionByCost": true,
+    "rebalance": true,
+    "affinityCheckedThreadsAtStartup": 38,
+    "observerOnly": true
+  },
+  "deployCheck": {
+    "repository": "/datos/workspaces/personal/AtlasParaIsa",
+    "revision": "283c6cfd521d34068816d17e280cc30a4485c09e",
+    "helperSha256": "502f6ab727ae8c00d01526026aa55fd2f46f0bd45dff4214b5534550d690da1c",
+    "dependencies": "/datos/workspaces/personal/AtlasParaIsa/node_modules",
+    "worktree": "/tmp/atlas-deploy-check.9o8nL7/worktree",
+    "startedAt": "2026-12-05T04:46:55Z",
+    "finishedAt": "2026-12-05T04:46:58.802Z",
+    "status": "passed",
+    "phase": "complete",
+    "exitCode": 0,
+    "buildExitCode": 0,
+    "smokeExitCode": 0,
+    "cleanup": true
+  },
+  "verification": {
+    "previousCodeSuitePassedByBatches": 3500,
+    "skipped": 84,
+    "profileAndDeployCasesPassed": 20,
+    "typecheck": true,
+    "canary": {
+      "estado": "ok",
+      "tick": 665,
+      "ticksPorSegundo": 78.24549291766601,
+      "segundosDesdeUltimoPaso": 0.09307436100000269,
+      "ultimoGuardado": 1796446090405,
+      "gpu": [
+        {
+          "dispositivo": 0,
+          "estado": "ok"
+        },
+        {
+          "dispositivo": 1,
+          "estado": "ok"
+        }
+      ],
+      "recargas": 0,
+      "diagnostico": {
+        "duras24h": 0,
+        "blandas24h": 0,
+        "ultimaViolacion": null,
+        "errorBitacora": null,
+        "registrosSinBitacora": 0,
+        "historialBitacora": "completo"
+      },
+      "operacion": null,
+      "epoca": 0,
+      "ultimoTickGuardado": 600,
+      "status": "ok"
+    }
+  },
+  "previousActiveRelease": {
+    "release": "V27",
+    "commit": "87f4e27d",
+    "stoppedAt": "2026-12-05T04:48:56Z",
+    "stoppedCleanly": true,
+    "lastProbe": {
+      "estado": "ok",
+      "tick": 289342,
+      "ticksPorSegundo": 2.6920093481990737,
+      "segundosDesdeUltimoPaso": 0.1823769850004464,
+      "ultimoGuardado": 1796446080873,
+      "gpu": [
+        {
+          "dispositivo": 0,
+          "estado": "ok"
+        },
+        {
+          "dispositivo": 1,
+          "estado": "ok"
+        }
+      ],
+      "recargas": 0,
+      "diagnostico": {
+        "duras24h": 0,
+        "blandas24h": 0,
+        "ultimaViolacion": null,
+        "errorBitacora": null,
+        "registrosSinBitacora": 0
+      },
+      "operacion": null,
+      "epoca": 9,
+      "ultimoTickGuardado": 289200,
+      "status": "ok"
+    },
+    "sealed": {
+      "tickDurable": 289342,
+      "healthIncidentsLogged": 8,
+      "recoveriesLogged": 8
+    },
+    "priorSystemdCounters": {
+      "MainPID": "584818",
+      "NRestarts": "1",
+      "MemoryCurrent": "9909993472"
+    },
+    "finalWorldBackup": "/mnt/Data2/respaldos-atlas-v27-20261204-1530/corte-v28-20261204-234853/world-20261204-2348.sqlite.gz",
+    "finalTapeBackupLevels1Through4": "/mnt/Data2/respaldos-atlas-v27-20261204-1530/cinta/cinta-20261205T044912Z-lv99K07N",
+    "fullOriginalTapePreservedAt": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v27-20261204-1530-cinta",
+    "rollbackEnv": "~/.config/atlas-para-isa/publicacion-v27-87f4e27.env",
+    "rollback": "Detener atlas-publico.service, sustituir publicacion-v24.env por una copia atómica del entorno de V27 y arrancar el servicio."
+  },
+  "backups": {
+    "dest": "/mnt/Data2/respaldos-atlas-v28-20261204-2347",
+    "tape": "/mnt/Data2/respaldos-atlas-v28-20261204-2347/cinta",
+    "firstWorld": "/mnt/Data2/respaldos-atlas-v28-20261204-2347/world-20261204-2352.sqlite.gz",
+    "firstTape": "/mnt/Data2/respaldos-atlas-v28-20261204-2347/cinta/cinta-20261205T045218Z-vP7h6G8X",
+    "timers": [
+      "atlas-respaldo-publico.timer",
+      "atlas-respaldo-cinta.timer"
+    ]
+  },
+  "live": {
+    "access": [
+      {
+        "name": "dominio",
+        "url": "https://atlas.humanizar.tech",
+        "html": 200,
+        "sha256": "1460103f5a942115a452fe00379afa2ac0a21262cc3d0f38edf215ca51af99fa",
+        "unauth": 401,
+        "health": {
+          "estado": "ok",
+          "tick": 1784
+        }
+      },
+      {
+        "name": "vpn",
+        "url": "https://100.64.0.1:3443",
+        "html": 200,
+        "sha256": "1460103f5a942115a452fe00379afa2ac0a21262cc3d0f38edf215ca51af99fa",
+        "unauth": 401,
+        "health": {
+          "estado": "ok",
+          "tick": 1784
+        }
+      },
+      {
+        "name": "lan",
+        "url": "https://192.168.78.211:3443",
+        "html": 200,
+        "sha256": "1460103f5a942115a452fe00379afa2ac0a21262cc3d0f38edf215ca51af99fa",
+        "unauth": 401,
+        "health": {
+          "estado": "ok",
+          "tick": 1784
+        }
+      }
+    ],
+    "publicLoginScreens": [
+      {
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        },
+        "document": 200,
+        "asset": 200,
+        "scriptHash": "1460103f5a942115a452fe00379afa2ac0a21262cc3d0f38edf215ca51af99fa",
+        "unauthorized": 401,
+        "errors": []
+      },
+      {
+        "viewport": {
+          "width": 390,
+          "height": 844
+        },
+        "document": 200,
+        "asset": 200,
+        "scriptHash": "1460103f5a942115a452fe00379afa2ac0a21262cc3d0f38edf215ca51af99fa",
+        "unauthorized": 401,
+        "errors": []
+      }
+    ],
+    "authenticatedPublicMapExercised": false,
+    "startupHealth": {
+      "estado": "ok",
+      "tick": 911,
+      "ticksPorSegundo": 138.60802427155556,
+      "segundosDesdeUltimoPaso": 0.0667466029999996,
+      "ultimoGuardado": 1796446163455,
+      "gpu": [
+        {
+          "dispositivo": 0,
+          "estado": "ok"
+        },
+        {
+          "dispositivo": 1,
+          "estado": "ok"
+        }
+      ],
+      "recargas": 0,
+      "diagnostico": {
+        "duras24h": 0,
+        "blandas24h": 0,
+        "ultimaViolacion": null,
+        "errorBitacora": null,
+        "registrosSinBitacora": 0,
+        "historialBitacora": "completo"
+      },
+      "operacion": null,
+      "epoca": 0,
+      "ultimoTickGuardado": 800,
+      "status": "ok"
+    },
+    "samples": [
+      {
+        "at": "2026-12-05T04:49:36Z",
+        "affinity": "8-15,24-31",
+        "cudaContexts": [
+          {
+            "pid": 3044343,
+            "memoryMiB": 226,
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti"
+          },
+          {
+            "pid": 3044346,
+            "memoryMiB": 88,
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060"
+          }
+        ],
+        "service": "active",
+        "restarts": 0,
+        "rssMiB": 2109,
+        "cpuPct": 489,
+        "cpuNs": 115444177000,
+        "tapeBytes": 32196455,
+        "gpuHardware": [
+          {
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti",
+            "utilizationPct": 99,
+            "memoryMiB": 12019
+          },
+          {
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060",
+            "utilizationPct": 0,
+            "memoryMiB": 293
+          }
+        ],
+        "estado": "ok",
+        "tick": 1616,
+        "ticksPorSegundo": 101.08039575058386,
+        "segundosDesdeUltimoPaso": 0.21421083700000235,
+        "ultimoGuardado": 1796446175515,
+        "gpu": [
+          {
+            "dispositivo": 0,
+            "estado": "ok"
+          },
+          {
+            "dispositivo": 1,
+            "estado": "ok"
+          }
+        ],
+        "recargas": 0,
+        "diagnostico": {
+          "duras24h": 0,
+          "blandas24h": 0,
+          "ultimaViolacion": null,
+          "errorBitacora": null,
+          "registrosSinBitacora": 0,
+          "historialBitacora": "completo"
+        },
+        "operacion": null,
+        "epoca": 0,
+        "ultimoTickGuardado": 1600,
+        "status": "ok"
+      },
+      {
+        "at": "2026-12-05T04:50:06Z",
+        "affinity": "8-15,24-31",
+        "cudaContexts": [
+          {
+            "pid": 3044343,
+            "memoryMiB": 232,
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti"
+          },
+          {
+            "pid": 3044346,
+            "memoryMiB": 90,
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060"
+          }
+        ],
+        "service": "active",
+        "restarts": 0,
+        "rssMiB": 2480,
+        "cpuPct": 566,
+        "cpuNs": 304600834000,
+        "tapeBytes": 102783985,
+        "gpuHardware": [
+          {
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti",
+            "utilizationPct": 93,
+            "memoryMiB": 12023
+          },
+          {
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060",
+            "utilizationPct": 4,
+            "memoryMiB": 295
+          }
+        ],
+        "estado": "ok",
+        "tick": 3057,
+        "ticksPorSegundo": 60.59599476167836,
+        "segundosDesdeUltimoPaso": 0.14091301999999997,
+        "ultimoGuardado": 1796446204376,
+        "gpu": [
+          {
+            "dispositivo": 0,
+            "estado": "ok"
+          },
+          {
+            "dispositivo": 1,
+            "estado": "ok"
+          }
+        ],
+        "recargas": 0,
+        "diagnostico": {
+          "duras24h": 0,
+          "blandas24h": 0,
+          "ultimaViolacion": null,
+          "errorBitacora": null,
+          "registrosSinBitacora": 0,
+          "historialBitacora": "completo"
+        },
+        "operacion": null,
+        "epoca": 0,
+        "ultimoTickGuardado": 3000,
+        "status": "ok"
+      },
+      {
+        "at": "2026-12-05T04:50:36Z",
+        "affinity": "8-15,24-31",
+        "cudaContexts": [
+          {
+            "pid": 3044343,
+            "memoryMiB": 234,
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti"
+          },
+          {
+            "pid": 3044346,
+            "memoryMiB": 92,
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060"
+          }
+        ],
+        "service": "active",
+        "restarts": 0,
+        "rssMiB": 2611,
+        "cpuPct": 583,
+        "cpuNs": 489819079000,
+        "tapeBytes": 178646334,
+        "gpuHardware": [
+          {
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti",
+            "utilizationPct": 99,
+            "memoryMiB": 12073
+          },
+          {
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060",
+            "utilizationPct": 20,
+            "memoryMiB": 297
+          }
+        ],
+        "estado": "ok",
+        "tick": 4032,
+        "ticksPorSegundo": 59.83625624221796,
+        "segundosDesdeUltimoPaso": 0.16916289799999504,
+        "ultimoGuardado": 1796446234977,
+        "gpu": [
+          {
+            "dispositivo": 0,
+            "estado": "ok"
+          },
+          {
+            "dispositivo": 1,
+            "estado": "ok"
+          }
+        ],
+        "recargas": 0,
+        "diagnostico": {
+          "duras24h": 0,
+          "blandas24h": 0,
+          "ultimaViolacion": null,
+          "errorBitacora": null,
+          "registrosSinBitacora": 0,
+          "historialBitacora": "completo"
+        },
+        "operacion": null,
+        "epoca": 0,
+        "ultimoTickGuardado": 4000,
+        "status": "ok"
+      },
+      {
+        "at": "2026-12-05T04:51:06Z",
+        "affinity": "8-15,24-31",
+        "cudaContexts": [
+          {
+            "pid": 3044343,
+            "memoryMiB": 238,
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti"
+          },
+          {
+            "pid": 3044346,
+            "memoryMiB": 94,
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060"
+          }
+        ],
+        "service": "active",
+        "restarts": 0,
+        "rssMiB": 2768,
+        "cpuPct": 595,
+        "cpuNs": 679997821000,
+        "tapeBytes": 247399596,
+        "gpuHardware": [
+          {
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti",
+            "utilizationPct": 98,
+            "memoryMiB": 12068
+          },
+          {
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060",
+            "utilizationPct": 20,
+            "memoryMiB": 299
+          }
+        ],
+        "estado": "ok",
+        "tick": 5053,
+        "ticksPorSegundo": 51.869857899769165,
+        "segundosDesdeUltimoPaso": 0.004953648000009707,
+        "ultimoGuardado": 1796446264370,
+        "gpu": [
+          {
+            "dispositivo": 0,
+            "estado": "ok"
+          },
+          {
+            "dispositivo": 1,
+            "estado": "ok"
+          }
+        ],
+        "recargas": 0,
+        "diagnostico": {
+          "duras24h": 0,
+          "blandas24h": 0,
+          "ultimaViolacion": null,
+          "errorBitacora": null,
+          "registrosSinBitacora": 0,
+          "historialBitacora": "completo"
+        },
+        "operacion": null,
+        "epoca": 0,
+        "ultimoTickGuardado": 5000,
+        "status": "ok"
+      },
+      {
+        "at": "2026-12-05T04:51:36Z",
+        "affinity": "8-15,24-31",
+        "cudaContexts": [
+          {
+            "pid": 3044343,
+            "memoryMiB": 246,
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti"
+          },
+          {
+            "pid": 3044346,
+            "memoryMiB": 94,
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060"
+          }
+        ],
+        "service": "active",
+        "restarts": 0,
+        "rssMiB": 2850,
+        "cpuPct": 600,
+        "cpuNs": 867324983000,
+        "tapeBytes": 317210231,
+        "gpuHardware": [
+          {
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti",
+            "utilizationPct": 99,
+            "memoryMiB": 12096
+          },
+          {
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060",
+            "utilizationPct": 20,
+            "memoryMiB": 299
+          }
+        ],
+        "estado": "ok",
+        "tick": 5939,
+        "ticksPorSegundo": 51.725754905189326,
+        "segundosDesdeUltimoPaso": 0.25701991000000274,
+        "ultimoGuardado": 1796446291007,
+        "gpu": [
+          {
+            "dispositivo": 0,
+            "estado": "ok"
+          },
+          {
+            "dispositivo": 1,
+            "estado": "ok"
+          }
+        ],
+        "recargas": 0,
+        "diagnostico": {
+          "duras24h": 0,
+          "blandas24h": 0,
+          "ultimaViolacion": null,
+          "errorBitacora": null,
+          "registrosSinBitacora": 0,
+          "historialBitacora": "completo"
+        },
+        "operacion": null,
+        "epoca": 0,
+        "ultimoTickGuardado": 5800,
+        "status": "ok"
+      },
+      {
+        "at": "2026-12-05T04:52:06Z",
+        "affinity": "8-15,24-31",
+        "cudaContexts": [
+          {
+            "pid": 3044343,
+            "memoryMiB": 246,
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti"
+          },
+          {
+            "pid": 3044346,
+            "memoryMiB": 96,
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060"
+          }
+        ],
+        "service": "active",
+        "restarts": 0,
+        "rssMiB": 2961,
+        "cpuPct": 607,
+        "cpuNs": 1059640063000,
+        "tapeBytes": 397555944,
+        "gpuHardware": [
+          {
+            "index": 0,
+            "model": "NVIDIA GeForce RTX 5070 Ti",
+            "utilizationPct": 99,
+            "memoryMiB": 12071
+          },
+          {
+            "index": 1,
+            "model": "NVIDIA GeForce RTX 2060",
+            "utilizationPct": 20,
+            "memoryMiB": 301
+          }
+        ],
+        "estado": "ok",
+        "tick": 6795,
+        "ticksPorSegundo": 34.33975012265144,
+        "segundosDesdeUltimoPaso": 0.15857881399997859,
+        "ultimoGuardado": 1796446319535,
+        "gpu": [
+          {
+            "dispositivo": 0,
+            "estado": "ok"
+          },
+          {
+            "dispositivo": 1,
+            "estado": "ok"
+          }
+        ],
+        "recargas": 0,
+        "diagnostico": {
+          "duras24h": 0,
+          "blandas24h": 0,
+          "ultimaViolacion": null,
+          "errorBitacora": null,
+          "registrosSinBitacora": 0,
+          "historialBitacora": "completo"
+        },
+        "operacion": {
+          "tipo": "guardando",
+          "inicio": 1796446326521,
+          "progresoEn": 1796446326521
+        },
+        "epoca": 0,
+        "ultimoTickGuardado": 6600,
+        "status": "ok"
+      }
+    ],
+    "sampleSeconds": 150,
+    "meanTicksPerSecond": 34.526666666666664,
+    "meanCpuCoresConsumed": 6.29463924,
+    "gpuObservation": "Contextos CUDA del servicio y salud de ambos brokers. El contador de lotes y el uso porcentual por proceso quedaron sin medición."
+  }
+}

@@ -5,7 +5,23 @@ estas cifras. Se actualiza en cada publicación, junto con su contrato
 `docs/evidencia-AAAA-MM-DD/publication*.json`; si este fichero y el contrato discrepan, manda
 el contrato.
 
-## Vigente (mundo nuevo V27 desde el 4 de diciembre de 2026, 15:40:19 -05, en la torre)
+## Vigente (mundo nuevo V28 desde el 4 de diciembre de 2026, 23:49:12 -05, en la torre)
+
+V28 sirve `283c6cfd` desde el worktree aislado `publico-v28-283c6cf`. El visor agrupa los objetos del suelo, distingue obras y ruinas y aplica las respuestas de cinta solo para la cámara vigente. El motor corrige los cruces antes de publicar el frente compartido y la salud recupera el historial de incidencias tras un reinicio. [Contrato de publicación](evidencia-2026-12-05/publication-v28.json) · [Revisión V28](REVISION-V28-2026-12-05.md).
+
+| Qué | Publicación V28 |
+|---|---|
+| Perfil | 16 dueños CPU fijados a `8-15,24-31`, los 8 núcleos con SMT del CCD de 32 MiB de L3 del 9950X3D. Afinidad verificada en los 38 hilos observados al inicio, incluidos ambos auxiliares CUDA. 12 dueños para la RTX 5070 Ti y 4 para la RTX 2060, con percepción por coste y rebalanceo. |
+| Acceso | Observación en dominio, VPN y LAN con el bundle `/assets/index-ChIQXaNB.js` verificado en las tres entradas. Metadatos de cinta sin sesión devuelven 401. Chromium verificó el acceso público en escritorio y móvil. |
+| Mundo y cinta | `AtlasParaIsa-anexo/mundos/v28-20261204-2347` y `v28-20261204-2347-cinta`, con la credencial de V27. Reglas 14, protocolo 10, SQLite 5 y cinta CNT2 n0–n4 con tope de 50 GB. |
+| Primera observación | En 150 segundos avanzó del paso 1.616 al 6.795, con 6.600 guardado y 34,53 pasos/s de media. El servicio consumió el equivalente a 6,29 CPU lógicas. Ambos brokers operativos y contextos CUDA verificados. Cero recuperaciones y reinicios en la ventana. |
+| Respaldos | `/mnt/Data2/respaldos-atlas-v28-20261204-2347` y su subdirectorio `cinta`. Primeras copias verificadas y timers horarios activos. |
+| Validación | El código pasó 3.500 pruebas por tandas con 84 omisiones. El perfil pasó 20 casos de configuración y despliegue, typecheck, build y smoke oficiales y un arranque aislado con ambas GPU. |
+| Vuelta a V27 | Detener `atlas-publico.service`, restaurar `publicacion-v27-87f4e27.env` sobre `publicacion-v24.env` mediante sustitución atómica y arrancar el servicio. |
+
+## Anteriores, conservados
+
+### V27 (mundo del 4 de diciembre de 2026, en la torre)
 
 V27 sirve el commit `87f4e27d` desde el worktree aislado `publico-v27-87f4e27`. Conserva las reglas 14, el protocolo 10, el perfil de 32 dueños CPU y las dos GPU, con 24 dueños asociados a la RTX 5070 Ti y 8 a la RTX 2060. Sigue en modo de observación. [Contrato de publicación](evidencia-2026-12-04/publication-v27.json) · [Revisión V27](REVISION-V27-2026-12-04.md).
 
@@ -19,7 +35,7 @@ V27 sirve el commit `87f4e27d` desde el worktree aislado `publico-v27-87f4e27`. 
 | Validación | Typecheck, build, smoke y 3.488 casos por tandas, con 84 omisiones. Tres casos pasaron en repetición controlada. Los resultados de latencia y los dos fallos de interfaz reproducidos en V26 están en el contrato. |
 | Vuelta a V26 | Detener `atlas-publico.service`, restaurar `publicacion-v26-eb88876.env` sobre `publicacion-v24.env` mediante sustitución atómica y arrancar el servicio. El mundo y la cinta originales siguen en sus rutas. |
 
-## Anteriores, conservados
+V27 cerró limpiamente a las 23:48:56 -05. Se verificó el mundo final en el paso 289.342 y la cinta n1–n4 en `/mnt/Data2/respaldos-atlas-v27-20261204-1530/cinta/cinta-20261205T044912Z-lv99K07N`. El original conserva también n0. La bitácora retuvo 8 recuperaciones del motor. El entorno de vuelta está en `publicacion-v27-87f4e27.env`.
 
 ### V26 (mundo del 3 al 4 de diciembre de 2026, en la torre)
 

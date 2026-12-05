@@ -10,6 +10,10 @@
 > sus runbooks y los bancos de un solo uso se retiraron de main y se conservan en el tag
 > `archivo/campanas-20260922`; las evidencias JSON que produjeron siguen en `docs/evidencia-2026-09-22/`.
 
+## 5 de diciembre de 2026 — candidato V28, coherencia y recuperación
+
+La [revisión V28](REVISION-V28-2026-12-05.md) registra el contraste del fotograma de V27, las pruebas de cámara y cinta bajo latencia y la reproducción del fallo de coordinación del motor.
+
 ## 4 de diciembre de 2026 — candidato V27, continuidad visual
 
 La [revisión V27](REVISION-V27-2026-12-04.md) registra el contraste de cámara sobre el respaldo del día 127 de V26, el diagnóstico de recuperación y el perfil CPU/GPU sobre la misma copia.

@@ -20,7 +20,8 @@ test('new forest visibility follows real woody sites, while mature bodies retain
   const mature:Tile={x:0,y:0,terrain:'meadow',biome:'forest',wood:12,feature:'tree',growth:1,vegetation:1,moisture:.8,food:.3};
   assert.ok(treeForm({...mature,wood:1})!.height<treeForm(mature)!.height);
   assert.ok(treeForm({...mature,growth:.1})!.height<treeForm(mature)!.height);
-  assert.equal(treeForm({...mature,vegetation:0})!.foliage,0);
+  assert.ok(treeForm({...mature,vegetation:0})!.foliage>0,'la copa sigue al crecimiento del árbol, no a la hierba');
+  assert.equal(treeForm({...mature,growth:0,vegetation:0})!.foliage,0);
   assert.deepEqual(tiles,before,'art cannot rewrite the stock distribution');
 });
 

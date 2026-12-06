@@ -172,7 +172,7 @@ export function firmaMat(mat: MatTesela | undefined, T: number | undefined, hume
   return h || 1;
 }
 
-interface FichaColor { rgb: Rgb; densidad: number }
+interface FichaColor { rgb: Rgb; densidad: number; atomos: readonly number[] }
 
 /**
  * Color y densidad de cada sustancia vista (de `WorldView.sustancias`, que trae solo las referenciadas por esa vista).
@@ -195,7 +195,7 @@ export class PaletaSustancias {
       const rgb = aPaleta(rgbDeEntero(s.prop?.color ?? 0)), densidad = s.prop?.densidad ?? 0;
       const previa = this.fichas.get(s.id);
       if (previa && previa.rgb[0] === rgb[0] && previa.rgb[1] === rgb[1] && previa.rgb[2] === rgb[2]) continue;
-      this.fichas.set(s.id, { rgb, densidad: Number.isFinite(densidad) && densidad > 0 ? densidad : 0 });
+      this.fichas.set(s.id, { rgb, densidad: Number.isFinite(densidad) && densidad > 0 ? densidad : 0, atomos: s.atomos ?? [] });
       cambio = true;
     }
     if (cambio) this.version++;
@@ -203,6 +203,8 @@ export class PaletaSustancias {
   }
 
   conoce(id: SustanciaId): boolean { return this.fichas.has(id); }
+  /** Átomos por unidad en el orden de `ELEMENTOS`; vacío si no se conoce. */
+  atomos(id: SustanciaId): readonly number[] { return this.fichas.get(id)?.atomos ?? []; }
   color(id: SustanciaId): Rgb | undefined { return this.fichas.get(id)?.rgb; }
   /** kg/L en fase condensada; `undefined` si no se conoce. */
   densidad(id: SustanciaId): number | undefined { const d = this.fichas.get(id)?.densidad; return d ? d : undefined; }

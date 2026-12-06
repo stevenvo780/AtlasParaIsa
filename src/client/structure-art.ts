@@ -729,60 +729,124 @@ export function structureCoversBody(layer: StructureLayer, x: number, foot: numb
 
 /** Pinta la forma de la cubierta como un conjunto. Los vanos quedan libres entre apoyos. */
 export function paintStructureFromPieces(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string,
-  layer: StructureLayer = materialStructureGeometry(s), recorte = false): void {
-  paintMaterialStructure(g, s, colorDe, layer, true, recorte);
+  layer: StructureLayer = materialStructureGeometry(s), recorte = false, atomosDe?: AtomosDe): void {
+  paintMaterialStructure(g, s, colorDe, layer, true, recorte, atomosDe);
 }
 
 /** El panorama conserva el contorno y el material del detalle. */
 export function paintStructureOverview(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string,
-  layer: StructureLayer = materialStructureGeometry(s), recorte = false): void {
-  paintMaterialStructure(g, s, colorDe, layer, false, recorte);
+  layer: StructureLayer = materialStructureGeometry(s), recorte = false, atomosDe?: AtomosDe): void {
+  paintMaterialStructure(g, s, colorDe, layer, false, recorte, atomosDe);
 }
 
+/** Color CSS `rgb(…)`/`#rrggbb` a componentes; lo ilegible cae a un gris cálido. */
+function rgbDeCss(color: string): [number, number, number] {
+  const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(color);
+  if (m) return [Number(m[1]), Number(m[2]), Number(m[3])];
+  const h = /^#([0-9a-f]{6})$/i.exec(color);
+  if (h) { const n = parseInt(h[1]!, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+  return [136, 128, 120];
+}
+/** Cómo se lee una cubierta: la composición manda (orgánico → tablas, silicato/carbonato → losas, hierro → teja); sin ella, el color. */
+export type TexturaCubierta = 'piedra' | 'paja' | 'tabla' | 'teja';
+export function texturaCubierta(rgb: readonly number[], atomos: readonly number[] = []): TexturaCubierta {
+  const [h = 0, c = 0, , , , si = 0, ca = 0, fe = 0] = atomos;
+  if (fe > 0) return 'teja';
+  if (si > 0 || ca > 0) return 'piedra';
+  if (c > 0 && h > 0) return rgb[0]! > 150 && rgb[1]! > rgb[2]! + 25 ? 'paja' : 'tabla';
+  const [r = 0, g = 0, b = 0] = rgb, max = Math.max(r, g, b), min = Math.min(r, g, b);
+  if (max - min < 30) return 'piedra';
+  if (r - g > 38 && r > b + 40) return 'teja';
+  return max > 150 && g > b + 25 ? 'paja' : 'tabla';
+}
+/** Velo del arquetipo sobre el color de la sustancia: la madera se lee madera aunque su ficha química sea gris azulada. */
+const VELO_TEXTURA: Record<TexturaCubierta, string> = {
+  tabla: 'rgba(150,96,52,.5)', paja: 'rgba(196,150,74,.42)', piedra: 'rgba(170,152,124,.28)', teja: 'rgba(176,92,56,.42)',
+};
+/** Andamio de una obra en montaje (madera cálida); exportado para distinguirlo en las pruebas. */
+export const ANDAMIO = 'rgba(176,122,66,.88)';
+export type AtomosDe = (principal: number) => readonly number[];
+
 function paintMaterialStructure(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string,
-  { tramos, piezasBajas }: StructureLayer, detalle: boolean, recorte: boolean): void {
-  const cobija = (s.faseObra?.cobijo ?? 0) > 0;
-  const borde = '#362b24';
+  layer: StructureLayer, detalle: boolean, recorte: boolean, atomosDe?: AtomosDe): void {
+  const { tramos, piezasBajas } = layer;
+  const cobija = (s.faseObra?.cobijo ?? 0) > 0, ruina = !!s.faseObra?.enRuinas;
+  const borde = '#2f241d';
+  // Interior en sombra bajo la cubierta: lo que separa un cobijo de una losa en el suelo.
   for (const { sombra, postes, principal } of tramos) {
-    px(g, sombra.x, sombra.y, sombra.w, sombra.h, K.shadow);
+    // Suelo cobijado: penumbra cálida que se aclara hacia fuera, sin tapar lo que hay debajo.
+    px(g, sombra.x, sombra.y, sombra.w, sombra.h, 'rgba(40,28,16,.2)');
+    px(g, sombra.x + 1, sombra.y, sombra.w - 2, Math.min(3, sombra.h), 'rgba(30,20,10,.22)');
     for (const { x, y, w, h } of postes) {
       px(g, x, y, w, h, colorDe(principal));
-      px(g, x + w - 1, y, 1, h, borde);
+      px(g, x, y, w, h, 'rgba(132,86,46,.55)');
+      px(g, x, y, 1, h, 'rgba(255,228,180,.35)');
+      px(g, x + w - 1, y, 1, h, 'rgba(47,36,29,.8)');
     }
   }
-  for (const pieza of piezasBajas) pintarPiezaBaja(g, pieza, colorDe(pieza.pieza.principal), !!s.faseObra?.enRuinas);
+  for (const pieza of piezasBajas) pintarPiezaBaja(g, pieza, colorDe(pieza.pieza.principal), ruina);
+  if (ruina && detalle) for (const pieza of piezasBajas) {
+    const { x, y, w } = pieza.rect;
+    if (hash3(pieza.pieza.x, pieza.pieza.y, 77) % 3 === 0) { px(g, x + w - 2, y - 1, 2, 1, '#5f7d45'); px(g, x + w - 1, y - 2, 1, 1, '#87a35b'); }
+  }
   for (const { techo: { x, y, w, h }, alero, norte, este, oeste, desgaste, principal, cell } of tramos) {
     const caraX = x + Number(oeste), caraY = y + Number(norte);
     const caraW = w - Number(oeste) - Number(este), caraH = h - Number(norte);
-    const color = colorDe(principal);
+    const color = colorDe(principal), textura = texturaCubierta(rgbDeCss(color), atomosDe?.(principal));
     if (recorte) { g.save(); g.globalAlpha *= .28; }
-    // El contraste en el perímetro deja visible la planta. Las uniones internas no añaden bordes.
+    // Contorno solo en el perímetro: la planta se lee entera y las uniones internas no se notan.
     if (norte) px(g, x, y, w, 1, borde);
     if (oeste) px(g, x, caraY, 1, caraH, borde);
     if (este) px(g, x + w - 1, caraY, 1, caraH, borde);
     px(g, caraX, caraY, caraW, caraH, color);
-    const caraLuz = cobija ? 'rgba(226,167,103,.41)' : 'rgba(255,236,194,.19)';
-    px(g, caraX, caraY, caraW, caraH, caraLuz);
-    if (norte) px(g, caraX, caraY + 1, caraW, Math.floor(caraH / 2), 'rgba(255,241,208,.26)');
-    if (alero) px(g, caraX, caraY + caraH - 2, caraW, 2, 'rgba(60,39,25,.21)');
-    const luz = desgaste >= .6 ? 'rgba(255,228,180,.40)' : 'rgba(255,240,201,.67)';
-    if (norte) px(g, caraX, caraY, caraW, 1, luz);
-    if (oeste) px(g, caraX, caraY, 1, caraH, luz);
+    px(g, caraX, caraY, caraW, caraH, VELO_TEXTURA[textura]);
+    if (cobija) px(g, caraX, caraY, caraW, caraH, 'rgba(214,150,84,.14)');
+    // Dos aguas: la vertiente norte recibe la luz, la sur cae en sombra; la cumbrera las separa.
+    const cumbrera = caraY + Math.max(1, Math.round(caraH * .42));
+    px(g, caraX, caraY, caraW, cumbrera - caraY, 'rgba(255,240,204,.24)');
+    px(g, caraX, cumbrera, caraW, caraY + caraH - cumbrera, 'rgba(46,28,16,.22)');
+    const fila = textura === 'paja' ? 2 : 3;
+    for (let ry = caraY + 1; ry < caraY + caraH; ry++) {
+      const luz = ry < cumbrera, k = (ry - (luz ? caraY : cumbrera)) % fila;
+      if (textura === 'paja') {
+        for (let rx = caraX; rx < caraX + caraW; rx++) if (hash3(rx, ry, 31) % 4 === 0) px(g, rx, ry, 1, 1, luz ? 'rgba(255,236,170,.42)' : 'rgba(60,40,20,.2)');
+        if (k === 0) px(g, caraX, ry, caraW, 1, luz ? 'rgba(90,60,30,.18)' : 'rgba(50,30,14,.34)');
+      } else if (k === 0) {
+        px(g, caraX, ry, caraW, 1, luz ? 'rgba(60,38,22,.22)' : 'rgba(36,22,12,.38)');
+        const paso = textura === 'tabla' ? 6 : 3, desfase = Math.floor((ry - caraY) / fila) % 2 ? Math.floor(paso / 2) : 0;
+        for (let rx = caraX + desfase; rx < caraX + caraW; rx += paso) px(g, rx, ry - (textura === 'teja' ? 1 : 0), 1, textura === 'teja' ? 2 : fila, 'rgba(36,22,12,.3)');
+      } else if (k === 1 && textura !== 'tabla') px(g, caraX, ry, caraW, 1, luz ? 'rgba(255,240,204,.3)' : 'rgba(255,240,204,.08)');
+    }
+    px(g, caraX, cumbrera - 1, caraW, 1, 'rgba(255,244,214,.55)');
+    px(g, caraX, cumbrera, caraW, 1, 'rgba(30,18,10,.45)');
+    if (norte) px(g, caraX, caraY, caraW, 1, 'rgba(255,244,214,.5)');
     if (alero) {
       px(g, alero.x, alero.y, alero.w, alero.h, borde);
       px(g, caraX, alero.y, caraW, Math.max(1, alero.h - 1), color);
-      px(g, caraX, alero.y, caraW, Math.max(1, alero.h - 1), cobija ? 'rgba(104,58,29,.64)' : 'rgba(48,34,26,.54)');
-      if (detalle) px(g, caraX, alero.y, caraW, 1, luz);
+      px(g, caraX, alero.y, caraW, Math.max(1, alero.h - 1), cobija ? 'rgba(92,50,24,.66)' : 'rgba(48,34,26,.58)');
+      for (let rx = caraX + 1; rx < caraX + caraW - 1; rx += 3) px(g, rx, alero.y, 1, Math.max(1, alero.h - 1), 'rgba(255,222,170,.22)');
+      px(g, caraX, alero.y, caraW, 1, 'rgba(255,236,196,.32)');
     }
-    if (detalle && caraW >= 4 && caraH >= 4) {
+    if (caraW >= 4 && caraH >= 4) {
+      // El desgaste abre huecos oscuros en la cubierta: se ve antes de abrir la ficha.
       const largo = Math.min(3, caraW - 2);
-      for (let i = 0; i < Math.round(desgaste * 5); i++) {
+      for (let i = 0; i < Math.round(desgaste * (detalle ? 5 : 3)); i++) {
         const marcaX = caraX + 1 + hash3(cell.x, cell.y, 400 + i) % (caraW - largo - 1);
         const marcaY = caraY + 1 + hash3(cell.x, cell.y, 410 + i) % (caraH - 2);
-        px(g, marcaX, marcaY, largo, 1, K.shadow);
+        px(g, marcaX, marcaY, largo, 1, 'rgba(22,16,10,.62)');
       }
     }
     if (recorte) g.restore();
+  }
+  // Obra en montaje: andamio de madera cálida sobre la huella (la capa delantera lo pinta una sola vez).
+  if (s.faseObra?.terminada === false && !ruina && layer.extent.foot === materialStructureGeometry(s).extent.foot) {
+    const celdas = footprintCells(s);
+    const x0 = Math.min(...celdas.map(c => c.x)) * ART + 1, x1 = (Math.max(...celdas.map(c => c.x)) + 1) * ART - 2;
+    const pieY = (Math.max(...celdas.map(c => c.y)) + 1) * ART - 3, alto = 12;
+    for (const xx of [x0, x1]) { px(g, xx, pieY - alto, 1, alto, ANDAMIO); px(g, xx, pieY - alto, 1, 1, 'rgba(234,190,124,.8)'); }
+    px(g, x0, pieY - alto, x1 - x0 + 1, 1, ANDAMIO);
+    px(g, x0, pieY - alto + 5, x1 - x0 + 1, 1, 'rgba(176,122,66,.55)');
+    for (let i = 0; i < Math.min(6, Math.floor((x1 - x0) / 4)); i++) px(g, x0 + 1 + i * 4, pieY - alto + 1 + (i % 2) * 2, 2, 1, 'rgba(234,190,124,.6)');
   }
 }
 
@@ -1217,12 +1281,17 @@ export function paintLote(g: CanvasRenderingContext2D, lote: LoteVisible, figura
     return;
   }
   if (figura.monton) {
-    // Hileras cada vez más cortas, con motas de luz deterministas: un montón suelto, no un bloque.
+    // V30: un montón de piezas sueltas con volumen: sombra al pie, cara iluminada a la izquierda, piedras de dos píxeles
+    // y silueta suave (la tinta solo en el contorno superior), en vez de hileras grises con puntas negras.
+    px(g, Math.round(ax - largo / 2), base, largo, 1, 'rgba(20,34,26,.22)');
     for (let r = 0; r < alto; r++) {
       const ancho = Math.max(1, Math.round(largo * (1 - r / (alto + 1)))), x = Math.round(ax - ancho / 2), y = base - 1 - r;
-      px(g, x - 1, y, ancho + 2, 1, hex(TINTA));
-      px(g, x, y, ancho, 1, hex(r === alto - 1 ? tono(visto, .18) : visto));
-      for (let i = 0; i < ancho; i += 2) if (hash3(x + i, y, 271) % 5 === 0) px(g, x + i, y, 1, 1, hex(tono(visto, (hash3(x + i, y, 272) & 1) ? .25 : -.25)));
+      px(g, x, y - 1, ancho, 1, hex(TINTA, r === alto - 1 ? .5 : .28));
+      for (let i = 0; i < ancho; i++) {
+        const lado = i / Math.max(1, ancho - 1), piedra = hash3((x + i) >> 1, y, 271) % 4;
+        const k = (lado < .4 ? .16 : lado > .7 ? -.2 : 0) + (piedra === 0 ? .14 : piedra === 1 ? -.12 : 0) + (r === alto - 1 ? .12 : 0);
+        px(g, x + i, y, 1, 1, hex(tono(visto, k)));
+      }
     }
     return;
   }

@@ -20,7 +20,9 @@ test('woody art requires declared stock and keeps growth, depletion and seeded v
   assert.ok(mature.height >= 28 && mature.height <= 44, 'mature canopy spans two to three 14px human bodies');
   assert.ok(treeForm({ ...tree, wood: .5 })!.height < mature.height);
   assert.ok(treeForm({ ...tree, growth: .1 })!.height < mature.height);
-  assert.equal(treeForm({ ...tree, vegetation: 0 })!.foliage, 0);
+  // V30: la copa es biomasa del árbol (su crecimiento); la hierba agotada a sus pies no lo deja sin hojas.
+  assert.ok(treeForm({ ...tree, vegetation: 0 })!.foliage > 0);
+  assert.equal(treeForm({ ...tree, growth: 0, vegetation: 0 })!.foliage, 0);
   assert.ok(treeForm(tree, .5)!.height < mature.height);
   assert.ok(treeForm(tree, .5)!.width < mature.width);
   assert.deepEqual(treeForm(tree, 0), treeForm(tree, .4), 'the biome border keeps a visible minimum form');

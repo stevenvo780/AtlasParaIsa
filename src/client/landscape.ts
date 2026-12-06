@@ -114,6 +114,11 @@ export interface VinculoMapa { id: string; peso: number; color: string }
 
 /** Píxeles de arte por tile: la resolución nativa del pixel-art. */
 const ART = 16;
+/** V30: zoom (px CSS por casilla) a partir del cual se pintan también los restos fríos menores de un kilo. */
+/** V30: lo que aún no llegó es niebla cálida y oscura, no un mar verde azulado. */
+export const NIEBLA = '#3b4233';
+export const LOTE_DETALLE_ZOOM = 36;
+export const LOTE_MASA_RESUMEN_KG = 1;
 const CHUNK_ART_TILES = 8;
 /** V24: rasters de 128×128 (64 KiB). Debe superar a los trozos visibles del nivel lejano (`FAR_CHUNK_CAP`): con menos, la LRU
  * expulsaba trozos aún visibles (lienzos de 0×0) y el bucle de dibujo moría al alejar. */
@@ -280,22 +285,22 @@ function parseColor(input: string, fallback: RGB): RGB {
 const P = {
   seaDeep: rgb(19, 62, 71),
   seaBand: rgb(24, 74, 83),
-  waterDeep: rgb(23, 88, 95),
-  water: rgb(31, 111, 116),
-  waterShallow: rgb(52, 145, 141),
-  waterGleam: rgb(140, 208, 196),
+  waterDeep: rgb(28, 92, 112),
+  water: rgb(36, 122, 134),
+  waterShallow: rgb(74, 166, 160),
+  waterGleam: rgb(176, 228, 214),
 
-  sageLow: rgb(150, 170, 124),
-  mossHigh: rgb(63, 107, 65),
-  grassLight: rgb(176, 197, 141),
-  grassDark: rgb(52, 88, 57),
+  sageLow: rgb(156, 182, 108),
+  mossHigh: rgb(72, 122, 64),
+  grassLight: rgb(196, 214, 134),
+  grassDark: rgb(52, 92, 54),
 
-  soil: rgb(168, 130, 92),
-  soilDark: rgb(138, 103, 70),
-  soilLight: rgb(196, 163, 120),
+  soil: rgb(172, 128, 84),
+  soilDark: rgb(132, 94, 62),
+  soilLight: rgb(198, 160, 112),
 
-  sand: rgb(226, 207, 164),
-  sandDark: rgb(203, 181, 137),
+  sand: rgb(232, 211, 160),
+  sandDark: rgb(208, 182, 132),
 
   shelterGround: rgb(184, 160, 124),
   hutGlow: rgb(238, 186, 108),
@@ -314,8 +319,8 @@ const P = {
   berry: rgb(180, 62, 74),
   berryLight: rgb(214, 104, 106),
 
-  stone: rgb(196, 189, 170),
-  stoneShade: rgb(158, 150, 132),
+  stone: rgb(198, 188, 166),
+  stoneShade: rgb(164, 150, 128),
 
   shadow: rgb(20, 34, 26),
   skin: rgb(226, 190, 158),
@@ -614,6 +619,7 @@ export class Landscape {
   /* V24 — coste por fotograma acotado al alejar */
   /** Sello de contenido por trozo de 8×8 (`cx:cy`): sube cuando cambia una de sus teselas o de su borde de 1 tesela. */
   private readonly chunkStamp = new Map<string, number>();
+  private fogMask: HTMLCanvasElement | null = null;
   /** Teselas (con borde) con las que se selló cada trozo de la ventana: una ventana nueva solo re-sella lo que cambió. */
   private chunkRefs = new Map<string, (Tile | undefined)[]>();
   private windowChunkKeys: string[] = [];
@@ -703,6 +709,7 @@ export class Landscape {
   private readonly densidadPorChunk = new Map<number, number>();
   private readonly conoceSustancia = (id: number): boolean => this.paleta.conoce(id);
   private readonly colorSustancia = (id: number): Rgb | undefined => this.paleta.color(id);
+  private readonly atomosSustancia = (id: number): readonly number[] => this.paleta.atomos(id);
   private mundoV23: string | undefined;
   /** V23: aire de las páginas visibles (clave «px,py») y dueño de cada página; null = la vista no lo trae. */
   private aire: Map<number, AireVisible> | null = null;
@@ -1613,11 +1620,11 @@ export class Landscape {
     const fertility = tile.fertility === undefined ? undefined : groundValue(tile.fertility), moisture = groundValue(tile.moisture);
     const cultivation = groundValue(tile.cultivation ?? 0), traffic = groundValue(tile.traffic ?? 0);
     const mineral = tile.biome === 'desert' ? P.sand : tile.biome === 'mountain' ? P.stoneShade : P.soilLight;
-    const humus = tile.biome === 'wetland' ? mix(P.soilDark, P.mossHigh, .55) : darken(P.soil, .38);
+    const humus = tile.biome === 'wetland' ? mix(P.soilDark, P.mossHigh, .55) : darken(P.soil, .26);
     const green = tile.biome === 'wetland' ? mix(P.mossHigh, P.waterShallow, .25)
       : tile.biome === 'forest' ? mix(P.mossHigh, P.sageLow, .3) : mix(P.sageLow, P.mossHigh, .32);
     // Sin fertilidad recibida, sin tinte de fertilidad: el suelo queda mineral, no una fertilidad media inventada.
-    const soil = fertility === undefined ? darken(mineral, moisture * .2) : darken(mix(mineral, humus, fertility * .72), moisture * .2);
+    const soil = fertility === undefined ? darken(mineral, moisture * .16) : darken(mix(mineral, humus, fertility * .6), moisture * .16);
     const mat = this.materiaDeTesela(tile, moisture);
     const material: GroundMaterial = {
       soil,
@@ -1711,14 +1718,37 @@ export class Landscape {
   private bakeTileBase(g: CanvasRenderingContext2D, x: number, y: number): void {
     const tile = this.tileAt(x, y);
     if (!tile) return;
-    const ox = x * ART;
-    const oy = y * ART;
     const owner = this.groundMaterial(tile), samples: GroundMaterial[] = [];
+    let unknown = 0;
     // Only the immediate 3 × 3 neighbours affect this cell and its one-pixel edges.
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const neighbour = this.terrainNeighbour(x + dx, y + dy);
+      if (!neighbour && dx * dy === 0 && dx + dy !== 0) unknown |= dx < 0 ? 1 : dx > 0 ? 2 : dy < 0 ? 4 : 8;
       samples.push(neighbour ? this.groundMaterial(neighbour) : owner);
     }
+    this.bakeTileBaseInner(g, x, y, tile, owner, samples);
+    if (unknown) this.fadeUnknownEdge(g, x, y, unknown);
+  }
+
+  /** V30: contra lo no descubierto el suelo se deshace en un borde tramado e irregular, nunca en un corte recto. */
+  private fadeUnknownEdge(g: CanvasRenderingContext2D, x: number, y: number, unknown: number): void {
+    const ox = x * ART, oy = y * ART, img = g.getImageData(ox, oy, ART, ART), d = img.data;
+    for (let by = 0; by < ART; by++) for (let bx = 0; bx < ART; bx++) {
+      let dist = ART;
+      if (unknown & 1) dist = Math.min(dist, bx); if (unknown & 2) dist = Math.min(dist, ART - 1 - bx);
+      if (unknown & 4) dist = Math.min(dist, by); if (unknown & 8) dist = Math.min(dist, ART - 1 - by);
+      if (dist >= 9) continue;
+      const wx = ox + bx, wy = oy + by, n = rnd(wx >> 2, wy >> 2, 777) * .65 + rnd(wx, wy, 778) * .35, t = dist / 9;
+      const o = (by * ART + bx) * 4;
+      if (n > t + .18) d[o + 3] = 0;
+      else if (n > t - .12) { d[o] = d[o]! * .62 + 59 * .38; d[o + 1] = d[o + 1]! * .62 + 66 * .38; d[o + 2] = d[o + 2]! * .62 + 51 * .38; }
+    }
+    g.putImageData(img, ox, oy);
+  }
+
+  private bakeTileBaseInner(g: CanvasRenderingContext2D, x: number, y: number, tile: Tile, owner: GroundMaterial, samples: GroundMaterial[]): void {
+    const ox = x * ART;
+    const oy = y * ART;
     if (owner.water && samples.every(sample => sample.water)) {
       px(g, ox, oy, ART, ART, css(P.waterDeep));
       for (let i = 0; i < 2; i++) {
@@ -1773,10 +1803,11 @@ export class Landscape {
       if (total > 0) { soilR /= total; soilG /= total; soilB /= total; leafR /= total; leafG /= total; leafB /= total; moisture /= total; }
       else { soilR = owner.soil.r; soilG = owner.soil.g; soilB = owner.soil.b; leafR = owner.leaf.r; leafG = owner.leaf.g; leafB = owner.leaf.b; moisture = owner.moisture; }
       if (sustancia) {
-        const pigmento = .28 * (1 - moisture * .2);
-        soilR = soilR * .72 + sustancia.r * pigmento;
-        soilG = soilG * .72 + sustancia.g * pigmento;
-        soilB = soilB * .72 + sustancia.b * pigmento;
+        // V30: el pigmento mineral vela el suelo (14 %); al 28 % la sílice convertía toda la tierra en barro gris.
+        const pigmento = .14 * (1 - moisture * .2);
+        soilR = soilR * .86 + sustancia.r * pigmento;
+        soilG = soilG * .86 + sustancia.g * pigmento;
+        soilB = soilB * .86 + sustancia.b * pigmento;
       }
       if (owner.mat?.emision) {
         const { calor, emision } = owner.mat;
@@ -1879,7 +1910,10 @@ export class Landscape {
         }
       }
     } else if (feature === 'flowers') {
-      for(let i=0;i<Math.max(1,Math.round((3+growth*4)*edge));i++){const fx=ox+2+Math.floor(rnd(x,y,1800+i)*12),fy=oy+3+Math.floor(rnd(x,y,1850+i)*10); px(g,fx,fy,1,2,css(P.reed));px(g,fx-1,fy-1,3,1,css(i%2?P.paper:P.berryLight));px(g,fx,fy-2,1,3,css(i%2?P.amber:P.coral));}
+      // V30: un macizo, no confeti: flores agrupadas sobre su mata, en tonos de pétalo que conviven con la hierba.
+      const n = Math.max(1, Math.round((2 + growth * 3) * edge)), cx = ox + 4 + Math.floor(rnd(x, y, 1799) * 8), cy = oy + 6 + Math.floor(rnd(x, y, 1798) * 6);
+      ellipse(g, cx, cy + 1, 3.5, 2, css(P.berryLeaf, .55));
+      for (let i = 0; i < n; i++) { const fx = cx - 3 + Math.floor(rnd(x, y, 1800 + i) * 7), fy = cy - 2 + Math.floor(rnd(x, y, 1850 + i) * 4); px(g, fx, fy, 2, 1, css(i % 3 === 0 ? mix(P.paper, P.amber, .25) : i % 3 === 1 ? mix(P.paper, P.coral, .45) : mix(P.paper, P.berryLight, .35))); px(g, fx, fy - 1, 1, 1, css(P.paper, .85)); }
     }
     if (feature === 'berries' || (!feature && tile.food > .3)) this.drawBerries(g,x,y,ox,oy,tile.food,0);
     // A reservoir, bare patch or building may retain legacy wood without a living
@@ -1888,12 +1922,18 @@ export class Landscape {
       const stock = Math.min(12, Math.round(tile.wood! * 2) / 2);
       const jx = Math.floor(rnd(x, y, 2701) * 7), jy = Math.floor(rnd(x, y, 2702) * 4);
       if (stock <= .5) px(g, ox + 1 + jx, oy + 10 + jy, 1, 1, css(P.trunk, .32));
-      else for (let i = 0; i < Math.min(3, Math.ceil(stock / 4)); i++) {
-        const width = Math.round(2 + Math.sqrt(stock / 12) * 5);
-        const rx = ox + (jx % 4) + i * 2, ry = oy + 11 + (jy % 2) + i;
-        px(g, rx + 1, ry, width, 2, css(P.trunk));
-        px(g, rx + 1, ry, width, 1, css(P.trunkLight));
-        px(g, rx, ry, 1, 2, css(P.soilLight));
+      else {
+        // V30: leña apilada (troncos con testa clara y sombra), no rayas sueltas; el tamaño sigue siendo la reserva.
+        const logs = Math.min(3, Math.ceil(stock / 4)), width = Math.round(3 + Math.sqrt(stock / 12) * 4);
+        const rx = ox + 1 + (jx % 4), ry = oy + 12 + (jy % 2);
+        ellipse(g, rx + width / 2 + 1, ry + 2.5, width / 2 + 1.5, 1.2, css(P.shadow, .22));
+        // Troncos apilados en escalera, siempre dentro de su casilla.
+        for (let i = 0; i < logs; i++) {
+          const lx = rx + i, ly = ry - i * 2;
+          px(g, lx + 1, ly, width, 2, css(mix(P.trunk, P.amberDeep, .18)));
+          px(g, lx + 1, ly, width, 1, css(mix(P.trunkLight, P.amber, .2)));
+          px(g, lx, ly, 2, 2, css(mix(P.soilLight, P.amber, .25)));
+        }
       }
     }
     if ((tile.life ?? 0) > .45 && tile.vegetation > .25) {
@@ -2229,10 +2269,10 @@ export class Landscape {
     ctx.clearRect(0, 0, cw, ch);
     this.labelCtx.setTransform(1,0,0,1,0,0); this.labelCtx.clearRect(0,0,cw,ch);
     if (tier === 'map') {
-      ctx.fillStyle = '#425f50'; ctx.fillRect(0, 0, cw, ch);
+      ctx.fillStyle = NIEBLA; ctx.fillRect(0, 0, cw, ch);
       this.drawMapChunks(ctx);
     } else {
-      if (!accelerated) { ctx.fillStyle = '#425f50'; ctx.fillRect(0, 0, cw, ch); }
+      if (!accelerated) { ctx.fillStyle = NIEBLA; ctx.fillRect(0, 0, cw, ch); }
       if (this.previewNeeded) {
         this.drawGroundPreview(ctx, CHUNK_ART_TILES,
           new Map(this.chunks.filter(chunk => chunk.canvas.width > 0).map(chunk => [chunk.key, chunk.coverage])));
@@ -2289,10 +2329,49 @@ export class Landscape {
         this.drawFar(world, people, animals, t, tier);
       }
 
+      this.featherUnknown(ctx);
       if (this.graphicsSettings.atmosphere) this.drawAmbient(cw, ch, now, light);
       else { this.effects.rain = 0; this.drawEventAccents(now); }
       this.drawOverlaysScreen(people, animals, tier);
     }
+  }
+
+  /** V30: lo no recibido se funde en la niebla. Máscara de un píxel por trozo de 8×8 casillas, escalada con suavizado:
+   *  el corte rectangular entre terreno y vacío (ventana, regiones sin datos) se convierte en un degradado de un trozo. */
+  private featherUnknown(ctx: CanvasRenderingContext2D): void {
+    if (typeof document === 'undefined') return;
+    const v = this.visibleBounds(), T = CHUNK_ART_TILES;
+    const cx0 = Math.floor(v.x0 / T) - 1, cx1 = Math.floor(v.x1 / T) + 1, cy0 = Math.floor(v.y0 / T) - 1, cy1 = Math.floor(v.y1 / T) + 1;
+    const w = cx1 - cx0 + 1, h = cy1 - cy0 + 1;
+    if (w <= 0 || h <= 0 || w * h > 40_000) return;
+    const mask = this.fogMask ??= document.createElement('canvas');
+    if (mask.width !== w || mask.height !== h) { mask.width = w; mask.height = h; }
+    const mctx = mask.getContext('2d')!, img = mctx.createImageData(w, h), d = img.data;
+    const vacio = new Uint8Array(w * h);
+    let vacios = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const tx = (cx0 + x) * T, ty = (cy0 + y) * T;
+      const hay = this.tileAt(tx + 4, ty + 4) || this.tileAt(tx, ty) || this.tileAt(tx + T - 1, ty) || this.tileAt(tx, ty + T - 1) || this.tileAt(tx + T - 1, ty + T - 1);
+      if (!hay) { vacio[y * w + x] = 1; vacios++; }
+    }
+    if (!vacios) return;
+    // El trozo vacío es niebla plena; sus vecinos con datos reciben un velo irregular para que el degradado entre en lo conocido.
+    const en = (x: number, y: number): number => x < 0 || y < 0 || x >= w || y >= h ? 0 : vacio[y * w + x]!;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let alfa = 255;
+      if (!vacio[y * w + x]) {
+        const lado = en(x - 1, y) + en(x + 1, y) + en(x, y - 1) + en(x, y + 1), esquina = en(x - 1, y - 1) + en(x + 1, y - 1) + en(x - 1, y + 1) + en(x + 1, y + 1);
+        if (!lado && !esquina) continue;
+        alfa = Math.min(200, (lado ? 120 : 60) + 25 * (lado + esquina - 1)) * (.75 + .5 * rnd(cx0 + x, cy0 + y, 779));
+      }
+      const o = (y * w + x) * 4; d[o] = 59; d[o + 1] = 66; d[o + 2] = 51; d[o + 3] = alfa;
+    }
+    mctx.putImageData(img, 0, 0);
+    const a = this.worldToScreen(cx0 * T + T / 2, cy0 * T + T / 2), b = this.worldToScreen((cx1 + 1) * T - T / 2, (cy1 + 1) * T - T / 2);
+    ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    // Los centros de píxel caen en los centros de trozo: el degradado va de un trozo vacío al vecino con datos.
+    ctx.drawImage(mask, .5, .5, w - 1, h - 1, a.x * this.dpr, a.y * this.dpr, (b.x - a.x) * this.dpr, (b.y - a.y) * this.dpr);
+    ctx.restore();
   }
 
   private sceneBounds(): ViewBounds {
@@ -2312,7 +2391,7 @@ export class Landscape {
     const selectedTile = this.selection?.kind === 'tile' ? this.selection : null;
     const far = this.cam.zoom < FAR_ZOOM; // solo en llamadas directas (pruebas): `render` usa `drawFar` lejos
     const regiones = this.activeLayers?.has('activeRegions') ? this.vivasKey : '';
-    const gridId = `${this.originX}:${this.originY}:${this.worldW}:${this.worldH}:${this.gridRevision}:${this.propsRevision}:${this.structureRevision}:${regiones}:${[...(this.activeLayers ?? [])].join(',')}:${this.layer}:${this.capaCalor ?? ''}:${far ? 'far' : 'near'}:${this.minVisibleLot()}`;
+    const gridId = `${this.originX}:${this.originY}:${this.worldW}:${this.worldH}:${this.gridRevision}:${this.propsRevision}:${this.structureRevision}:${regiones}:${[...(this.activeLayers ?? [])].join(',')}:${this.layer}:${this.capaCalor ?? ''}:${far ? 'far' : 'near'}:${this.minVisibleLot()}:${this.cam.zoom < LOTE_DETALLE_ZOOM}`;
     const sceneKey = `${gridId}:${this.sceneRevision}:${x0}:${x1}:${y0}:${y1}:${pose}:${this.cam.zoom >= DETAIL_ZOOM}:${selectedBody?.kind}:${selectedBody?.id}:${this.revelarCubiertaSeleccion}:${selectedTile?.x}:${selectedTile?.y}:${this.followedKind}:${this.followedId}`;
     // V24: el lienzo de escena (16 px/tesela sobre la ventana) solo vive en el nivel cercano.
     const sceneW = Math.max(1, this.worldW * ART), sceneH = Math.max(1, this.worldH * ART);
@@ -2518,7 +2597,11 @@ export class Landscape {
   /** Agrupa fragmentos compatibles en la misma celda. La vista conserva los lotes originales para la ficha. */
   private pushLotes(world: WorldView, dynamic: Sprite[], x0: number, x1: number, y0: number, y1: number): void {
     const ladoMinimo = this.minVisibleLot();
-    const key = `${x0}:${x1}:${y0}:${y1}:${ladoMinimo}:${this.paleta.version}`;
+    // V30: por debajo de LOTE_DETALLE_ZOOM los restos fríos de menos de un kilo no se pintan, salvo en la casilla
+    // elegida o con la capa de materia del suelo (Geología): la ficha y el recuento conservan todos los lotes.
+    const tile = this.selection?.kind === 'tile' ? this.selection : null;
+    const resumir = this.cam.zoom < LOTE_DETALLE_ZOOM && !this.activeLayers?.has('geology');
+    const key = `${x0}:${x1}:${y0}:${y1}:${ladoMinimo}:${this.paleta.version}:${resumir ? `r${tile ? `${tile.x},${tile.y}` : ''}` : ''}`;
     const cached = this.lotesDeEscena;
     if (cached?.world === world && cached.key === key) {
       for (const sprite of cached.sprites) dynamic.push(sprite);
@@ -2540,6 +2623,7 @@ export class Landscape {
     };
     const frio = (lote: LoteVisible, f: FiguraLote): void => {
       if (lado(f) < ladoMinimo) return;
+      if (resumir && lote.masa < LOTE_MASA_RESUMEN_KG && !(tile && Math.floor(lote.x) === tile.x && Math.floor(lote.y) === tile.y)) return;
       const key = cellKey(Math.floor(lote.x), Math.floor(lote.y));
       const anteriores = frios.get(key);
       if (!anteriores) frios.set(key, [{ lote, f }]);
@@ -2921,7 +3005,7 @@ export class Landscape {
     if (!ext.site && (ext.faseObra || ext.piezas?.length)) {
       if (!ext.piezas?.length) return;
       const vista = still || this.cam.zoom < DETAIL_ZOOM ? paintStructureOverview : paintStructureFromPieces;
-      vista(g, ext, colorPieza, layer, recorte);
+      vista(g, ext, colorPieza, layer, recorte, this.atomosSustancia);
       this.drawCalls++;
       if (vista === paintStructureFromPieces && !ext.faseObra?.enRuinas && ext.faseObra?.terminada !== false
         && (!layer || layer.extent.foot === materialStructureGeometry(ext).extent.foot)) paintCompactAccessories(g, ext, t, animate, true);
@@ -3239,7 +3323,8 @@ export class Landscape {
     this.reducedSpent++;
     const canvas = entry && entry.canvas.width > 0 ? entry.canvas : document.createElement('canvas');
     canvas.width = canvas.height = size;
-    const c = canvas.getContext('2d')!; c.imageSmoothingEnabled = false; c.drawImage(chunk.canvas, 0, 0, size, size);
+    // V30: reducir promediando: el muestreo al vecino más cercano cambiaba de trozo en trozo y dibujaba la rejilla de chunks.
+    const c = canvas.getContext('2d')!; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'medium'; c.drawImage(chunk.canvas, 0, 0, size, size);
     if (entry) { entry.revision = chunk.revision; entry.size = size; entry.canvas = canvas; }
     else { entry = { revision: chunk.revision, size, canvas }; cache.set(chunk.key, entry); }
     return canvas;
@@ -3257,7 +3342,7 @@ export class Landscape {
         const peso = m.mat.fracciones[i]!;
         r += color.r * peso; g += color.g * peso; b += color.b * peso; total += peso;
       }
-      if (total > 0) suelo = mix(suelo, darken(rgb(r / total, g / total, b / total), m.moisture * .2), .28);
+      if (total > 0) suelo = mix(suelo, darken(rgb(r / total, g / total, b / total), m.moisture * .2), .14);
     }
     if (m.mat?.emision) suelo = mix(suelo, m.mat.emision, m.mat.calor);
     let color = mix(suelo, m.leaf, m.cover);
@@ -4265,19 +4350,13 @@ export class Landscape {
         ctx.strokeStyle = css(P.paper, 0.95);
         ctx.lineWidth = 1.5;
         ctx.stroke();
-        this.drawChip(s.x, s.y + 14, sanitizeLabel(p.view.name, 22), P.ink, P.rule, 'meta');
+        // V30: S e I ya llevan su marcador encima; el nombre debajo solo nombra a los demás.
+        if (p.view.role !== 'S' && p.view.role !== 'I') this.drawChip(s.x, s.y + 14, sanitizeLabel(p.view.name, 22), P.ink, P.rule, 'meta');
       }
 
       if (p.view.role === 'S' || p.view.role === 'I') {
         const top = this.worldToScreen(p.x + 0.5, p.y + 0.5).y - Math.max(16, this.cam.zoom * 0.62);
-        this.drawChip(
-          s.x,
-          top,
-          p.view.role,
-          p.view.role === 'S' ? P.amberDeep : P.coralDeep,
-          p.view.role === 'S' ? P.amber : P.coral,
-          'serif',
-        );
+        this.drawRoleMarker(s.x, top, p.view.role, p.view.role === 'S' ? P.amber : P.coral, p.view.role === 'S' ? P.amberDeep : P.coralDeep);
       }
     }
     if (sel?.kind === 'animal') {
@@ -4420,6 +4499,23 @@ export class Landscape {
     const ctx = this.labelCtx;
     ctx.save(); ctx.globalAlpha = this.loadingAlpha * .85;
     this.drawChip(this.cssW / 2, this.cssH - 26, 'Explorando el terreno…', P.ink, P.rule, 'meta');
+    ctx.restore();
+  }
+
+  /** V30: un solo marcador cálido para S e I: medallón con la inicial y una punta que señala el cuerpo. */
+  private drawRoleMarker(cx: number, cy: number, role: string, fill: RGB, deep: RGB): void {
+    const ctx = this.labelCtx, r = 9;
+    const x = clamp(Math.round(cx), r + 2, Math.max(r + 2, this.cssW - r - 2)), y = clamp(Math.round(cy), r + 2, Math.max(r + 2, this.cssH - r - 8));
+    ctx.save();
+    ctx.shadowColor = 'rgba(18,28,20,.45)'; ctx.shadowBlur = 4; ctx.shadowOffsetY = 1;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.moveTo(x - 4, y + r - 2); ctx.lineTo(x, y + r + 5); ctx.lineTo(x + 4, y + r - 2); ctx.closePath();
+    ctx.fillStyle = css(deep); ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.beginPath(); ctx.arc(x, y, r - 1.5, 0, Math.PI * 2); ctx.fillStyle = css(fill); ctx.fill();
+    ctx.beginPath(); ctx.arc(x - 2, y - 3, r - 5, Math.PI, Math.PI * 1.75); ctx.strokeStyle = css(P.paper, .55); ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.font = '700 12px ui-serif, Georgia, "Times New Roman", serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = css(P.paper); ctx.fillText(role, x, y + .5);
     ctx.restore();
   }
 

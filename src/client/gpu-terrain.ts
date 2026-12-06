@@ -112,7 +112,7 @@ export class GpuTerrain {
     const width = Math.round(camera.width * camera.dpr), height = Math.round(camera.height * camera.dpr);
     if (this.canvas.width !== width) this.canvas.width = width;
     if (this.canvas.height !== height) this.canvas.height = height;
-    gl.viewport(0, 0, width, height); gl.clearColor(66/255,95/255,80/255,1); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.viewport(0, 0, width, height); gl.clearColor(59/255,66/255,51/255,1); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(this.program); gl.uniform2f(this.viewport, width, height);
     for (const chunk of chunks) {
       const x = Math.round((camera.width/2 + (chunk.x-camera.x)*camera.zoom)*camera.dpr);

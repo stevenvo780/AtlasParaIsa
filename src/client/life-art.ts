@@ -23,7 +23,8 @@ export function treeForm(tile: Tile, edgeFraction = 1): TreeForm | null {
     // Mature forms retain roughly 2–3 standing human heights (14 art pixels).
     height: Math.round(Math.min(44, 12 + Math.round(stock * (15 + growth * 14 + (kind === 'pine' ? 3 : variant)) / 2) * 2) * edge),
     width: Math.round((6 + Math.round(stock * (5 + vegetation * 7) / 3) * 3) * edge),
-    foliage: Math.round(growth * vegetation * 3),
+    // V30: la copa es biomasa del propio árbol (su crecimiento), no la hierba que queda a sus pies.
+    foliage: growth < .05 ? 0 : Math.max(1, Math.round((growth * .7 + stock * .3) * 3)),
     variant,
   };
 }
@@ -37,7 +38,7 @@ export function paintTree(g: CanvasRenderingContext2D, form: TreeForm, pose = 1)
   const base = 44, top = base - form.height, sway = pose - 1;
   const trunk = form.height >= 30 ? 3 : 2, center = 16 + sway;
   const half = form.width / 2, crown = Math.round(form.height * [ .60, .55, .67, .58 ][form.variant]!);
-  const palettes = [['#294a39','#48734b','#81a965'],['#344f38','#648153','#a3b776'],['#2c4944','#4f7661','#92ae78'],['#3e4c32','#778552','#afba76']];
+  const palettes = [['#2a5132','#4c8240','#8fbd5c'],['#3a5a2e','#6f9244','#b4c86a'],['#25503f','#468458','#88be72'],['#4a5a2a','#83953f','#c3c56a']];
   const [dark, mid, light] = palettes[form.variant]!;
   oval(16, 45, Math.min(8, half), 1.5, '#14221a24');
   block(16 - Math.floor(trunk / 2), top + crown * .5, trunk, form.height - crown * .5, '#69533e');
@@ -82,20 +83,24 @@ export function paintTree(g: CanvasRenderingContext2D, form: TreeForm, pose = 1)
     block(center - 1, top, 2, 7, light!);
     for (let y = top + 12; y < base - 2; y += 4) block(15, y, 3, 1, '#795d42');
   } else {
-    const cy = top + crown * .53, spread = .7 + form.foliage * .1;
-    const broad = form.variant === 0 ? 1.2 : form.variant === 3 ? .85 : 1;
-    const split = form.variant === 2;
-    // Forks and unequal crown lobes vary by seeded habitat form, without adding another resource.
+    // Copa frondosa por racimos: sombra cálida abajo a la derecha, luz arriba a la izquierda, borde oscuro que la recorta del suelo.
+    const cy = top + crown * .5, spread = .78 + form.foliage * .09;
+    const broad = form.variant === 0 ? 1.18 : form.variant === 3 ? .9 : 1;
     for (const side of [-1, 1]) {
       const length = 3 + form.variant % 2;
-      for (let i = 0; i < length; i++) block(16 + side * i, top + crown + length - i * 2, 2, 3, '#795f43');
+      for (let i = 0; i < length; i++) block(16 + side * i, top + crown + length - i * 2, 2, 3, '#6e5238');
     }
-    oval(center, cy + crown * .23, half * spread * broad, crown * .38, dark!);
-    oval(center - half * .34, cy + (split ? -crown * .12 : crown * .04), half * .7 * spread, crown * .41, mid!);
-    oval(center + half * .4, cy + (split ? crown * .19 : -crown * .04), half * .62 * spread, crown * .35, mid!);
-    oval(center - half * .3, cy - crown * .28, half * .51 * spread, crown * .24, light!);
-    if (split || form.variant === 1) oval(center + half * .43, cy - crown * .04, half * .4 * spread, crown * .19, light!);
-    for (let i = 0; i < 3; i++) block(center - half * .5 + i * 3, cy - crown * .19 + (form.variant + i) % 3, 2, 1, light!);
+    const rx = half * spread * broad, ry = crown * .46;
+    const lobes: [number, number, number][] = [[-.52, .12, .62], [.5, .16, .6], [0, -.28, .66], [-.28, -.05, .58], [.3, -.12, .56], [0, .3, .62]];
+    const used = lobes.slice(0, 3 + form.foliage + (form.variant & 1));
+    oval(center + 1, cy + ry * .22 + 1, rx * 1.02, ry * .92, '#16261c');
+    for (const [dx, dy, r] of used) oval(center + dx * rx, cy + dy * ry, rx * r + 1, ry * r + 1, '#1c3324');
+    for (const [dx, dy, r] of used) oval(center + dx * rx, cy + dy * ry + 1, rx * r, ry * r, dark!);
+    for (const [dx, dy, r] of used) oval(center + dx * rx - 1, cy + dy * ry - 1, rx * r * .82, ry * r * .78, mid!);
+    for (const [dx, dy, r] of used.slice(0, form.foliage + 1)) oval(center + dx * rx - rx * r * .3, cy + dy * ry - ry * r * .35, rx * r * .42, ry * r * .36, light!);
+    const glint = form.variant === 1 ? '#d8d88e' : '#c4d98a';
+    for (let i = 0; i < 2 + form.foliage; i++) block(center - rx * .55 + ((i * 7 + form.variant * 3) % Math.max(3, Math.round(rx * 1.1))), cy - ry * .55 + (i * 5 % Math.max(2, Math.round(ry * .8))), 1, 1, glint);
+    block(center + rx * .25, cy + ry * .45, 2, 1, '#14231a');
   }
 }
 

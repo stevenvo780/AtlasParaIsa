@@ -65,6 +65,13 @@ test('un carnívoro aprovecha carroña accesible de la celda vecina aunque haya 
   assert.equal(d.tx, -1);
 });
 
+test('la carroña para un tránsito basta aunque una presa viva rinda más carne', () => {
+  const celdas = [celda({}), celda({ x: -3, d: 3, celda: 1, carronaJ: 7e6 })];
+  const d = elegirFaunaV23(yo(4), percepcion([congenere(1)], celdas), azarFijo(), decisionVacia());
+  assert.equal(d.accion, 'graze');
+  assert.equal(d.tx, -3);
+});
+
 // ── El mordisco: lo que abarca la boca que muerde ─────────────────────────────────────────────────────────────
 
 test('un mordisco arranca como mucho la boca de quien muerde y el trozo cae en su celda', () => {

@@ -235,7 +235,7 @@ export const GEN = {
 export const GENES_FAUNA = 11;
 
 // ── Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí ─────────────────────
-import { HUELLA_FORMA, AREA_CELDA, VELOCIDAD_L0, VELOCIDAD_EXPONENTE, RADIO_VISTA_MIN, RADIO_VISTA_GEN, ALARMA_CALMA, OLVIDO_HABITUACION, DISTANCIA_CRUCE, CAPACIDAD_DIGESTIVO } from '../../shared/naturaleza.js';
+import { HUELLA_FORMA, AREA_CELDA, VELOCIDAD_L0, VELOCIDAD_EXPONENTE, RADIO_VISTA_MIN, RADIO_VISTA_GEN, ALARMA_CALMA, OLVIDO_HABITUACION, DISTANCIA_CRUCE, CAPACIDAD_DIGESTIVO, TASA_INGESTA, TRANSITO_TICKS } from '../../shared/naturaleza.js';
 export { HUELLA_FORMA, AREA_CELDA, VELOCIDAD_L0, VELOCIDAD_EXPONENTE, RADIO_VISTA_MIN, RADIO_VISTA_GEN, ALARMA_CALMA, OLVIDO_HABITUACION, DISTANCIA_CRUCE };
 
 const sat01 = (n: number): number => n < 0 ? 0 : n > 1 ? 1 : n;
@@ -288,7 +288,7 @@ export interface AgenteVisto {
 export interface CeldaVista {
   celda: number; x: number; y: number; d: number;
   comida: number;     // campo `comida` (unidades de la vista heredada)
-  carronaJ?: number;  // energía de la carroña inspeccionada en una celda vecina propia
+  carronaJ?: number;  // energía de la carroña inspeccionada en una celda propia
   agua: number;       // agua que se puede beber estando en esta celda (la suya o la de una vecina de agua)
   habitable: boolean; // terreno de su medio (tierra o agua)
   libre: number;      // m² libres para la huella (AREA_CELDA − Σ huellas de quien estaba en ella)
@@ -401,12 +401,15 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
   }
   // Solo quien digiere mejor la carne que el pasto caza o antepone la carroña al pasto que ve.
   const carnivoro = prefiereCarne(carn, yo.jPorKgCarne, p.jPorKgPasto);
+  // En lo que dura un tránsito solo puede tragar esta ración. Cuando hay carroña para
+  // cubrirla, la energía del resto de una presa viva no justifica dejar esa comida.
+  const racionCarneJ = yo.jPorKgCarne * carn * Math.min(CAPACIDAD_DIGESTIVO * yo.masa, TASA_INGESTA * yo.masa ** 0.75 * TRANSITO_TICKS);
   let jCarrona = carnivoro || pasto < 0 ? p.carronaJ * carn : 0;
   let carrona: CeldaVista | undefined;
   if (carnivoro) for (let i = 0; i < p.nCeldas; i++) {
     const cv = p.celdas[i]!;
-    if (cv.d !== 1 || !cv.habitable || cv.libre < miHuella) continue;
-    const j = (cv.carronaJ ?? 0) * carn - C_MOVER * yo.masa;
+    if (!(cv.d > 0 && cv.carronaJ && cv.habitable && cv.libre >= miHuella)) continue;
+    const j = cv.carronaJ * carn - C_MOVER * yo.masa * cv.d;
     if (j > jCarrona) {
       jCarrona = j;
       carrona = cv;
@@ -439,7 +442,7 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
     out.accion = 'drink'; out.tx = cv.x; out.ty = cv.y;
     out.razon = 'La sed lo lleva al agua que percibe.';
   } else if (vComer > 0 && vComer >= vCriar) {
-    if (jCarrona >= jPasto && jCarrona >= jPresa && jCarrona > 0) {
+    if (jCarrona >= jPasto && jCarrona >= Math.min(jPresa, racionCarneJ) && jCarrona > 0) {
       out.accion = 'graze';
       if (carrona) { out.tx = carrona.x; out.ty = carrona.y; }
       out.razon = carrona ? 'Va a comer la carroña que percibe cerca.' : 'Come la carne que hay donde está.';

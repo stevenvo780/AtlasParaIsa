@@ -426,7 +426,7 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
       cv.celda = celda; cv.x = x; cv.y = y; cv.d = Math.sqrt(d2);
       cv.habitable = habitableEn(codigo, acuatico);
       cv.comida = pastoEn(cols, e, celda);
-      cv.carronaJ = buscaCarrona && d2 === 1 && cv.habitable ? energiaCarrona(c, e, celda) : 0;
+      cv.carronaJ = buscaCarrona && d2 > 0 && cv.habitable ? energiaCarrona(c, e, celda) : 0;
       cv.agua = cv.habitable ? Math.max(aguaPotable(c, e, cols, celda), aguaVecina(c, e, cols, x, y, celda)) : 0;
       if (acuatico && cv.habitable) cv.agua = Math.max(cv.agua, aguaAbierta(c, e, celda));
       cv.libre = AREA_CELDA - (e.ocupacion.get(celda) ?? 0) + (celda === miCelda ? miHuella : 0);

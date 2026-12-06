@@ -56,7 +56,8 @@ test('no se abre otra obra mientras haya una sin terminar a la vista', () => {
   // Quien está junto a la obra sin terminar recibe esa obra como oportunidad, no una nueva en otra celda.
   const oportunidad = constructionOpportunity(mundo, persona);
   assert.ok(oportunidad);
-  const objetivo = oportunidad.target;
+  const objetivo = oportunidad.target!;
+  assert.ok(objetivo);
   assert.ok(Math.hypot(objetivo.x - primera.x, objetivo.y - primera.y) < 1.5, 'la oportunidad apunta a la obra abierta');
   void c;
 });

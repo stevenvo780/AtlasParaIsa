@@ -1091,7 +1091,8 @@ export function explorationTarget(world: World, person: Person, tiles: Tile[], c
     const rawTraffic = fast && cell >= 0 ? fast.trafficArr[cell]! : undefined;
     const traffic = fast && cell >= 0 ? (rawTraffic === rawTraffic ? rawTraffic! : 0) : (t.traffic ?? 0);
     // Lo que se ve en la celda: cada recurso aporta hasta su peso al saturar, para no arrastrar a todos al mismo punto.
-    const gradiente = Math.min(1, lee(dwArr, cell, t.drinkingWater) / 0.1) * 0.9 + Math.min(1, lee(foodArr, cell, t.food) / 0.2) * 0.5
+    // Los gradientes son parte del motivo de novedad (curiosidad por lo que se ve): sin él, la ablación deja solo rumbo y compañía.
+    const gradiente = !novelty ? 0 : Math.min(1, lee(dwArr, cell, t.drinkingWater) / 0.1) * 0.9 + Math.min(1, lee(foodArr, cell, t.food) / 0.2) * 0.5
       + Math.min(1, lee(vegArr, cell, t.vegetation) / 0.5) * 0.3 + Math.min(1, ((t.wood ?? 0) + (t.stone ?? 0)) / 4) * 0.3;
     // La inercia mide el ángulo con el rumbo, no la proyección: la proyección favorece las celdas más lejanas de la
     // cuadrícula (los ejes, a distancia 6 exacta) y vuelve a dibujar la cruz.

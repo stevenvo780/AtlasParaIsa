@@ -10,9 +10,10 @@ import {
 } from '../src/shared/naturaleza.js';
 import { balanceConservacion, paramsDeEncender } from '../scripts/lab/encender.mjs';
 import { createWorld, stepWorld, TICKS_PER_DAY } from '../src/world/index.js';
+import { syncFauna } from '../src/world/animals.js';
 import { beber, crecer, funcionVitalFauna, fundarCuerpo, ingerirSelecto, masaDe, metabolizar, vistaCuerpo } from '../src/world/materia/cuerpo.js';
-import { lotesDeCelda, sustanciasDe } from '../src/world/materia/ley-mundo.js';
-import { Rol } from '../src/world/materia/tipos.js';
+import { aguaAbiertaDeCelda, aguaPotableDeCelda, lotesDeCelda, sustanciasDe } from '../src/world/materia/ley-mundo.js';
+import { Parte, Rol } from '../src/world/materia/tipos.js';
 import { ctxMateriaDe } from '../src/world/motor/acceso.js';
 import { duenoSi } from '../src/world/motor/contexto.js';
 import { DATO_GOLPEAR } from '../src/world/motor/contratos.js';
@@ -82,6 +83,51 @@ test('un mordisco arranca como mucho la boca de quien muerde y el trozo cae en s
   const perdido = antes - masaDe(c, presa.cuerpo);
   assert.ok(perdido > 0 && perdido <= boca * 1.05, `arrancó ${perdido} kg con una boca de ${boca} kg`);
   if (celdaCazador >= 0) assert.ok(cadaveres() - enCelda > 0, 'el trozo queda donde está quien muerde');
+  assert.equal(balanceConservacion(mundo)?.ok, true);
+});
+
+test('un herbívoro terrestre bebe desde la orilla y debita la lámina de agua que percibe', () => {
+  const mundo = createWorld(71001, paramsDeEncender({ regimen: 'abierto', hasta: 'fauna' }));
+  const animal = mundo.animals.find(a => a.species === 'hare');
+  assert.ok(animal);
+  const x = 2, y = 2;
+  const alrededor = mundo.tiles.filter(t => Math.abs(t.x - x) + Math.abs(t.y - y) <= 1);
+  assert.equal(alrededor.length, 5);
+  for (const t of alrededor) {
+    const agua = t.x === x + 1;
+    t.terrain = agua ? 'water' : 'meadow';
+    t.biome = agua ? 'ocean' : 'grassland';
+    t.drinkingWater = 0;
+    t.feature = undefined;
+  }
+  Object.assign(animal, { x, y, target: { x, y }, hunger: 0, thirst: 0.9 });
+  mundo.animals = [animal];
+  syncFauna(mundo.tiles, mundo.animals);
+  stepWorld(mundo);
+  assert.ok(animal.cuerpo);
+  assert.deepEqual({ x: animal.x, y: animal.y }, { x, y });
+
+  const c = ctxMateriaDe(mundo), { H2O } = sustanciasDe(c);
+  const lamina = aguaAbiertaDeCelda(c, c.terreno.celda(x + 1, y));
+  assert.ok(lamina >= 0);
+  assert.ok(alrededor.every(t => aguaPotableDeCelda(c, c.terreno.celda(t.x, t.y)) === 0));
+  const { digestivo, reserva } = animal.cuerpo, apartado = c.materia.nuevo(Rol.Objeto, -1, 0);
+  for (const desde of [digestivo, reserva]) {
+    c.materia.moverParte(desde, apartado, { parte: Parte.Exacta, esp: H2O, cuantos: c.materia.cuantos(desde, H2O), kappa: null });
+  }
+  const antes = c.materia.cuantos(lamina, H2O);
+  mundo.tick++;
+  leyFauna.F2!(c);
+  leyFauna.F3!(c);
+  leyFauna.F4!(c);
+  leyFauna.F5!(c);
+
+  assert.equal(animal.action, 'drink');
+  assert.deepEqual(animal.target, { x, y });
+  assert.deepEqual({ x: animal.x, y: animal.y }, { x, y });
+  const bebido = c.materia.cuantos(digestivo, H2O);
+  assert.ok(bebido > 0);
+  assert.equal(antes - c.materia.cuantos(lamina, H2O), bebido);
   assert.equal(balanceConservacion(mundo)?.ok, true);
 });
 

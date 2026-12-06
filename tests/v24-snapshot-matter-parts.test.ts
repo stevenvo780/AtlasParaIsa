@@ -69,7 +69,7 @@ test('VMPT retiene partes de los tres slots y conserva bytes, SHA de agenda, nul
   let vigenteLeido: ReturnType<SnapshotMatterParts['decode']>;
   try { vigenteLeido = parts.decode(vigente, sinSustancias); }
   finally { globalThis.Uint8Array = Uint8ArrayReal; prepare.mock.restore(); }
-  assert.equal(lecturas.mock.callCount(), preparado.partes.length);
+  assert.equal(lecturas.mock.callCount(), SnapshotMatterParts.references(vigente).length);
   assert.equal(vigenteLeido.digest, preparado.digest);
   assert.ok(vigenteLeido.materia);
   const paginas = vigenteLeido.materia.paginas;
@@ -138,4 +138,59 @@ test('VMPT rechaza partes ausentes, corruptas o reordenadas y verifica el CRC de
   assert.throws(() => parts.decode(alterado, sinSustancias), /CRC32/);
   db.exec('RELEASE prueba');
   db.exec('COMMIT');
+});
+
+test('VMPT2 conserva el VMAT exacto y rechaza partes Zstd alteradas o con longitud falsa', t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  const parts = new SnapshotMatterParts(db);
+  const actual = { ...materia(4), registro: Buffer.alloc(200_000, 23) };
+  const canonico = codificarCheckpoint(actual);
+  const preparado = SnapshotMatterParts.prepare(actual, 96 * 1024);
+  // Los cambios después de preparar no pueden alterar los BLOB ni su SHA.
+  actual.registro.fill(19);
+  actual.sustancias.fill(0);
+  db.exec('BEGIN IMMEDIATE');
+  SnapshotMatterParts.install(db);
+  const body = parts.write(preparado);
+  const vista = new DataView(body.buffer);
+  const cabecera = 48, entrada = 36, marcaZstd = 0x8000_0000;
+  assert.equal(vista.getUint32(4, true), 2);
+  assert.equal(preparado.digest, sha(canonico));
+  assert.equal(parts.verify(body), preparado.digest);
+  assert.deepEqual(codificarCheckpoint(parts.decode(body, sinSustancias).materia!), canonico);
+  assert.deepEqual(parts.write(preparado), body);
+
+  const referencias = SnapshotMatterParts.references(body);
+  const leer = db.prepare('SELECT body FROM snapshot_matter_parts WHERE digest=?');
+  assert.equal(preparado.bytesAlmacenados, body.length + referencias.reduce((total, digest) =>
+    total + (leer.get(digest)!.body as Uint8Array).length, 0));
+  const tramas = referencias.map((_, indice) => cabecera + entrada * indice)
+    .filter(pos => vista.getUint32(pos, true) >= marcaZstd);
+  assert.equal(tramas.length, 2);
+  const [posicion, segunda] = tramas;
+  const digest = referencias[(posicion! - cabecera) / entrada]!;
+  const almacenado = leer.get(digest)!.body as Uint8Array;
+  assert.equal(sha(almacenado), digest);
+  assert.ok(almacenado.length < 1024);
+
+  db.exec('SAVEPOINT datos');
+  almacenado[almacenado.length - 1] ^= 1;
+  db.prepare('UPDATE snapshot_matter_parts SET body=? WHERE digest=?').run(almacenado, digest);
+  assert.throws(() => parts.verify(body), /parte de materia.*SHA-256/);
+  assert.throws(() => parts.write(preparado), /retenida no coincide/);
+  db.exec('ROLLBACK TO datos');
+
+  const ilegible = Uint8Array.of(1, 2, 3, 4), ilegibleDigest = sha(ilegible);
+  db.prepare('INSERT INTO snapshot_matter_parts VALUES (?,?)').run(ilegibleDigest, ilegible);
+  const corrupto = body.slice();
+  corrupto.set(Buffer.from(ilegibleDigest, 'hex'), posicion! + 4);
+  assert.throws(() => parts.verify(corrupto), /trama Zstd inválida/);
+
+  const falso = body.slice(), falsoVista = new DataView(falso.buffer);
+  // Mantiene la longitud total del manifiesto. La salida supera el límite de la primera parte.
+  falsoVista.setUint32(posicion!, vista.getUint32(posicion!, true) - 1, true);
+  falsoVista.setUint32(segunda!, vista.getUint32(segunda!, true) + 1, true);
+  assert.throws(() => parts.verify(falso), /trama Zstd inválida/);
+  db.exec('ROLLBACK');
 });

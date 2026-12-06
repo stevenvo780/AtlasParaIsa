@@ -753,6 +753,11 @@ function guardar(store: Store, { corte, solapado, pruebaCabeza, tokenAutorizacio
         revocarEstadoBase(estadoBase);
       }
     }
+    if (perfilarFases || process.env.CARTA_CRONOMETRAR_GUARDADO === '1') {
+      console.info('BANCO_SAVE ' + JSON.stringify({
+        tick: identidad.tick, materializar: materializado.tiempo, guardar: guardado.tiempo, fases,
+      }));
+    }
     return { tipo: 'confirmado', guardado: {
       ...identidad, guardadoEn: Date.now(), snapshotBytes: store.lastSnapshotBytes, cronica: world.chronicleJournal,
       historia: world.history, tecnologia: world.technology, tecnologiaRemotaEquivalente, bajas,

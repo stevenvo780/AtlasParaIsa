@@ -18,18 +18,23 @@ const blob = (store: Store, slot = 0): Uint8Array =>
   (store.db.prepare('SELECT body FROM main.snapshot_matter WHERE slot=?').get(slot) as { body: Uint8Array }).body;
 const firma = (bytes: Uint8Array): string => Buffer.from(bytes.subarray(0, 4)).toString('ascii');
 
-test('la parte retenida exige igualdad exacta aunque conserve su clave SHA-256', () => {
+test('la parte retenida exige igualdad exacta aunque conserve su clave SHA-256', async () => {
   const db = new DatabaseSync(':memory:');
   try {
     db.exec('BEGIN IMMEDIATE');
     SnapshotMatterParts.install(db);
-    const body = Buffer.alloc(16, 23), digest = sha(body);
-    const preparado = { digest, longitud: body.length, partes: [{ digest, bytes: body.length, body }] };
     const partes = new SnapshotMatterParts(db);
-    const manifiesto = partes.write(preparado);
-    assert.deepEqual(partes.write(preparado), manifiesto);
-    db.prepare('UPDATE snapshot_matter_parts SET body = zeroblob(?) WHERE digest = ?').run(body.length, digest);
-    assert.throws(() => partes.write(preparado), /retenida no coincide/);
+    const mundo = createWorld(7, paramsDeEncender({ regimen: 'abierto', hasta: 'materia' }));
+    const motor = crearMotor(mundo, unSoloDueno(7));
+    try {
+      motor.paso([]);
+      const preparado = SnapshotMatterParts.prepare(motor.instantanea().materia!);
+      const manifiesto = partes.write(preparado);
+      assert.deepEqual(partes.write(preparado), manifiesto);
+      const digest = SnapshotMatterParts.references(manifiesto)[0]!;
+      db.prepare('UPDATE snapshot_matter_parts SET body = zeroblob(length(body)) WHERE digest = ?').run(digest);
+      assert.throws(() => partes.write(preparado), /retenida no coincide/);
+    } finally { await motor.cerrar(); }
   } finally { db.close(); }
 });
 

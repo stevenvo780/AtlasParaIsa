@@ -2456,7 +2456,7 @@ export class Store {
       }
       cerrarFase?.('empaquetarYEscribirSnapshot');
       // El cierre transaccional publica los manifiestos y recolecta huérfanos.
-      // Si hay partes de materia, también vuelve a cotejar su SHA al insertarlas.
+      // Los bytes preparados se cotejan con cada parte cuyo SHA ya existe en SQLite.
       this.db.prepare('INSERT OR REPLACE INTO snapshots VALUES (0,?,?,?)').run(body, bodyDigest, Date.now());
       if (complete) {
         if (matterParts) {
@@ -2514,7 +2514,7 @@ export class Store {
       this.cabezaCompletaEscritaSinAgenda = certificada;
       if (cabezaAdmitida) this.cabezaInicialReutilizada = true;
       cerrarFase?.('commit');
-      if (complete) this.lastSnapshotBytes = written!.bytes + (matterParts?.longitud ?? matterBody?.byteLength ?? 0);
+      if (complete) this.lastSnapshotBytes = written!.bytes + (matterParts?.bytesAlmacenados ?? matterBody?.byteLength ?? 0);
       // Confirmado: el slot 0 es ahora este cuerpo, escrito y verificado por esta misma
       // conexión, así que la rotación de respaldos se reanuda en el guardado siguiente.
       this.slot0Readable = true;

@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { crc32 } from 'node:zlib';
+import { constants as zstd, crc32, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import { codificarCheckpointEnTramos, decodificarCheckpoint, decodificarCheckpointEnTramos } from '../world/materia/checkpoint.js';
 import type { MateriaCheckpoint, Sustancia } from '../world/materia/tipos.js';
 import { SnapshotPhysicalError } from './snapshot.js';
@@ -9,18 +9,29 @@ import { SnapshotPhysicalError } from './snapshot.js';
 export const MAX_SNAPSHOT_MATTER_PART_BYTES = 4 * 1024 * 1024;
 const VMAT = 0x54414d56, VMPT = 0x54504d56; // little endian
 const VERSION_VMAT = 1;
-const VERSION = 1;
+const VERSION_CRUDA = 1, VERSION_ZSTD = 2;
 const SHA_BYTES = 32;
 const HEADER_BYTES = 16 + SHA_BYTES;
 const ENTRY_BYTES = 4 + SHA_BYTES;
 const CRC_BYTES = 4;
+// VMPT v2 reserva el bit alto de la longitud cruda para Zstd. El SHA de cada entrada sella el BLOB almacenado.
+const PARTE_ZSTD = 0x8000_0000;
+const MIN_BYTES_ZSTD = 64 * 1024;
+const ZSTD_RAPIDO = { params: { [zstd.ZSTD_c_compressionLevel]: -3 } };
+const VENTANA_ZSTD = { [zstd.ZSTD_d_windowLogMax]: Math.log2(MAX_SNAPSHOT_MATTER_PART_BYTES) };
 const checksum = (body: Uint8Array): string => createHash('sha256').update(body).digest('hex');
 
-interface Referencia { readonly digest: string; readonly bytes: number; }
+interface Referencia { readonly digest: string; readonly bytes: number; readonly comprimida: boolean; }
 interface Manifiesto { readonly digest: string; readonly longitud: number; readonly partes: readonly Referencia[]; }
-export interface PreparedMatterParts extends Manifiesto {
-  readonly partes: readonly (Referencia & { readonly body: Uint8Array })[];
+const marcaPreparado = Symbol('partes de materia preparadas');
+export interface PreparedMatterParts {
+  readonly [marcaPreparado]: true;
+  readonly digest: string;
+  readonly longitud: number;
+  readonly bytesAlmacenados: number;
 }
+type PartePreparada = Referencia & { readonly body: Uint8Array };
+const preparados = new WeakMap<PreparedMatterParts, readonly PartePreparada[]>();
 
 function error(message: string): never { throw new SnapshotPhysicalError(message); }
 
@@ -28,19 +39,24 @@ function leerManifiesto(body: Uint8Array): Manifiesto | null {
   const vista = new DataView(body.buffer, body.byteOffset, body.byteLength);
   if (body.length >= 4 && vista.getUint32(0, true) === VMAT) return null;
   if (body.length < HEADER_BYTES + ENTRY_BYTES || vista.getUint32(0, true) !== VMPT
-    || vista.getUint32(4, true) !== VERSION || (body.length - HEADER_BYTES) % ENTRY_BYTES !== 0)
+    || (body.length - HEADER_BYTES) % ENTRY_BYTES !== 0)
     return error('Formato del manifiesto de materia desconocido o truncado.');
+  const version = vista.getUint32(4, true);
+  if (version !== VERSION_CRUDA && version !== VERSION_ZSTD)
+    return error('Versión del manifiesto de materia desconocida.');
   const longitud = vista.getFloat64(8, true);
   if (!Number.isSafeInteger(longitud) || longitud < 8 + CRC_BYTES) return error('Longitud de VMAT inválida.');
   const digest = Buffer.from(body.subarray(16, HEADER_BYTES)).toString('hex');
   const partes: Referencia[] = [];
   let restantes = longitud;
   for (let pos = HEADER_BYTES; pos < body.length; pos += ENTRY_BYTES) {
-    const bytes = vista.getUint32(pos, true);
+    const campo = vista.getUint32(pos, true);
+    const comprimida = version === VERSION_ZSTD && campo >= PARTE_ZSTD;
+    const bytes = comprimida ? campo - PARTE_ZSTD : campo;
     if (bytes === 0 || bytes > MAX_SNAPSHOT_MATTER_PART_BYTES || bytes > restantes)
       return error('Longitud de parte de materia inválida.');
     restantes -= bytes;
-    partes.push({ bytes, digest: Buffer.from(body.subarray(pos + 4, pos + ENTRY_BYTES)).toString('hex') });
+    partes.push({ bytes, comprimida, digest: Buffer.from(body.subarray(pos + 4, pos + ENTRY_BYTES)).toString('hex') });
   }
   if (restantes !== 0) return error('Las longitudes de partes no completan el VMAT.');
   return { digest, longitud, partes };
@@ -50,12 +66,12 @@ function codificarManifiesto({ digest, longitud, partes }: Manifiesto): Uint8Arr
   const body = new Uint8Array(HEADER_BYTES + ENTRY_BYTES * partes.length);
   const vista = new DataView(body.buffer);
   vista.setUint32(0, VMPT, true);
-  vista.setUint32(4, VERSION, true);
+  vista.setUint32(4, partes.some(parte => parte.comprimida) ? VERSION_ZSTD : VERSION_CRUDA, true);
   vista.setFloat64(8, longitud, true);
   body.set(Buffer.from(digest, 'hex'), 16);
   let pos = HEADER_BYTES;
   for (const parte of partes) {
-    vista.setUint32(pos, parte.bytes, true);
+    vista.setUint32(pos, parte.bytes + (parte.comprimida ? PARTE_ZSTD : 0), true);
     body.set(Buffer.from(parte.digest, 'hex'), pos + 4);
     pos += ENTRY_BYTES;
   }
@@ -83,32 +99,39 @@ export class SnapshotMatterParts {
     ) STRICT`);
   }
 
-  /** SHA-256 del VMAT, incluido su CRC32, compatible con el enlace de la agenda. Hasta write(),
-   * el material de entrada debe permanecer inmóvil. La preparación conserva vistas y metadatos. */
+  /** La agenda conserva el SHA-256 del VMAT, incluido su CRC32. El vale posee sus bytes hasta write(). */
   static prepare(checkpoint: MateriaCheckpoint, maximo = MAX_SNAPSHOT_MATTER_PART_BYTES): PreparedMatterParts {
     if (!Number.isSafeInteger(maximo) || maximo < 1 || maximo > MAX_SNAPSHOT_MATTER_PART_BYTES)
       throw new RangeError('Límite de bytes por parte de materia inválido.');
     const { longitud, tramos } = codificarCheckpointEnTramos(checkpoint, maximo);
     const sha = createHash('sha256');
-    const partes: PreparedMatterParts['partes'][number][] = [];
+    const partes: PartePreparada[] = [];
+    let bytesAlmacenados = HEADER_BYTES;
     for (const body of tramos) {
       sha.update(body);
-      partes.push({ body, bytes: body.byteLength, digest: checksum(body) });
+      const trama = body.byteLength >= MIN_BYTES_ZSTD ? zstdCompressSync(body, ZSTD_RAPIDO) : null;
+      const comprimida = trama !== null && trama.byteLength < body.byteLength;
+      const almacenado = comprimida ? trama : Uint8Array.from(body);
+      partes.push({ body: almacenado, bytes: body.byteLength, comprimida, digest: checksum(almacenado) });
+      bytesAlmacenados += ENTRY_BYTES + almacenado.byteLength;
     }
-    return { digest: sha.digest('hex'), longitud, partes };
+    const preparado = Object.freeze({ [marcaPreparado]: true as const, digest: sha.digest('hex'), longitud, bytesAlmacenados });
+    preparados.set(preparado, partes);
+    return preparado;
   }
 
   write(preparado: PreparedMatterParts): Uint8Array {
     exigirTransaccion(this.db);
+    const partes = preparados.get(preparado);
+    if (!partes) return error('Las partes de materia requieren una preparación válida.');
     const insertar = this.db.prepare('INSERT INTO main.snapshot_matter_parts VALUES (?,?) ON CONFLICT(digest) DO NOTHING');
     // Compara el cuerpo retenido en SQLite para evitar reconstruir otro Buffer en JS.
     const igual = this.db.prepare('SELECT body = ? AS igual FROM main.snapshot_matter_parts WHERE digest=?');
-    for (const { body, bytes, digest } of preparado.partes) {
-      if (body.byteLength !== bytes || checksum(body) !== digest) return error('Una parte de materia preparada cambió antes de escribir.');
+    for (const { body, digest } of partes) {
       if (insertar.run(digest, body).changes === 0 && igual.get(body, digest)?.igual !== 1)
         return error('La parte de materia retenida no coincide con su SHA-256.');
     }
-    return codificarManifiesto(preparado);
+    return codificarManifiesto({ ...preparado, partes });
   }
 
   static references(body: Uint8Array | null): string[] {
@@ -153,9 +176,23 @@ export class SnapshotMatterParts {
     for (const [indice, parte] of manifiesto.partes.entries()) {
       const fila = leer.get(parte.digest);
       if (!fila) return error(`Falta la parte de materia ${indice}.`);
-      const bytes = fila.body;
-      if (!(bytes instanceof Uint8Array) || bytes.byteLength !== parte.bytes || checksum(bytes) !== parte.digest)
+      const body = fila.body;
+      if (!(body instanceof Uint8Array) || (parte.comprimida ? body.byteLength >= parte.bytes : body.byteLength !== parte.bytes)
+        || checksum(body) !== parte.digest)
         return error(`La parte de materia ${indice} no coincide con su longitud o SHA-256.`);
+      let bytes = body;
+      if (parte.comprimida) {
+        try {
+          bytes = zstdDecompressSync(body, {
+            chunkSize: Math.min(128 * 1024, Math.max(zstd.Z_MIN_CHUNK, parte.bytes)),
+            maxOutputLength: parte.bytes,
+            params: VENTANA_ZSTD,
+          });
+        } catch {
+          return error(`La parte de materia ${indice} contiene una trama Zstd inválida.`);
+        }
+        if (bytes.byteLength !== parte.bytes) return error(`La parte de materia ${indice} no coincide con la longitud declarada.`);
+      }
       sha.update(bytes);
       yield bytes;
     }

@@ -28,7 +28,7 @@ function argumentos(argv: string[]): Opciones {
     esperaMs: r['--espera-ms'] !== undefined ? Math.max(0, Number(r['--espera-ms']) || 0) : 3000 };
 }
 
-interface Caja { selector: string; indice: number; x: number; y: number; ancho: number; alto: number }
+interface Caja { selector: string; indice: number; etiqueta: string; x: number; y: number; ancho: number; alto: number }
 interface Medicion { cajas: Caja[]; solapes: Array<{ a: string; b: string; area: number }>;
   cortadas: Array<{ caja: string; motivo: string }>; lienzoLibrePorcentaje: number | null }
 
@@ -46,10 +46,11 @@ async function medir(page: Page): Promise<Medicion> {
         if (rect.width <= 0 || rect.height <= 0 || estilo.display === 'none'
           || estilo.visibility === 'hidden' || Number(estilo.opacity) === 0) return;
         vistos.add(el);
-        cajas.push({ selector, indice, x: rect.x, y: rect.y, ancho: rect.width, alto: rect.height, el });
+        cajas.push({ selector, indice, etiqueta: el.id ? `#${el.id}` : `.${String(el.className).trim().split(/\s+/).join('.')}`,
+          x: rect.x, y: rect.y, ancho: rect.width, alto: rect.height, el });
       });
     }
-    const nombre = (c: Caja) => `${c.selector}[${c.indice}]`;
+    const nombre = (c: Caja) => `${c.etiqueta} (${c.selector}[${c.indice}])`;
     const solapes: Medicion['solapes'] = [];
     for (let i = 0; i < cajas.length; i++) for (let j = i + 1; j < cajas.length; j++) {
       const a = cajas[i]!, b = cajas[j]!;
@@ -131,9 +132,18 @@ export async function puertaVisualV30(opciones: Opciones) {
     });
     estados.push(await capturar(page, salida, 'escritorio-1440x900-ficha-abierta'));
 
-    await irA(768, 1024);
+    // Cada viewport nuevo arranca limpio: sin cajones abiertos del estado anterior.
+    const limpio = async (ancho: number, alto: number) => {
+      await page.setViewportSize({ width: ancho, height: alto });
+      // Primera visita: sin memoria de visita, cajones restaurados ni tarjeta de regreso.
+      await page.evaluate('localStorage.clear(); sessionStorage.clear()');
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#landscape', { timeout: 60_000 });
+      await page.waitForTimeout(1500);
+    };
+    await limpio(768, 1024);
     estados.push(await capturar(page, salida, 'tableta-768x1024-inicial'));
-    await irA(390, 844);
+    await limpio(390, 844);
     estados.push(await capturar(page, salida, 'movil-390x844-inicial'));
 
     const movil = estados.find(e => e.nombre === 'movil-390x844-inicial');

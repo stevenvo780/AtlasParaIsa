@@ -1,0 +1,708 @@
+{
+  "status": "done",
+  "retryable": false,
+  "fixture": {
+    "sha256": "7c11eac5aa6d17fc598c2d95a51a0b377f324ff2b1676c03314dbc26f8557e14",
+    "tick": 138800,
+    "habitantes": 774,
+    "teselasActivas": 128256
+  },
+  "control": {
+    "commitV29": "a9d65a547df32a75ba4820178b7f376bc115f19c",
+    "commitV30": "2ca1c621b64c93f343f4234ce2a72294ce1363dc",
+    "orden": [
+      "V29",
+      "V30",
+      "V30",
+      "V29"
+    ],
+    "condiciones": "Node 22.22.3, CPU 16 hilos, afinidad 8-15,24-31, nice 16, ionice -c3, loopback y carga compartida de la torre.",
+    "trafico": "Un WS con el mismo estado inicial y ACK de cliente. Suscripción DVR de 1 h. Cuatro cámaras 64×40 rotadas. Ciclo de /api/world, /api/cinta/meta y /api/cinta/chunk cada 1.400 ms como máximo ritmo. /health y /api/motor fuera del p95 del visor.",
+    "corte": "Calentamiento de al menos 20 ticks y ≥200 ticks medidos de pared. Ambas versiones confirman T139000 con guardado normal cada 200 ticks.",
+    "stepP95": "Mediana de los p95 de paso que muestra WorldView.performance. La proyección de espejo ocurre después del cronómetro de paso; netHz incluye sus costes.",
+    "save": "Pared de Store dentro del persistidor, incluida la confirmación SQLite en WAL. Materializar se registró aparte. El build aislado V29 recibió la misma sonda de medida antes del retorno del acuse.",
+    "disco": "Bytes aparentes al cierre de la ventana. SQLite incluye páginas libres. Se informan además WAL y bytes lógicos retenidos en snapshot_matter_parts.",
+    "detalleDeVersion": "V30 primera corrida anterior al acuse de cierre cooperativo GPU. El brazo CPU no abre CanalCompartido. La segunda usó el código completo de V30."
+  },
+  "v29": [
+    {
+      "profileId": "cpu16",
+      "block": 1,
+      "baseTick": 138800,
+      "firstTick": 138820,
+      "lastTick": 139020,
+      "ultimoGuardado": 139000,
+      "steps": 200,
+      "seconds": 357.99596093199995,
+      "netHz": 0.5586655209162801,
+      "recargas": 0,
+      "health": "ok",
+      "viewerP95Ms": 413.5923040000198,
+      "stepP95MedianMs": 622.7553279999993,
+      "faseMsMedianaEma": {
+        "F0": 5.828624296778835,
+        "eco": 61.82742491187949,
+        "percibir": 43.325508564526864,
+        "actuar": 90.31847634309482,
+        "aplicar": 89.40383462223147
+      },
+      "esperaBarreraMsMedianaEma": 74.96607777181727,
+      "ocupacionMediaMediana": 0.5216263011097908,
+      "ocupacionMinMediana": 0.3321647346019745,
+      "saveMs": 8418.456964000012,
+      "guardados": [
+        {
+          "tick": 139000,
+          "materializar": {
+            "paredMs": 520.2565119999927,
+            "cpuMs": 484.497
+          },
+          "guardar": {
+            "paredMs": 8418.456964000012,
+            "cpuMs": 6494.762
+          }
+        }
+      ],
+      "rssMedianaMiB": 5326.328125,
+      "rssPicoMuestreadoMiB": 6337.9609375,
+      "worldSqliteBytes": 1018118144,
+      "worldSqliteConWalBytes": 1272009008,
+      "frames": 1,
+      "tapeReads": 256,
+      "tapeBytes": 305908293,
+      "cintaDiscoBytes": 305908293,
+      "viewerCycles": 256,
+      "wsFailures": 0,
+      "gpu": [],
+      "partesMateriaBytes": 579861761
+    },
+    {
+      "profileId": "cpu16",
+      "block": 1,
+      "baseTick": 138800,
+      "firstTick": 138820,
+      "lastTick": 139020,
+      "ultimoGuardado": 139000,
+      "cargaTorreMediana": 33.46,
+      "steps": 200,
+      "seconds": 406.887052352,
+      "netHz": 0.49153689910727116,
+      "recargas": 0,
+      "health": "ok",
+      "viewerP95Ms": 325.66093099999125,
+      "rutasP95Ms": {
+        "worldMs": 164.54990500002168,
+        "metaMs": 23.755326999991667,
+        "chunkMs": 186.31793800002197
+      },
+      "stepP95MedianMs": 757.078382000007,
+      "faseMsMedianaEma": {
+        "F0": 6.891435093733802,
+        "eco": 70.79265848022001,
+        "percibir": 53.571722784399014,
+        "actuar": 94.53957147377444,
+        "aplicar": 89.40663470645464
+      },
+      "esperaBarreraMsMedianaEma": 94.20084654203312,
+      "ocupacionMediaMediana": 0.48217327147722244,
+      "ocupacionMinMediana": 0.2963663339614868,
+      "saveMs": 7575.241197000025,
+      "guardados": [
+        {
+          "tick": 139000,
+          "materializar": {
+            "paredMs": 500.56627799995476,
+            "cpuMs": 477.266
+          },
+          "guardar": {
+            "paredMs": 7575.241197000025,
+            "cpuMs": 6715.717
+          }
+        }
+      ],
+      "rssMedianaMiB": 5192.41796875,
+      "rssPicoMuestreadoMiB": 6054.69921875,
+      "worldSqliteBytes": 1018060800,
+      "worldSqliteConWalBytes": 1271959880,
+      "partesMateriaBytes": 579825827,
+      "frames": 1,
+      "tapeReads": 291,
+      "tapeBytes": 306334470,
+      "nivel0": {
+        "bloques": 55,
+        "fotogramas": 55,
+        "bytes": 303463014,
+        "t0": 138801,
+        "t1": 139017
+      },
+      "cintaDiscoBytes": 306334470,
+      "cintaN0Bytes": 303463014,
+      "viewerCycles": 291,
+      "wsFailures": 0,
+      "gpu": []
+    }
+  ],
+  "v30": [
+    {
+      "profileId": "cpu16",
+      "block": 1,
+      "baseTick": 138800,
+      "firstTick": 138821,
+      "lastTick": 139023,
+      "ultimoGuardado": 139000,
+      "steps": 202,
+      "seconds": 89.21729509599999,
+      "netHz": 2.2641349951558505,
+      "recargas": 0,
+      "health": "ok",
+      "viewerP95Ms": 1106.767292000004,
+      "stepP95MedianMs": 609.6100299999962,
+      "faseMsMedianaEma": {
+        "F0": 4.052961998886588,
+        "eco": 55.82471423575581,
+        "percibir": 40.003060114461114,
+        "actuar": 83.59444861122748,
+        "aplicar": 80.6521569708092
+      },
+      "esperaBarreraMsMedianaEma": 69.61605646223309,
+      "ocupacionMediaMediana": 0.5315223839133978,
+      "ocupacionMinMediana": 0.36501070857048035,
+      "saveMs": 7165.443755999993,
+      "guardados": [
+        {
+          "tick": 139000,
+          "materializar": {
+            "paredMs": 461.9233249999961,
+            "cpuMs": 441.37
+          },
+          "guardar": {
+            "paredMs": 7165.443755999993,
+            "cpuMs": 6631.183
+          }
+        }
+      ],
+      "rssMedianaMiB": 6073.8984375,
+      "rssPicoMuestreadoMiB": 7200.4375,
+      "worldSqliteBytes": 1012736000,
+      "worldSqliteConWalBytes": 1112724752,
+      "partesMateriaBytes": 273698634,
+      "frames": 1,
+      "tapeReads": 38,
+      "tapeBytes": 157164108,
+      "cintaDiscoBytes": 157164108,
+      "cintaN0Bytes": 156451532,
+      "viewerCycles": 63,
+      "wsFailures": 0,
+      "gpu": []
+    },
+    {
+      "profileId": "cpu16",
+      "block": 1,
+      "baseTick": 138800,
+      "firstTick": 138822,
+      "lastTick": 139024,
+      "ultimoGuardado": 139000,
+      "cargaTorreMediana": 32.21,
+      "steps": 202,
+      "seconds": 97.10899926200001,
+      "netHz": 2.0801367693534165,
+      "recargas": 0,
+      "health": "ok",
+      "viewerP95Ms": 617.9744490000012,
+      "rutasP95Ms": {
+        "worldMs": 204.19378499999584,
+        "metaMs": 16.666603999998188,
+        "chunkMs": 455.86123500000394
+      },
+      "stepP95MedianMs": 597.6171860000031,
+      "faseMsMedianaEma": {
+        "F0": 4.267411709217415,
+        "eco": 66.18445606370238,
+        "percibir": 49.56384557145727,
+        "actuar": 82.70699383887897,
+        "aplicar": 78.54663061519122
+      },
+      "esperaBarreraMsMedianaEma": 83.87087060328032,
+      "ocupacionMediaMediana": 0.47734640166163445,
+      "ocupacionMinMediana": 0.31123173236846924,
+      "saveMs": 6882.837341999999,
+      "guardados": [
+        {
+          "tick": 139000,
+          "materializar": {
+            "paredMs": 534.1447859999898,
+            "cpuMs": 483.122
+          },
+          "guardar": {
+            "paredMs": 6882.837341999999,
+            "cpuMs": 6238.91
+          }
+        }
+      ],
+      "rssMedianaMiB": 5884.08203125,
+      "rssPicoMuestreadoMiB": 7126.32421875,
+      "worldSqliteBytes": 1012736000,
+      "worldSqliteConWalBytes": 1112831560,
+      "partesMateriaBytes": 273709757,
+      "frames": 1,
+      "tapeReads": 64,
+      "tapeBytes": 175237358,
+      "nivel0": {
+        "bloques": 12,
+        "fotogramas": 50,
+        "bytes": 174191062,
+        "t0": 138801,
+        "t1": 138997
+      },
+      "cintaDiscoBytes": 175237358,
+      "cintaN0Bytes": 174191062,
+      "viewerCycles": 70,
+      "wsFailures": 0,
+      "gpu": []
+    }
+  ],
+  "unHilo": {
+    "inicio": 138800,
+    "fin": 138825,
+    "mundo": "3b90f6cf35fac01d1327f7f49454f5673a16c4447ea98b32fe17113e51038865",
+    "materia": "f0f80e13e87013f671211e2dc98a490c48271639d8c4687726e3bdf2d98a7901",
+    "conservacion": true
+  },
+  "guardadoV29": {
+    "read": [
+      {
+        "slot": 0,
+        "tick": 138800,
+        "ms": 7237.012492
+      },
+      {
+        "slot": 1,
+        "tick": 138600,
+        "ms": 9321.928005000002
+      },
+      {
+        "slot": 2,
+        "tick": 119400,
+        "ms": 6473.597512
+      }
+    ],
+    "roundTrip": {
+      "tick": 138800,
+      "vmptVersion": 2,
+      "vmptParts": 62,
+      "canonicalBytes": 217197722,
+      "storedBytes": 64536382,
+      "canonicalSha": "df9d5c62c1a462f5bdb92037d5f9bc7ccceac17da9a1a6bad326c4b189982a32",
+      "byteExact": true
+    }
+  },
+  "cintaSintetica": [
+    {
+      "name": "Proyección N0 de 98.304 teselas",
+      "before": 72.7,
+      "after": 55.7,
+      "better": "lower",
+      "context": "Mediana en CPU de 5 tandas de 12 fotogramas con la misma salida"
+    }
+  ],
+  "cintaZstd": {
+    "segmento": 1,
+    "bloques": 12,
+    "fotogramas": 12,
+    "partes": 2775,
+    "bytesSegmentoOriginal": 66353102,
+    "bytesCrudo": 543674299,
+    "medidas": [
+      {
+        "nivel": 1,
+        "bytes": 66353102,
+        "msCPU": 1048.37
+      },
+      {
+        "nivel": 3,
+        "bytes": 66935895,
+        "msCPU": 1455.208
+      },
+      {
+        "nivel": 3,
+        "bytes": 66935895,
+        "msCPU": 1575.425
+      },
+      {
+        "nivel": 1,
+        "bytes": 66353102,
+        "msCPU": 816.684
+      }
+    ]
+  },
+  "perfilV8": {
+    "antes": {
+      "muestras": 9405,
+      "funciones": [
+        {
+          "funcion": "(garbage collector)",
+          "archivo": "",
+          "muestras": 558
+        },
+        {
+          "funcion": "especies",
+          "archivo": "world/materia/arena.js",
+          "muestras": 471
+        },
+        {
+          "funcion": "filtrarCerca",
+          "archivo": "server/world/indice-puntos.js",
+          "muestras": 428
+        },
+        {
+          "funcion": "contenidoFisico",
+          "archivo": "world/materia/arena.js",
+          "muestras": 361
+        },
+        {
+          "funcion": "percibir",
+          "archivo": "server/world/ley-fauna.js",
+          "muestras": 356
+        },
+        {
+          "funcion": "(anónima)",
+          "archivo": "server/world/inventions.js",
+          "muestras": 329
+        },
+        {
+          "funcion": "pase",
+          "archivo": "world/materia/paso.js",
+          "muestras": 260
+        },
+        {
+          "funcion": "cuantos",
+          "archivo": "world/materia/arena.js",
+          "muestras": 190
+        },
+        {
+          "funcion": "vigente",
+          "archivo": "world/materia/arena.js",
+          "muestras": 156
+        },
+        {
+          "funcion": "escribirFisico",
+          "archivo": "world/materia/arena.js",
+          "muestras": 153
+        },
+        {
+          "funcion": "elegirFaunaV23",
+          "archivo": "world/decision/fauna.js",
+          "muestras": 132
+        },
+        {
+          "funcion": "(anónima)",
+          "archivo": "server/world/ley-fauna.js",
+          "muestras": 129
+        }
+      ]
+    },
+    "despues": {
+      "muestras": 8867,
+      "funciones": [
+        {
+          "funcion": "(garbage collector)",
+          "archivo": "",
+          "muestras": 570
+        },
+        {
+          "funcion": "especies",
+          "archivo": "world/materia/arena.js",
+          "muestras": 476
+        },
+        {
+          "funcion": "filtrarCerca",
+          "archivo": "server/world/indice-puntos.js",
+          "muestras": 388
+        },
+        {
+          "funcion": "(anónima)",
+          "archivo": "server/world/inventions.js",
+          "muestras": 320
+        },
+        {
+          "funcion": "percibir",
+          "archivo": "server/world/ley-fauna.js",
+          "muestras": 313
+        },
+        {
+          "funcion": "contenidoFisico",
+          "archivo": "world/materia/arena.js",
+          "muestras": 296
+        },
+        {
+          "funcion": "pase",
+          "archivo": "world/materia/paso.js",
+          "muestras": 292
+        },
+        {
+          "funcion": "cuantos",
+          "archivo": "world/materia/arena.js",
+          "muestras": 183
+        },
+        {
+          "funcion": "vigente",
+          "archivo": "world/materia/arena.js",
+          "muestras": 178
+        },
+        {
+          "funcion": "escribirFisico",
+          "archivo": "world/materia/arena.js",
+          "muestras": 139
+        },
+        {
+          "funcion": "aguaVecina",
+          "archivo": "server/world/ley-fauna.js",
+          "muestras": 134
+        },
+        {
+          "funcion": "choose",
+          "archivo": "world/decision/personas.js",
+          "muestras": 121
+        }
+      ]
+    }
+  },
+  "verificacion": {
+    "motorMateria": {
+      "tests": 127,
+      "pass": 124,
+      "fail": 0,
+      "skipped": 3
+    },
+    "wsGatewaySimWorker": {
+      "tests": 25,
+      "pass": 25,
+      "fail": 0,
+      "skipped": 0
+    },
+    "cinta": {
+      "tests": 85,
+      "pass": 83,
+      "fail": 0,
+      "skipped": 2
+    },
+    "gpu": {
+      "tests": 37,
+      "pass": 31,
+      "fail": 0,
+      "skipped": 6
+    },
+    "snapshots": {
+      "tests": 5,
+      "pass": 5,
+      "fail": 0,
+      "skipped": 0
+    }
+  },
+  "medidas": [
+    [
+      "Avance neto",
+      "0,56 Hz",
+      "2,26 Hz",
+      "0,49 Hz",
+      "2,08 Hz"
+    ],
+    [
+      "Paso p95 (mediana)",
+      "622,76 ms",
+      "609,61 ms",
+      "757,08 ms",
+      "597,62 ms"
+    ],
+    [
+      "Visor p95",
+      "413,59 ms",
+      "1106,77 ms",
+      "325,66 ms",
+      "617,97 ms"
+    ],
+    [
+      "/api/world p95",
+      "—",
+      "—",
+      "164,55 ms",
+      "204,19 ms"
+    ],
+    [
+      "/api/cinta/meta p95",
+      "—",
+      "—",
+      "23,76 ms",
+      "16,67 ms"
+    ],
+    [
+      "/api/cinta/chunk p95",
+      "—",
+      "—",
+      "186,32 ms",
+      "455,86 ms"
+    ],
+    [
+      "F0",
+      "5,83 ms",
+      "4,05 ms",
+      "6,89 ms",
+      "4,27 ms"
+    ],
+    [
+      "eco",
+      "61,83 ms",
+      "55,82 ms",
+      "70,79 ms",
+      "66,18 ms"
+    ],
+    [
+      "percibir",
+      "43,33 ms",
+      "40,00 ms",
+      "53,57 ms",
+      "49,56 ms"
+    ],
+    [
+      "actuar",
+      "90,32 ms",
+      "83,59 ms",
+      "94,54 ms",
+      "82,71 ms"
+    ],
+    [
+      "aplicar",
+      "89,40 ms",
+      "80,65 ms",
+      "89,41 ms",
+      "78,55 ms"
+    ],
+    [
+      "Espera de barrera",
+      "74,97 ms",
+      "69,62 ms",
+      "94,20 ms",
+      "83,87 ms"
+    ],
+    [
+      "Ocupación media",
+      "52,16 %",
+      "53,15 %",
+      "48,22 %",
+      "47,73 %"
+    ],
+    [
+      "Ocupación mínima",
+      "33,22 %",
+      "36,50 %",
+      "29,64 %",
+      "31,12 %"
+    ],
+    [
+      "Guardado durable",
+      "8418,46 ms",
+      "7165,44 ms",
+      "7575,24 ms",
+      "6882,84 ms"
+    ],
+    [
+      "RSS mediana",
+      "5326,33 MiB",
+      "6073,90 MiB",
+      "5192,42 MiB",
+      "5884,08 MiB"
+    ],
+    [
+      "RSS pico muestreado",
+      "6337,96 MiB",
+      "7200,44 MiB",
+      "6054,70 MiB",
+      "7126,32 MiB"
+    ],
+    [
+      "SQLite y WAL",
+      "1213,08 MiB",
+      "1061,18 MiB",
+      "1213,04 MiB",
+      "1061,28 MiB"
+    ],
+    [
+      "Partes de materia retenidas",
+      "553,00 MiB",
+      "261,02 MiB",
+      "552,96 MiB",
+      "261,03 MiB"
+    ],
+    [
+      "Cinta en disco",
+      "291,74 MiB",
+      "149,88 MiB",
+      "292,14 MiB",
+      "167,12 MiB"
+    ],
+    [
+      "L0 en disco",
+      "—",
+      "149,20 MiB",
+      "289,40 MiB",
+      "166,12 MiB"
+    ]
+  ],
+  "archivos": [
+    "scripts/perf/banco-motor-servicio.mjs",
+    "scripts/perf/v30-t01-resultados.json",
+    "scripts/systemd/torre/perfil-presentacion-v30.sh",
+    "scripts/systemd/torre/publico-v24.sh",
+    "src/server/app.ts",
+    "src/server/cinta/escritor.ts",
+    "src/server/cinta/formato.ts",
+    "src/server/cinta/vista.ts",
+    "src/server/gateway.ts",
+    "src/server/guardado-worker.ts",
+    "src/server/sim-worker.ts",
+    "src/server/snapshot-matter-parts.ts",
+    "src/server/store.ts",
+    "src/world/gpu/canal.ts",
+    "src/world/materia/mundo.ts",
+    "src/world/motor/contexto.ts",
+    "src/world/motor/fotograma.ts",
+    "tests/fixtures/canal-huerfano.py",
+    "tests/fixtures/canal-huerfano.ts",
+    "tests/fixtures/fallo-gpu-percibir.py",
+    "tests/gpu-percibir.test.ts",
+    "tests/v24-gpu-duenos.test.ts",
+    "tests/v24-materia-tramos-store.test.ts",
+    "tests/v24-pulso-espejo.test.ts",
+    "tests/v24-snapshot-matter-parts.test.ts"
+  ],
+  "benchmark": [
+    {
+      "name": "Avance neto (Hz)",
+      "before": 0.53,
+      "after": 2.17,
+      "better": "higher",
+      "context": "Promedio de dos corridas por build"
+    },
+    {
+      "name": "Visor p95 (ms)",
+      "before": 369.63,
+      "after": 862.37,
+      "better": "lower",
+      "context": "Promedio de dos corridas por build"
+    },
+    {
+      "name": "Guardado durable (ms)",
+      "before": 7996.85,
+      "after": 7024.14,
+      "better": "lower",
+      "context": "Promedio de dos corridas por build"
+    },
+    {
+      "name": "Cinta (MiB)",
+      "before": 291.94,
+      "after": 158.5,
+      "better": "lower",
+      "context": "Promedio de dos corridas por build"
+    }
+  ]
+}

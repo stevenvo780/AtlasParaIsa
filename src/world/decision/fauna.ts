@@ -235,7 +235,7 @@ export const GEN = {
 export const GENES_FAUNA = 11;
 
 // ── Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí ─────────────────────
-import { HUELLA_FORMA, AREA_CELDA, VELOCIDAD_L0, VELOCIDAD_EXPONENTE, RADIO_VISTA_MIN, RADIO_VISTA_GEN, ALARMA_CALMA, OLVIDO_HABITUACION, DISTANCIA_CRUCE } from '../../shared/naturaleza.js';
+import { HUELLA_FORMA, AREA_CELDA, VELOCIDAD_L0, VELOCIDAD_EXPONENTE, RADIO_VISTA_MIN, RADIO_VISTA_GEN, ALARMA_CALMA, OLVIDO_HABITUACION, DISTANCIA_CRUCE, CAPACIDAD_DIGESTIVO } from '../../shared/naturaleza.js';
 export { HUELLA_FORMA, AREA_CELDA, VELOCIDAD_L0, VELOCIDAD_EXPONENTE, RADIO_VISTA_MIN, RADIO_VISTA_GEN, ALARMA_CALMA, OLVIDO_HABITUACION, DISTANCIA_CRUCE };
 
 const sat01 = (n: number): number => n < 0 ? 0 : n > 1 ? 1 : n;
@@ -279,7 +279,9 @@ export interface AgenteVisto {
   ref: Ref; uid: number; persona: boolean;
   x: number; y: number; d: number;
   masa: number; carnivoria: number; velocidad: number; defensa: number;
-  /** ¿Consiente criar (columna `pareja` = 0) y está a distancia genética ≤ DISTANCIA_CRUCE? */
+  /** ¿Está a distancia genética ≤ DISTANCIA_CRUCE (podría ser su pareja)? */
+  afin: boolean;
+  /** ¿Es afín y consiente criar (columna `pareja` = 0)? */
   pareja: boolean;
 }
 /** Una celda del rombo de visión (lectura de `c.terreno`). */
@@ -297,6 +299,8 @@ export interface PercepcionFaunaV23 {
   alarma: number;
   /** J digeribles con su κ por unidad del campo `comida` (lo mide el dueño en las celdas propias donde come). */
   jPorComida: number;
+  /** J químicos por kg del pasto de esas mismas celdas (hoja y fruto). */
+  jPorKgPasto: number;
   /** J digeribles en carne y cadáveres de su celda (solo celdas propias). */
   carronaJ: number;
 }
@@ -322,14 +326,21 @@ export const decisionVacia = (): DecisionFaunaV23 => ({
   accion: 'rest', tx: 0, ty: 0, razon: '', presa: -1, presaUid: 0, pareja: 0, huyeDe: 0, miedo: 0, habituacion: 0,
 });
 
-/** J esperados de cazar a `p`: energía química de su masa ponderada por la carnivoría − coste de perseguirla − riesgo
- * (leyes-opus §3e, ley 3). La persecución cuesta C_MOVER·masa·d, más cuanto más rápida sea la presa. */
+/** ¿Le rinde más un kg de carne que uno de pasto? Los dos pasan por la misma boca (`TASA_INGESTA`·masa^0,75 kg/tick), así
+ * que la dieta la decide lo que su κ saca de cada kg, no cuánto alimento haya: la carne da su fracción `carnivoria` y el
+ * pasto la complementaria (la misma convención que pastar y cazar). */
+export const prefiereCarne = (carnivoria: number, jPorKgCarne: number, jPorKgPasto: number): boolean =>
+  sat01(carnivoria) * jPorKgCarne > (1 - sat01(carnivoria)) * jPorKgPasto;
+
+/** J esperados de cazar a `p`: energía química de la carne que le cabe en el tubo (CAPACIDAD_DIGESTIVO·masa; el resto
+ * de una presa grande no es suyo) ponderada por la carnivoría − coste de perseguirla − riesgo (leyes-opus §3e, ley 3).
+ * La persecución cuesta C_MOVER·masa·d, más cuanto más rápida sea la presa. */
 export function rendimientoPresa(yo: YoFauna, p: AgenteVisto): number {
   const carn = sat01(yo.genoma[GEN.carnivoria] ?? 0);
   const vYo = velocidadDe(yo.masa, yo.genoma[GEN.velocidad] ?? 0.5);
   const persecucion = C_MOVER * yo.masa * p.d * Math.max(1, p.velocidad / Math.max(vYo, 1e-9));
   const riesgo = sat01(p.defensa) * (p.masa / Math.max(yo.masa, 1e-9)) * yo.reservaJ;
-  return p.masa * yo.jPorKgCarne * carn - persecucion - riesgo;
+  return Math.min(p.masa, CAPACIDAD_DIGESTIVO * yo.masa) * yo.jPorKgCarne * carn - persecucion - riesgo;
 }
 
 /**
@@ -388,11 +399,14 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
     const j = cv.comida * p.jPorComida * (1 - carn) - C_MOVER * yo.masa * cv.d;
     if (j > jPasto || j === jPasto && pasto >= 0 && azar() < 0.5) { jPasto = j; pasto = i; }
   }
-  const jCarrona = p.carronaJ * carn;
+  // Solo quien digiere mejor la carne que el pasto caza o antepone la carroña al pasto que ve.
+  const carnivoro = prefiereCarne(carn, yo.jPorKgCarne, p.jPorKgPasto);
+  const jCarrona = carnivoro || pasto < 0 ? p.carronaJ * carn : 0;
   let presa = -1, jPresa = 0;
-  for (let i = 0; i < p.nAgentes; i++) {
+  if (carnivoro) for (let i = 0; i < p.nAgentes; i++) {
     const a = p.agentes[i]!;
-    if (a.persona) continue;
+    // Quien podría ser su pareja (el mismo criterio genético con que se cruza) no es su presa.
+    if (a.persona || a.afin) continue;
     const j = rendimientoPresa(yo, a);
     if (j > jPresa) { jPresa = j; presa = i; }
   }

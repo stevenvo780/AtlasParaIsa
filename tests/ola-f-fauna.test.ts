@@ -21,11 +21,11 @@ import { DATO_GOLPEAR, DATO_MATERIA, REF_NULA, TipoIntento, slotDe, type Intento
 const azarFijo = (): (() => number) => { let s = 1; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
 
 const agente = (o: Partial<AgenteVisto>): AgenteVisto => ({ ref: 1, uid: 2, persona: false, x: 0, y: 0, d: 1, masa: 1,
-  carnivoria: 0, velocidad: 0.3, defensa: 0, pareja: false, ...o });
+  carnivoria: 0, velocidad: 0.3, defensa: 0, afin: false, pareja: false, ...o });
 const celda = (o: Partial<CeldaVista>): CeldaVista => ({ celda: 0, x: 0, y: 0, d: 0, comida: 0, agua: 0, habitable: true,
   libre: AREA_CELDA, ...o });
 const percepcion = (agentes: AgenteVisto[], celdas: CeldaVista[], o: Partial<PercepcionFaunaV23> = {}): PercepcionFaunaV23 =>
-  ({ agentes, nAgentes: agentes.length, celdas, nCeldas: celdas.length, alarma: 0, jPorComida: 1e5, carronaJ: 0, ...o });
+  ({ agentes, nAgentes: agentes.length, celdas, nCeldas: celdas.length, alarma: 0, jPorComida: 1e5, jPorKgPasto: 1e7, carronaJ: 0, ...o });
 const yo = (k: number, o: Partial<YoFauna> = {}): YoFauna => ({ uid: 1, x: 0, y: 0, masa: FUNDADORES[k]!.masa,
   genoma: genomaFundador(k), hambre: 0.5, sed: 0.1, reservaRel: 0.5, reservaJ: 1e6, habituacion: 0, sobresalto: 0,
   fertil: false, jPorKgCarne: 5e6, ...o });

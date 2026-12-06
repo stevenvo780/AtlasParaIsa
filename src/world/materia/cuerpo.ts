@@ -393,9 +393,15 @@ export function puedePagarAlgo(c: CtxLeyMateria, cuerpo: Cuerpo): boolean {
 // ── Metabolismo ──────────────────────────────────────────────────────────────────────────────────────────
 
 const CELDA: LotesCelda = { suelo: REF_NULA, agua: REF_NULA, vida: REF_NULA, aire: REF_NULA };
-// J/cuanto: durante la síntesis humana se conserva el N ligado. A 310 K la desaminación a κ_C–N = 72 consume
-// más de la mitad de la proteína en 300 ticks, menos de un tránsito digestivo.
-const KAPPA_ASIMILACION_HUMANA: Kappa = [KAPPA_HUMANA[0], KAPPA0, KAPPA_HUMANA[2], KAPPA_HUMANA[3]];
+// J/cuanto: mientras un cuerpo sintetiza tejido (crece, cicatriza o gesta) su tubo conserva el N ligado: la C–N no pasa
+// de KAPPA0. A 310 K la desaminación a κ_C–N = 72 (persona) consume más de la mitad de la proteína en 300 ticks, menos
+// de un tránsito digestivo, y la de un carnívoro (κ_C–N ≈ 2κ₀) toda: sin esto su cría y su embrión no tenían proteína.
+const asimilaciones = new WeakMap<Plantilla, Kappa>();
+function kappaAsimilacion(p: Plantilla): Kappa {
+  let k = asimilaciones.get(p);
+  if (!k) asimilaciones.set(p, k = [p.kappa[0], Math.min(p.kappa[1], KAPPA0), p.kappa[2], p.kappa[3]]);
+  return k;
+}
 
 export type CausaDesgasteFauna = 'inanición' | 'deshidratación' | 'exposición' | 'senescencia';
 /** Fracciones de integración pendientes. Los átomos y J se mueven únicamente al completar el cuanto o la reacción. */
@@ -531,8 +537,8 @@ export function metabolizar(c: CtxLeyMateria, cuerpo: Cuerpo, celda: number, dt:
   const masa = masaLote(c, cuerpo.tejido);
   contextos.set(cuerpo, c);
   if (leer(a, cuerpo.digestivo) > 0) {
-    const sintetiza = p === humanas.get(c.globales.registro) && (masa < p.masaAdulta || cuerpo.gestacion !== undefined);
-    pasoLote(pasoDe(c), cuerpo.digestivo, dt, sintetiza ? KAPPA_ASIMILACION_HUMANA : p.kappa);
+    const sintetiza = masa < p.masaAdulta || cuerpo.gestacion !== undefined;
+    pasoLote(pasoDe(c), cuerpo.digestivo, dt, sintetiza ? kappaAsimilacion(p) : p.kappa);
     absorber(c, cuerpo, p, dt);
   } else {
     // El tubo vacío también intercambia agua libre por ósmosis (`aguaBasalPorTick`), igual que con alimento.

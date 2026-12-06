@@ -14,12 +14,6 @@ type Portadores = Map<number, PortadorPerfil & { cuenta: number }>;
 const FIRMA_PERFIL = Buffer.from('T1P\x01');
 type EntradaPerfilPerdido = [id: number, tick: number, perfil: PerfilReceta];
 
-function registrarPerfilPerdido(registro: Registro, id: number, tick: number, perfil: PerfilReceta): void {
-  // El paso distingue pérdidas sucesivas de la misma receta aunque su perfil vuelva a coincidir.
-  const entrada: EntradaPerfilPerdido = [id, tick, perfil];
-  registro.insertar(Buffer.concat([FIRMA_PERFIL, Buffer.from(JSON.stringify(entrada))]));
-}
-
 function leerPerfilPerdido(bytes: Uint8Array): EntradaPerfilPerdido | undefined {
   if (!FIRMA_PERFIL.every((valor, indice) => bytes[indice] === valor)) return;
   return JSON.parse(Buffer.from(bytes.subarray(FIRMA_PERFIL.length)).toString('utf8')) as EntradaPerfilPerdido;
@@ -33,8 +27,16 @@ export interface ParteCulturaLotes {
 }
 
 const BYTES = Float64Array.BYTES_PER_ELEMENT;
-/** Una celda por id. Cero indica ausencia y −1 una pérdida observada. */
-export const compartirCulturaLotes = () => crearSAB(0, MAX_BYTES_REGISTRO);
+const CABECERA_PERFILES = 2 * Int32Array.BYTES_PER_ELEMENT;
+export interface MemoriaCulturaLotes {
+  /** Una celda por id. Cero indica ausencia y −1 una pérdida observada. */
+  cuentas: SharedArrayBuffer;
+  perfiles: SharedArrayBuffer;
+}
+export const compartirCulturaLotes = (): MemoriaCulturaLotes => ({
+  cuentas: crearSAB(0, MAX_BYTES_REGISTRO),
+  perfiles: crearSAB(CABECERA_PERFILES, 0x7fffffff),
+});
 
 const culturas = new WeakMap<Registro, CulturaLotes>();
 export const culturaLotesDe = (registro: Registro) => culturas.get(registro);
@@ -63,17 +65,18 @@ function censar(personas: World['people'], portadores: Portadores): void {
 export class CulturaLotes {
   readonly #registro: Registro;
   readonly #publicada: Float64Array<SharedArrayBuffer> | number[];
+  readonly #compartida?: SharedArrayBuffer;
   #previos: Portadores = new Map();
   #actuales: Portadores = new Map();
   readonly #recuperaciones = new Map<number, Suceso>();
   #pendiente?: ParteCulturaLotes;
-  /** El registro ya se comparte entre dueños y se restaura con el mundo. Cada lector incorpora solo entradas nuevas. */
-  readonly #perdidos = new Map<number, PerfilReceta>();
-  #entradasLeidas = 0;
+  #perdidos: Record<number, PerfilReceta> = {};
+  #versionPerfiles = 0;
 
-  constructor(registro: Registro, compartida?: SharedArrayBuffer) {
+  constructor(registro: Registro, compartida?: MemoriaCulturaLotes) {
     this.#registro = registro;
-    this.#publicada = compartida ? new Float64Array(compartida) : [];
+    this.#publicada = compartida ? new Float64Array(compartida.cuentas) : [];
+    this.#compartida = compartida?.perfiles;
     culturas.set(registro, this);
   }
 
@@ -84,6 +87,17 @@ export class CulturaLotes {
 
   iniciarMundo(mundo: World): void {
     this.#publicada.fill(0);
+    this.#perdidos = mundo.perfilesRecetasLotes ?? {};
+    if (!mundo.perfilesRecetasLotes) {
+      // Los guardados anteriores agregaban una entrada inmutable por pérdida, en orden de aparición.
+      for (let i = 0; i < this.#registro.n; i++) {
+        const bytes = this.#registro.leer(i);
+        const entrada = bytes && leerPerfilPerdido(bytes);
+        if (entrada) this.#perdidos[entrada[0]] = entrada[2];
+      }
+      if (Object.keys(this.#perdidos).length) mundo.perfilesRecetasLotes = this.#perdidos;
+    }
+    if (mundo.perfilesRecetasLotes) this.#publicarPerfiles();
     const portadores: Portadores = new Map();
     censar(mundo.people, portadores);
     const perdidas = mundo.recetasLotesPerdidas ??= {};
@@ -103,16 +117,31 @@ export class CulturaLotes {
 
   /** Recetas perdidas de las que se conoce el perfil, en orden de id (determinista). */
   perdidasConPerfil(): [id: number, perfil: PerfilReceta][] {
-    const n = this.#registro.n;
-    for (; this.#entradasLeidas < n; this.#entradasLeidas++) {
-      const bytes = this.#registro.leer(this.#entradasLeidas);
-      const entrada = bytes && leerPerfilPerdido(bytes);
-      if (entrada) {
-        const [id, , perfil] = entrada;
-        this.#perdidos.set(id, perfil);
+    const buffer = this.#compartida;
+    if (buffer) {
+      const cabecera = new Int32Array(buffer, 0, 2);
+      const version = Atomics.load(cabecera, 0);
+      if (version !== this.#versionPerfiles) {
+        const datos = Buffer.from(buffer, CABECERA_PERFILES, cabecera[1]!);
+        this.#perdidos = JSON.parse(datos.toString('utf8')) as Record<number, PerfilReceta>;
+        this.#versionPerfiles = version;
       }
     }
-    return [...this.#perdidos].filter(([id]) => this.perdida(id)).sort((a, b) => a[0] - b[0]);
+    return Object.entries(this.#perdidos).map(([id, perfil]): [number, PerfilReceta] => [Number(id), perfil])
+      .filter(([id]) => this.perdida(id)).sort((a, b) => a[0] - b[0]);
+  }
+
+  /** Solo escribe el coordinador con los dueños detenidos en la barrera. */
+  #publicarPerfiles(): void {
+    const buffer = this.#compartida;
+    if (!buffer) return;
+    const datos = Buffer.from(JSON.stringify(this.#perdidos));
+    const fin = CABECERA_PERFILES + datos.length;
+    if (fin > buffer.byteLength) crecerSAB(buffer, Math.min(buffer.maxByteLength, Math.max(fin, 2 * buffer.byteLength)));
+    new Uint8Array(buffer, CABECERA_PERFILES, datos.length).set(datos);
+    const cabecera = new Int32Array(buffer, 0, 2);
+    cabecera[1] = datos.length;
+    Atomics.store(cabecera, 0, ++this.#versionPerfiles);
   }
 
   recuperar(id: number, suceso: Suceso): void {
@@ -162,13 +191,17 @@ export class CulturaLotes {
       }
     }
     // El registro asigna ids densos. El orden de llegada de los dueños no debe asignar los de los perfiles.
+    let perfilesActualizados = false;
     for (const [id, diferencia] of [...cambios].sort(([a], [b]) => a - b)) {
       if (!diferencia) continue;
       const perdida = this.perdida(id);
       const despues = Math.max(0, this.#publicada[id] ?? 0) + diferencia;
       if (despues < 0) throw new Error(`Censo de portadores incoherente para la receta ${id}.`);
       const perfil = despues === 0 ? perfiles.get(id)?.perfil : undefined;
-      if (perfil) registrarPerfilPerdido(this.#registro, id, mundo.tick, perfil);
+      if (perfil) {
+        this.#perdidos[id] = structuredClone(perfil);
+        perfilesActualizados = true;
+      }
       this.#publicar(id, despues === 0 ? -1 : despues);
       if (despues === 0) {
         mundo.recetasLotesPerdidas![id] = true;
@@ -183,6 +216,10 @@ export class CulturaLotes {
           emitir(suceso);
         }
       }
+    }
+    if (perfilesActualizados) {
+      mundo.perfilesRecetasLotes = this.#perdidos;
+      this.#publicarPerfiles();
     }
   }
 

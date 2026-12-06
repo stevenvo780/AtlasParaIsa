@@ -28,22 +28,25 @@
  *
  * --n siembra mortales con `poblacion.mts` en la zona 0,0,48,32. --ticks permite un último día parcial.
  * --perfil resume el coste del paso. --digesto incluye el estado final residente, archivado y material.
+ * --fauna-cerrada activa territorio nuevo sin añadir fauna fundadora tras el tick cero.
  */
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deserialize, serialize } from 'node:v8';
-import { createWorld, stepWorld, TICKS_PER_DAY, worldContext, type FaseMedicion, type World } from '../../src/world/index.js';
+import { bindWorldContext, createWorld, stepWorld, TICKS_PER_DAY, worldContext, type FaseMedicion, type World } from '../../src/world/index.js';
 import { parseParams, paramsOf, DEFAULT_PARAMS, type WorldParams } from '../../src/world/params.js';
 import { hostOpenWorldParams } from '../../src/server/hardware-limits.js';
 import { comprobarLeyes, crearComprobador, listaInvariantes, type Violacion } from '../../src/world/invariantes.js';
 import { LEYES } from '../../src/world/motor/leyes.js';
-import { ctxSi, enlazarCtx } from '../../src/world/motor/acceso.js';
+import { ctxMateriaDe, ctxSi, enlazarCtx } from '../../src/world/motor/acceso.js';
 import { duenoSi } from '../../src/world/motor/contexto.js';
 import { crearMotor } from '../../src/world/motor/coordinador.js';
 import type { Instantanea, Motor } from '../../src/world/motor/contratos.js';
 import { cerrarMateriaGpu, conservacion, diagnosticoMateriaGpu } from '../../src/world/materia/ley-mundo.js';
+import { Rol } from '../../src/world/materia/tipos.js';
+import { generateChunk } from '../../src/world/terrain.js';
 import { digestoCanonico } from '../../src/world/digesto.js';
 import { escalon, INTERRUPTORES, ORDEN_ENCENDIDO, type Interruptor, type InterruptoresV23 } from '../../src/shared/interruptores.js';
 import { archivoDeChunks, poblar } from './poblacion.mjs';
@@ -53,7 +56,7 @@ export interface OpcionesEncender {
   semilla: number; hasta?: Interruptor; params?: string; dias: number; regimen: 'abierto' | 'defecto';
   /** Cada cuántos ticks se comprueba todo. En el panel son 120 por defecto, fuera del panel rige cada invariante. */
   cada?: number; topeMortales?: number; continuar: boolean; salida?: string; comprobar: boolean; gpu?: number[];
-  n?: number; ticks?: number; perfil?: boolean; digesto?: boolean; hilos?: number; panelCorto?: boolean;
+  n?: number; ticks?: number; perfil?: boolean; digesto?: boolean; hilos?: number; panelCorto?: boolean; faunaCerrada?: boolean;
 }
 
 const entero = (texto: string, nombre: string, minimo = 1): number => {
@@ -71,6 +74,7 @@ export function argumentosEncender(args: string[]): OpcionesEncender {
     if (bandera === '--perfil') { o.perfil = true; continue; }
     if (bandera === '--digesto') { o.digesto = true; continue; }
     if (bandera === '--panel-corto') { o.panelCorto = true; continue; }
+    if (bandera === '--fauna-cerrada') { o.faunaCerrada = true; continue; }
     const valor = args[++i];
     if (valor === undefined) throw new Error(`Falta valor para ${bandera}`);
     switch (bandera) {
@@ -153,21 +157,51 @@ function cuantilesHumedad(tiles: Readonly<World['tiles']>) {
 export async function encender(o: OpcionesEncender, escribirFila: (fila: Record<string, unknown>) => void): Promise<number> {
   const params = paramsDeEncender(o);
   const mundo = createWorld(o.semilla, params);
+  const chunks = archivoDeChunks(mundo);
+  if (o.faunaCerrada) {
+    const cargar = worldContext(mundo).loadChunk!;
+    bindWorldContext(mundo, { loadChunk(clave, tick, v23) {
+      const guardado = cargar(clave, tick, v23);
+      if (guardado) return guardado;
+      const [cx, cy] = clave.split(',').map(Number);
+      return { ...generateChunk(mundo.seed, cx!, cy!, params.agua.cuencas), animals: [] };
+    } });
+  }
   if (o.n !== undefined) poblar(mundo, { n: o.n, zona: { x: 0, y: 0, ancho: 48, alto: 32 }, siembra: o.semilla });
   const { hilos, gpu } = params.motor;
   const motor = hilos > 1 ? crearMotor(mundo, { hilos, gpu, decisionGpu: 'siempre', verificar: o.comprobar, semilla: o.semilla }) : undefined;
-  try { return correr(o, mundo, motor, escribirFila); }
+  try { return correr(o, mundo, motor, chunks, escribirFila); }
   finally {
     if (motor) await motor.cerrar();
     else cerrarMateriaGpu(mundo);
   }
 }
 
-function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, escribirFila: (fila: Record<string, unknown>) => void): number {
+function censoEspecies(animales: readonly World['animals'][number][]): Record<string, number> {
+  const especies: Record<string, number> = {};
+  for (const a of animales) if (a.health > 0) especies[a.species] = (especies[a.species] ?? 0) + 1;
+  return especies;
+}
+
+function reservaVegetalMediaKg(mundo: World, chunks: number): number | null {
+  if (!chunks || !paramsOf(mundo).v23.materia) return null;
+  const c = ctxMateriaDe(mundo), lote = new Float64Array(1);
+  let masa = 0;
+  for (const t of mundo.tiles) {
+    const celda = c.terreno.celda(t.x, t.y);
+    if (celda < 0) continue;
+    if (c.materia.lotes(celda, Rol.Vida, lote) > 0) masa += c.materia.vista(lote[0]!).masa;
+  }
+  return masa / chunks;
+}
+
+function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, chunks: ReturnType<typeof archivoDeChunks>,
+  escribirFila: (fila: Record<string, unknown>) => void): number {
   let mundo = origen;
   const params = paramsOf(origen);
   // El coordinador recibe los chunks retirados de todos los dueños y vuelve a activarlos desde este archivo.
-  const { archivo, archivar } = archivoDeChunks(origen);
+  const { archivo, archivar } = chunks;
+  const censoRetirado = new Map<string, Record<string, number>>();
   const contexto = worldContext(origen);
   const panel = o.panelCorto ? { pasosMedidos: 0, pasoMaximoMs: 0, pasosSobre30s: 0, comprobacionesRegiones: 0,
     reunionMaximaMs: 0, comprobacionMaximaMs: 0, archivoMaximoMs: 0,
@@ -225,6 +259,7 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, es
   });
   escribirFila({ tipo: 'inicio', ...entorno(), leyes: leyesEncendidas.map(l => l.id), invariantes: [...carriles.keys()], comprobar: o.comprobar,
     cada: cada ?? 'propia', ticksPorDia: TICKS_PER_DAY, hilos: motor?.telemetria().hilos ?? 1, gpu: params.motor.gpu,
+    faunaCerrada: o.faunaCerrada ?? false, faunaInicialPorEspecie: censoEspecies(mundo.animals),
     ...(puertaInicial && { puertaCorta: puertaInicial }) });
 
   let violaciones = 0, duras = 0, avisoSinContexto = false;
@@ -285,12 +320,11 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, es
   let causasAntes = { ...mundo.demographyDynamics.causes };
   let faunaAntes = { ...mundo.animalDynamics };
   if (revisar() && !o.continuar) return fin('violacion');
-  const leerCronicaViva = Boolean(panel && motor);
   let tick = mundo.tick;
   for (let dia = 1; tick < ticks; dia++) {
-    const causasFauna: Record<string, number> = {};
+    const causasFauna: Record<string, number> = { depredación: 0, inanición: 0, senescencia: 0, deshidratación: 0, exposición: 0, 'caza humana': 0 };
+    const tiemposDia: number[] = [];
     for (let t = 0; t < TICKS_PER_DAY && tick < ticks; t++) {
-      const muertesFaunaAntes = mundo.animalDynamics.deaths;
       const anterior = tick;
       avance?.entrar('paso', tick);
       if (o.perfil || panel) {
@@ -299,6 +333,7 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, es
         const ms = performance.now() - pared;
         if (o.perfil) { msCpu += cpuMs() - cpu; msPared += ms; }
         if (panel) {
+          tiemposDia.push(ms);
           panel.pasosMedidos++;
           panel.tiemposMs.paso += ms;
           panel.pasoMaximoMs = Math.max(panel.pasoMaximoMs, ms);
@@ -313,9 +348,9 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, es
       const cierraDia = t + 1 === TICKS_PER_DAY || tick === ticks;
       const revisarPaso = toca || Boolean(panel && cierraDia);
       if (!panel || cierraDia || o.comprobar && revisarPaso) reunir(tick);
-      if (params.v23.fauna && (leerCronicaViva || mundo.animalDynamics.deaths > muertesFaunaAntes)) {
+      if (params.v23.fauna) {
         // El coordinador recoge los sucesos confirmados de todos los dueños en el mismo paso.
-        const eventos = leerCronicaViva ? origen.events : mundo.events;
+        const eventos = origen.events;
         for (let i = eventos.length - 1; i >= 0; i--) {
           const evento = eventos[i]!;
           if (evento.tick < tick) break;
@@ -329,6 +364,13 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, es
     if (!panel && cada !== undefined && tick % cada !== 0 && revisar() && !o.continuar) return fin('violacion');
     avance?.entrar('archivo', tick);
     const inicioArchivo = panel ? performance.now() : 0;
+    if (panel) {
+      const retirados = new Set<string>();
+      for (const chunk of origen.retiredChunks) if (!retirados.has(chunk.key)) {
+        retirados.add(chunk.key);
+        censoRetirado.set(chunk.key, censoEspecies(chunk.animals ?? []));
+      }
+    }
     archivar();
     if (panel) {
       const ms = performance.now() - inicioArchivo;
@@ -339,6 +381,25 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, es
     avance?.entrar('censo', tick);
     const dinamica = mundo.demographyDynamics;
     const fauna = { ...mundo.animalDynamics };
+    const muertesFaunaDia = fauna.deaths - faunaAntes.deaths;
+    const causasConciliadas = Object.values(causasFauna).reduce((a, b) => a + b, 0) === muertesFaunaDia;
+    if (params.v23.fauna && !causasConciliadas) registrar([{ id: 'fauna-causas-diarias', tick, gravedad: 'dura',
+      detalle: 'Las causas recogidas de la crónica de todos los dueños no suman las bajas diarias de fauna.',
+      esperado: muertesFaunaDia, observado: Object.values(causasFauna).reduce((a, b) => a + b, 0), contexto: causasFauna }]);
+    let medicionFauna;
+    if (panel) {
+      const residente = censoEspecies(mundo.animals), archivado: Record<string, number> = {};
+      for (const [clave, especies] of censoRetirado) if (!Object.hasOwn(mundo.chunks, clave)) {
+        for (const [especie, n] of Object.entries(especies)) archivado[especie] = (archivado[especie] ?? 0) + n;
+      }
+      const total = { ...residente };
+      for (const [especie, n] of Object.entries(archivado)) total[especie] = (total[especie] ?? 0) + n;
+      tiemposDia.sort((a, b) => a - b);
+      const chunksResidentes = Object.keys(mundo.chunks).length;
+      const censo = (porEspecie: Record<string, number>) => ({ total: Object.values(porEspecie).reduce((a, b) => a + b, 0), porEspecie });
+      medicionFauna = { residente: censo(residente), archivado: censo(archivado), total: censo(total), chunksResidentes,
+        reservaVegetalMediaKg: reservaVegetalMediaKg(mundo, chunksResidentes), pasoP95Ms: tiemposDia[Math.ceil(tiemposDia.length * 0.95) - 1] };
+    }
     const vecinos = mundo.people.filter(p => p.role === 'neighbor');
     const mortales = vecinos.length;
     const nacimientos = mundo.totals.births ?? 0;
@@ -350,11 +411,12 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, es
       muertesPorCausa: { ...dinamica.causes }, muertesPorCausaDia: Object.fromEntries(Object.entries(dinamica.causes).map(([k, v]) => [k, v - (causasAntes[k as keyof typeof causasAntes] ?? 0)])),
       fauna: mundo.animals.length, faunaDinamica: fauna,
       faunaDinamicaDia: {
-        births: fauna.births - faunaAntes.births, deaths: fauna.deaths - faunaAntes.deaths,
+        births: fauna.births - faunaAntes.births, deaths: muertesFaunaDia,
         predations: fauna.predations - faunaAntes.predations, humanHunts: fauna.humanHunts - faunaAntes.humanHunts,
         waterConsumed: fauna.waterConsumed - faunaAntes.waterConsumed, plantConsumed: fauna.plantConsumed - faunaAntes.plantConsumed,
       },
-      faunaMuertesPorCausaDia: causasFauna,
+      faunaMuertesPorCausaDia: causasFauna, ...(params.v23.fauna && { causasFaunaConciliadas: causasConciliadas }),
+      ...(medicionFauna && { medicionFauna }),
       vistasMedias: vistasMedias(mundo.tiles),
       humedadInterior: cuantilesHumedad(mundo.tiles),
       comunidades: mundo.communities.length, estructuras: mundo.structures.length,

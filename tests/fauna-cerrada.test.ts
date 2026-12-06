@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {
   AREA_CELDA, GEN, decisionVacia, elegirFaunaV23, prefiereCarne, type AgenteVisto, type CeldaVista, type PercepcionFaunaV23, type YoFauna,
 } from '../src/world/decision/fauna.js';
-import { FUNDADORES, genomaFundador, golpearAnimal, leyFauna, plantillaFauna } from '../src/world/ley-fauna.js';
+import { FUNDADORES, genomaFundador, golpearAnimal, leyFauna, morder, plantillaFauna } from '../src/world/ley-fauna.js';
 import {
-  AGUA_CORPORAL, CAPACIDAD_DIGESTIVO, ESCALA_SINTESIS_FAUNA, EXPONENTE_PASTOREO, G_SINTESIS, MADUREZ_MASA, SALUD_FERTIL,
+  AGUA_CORPORAL, CAPACIDAD_DIGESTIVO, ESCALA_SINTESIS_FAUNA, EXPONENTE_PASTOREO, FRACCION_MASA_MORDISCO, G_SINTESIS, MADUREZ_MASA, SALUD_FERTIL,
   TASA_BEBER, TASA_INGESTA, TASA_PASTOREO, VIDA_EXPONENTE, VIDA_L0,
 } from '../src/shared/naturaleza.js';
 import { balanceConservacion, paramsDeEncender } from '../scripts/lab/encender.mjs';
@@ -64,10 +64,11 @@ test('un mordisco arranca como mucho la boca de quien muerde y el trozo cae en s
   stepWorld(mundo);
   const c = ctxMateriaDe(mundo), [cazador, presa] = mundo.animals;
   assert.ok(cazador?.cuerpo && presa?.cuerpo && cazador.uid && presa.uid);
-  const antes = masaDe(c, presa.cuerpo), boca = TASA_INGESTA * masaDe(c, cazador.cuerpo) ** 0.75;
-  const celdaCazador = c.terreno.celda(cazador.x, cazador.y);
+  const antes = masaDe(c, presa.cuerpo), boca = FRACCION_MASA_MORDISCO * masaDe(c, cazador.cuerpo);
+  const digestivoAntes = c.materia.vista(cazador.cuerpo.digestivo).masa;
+  const celdaPresa = c.terreno.celda(presa.x, presa.y);
   const cadaveres = (): number => {
-    const buf = new Float64Array(8), n = c.materia.lotes(celdaCazador, Rol.Cadaver, buf);
+    const buf = new Float64Array(8), n = c.materia.lotes(celdaPresa, Rol.Cadaver, buf);
     let kg = 0;
     for (let k = 0; k < Math.min(n, buf.length); k++) kg += c.materia.vista(buf[k]!).masa;
     return kg;
@@ -82,9 +83,61 @@ test('un mordisco arranca como mucho la boca de quien muerde y el trozo cae en s
   assert.ok(mundo.animals.includes(presa), 'un bocado no la mata');
   const perdido = antes - masaDe(c, presa.cuerpo);
   assert.ok(perdido > 0 && perdido <= boca * 1.05, `arrancó ${perdido} kg con una boca de ${boca} kg`);
-  if (celdaCazador >= 0) assert.ok(cadaveres() - enCelda > 0, 'el trozo queda donde está quien muerde');
+  const tragado = c.materia.vista(cazador.cuerpo.digestivo).masa - digestivoAntes;
+  assert.ok(Math.abs(cadaveres() - enCelda + tragado - perdido) < 1e-8, 'todo lo no tragado queda donde está la presa');
   assert.equal(balanceConservacion(mundo)?.ok, true);
 });
+
+for (const especie of ['wolf', 'fox'] as const) {
+  test(`${especie} abate una liebre alimentada con mordidas pagadas y conserva el tejido`, t => {
+    const mundo = createWorld(71001, paramsDeEncender({ regimen: 'abierto', hasta: 'fauna' }));
+    const cazador = mundo.animals.find(a => a.species === especie), presa = mundo.animals.find(a => a.species === 'hare');
+    assert.ok(cazador && presa);
+    const terreno = mundo.tiles.find(t => t.terrain === 'meadow' && mundo.tiles.some(v =>
+      v.x === t.x + 1 && v.y === t.y && v.terrain === 'meadow'));
+    assert.ok(terreno);
+    Object.assign(presa, { x: terreno.x, y: terreno.y, hunger: 0, thirst: 0 });
+    Object.assign(cazador, { x: terreno.x + 1, y: terreno.y, hunger: 0, thirst: 0 });
+    mundo.animals = [cazador, presa];
+    syncFauna(mundo.tiles, mundo.animals);
+    stepWorld(mundo);
+    assert.ok(cazador.cuerpo && presa.cuerpo && presa.uid);
+    const c = ctxMateriaDe(mundo), referencia = c.ref(presa.uid);
+    const celda = c.terreno.celda(presa.x, presa.y), vecina = c.terreno.celda(cazador.x, cazador.y);
+    assert.notEqual(celda, vecina);
+    const { vida } = lotesDeCelda(c, celda, { suelo: -1, agua: -1, vida: -1, aire: -1 });
+    assert.ok(vida >= 0);
+    const perdidas = mundo.animalDynamics.predations;
+    const trozos = new Float64Array(8);
+    let contactos = 0, comido = 0, tragado = 0;
+    while (mundo.animals.includes(presa) && contactos < 120) {
+      mundo.tick++;
+      const masaPresa = masaDe(c, presa.cuerpo), masaCazador = masaDe(c, cazador.cuerpo);
+      const libre = CAPACIDAD_DIGESTIVO * masaPresa - c.materia.vista(presa.cuerpo.digestivo).masa;
+      comido += ingerirSelecto(c, presa.cuerpo, vida, Math.min(libre, TASA_PASTOREO * masaPresa ** EXPONENTE_PASTOREO));
+      metabolizar(c, presa.cuerpo, celda, 1, presa.age + contactos);
+      crecer(c, presa.cuerpo, 1, false, presa.age + contactos);
+      assert.ok(funcionVitalFauna(c, presa.cuerpo), 'el metabolismo por sí solo no la mata');
+      metabolizar(c, cazador.cuerpo, vecina, 1, cazador.age + contactos);
+      leyFauna.F2!(c);
+      const digestivo = c.materia.vista(cazador.cuerpo.digestivo).masa;
+      morder(c, cazador, masaCazador, referencia);
+      leyFauna.F5!(c);
+      const bocado = c.materia.vista(cazador.cuerpo.digestivo).masa - digestivo;
+      assert.ok(bocado <= TASA_INGESTA * masaCazador ** 0.75 + 1e-8);
+      tragado += bocado;
+      contactos++;
+    }
+    assert.ok(comido > 0, 'tuvo acceso a vegetación real durante la prueba');
+    assert.ok(!mundo.animals.includes(presa), `la liebre sigue viva tras ${contactos} contactos`);
+    assert.ok(tragado > 0, 'la boca admite parte del tejido durante el contacto');
+    t.diagnostic(`${contactos} contactos; ${(1000 * tragado).toFixed(2)} g tragados`);
+    assert.equal(mundo.animalDynamics.predations, perdidas + 1);
+    assert.ok(c.materia.lotes(celda, Rol.Cadaver, trozos) > 0);
+    assert.equal(c.materia.lotes(vecina, Rol.Cadaver, trozos), 0);
+    assert.equal(balanceConservacion(mundo)?.ok, true);
+  });
+}
 
 test('un herbívoro terrestre bebe desde la orilla y debita la lámina de agua que percibe', () => {
   const mundo = createWorld(71001, paramsDeEncender({ regimen: 'abierto', hasta: 'fauna' }));

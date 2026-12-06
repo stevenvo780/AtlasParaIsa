@@ -497,6 +497,21 @@ test('T04A: la barrera suma migraciones y contabiliza un solo redescubrimiento a
   assert.equal(cultura.perdida(id) || remota.perdida(id), false);
   assert.deepEqual(remota.perdidasConPerfil(), [], 'el perfil activo ya no se ofrece como perdido');
   assert.equal(sucesos.length, 2);
+
+  // Una misma receta puede perderse repetidamente con perfiles distintos, incluso volviendo al primero.
+  otro.people = [];
+  for (const vector of [perfil[0]![1].vector.map(v => v + 1), perfil[0]![1].vector]) {
+    a.technology.tecnica!.recetas[0]!.vector = vector;
+    cerrar();
+    mundo.people = [];
+    cerrar();
+    const esperado = [[id, { ...perfil[0]![1], vector }]];
+    assert.deepEqual(cultura.perdidasConPerfil(), esperado);
+    assert.deepEqual(remota.perdidasConPerfil(), esperado);
+    assert.deepEqual(Object.keys(mundo.perfilesRecetasLotes!), [String(id)]);
+    assert.equal(registro.n, 1, 'el registro conserva la firma de receta sin agregar entradas por pérdida');
+    mundo.people = [a];
+  }
 });
 
 test('T04A: un motor de dos dueños detecta el olvido tras cargar un corte V25 sin estado cultural', async t => {

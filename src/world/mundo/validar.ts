@@ -243,6 +243,11 @@ export function assertWorld(value: unknown, expectedVersion = RULES_VERSION, con
     if (w.recetasLotesPerdidas !== undefined && (!esRegistro(w.recetasLotesPerdidas)
       || !Object.entries(w.recetasLotesPerdidas).every(([id, perdida]) => perdida === true
         && esReferencia(Number(id)) && String(Number(id)) === id))) fail();
+    if (w.perfilesRecetasLotes !== undefined && (!esRegistro(w.perfilesRecetasLotes)
+      || !Object.entries(w.perfilesRecetasLotes).every(([id, perfil]) => esReferencia(Number(id)) && String(Number(id)) === id
+        && esRegistro(perfil) && esReferencia(perfil.generacion)
+        && Array.isArray(perfil.padres) && perfil.padres.every(esReferencia)
+        && Array.isArray(perfil.vector) && perfil.vector.every(Number.isFinite)))) fail();
     const communityIds = new Set<string>(), miembros = new Set<string>();
     for (const c of w.communities) {
       if (!c || typeof c.id !== 'string' || c.id.length > 80 || communityIds.has(c.id) || typeof c.name !== 'string' || c.name.length > 100 || !validCoordinate(c.x) || !validCoordinate(c.y) || typeof c.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(c.color) || !Array.isArray(c.members) || c.members.length > populationCap || new Set(c.members).size !== c.members.length || !c.members.every(id => alive.get(id)?.communityId === c.id) || !numericMap(c.culture, 0, 1, 3) || !Number.isSafeInteger(c.formedAt) || c.formedAt < 0 || c.formedAt > w.tick || !Number.isSafeInteger(c.cooperation) || c.cooperation < 0 || !Number.isSafeInteger(c.disputes) || c.disputes < 0) fail();

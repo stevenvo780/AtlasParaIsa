@@ -57,7 +57,7 @@ export interface DatosDueno {
   buzones: MemoriaBuzones;
   contadores: BigUint64Array;
   registro: MemoriaRegistro;
-  culturaLotes?: SharedArrayBuffer;
+  culturaLotes?: import('../cultura-lotes.js').MemoriaCulturaLotes;
   libros: Libro[];
   lotes: ArenaCompartida | null;
   desborde: ArenaCompartida | null;

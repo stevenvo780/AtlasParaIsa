@@ -24,7 +24,7 @@ import { DEMOGRAPHY_TICKS_PER_DAY } from '../../shared/demography.js';
 import type { SustanciaId } from '../../shared/materia.js';
 import {
   ABSORCION_AGUA, AGUA_OBJETIVO_KG_KG, BASAL_J_KG_TICK, CAPACIDAD_ATOMO, CAPACIDAD_GAS_KG, CONDUCTANCIA_PIEL_MAX,
-  CONDUCTANCIA_PIEL_MIN, ELEMENTOS, ESCALA_SINTESIS_FAUNA, ETA, FRACCION_EVAPORATIVA, FRACCION_O2_REFERENCIA, G_SINTESIS, KAPPA0, KAPPA_HUMANA,
+  CONDUCTANCIA_PIEL_MIN, ELEMENTOS, ESCALA_SINTESIS_FAUNA, ETA, FRACCION_EVAPORATIVA, FRACCION_O2_REFERENCIA, FRACCION_VIDA_GESTACION_FAUNA, G_SINTESIS, KAPPA0, KAPPA_HUMANA,
   LINAJE_HUMANO, M0, MASA_ADULTA_HUMANA, NE, NU, R, REPARTO_AGUA_TUBO, RESERVA_OBJETIVO_J_KG, TRANSITO_TICKS, TROUTON_J,
   T_CUERPO, UNIDAD_HUMANA, VENTILACION, VIDA_EXPONENTE, VIDA_L0,
 } from '../../shared/naturaleza.js';
@@ -463,6 +463,7 @@ function gastoFauna(c: CtxLeyMateria, cuerpo: Cuerpo, masa: number, d: Datos, dt
 
 /** El tiempo de crecimiento mínimo desde m0 fija el final de la maduración. Después cae la eficiencia de reparación. */
 const cargaSenescente = (d: Datos, edad: number): number => (Math.max(0, edad - d.maduracion) / d.escalaSenescencia) ** 2;
+const ritmoGestacionFauna = (d: Datos): number => Math.min(G_SINTESIS, 1 / (FRACCION_VIDA_GESTACION_FAUNA * d.escalaSenescencia));
 
 function constituyenteVital(agua: SustanciaId, id: SustanciaId): number { return id === agua ? 0.8 : 0.5; }
 
@@ -910,7 +911,8 @@ function reponer(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, dt: number, eda
   for (const t of p.partes) {
     const falta = Math.floor(marco * t.nu - a.cuantos(cuerpo.tejido, t.id));
     if (falta < 1) continue;
-    let n = Math.min(falta, entero(G_SINTESIS * marco * t.nu * dt, azar));
+    const capacidad = edadActiva === undefined ? 1 : 1 / (1 + cargaSenescente(datosDe(c, p), edadActiva));
+    let n = Math.min(falta, entero(G_SINTESIS * capacidad * marco * t.nu * dt, azar));
     if (edadActiva !== undefined && n > 0) {
       const margen = margenSintesisFauna(c, cuerpo, TRANSITO_TICKS, edadActiva);
       if (!(margen.energia > 0 && margen.agua > 0)) return;
@@ -932,7 +934,7 @@ export function crecer(c: CtxLeyMateria, cuerpo: Cuerpo, dt: number, medir = tru
   reponer(c, cuerpo, p, dt, edadActiva);
   const tiene = masaLote(c, cuerpo.tejido) / (d.masaMg * MG), falta = p.masaAdulta / (d.masaMg * MG) - tiene;
   if (falta > 0) {
-    const ritmo = edadActiva === undefined ? G_SINTESIS : d.crecimientoFauna;
+    const ritmo = edadActiva === undefined ? G_SINTESIS : d.crecimientoFauna / (1 + cargaSenescente(d, edadActiva));
     const max = Math.min(falta, ritmo * tiene * dt);
     if (edadActiva !== undefined) sintetizarFauna(c, cuerpo, p, cuerpo.tejido, max, edadActiva);
     else {
@@ -946,17 +948,18 @@ export function crecer(c: CtxLeyMateria, cuerpo: Cuerpo, dt: number, medir = tru
 
 // ── Comer y beber ────────────────────────────────────────────────────────────────────────────────────────
 
-function unidadesEnTransito(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, ritmo = G_SINTESIS): number {
+function unidadesEnTransito(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, ritmo = G_SINTESIS, gestacion = G_SINTESIS): number {
   const masa = masaLote(c, cuerpo.tejido);
   const crecerKg = Math.max(0, Math.min(p.masaAdulta - masa, ritmo * masa * TRANSITO_TICKS));
   const g = cuerpo.gestacion;
-  const gestarKg = g ? Math.max(0, Math.min(p.m0 - masaLote(c, g.embrion), G_SINTESIS * p.m0 * TRANSITO_TICKS)) : 0;
+  const gestarKg = g ? Math.max(0, Math.min(p.m0 - masaLote(c, g.embrion), gestacion * p.m0 * TRANSITO_TICKS)) : 0;
   return Math.floor((crecerKg + gestarKg) / (datosDe(c, p).masaMg * MG));
 }
 
 /** Hambre de proteína para el tejido y el embrión que pueden crecer durante un tránsito. */
 export function apetitoDeTejidoFauna(c: CtxLeyMateria, cuerpo: Cuerpo): number {
-  const p = plantillaDe(c, cuerpo), unidades = unidadesEnTransito(c, cuerpo, p, datosDe(c, p).crecimientoFauna);
+  const p = plantillaDe(c, cuerpo), d = datosDe(c, p);
+  const unidades = unidadesEnTransito(c, cuerpo, p, d.crecimientoFauna, ritmoGestacionFauna(d));
   if (unidades <= 0) return 0;
   const { proteina } = entorno.sustancias(c);
   const entrada = p.sintesis.entradas.find(t => t.id === proteina);
@@ -1057,15 +1060,15 @@ function energiaDeLote(c: CtxLeyMateria, p: Plantilla, lote: LoteRef, kg: number
 
 /** Come hasta `kg` de un lote propio eligiendo: de cada sustancia toma en proporción a lo que su cuerpo aprovecha de ella
  * (`provecho`), así que quien no digiere la madera no se llena el tubo de madera. Devuelve los kg ingeridos. */
-export function ingerirSelecto(c: CtxLeyMateria, cuerpo: Cuerpo, de: LoteRef, kg: number): number {
-  return trasladarAlimento(c, cuerpo, de, cuerpo.digestivo, kg);
+export function ingerirSelecto(c: CtxLeyMateria, cuerpo: Cuerpo, de: LoteRef, kg: number, topeEstricto = false): number {
+  return trasladarAlimento(c, cuerpo, de, cuerpo.digestivo, kg, topeEstricto);
 }
 
 // Independientes del scratch de masaLote: el traslado usa ambos antes de consumir la selección.
 const IDS_ALIMENTO = new Uint32Array(32);
 const PARTES_ALIMENTO = new Float64Array(IDS_ALIMENTO.length);
 
-export function trasladarAlimento(c: CtxLeyMateria, cuerpo: Cuerpo, de: LoteRef, destino: LoteRef, kg: number): number {
+export function trasladarAlimento(c: CtxLeyMateria, cuerpo: Cuerpo, de: LoteRef, destino: LoteRef, kg: number, topeEstricto = false): number {
   if (!(kg > 0)) return 0;
   const a = c.materia, q = c.quimica, p = plantillaDe(c, cuerpo), azar = pasoDe(c).azar;
   const nEspecies = a.especies(de, IDS_ALIMENTO, PARTES_ALIMENTO);
@@ -1096,9 +1099,15 @@ export function trasladarAlimento(c: CtxLeyMateria, cuerpo: Cuerpo, de: LoteRef,
   }
   if (!(ofrecido > 0)) return 0;
   const escala = Math.min(1, kg / ofrecido), antes = masaLote(c, destino);
+  let disponibleMg = kg / MG;
   for (let i = 0; i < nEspecies; i++) {
-    const n = entero(partes[i]! * escala, azar);
-    if (n > 0) a.moverParte(de, destino, exacta(ids[i]!, n));
+    const id = ids[i]!;
+    let n = entero(partes[i]! * escala, azar);
+    if (n > 0 && topeEstricto) {
+      const masaMg = q.sustancia(id).masa;
+      n = Math.min(n, Math.floor(disponibleMg / masaMg));
+      if (n > 0) disponibleMg -= a.moverParte(de, destino, exacta(id, n)) * masaMg;
+    } else if (n > 0) a.moverParte(de, destino, exacta(id, n));
   }
   return masaLote(c, destino) - antes;
 }
@@ -1268,7 +1277,7 @@ export function gestar(c: CtxLeyMateria, madre: Cuerpo, dt: number, edadActiva?:
   const masa = masaLote(c, g.embrion), alNacer = p.m0 / (d.masaMg * MG), falta = (p.m0 - masa) / (d.masaMg * MG);
   if (edadActiva !== undefined) {
     if (!(falta > 0 && dt > 0)) return masa;
-    const max = Math.min(falta, G_SINTESIS * alNacer * dt);
+    const max = Math.min(falta, ritmoGestacionFauna(d) * alNacer * dt);
     if (sintetizarFauna(c, madre, p, g.embrion, max, edadActiva) === 0) {
       const margen = margenSintesisFauna(c, madre, dt, edadActiva);
       if (margen.energia < 0 || margen.agua < 0) {

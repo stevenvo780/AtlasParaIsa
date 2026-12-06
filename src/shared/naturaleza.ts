@@ -215,6 +215,8 @@ export const FRACTURA = 1;
 export const G_SINTESIS = 1 / 1200;
 /** Crecimiento máximo de la fauna en múltiplos de la inversa de su escala de desgaste. */
 export const ESCALA_SINTESIS_FAUNA = 7;
+/** Fracción de la escala de desgaste que ocupa la síntesis completa del embrión de fauna. */
+export const FRACCION_VIDA_GESTACION_FAUNA = 0.24;
 /** J por kg y celda: moverse cuesta C_MOVER·(masa + carga)·distancia, pagado con `quemar` (cargar no tiene tope). */
 export const C_MOVER = 50;
 
@@ -247,7 +249,7 @@ export const TAU_RECETA_APRENDIZAJE = 4;
 /** Fuerza por debajo de la cual se olvida una receta. */
 export const OLVIDO_RECETA = 0.05;
 /** Ticks: escala característica de desgaste L = VIDA_L0·masa^VIDA_EXPONENTE, con masa adulta en kg. */
-export const VIDA_L0 = 31250;
+export const VIDA_L0 = 20000;
 /** Exponente alométrico de la escala de desgaste. */
 export const VIDA_EXPONENTE = 0.25;
 /** α: habituación junto a agentes grandes sin alarma, h += ALFA_HABITUACION·(1 − cautela)·(1 − h). */
@@ -326,8 +328,10 @@ export const OLVIDO_HABITUACION = 1 / 10000;
 export const DISTANCIA_CRUCE = 0.5;
 
 // ley-fauna.ts
-/** kg/(tick·kg^0,75): la capacidad de un bocado de carne. */
+/** kg/(tick·kg^0,75): caudal de carne que puede tragar el animal. */
 export const TASA_INGESTA = 8e-5;
+/** Masa máxima que puede abarcar la mandíbula en un ataque, como fracción de la masa del depredador. */
+export const FRACCION_MASA_MORDISCO = 0.02;
 /** kg/(tick·kg^EXPONENTE_PASTOREO): caudal de bocados de vegetación durante un tick. Su proteína está diluida en fibra. */
 export const TASA_PASTOREO = 4.8e-4;
 /** El pastoreo se aproxima al área de la boca: los animales pequeños procesan más hoja por kg de cuerpo. */

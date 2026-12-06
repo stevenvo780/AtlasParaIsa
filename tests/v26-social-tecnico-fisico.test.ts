@@ -35,7 +35,7 @@ import { compartirCulturaLotes, culturaLotesDe, CulturaLotes } from '../src/worl
 import { transferEstate } from '../src/world/demografia/morir.js';
 import { advancePopulation } from '../src/world/lineage.js';
 import { reservaJ } from '../src/world/materia/cuerpo.js';
-import { celdaPropia, iniciarProceso, leerReceta, registrarReceta } from '../src/world/materia/proceso.js';
+import { CLAVES_FUNCIONALES, celdaPropia, iniciarProceso, leerReceta, registrarReceta } from '../src/world/materia/proceso.js';
 import { RegistroContenido } from '../src/world/motor/registro.js';
 import { TICKS_PER_DAY, type Person } from '../src/world/mundo/tipos.js';
 import { recordarReceta, tauRecetaTicks, vidaReceta } from '../src/world/technology-memory.js';
@@ -418,6 +418,37 @@ test('T04A: la muerte deja la receta perdida tras recargar y el redescubrimiento
   const vista = { people: [], tecnicaMundo: tecnicaMundoDe(recargado) } as unknown as WorldView;
   assert.match(tecnicaGrabada(vista, null), /Recetas redescubiertas/);
   assert.equal(vista.tecnicaMundo?.redescubrimientos, 1);
+});
+
+test('T04A: perder un perfil refrescado da los mismos bytes al continuar o al recargar', t => {
+  const { mundo, motor, c, id } = prepararCultura(t);
+  const portador = mundo.people[0]!;
+  const refrescar = (nivel: number) => {
+    const vector = CLAVES_FUNCIONALES.map((_, i) => i === 0 ? nivel : 0);
+    recordarReceta(tecnicaDe(portador), { id, usada: mundo.tick, generacion: 1, padres: [], vector });
+    mantenerTecnica(c);
+    return vector;
+  };
+  refrescar(0.25);
+  const actualizado = refrescar(0.75);
+
+  const store = new Store(':memory:');
+  t.after(() => store.close());
+  store.guardar(motor.instantanea());
+  const corte = store.cargarInstantanea()!;
+  const perder = (ctx: CtxLeyMateria) => {
+    ctx.mundo.tick += Math.ceil(vidaReceta(tauRecetaTicks(portador.genome.learningRate))) + 1;
+    mantenerTecnica(ctx);
+    assert.equal(ctx.mundo.recetasLotesPerdidas?.[id], true);
+    const registro = ctx.globales.registro;
+    assert.deepEqual(culturaLotesDe(registro)?.perdidasConPerfil(), [[id, { vector: actualizado, generacion: 1, padres: [] }]]);
+    const entrada = registro.leer(registro.n - 1);
+    assert.ok(entrada);
+    return entrada;
+  };
+  const continuo = perder(c);
+  motor.cargar(corte.instantanea, corte.epoca);
+  assert.deepEqual(perder(ctxMateriaDe(corte.instantanea.world)), continuo);
 });
 
 test('T04A: la barrera suma migraciones y contabiliza un solo redescubrimiento aunque dos dueños lo completen', () => {

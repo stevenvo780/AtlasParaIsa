@@ -67,6 +67,13 @@ function planAffordable(person: Person, payload: number, steps: number, work: nu
 
 let chooseDepth = 0;
 
+/** Cuánto apremia, frente al hambre y la sed de verdad, lo que le falta al cuerpo para formar tejido. Quien crece (o gesta)
+ * lleva siempre un déficit de proteína y fósforo cercano a 1 —la demanda es la del ritmo máximo de síntesis y ningún
+ * bocado de forraje la cubre—, y sin esta cota ese déficit gana a todo lo demás: en V29 el 50 % de la gente comía a
+ * todas horas con hambre 0 y reserva llena. Aplazar el crecimiento un rato no mata (la energía y el agua sí), así que
+ * apremia la mitad: comer para crecer compite con trabajar, en vez de aplastarlo. */
+const PESO_CRECIMIENTO = 0.5;
+
 /**
  * Decide la siguiente acción y objetivo de `person` (F3 de ARQ-motor). Lo regular de su ventana r = 7 (pasos BFS, la
  * mejor celda de cada consulta y las utilidades del cerebro) llega ya percibido en F2 (`percepcion.ts`) sobre el estado
@@ -143,7 +150,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     }
   }
   const payload = cuerpo ? 0 : containedWaterQuanta(person) / 1000;
-  const apetito = cuerpo && materia ? Math.max(person.hunger, apetitoDeTejido(materia, cuerpo)) : person.hunger;
+  const apetito = cuerpo && materia ? Math.max(person.hunger, PESO_CRECIMIENTO * apetitoDeTejido(materia, cuerpo)) : person.hunger;
   const obra = ley(world, 'obra');
   const tramo = 30;
   const carga = person.carga ?? [];
@@ -153,7 +160,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   const reserva = cuerpo && materia ? reservaJ(materia, cuerpo) : 0;
   const masa = cuerpo && materia ? masaLote(materia, cuerpo.tejido) : 0;
   const sed = cuerpo && materia && masa > 0
-    ? Math.max(person.thirst, clamp(aguaParaTejido(materia, cuerpo) / (AGUA_OBJETIVO_KG_KG * masa))) : person.thirst;
+    ? Math.max(person.thirst, PESO_CRECIMIENTO * clamp(aguaParaTejido(materia, cuerpo) / (AGUA_OBJETIVO_KG_KG * masa))) : person.thirst;
   const pasoJ = cuerpo && materia ? C_MOVER * (masaDe(materia, cuerpo) + cargaKg(materia, carga)) : 0;
   const puedePagar = (pasos: number, trabajo = 0) => cuerpo
     ? reserva >= pasos * (pasoJ + 6 * basal) + trabajo * (TRABAJO_J_TICK + basal)
@@ -1043,17 +1050,38 @@ function actionLabel(action: Action): string {
 }
 
 
-/** `ancla` (`v23.cohesion`): punto hacia el que se inclina el tramo; cada celda que acerca a él vale `ancla.peso`. */
+/** Hash de enteros en [0, 1) para desempates y deriva del rumbo: determinista en (semilla, persona, tick, celda), sin
+ * un orden de coordenadas privilegiado (el desempate léxico por (x, y) empujaba a todos hacia los ejes). */
+const mezcla = (a: number, b: number, c: number, d: number): number => {
+  let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 2147483647) ^ Math.imul(d | 0, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1274126177); h = Math.imul(h ^ (h >>> 16), 2246822519);
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+};
+const hashId = (id: string): number => { let h = 2166136261; for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619); return h | 0; };
+const angulo = (d: number): number => Math.atan2(Math.sin(d), Math.cos(d));
+
+/** `ancla` (`v23.cohesion`): punto hacia el que se inclina el tramo; cada celda que acerca a él vale `ancla.peso`.
+ * Explorar es seguir gradientes locales reales (agua, alimento, vegetación, madera y piedra a la vista y el tráfico de
+ * quien ya pasó) con un rumbo que deriva poco a poco y se recoloca hacia donde de verdad se fue: el rumbo fijo con
+ * desempate léxico dibujaba cuatro rayos rectos desde el origen en vez de explorar cuencas y valles. */
 function explorationTarget(world: World, person: Person, tiles: Tile[], cells?: readonly number[], fast?: ResidentFastAccess, ancla?: Ancla): Point {
+  const semilla = world.seed | 0, yo = hashId(person.id), tick = world.tick;
+  // Deriva angular suave (≈ ±10°) del rumbo en cada nueva elección: la misma persona no sigue una recta eterna.
+  person.heading = angulo(person.heading + (mezcla(semilla, yo, tick, 0x9e37) - 0.5) * 0.35);
   const headingX = Math.cos(person.heading), headingY = Math.sin(person.heading);
   const companions = world.cooperationEnabled ? vecinos(world, person, 8, p => p.id !== person.id && distance(person, p) <= 7 && (person.bonds[p.id] ?? 0) > 0.3, 'explorationTarget') : [];
   const desperate = paramsOf(world).social.vinculoEncuentro > 0 && (person.thirst > 0.85 || person.hunger > 0.85);
   const comp0 = !desperate && companions.length ? companions[0]! : undefined;
   const compDist = comp0 ? distance(person, comp0) : 0;
   const compWeight = person.sociability * (1 - person.curiosity) * 0.18;
-  const headingWeight = desperate ? 0.65 : 0.2;
+  const headingWeight = desperate ? 0.65 : 0.12;
   const visited = person.visited, novelty = world.noveltyEnabled;
   const anclaDist = ancla ? distance(person, ancla) : 0;
+  const foodArr = fast?.foodArr, dwArr = fast?.drinkingWaterArr, vegArr = fast?.vegetationArr;
+  const lee = (arr: ArrayLike<number> | undefined, cell: number, alt: number | undefined): number => {
+    const v = arr && cell >= 0 ? arr[cell]! : alt ?? 0;
+    return v === v && v > 0 ? v : 0;
+  };
   let best: Tile | undefined, bestScore = 0, visitedSet: Set<string> | undefined;
   for (let i = 0; i < tiles.length; i++) {
     const t = tiles[i]!;
@@ -1062,15 +1090,21 @@ function explorationTarget(world: World, person: Person, tiles: Tile[], cells?: 
     const cell = cells ? cells[i]! : -1;
     const rawTraffic = fast && cell >= 0 ? fast.trafficArr[cell]! : undefined;
     const traffic = fast && cell >= 0 ? (rawTraffic === rawTraffic ? rawTraffic! : 0) : (t.traffic ?? 0);
+    // Lo que se ve en la celda: cada recurso aporta hasta su peso al saturar, para no arrastrar a todos al mismo punto.
+    const gradiente = Math.min(1, lee(dwArr, cell, t.drinkingWater) / 0.1) * 0.5 + Math.min(1, lee(foodArr, cell, t.food) / 0.2) * 0.4
+      + Math.min(1, lee(vegArr, cell, t.vegetation) / 0.5) * 0.25 + Math.min(1, ((t.wood ?? 0) + (t.stone ?? 0)) / 4) * 0.15;
     const s = ((t.x - person.x) * headingX + (t.y - person.y) * headingY) * headingWeight
-      + (novelty && !(visitedSet ??= new Set(visited)).has(`${t.x},${t.y}`) ? 2 : 0)
+      + (novelty && !(visitedSet ??= new Set(visited)).has(`${t.x},${t.y}`) ? 1.5 : 0)
+      + gradiente
       + traffic * 0.1
       + (comp0 ? (compDist - distance(t, comp0)) * compWeight : 0)
-      + (ancla ? (anclaDist - distance(t, ancla)) * ancla.peso : 0);
-    if (!best || s > bestScore || (s === bestScore && (t.x < best.x || (t.x === best.x && t.y < best.y)))) {
-      best = t; bestScore = s;
-    }
+      + (ancla ? (anclaDist - distance(t, ancla)) * ancla.peso : 0)
+      // Desempate simétrico: un jitter de hash, sin preferir un lado ni un eje.
+      + mezcla(semilla ^ yo, t.x, t.y, tick) * 1e-3;
+    if (!best || s > bestScore) { best = t; bestScore = s; }
   }
+  // El rumbo se recoloca hacia la dirección elegida: la inercia sigue lo que de verdad se recorre.
+  if (best) person.heading = angulo(person.heading + 0.4 * angulo(Math.atan2(best.y - person.y, best.x - person.x) - person.heading));
   return best ?? person;
 }
 

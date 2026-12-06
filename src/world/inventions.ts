@@ -2,7 +2,7 @@ import { serialize } from 'node:v8';
 import type { BlueprintView, StructureComponent, StructureView } from '../shared/life.js';
 import type { StructureMaterialProfile, StructureSynergyView } from '../shared/chemistry.js';
 import { codigoForma, formaDeCodigo } from '../shared/materia.js';
-import { KG_POR_UNIDAD_MATERIAL, TRABAJO_J_TICK } from '../shared/naturaleza.js';
+import { C_MOVER, KG_POR_UNIDAD_MATERIAL, TRABAJO_J_TICK } from '../shared/naturaleza.js';
 import { calidadReposoAlAireLibre, exposicionClimatica } from './clima.js';
 import { blendMaterialProfile, compoundCarryUnits, enrichSoilFromLots, KILN_FUEL_POWER, unfiredCompoundShare } from './chemistry.js';
 import type { ChronicleEvent, Tile } from '../shared/types.js';
@@ -1027,28 +1027,38 @@ function cargaDePieza(c: CtxLeyMateria, persona: Person, reparar = false): LoteR
   });
 }
 
-/** Si quien está en `p` tiene de dónde sacar una pieza: un lote duro a cuestas o roca latente en esa celda. */
+/** Si quien está en `p` tiene de dónde sacar una pieza: un lote duro a cuestas o roca latente a pie de obra (la celda
+ * o una cantera cercana, que se acarrea pagando el esfuerzo). */
 function fuenteDePieza(c: CtxLeyMateria, persona: Person, p: Point): boolean {
-  return cargaDePieza(c, persona) !== undefined || (tileAt(c.mundo, p)?.stone ?? 0) > 0;
+  return cargaDePieza(c, persona) !== undefined || canteraCercana(c, p) !== undefined;
 }
 
-const VECINDAD_DE_MANO = [[0, 0], [0, -1], [-1, 0], [1, 0], [0, 1]] as const;
+/** Radio (celdas) a la redonda de una celda de obra del que se acarrea roca: la que sirve de cantera. Más allá, el
+ * esfuerzo de arrastrar ≈ 8 kg de pieza (C_MOVER·masa·celdas) y el tiempo de ida y vuelta no compensan. */
+const RADIO_CANTERA = 3;
+/** Desplazamientos dentro del radio, de la propia celda hacia fuera (más cerca primero; empate por fila y columna). */
+const VECINDAD_CANTERA: readonly (readonly [number, number])[] = (() => {
+  const v: [number, number][] = [];
+  for (let dy = -RADIO_CANTERA; dy <= RADIO_CANTERA; dy++) for (let dx = -RADIO_CANTERA; dx <= RADIO_CANTERA; dx++)
+    if (dx * dx + dy * dy <= RADIO_CANTERA * RADIO_CANTERA) v.push([dx, dy]);
+  return v.sort((a, b) => a[0] * a[0] + a[1] * a[1] - (b[0] * b[0] + b[1] * b[1]) || a[1] - b[1] || a[0] - b[0]);
+})();
 
-/** La roca de la celda y de sus bordes inmediatos se puede labrar a pie de obra. */
-function canteraDeReparacion(c: CtxLeyMateria, p: Point): number {
-  for (const [dx, dy] of VECINDAD_DE_MANO) {
+/** La roca latente más cercana (celda propia del dueño, en tierra) dentro del radio de la celda de obra `p`, con su
+ * distancia. La roca de la celda misma y de sus bordes se labra a pie de obra; la de más lejos se acarrea. */
+function canteraCercana(c: CtxLeyMateria, p: Point): { celda: number; d: number } | undefined {
+  for (const [dx, dy] of VECINDAD_CANTERA) {
     const punto = { x: p.x + dx, y: p.y + dy };
     const tile = tileAt(c.mundo, punto);
     if (tile && tile.terrain !== 'water' && (tile.stone ?? 0) > 0) {
       const celda = celdaObra(c, punto);
-      if (celda >= 0) return celda;
+      if (celda >= 0) return { celda, d: Math.sqrt(dx * dx + dy * dy) };
     }
   }
-  return -1;
 }
 
 function fuenteDeReparacion(c: CtxLeyMateria, persona: Person, p: Point): boolean {
-  return cargaDePieza(c, persona, true) !== undefined || canteraDeReparacion(c, p) >= 0;
+  return cargaDePieza(c, persona, true) !== undefined || canteraCercana(c, p) !== undefined;
 }
 
 function obraEnConstruccion(s: StructureView): boolean {
@@ -1076,10 +1086,13 @@ function oportunidadObraMaterial(c: CtxLeyMateria, persona: Person, placed: bool
   const mundo = c.mundo;
   if (!persona.cuerpo) return;
   const { plano } = planoSeleccionado(c, persona);
+  // Una obra sin terminar a la vista pide piezas y manos antes que otra obra nueva: abrir más solo dispersa la roca.
+  let obraSinTerminar = false;
   for (const s of obraCercana(mundo, persona, CONSTRUCTION_RADIUS)) {
     const obra = estadoObra(s)!;
     const p = obraEnConstruccion(s) ? celdaPendiente(c, s) : undefined;
     if (p) {
+      obraSinTerminar = true;
       // Sin pieza a medio asentar, solo se ofrece a quien tiene de dónde sacar una: sin ella cada tick allí fallaba.
       if (obra.pendiente || fuenteDePieza(c, persona, p)) return { target: { x: p.x, y: p.y },
         score: 0.6 + persona.traits.industriousness * 0.2, delivery: 'site', workLeft: true, reason: 'La obra local necesita piezas y trabajo para asentarlas.' };
@@ -1091,7 +1104,7 @@ function oportunidadObraMaterial(c: CtxLeyMateria, persona: Person, placed: bool
         workLeft: true, reason: 'La planta del plano admite una ampliación con más piezas.' };
     }
   }
-  if (!placed) return;
+  if (!placed || obraSinTerminar) return;
   const tile = tileAt(mundo, persona);
   if (!tile || !fittingMaterial(mundo, tile, plano) || !fuenteDePieza(c, persona, tile)) return;
   const carencia = Math.max(persona.fatigue, persona.thirst, persona.hunger);
@@ -1125,9 +1138,14 @@ function contribuirObraMaterial(c: CtxLeyMateria, persona: Person, s: StructureV
     const carga = cargaDePieza(c, persona, reparar);
     const vistaCarga = carga === undefined ? undefined : c.materia.vista(carga);
     const area = reparar ? AREA_OBRA_M2 - (p.area ?? 0) : forma.largo * forma.ancho;
-    const origen = reparar && carga === undefined ? canteraDeReparacion(c, p) : celda;
+    const cantera = carga === undefined ? canteraCercana(c, p) : undefined;
+    const origen = cantera?.celda ?? celda;
+    // Arrastrar la roca hasta la obra cuesta C_MOVER·masa·distancia: sin con qué pagarlo no se arranca nada.
+    const acarreoJ = cantera ? Math.ceil(C_MOVER * MASA_PORTANTE_KG_M2 * area * cantera.d) : 0;
+    if (acarreoJ > 0 && reservaJ(c, cuerpo) < 4 * acarreoJ) return false;
     const lote = carga === undefined ? rocaDe(c, origen, MASA_PORTANTE_KG_M2 * area) : carga;
     if (lote < 0) return false;
+    if (acarreoJ > 0) pagar(c, cuerpo, acarreoJ);
     const pieza = carga !== undefined || origen !== celda
       ? trasladarLoteObra(c, lote, Rol.Objeto, celda, vistaCarga?.forma ?? 0) : lote;
     if (carga !== undefined) persona.carga!.splice(persona.carga!.indexOf(carga), 1);

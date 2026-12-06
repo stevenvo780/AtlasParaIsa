@@ -749,7 +749,16 @@ function rgbDeCss(color: string): [number, number, number] {
 }
 /** Cómo se lee una cubierta: la composición manda (orgánico → tablas, silicato/carbonato → losas, hierro → teja); sin ella, el color. */
 export type TexturaCubierta = 'piedra' | 'paja' | 'tabla' | 'teja';
+const texturas = new Map<string, TexturaCubierta>();
+/** Memo por color y composición: la clasificación se hace una vez por sustancia. */
 export function texturaCubierta(rgb: readonly number[], atomos: readonly number[] = []): TexturaCubierta {
+  const clave = `${rgb.join(',')}|${atomos.join(',')}`, conocida = texturas.get(clave);
+  if (conocida) return conocida;
+  const textura = clasificarCubierta(rgb, atomos);
+  if (texturas.size < 512) texturas.set(clave, textura);
+  return textura;
+}
+function clasificarCubierta(rgb: readonly number[], atomos: readonly number[]): TexturaCubierta {
   const [h = 0, c = 0, , , , si = 0, ca = 0, fe = 0] = atomos;
   if (fe > 0) return 'teja';
   if (si > 0 || ca > 0) return 'piedra';

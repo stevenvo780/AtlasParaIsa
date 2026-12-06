@@ -189,9 +189,21 @@ test('Landscape 60 fps: caches estáticas, LOD lejano, rejilla espacial de behin
         r.lodTier = () => 'far'; // mismo zoom, mismo encuadre: solo cambia el camino de dibujo
         r.frame(2000); r.frame(3000);
         const far = ctx.getImageData(0, 0, cw, ch).data;
-        let diff = 0, drawn = 0;
-        for (let i = 0; i < near.length; i += 4) { drawn++; if (near[i] !== far[i] || near[i + 1] !== far[i + 1] || near[i + 2] !== far[i + 2] || near[i + 3] !== far[i + 3]) diff++; }
-        out.parity = { diff, drawn, farLod: r.getPerfCounters().farLod, nearFar: nearCounters.farLod, blits: r.getPerfCounters().canopyBlits };
+        let diff = 0, drawn = 0, diffFuera = 0, fuera = 0;
+        // Bandas de copa: junto a una costura entre trozos el orden de copas solapadas difiere (lejos: por trozo; cerca: por Y).
+        const paso = 8 * r.cam.zoom * r.dpr, origenX = (r.cssW / 2 - r.cam.x * r.cam.zoom) * r.dpr, origenY = (r.cssH / 2 - r.cam.y * r.cam.zoom) * r.dpr;
+        const enBanda = (x: number, y: number): boolean => {
+          const dx = ((x - origenX) % paso + paso) % paso, dy = ((y - origenY) % paso + paso) % paso;
+          return dx < 24 * r.dpr || dx > paso - 24 * r.dpr || dy < 10 * r.dpr || dy > paso - 50 * r.dpr;
+        };
+        for (let i = 0; i < near.length; i += 4) {
+          drawn++;
+          const distinto = near[i] !== far[i] || near[i + 1] !== far[i + 1] || near[i + 2] !== far[i + 2] || near[i + 3] !== far[i + 3];
+          if (distinto) diff++;
+          const p = i / 4, x = p % cw, y = Math.floor(p / cw);
+          if (!enBanda(x, y)) { fuera++; if (distinto) diffFuera++; }
+        }
+        out.parity = { diff, drawn, diffFuera, fuera, farLod: r.getPerfCounters().farLod, nearFar: nearCounters.farLod, blits: r.getPerfCounters().canopyBlits };
         r.destroy();
       }
 
@@ -296,7 +308,8 @@ test('Landscape 60 fps: caches estáticas, LOD lejano, rejilla espacial de behin
     // D
     assert.ok(r.parity.drawn > 1_000_000, 'la comparación cubre el panel entero');
     assert.equal(r.parity.nearFar, false); assert.equal(r.parity.farLod, true); assert.ok(r.parity.blits >= 1);
-    // V30: las copas frondosas se solapan más en la costura entre trozos (orden distinto lejos y cerca): tolerancia 2,5 %.
+    // Fuera de las bandas de costura la tolerancia sigue siendo del 1 %; dentro, las copas frondosas (V30) se solapan más.
+    assert.ok(r.parity.fuera > r.parity.drawn * .3 && r.parity.diffFuera <= r.parity.fuera * .01, `fuera de las costuras, el mismo pixel-art: ${r.parity.diffFuera} de ${r.parity.fuera}`);
     assert.ok(r.parity.diff <= r.parity.drawn * .025, `el nivel lejano es el mismo pixel-art que el cercano: ${r.parity.diff} de ${r.parity.drawn} píxeles distintos`);
 
     // E

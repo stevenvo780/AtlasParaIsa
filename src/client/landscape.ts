@@ -620,6 +620,13 @@ export class Landscape {
   /** Sello de contenido por trozo de 8×8 (`cx:cy`): sube cuando cambia una de sus teselas o de su borde de 1 tesela. */
   private readonly chunkStamp = new Map<string, number>();
   private fogMask: HTMLCanvasElement | null = null;
+  private readonly obraRasters = new WeakMap<object, Map<string, HTMLCanvasElement>>();
+  private fogKey = '';
+  private fogImage: ImageData | null = null;
+  private fogDist: Uint8Array | null = null;
+  private edgeStamp: HTMLCanvasElement | null = null;
+  private edgeCut: ImageData | null = null;
+  private edgeVeil: ImageData | null = null;
   /** Teselas (con borde) con las que se selló cada trozo de la ventana: una ventana nueva solo re-sella lo que cambió. */
   private chunkRefs = new Map<string, (Tile | undefined)[]>();
   private windowChunkKeys: string[] = [];
@@ -1730,20 +1737,29 @@ export class Landscape {
     if (unknown) this.fadeUnknownEdge(g, x, y, unknown);
   }
 
-  /** V30: contra lo no descubierto el suelo se deshace en un borde tramado e irregular, nunca en un corte recto. */
+  /** V30: contra lo no descubierto el suelo se deshace en un borde tramado e irregular, nunca en un corte recto.
+   *  Se compone con `drawImage` (respeta la traslación del trozo y el recorte de la casilla inspeccionada):
+   *  los píxeles cortados se borran con `destination-out` y la franja intermedia se vela de niebla. */
   private fadeUnknownEdge(g: CanvasRenderingContext2D, x: number, y: number, unknown: number): void {
-    const ox = x * ART, oy = y * ART, img = g.getImageData(ox, oy, ART, ART), d = img.data;
+    if (typeof document === 'undefined') return;
+    const borde = this.edgeStamp ??= Object.assign(document.createElement('canvas'), { width: ART, height: ART });
+    const bctx = borde.getContext('2d')!, corte = this.edgeCut ??= bctx.createImageData(ART, ART), velo = this.edgeVeil ??= bctx.createImageData(ART, ART);
+    corte.data.fill(0); velo.data.fill(0);
+    const ox = x * ART, oy = y * ART;
+    let cortes = 0, velos = 0;
     for (let by = 0; by < ART; by++) for (let bx = 0; bx < ART; bx++) {
       let dist = ART;
       if (unknown & 1) dist = Math.min(dist, bx); if (unknown & 2) dist = Math.min(dist, ART - 1 - bx);
       if (unknown & 4) dist = Math.min(dist, by); if (unknown & 8) dist = Math.min(dist, ART - 1 - by);
       if (dist >= 9) continue;
-      const wx = ox + bx, wy = oy + by, n = rnd(wx >> 2, wy >> 2, 777) * .65 + rnd(wx, wy, 778) * .35, t = dist / 9;
-      const o = (by * ART + bx) * 4;
-      if (n > t + .18) d[o + 3] = 0;
-      else if (n > t - .12) { d[o] = d[o]! * .62 + 59 * .38; d[o + 1] = d[o + 1]! * .62 + 66 * .38; d[o + 2] = d[o + 2]! * .62 + 51 * .38; }
+      const wx = ox + bx, wy = oy + by, n = rnd(wx >> 2, wy >> 2, 777) * .65 + rnd(wx, wy, 778) * .35, t = dist / 9, o = (by * ART + bx) * 4;
+      if (n > t + .18) { corte.data[o + 3] = 255; cortes++; }
+      else if (n > t - .12) { velo.data[o] = 59; velo.data[o + 1] = 66; velo.data[o + 2] = 51; velo.data[o + 3] = 97; velos++; }
     }
-    g.putImageData(img, ox, oy);
+    g.save();
+    if (cortes) { bctx.putImageData(corte, 0, 0); g.globalCompositeOperation = 'destination-out'; g.drawImage(borde, ox, oy); }
+    if (velos) { bctx.putImageData(velo, 0, 0); g.globalCompositeOperation = 'source-over'; g.drawImage(borde, ox, oy); }
+    g.restore();
   }
 
   private bakeTileBaseInner(g: CanvasRenderingContext2D, x: number, y: number, tile: Tile, owner: GroundMaterial, samples: GroundMaterial[]): void {
@@ -2265,7 +2281,12 @@ export class Landscape {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.drawCalls = 0;
     const tier = this.lodTier();
-    const accelerated = this.gpu?.render(tier === 'map' ? [] : this.chunks, { ...this.cam, width: this.cssW, height: this.cssH, dpr: this.dpr }) ?? false;
+    // V30: lejos, WebGL2 recibe el mismo raster reducido (promediado) que Canvas2D: ambos caminos coinciden en nitidez y borde.
+    const rasters = tier === 'map' ? [] : tier === 'far' && this.gpu?.active ? this.chunks.map(chunk => {
+      const lado = Math.round(CHUNK_ART_TILES * this.cam.zoom * this.dpr), canvas = this.reducedTerrain(chunk, lado);
+      return { key: chunk.key, x: chunk.x, y: chunk.y, canvas, tiles: CHUNK_ART_TILES, revision: chunk.revision * 1024 + canvas.width };
+    }) : this.chunks;
+    const accelerated = this.gpu?.render(rasters, { ...this.cam, width: this.cssW, height: this.cssH, dpr: this.dpr }) ?? false;
     ctx.clearRect(0, 0, cw, ch);
     this.labelCtx.setTransform(1,0,0,1,0,0); this.labelCtx.clearRect(0,0,cw,ch);
     if (tier === 'map') {
@@ -2336,40 +2357,52 @@ export class Landscape {
     }
   }
 
-  /** V30: lo no recibido se funde en la niebla. Máscara de un píxel por trozo de 8×8 casillas, escalada con suavizado:
-   *  el corte rectangular entre terreno y vacío (ventana, regiones sin datos) se convierte en un degradado de un trozo. */
+  /** V30: lo no recibido se funde en la niebla. Máscara de un píxel por casilla de la ventana (más un margen):
+   *  niebla plena donde no hay casilla y, hacia dentro, un velo que cae con la distancia al vacío (8 casillas),
+   *  con algo de ruido para que el borde no sea recto. Se rehace solo al cambiar la ventana o su rejilla;
+   *  cada fotograma es un único `drawImage` escalado con suavizado. */
   private featherUnknown(ctx: CanvasRenderingContext2D): void {
-    if (typeof document === 'undefined') return;
-    const v = this.visibleBounds(), T = CHUNK_ART_TILES;
-    const cx0 = Math.floor(v.x0 / T) - 1, cx1 = Math.floor(v.x1 / T) + 1, cy0 = Math.floor(v.y0 / T) - 1, cy1 = Math.floor(v.y1 / T) + 1;
-    const w = cx1 - cx0 + 1, h = cy1 - cy0 + 1;
-    if (w <= 0 || h <= 0 || w * h > 40_000) return;
+    if (typeof document === 'undefined' || !this.worldW || !this.worldH) return;
+    const PAD = 10, ALCANCE = 8 * 3, w = this.worldW + PAD * 2, h = this.worldH + PAD * 2;
+    const key = `${this.originX}:${this.originY}:${this.worldW}:${this.worldH}:${this.gridRevision}`;
     const mask = this.fogMask ??= document.createElement('canvas');
-    if (mask.width !== w || mask.height !== h) { mask.width = w; mask.height = h; }
-    const mctx = mask.getContext('2d')!, img = mctx.createImageData(w, h), d = img.data;
-    const vacio = new Uint8Array(w * h);
-    let vacios = 0;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const tx = (cx0 + x) * T, ty = (cy0 + y) * T;
-      const hay = this.tileAt(tx + 4, ty + 4) || this.tileAt(tx, ty) || this.tileAt(tx + T - 1, ty) || this.tileAt(tx, ty + T - 1) || this.tileAt(tx + T - 1, ty + T - 1);
-      if (!hay) { vacio[y * w + x] = 1; vacios++; }
-    }
-    if (!vacios) return;
-    // El trozo vacío es niebla plena; sus vecinos con datos reciben un velo irregular para que el degradado entre en lo conocido.
-    const en = (x: number, y: number): number => x < 0 || y < 0 || x >= w || y >= h ? 0 : vacio[y * w + x]!;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      let alfa = 255;
-      if (!vacio[y * w + x]) {
-        const lado = en(x - 1, y) + en(x + 1, y) + en(x, y - 1) + en(x, y + 1), esquina = en(x - 1, y - 1) + en(x + 1, y - 1) + en(x - 1, y + 1) + en(x + 1, y + 1);
-        if (!lado && !esquina) continue;
-        alfa = Math.min(200, (lado ? 120 : 60) + 25 * (lado + esquina - 1)) * (.75 + .5 * rnd(cx0 + x, cy0 + y, 779));
+    if (this.fogKey !== key) {
+      this.fogKey = key;
+      if (mask.width !== w || mask.height !== h) { mask.width = w; mask.height = h; this.fogImage = null; }
+      const mctx = mask.getContext('2d')!;
+      const img = this.fogImage ??= mctx.createImageData(w, h), d = img.data;
+      if (!this.fogDist || this.fogDist.length < w * h) this.fogDist = new Uint8Array(w * h);
+      const dist = this.fogDist;
+      // Distancia de chaflán 3-4 al vacío más cercano, en dos pasadas.
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const lx = x - PAD, ly = y - PAD;
+        dist[y * w + x] = lx >= 0 && ly >= 0 && lx < this.worldW && ly < this.worldH && this.grid[ly * this.worldW + lx] ? 255 : 0;
       }
-      const o = (y * w + x) * 4; d[o] = 59; d[o + 1] = 66; d[o + 2] = 51; d[o + 3] = alfa;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = y * w + x; let v = dist[i]!; if (!v) continue;
+        if (x > 0) v = Math.min(v, dist[i - 1]! + 3);
+        if (y > 0) { v = Math.min(v, dist[i - w]! + 3); if (x > 0) v = Math.min(v, dist[i - w - 1]! + 4); if (x < w - 1) v = Math.min(v, dist[i - w + 1]! + 4); }
+        dist[i] = v;
+      }
+      for (let y = h - 1; y >= 0; y--) for (let x = w - 1; x >= 0; x--) {
+        const i = y * w + x; let v = dist[i]!; if (!v) continue;
+        if (x < w - 1) v = Math.min(v, dist[i + 1]! + 3);
+        if (y < h - 1) { v = Math.min(v, dist[i + w]! + 3); if (x < w - 1) v = Math.min(v, dist[i + w + 1]! + 4); if (x > 0) v = Math.min(v, dist[i + w - 1]! + 4); }
+        dist[i] = v;
+      }
+      for (let i = 0; i < w * h; i++) {
+        const v = dist[i]!, o = i * 4;
+        d[o] = 59; d[o + 1] = 66; d[o + 2] = 51;
+        if (v >= ALCANCE) { d[o + 3] = 0; continue; }
+        const t = v / ALCANCE, ruido = .8 + .4 * rnd(this.originX + i % w, this.originY + Math.floor(i / w), 779);
+        d[o + 3] = v === 0 ? 255 : Math.round(225 * Math.pow(1 - t, 1.6) * ruido);
+      }
+      mctx.putImageData(img, 0, 0);
     }
-    mctx.putImageData(img, 0, 0);
-    const a = this.worldToScreen(cx0 * T + T / 2, cy0 * T + T / 2), b = this.worldToScreen((cx1 + 1) * T - T / 2, (cy1 + 1) * T - T / 2);
-    ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-    // Los centros de píxel caen en los centros de trozo: el degradado va de un trozo vacío al vecino con datos.
+    const x0 = this.originX - PAD, y0 = this.originY - PAD;
+    const a = this.worldToScreen(x0 + .5, y0 + .5), b = this.worldToScreen(x0 + w - .5, y0 + h - .5);
+    ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'medium';
+    // Los centros de píxel caen en los centros de casilla.
     ctx.drawImage(mask, .5, .5, w - 1, h - 1, a.x * this.dpr, a.y * this.dpr, (b.x - a.x) * this.dpr, (b.y - a.y) * this.dpr);
     ctx.restore();
   }
@@ -2999,13 +3032,34 @@ export class Landscape {
     }
   }
 
+  /** V30: la cubierta, el andamio y las piezas de una obra se pintan una vez por capa y se vuelcan con un `drawImage`
+   *  mientras la vista conserve el mismo objeto (entre ticks); antes cada fotograma repetía cientos de rellenos. */
+  private drawObraMaterial(g: CanvasRenderingContext2D, ext: ExtendedStructure, vista: typeof paintStructureOverview,
+    colorPieza: (id: number) => string, layer: StructureLayer | undefined, recorte: boolean): void {
+    const capa = layer ?? materialStructureGeometry(ext);
+    if (typeof document === 'undefined' || !Number.isFinite(capa.extent.left)) { vista(g, ext, colorPieza, layer, recorte, this.atomosSustancia); return; }
+    const MARGEN = 18, clave = `${vista === paintStructureFromPieces ? 'd' : 'p'}:${recorte ? 1 : 0}:${this.paleta.version}`;
+    let porCapa = this.obraRasters.get(capa);
+    if (!porCapa) { porCapa = new Map(); this.obraRasters.set(capa, porCapa); }
+    const left = Math.floor(capa.extent.left) - MARGEN, top = Math.floor(capa.extent.top) - MARGEN;
+    let raster = porCapa.get(clave);
+    if (!raster) {
+      raster = document.createElement('canvas');
+      raster.width = Math.ceil(capa.extent.right) + MARGEN - left; raster.height = Math.ceil(capa.extent.bottom) + MARGEN - top;
+      const rg = raster.getContext('2d')!; rg.translate(-left, -top);
+      vista(rg, ext, colorPieza, layer, recorte, this.atomosSustancia);
+      porCapa.set(clave, raster);
+    }
+    g.drawImage(raster, left, top);
+  }
+
   private drawStructure(g: CanvasRenderingContext2D, structure: StructureView, t = 0, still = false, layer?: StructureLayer, recorte = false): void {
     const ext = structure as ExtendedStructure, animate = !still && !this.reduceMotion && this.actionActive;
     const colorPieza = (id: number): string => css(deRgb(this.paleta.color(id) ?? LOTE_SIN_FICHA));
     if (!ext.site && (ext.faseObra || ext.piezas?.length)) {
       if (!ext.piezas?.length) return;
       const vista = still || this.cam.zoom < DETAIL_ZOOM ? paintStructureOverview : paintStructureFromPieces;
-      vista(g, ext, colorPieza, layer, recorte, this.atomosSustancia);
+      this.drawObraMaterial(g, ext, vista, colorPieza, layer, recorte);
       this.drawCalls++;
       if (vista === paintStructureFromPieces && !ext.faseObra?.enRuinas && ext.faseObra?.terminada !== false
         && (!layer || layer.extent.foot === materialStructureGeometry(ext).extent.foot)) paintCompactAccessories(g, ext, t, animate, true);

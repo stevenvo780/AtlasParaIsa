@@ -149,7 +149,9 @@ test('material raster keeps local transitions, exhausted cover and cache depende
       return {
         sameBucketStable: baseline.join(',') === sameBucket.join(','), buildsBefore, buildsSame, buildsChanged, changedChunks,
         neighbourChanges: neighbourBefore.join(',') !== neighbourAfter.join(','), distantStable: distantBefore.join(',') === distantAfter.join(','),
-        unknownRepeatsKnown: neighbourBefore.join(',') === missingNeighbour.join(','), waterCreatesShore: neighbourBefore.join(',') !== waterNeighbour.join(','),
+        // V30: lejos del lado desconocido la casilla repite lo conocido; junto a él se deshace en un borde tramado (sin inventar suelo).
+        unknownRepeatsKnown: neighbourBefore.every((v, i) => (i >> 2) % 16 < 9 || missingNeighbour[i] === v)
+          && missingNeighbour.some((v, i) => i % 4 === 3 && v === 0 && (i >> 2) % 16 < 9), waterCreatesShore: neighbourBefore.join(',') !== waterNeighbour.join(','),
         arrivalRebakes: buildsArrived > buildsMissing && arrivedNeighbour.join(',') !== missingNeighbour.join(','),
         exhaustedEdgeReceivesGrass: depletedAmongGreen.join(',') !== depletedAmongBare.join(','),
         zeroTrafficEdgeReceivesWear: baselineZeroTraffic.join(',') !== noBorrowedTraffic.join(','),
@@ -449,5 +451,49 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
     }, null, 2) + '\n');
     await page.screenshot({ path: 'artifacts/landscape-state-inspection.png' });
     await page.evaluate('window.stateRenderer.destroy()');
+  } finally { await browser.close(); await server.close(); }
+});
+
+test('V30: el borde con lo no descubierto se trama en trozos con origen positivo y negativo', { timeout: 60_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium absent: unknown-edge dithering not run.'); return; }
+  const server = await createServer();
+  await server.listen(); const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 480 }, reducedMotion: 'reduce' });
+    await page.addInitScript('window.__name = value => value');
+    await page.route('**/__edge_test.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="margin:0"><canvas style="width:640px;height:480px"></canvas></body>' }));
+    await page.goto(new URL('__edge_test.html', server.resolvedUrls!.local[0]).href);
+    const result = await page.evaluate(async () => {
+      const path = '/src/client/landscape.ts'; const { Landscape } = await import(/* @vite-ignore */ path);
+      const out: Record<string, { borde: number; interior: number; trozo: number }> = {};
+      for (const origen of [16, -16]) {
+        const renderer = new Landscape(document.querySelector('canvas')!, () => {});
+        // Una ventana de 16×16 casillas cuyo origen no coincide con el del lienzo del trozo.
+        const tiles = Array.from({ length: 16 * 16 }, (_, i) => ({ x: origen + i % 16, y: origen + Math.floor(i / 16),
+          terrain: 'meadow', biome: 'grassland', feature: 'none', moisture: .5, fertility: .5,
+          vegetation: .5, growth: .5, food: 0, wood: 0, stone: 0, traffic: 0, cultivation: 0, drinkingWater: 0 }));
+        renderer.update({ version: 5, sequence: 1, tick: 1, phase: 'day', day: 1, weather: 'clear', width: 16, height: 16,
+          originX: origen, originY: origen, tiles, people: [], animals: [], structures: [], places: [], memories: [], events: [] });
+        const transparentes = (x: number, y: number): number => {
+          const canvas = document.createElement('canvas'); canvas.width = canvas.height = 16; const g = canvas.getContext('2d')!;
+          g.translate(-x * 16, -y * 16); renderer.bakeTileBase(g, x, y);
+          const d = g.getImageData(0, 0, 16, 16).data; let n = 0;
+          for (let i = 3; i < d.length; i += 4) if (d[i] === 0) n++;
+          return n;
+        };
+        // El trozo de la esquina se hornea con su traslación real: el corte también debe verse en su raster.
+        renderer.cam.x = origen + 4; renderer.cam.y = origen + 4; renderer.render(0);
+        const chunk = renderer.chunks.find((c: { x: number; y: number }) => c.x === origen && c.y === origen);
+        let trozo = 0;
+        if (chunk) { const d = chunk.canvas.getContext('2d')!.getImageData(0, 0, 16, 16).data; for (let i = 3; i < d.length; i += 4) if (d[i] === 0) trozo++; }
+        out[origen] = { borde: transparentes(origen, origen), interior: transparentes(origen + 8, origen + 8), trozo };
+      }
+      return out;
+    });
+    for (const origen of ['16', '-16']) {
+      assert.ok(result[origen]!.borde > 0, `origen ${origen}: la casilla de la esquina se deshace en el borde (${JSON.stringify(result)})`);
+      assert.equal(result[origen]!.interior, 0, `origen ${origen}: una casilla rodeada de suelo conocido queda entera`);
+      assert.ok(result[origen]!.trozo > 0, `origen ${origen}: el trozo horneado conserva el tramado`);
+    }
   } finally { await browser.close(); await server.close(); }
 });

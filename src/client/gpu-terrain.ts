@@ -1,6 +1,7 @@
 /** A bounded texture compositor. CPU art is uploaded only when a chunk changes. */
 export type GpuStatus = 'hardware' | 'software' | 'unverified' | 'unavailable' | 'context-lost';
-export interface TerrainRaster { key: string; revision: number; canvas: HTMLCanvasElement; x: number; y: number; }
+/** `tiles`: casillas por lado que cubre el raster (por defecto `canvas.width / 16`; un raster reducido lo declara). */
+export interface TerrainRaster { key: string; revision: number; canvas: HTMLCanvasElement; x: number; y: number; tiles?: number }
 export interface TerrainCamera { x: number; y: number; zoom: number; width: number; height: number; dpr: number; }
 
 export class BoundedCache<T> {
@@ -117,8 +118,9 @@ export class GpuTerrain {
     for (const chunk of chunks) {
       const x = Math.round((camera.width/2 + (chunk.x-camera.x)*camera.zoom)*camera.dpr);
       const y = Math.round((camera.height/2 + (chunk.y-camera.y)*camera.zoom)*camera.dpr);
-      const endX = Math.round((camera.width/2 + (chunk.x+chunk.canvas.width/16-camera.x)*camera.zoom)*camera.dpr);
-      const endY = Math.round((camera.height/2 + (chunk.y+chunk.canvas.height/16-camera.y)*camera.zoom)*camera.dpr);
+      const span = chunk.tiles ?? chunk.canvas.width / 16;
+      const endX = Math.round((camera.width/2 + (chunk.x+span-camera.x)*camera.zoom)*camera.dpr);
+      const endY = Math.round((camera.height/2 + (chunk.y+(chunk.tiles ?? chunk.canvas.height / 16)-camera.y)*camera.zoom)*camera.dpr);
       if (endX < 0 || endY < 0 || x > width || y > height) continue;
       let item = this.textures.get(chunk.key);
       if (!item) {

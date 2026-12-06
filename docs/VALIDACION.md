@@ -36,3 +36,64 @@ Doce corridas ven una rotura grande. Con 0 extinciones, la cota superior al 95 %
 ## Un fallo que no se puede reproducir
 
 La corrida pública no se repite. La bitácora de invariantes señala el tick, la regla y la región. El volcado del estado en la violación, los pasos recientes y la cinta dejan ver lo ocurrido. Para estimar si vuelve a pasar se recarga el guardado anterior y se avanza hasta ese tick N veces, en un solo hilo y con más hilos. El informe es una fracción: «ocurre en k de N».
+
+## Puerta V30 (obligatoria desde V30)
+
+Ninguna publicación pasa sin las tres subpuertas, con umbrales fijados antes
+de tocar el código y resultado en cumple / falla / desconocido (desconocido
+no aprueba). El registro va a [EVIDENCIA.md](EVIDENCIA.md) con SHA, respaldo,
+semillas y límites.
+
+### (a) Rendimiento con visor conectado
+
+Banco de rendimiento con un visor WebSocket conectado sobre una copia sellada
+de un respaldo maduro (no un mundo recién nacido): pasos/s y p95 de paso y de
+peticiones del visor, guardado durable confirmado y 0 recargas. Se compara
+contra el perfil anterior; una regresión sin explicación es falla.
+
+### (b) Puerta visual automatizada
+
+`npx tsx scripts/ops/puerta-visual-v30.mts --url <http://…> --password <pass> --salida <dir> --libre-movil 75`
+sobre una instancia viva o de pruebas compilada con la candidata:
+
+- Viewports y estados: escritorio `1440×900` (inicial, primer plano, zoom-out
+  y ficha abierta), tableta `768×1024` y móvil `390×844`.
+- Con `getBoundingClientRect()`: **0 pares de cajas HUD que se solapen**
+  (área > 4 px², excluidos ancestro/descendiente) y **0 cajas cortadas**
+  fuera del viewport.
+- **0 recortes internos:** para cada caja HUD con `overflow`, `overflow-x` u
+  `overflow-y` distinto de `visible`, es fallo si `scrollWidth > clientWidth + 1`
+  o `scrollHeight > clientHeight + 1`, o si un hijo directo excede la caja
+  (`rect.right > container.right + 1` o `rect.bottom > container.bottom + 1`).
+  Esto caza el contenido truncado dentro de su propia caja (p. ej. la tarjeta
+  «Cultiv…» de `#hud-telemetry`) que ningún solape entre cajas revela.
+- **Ventana central del lienzo despejada:** en la vista inicial de escritorio
+  y de móvil, el área de la ventana central (30 %–70 % en X e Y) cubierta por
+  cajas HUD visibles debe ser **≤ 5 %**, indicando qué cajas la invaden. S e I
+  se dibujan en el canvas `#landscape`, no en el DOM: esta ventana es donde
+  viven y ninguna caja puede taparlos.
+- Área libre real del canvas `#landscape`: en móvil **≥ 75 % libre**
+  (valor por defecto de `--libre-movil`, ya alineado con esta puerta).
+- **0 errores** de consola y de página. Salida: `informe-visual.json` y las
+  capturas PNG en `--salida`; código `0` si pasa, `1` con el diagnóstico.
+
+### (c) Auditoría de mundo maduro
+
+`npx tsx scripts/ops/resumen-mundo-maduro.mts --base <world.sqlite> [--salida out.json]`
+(solo lectura) sobre el respaldo maduro de la candidata. Se revisan, con los
+umbrales fijados antes de la corrida: demografía y causas de muerte legibles
+con balance; fauna cerrada tal como la calcula la herramienta (conteo por
+especie y razón global de nacimientos/muertes `fauna.razonNacimientosMuertes`;
+el snapshot no guarda b/d por especie, así que ninguna puerta lo exige);
+obras con desglose `vacia` / `parcial` /
+`terminada` / `terminadaConCobijo` / `ruina` / `ruinaConPiezas` (una mayoría
+de vacías o ruinas sin reparación es falla); territorio compacto **sin forma
+de cruz `+`** según la métrica de 4 brazos cardinales del informe: sobre la
+unión de chunks activos y archivados (tabla `chunks` de SQLite), con centro
+fijo (0,0), cada brazo (N/S/E/O) cuenta los chunks con |perpendicular| ≤ 2 y
+avance ≥ 20; hay cruz si los 4 brazos tienen ≥ 10, y la banda 4 se reporta
+como sensibilidad (`desconocido` si su veredicto difiere);
+distribución de acciones (% básicas `eat/drink/rest` frente a obra, oficio,
+cooperación y exploración; un mundo que solo subsiste sin producir es falla);
+y cultura (recetas perdidas frente a redescubiertas). El informe JSON se
+adjunta a la evidencia de la publicación.

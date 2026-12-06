@@ -10,7 +10,7 @@ const MAX_ORDEN = 4096;
 /** Antes de dormir en la tubería, el motor sondea la respuesta este tiempo: cada despertar cuesta ~1 ms con la torre cargada. */
 const ESPERA_ACTIVA_MS = 1;
 const PLAZO_RECOGIDA_MS = 1_000;
-const [EVENTO, FALLO, PID, LEIDAS, VENCIDO, RECOGIDO] = [0, 1, 2, 3, 4, 5];
+const [EVENTO, FALLO, PID, LEIDAS, VENCIDO, CIERRE] = [0, 1, 2, 3, 4, 5];
 
 // El núcleo mata Python si desaparece el hilo que lo lanzó, incluso durante una llamada a CUDA.
 // Comprobar los hijos del hilo después de armar la señal cubre la muerte antes de que arranque Python.
@@ -30,11 +30,12 @@ try:
     with open(vigia) as hijos:
         registrado = str(os.getpid()) in hijos.read().split()
 except FileNotFoundError:
-    registrado = False
+    registrado = os.path.isdir(os.path.dirname(vigia))
 if not registrado:
     sys.exit(1)
 sys.argv.pop(0)
 sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[0])))
+sys.path[:] = [p for p in sys.path if p]
 runpy.run_path(sys.argv[0], run_name='__main__')
 `;
 
@@ -48,18 +49,27 @@ const { dispositivo, script, arrancar, nvrtc, fds, entorno, control } = workerDa
 const estado = new Int32Array(control);
 const avisar = () => { Atomics.add(estado, 0, 1); Atomics.notify(estado, 0); };
 const fallar = () => { Atomics.store(estado, 1, 1); avisar(); };
+const finalizar = (resultado) => {
+  Atomics.compareExchange(estado, 5, 0, resultado);
+  Atomics.notify(estado, 5);
+};
+// El dueño puede estar esperando sin procesar los eventos JS del Worker.
+// 1 acredita close o fallo sin hijo. 2 indica que el vigía salió antes de confirmarlo.
+process.once('exit', () => { fallar(); finalizar(2); });
 const hijos = '/proc/' + readlinkSync('/proc/thread-self') + '/children';
 const hijo = spawn('python3', ['-B', '-c', arrancar, hijos, script, '--device', String(dispositivo), '--nvrtc', nvrtc, '--fd', '3'],
   { stdio: [fds[0], fds[1], 'inherit', fds[2]], env: entorno });
 Atomics.store(estado, 2, hijo.pid ?? 0);
 avisar();
 let plazo;
-hijo.once('error', fallar);
+hijo.once('error', () => {
+  fallar();
+  if (!hijo.pid) finalizar(1);
+});
 hijo.once('exit', fallar);
 hijo.once('close', () => {
   clearTimeout(plazo);
-  Atomics.store(estado, 5, 1);
-  Atomics.notify(estado, 5);
+  finalizar(1);
   parentPort.close();
 });
 parentPort.on('message', orden => {
@@ -97,7 +107,7 @@ export class CanalCompartido implements CanalGpu {
   readonly #respuestas: number;
   #delServidor: number[];                  // extremos del servidor: se cierran aquí cuando el worker lo arrancó
   #shmAbierto = true;
-  readonly #control = new Int32Array(new SharedArrayBuffer((RECOGIDO + 1) * Int32Array.BYTES_PER_ELEMENT));
+  readonly #control = new Int32Array(new SharedArrayBuffer((CIERRE + 1) * Int32Array.BYTES_PER_ELEMENT));
   readonly #vigia: Worker;
   readonly #trozo = Buffer.allocUnsafe(MAX_ORDEN + 4);
   #resto = Buffer.alloc(0);
@@ -159,7 +169,13 @@ export class CanalCompartido implements CanalGpu {
       throw this.#error('No se pudo iniciar el canal GPU: ' + String(error));
     }
     this.#vigia.unref();
-    const fallar = () => { Atomics.store(this.#control, FALLO, 1); Atomics.add(this.#control, EVENTO, 1); Atomics.notify(this.#control, EVENTO); };
+    const fallar = () => {
+      Atomics.store(this.#control, FALLO, 1);
+      Atomics.add(this.#control, EVENTO, 1);
+      Atomics.notify(this.#control, EVENTO);
+      Atomics.compareExchange(this.#control, CIERRE, 0, 2);
+      Atomics.notify(this.#control, CIERRE);
+    };
     this.#vigia.on('error', fallar);
     this.#vigia.on('exit', () => {
       fallar();
@@ -353,7 +369,7 @@ export class CanalCompartido implements CanalGpu {
       this.#soltarShm();
     }
     // La piscina puede terminar este dueño justo después de su fase de cierre.
-    Atomics.wait(this.#control, RECOGIDO, 0, PLAZO_RECOGIDA_MS);
+    Atomics.wait(this.#control, CIERRE, 0, PLAZO_RECOGIDA_MS);
   }
 }
 

@@ -356,7 +356,7 @@ export const LATIDO_WS_MS = 3000;
 /** Cadencia que ya anuncia el reproductor DVR al abrir su socket de control. */
 const INTERVALO_WS_CINTA_MS = 3_600_000;
 /** Deja llegar el aviso que el reproductor envía en `onopen`, también en una reconexión. */
-const ESPERA_SUSCRIPCION_WS_MS = 400;
+const ESPERA_SUSCRIPCION_WS_MS = 1_200;
 /** Edad máxima, en pasos, de la vista de reserva cuando nadie mira (ver `renovarReserva` en `createApp`):
  * 10 s a ritmo nominal, por una proyección con la cámara por defecto cada tantos pasos. */
 export const VISTA_RESERVA_PASOS = 100;

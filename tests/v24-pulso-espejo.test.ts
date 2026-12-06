@@ -246,7 +246,9 @@ test('observación con cinta: un socket de control conserva el latido y la cach�
   const cierre = once(visor.ws, 'close');
   visor.ws.close();
   await cierre;
-  const reconectado = await abrirVisor(t, gateway, cookie, 3_600_000);
+  const reconectado = await abrirVisor(t, gateway, cookie);
+  await wait(700);
+  reconectado.ws.send(JSON.stringify({ type: 'suscripcion', intervaloMs: 3_600_000 }));
   const pulsosIniciales = gateway.observador.pulsos;
   await esperarHasta(() => reconectado.ticks.length === 1 && gateway.observador.pulsos >= pulsosIniciales + 3);
   assert.deepEqual(reconectado.ticks, [mundo.tick], 'la reapertura usa la caché incluso con la cadencia vencida');

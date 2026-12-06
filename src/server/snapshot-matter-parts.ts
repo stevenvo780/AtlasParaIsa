@@ -111,7 +111,8 @@ export class SnapshotMatterParts {
       sha.update(body);
       const trama = body.byteLength >= MIN_BYTES_ZSTD ? zstdCompressSync(body, ZSTD_RAPIDO) : null;
       const comprimida = trama !== null && trama.byteLength < body.byteLength;
-      const almacenado = comprimida ? trama : Uint8Array.from(body);
+      // Buffer.slice() comparte memoria. La vista Uint8Array siempre hace una copia al cortar.
+      const almacenado = comprimida ? trama : new Uint8Array(body.buffer, body.byteOffset, body.byteLength).slice();
       partes.push({ body: almacenado, bytes: body.byteLength, comprimida, digest: checksum(almacenado) });
       bytesAlmacenados += ENTRY_BYTES + almacenado.byteLength;
     }

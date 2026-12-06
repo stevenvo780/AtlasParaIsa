@@ -27,10 +27,15 @@ const SPAN = 2 * MAXIMO;
 // evita empaquetar dobles (HeapNumber) en el Map en el 99,99 % de los mundos reales.
 const SMI_BIAS = 16_384;
 const SMI_SPAN = 32_768;
+interface Fila {
+  columnas: number[];
+  listas: number[][];
+}
 interface Indice {
   length: number;
   celdas: Map<number, number[]> | null;
   celdasOrdenadas?: Float64Array;
+  filas?: Map<number, Fila>;
   smi: boolean;
   minCx: number;
   maxCx: number;
@@ -155,22 +160,65 @@ function filtrarEn<T extends Punto>(puntos: readonly T[], pred: (punto: T) => bo
   return result;
 }
 
+function buscarDesde(claves: ArrayLike<number>, inicio: number): number {
+  let primero = 0, fin = claves.length;
+  while (primero < fin) {
+    const mitad = primero + Math.floor((fin - primero) / 2);
+    if (claves[mitad]! < inicio) primero = mitad + 1;
+    else fin = mitad;
+  }
+  return primero;
+}
+
+function filasDe(ind: Indice, mapa: ReadonlyMap<number, number[]>, paso: number): Map<number, Fila> {
+  if (ind.filas) return ind.filas;
+  const claves = ind.celdasOrdenadas ??= Float64Array.from(mapa.keys()).sort();
+  const filas = new Map<number, Fila>();
+  for (const k of claves) {
+    const x = Math.floor(k / paso), y = k % paso;
+    let fila = filas.get(x);
+    if (!fila) filas.set(x, fila = { columnas: [], listas: [] });
+    fila.columnas.push(y);
+    fila.listas.push(mapa.get(k)!);
+  }
+  return ind.filas = filas;
+}
+
+function materializarOrdenado<T extends Punto>(puntos: readonly T[], posiciones: number[], salida: T[]): T[] {
+  posiciones.sort((a, b) => a - b);
+  salida.length = posiciones.length;
+  for (let i = 0; i < posiciones.length; i++) salida[i] = puntos[posiciones[i]!]!;
+  return salida;
+}
+
 /** En un rectángulo disperso omite las casillas vacías y conserva el orden de llamada del recorrido por filas. */
 function filtrarDisperso<T extends Punto>(puntos: readonly T[], mapa: ReadonlyMap<number, number[]>,
   claves: Float64Array, inicio: number, fin: number, paso: number, pred: (punto: T) => boolean, out: T[]): T[] {
   const minColumna = inicio % paso, maxColumna = fin % paso;
   const posiciones: number[] = [];
-  for (const k of claves) {
+  for (let i = buscarDesde(claves, inicio); i < claves.length; i++) {
+    const k = claves[i]!;
     if (k > fin) break;
-    if (k < inicio) continue;
     const columna = k % paso;
     if (columna < minColumna || columna > maxColumna) continue;
     for (const i of mapa.get(k)!) if (pred(puntos[i]!)) posiciones.push(i);
   }
-  posiciones.sort((a, b) => a - b);
-  out.length = posiciones.length;
-  for (let i = 0; i < posiciones.length; i++) out[i] = puntos[posiciones[i]!]!;
-  return out;
+  return materializarOrdenado(puntos, posiciones, out);
+}
+
+function filtrarFilas<T extends Punto>(puntos: readonly T[], filas: ReadonlyMap<number, Fila>,
+  cx0: number, cx1: number, cy0: number, cy1: number, pred: (punto: T) => boolean, out: T[]): T[] {
+  const posiciones: number[] = [];
+  for (let cx = cx0; cx <= cx1; cx++) {
+    const fila = filas.get(cx);
+    if (!fila) continue;
+    const { columnas, listas } = fila;
+    for (let i = buscarDesde(columnas, cy0); i < columnas.length && columnas[i]! <= cy1; i++) {
+      const lista = listas[i]!;
+      for (let j = 0; j < lista.length; j++) if (pred(puntos[lista[j]!]!)) posiciones.push(lista[j]!);
+    }
+  }
+  return materializarOrdenado(puntos, posiciones, out);
 }
 
 export function filtrarCerca<T extends Punto>(puntos: readonly T[], centro: Punto, alcance: number, pred: (punto: T) => boolean, out?: T[]): T[] {
@@ -190,11 +238,27 @@ export function filtrarCerca<T extends Punto>(puntos: readonly T[], centro: Punt
   if (cx0 > cx1 || cy0 > cy1) return out ?? [];
   const paso = ind.smi ? SMI_SPAN : SPAN;
   let claveFila = ind.smi ? (((cx0 + SMI_BIAS) << 15) | (cy0 + SMI_BIAS)) : clave(cx0, cy0);
+  if (cx0 === cx1 && cy0 === cy1) {
+    const lista = mapa.get(claveFila);
+    if (!lista) return out ?? [];
+    if (lista.length === 1) {
+      const i = lista[0]!, coincide = pred(puntos[i]!);
+      const resultado = out ?? [];
+      resultado.length = coincide ? 1 : 0;
+      if (coincide) resultado[0] = puntos[i]!;
+      return resultado;
+    }
+  }
   // El recorrido disperso comprueba la columna de cada clave. Solo compensa si sobran muchas casillas vacías.
   if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) > 4 * mapa.size) {
     const claves = ind.celdasOrdenadas ??= Float64Array.from(mapa.keys()).sort();
     const ultima = claveFila + (cx1 - cx0) * paso + cy1 - cy0;
     return filtrarDisperso(puntos, mapa, claves, claveFila, ultima, paso, pred, out ?? []);
+  }
+  // Una ventana ancha puede atravesar casillas vacías incluso con muchas obras en otras filas.
+  if (cy1 - cy0 >= 5) {
+    const sesgo = ind.smi ? SMI_BIAS : MAXIMO;
+    return filtrarFilas(puntos, filasDe(ind, mapa, paso), cx0 + sesgo, cx1 + sesgo, cy0 + sesgo, cy1 + sesgo, pred, out ?? []);
   }
   let count = 0, i0 = -1, i1 = -1, ultimo = -1, ordenado = true;
   const useScratch = !scratchBusy;

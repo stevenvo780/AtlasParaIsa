@@ -194,6 +194,29 @@ test('un rectángulo disperso mantiene los órdenes de llamada y de resultado co
   }
 });
 
+test('filtrarCerca: las filas recortadas mantienen el orden y permiten consultas anidadas', () => {
+  for (const origen of [0, 70_000]) {
+    const centro = { x: origen, y: -origen };
+    const alcance = 14;
+    // Celdas dentro y fuera del rango de columnas, con filas vacías entre ellas y el arreglo en orden inverso.
+    const offsetsX = [12, 8, 4, 0, -8, -12, -16, -20];
+    const puntos = Array.from({ length: 64 }, (_, i) => ({ x: origen + offsetsX[i % 8]!,
+      y: -origen + 28 - 8 * Math.floor(i / 8), id: i }));
+    const salida: (typeof puntos)[number][] = [];
+    const llamadas: number[] = [];
+    const resultado = filtrarCerca(puntos, centro, alcance, punto => {
+      assert.equal(salida.length, 0);
+      llamadas.push(punto.id);
+      const vecinos = filtrarCerca(puntos, punto, 0, cercano => cercano === punto);
+      assert.deepEqual(vecinos, [punto]);
+      return Math.abs(punto.x - centro.x) <= alcance && Math.abs(punto.y - centro.y) <= alcance;
+    }, salida);
+    assert.equal(resultado, salida);
+    assert.deepEqual(llamadas, ordenDeLlamadas(puntos, centro, alcance));
+    assert.deepEqual(resultado, puntos.filter(punto => Math.abs(punto.x - centro.x) <= alcance && Math.abs(punto.y - centro.y) <= alcance));
+  }
+});
+
 // ───────────────────────── 4. micro-bancos (diagnóstico, sin umbral de pared estricto) ─────────────────────────
 test('V18 ola2 banco: tileLookup sobre 262.144 teselas en chunks (disco de radio 7, consulta nueva por disco)', (t) => {
   const tiles: Celda[] = [];

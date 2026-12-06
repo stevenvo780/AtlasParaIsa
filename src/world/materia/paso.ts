@@ -154,6 +154,7 @@ let nuevos = new Float64Array(64), producidos = new Float64Array(64);
 let idsNuevos = new Uint32Array(16), idsProducidos = new Uint32Array(16);
 let nNuevos = 0, nProducidos = 0;
 let esNueva = new Uint8Array(16);
+let siguienteNueva = new Int32Array(16);
 // La química del pase en curso, para `favorableA` sin crear un cierre por pase.
 let quimicaPase: ServicioQuimico | null = null;
 const sustanciaPase = (id: SustanciaId): Readonly<Sustancia> => quimicaPase!.sustancia(id);
@@ -166,7 +167,8 @@ function leerEspecies(arena: ArenaMateria, l: LoteRef, calor?: Float64Array): nu
     ids = new Uint32Array(t); cant = new Float64Array(t); x = new Float64Array(t); xm = new Float64Array(t);
     H = new Float64Array(t); L = new Float64Array(t); L0 = new Float64Array(t); aa = new Int32Array(t);
     gastoLineal = new Float64Array(t); gastoAa = new Float64Array(t);
-    consumo = new Float64Array(t); usos = new Int32Array(t); inicio = new Int32Array(t + 1); esNueva = new Uint8Array(t);
+    consumo = new Float64Array(t); usos = new Int32Array(t); inicio = new Int32Array(t + 1);
+    esNueva = new Uint8Array(t); siguienteNueva = new Int32Array(t);
     riesgo = new Float64Array(t); riesgoFijo = new Float64Array(t); riesgoLento = new Float64Array(t);
     demanda = new Float64Array(t); reparto = new Float64Array(t); rapido = new Uint8Array(t);
     n = calor && arena instanceof ArenaLotes ? arena.especies(l, ids, cant, calor) : arena.especies(l, ids, cant);
@@ -528,13 +530,22 @@ function producir(r: Reaccion, v: number): void {
 function pase(c: CtxPaso, l: LoteRef, dt: number, kappa: Kappa, T: number, V: number, nivel: number, encadenado: boolean): number {
   const { arena, quimica } = c;
   const n = presentes;
+  const RT = R * T;
   quimicaPase = quimica;
   usos.fill(0, 0, n);
+  if (encadenado) {
+    // Los reactivos viejos solo visitan las parejas nuevas a su derecha, en el mismo orden de id.
+    let siguiente = n;
+    for (let i = n - 1; i >= 0; i--) {
+      siguienteNueva[i] = siguiente;
+      if (esNueva[i]) siguiente = i;
+    }
+  }
   let m = 0;
   for (let i = 0; i < n; i++) {
     const a = ids[i]!, cantidad = cant[i]!;
-    for (let j = i - 1; j < n; j++) {
-      if (encadenado && !esNueva[i] && (j <= i || !esNueva[j])) continue;
+    const todos = !encadenado || esNueva[i] !== 0;
+    for (let j = todos ? i - 1 : siguienteNueva[i]!; j < n; j = todos ? j + 1 : siguienteNueva[j]!) {
       if (j === i && cantidad < 2) continue;
       const b: SustanciaId = j < i ? 0 : ids[j]!;
       const r = quimica.reaccion(a, b, nivel);
@@ -552,7 +563,7 @@ function pase(c: CtxPaso, l: LoteRef, dt: number, kappa: Kappa, T: number, V: nu
       if (cantidad < pa || (j > i && cant[j]! < pb)) continue; // ni una vez entera
       if (!favorableA(r, T, sustanciaPase)) continue; // ΔG a la T y fases reales del lote (revisión de la enmienda 3, hallazgo 5)
       const barrera = barreraEfectiva(r, kappa);
-      const k = barrera === 0 ? NU : T > 0 ? NU * Math.exp(-barrera / (R * T)) : 0;
+      const k = barrera === 0 ? NU : T > 0 ? NU * Math.exp(-barrera / RT) : 0;
       if (!(k * dt > 0)) continue;
       if (m === canalI.length) crecerCanales();
       canales[m] = r; canalI[m] = i; canalJ[m] = j; nuI[m] = pa; nuJ[m] = pb; kTick[m] = k;

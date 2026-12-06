@@ -31,7 +31,7 @@ function argumentos(argv: string[]): Opciones {
 interface Caja { selector: string; indice: number; etiqueta: string; x: number; y: number; ancho: number; alto: number }
 interface Medicion { cajas: Caja[]; solapes: Array<{ a: string; b: string; area: number }>;
   cortadas: Array<{ caja: string; motivo: string }>; recortesInternos: Array<{ caja: string; motivo: string }>;
-  lienzoLibrePorcentaje: number | null;
+  lienzoLibrePorcentaje: number | null; cargandoVisible: boolean;
   centro: { porcentajeCubierto: number; invasoras: string[] } }
 
 async function medir(page: Page): Promise<Medicion> {
@@ -119,7 +119,10 @@ async function medir(page: Page): Promise<Medicion> {
         cubiertoCentro += (xsC[i + 1]! - xsC[i]!) * (ysC[j + 1]! - ysC[j]!);
     }
     const centro = { porcentajeCubierto: Math.round((cubiertoCentro / ((cx1 - cx0) * (cy1 - cy0))) * 10000) / 100, invasoras };
-    return { cajas: cajas.map(({ el: _el, ...c }) => c), solapes, cortadas, recortesInternos, lienzoLibrePorcentaje, centro };
+    const cargandoEl = document.getElementById('map-loading');
+    const cargandoVisible = Boolean(cargandoEl && !cargandoEl.hidden && getComputedStyle(cargandoEl).display !== 'none'
+      && getComputedStyle(cargandoEl).visibility !== 'hidden' && Number(getComputedStyle(cargandoEl).opacity) > 0);
+    return { cajas: cajas.map(({ el: _el, ...c }) => c), solapes, cortadas, recortesInternos, lienzoLibrePorcentaje, cargandoVisible, centro };
   }, SELECTORES);
 }
 
@@ -151,6 +154,7 @@ export async function puertaVisualV30(opciones: Opciones) {
       await page.locator('#login-form button[type="submit"], #login-form .entry-submit').first().click();
     }
     await page.waitForSelector('#landscape', { timeout: 60_000 });
+    await intentar(() => page.waitForSelector('#map-loading', { state: 'hidden', timeout: 60_000 }));
     await page.waitForTimeout(opciones.esperaMs);
     const estados: Array<Awaited<ReturnType<typeof capturar>>> = [];
     const irA = async (ancho: number, alto: number) => { await page.setViewportSize({ width: ancho, height: alto }); await page.waitForTimeout(600); };
@@ -176,7 +180,8 @@ export async function puertaVisualV30(opciones: Opciones) {
       await page.evaluate('localStorage.clear(); sessionStorage.clear()');
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForSelector('#landscape', { timeout: 60_000 });
-      await page.waitForTimeout(1500);
+      await intentar(() => page.waitForSelector('#map-loading', { state: 'hidden', timeout: 60_000 }));
+      await page.waitForTimeout(Math.max(1500, opciones.esperaMs));
     };
     await limpio(768, 1024);
     estados.push(await capturar(page, salida, 'tableta-768x1024-inicial'));
@@ -186,6 +191,7 @@ export async function puertaVisualV30(opciones: Opciones) {
     const movil = estados.find(e => e.nombre === 'movil-390x844-inicial');
     const fallos: string[] = [];
     for (const e of estados) {
+      if (e.cargandoVisible) fallos.push(`${e.nombre}: pantalla de carga #map-loading todavía visible`);
       for (const s of e.solapes) fallos.push(`${e.nombre}: solape ${s.a} × ${s.b} (${s.area} px²)`);
       for (const c of e.cortadas) fallos.push(`${e.nombre}: caja cortada ${c.caja} (${c.motivo})`);
       for (const r of e.recortesInternos) fallos.push(`${e.nombre}: recorte interno ${r.caja} (${r.motivo})`);

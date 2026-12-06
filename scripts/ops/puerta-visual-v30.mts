@@ -22,7 +22,7 @@ function argumentos(argv: string[]): Opciones {
   }
   if (!r['--url'] || !r['--salida'])
     throw new Error('Uso: npx tsx scripts/ops/puerta-visual-v30.mts --url <http://…> --password <pass> --salida <dir> [--libre-movil 75] [--espera-ms 3000]');
-  const libreMovil = r['--libre-movil'] !== undefined ? Number(r['--libre-movil']) : 70;
+  const libreMovil = r['--libre-movil'] !== undefined ? Number(r['--libre-movil']) : 75;
   if (!Number.isFinite(libreMovil) || libreMovil < 0 || libreMovil > 100) throw new Error('--libre-movil debe estar entre 0 y 100.');
   return { url: r['--url'], password: r['--password'], salida: r['--salida'], libreMovil,
     esperaMs: r['--espera-ms'] !== undefined ? Math.max(0, Number(r['--espera-ms']) || 0) : 3000 };
@@ -30,7 +30,9 @@ function argumentos(argv: string[]): Opciones {
 
 interface Caja { selector: string; indice: number; etiqueta: string; x: number; y: number; ancho: number; alto: number }
 interface Medicion { cajas: Caja[]; solapes: Array<{ a: string; b: string; area: number }>;
-  cortadas: Array<{ caja: string; motivo: string }>; lienzoLibrePorcentaje: number | null }
+  cortadas: Array<{ caja: string; motivo: string }>; recortesInternos: Array<{ caja: string; motivo: string }>;
+  lienzoLibrePorcentaje: number | null;
+  centro: { porcentajeCubierto: number; invasoras: string[] } }
 
 async function medir(page: Page): Promise<Medicion> {
   // tsx/esbuild serializa las funciones con el auxiliar `__name`: defínelo en la página.
@@ -63,6 +65,24 @@ async function medir(page: Page): Promise<Medicion> {
       || c.x + c.ancho > innerWidth + 0.5 || c.y + c.alto > innerHeight + 0.5)
       .map(c => ({ caja: nombre(c), motivo: `x=${Math.round(c.x)} y=${Math.round(c.y)} `
         + `ancho=${Math.round(c.ancho)} alto=${Math.round(c.alto)} viewport=${innerWidth}×${innerHeight}` }));
+    // Recorte interno: contenido que la propia caja esconde con overflow, sin
+    // invadir a otra caja (p. ej. la tarjeta «Cultiv…» truncada en #hud-telemetry).
+    const recortesInternos: Medicion['recortesInternos'] = [];
+    for (const c of cajas) {
+      const estilo = getComputedStyle(c.el);
+      if (estilo.overflowX !== 'visible' || estilo.overflowY !== 'visible' || estilo.overflow !== 'visible') {
+        if (c.el.scrollWidth > c.el.clientWidth + 1)
+          recortesInternos.push({ caja: nombre(c), motivo: `scrollWidth ${c.el.scrollWidth} > clientWidth ${c.el.clientWidth} (overflow-x: ${estilo.overflowX})` });
+        if (c.el.scrollHeight > c.el.clientHeight + 1)
+          recortesInternos.push({ caja: nombre(c), motivo: `scrollHeight ${c.el.scrollHeight} > clientHeight ${c.el.clientHeight} (overflow-y: ${estilo.overflowY})` });
+      }
+      const cont = c.el.getBoundingClientRect();
+      for (const hijo of c.el.children) {
+        const hr = (hijo as Element).getBoundingClientRect();
+        if (hr.width > 0 && (hr.right > cont.right + 1 || hr.bottom > cont.bottom + 1))
+          recortesInternos.push({ caja: nombre(c), motivo: `hijo ${(hijo as Element).id ? `#${(hijo as Element).id}` : (hijo as Element).tagName.toLowerCase()} excede la caja (right ${Math.round(hr.right)} > ${Math.round(cont.right)} o bottom ${Math.round(hr.bottom)} > ${Math.round(cont.bottom)})` });
+      }
+    }
     let lienzoLibrePorcentaje: number | null = null;
     const canvas = document.querySelector('#landscape');
     if (canvas) {
@@ -82,7 +102,24 @@ async function medir(page: Page): Promise<Medicion> {
         lienzoLibrePorcentaje = Math.round((1 - cubierto / (r.width * r.height)) * 10000) / 100;
       }
     }
-    return { cajas: cajas.map(({ el: _el, ...c }) => c), solapes, cortadas, lienzoLibrePorcentaje };
+    // Ventana central del lienzo (30%–70% en X e Y): ahí viven S e I en el
+    // canvas; una caja HUD que la invada los tapa aunque no solape a otra caja.
+    const cx0 = innerWidth * 0.3, cx1 = innerWidth * 0.7, cy0 = innerHeight * 0.3, cy1 = innerHeight * 0.7;
+    const invasoras: string[] = [];
+    let cubiertoCentro = 0;
+    const recortesCentro = cajas.map(c => ({ nombre: nombre(c), x0: Math.max(c.x, cx0), y0: Math.max(c.y, cy0),
+      x1: Math.min(c.x + c.ancho, cx1), y1: Math.min(c.y + c.alto, cy1) }))
+      .filter(c => c.x1 > c.x0 && c.y1 > c.y0);
+    for (const r of recortesCentro) if (!invasoras.includes(r.nombre)) invasoras.push(r.nombre);
+    const xsC = [...new Set(recortesCentro.flatMap(c => [c.x0, c.x1]))].sort((a, b) => a - b);
+    const ysC = [...new Set(recortesCentro.flatMap(c => [c.y0, c.y1]))].sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xsC.length; i++) for (let j = 0; j + 1 < ysC.length; j++) {
+      const mx = (xsC[i]! + xsC[i + 1]!) / 2, my = (ysC[j]! + ysC[j + 1]!) / 2;
+      if (recortesCentro.some(c => mx >= c.x0 && mx < c.x1 && my >= c.y0 && my < c.y1))
+        cubiertoCentro += (xsC[i + 1]! - xsC[i]!) * (ysC[j + 1]! - ysC[j]!);
+    }
+    const centro = { porcentajeCubierto: Math.round((cubiertoCentro / ((cx1 - cx0) * (cy1 - cy0))) * 10000) / 100, invasoras };
+    return { cajas: cajas.map(({ el: _el, ...c }) => c), solapes, cortadas, recortesInternos, lienzoLibrePorcentaje, centro };
   }, SELECTORES);
 }
 
@@ -151,6 +188,9 @@ export async function puertaVisualV30(opciones: Opciones) {
     for (const e of estados) {
       for (const s of e.solapes) fallos.push(`${e.nombre}: solape ${s.a} × ${s.b} (${s.area} px²)`);
       for (const c of e.cortadas) fallos.push(`${e.nombre}: caja cortada ${c.caja} (${c.motivo})`);
+      for (const r of e.recortesInternos) fallos.push(`${e.nombre}: recorte interno ${r.caja} (${r.motivo})`);
+      if ((e.nombre === 'escritorio-1440x900-inicial' || e.nombre === 'movil-390x844-inicial') && e.centro.porcentajeCubierto > 5)
+        fallos.push(`${e.nombre}: ventana central cubierta ${e.centro.porcentajeCubierto}% > 5% por ${e.centro.invasoras.join(', ')}`);
     }
     if (movil && (movil.lienzoLibrePorcentaje === null || movil.lienzoLibrePorcentaje < opciones.libreMovil))
       fallos.push(`movil-390x844-inicial: lienzo libre ${movil.lienzoLibrePorcentaje ?? 'sin dato'}% < ${opciones.libreMovil}%`);

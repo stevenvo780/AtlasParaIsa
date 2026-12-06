@@ -5,7 +5,7 @@
 - **Intención que manda:** [meta viva de Steven (02-dic-2026)](docs/META-VIVA.md),
   sobre la lista de criterios. [GOAL.md](GOAL.md) y C1–C24 son instrumentos.
 - **Qué está publicado:** [estado publicado](docs/ESTADO.md), única fuente
-  (commit, mundo, reglas, cinta, respaldos y vuelta atrás). Hoy: V29.
+  (commit, mundo, reglas, cinta, respaldos y vuelta atrás).
 - **Cómo se acepta un cambio:** [constitución](.specify/memory/constitution.md)
   (v2, principios I–VIII) y [validación](docs/VALIDACION.md), incluida la
   Puerta V30 obligatoria (rendimiento con visor WS, puerta visual automatizada

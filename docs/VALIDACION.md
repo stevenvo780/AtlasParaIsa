@@ -61,9 +61,19 @@ sobre una instancia viva o de pruebas compilada con la candidata:
 - Con `getBoundingClientRect()`: **0 pares de cajas HUD que se solapen**
   (área > 4 px², excluidos ancestro/descendiente) y **0 cajas cortadas**
   fuera del viewport.
-- Área libre real del canvas `#landscape`: en móvil **≥ 75 % libre** para
-  publicar (la herramienta trae 70 % por defecto; la puerta de publicación
-  exige pasar `--libre-movil 75`).
+- **0 recortes internos:** para cada caja HUD con `overflow`, `overflow-x` u
+  `overflow-y` distinto de `visible`, es fallo si `scrollWidth > clientWidth + 1`
+  o `scrollHeight > clientHeight + 1`, o si un hijo directo excede la caja
+  (`rect.right > container.right + 1` o `rect.bottom > container.bottom + 1`).
+  Esto caza el contenido truncado dentro de su propia caja (p. ej. la tarjeta
+  «Cultiv…» de `#hud-telemetry`) que ningún solape entre cajas revela.
+- **Ventana central del lienzo despejada:** en la vista inicial de escritorio
+  y de móvil, el área de la ventana central (30 %–70 % en X e Y) cubierta por
+  cajas HUD visibles debe ser **≤ 5 %**, indicando qué cajas la invaden. S e I
+  se dibujan en el canvas `#landscape`, no en el DOM: esta ventana es donde
+  viven y ninguna caja puede taparlos.
+- Área libre real del canvas `#landscape`: en móvil **≥ 75 % libre**
+  (valor por defecto de `--libre-movil`, ya alineado con esta puerta).
 - **0 errores** de consola y de página. Salida: `informe-visual.json` y las
   capturas PNG en `--salida`; código `0` si pasa, `1` con el diagnóstico.
 
@@ -72,11 +82,17 @@ sobre una instancia viva o de pruebas compilada con la candidata:
 `npx tsx scripts/ops/resumen-mundo-maduro.mts --base <world.sqlite> [--salida out.json]`
 (solo lectura) sobre el respaldo maduro de la candidata. Se revisan, con los
 umbrales fijados antes de la corrida: demografía y causas de muerte legibles
-con balance; fauna cerrada (nacimientos/muertes y razón b/d por especie, sin
-colapso sin causa material); obras con desglose `vacia` / `parcial` /
+con balance; fauna cerrada tal como la calcula la herramienta (conteo por
+especie y razón global de nacimientos/muertes `fauna.razonNacimientosMuertes`;
+el snapshot no guarda b/d por especie, así que ninguna puerta lo exige);
+obras con desglose `vacia` / `parcial` /
 `terminada` / `terminadaConCobijo` / `ruina` / `ruinaConPiezas` (una mayoría
 de vacías o ruinas sin reparación es falla); territorio compacto **sin forma
-de cruz `+`** (compacidad y fracción de brazos cardinales del informe);
+de cruz `+`** según la métrica de 4 brazos cardinales del informe: sobre la
+unión de chunks activos y archivados (tabla `chunks` de SQLite), con centro
+fijo (0,0), cada brazo (N/S/E/O) cuenta los chunks con |perpendicular| ≤ 2 y
+avance ≥ 20; hay cruz si los 4 brazos tienen ≥ 10, y la banda 4 se reporta
+como sensibilidad (`desconocido` si su veredicto difiere);
 distribución de acciones (% básicas `eat/drink/rest` frente a obra, oficio,
 cooperación y exploración; un mundo que solo subsiste sin producir es falla);
 y cultura (recetas perdidas frente a redescubiertas). El informe JSON se

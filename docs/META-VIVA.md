@@ -65,8 +65,9 @@ sin el sí de Steven.
    de la caída de fauna en los datos y corrígela con leyes locales de materia
    y energía (biomasa, reproducción, depredación, clima), no con una regla de
    equilibrio ad hoc ni con topes. La escasez y la migración deben salir de
-   esas leyes. Ritmo: un universo que se frena no crece; perfila y demuestra
-   si las dos GPU aportan a escala; si no aportan, rediseña qué va a GPU.
+   esas leyes. Ritmo: la caída de ritmo es tan grave como la extinción: un
+   universo que se frena no crece; perfila y demuestra si las dos GPU aportan
+   a escala; si no aportan, rediseña qué va a GPU.
 2. **Que surja lo social y lo técnico.** Desgaste, ruina y reparación como
    leyes físicas; transmisión, pérdida y redescubrimiento del saber; trueque
    entre dueños y roles sin etiquetas fijas. Impleméntalos como leyes
@@ -78,7 +79,8 @@ sin el sí de Steven.
    que no se ve no existe para la carta.
 5. **La ciencia, en su justa medida.** Mantén un panel de observación liviano
    y una línea base de varias semillas largas después de cada tanda grande de
-   cambios. Mide la diversidad para entender, no para aprobar.
+   cambios. No gastes tokens sellando evaluadores ni persiguiendo C8 por sí
+   mismo: mide la diversidad para entender, no para aprobar.
 6. **Después.** La neuroevolución va cuando el mundo se sostenga solo. La
    carta y el modo de agencia los decide Steven: por ahora sigue en
    observación.

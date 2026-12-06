@@ -35,7 +35,7 @@ function objeto(value: unknown, nombre: string): Registro {
 const pct = (parte: number, total: number): number => (total > 0 ? Math.round((parte / total) * 10000) / 100 : 0);
 
 /** Lee solo el slot 0 en modo de solo lectura, sin migrar ni guardar el mundo. */
-function leer(path: string): { world: World; snapshotBytes: number; tablas: Registro } {
+function leer(path: string): { world: World; snapshotBytes: number; tablas: Registro; clavesChunksTabla: string[] } {
   if (!existsSync(path)) throw new Error(`No existe la base SQLite: ${path}`);
   const db = new DatabaseSync(path, { readOnly: true });
   try {
@@ -55,8 +55,14 @@ function leer(path: string): { world: World; snapshotBytes: number; tablas: Regi
         tablas[tabla] = { filas: Number(fila.n), bytes: Number(fila.bytes) };
       } catch { tablas[tabla] = { filas: 0, bytes: 0 }; }
     }
+    // La tabla `chunks` guarda todo chunk alguna vez persistido: sin ella la
+    // geometría solo ve los activos en memoria y la cruz histórica es invisible.
+    let clavesChunksTabla: string[] = [];
+    try {
+      clavesChunksTabla = (db.prepare('SELECT DISTINCT key FROM main.chunks').all() as Array<{ key: string }>).map(f => f.key);
+    } catch { clavesChunksTabla = []; }
     db.exec('COMMIT');
-    return { world, snapshotBytes: snapshot.snapshotBytes, tablas };
+    return { world, snapshotBytes: snapshot.snapshotBytes, tablas, clavesChunksTabla };
   } finally { db.close(); }
 }
 
@@ -113,34 +119,54 @@ function acciones(world: World) {
   return { actual: resumen(actual), acumulada: resumen(acumulada) };
 }
 
-/** Geometría territorial: bbox de teselas, compacidad (teselas / área del bbox)
- * y detección de cruz `+` por dominancia de la fila/columna centrales de chunks. */
-function geometria(world: World, tablas: Registro, snapshotBytes: number, base: string) {
+const parseClave = (k: string): [number, number] => { const [cx, cy] = k.split(',').map(Number); return [cx ?? 0, cy ?? 0]; };
+const mediana = (ns: number[]): number => { const s = [...ns].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)]! : 0; };
+
+/** Geometría territorial sobre la unión activos ∪ tabla `chunks`. `formaCruz`
+ * se decide con centro fijo (0,0): en cada dirección cardinal cuentan los
+ * chunks con |perpendicular| <= banda y avance >= 20 desde el centro; cruz si
+ * los 4 brazos tienen >= 10 en banda 2. La banda 4 se reporta como sensibilidad:
+ * si su veredicto difiere del de banda 2, la detección es `desconocido`. */
+function geometria(world: World, tablas: Registro, snapshotBytes: number, base: string, clavesChunksTabla: string[]) {
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const t of world.tiles) { if (t.x < minX) minX = t.x; if (t.x > maxX) maxX = t.x; if (t.y < minY) minY = t.y; if (t.y > maxY) maxY = t.y; }
   const ancho = world.tiles.length ? maxX - minX + 1 : 0, alto = world.tiles.length ? maxY - minY + 1 : 0;
-  const claves = Object.keys(world.chunks ?? {});
-  const cxs = claves.map(k => Number(k.split(',')[0])), cys = claves.map(k => Number(k.split(',')[1]));
-  const centroCx = cxs.length ? Math.round(cxs.reduce((a, b) => a + b, 0) / cxs.length) : 0;
-  const centroCy = cys.length ? Math.round(cys.reduce((a, b) => a + b, 0) / cys.length) : 0;
-  const enCruz = claves.filter(k => { const [cx, cy] = k.split(',').map(Number); return cx === centroCx || cy === centroCy; }).length;
-  const fraccionCruz = pct(enCruz, claves.length);
+  const activos = new Set(Object.keys(world.chunks ?? {}));
+  const enTabla = new Set(clavesChunksTabla);
+  const union = new Set([...activos, ...enTabla]);
+  const solape = [...activos].filter(k => enTabla.has(k)).length;
+  const puntos = [...union].map(parseClave);
+  const brazos = (banda: number) => ({
+    norte: puntos.filter(([cx, cy]) => Math.abs(cx) <= banda && cy <= -20).length,
+    sur: puntos.filter(([cx, cy]) => Math.abs(cx) <= banda && cy >= 20).length,
+    este: puntos.filter(([cx, cy]) => Math.abs(cy) <= banda && cx >= 20).length,
+    oeste: puntos.filter(([cx, cy]) => Math.abs(cy) <= banda && cx <= -20).length,
+  });
+  const b2 = brazos(2), b4 = brazos(4);
+  const cruzEn = (b: ReturnType<typeof brazos>) => b.norte >= 10 && b.sur >= 10 && b.este >= 10 && b.oeste >= 10;
   const compacidad = ancho * alto > 0 ? Math.round((world.tiles.length / (ancho * alto)) * 10000) / 100 : 0;
+  const activosPts = [...activos].map(parseClave);
   return {
-    chunksActivos: claves.length, chunksArchivados: world.retiredChunks?.length ?? 0,
-    chunksDescubiertos: world.discoveredChunks ?? claves.length, teselas: world.tiles.length,
+    chunksActivos: activos.size, chunksArchivados: enTabla.size, chunksSolapeActivosArchivados: solape,
+    chunksUnion: union.size, chunksRetiradosEnMemoria: world.retiredChunks?.length ?? 0,
+    chunksDescubiertos: world.discoveredChunks ?? union.size, teselas: world.tiles.length,
     boundingBox: world.tiles.length ? { minX, maxX, minY, maxY, ancho, alto } : null,
     compacidadPorcentaje: compacidad,
-    cruz: { chunkCentro: { cx: centroCx, cy: centroCy }, chunksEnFilaOColumnaCentral: enCruz,
-      fraccionCruzPorcentaje: fraccionCruz,
-      formaCruz: claves.length >= 8 && fraccionCruz >= 50 && compacidad < 35 },
+    cruz: {
+      centroReferencia: { cx: 0, cy: 0, origen: 'fijo (0,0)' },
+      medianaNucleoActivo: { cx: mediana(activosPts.map(p => p[0])), cy: mediana(activosPts.map(p => p[1])) },
+      avanceMinimo: 20, umbralBrazo: 10,
+      brazosBanda2: b2, brazosBanda4: b4,
+      sensibilidad: cruzEn(b2) === cruzEn(b4) ? 'consistente' : 'desconocido',
+      formaCruz: cruzEn(b2),
+    },
     snapshotBytes, tamanos: { ...tablas, ficheroBytes: statSync(base).size },
   };
 }
 
 export function resumenMundoMaduro(base: string) {
   const ruta = resolve(base);
-  const { world, snapshotBytes, tablas } = leer(ruta);
+  const { world, snapshotBytes, tablas, clavesChunksTabla } = leer(ruta);
   const muertes = Object.fromEntries(CAUSAS.map(c => [c, world.demographyDynamics.causes[c] ?? 0])) as Record<string, number>;
   const conocidas = Object.values(muertes).reduce((a, b) => a + b, 0);
   const porEspecie: Record<string, number> = {};
@@ -172,7 +198,7 @@ export function resumenMundoMaduro(base: string) {
     fauna: { total: world.animals.length, porEspecie, births, deaths,
       razonNacimientosMuertes: deaths > 0 ? Math.round((births / deaths) * 10000) / 10000 : null,
       predations: world.animalDynamics.predations ?? 0, humanHunts: world.animalDynamics.humanHunts ?? 0 },
-    territorio: geometria(world, tablas, snapshotBytes, ruta),
+    territorio: geometria(world, tablas, snapshotBytes, ruta, clavesChunksTabla),
   };
 }
 

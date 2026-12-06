@@ -8,7 +8,7 @@
   [reglas](docs/REGLAS.md) / [evidencia](docs/EVIDENCIA.md) del área que tocas.
 - **Estado publicado** (qué commit, qué reglas, qué mundo):
   [docs/ESTADO.md](docs/ESTADO.md), la única fuente; README, PLAN y esta guía
-  enlazan a ella en vez de copiarla. Hoy sirve V29; no asumas que es el HEAD
+  enlazan a ella en vez de copiarla. No asumas que lo publicado es el HEAD
   de `main`.
 - **Seguridad de producción:** nunca `npm run build` ni `npm run check` en el
   árbol principal; construye siempre en worktrees aislados (`dist/` es local).
@@ -39,3 +39,11 @@
   `git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin <rama>`.
   `main` solo con OK de Steven y con typecheck+tests+build verdes.
 - La carta (S e I, recuerdos) solo la cambia Steven.
+- **Modelos (Steven, 02-dic-2026):** calidad primero con el modelo más capaz
+  que lo resuelva bien a la primera. **Prohibidos:** OpenRouter, OpenCode Go,
+  Muse Wonder Full y Astra. Terra/Luna solo para tareas mecánicas sin
+  criterio (buscar, mapear, resumir logs), nunca para escribir código del
+  motor. Toda entrega delegada la revisa otro modelo distinto del que la
+  escribió (revisión cruzada obligatoria). El orquestador orquesta, diseña y
+  revisa; no hace él mismo el trabajo voluminoso. Detalle en
+  [meta viva](docs/META-VIVA.md).

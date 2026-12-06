@@ -266,7 +266,27 @@
     "fin": 138825,
     "mundo": "3b90f6cf35fac01d1327f7f49454f5673a16c4447ea98b32fe17113e51038865",
     "materia": "f0f80e13e87013f671211e2dc98a490c48271639d8c4687726e3bdf2d98a7901",
-    "conservacion": true
+    "conservacion": true,
+    "comparacion": {
+      "hilos": 1,
+      "V29": {
+        "respaldoSha256": "7c11eac5aa6d17fc598c2d95a51a0b377f324ff2b1676c03314dbc26f8557e14",
+        "inicio": 138800,
+        "fin": 138825,
+        "mundo": "3b90f6cf35fac01d1327f7f49454f5673a16c4447ea98b32fe17113e51038865",
+        "materia": "f0f80e13e87013f671211e2dc98a490c48271639d8c4687726e3bdf2d98a7901",
+        "conservacion": true
+      },
+      "V30Final": {
+        "respaldoSha256": "7c11eac5aa6d17fc598c2d95a51a0b377f324ff2b1676c03314dbc26f8557e14",
+        "inicio": 138800,
+        "fin": 138825,
+        "mundo": "3b90f6cf35fac01d1327f7f49454f5673a16c4447ea98b32fe17113e51038865",
+        "materia": "f0f80e13e87013f671211e2dc98a490c48271639d8c4687726e3bdf2d98a7901",
+        "conservacion": true
+      },
+      "igualBitABit": true
+    }
   },
   "guardadoV29": {
     "read": [
@@ -704,5 +724,1104 @@
       "better": "lower",
       "context": "Promedio de dos corridas por build"
     }
-  ]
+  ],
+  "revisionFinal": {
+    "commitReferencia": "be2655a72cd7dee27ad6d4ddf29559917ed8307a",
+    "commitFinal": "519795dc33f7c99a4d5a2f85042fec4bab56a6e9",
+    "archivos": [
+      "scripts/perf/banco-paridad-h1.mjs",
+      "scripts/perf/v30-t01-resultados.json",
+      "src/server/app.ts",
+      "src/server/cinta/escritor.ts",
+      "src/server/cinta/formato.ts",
+      "src/server/cinta/lector.ts",
+      "src/server/snapshot-matter-parts.ts",
+      "src/world/gpu/canal.ts",
+      "src/world/indice-puntos.ts",
+      "src/world/materia/arena.ts",
+      "src/world/materia/paso.ts",
+      "tests/v18-w2-choose-fast.test.ts",
+      "tests/v23-cinta-escritor.test.ts",
+      "tests/v23-cinta-formato.test.ts",
+      "tests/v23-cinta-lector.test.ts",
+      "tests/v24-pulso-espejo.test.ts"
+    ],
+    "configuracion": "Perfil CPU16 V30. Mismo proceso del banco, respaldo, afinidad y ciclo de cuatro cámaras que antes. Una corrida por variante y carga compartida de la torre.",
+    "decision": "Se limitaron los bloques L0 a dos fotogramas por latencia del visor. Las claves extra aumentan el tamaño frente a be2655a; la cinta sigue por debajo de V29. El avance medido quedó por debajo de 2,5 Hz y del objetivo de 4×.",
+    "referencia": {
+      "profileId": "cpu16",
+      "block": 1,
+      "baseTick": 138800,
+      "firstTick": 138820,
+      "lastTick": 139022,
+      "ultimoGuardado": 139000,
+      "cargaTorreMediana": 38.27,
+      "steps": 202,
+      "seconds": 120.81262642200001,
+      "netHz": 1.6720106662892293,
+      "recargas": 0,
+      "health": "ok",
+      "viewerP95Ms": 595.8214560000051,
+      "rutasP95Ms": {
+        "worldMs": 184.55442599998787,
+        "metaMs": 26.18042499999865,
+        "chunkMs": 462.64200300000084
+      },
+      "stepP95MedianMs": 727.7036780000053,
+      "faseMsMedianaEma": {
+        "F0": 4.81451882786644,
+        "eco": 73.39707426823405,
+        "percibir": 57.46982084539836,
+        "actuar": 99.06500090545237,
+        "aplicar": 91.11935837264791
+      },
+      "esperaBarreraMsMedianaEma": 101.87346379643492,
+      "ocupacionMediaMediana": 0.4570506401360035,
+      "ocupacionMinMediana": 0.2837608754634857,
+      "saveMs": 9394.74515100001,
+      "guardados": [
+        {
+          "tick": 139000,
+          "materializar": {
+            "paredMs": 546.6885959999927,
+            "cpuMs": 517.854
+          },
+          "guardar": {
+            "paredMs": 9394.74515100001,
+            "cpuMs": 8003.99
+          }
+        }
+      ],
+      "rssMedianaMiB": 5675.5234375,
+      "rssPicoMuestreadoMiB": 6894.9296875,
+      "worldSqliteBytes": 1012736000,
+      "worldSqliteConWalBytes": 1112782264,
+      "partesMateriaBytes": 273668774,
+      "frames": 1,
+      "tapeReads": 84,
+      "tapeBytes": 188982685,
+      "nivel0": {
+        "bloques": 16,
+        "fotogramas": 50,
+        "bytes": 187783949,
+        "t0": 138801,
+        "t1": 138997
+      },
+      "cintaDiscoBytes": 188982685,
+      "cintaN0Bytes": 187783949,
+      "viewerCycles": 87,
+      "wsFailures": 0,
+      "gpu": []
+    },
+    "pilotoCacheInicial": {
+      "profileId": "cpu16",
+      "block": 1,
+      "baseTick": 138800,
+      "firstTick": 138820,
+      "lastTick": 139021,
+      "ultimoGuardado": 139000,
+      "cargaTorreMediana": 38.83,
+      "steps": 201,
+      "seconds": 106.92134168499999,
+      "netHz": 1.8798866234971527,
+      "recargas": 0,
+      "health": "ok",
+      "viewerP95Ms": 618.6859649999969,
+      "rutasP95Ms": {
+        "worldMs": 179.59860299999127,
+        "metaMs": 32.6403360000113,
+        "chunkMs": 481.85549900001206
+      },
+      "stepP95MedianMs": 631.2150510000065,
+      "faseMsMedianaEma": {
+        "F0": 3.67753493151282,
+        "eco": 62.102479593778945,
+        "percibir": 42.346373490734635,
+        "actuar": 79.58615915041425,
+        "aplicar": 86.18955871115094
+      },
+      "esperaBarreraMsMedianaEma": 75.17851997440854,
+      "ocupacionMediaMediana": 0.4888296127319336,
+      "ocupacionMinMediana": 0.3127734959125519,
+      "saveMs": 9947.708879000013,
+      "guardados": [
+        {
+          "tick": 139000,
+          "materializar": {
+            "paredMs": 459.22603399999207,
+            "cpuMs": 441.65
+          },
+          "guardar": {
+            "paredMs": 9947.708879000013,
+            "cpuMs": 7174.243
+          }
+        }
+      ],
+      "rssMedianaMiB": 6152.73046875,
+      "rssPicoMuestreadoMiB": 7344.15234375,
+      "worldSqliteBytes": 1012736000,
+      "worldSqliteConWalBytes": 1112691888,
+      "partesMateriaBytes": 273713409,
+      "frames": 1,
+      "tapeReads": 70,
+      "tapeBytes": 193100858,
+      "nivel0": {
+        "bloques": 13,
+        "fotogramas": 55,
+        "bytes": 191980402,
+        "t0": 138801,
+        "t1": 139017
+      },
+      "cintaDiscoBytes": 193100858,
+      "cintaN0Bytes": 191980402,
+      "viewerCycles": 77,
+      "wsFailures": 0,
+      "gpu": []
+    },
+    "pilotoDosFotogramas": {
+      "profileId": "cpu16",
+      "block": 1,
+      "baseTick": 138800,
+      "firstTick": 138820,
+      "lastTick": 139020,
+      "ultimoGuardado": 139000,
+      "cargaTorreMediana": 48.54,
+      "steps": 200,
+      "seconds": 120.89314935000002,
+      "netHz": 1.6543534606826749,
+      "recargas": 0,
+      "health": "ok",
+      "viewerP95Ms": 544.1849160000056,
+      "rutasP95Ms": {
+        "worldMs": 206.19410699998843,
+        "metaMs": 23.394539000000805,
+        "chunkMs": 411.35145000000193
+      },
+      "stepP95MedianMs": 734.9727139999741,
+      "faseMsMedianaEma": {
+        "F0": 4.853217142036822,
+        "eco": 67.21189238174333,
+        "percibir": 51.64086834072878,
+        "actuar": 99.49846099695729,
+        "aplicar": 101.37677234789476
+      },
+      "esperaBarreraMsMedianaEma": 89.31892708840425,
+      "ocupacionMediaMediana": 0.5045869778841734,
+      "ocupacionMinMediana": 0.355024129152298,
+      "saveMs": 9310.208574999997,
+      "guardados": [
+        {
+          "tick": 139000,
+          "materializar": {
+            "paredMs": 584.6801529999939,
+            "cpuMs": 559.279
+          },
+          "guardar": {
+            "paredMs": 9310.208574999997,
+            "cpuMs": 8513.37
+          }
+        }
+      ],
+      "rssMedianaMiB": 5892.0703125,
+      "rssPicoMuestreadoMiB": 7035.7421875,
+      "worldSqliteBytes": 1012736000,
+      "worldSqliteConWalBytes": 1112601512,
+      "partesMateriaBytes": 273671347,
+      "frames": 1,
+      "tapeReads": 87,
+      "tapeBytes": 224030798,
+      "nivel0": {
+        "bloques": 27,
+        "fotogramas": 52,
+        "bytes": 222292342,
+        "t0": 138801,
+        "t1": 139005
+      },
+      "cintaDiscoBytes": 224030798,
+      "cintaN0Bytes": 222292342,
+      "viewerCycles": 87,
+      "wsFailures": 0,
+      "gpu": []
+    },
+    "pilotoLotesEscaneoGeneral": {
+      "profileId": "cpu16",
+      "block": 1,
+      "baseTick": 138800,
+      "firstTick": 138821,
+      "lastTick": 139021,
+      "ultimoGuardado": 139000,
+      "cargaTorreMediana": 52.83,
+      "steps": 200,
+      "seconds": 120.816846592,
+      "netHz": 1.6553982796406075,
+      "recargas": 0,
+      "health": "ok",
+      "viewerP95Ms": 854.2311650000047,
+      "rutasP95Ms": {
+        "worldMs": 262.4862779999967,
+        "metaMs": 22.257744000002276,
+        "chunkMs": 781.680343
+      },
+      "stepP95MedianMs": 766.654767999993,
+      "faseMsMedianaEma": {
+        "F0": 4.687172211967294,
+        "eco": 69.2228243060986,
+        "percibir": 49.56818328100183,
+        "actuar": 101.28613748335829,
+        "aplicar": 95.5712347625218
+      },
+      "esperaBarreraMsMedianaEma": 92.10881758504047,
+      "ocupacionMediaMediana": 0.5033966805785894,
+      "ocupacionMinMediana": 0.32306164503097534,
+      "saveMs": 7603.333304999978,
+      "guardados": [
+        {
+          "tick": 139000,
+          "materializar": {
+            "paredMs": 862.0074009999807,
+            "cpuMs": 673.588
+          },
+          "guardar": {
+            "paredMs": 7603.333304999978,
+            "cpuMs": 7107.309
+          }
+        }
+      ],
+      "rssMedianaMiB": 6001.66015625,
+      "rssPicoMuestreadoMiB": 7102.93359375,
+      "worldSqliteBytes": 1012736000,
+      "worldSqliteConWalBytes": 1112675456,
+      "partesMateriaBytes": 273683774,
+      "frames": 1,
+      "tapeReads": 77,
+      "tapeBytes": 173014304,
+      "nivel0": {
+        "bloques": 11,
+        "fotogramas": 50,
+        "bytes": 172009208,
+        "t0": 138801,
+        "t1": 138997
+      },
+      "cintaDiscoBytes": 173014304,
+      "cintaN0Bytes": 172009208,
+      "viewerCycles": 87,
+      "wsFailures": 0,
+      "gpu": []
+    },
+    "pilotoLotesRapidoSinTope": {
+      "profileId": "cpu16",
+      "block": 1,
+      "baseTick": 138800,
+      "firstTick": 138821,
+      "lastTick": 139024,
+      "ultimoGuardado": 139000,
+      "cargaTorreMediana": 43.67,
+      "steps": 203,
+      "seconds": 115.44463578799999,
+      "netHz": 1.7584186446980938,
+      "recargas": 0,
+      "health": "ok",
+      "viewerP95Ms": 565.2628320000003,
+      "rutasP95Ms": {
+        "worldMs": 187.87729299999774,
+        "metaMs": 23.70270700000401,
+        "chunkMs": 457.9692369999975
+      },
+      "stepP95MedianMs": 761.0377850000004,
+      "faseMsMedianaEma": {
+        "F0": 4.719636020201333,
+        "eco": 67.35668782356213,
+        "percibir": 49.90537920654494,
+        "actuar": 103.72084989332883,
+        "aplicar": 95.102927168788
+      },
+      "esperaBarreraMsMedianaEma": 90.96348373687239,
+      "ocupacionMediaMediana": 0.5218268111348152,
+      "ocupacionMinMediana": 0.36525899171829224,
+      "saveMs": 7827.046891000005,
+      "guardados": [
+        {
+          "tick": 139000,
+          "materializar": {
+            "paredMs": 542.0132560000056,
+            "cpuMs": 522.066
+          },
+          "guardar": {
+            "paredMs": 7827.046891000005,
+            "cpuMs": 7059.974
+          }
+        }
+      ],
+      "rssMedianaMiB": 5728.98046875,
+      "rssPicoMuestreadoMiB": 6948.625,
+      "worldSqliteBytes": 1012736000,
+      "worldSqliteConWalBytes": 1112560432,
+      "partesMateriaBytes": 273669879,
+      "frames": 1,
+      "tapeReads": 74,
+      "tapeBytes": 176886439,
+      "nivel0": {
+        "bloques": 12,
+        "fotogramas": 50,
+        "bytes": 175840143,
+        "t0": 138801,
+        "t1": 138997
+      },
+      "cintaDiscoBytes": 176886439,
+      "cintaN0Bytes": 175840143,
+      "viewerCycles": 83,
+      "wsFailures": 0,
+      "gpu": []
+    },
+    "pilotoLotesRapidoDosFotogramas": {
+      "profileId": "cpu16",
+      "block": 1,
+      "baseTick": 138800,
+      "firstTick": 138822,
+      "lastTick": 139022,
+      "ultimoGuardado": 139000,
+      "cargaTorreMediana": 45.89,
+      "steps": 200,
+      "seconds": 132.16703739000002,
+      "netHz": 1.5132366129221593,
+      "recargas": 0,
+      "health": "ok",
+      "viewerP95Ms": 393.68686499999603,
+      "rutasP95Ms": {
+        "worldMs": 170.2157029999944,
+        "metaMs": 24.478884000003745,
+        "chunkMs": 246.9921119999999
+      },
+      "stepP95MedianMs": 735.4143919999988,
+      "faseMsMedianaEma": {
+        "F0": 4.672759810048709,
+        "eco": 67.03366085479742,
+        "percibir": 50.57137906701791,
+        "actuar": 98.95260852873616,
+        "aplicar": 98.25415197785193
+      },
+      "esperaBarreraMsMedianaEma": 96.76572368580698,
+      "ocupacionMediaMediana": 0.46480591408908367,
+      "ocupacionMinMediana": 0.2803657054901123,
+      "saveMs": 12915.763895000011,
+      "guardados": [
+        {
+          "tick": 139000,
+          "materializar": {
+            "paredMs": 727.3306540000194,
+            "cpuMs": 595.717
+          },
+          "guardar": {
+            "paredMs": 12915.763895000011,
+            "cpuMs": 8689.427
+          }
+        }
+      ],
+      "rssMedianaMiB": 5562.37109375,
+      "rssPicoMuestreadoMiB": 6656.2109375,
+      "worldSqliteBytes": 1012736000,
+      "worldSqliteConWalBytes": 1112749400,
+      "partesMateriaBytes": 273684922,
+      "frames": 1,
+      "tapeReads": 95,
+      "tapeBytes": 232179609,
+      "nivel0": {
+        "bloques": 28,
+        "fotogramas": 54,
+        "bytes": 230399953,
+        "t0": 138801,
+        "t1": 139013
+      },
+      "cintaDiscoBytes": 232179609,
+      "cintaN0Bytes": 230399953,
+      "viewerCycles": 95,
+      "wsFailures": 0,
+      "gpu": []
+    },
+    "final": {
+      "profileId": "cpu16",
+      "block": 1,
+      "baseTick": 138800,
+      "firstTick": 138822,
+      "lastTick": 139024,
+      "ultimoGuardado": 139000,
+      "cargaTorreMediana": 39.02,
+      "steps": 202,
+      "seconds": 132.01307428,
+      "netHz": 1.5301514725091363,
+      "recargas": 0,
+      "health": "ok",
+      "viewerP95Ms": 392.32857800000056,
+      "rutasP95Ms": {
+        "worldMs": 206.0808640000032,
+        "metaMs": 24.714124999998603,
+        "chunkMs": 243.35481099999743
+      },
+      "stepP95MedianMs": 709.5403610000067,
+      "faseMsMedianaEma": {
+        "F0": 4.931791744887791,
+        "eco": 74.60581238513093,
+        "percibir": 54.37181380362083,
+        "actuar": 97.63751049184928,
+        "aplicar": 100.106850747056
+      },
+      "esperaBarreraMsMedianaEma": 102.43090194889075,
+      "ocupacionMediaMediana": 0.469427440315485,
+      "ocupacionMinMediana": 0.29403701424598694,
+      "saveMs": 7548.377838999993,
+      "guardados": [
+        {
+          "tick": 139000,
+          "materializar": {
+            "paredMs": 718.4056559999881,
+            "cpuMs": 600.058
+          },
+          "guardar": {
+            "paredMs": 7548.377838999993,
+            "cpuMs": 6745.178
+          }
+        }
+      ],
+      "rssMedianaMiB": 5963.48046875,
+      "rssPicoMuestreadoMiB": 6884.1953125,
+      "worldSqliteBytes": 1012736000,
+      "worldSqliteConWalBytes": 1112741184,
+      "partesMateriaBytes": 273724053,
+      "frames": 1,
+      "tapeReads": 95,
+      "tapeBytes": 242546635,
+      "nivel0": {
+        "bloques": 31,
+        "fotogramas": 55,
+        "bytes": 240618659,
+        "t0": 138801,
+        "t1": 139017
+      },
+      "cintaDiscoBytes": 242546635,
+      "cintaN0Bytes": 240618659,
+      "viewerCycles": 95,
+      "wsFailures": 0,
+      "gpu": []
+    },
+    "comparacion": [
+      {
+        "name": "/api/cinta/chunk p95 (ms)",
+        "before": 462.64,
+        "after": 243.35,
+        "better": "lower"
+      },
+      {
+        "name": "Visor p95 (ms)",
+        "before": 595.82,
+        "after": 392.33,
+        "better": "lower"
+      },
+      {
+        "name": "Avance neto (Hz)",
+        "before": 1.67,
+        "after": 1.53,
+        "better": "higher"
+      },
+      {
+        "name": "Cinta en disco (MiB)",
+        "before": 180.23,
+        "after": 231.31,
+        "better": "lower"
+      },
+      {
+        "name": "Paso p95 (ms)",
+        "before": 727.7,
+        "after": 709.54,
+        "better": "lower"
+      },
+      {
+        "name": "Espera en barrera (ms)",
+        "before": 101.87,
+        "after": 102.43,
+        "better": "lower"
+      },
+      {
+        "name": "Ocupación media (%)",
+        "before": 45.71,
+        "after": 46.94,
+        "better": "higher"
+      },
+      {
+        "name": "Ocupación mínima (%)",
+        "before": 28.38,
+        "after": 29.4,
+        "better": "higher"
+      },
+      {
+        "name": "Guardado durable (ms)",
+        "before": 9394.75,
+        "after": 7548.38,
+        "better": "lower"
+      },
+      {
+        "name": "RSS mediana (MiB)",
+        "before": 5675.52,
+        "after": 5963.48,
+        "better": "lower"
+      },
+      {
+        "name": "RSS pico (MiB)",
+        "before": 6894.93,
+        "after": 6884.2,
+        "better": "lower"
+      },
+      {
+        "name": "SQLite con WAL (MiB)",
+        "before": 1061.23,
+        "after": 1061.19,
+        "better": "lower"
+      },
+      {
+        "name": "F0 (ms)",
+        "before": 4.81,
+        "after": 4.93,
+        "better": "lower"
+      },
+      {
+        "name": "eco (ms)",
+        "before": 73.4,
+        "after": 74.61,
+        "better": "lower"
+      },
+      {
+        "name": "percibir (ms)",
+        "before": 57.47,
+        "after": 54.37,
+        "better": "lower"
+      },
+      {
+        "name": "actuar (ms)",
+        "before": 99.07,
+        "after": 97.64,
+        "better": "lower"
+      },
+      {
+        "name": "aplicar (ms)",
+        "before": 91.12,
+        "after": 100.11,
+        "better": "lower"
+      }
+    ],
+    "vsV29": {
+      "netHz": 2.9140124671867014,
+      "fraccionDiscoCinta": 0.7923217705719128
+    },
+    "microbancos": {
+      "arena": [
+        {
+          "name": "especies",
+          "before": 17.58,
+          "after": 12.61,
+          "better": "lower"
+        },
+        {
+          "name": "especies con cantidades y calor",
+          "before": 20.36,
+          "after": 13.72,
+          "better": "lower"
+        },
+        {
+          "name": "cuantos",
+          "before": 16.19,
+          "after": 10.07,
+          "better": "lower"
+        },
+        {
+          "name": "contenido físico",
+          "before": 4.45,
+          "after": 4.16,
+          "better": "lower"
+        },
+        {
+          "name": "lectura y escritura física",
+          "before": 18.85,
+          "after": 11.81,
+          "better": "lower"
+        }
+      ],
+      "pase": {
+        "mezclas": 4,
+        "lotes": 1200,
+        "parejas": 9,
+        "msBase": 59.85890300000028,
+        "msCandidato": 55.51820799999996,
+        "muestrasBase": [
+          54.39097700000002,
+          54.8825710000001,
+          55.64037899999994,
+          56.23407600000019,
+          59.85890300000028,
+          63.47443099999964,
+          66.43370200000027,
+          80.94150400000012,
+          137.24817900000016
+        ],
+        "muestrasCandidato": [
+          52.973781999999574,
+          53.68347899999981,
+          53.78854000000001,
+          54.22894499999984,
+          55.51820799999996,
+          58.03186400000004,
+          59.05013500000041,
+          68.5272730000006,
+          140.33038099999976
+        ],
+        "digesto": "54deca416c2f388db43000e248694eea9af1bc1bd32ebf47eca79f30897eac53",
+        "veces": 144369211,
+        "traza": "727c64ddd16844e477f988e848477daeafb6af1f952464c8253273b1362150d1"
+      },
+      "indicePuntos": {
+        "evidencia": [
+          {
+            "radio": 0,
+            "msBase": 16.157047000000034,
+            "msCandidato": 12.27261599999997,
+            "digesto": 1230105166,
+            "consultas": 25000
+          },
+          {
+            "radio": 1.5,
+            "msBase": 37.787677999999914,
+            "msCandidato": 37.700638000000026,
+            "digesto": 499797533,
+            "consultas": 25000
+          },
+          {
+            "radio": 5,
+            "msBase": 55.23442900000009,
+            "msCandidato": 58.90456600000016,
+            "digesto": -92129501,
+            "consultas": 25000
+          },
+          {
+            "radio": 17,
+            "msBase": 77.9662330000001,
+            "msCandidato": 76.17360399999961,
+            "digesto": -407014971,
+            "consultas": 25000
+          },
+          {
+            "radio": 23,
+            "msBase": 101.27887199999986,
+            "msCandidato": 84.0454749999999,
+            "digesto": -214415323,
+            "consultas": 25000
+          }
+        ]
+      }
+    },
+    "lectorAislado": {
+      "rotacion": {
+        "rotacion": [
+          {
+            "cpu": {
+              "p50": 140.035,
+              "p95": 216.213,
+              "max": 235.837
+            },
+            "pared": {
+              "p50": 158.26061800000025,
+              "p95": 270.3980429999997,
+              "max": 271.895718
+            },
+            "sha": "a900ef00c3dc5be6084f0a7d71e68a0c45d8339bb1760599a2151f7657022237"
+          },
+          {
+            "cpu": {
+              "p50": 80.124,
+              "p95": 139.24,
+              "max": 185.487
+            },
+            "pared": {
+              "p50": 89.02450299999964,
+              "p95": 163.5056199999999,
+              "max": 205.01248699999996
+            },
+            "sha": "a900ef00c3dc5be6084f0a7d71e68a0c45d8339bb1760599a2151f7657022237"
+          }
+        ],
+        "rotacion+fondo": [
+          {
+            "cpu": {
+              "p50": 109.912,
+              "p95": 195.136,
+              "max": 205.489
+            },
+            "pared": {
+              "p50": 116.96967399999994,
+              "p95": 208.35531999999967,
+              "max": 223.64975400000003
+            },
+            "sha": "bae5b603e87cf27751fdb7b88e96fa1a87b164728c100e21d5630a81a8e67ee2"
+          },
+          {
+            "cpu": {
+              "p50": 68.581,
+              "p95": 128.629,
+              "max": 138.856
+            },
+            "pared": {
+              "p50": 70.98916199999985,
+              "p95": 141.31356799999958,
+              "max": 145.49256999999852
+            },
+            "sha": "bae5b603e87cf27751fdb7b88e96fa1a87b164728c100e21d5630a81a8e67ee2"
+          }
+        ],
+        "rotacionDos": [
+          {
+            "cpu": {
+              "p50": 110.271,
+              "p95": 204.309,
+              "max": 226.016
+            },
+            "pared": {
+              "p50": 119.76751100000001,
+              "p95": 218.04510699999992,
+              "max": 240.5550629999998
+            },
+            "sha": "df560e51524d3be57609d8abca84ddf4580aededfc7d2275902473ce4270c889"
+          },
+          {
+            "cpu": {
+              "p50": 75.663,
+              "p95": 126.262,
+              "max": 162.388
+            },
+            "pared": {
+              "p50": 82.98613200000182,
+              "p95": 134.06864499999938,
+              "max": 170.8983440000011
+            },
+            "sha": "df560e51524d3be57609d8abca84ddf4580aededfc7d2275902473ce4270c889"
+          }
+        ],
+        "rotacionDos+fondo": [
+          {
+            "cpu": {
+              "p50": 94.867,
+              "p95": 203.686,
+              "max": 219.205
+            },
+            "pared": {
+              "p50": 103.585239,
+              "p95": 228.34657900000093,
+              "max": 238.11965699999928
+            },
+            "sha": "95689e778aefda28a938570a51149b9b4abb1c4e4468651135f71d05dad40000"
+          },
+          {
+            "cpu": {
+              "p50": 74.109,
+              "p95": 121.93,
+              "max": 146.352
+            },
+            "pared": {
+              "p50": 77.7234389999976,
+              "p95": 133.3736370000006,
+              "max": 153.78893099999914
+            },
+            "sha": "95689e778aefda28a938570a51149b9b4abb1c4e4468651135f71d05dad40000"
+          }
+        ]
+      },
+      "profundidad": {
+        "solicitudes": 16,
+        "bloques": [
+          {
+            "t0": 138801,
+            "t1": 138821,
+            "fotogramas": 6
+          },
+          {
+            "t0": 138877,
+            "t1": 138893,
+            "fotogramas": 5
+          },
+          {
+            "t0": 138945,
+            "t1": 138961,
+            "fotogramas": 5
+          },
+          {
+            "t0": 138861,
+            "t1": 138873,
+            "fotogramas": 4
+          }
+        ],
+        "estados": {
+          "frio": [
+            {
+              "cpuMs": {
+                "p50": 236.193,
+                "p95": 396.736,
+                "max": 396.736
+              },
+              "paredMs": {
+                "p50": 270.6242010000001,
+                "p95": 443.8987380000001,
+                "max": 443.8987380000001
+              },
+              "bytes": {
+                "p50": 1031286,
+                "p95": 1151606,
+                "max": 1151606
+              },
+              "sha": "91425a3eeb4926786ab344e21e508fe4f49e2fb403d35ea1bfb8fc5192e4873e"
+            },
+            {
+              "cpuMs": {
+                "p50": 139.077,
+                "p95": 234.774,
+                "max": 234.774
+              },
+              "paredMs": {
+                "p50": 155.01544300000023,
+                "p95": 245.97613499999989,
+                "max": 245.97613499999989
+              },
+              "bytes": {
+                "p50": 1031286,
+                "p95": 1151606,
+                "max": 1151606
+              },
+              "sha": "91425a3eeb4926786ab344e21e508fe4f49e2fb403d35ea1bfb8fc5192e4873e"
+            }
+          ],
+          "caliente": [
+            {
+              "cpuMs": {
+                "p50": 251.117,
+                "p95": 428.432,
+                "max": 428.432
+              },
+              "paredMs": {
+                "p50": 327.19826699999976,
+                "p95": 509.7058649999999,
+                "max": 509.7058649999999
+              },
+              "bytes": {
+                "p50": 1031286,
+                "p95": 1151606,
+                "max": 1151606
+              },
+              "sha": "91425a3eeb4926786ab344e21e508fe4f49e2fb403d35ea1bfb8fc5192e4873e"
+            },
+            {
+              "cpuMs": {
+                "p50": 143.153,
+                "p95": 263.268,
+                "max": 263.268
+              },
+              "paredMs": {
+                "p50": 188.2307949999995,
+                "p95": 309.4537790000031,
+                "max": 309.4537790000031
+              },
+              "bytes": {
+                "p50": 1031286,
+                "p95": 1151606,
+                "max": 1151606
+              },
+              "sha": "91425a3eeb4926786ab344e21e508fe4f49e2fb403d35ea1bfb8fc5192e4873e"
+            }
+          ]
+        }
+      },
+      "porBytes": {
+        "bloques": [
+          {
+            "t0": 138801,
+            "t1": 138821,
+            "fotogramas": 6
+          },
+          {
+            "t0": 138877,
+            "t1": 138893,
+            "fotogramas": 5
+          },
+          {
+            "t0": 138945,
+            "t1": 138961,
+            "fotogramas": 5
+          },
+          {
+            "t0": 138861,
+            "t1": 138873,
+            "fotogramas": 4
+          }
+        ],
+        "mediciones": {
+          "rotacion": [
+            {
+              "cpu": {
+                "p50": 110.414,
+                "p95": 187.047
+              },
+              "pared": {
+                "p50": 114.0378639999999,
+                "p95": 192.96978799999988
+              },
+              "bytes": {
+                "p50": 1031286,
+                "p95": 1151606
+              },
+              "sha": "91425a3eeb4926786ab344e21e508fe4f49e2fb403d35ea1bfb8fc5192e4873e"
+            },
+            {
+              "cpu": {
+                "p50": 110.443,
+                "p95": 171.623
+              },
+              "pared": {
+                "p50": 111.52063899999985,
+                "p95": 176.78154700000005
+              },
+              "bytes": {
+                "p50": 1031286,
+                "p95": 1151606
+              },
+              "sha": "91425a3eeb4926786ab344e21e508fe4f49e2fb403d35ea1bfb8fc5192e4873e"
+            },
+            {
+              "cpu": {
+                "p50": 117.037,
+                "p95": 199.905
+              },
+              "pared": {
+                "p50": 122.1335939999999,
+                "p95": 210.7429549999997
+              },
+              "bytes": {
+                "p50": 1031286,
+                "p95": 1151606
+              },
+              "sha": "91425a3eeb4926786ab344e21e508fe4f49e2fb403d35ea1bfb8fc5192e4873e"
+            },
+            {
+              "cpu": {
+                "p50": 129.918,
+                "p95": 192.629
+              },
+              "pared": {
+                "p50": 132.72022900000047,
+                "p95": 201.05703899999935
+              },
+              "bytes": {
+                "p50": 1031286,
+                "p95": 1151606
+              },
+              "sha": "91425a3eeb4926786ab344e21e508fe4f49e2fb403d35ea1bfb8fc5192e4873e"
+            }
+          ],
+          "camaraPrevia": [
+            {
+              "cpu": {
+                "p50": 104.429,
+                "p95": 191.759
+              },
+              "pared": {
+                "p50": 108.78164099999958,
+                "p95": 196.89685699999973
+              },
+              "bytes": {
+                "p50": 1031286,
+                "p95": 1151606
+              },
+              "sha": "91425a3eeb4926786ab344e21e508fe4f49e2fb403d35ea1bfb8fc5192e4873e"
+            },
+            {
+              "cpu": {
+                "p50": 102.231,
+                "p95": 198.753
+              },
+              "pared": {
+                "p50": 103.94533300000148,
+                "p95": 204.47766199999933
+              },
+              "bytes": {
+                "p50": 1031286,
+                "p95": 1151606
+              },
+              "sha": "91425a3eeb4926786ab344e21e508fe4f49e2fb403d35ea1bfb8fc5192e4873e"
+            },
+            {
+              "cpu": {
+                "p50": 103.307,
+                "p95": 186.863
+              },
+              "pared": {
+                "p50": 110.21027500000127,
+                "p95": 193.16568899999766
+              },
+              "bytes": {
+                "p50": 1031286,
+                "p95": 1151606
+              },
+              "sha": "91425a3eeb4926786ab344e21e508fe4f49e2fb403d35ea1bfb8fc5192e4873e"
+            },
+            {
+              "cpu": {
+                "p50": 128.767,
+                "p95": 232.246
+              },
+              "pared": {
+                "p50": 137.12580300000263,
+                "p95": 241.00939500000095
+              },
+              "bytes": {
+                "p50": 1031286,
+                "p95": 1151606
+              },
+              "sha": "91425a3eeb4926786ab344e21e508fe4f49e2fb403d35ea1bfb8fc5192e4873e"
+            }
+          ]
+        }
+      }
+    },
+    "pruebasFocales": {
+      "tests": 172,
+      "pass": 164,
+      "fail": 0,
+      "skipped": 8
+    },
+    "pruebasLectorFinal": {
+      "tests": 60,
+      "pass": 58,
+      "fail": 0,
+      "skipped": 2,
+      "tramoLargo": {
+        "tramoMs": [
+          11579,
+          11446,
+          10001,
+          9505,
+          10191,
+          9421
+        ],
+        "saludVacioP95": "1.2",
+        "saludP95": "0.1",
+        "saludMax": "18.3",
+        "salud": 363512,
+        "metaMax": "25.5"
+      }
+    },
+    "metas": {
+      "chunkP95Hasta250Ms": true,
+      "netHzDesde2_5": false,
+      "avanceVsV29AlMenos4x": false,
+      "cintaMenorQueV29": true
+    },
+    "verificacion": {
+      "typecheck": true,
+      "build": true,
+      "paridadH1": true
+    }
+  }
 }

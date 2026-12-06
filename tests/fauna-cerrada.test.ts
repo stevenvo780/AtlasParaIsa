@@ -5,7 +5,7 @@ import {
 } from '../src/world/decision/fauna.js';
 import { FUNDADORES, genomaFundador, golpearAnimal, leyFauna, plantillaFauna } from '../src/world/ley-fauna.js';
 import {
-  AGUA_CORPORAL, CAPACIDAD_DIGESTIVO, EXPONENTE_PASTOREO, G_SINTESIS, MADUREZ_MASA, SALUD_FERTIL,
+  AGUA_CORPORAL, CAPACIDAD_DIGESTIVO, ESCALA_SINTESIS_FAUNA, EXPONENTE_PASTOREO, G_SINTESIS, MADUREZ_MASA, SALUD_FERTIL,
   TASA_BEBER, TASA_INGESTA, TASA_PASTOREO, VIDA_EXPONENTE, VIDA_L0,
 } from '../src/shared/naturaleza.js';
 import { balanceConservacion, paramsDeEncender } from '../scripts/lab/encender.mjs';
@@ -109,8 +109,9 @@ for (const [nombre, linaje] of [['liebre', 0], ['ciervo', 1]] as const) {
     const agua = c.materia.nuevo(Rol.Agua, -1, 0), aguaInicial = 10_000_000;
     c.materia.fuente(agua, Float64Array.of(H2O, aguaInicial), c.libro);
     const escalaVida = VIDA_L0 * p.masaAdulta ** VIDA_EXPONENTE;
+    const ritmo = Math.min(G_SINTESIS, ESCALA_SINTESIS_FAUNA / escalaVida);
     // La longevidad de referencia integra el desgaste cuadrático hasta perder la mitad de la proteína, sin reparación.
-    const vida = Math.log(p.masaAdulta / p.m0) / G_SINTESIS + Math.cbrt(3 * Math.log(2)) * escalaVida;
+    const vida = Math.log(p.masaAdulta / p.m0) / ritmo + Math.cbrt(3 * Math.log(2)) * escalaVida;
     const vista = { hambre: 0, sed: 0, energia: 0, salud: 0, masa: 0, carga: 0, T: 0 };
     let edad = 0, pastura = 0, comido = 0;
     while (edad < vida * 0.35) {

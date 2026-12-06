@@ -205,6 +205,7 @@ interface Datos {
   fibra: SustanciaId;        // su parte estructural (ni agua ni combustible) de más masa: lo que se esquila (0: ninguna)
   jSintesis: number;          // J por unidad de tejido: trabajo de enlaces y combustible integrado
   grasa: number;             // kg de lípido estructural por kg de tejido de la plantilla
+  crecimientoFauna: number;  // fracción máxima de la masa de tejido sintetizada por tick
   escalaSenescencia: number;  // ticks de la escala alométrica de desgaste
   maduracion: number;        // ticks para alcanzar la masa adulta desde m0 al ritmo máximo de síntesis
 }
@@ -235,10 +236,12 @@ function datosDe(c: CtxLeyMateria, p: Plantilla): Datos {
     if (limpio(s)) jSintesis += nu * s.prop.qOxidacion;
   }
   const nuGrasa = p.partes.find(({ id }) => id === combustible)?.nu ?? 0;
+  const escalaSenescencia = VIDA_L0 * p.masaAdulta ** VIDA_EXPONENTE;
+  const crecimientoFauna = Math.min(G_SINTESIS, ESCALA_SINTESIS_FAUNA / escalaSenescencia);
+  const ritmo = p === humanas.get(c.globales.registro) ? G_SINTESIS : crecimientoFauna;
   datos.set(p, d = { masaMg, atomos, masaSecaMg: cuantosSecos > 0 ? seca / cuantosSecos : masaMg, combustible, jCombustible,
     jPorO2, fibra, jSintesis, grasa: combustible ? nuGrasa * q.sustancia(combustible).masa / masaMg : 0,
-    escalaSenescencia: VIDA_L0 * p.masaAdulta ** VIDA_EXPONENTE,
-    maduracion: Math.log(p.masaAdulta / p.m0) / G_SINTESIS });
+    escalaSenescencia, crecimientoFauna, maduracion: Math.log(p.masaAdulta / p.m0) / ritmo });
   return d;
 }
 
@@ -929,7 +932,7 @@ export function crecer(c: CtxLeyMateria, cuerpo: Cuerpo, dt: number, medir = tru
   reponer(c, cuerpo, p, dt, edadActiva);
   const tiene = masaLote(c, cuerpo.tejido) / (d.masaMg * MG), falta = p.masaAdulta / (d.masaMg * MG) - tiene;
   if (falta > 0) {
-    const ritmo = edadActiva === undefined ? G_SINTESIS : ritmoFauna(d);
+    const ritmo = edadActiva === undefined ? G_SINTESIS : d.crecimientoFauna;
     const max = Math.min(falta, ritmo * tiene * dt);
     if (edadActiva !== undefined) sintetizarFauna(c, cuerpo, p, cuerpo.tejido, max, edadActiva);
     else {
@@ -943,8 +946,6 @@ export function crecer(c: CtxLeyMateria, cuerpo: Cuerpo, dt: number, medir = tru
 
 // ── Comer y beber ────────────────────────────────────────────────────────────────────────────────────────
 
-const ritmoFauna = (datos: Datos): number => Math.min(G_SINTESIS, ESCALA_SINTESIS_FAUNA / datos.escalaSenescencia);
-
 function unidadesEnTransito(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, ritmo = G_SINTESIS): number {
   const masa = masaLote(c, cuerpo.tejido);
   const crecerKg = Math.max(0, Math.min(p.masaAdulta - masa, ritmo * masa * TRANSITO_TICKS));
@@ -955,7 +956,7 @@ function unidadesEnTransito(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, ritm
 
 /** Hambre de proteína para el tejido y el embrión que pueden crecer durante un tránsito. */
 export function apetitoDeTejidoFauna(c: CtxLeyMateria, cuerpo: Cuerpo): number {
-  const p = plantillaDe(c, cuerpo), unidades = unidadesEnTransito(c, cuerpo, p, ritmoFauna(datosDe(c, p)));
+  const p = plantillaDe(c, cuerpo), unidades = unidadesEnTransito(c, cuerpo, p, datosDe(c, p).crecimientoFauna);
   if (unidades <= 0) return 0;
   const { proteina } = entorno.sustancias(c);
   const entrada = p.sintesis.entradas.find(t => t.id === proteina);

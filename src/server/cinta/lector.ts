@@ -8,11 +8,15 @@ import type { Tile, Viewport, WorldView } from '../../shared/types.js';
 import { phaseAt } from '../../world/mundo/crear.js';
 import { TICKS_PER_DAY } from '../../world/mundo/tipos.js';
 import { INDICE_CINTA, NIVELES, rutaSegmento, VERSION_CATALOGO } from './catalogo.js';
-import { cabeceraCoincide, clientDelta, leerIndiceBloque, leerMarcoJson, sectoresVisibles, type IndiceBloque, type LeerBytes, type LeerTesela } from './formato.js';
+import { clientDelta, indiceCoincide, leerIndiceBloque, leerLotesVisibles, leerMarcoJson, sectoresVisibles,
+  type IndiceBloque, type LeerBytes, type LeerTesela, type LineasParte } from './formato.js';
 import { reducirTesela } from './reducir.js';
 
 /** Memoria de índices por lector (cinta-sonnet §6). */
 export const CACHE_BYTES = 256 * 1024 ** 2;
+/** Partes L0 reutilizables entre cámaras. Acota tanto el texto decodificado como las entradas pequeñas. */
+const CACHE_PARTES_BYTES = 16 * 1024 ** 2;
+const CACHE_PARTES_ENTRADAS = 256;
 /** Bytes por respuesta: una parte que lo pasaría no entra y el resto sigue con `hayMas`. Lo que lleva hasta el primer
  * fotograma ≥ t entra siempre, o el cliente no avanzaría. */
 export const TOPE_RESPUESTA = 8 * 1024 ** 2;
@@ -31,7 +35,8 @@ interface Sitio { e: Epoca; nivel: Nivel; iv: Intervalo }
 interface Fotograma { vista: WorldView; teselas: Map<string, string>; delta?: TapeClientDelta; cambiadas?: Map<string, string> }
 /** `contados`: fotogramas ≥ `desde`; `ultimo` es -1 si el tramo salió vacío. */
 interface Tramo { base?: string; partes: string[]; t0: number; t1: number; ultimo: number; contados: number }
-interface OpcionesTramo { clave: boolean; n: number; hasta: number; camara?: Viewport; fondo?: Fondo; completos?: boolean }
+interface OpcionesTramo { clave: boolean; n: number; hasta: number; camara?: Viewport; fondo?: Fondo; completos?: boolean; cachePartes?: boolean }
+interface ParteCacheada { segmento: number; lineas: readonly string[]; coste: number }
 
 const PISTA_VACIA: Pista = { bloques: [], intervalos: [] };
 /** Un error que se arregla releyendo el catálogo: el bloque ya no es el que el índice describe. */
@@ -64,7 +69,7 @@ class Entidades<T extends { id: string }> {
     for (const v of valores) this.valores.set(v.id, v);
   }
 
-  aplicar(p: TapeEntityPatch<T>): T[] {
+  aplicar(p: TapeEntityPatch<T>): void {
     for (const id of p.removed) this.valores.delete(id);
     for (const u of p.upserts) {
       if ('_p' in u && u._p === 1) {
@@ -82,8 +87,9 @@ class Entidades<T extends { id: string }> {
       }
       this.valores = orden;
     }
-    return [...this.valores.values()];
   }
+
+  lista(): T[] { return [...this.valores.values()]; }
 }
 
 /** `clientDelta` entre dos cabeceras recortadas; personas y animales salen del delta grabado si lo hay. */
@@ -164,6 +170,8 @@ export class LectorCinta {
   private bifurcaciones: Bifurcacion[] = [];
   private readonly cache = new Map<string, { indice: IndiceBloque; coste: number }>();
   private cacheUsado = 0;
+  private readonly partes = new Map<string, ParteCacheada>();
+  private partesBytes = 0;
   /** Último fotograma antes de `fin` de un bloque que lo cruza, que solo se sabe decodificándolo. */
   private readonly bordes = new Map<string, number>();
 
@@ -176,6 +184,7 @@ export class LectorCinta {
       this.lagunasPoda = [];
       this.cuarentena = [];
       this.cache.clear(); this.cacheUsado = 0; this.bordes.clear();
+      this.partes.clear(); this.partesBytes = 0;
     }
   }
 
@@ -208,6 +217,7 @@ export class LectorCinta {
 
   private cargar(db: DatabaseSync): void {
     const epocas = db.prepare('SELECT id,instanciaId,tMundo,t1 FROM epocas ORDER BY id').all() as unknown as Epoca[];
+    const nuevaEpoca = epocas.at(-1)?.id !== this.epocas.at(-1)?.id;
     let fin = Infinity;
     for (let i = epocas.length - 1; i >= 0; i--) { epocas[i]!.fin = fin; fin = Math.min(fin, epocas[i]!.tMundo); }
     this.epocas = epocas;
@@ -222,6 +232,10 @@ export class LectorCinta {
     }
     else if ([...this.segmentos.keys()].some(id => !vivos.has(id))) {
       for (const pistas of this.indice.values()) for (const p of pistas) p.bloques = p.bloques.filter(b => vivos.has(b.segmento));
+    }
+    if (nuevaEpoca || this.ultimoRowid === 0) { this.partes.clear(); this.partesBytes = 0; }
+    else for (const [k, parte] of this.partes) if (!vivos.has(parte.segmento)) {
+      this.partes.delete(k); this.partesBytes -= parte.coste;
     }
     this.segmentos = vivos;
     this.cuarentena = cuarentena;
@@ -278,9 +292,9 @@ export class LectorCinta {
       throw cambiada(`El bloque ${b.segmento}/${b.offset} no es el del catálogo.`);
     }
     if (guardado) {
-      if (!cabeceraCoincide(leer, indice)) {
+      if (!indiceCoincide(leer, indice)) {
         this.cache.delete(k); this.cacheUsado -= guardado.coste;
-        throw cambiada(`La cabecera del bloque ${k} cambió desde la última lectura.`);
+        throw cambiada(`El índice del bloque ${k} cambió desde la última lectura.`);
       }
       this.cache.delete(k);
       this.cache.set(k, guardado);
@@ -298,8 +312,31 @@ export class LectorCinta {
     return indice;
   }
 
-  private *abrirBloque(b: Bloque): Generator<{
-    indice: IndiceBloque; json: (i: number, sectores?: ReadonlySet<number>, tesela?: LeerTesela) => string;
+  private decodificarParte(b: Bloque, parte: Parameters<LineasParte>[0], decodificar: Parameters<LineasParte>[1]): readonly string[] {
+    const k = `${b.epoca}:${b.segmento}:${b.offset}:${b.crc}:${parte.offset}:${parte.crc}`;
+    const anterior = this.partes.get(k);
+    if (anterior) {
+      this.partes.delete(k);
+      this.partes.set(k, anterior);
+      return anterior.lineas;
+    }
+    const lineas = decodificar();
+    // Una línea puede retener la cadena UTF-16 original. Cada línea añade solo un descriptor.
+    const coste = parte.crudos * 2 + lineas.length * 64 + 256;
+    const presupuesto = Math.min(this.cacheBytes, CACHE_PARTES_BYTES);
+    if (coste > presupuesto) return lineas;
+    this.partes.set(k, { segmento: b.segmento, lineas, coste });
+    this.partesBytes += coste;
+    for (const [vieja, entrada] of this.partes) {
+      if (this.partesBytes <= presupuesto && this.partes.size <= CACHE_PARTES_ENTRADAS) break;
+      this.partes.delete(vieja); this.partesBytes -= entrada.coste;
+    }
+    return lineas;
+  }
+
+  private *abrirBloque(b: Bloque, cachePartes = false): Generator<{
+    indice: IndiceBloque; json: (i: number, sectores?: ReadonlySet<number>, tesela?: LeerTesela, camara?: Viewport,
+      diferirLotes?: (json: string) => void) => string;
   }> {
     const fd = openSync(rutaSegmento(this.directorio, b.nivel, b.segmento), 'r');
     const leer: LeerBytes = (offset, bytes) => {
@@ -321,7 +358,9 @@ export class LectorCinta {
     };
     try {
       const indice = protegido(() => this.indiceBloque(b, leer));
-      yield { indice, json: (i, sectores, tesela) => protegido(() => leerMarcoJson(indice, i, leer, sectores, tesela)) };
+      const lineas: LineasParte | undefined = cachePartes && this.cacheBytes > 0 ? (p, decodificar) => this.decodificarParte(b, p, decodificar) : undefined;
+      yield { indice, json: (i, sectores, tesela, camara, diferirLotes) =>
+        protegido(() => leerMarcoJson(indice, i, leer, sectores, tesela, { lineasParte: lineas, camara, diferirLotes })) };
     } finally { closeSync(fd); }
   }
 
@@ -408,38 +447,52 @@ export class LectorCinta {
     return t1 < 0 ? undefined : { t0, t1, fotogramas };
   }
 
-  /** Fotogramas completos de un nivel de los bloques [i, j], sin llegar a `hasta`. Las teselas van aparte. */
-  private *recorrer(e: Epoca, nivel: Nivel, i: number, j: number, hasta: number, camara?: Viewport): Generator<Fotograma> {
+  /** Aplica las deltas previas pero solo materializa los fotogramas de [desde, hasta). Las teselas van aparte. */
+  private *recorrer(e: Epoca, nivel: Nivel, i: number, j: number, hasta: number, camara?: Viewport, cachePartes?: boolean,
+    desde = -Infinity): Generator<Fotograma> {
     const { bloques } = this.pista(e.id, nivel);
     for (let k = i; k <= j; k++) {
       const b = bloques[k]!;
       if (b.t0 >= hasta) return;
-      for (const { indice, json } of this.abrirBloque(b)) {
+      for (const { indice, json } of this.abrirBloque(b, cachePartes)) {
         const visibles = camara && sectoresVisibles(indice, camara);
         const teselas = new Map<string, string>();
-        const copiar = (mapa: Map<string, string>): LeerTesela =>
-          (x, y, json) => {
-            if (camara) {
-              const i = Number(x), j = Number(y);
-              if (i < camara.x || i >= camara.x + camara.width || j < camara.y || j >= camara.y + camara.height) return;
-            }
-            mapa.set(`${x},${y}`, json);
-          };
-        let vista = JSON.parse(json(0, visibles, copiar(teselas))) as WorldView;
+        let lotes: string | undefined;
+        const diferirLotes = cachePartes && camara ? (actual: string) => { lotes = actual; } : undefined;
+        const copiar = (mapa: Map<string, string>): LeerTesela => (x, y, fila) => mapa.set(`${x},${y}`, fila);
+        let vista = JSON.parse(json(0, visibles, copiar(teselas), camara, diferirLotes)) as WorldView;
+        const completarLotes = () => {
+          if (camara && lotes !== undefined && vista.lotes !== undefined) vista.lotes = leerLotesVisibles(lotes, camara);
+        };
         const personas = new Entidades(vista.people);
         let animales = vista.animals && new Entidades(vista.animals);
-        yield { vista, teselas };
+        let personasPendientes = false, animalesPendientes = false;
+        if (vista.tick >= desde) { completarLotes(); yield { vista, teselas }; }
         for (let m = 1; m < indice.marcos.length; m++) {
-          if (indice.marcos[m]!.tick >= hasta) return;
+          const { tick } = indice.marcos[m]!;
+          if (tick >= hasta) return;
           const cambiadas = new Map<string, string>();
-          const delta = JSON.parse(json(m, visibles, copiar(cambiadas))) as TapeClientDelta;
+          const delta = JSON.parse(json(m, visibles, copiar(cambiadas), camara, diferirLotes)) as TapeClientDelta;
           const { removedTiles, peoplePatch, animalsPatch, ...cabecera } = delta;
           vista = applyClientTapeDelta(vista, cabecera).frame;
-          if (peoplePatch) vista.people = personas.aplicar(peoplePatch);
-          if (!vista.animals) animales = undefined;
-          if (animalsPatch) vista.animals = (animales ??= new Entidades()).aplicar(animalsPatch);
+          if (!vista.people) personasPendientes = false;
+          if (peoplePatch) {
+            personas.aplicar(peoplePatch);
+            personasPendientes = true;
+            vista.people ??= [];
+          }
+          if (!vista.animals) { animales = undefined; animalesPendientes = false; }
+          if (animalsPatch) {
+            (animales ??= new Entidades()).aplicar(animalsPatch);
+            animalesPendientes = true;
+            vista.animals ??= [];
+          }
           for (const k of removedTiles ?? []) teselas.delete(k);
           for (const [k, t] of cambiadas) teselas.set(k, t);
+          if (tick < desde) continue;
+          if (personasPendientes) { vista.people = personas.lista(); personasPendientes = false; }
+          if (animalesPendientes) { vista.animals = animales!.lista(); animalesPendientes = false; }
+          completarLotes();
           yield { vista, teselas, delta, cambiadas };
         }
       }
@@ -449,7 +502,7 @@ export class LectorCinta {
   /** El salto dentro de un bloque puede enviar su JSON directamente, sin reconstruir el mundo entero. */
   private tramoCrudo(b: Bloque, desde: number, o: OpcionesTramo): Tramo | undefined {
     if (b.t1 < desde) return undefined;
-    for (const { indice, json } of this.abrirBloque(b)) {
+    for (const { indice, json } of this.abrirBloque(b, o.cachePartes)) {
       const primero = ultimoHasta(indice.marcos, desde - 1, m => m.tick) + 1;
       const limite = Math.max(primero + 1, o.n);
       if (limite > indice.fotogramas || indice.marcos[primero]!.tick >= o.hasta) return undefined;
@@ -487,9 +540,8 @@ export class LectorCinta {
     let bytes = 0, enviados = 0;
     let previa: WorldView | undefined, teselasPrevias: Map<string, string> | undefined;
     const visibles = new Map<string, string>();
-    for (const f of this.recorrer(e, nivel, i, j, o.hasta, o.camara)) {
+    for (const f of this.recorrer(e, nivel, i, j, o.hasta, o.camara, o.cachePartes, o.clave ? undefined : desde)) {
       const tick = f.vista.tick;
-      if (!previa && !o.clave && tick < desde) continue;
       // Lo huérfano se pinta sobre el archivo que comparte con lo visible: el de su bifurcación.
       const fondo = (x: number, y: number): string | undefined => {
         const t = o.fondo?.(x, y, Math.min(tick, e.fin));
@@ -666,7 +718,7 @@ export class LectorCinta {
         const anterior = this.anterior(req.t, niveles, pedida);
         if (!anterior) return vacio(req.t, req.epoca ?? this.epocas[this.epocaEn(req.t)]!.id);
         const { e, nivel, i, tick, clave } = anterior;
-        const tramo = this.tramo(e, nivel, i, i, tick, { clave, n, hasta: tick + 1, camara, fondo: fondoDe(nivel, fondo) });
+        const tramo = this.tramo(e, nivel, i, i, tick, { clave, n, hasta: tick + 1, camara, fondo: fondoDe(nivel, fondo), cachePartes: nivel === 0 });
         const iv = this.intervaloEn(e, nivel, tick, todo)!;
         const cambio = this.cambioNivel(e, nivel, iv, tick, niveles, todo);
         return conCampos({ nivel, paso: CINTA.pasos[nivel], epoca: e.id, t0: tick, t1: tick,

@@ -270,7 +270,7 @@ test('quien entra en la cámara desde un sector que la cámara no cubre se lee i
   assert.deepEqual(vistos, [base, llega, sigue].map(v => recortar(v, camara, fondo)));
 });
 
-test('un índice de bloque cacheado no permite leer un segmento con magia alterada', t => {
+test('un índice cacheado detecta alteraciones de cabecera y directorio', t => {
   const base = { ...clon(plantilla), tick: 0, sequence: 0 };
   const bloque = codificarBloque(0, base, []);
   const { ruta, segmento } = grabarBloque(t, bloque);
@@ -285,7 +285,110 @@ test('un índice de bloque cacheado no permite leer un segmento con magia altera
     assert.throws(leer, /Cabecera CNT2 inválido/);
     writeSync(fd, bloque, 0, 4, 0);
     assert.equal(leer().baseFrame?.tick, 0, 'vuelve a leer el índice válido');
+    const byte = 33; // Primer byte del directorio; la cabecera conserva su CRC original.
+    writeSync(fd, Buffer.from([bloque[byte]! ^ 1]), 0, 1, byte);
+    assert.throws(leer, /CRC32/);
+    writeSync(fd, bloque, byte, 1, byte);
+    assert.equal(leer().baseFrame?.tick, 0);
   } finally { closeSync(fd); }
+});
+
+test('L0 reutiliza las partes de un bloque con deltas al cambiar cámara, tick y fondo', t => {
+  const tile: Tile = { x: 62, y: 0, terrain: 'meadow', food: 0.2, moisture: 0.5, vegetation: 0.5 };
+  const base = { ...clon(plantilla), tick: 0, sequence: 0, places: [], structures: [],
+    tiles: [tile, { ...tile, x: 63 }, { ...tile, x: 64 }], people: [], animals: [] };
+  const segundo = { ...base, tick: 4, sequence: 4, tiles: [{ ...tile, food: 0.4 }, ...base.tiles.slice(1)] };
+  const tercero = { ...segundo, tick: 8, sequence: 8, tiles: segundo.tiles.slice(1) };
+  const bloque = codificarBloque(0, base, [clientDelta(base, segundo), clientDelta(segundo, tercero)]);
+  const { ruta, segmento } = grabarBloque(t, bloque);
+  const lector = new LectorCinta(ruta), frio = new LectorCinta(ruta, 0);
+  t.after(() => { lector.close(); frio.close(); });
+  const partes = (lector as unknown as { partes: ReadonlyMap<string, { segmento: number; lineas: readonly string[] }> }).partes;
+  const fondo = (food: number): Fondo => (x, y) => ({ ...tile, x, y, food });
+  function leer(tick: number, x: number, food: number) {
+    const req = { t: tick, n: 1, x, y: 0, w: 5, h: 1 };
+    const json = lector.chunk(req, fondo(food));
+    assert.equal(json, frio.chunk(req, fondo(food)));
+    return JSON.parse(json) as ChunkResp;
+  }
+  assert.equal(leer(0, 61, 0.1).baseFrame?.tiles[1]?.food, 0.2);
+  const iniciales = [...partes];
+  assert.ok(iniciales.length > 1, 'la base tiene partes visibles de varios sectores');
+  assert.equal(leer(4, 60, 0.3).baseFrame?.tiles[2]?.food, 0.4);
+  assert.ok(iniciales.every(([k, v]) => partes.get(k) === v), 'la delta aprovecha las partes ya decodificadas de la base');
+  assert.equal(leer(8, 60, 0.7).baseFrame?.tiles[2]?.food, 0.7, 'la baja usa el fondo de la petición actual');
+
+  const indice = leerIndiceBloque((offset, bytes) => bloque.subarray(offset, offset + bytes), bloque.length);
+  const delta = indice.marcos[1]!.partes.find(p => p.sector === 0)!;
+  const fd = openSync(segmento, 'r+');
+  try {
+    writeSync(fd, Buffer.from([bloque[delta.offset]! ^ 1]), 0, 1, delta.offset);
+    assert.throws(() => lector.chunk({ t: 4, n: 1, x: 60, y: 0, w: 5, h: 1 }), /CRC32/);
+    assert.equal(leer(0, 61, 0.8).baseFrame?.tiles[0]?.food, 0.8, 'la clave sigue válida');
+    writeSync(fd, bloque, delta.offset, 1, delta.offset);
+  } finally { closeSync(fd); }
+  assert.equal(leer(4, 60, 0.9).baseFrame?.tiles[2]?.food, 0.4);
+
+  const catalogo = new CatalogoCinta(ruta);
+  try {
+    const epoca = catalogo.abrir({ instanciaId: 'sectores', epoca: 1, tMundo: 4, motivo: 'reinicio' });
+    const recuperado = { ...segundo, tiles: [{ ...tile, food: 0.6 }] };
+    catalogo.escribirBloque(epoca, codificarBloque(0, recuperado, []), undefined);
+    assert.equal(leer(4, 60, 0.1).baseFrame?.tiles[2]?.food, 0.6);
+    assert.ok(iniciales.every(([k]) => !partes.has(k)), 'el cambio de época retira las partes anteriores');
+    const antiguas = JSON.parse(lector.chunk({ t: 4, n: 1, epoca: 0 })) as ChunkResp;
+    assert.equal(antiguas.baseFrame?.tiles[0]?.food, 0.4);
+    const viejo = catalogo.segmentos().find(s => s.epoca === 0)!;
+    catalogo.db.prepare('DELETE FROM segmentos WHERE id=?').run(viejo.id);
+    assert.equal((JSON.parse(lector.chunk({ t: 4, n: 1, epoca: 0 })) as ChunkResp).baseFrame, undefined);
+    assert.ok([...partes.values()].every(p => p.segmento !== viejo.id));
+  } finally { catalogo.db.close(); }
+});
+
+test('un salto N0 conserva el reemplazo y la baja de los lotes y su orden dentro de la cámara', t => {
+  const resto = { rol: 'objeto' as const, forma: 0, principal: 3, masa: 0.5, T: 295 };
+  const a = { x: 1, y: 1, ...resto }, fuera = { x: 4, y: 1, ...resto }, b = { ...resto, y: 2, x: 0 };
+  const base: WorldView = { ...clon(plantilla), tick: 0, sequence: 0, lotes: [a, fuera, b] };
+  const cambio = { ...base, tick: 4, sequence: 4, lotes: [fuera, b, { ...a, masa: 1 }] };
+  const conserva = { ...cambio, tick: 8, sequence: 8 };
+  const sinLotes = { ...conserva, tick: 12, sequence: 12 };
+  delete (sinLotes as WorldView).lotes;
+  const recuperado = { ...sinLotes, tick: 16, sequence: 16, lotes: [b, a] };
+  const estados = [base, cambio, conserva, sinLotes, recuperado];
+  const bloque = codificarBloque(0, base, estados.slice(1).map((actual, i) => clientDelta(estados[i]!, actual)));
+  const { ruta } = grabarBloque(t, bloque);
+  const lector = new LectorCinta(ruta);
+  t.after(() => lector.close());
+  for (const { tick, lotes } of estados) {
+    const recortado = JSON.parse(lector.chunk({ t: tick, n: 1, x: 0, y: 0, w: 4, h: 4 })) as ChunkResp;
+    const entero = JSON.parse(lector.chunk({ t: tick, n: 1 })) as ChunkResp;
+    assert.deepEqual(entero.baseFrame?.lotes, lotes);
+    assert.deepEqual(recortado.baseFrame?.lotes, lotes?.filter(lote => lote.x < 4));
+    assert.equal(Object.hasOwn(recortado.baseFrame!, 'lotes'), lotes !== undefined);
+  }
+});
+
+test('un salto de lotes distingue la cabecera plana y los campos homónimos anidados', t => {
+  const visible = { x: 0, y: -2, rol: 'objeto' as const, forma: 0, principal: 2, masa: 0.2, T: 300 };
+  const fuera = { ...visible, x: 3 };
+  const base = { ...clon(plantilla), tick: 0, sequence: 0, lotes: [fuera, visible], aire: {} };
+  const siguiente = { ...base, tick: 4, sequence: 4, lotes: [{ ...visible, masa: 0.3 }] };
+  const otro = { ...base, tick: 8, sequence: 8, lotes: [{ ...visible, masa: 0.4 }] };
+  const planos = codificarBloque(0, base, [clientDelta(base, siguiente)]);
+  const { lotes, ...cabecera } = otro;
+  const historico = { ...cabecera, legado: { lotes: [fuera], aire: { texto: 'Una llave }, comillas " y corchete ]' } }, lotes };
+  const anidado = codificarBloque(0, historico, []);
+  for (const [datos, vista] of [[planos, siguiente], [anidado, otro]] as const) {
+    const { ruta } = grabarBloque(t, datos);
+    const lector = new LectorCinta(ruta);
+    t.after(() => lector.close());
+    const salto = JSON.parse(lector.chunk({ t: vista.tick, n: 1, x: -1, y: -3, w: 4, h: 4 })) as ChunkResp;
+    assert.deepEqual(salto.baseFrame?.lotes, vista.lotes);
+    if (datos === planos) {
+      const clave = JSON.parse(lector.chunk({ t: 0, n: 1, x: -1, y: -3, w: 4, h: 4 })) as ChunkResp;
+      assert.deepEqual(clave.baseFrame?.lotes, [visible]);
+    }
+  }
 });
 
 test('I7 lector: la época del catálogo, lo huérfano y las lagunas nunca se sirven como historia continua', t => {

@@ -10,7 +10,7 @@ import type { Person, World } from './index.js';
 import { localRandom } from './genetics.js';
 import { tileAt } from './spatial.js';
 import { residentFastAccess } from './soa/terreno.js';
-import { CHUNK_SIZE, chunkKey } from './terrain.js';
+import { CHUNK_SIZE, MAX_COORDINATE, chunkKey } from './terrain.js';
 import { INTERVALO_ECOLOGIA_TICKS, SED_POR_UNIDAD } from './ecologia-constantes.js';
 import { algunoCerca, filtrarCerca } from './indice-puntos.js';
 import { esMiembro, techoDelArchivo } from './indices.js';
@@ -206,7 +206,7 @@ function planoSeleccionado(c: CtxLeyMateria, persona: Person) {
   return { id, name: id === base.id ? base.name : `Obra de ${plano.area} celdas`, plano };
 }
 
-function fittingMaterial(world: World, anchor: Point, plano: Readonly<PlanoObra>, existing?: StructureView): Point[] | false {
+function terrenoParaPlanta(world: World, anchor: Point, existing?: StructureView) {
   const key = chunkKey(anchor.x, anchor.y);
   const ocupadas = new Set(filtrarCerca(world.structures, anchor, CHUNK_SIZE, s => s !== existing
     && chunkKey(s.x, s.y) === key).flatMap(s => structureFootprintCells(s).map(cellKey)));
@@ -216,8 +216,36 @@ function fittingMaterial(world: World, anchor: Point, plano: Readonly<PlanoObra>
     const tile = tileAt(world, p);
     return !!tile && tile.terrain !== 'water' && tile.terrain !== 'shelter';
   };
+  return { cells, libre };
+}
+
+function fittingMaterial(world: World, anchor: Point, plano: Readonly<PlanoObra>, existing?: StructureView): Point[] | false {
+  const { cells, libre } = terrenoParaPlanta(world, anchor, existing);
   if (cells.length > plano.area || cells.some(p => !libre(p))) return false;
   return growPolyomino(cells, plano.area, plano.compacto, libre, anchor);
+}
+
+/** Cada orden de crecimiento agota las mismas celdas comunicadas con la planta inicial. Los ensayos solo necesitan
+ * saber si caben: recorren esa unión una vez, avanzando hasta el mayor área consultada. Al construir se conserva la
+ * elección ordenada de celdas de `growPolyomino`. */
+function areasPosibles(world: World, anchor: Point, existing?: StructureView): (area: number) => boolean {
+  const { cells, libre } = terrenoParaPlanta(world, anchor, existing);
+  if (cells.some(p => !libre(p))) return () => false;
+  const iniciales = cells.length, vistas = new Set(cells.map(cellKey));
+  let siguiente = 0;
+  return area => {
+    if (area < iniciales) return false;
+    while (siguiente < cells.length && cells.length < area) {
+      const celda = cells[siguiente++]!;
+      for (const [dx, dy] of ORTHOGONAL) {
+        const p = { x: celda.x + dx, y: celda.y + dy }, key = cellKey(p);
+        if (vistas.has(key)) continue;
+        vistas.add(key);
+        if (libre(p)) cells.push(p);
+      }
+    }
+    return !(cells.length < area);
+  };
 }
 
 export function isFootprintFree(world: World, cells: readonly Point[], ignoreStructureId?: string): boolean {
@@ -859,6 +887,11 @@ function candidatosObra(c: CtxLeyMateria, persona: Person): InventionCandidate[]
   const ids = new Set(['blueprint-base', persona.blueprintId, ...obras.map(s => s.blueprintId)]);
   const conocidos = mundo.blueprints.filter(b => ids.has(b.id) || b.inventorId === persona.id);
   const sitio = obras.find(s => structureDistance(persona, s) <= 0.5);
+  const ancla = sitio ?? persona;
+  // En el límite técnico se conserva el orden de consultas de la planta real: chunkKey valida cada coordenada.
+  const borde = ancla.x < -MAX_COORDINATE + CHUNK_SIZE || ancla.x >= MAX_COORDINATE - CHUNK_SIZE
+    || ancla.y < -MAX_COORDINATE + CHUNK_SIZE || ancla.y >= MAX_COORDINATE - CHUNK_SIZE;
+  let cabe: ReturnType<typeof areasPosibles> | undefined;
   const firmas = new Set(mundo.blueprints.map(firmaPlanoObra));
   const valorar = (plano: Readonly<PlanoObra>) => {
     const forma = formaDeCodigo(plano.forma);
@@ -882,9 +915,9 @@ function candidatosObra(c: CtxLeyMateria, persona: Person): InventionCandidate[]
     const valorPadre = valorar(plano);
     for (const variacion of variaciones) {
       const firma = `${variacion.area}/${Number(variacion.compacto)}/${variacion.forma}`;
-      if (firmas.has(firma) || !fittingMaterial(mundo, sitio ?? persona, variacion, sitio)) continue;
+      if (firmas.has(firma) || (borde && !fittingMaterial(mundo, ancla, variacion, sitio))) continue;
       const value = valorar(variacion);
-      if (value <= valorPadre) continue;
+      if (value <= valorPadre || (!borde && !(cabe ??= areasPosibles(mundo, ancla, sitio))(variacion.area))) continue;
       firmas.add(firma);
       const masa = muestra.masa * variacion.area;
       candidatos.push({ components: [], parents: [padre.id], planoMaterial: variacion,

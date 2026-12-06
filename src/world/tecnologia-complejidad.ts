@@ -137,6 +137,35 @@ export interface PerfilFuncional {
 }
 
 /**
+ * ¿Hacen `a` y `b` lo mismo? Mismas capacidades activas y, en cada una, una diferencia que no llega a la tolerancia
+ * con la que `novedadFuncional` cuenta una mejora (con tolerancia 0, solo la igualdad). Devuelve la distancia total
+ * (suma de diferencias) si son equivalentes, para elegir la más cercana; `undefined` si no lo son.
+ */
+export function distanciaEquivalente(
+  claves: readonly string[],
+  a: Readonly<Record<string, number>>,
+  b: Readonly<Record<string, number>>,
+  tolerance: number,
+): number | undefined {
+  const valor = (perfil: Readonly<Record<string, number>>, clave: string): number => {
+    const v = perfil?.[clave];
+    return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.min(1, v) : 0;
+  };
+  const tol = typeof tolerance === 'number' && Number.isFinite(tolerance) && tolerance >= 0 ? tolerance : DEFAULT_NOVELTY_TOLERANCE;
+  let activas = 0, distancia = 0;
+  for (const k of claves) {
+    const x = valor(a, k), y = valor(b, k), ax = x >= ACTIVE_CAPABILITY_THRESHOLD, ay = y >= ACTIVE_CAPABILITY_THRESHOLD;
+    if (ax !== ay) return undefined;
+    if (!ax) continue;
+    activas++;
+    const d = Math.abs(x - y);
+    if (tol === 0 ? d > FLOAT_EPSILON : d >= tol - FLOAT_EPSILON) return undefined;
+    distancia += d;
+  }
+  return activas > 0 ? distancia : undefined;
+}
+
+/**
  * El criterio de `isGenuineFunctionalNovelty` sobre cualquier conjunto de claves, en el orden de `claves`: es el
  * mismo para la técnica heredada y para la de lotes, que solo cambia de qué dimensiones mide.
  */

@@ -5,7 +5,7 @@ import type { StructureView } from '../shared/life.js';
 import { stringifyExact } from '../shared/exact-json.js';
 import type { Person, World } from './index.js';
 import { ALLELE_COUNT, assertGenome, type Genome } from './genetics.js';
-import { demographicTraits, exposureDamage, updateDemography } from './demography.js';
+import { demographicTraits, exposureDamage, updateDemography, type DetalleDemografia } from './demography.js';
 import { ley, paramsOf } from './params.js';
 import { tileAt } from './spatial.js';
 import { BROKEN_CONDITION } from './inventions.js';
@@ -329,7 +329,7 @@ export function advancePopulation(world: World, callbacks: PopulationCallbacks):
     const envBase = { exposure, shelter, protected: person.role === 'S' || person.role === 'I',
       seed: world.seed, tick: world.tick, senescence: cuerpo };
     const { shelter: effectiveShelter, util } = exposure > 0 ? abrigoContraLluvia(world, person, shelter) : { shelter, util: undefined };
-    const detalle = muestras && { reparacion: 0, desgasteEdad: 0, saludAntesSorteo: 0 };
+    const detalle: DetalleDemografia | undefined = muestras && { reparacion: 0, desgasteEdad: 0, saludAntesSorteo: 0 };
     const transition = updateDemography(bodyInput, effectiveShelter === shelter ? envBase : { ...envBase, shelter: effectiveShelter }, 1, detalle);
     let soloTecho: number | undefined;
     if (effectiveShelter > shelter && wearTick) {
@@ -352,7 +352,7 @@ export function advancePopulation(world: World, callbacks: PopulationCallbacks):
         resiliencia: traits.resilience, edadInicioVejez: traits.senescenceStart, edadMaxima: traits.maximumAge,
         cuerpo: muestraCuerpo(contextoMaterial, person.cuerpo), antes: { ...bodyInput.state }, despues: { ...transition.state }, dano: { ...dano },
         reparacion: detalle.reparacion, desgasteEdad: detalle.desgasteEdad, exposicionSinTechoNiPrenda, exposicionSoloTecho: soloTecho,
-        riesgoSenescencia: transition.senescenceRisk, golpeSorteoSenescencia: resultadoTerminal === 'senescence' ? detalle.saludAntesSorteo : 0,
+        riesgoSenescencia: transition.senescenceRisk, golpeSorteoSenescencia: resultadoTerminal !== null && detalle.sorteo ? detalle.saludAntesSorteo : 0,
         causaTerminal: transition.death, muerteEvitadaPorPisoSI: transition.preventedDeath });
     }
     return { person, transition, traits };

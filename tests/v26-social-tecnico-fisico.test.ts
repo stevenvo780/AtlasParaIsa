@@ -267,9 +267,10 @@ test('T04A obra: el mantenimiento preventivo actúa en la celda no ancla y no du
 test('se labra y coloca madera recogida para mantener una cubierta sin roca debajo', () => {
   const { mundo, c, S, persona, punto, suelo, estructura, obra } = escenaObra(7, 4.5);
   mundo.structures = [estructura];
-  for (const [dx, dy] of [[0, 0], [0, -1], [-1, 0], [1, 0], [0, 1]] as const) {
+  // Sin roca a pie de obra ni en la cantera de 3 celdas a la redonda (la que se acarrea pagando el esfuerzo).
+  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
     const celda = celdaObra(c, { x: punto.x + dx, y: punto.y + dy });
-    rocaDe(c, celda, 100);
+    if (celda >= 0) rocaDe(c, celda, 100);
   }
   assert.equal(tileAt(mundo, punto)!.stone ?? 0, 0);
   assert.equal(oportunidadReparacionMaterial(mundo, persona), undefined);

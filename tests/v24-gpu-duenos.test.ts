@@ -395,7 +395,8 @@ test('el motor distribuye los grupos CUDA y conserva los modos compartido y dual
   const python = execFileSync('which', ['python3'], { encoding: 'utf8' }).trim();
   const dir = mkdtempSync(join(tmpdir(), 'atlas-v24-gpu-simulada-'));
   writeFileSync(join(dir, 'python3'), [
-    '#!/bin/sh', 'modo="$1"', 'shift 2', 'exec "$CARTA_GPU_PRUEBA_PYTHON" "$modo" "$CARTA_GPU_PRUEBA_SCRIPT" "$@"',
+    '#!/bin/sh', 'modo="$1" codigo="$3" vigia="$4"', 'shift 5',
+    'exec "$CARTA_GPU_PRUEBA_PYTHON" "$modo" -c "$codigo" "$vigia" "$CARTA_GPU_PRUEBA_SCRIPT" "$@"',
   ].join('\n') + '\n', { mode: 0o700 });
   const entorno = {
     PATH: `${dir}:${process.env.PATH}`, COMPUTE_NVRTC: 'solo-para-el-servidor-simulado',

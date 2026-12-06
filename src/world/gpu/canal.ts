@@ -9,24 +9,59 @@ import { ErrorDispositivo, type CanalGpu } from '../motor/contratos.js';
 const MAX_ORDEN = 4096;
 /** Antes de dormir en la tubería, el motor sondea la respuesta este tiempo: cada despertar cuesta ~1 ms con la torre cargada. */
 const ESPERA_ACTIVA_MS = 1;
-const [EVENTO, FALLO, PID, LEIDAS, VENCIDO] = [0, 1, 2, 3, 4];
+const PLAZO_RECOGIDA_MS = 1_000;
+const [EVENTO, FALLO, PID, LEIDAS, VENCIDO, RECOGIDO] = [0, 1, 2, 3, 4, 5];
+
+// El núcleo mata Python si desaparece el hilo que lo lanzó, incluso durante una llamada a CUDA.
+// Comprobar los hijos del hilo después de armar la señal cubre la muerte antes de que arranque Python.
+const LIGAR_AL_VIGIA = `
+import ctypes
+import os
+import runpy
+import signal
+import sys
+
+vigia = sys.argv.pop(1)
+libc = ctypes.CDLL(None, use_errno=True)
+PR_SET_PDEATHSIG = 1
+if libc.prctl(PR_SET_PDEATHSIG, signal.SIGKILL, 0, 0, 0) != 0:
+    raise OSError(os.strerror(ctypes.get_errno()))
+try:
+    with open(vigia) as hijos:
+        registrado = str(os.getpid()) in hijos.read().split()
+except FileNotFoundError:
+    registrado = False
+if not registrado:
+    sys.exit(1)
+sys.argv.pop(0)
+sys.path.insert(0, os.path.dirname(os.path.abspath(sys.argv[0])))
+runpy.run_path(sys.argv[0], run_name='__main__')
+`;
 
 // El worker arranca el servidor, avisa si muere y lo mata si vence el plazo de la respuesta pendiente.
 // Las órdenes y respuestas no pasan por él: el motor escribe y lee las tuberías directamente.
 const VIGIA = String.raw`
 const { parentPort, workerData } = require('node:worker_threads');
 const { spawn } = require('node:child_process');
-const { dispositivo, script, nvrtc, fds, entorno, control } = workerData;
+const { readlinkSync } = require('node:fs');
+const { dispositivo, script, arrancar, nvrtc, fds, entorno, control } = workerData;
 const estado = new Int32Array(control);
 const avisar = () => { Atomics.add(estado, 0, 1); Atomics.notify(estado, 0); };
 const fallar = () => { Atomics.store(estado, 1, 1); avisar(); };
-const hijo = spawn('python3', ['-B', script, '--device', String(dispositivo), '--nvrtc', nvrtc, '--fd', '3'],
+const hijos = '/proc/' + readlinkSync('/proc/thread-self') + '/children';
+const hijo = spawn('python3', ['-B', '-c', arrancar, hijos, script, '--device', String(dispositivo), '--nvrtc', nvrtc, '--fd', '3'],
   { stdio: [fds[0], fds[1], 'inherit', fds[2]], env: entorno });
 Atomics.store(estado, 2, hijo.pid ?? 0);
 avisar();
-hijo.on('error', fallar);
-hijo.on('exit', () => { fallar(); parentPort.close(); });
 let plazo;
+hijo.once('error', fallar);
+hijo.once('exit', fallar);
+hijo.once('close', () => {
+  clearTimeout(plazo);
+  Atomics.store(estado, 5, 1);
+  Atomics.notify(estado, 5);
+  parentPort.close();
+});
 parentPort.on('message', orden => {
   if (orden === null) { hijo.kill('SIGKILL'); return; }
   clearTimeout(plazo);
@@ -62,7 +97,7 @@ export class CanalCompartido implements CanalGpu {
   readonly #respuestas: number;
   #delServidor: number[];                  // extremos del servidor: se cierran aquí cuando el worker lo arrancó
   #shmAbierto = true;
-  readonly #control = new Int32Array(new SharedArrayBuffer(5 * 4));
+  readonly #control = new Int32Array(new SharedArrayBuffer((RECOGIDO + 1) * Int32Array.BYTES_PER_ELEMENT));
   readonly #vigia: Worker;
   readonly #trozo = Buffer.allocUnsafe(MAX_ORDEN + 4);
   #resto = Buffer.alloc(0);
@@ -116,7 +151,7 @@ export class CanalCompartido implements CanalGpu {
     try {
       this.#vigia = new Worker(VIGIA, {
         eval: true, execArgv: [], name: `atlas-m3-gpu${dispositivo}`,
-        workerData: { dispositivo, script, nvrtc: nvrtc ?? '', fds: [...this.#delServidor, this.#shm],
+        workerData: { dispositivo, script, arrancar: LIGAR_AL_VIGIA, nvrtc: nvrtc ?? '', fds: [...this.#delServidor, this.#shm],
           entorno: opciones.entorno, control: this.#control.buffer },
       });
     } catch (error) {
@@ -239,8 +274,9 @@ export class CanalCompartido implements CanalGpu {
     if (this.#cerrado) throw this.#error('El canal GPU se cerró.');
     // Mientras el worker no haya arrancado al servidor, este proceso conserva su extremo de escritura y no vería EOF.
     while (this.#delServidor.length) {
+      const evento = Atomics.load(this.#control, EVENTO);
       if (Atomics.load(this.#control, PID) || Atomics.load(this.#control, FALLO)) { this.#soltarServidor(); break; }
-      const evento = Atomics.load(this.#control, EVENTO), queda = fin - performance.now();
+      const queda = fin - performance.now();
       if (queda <= 0) throw this.#vencido();
       Atomics.wait(this.#control, EVENTO, evento, queda);
     }
@@ -307,6 +343,8 @@ export class CanalCompartido implements CanalGpu {
   cerrar(): void {
     if (this.#cerrado) return;
     this.#cerrado = true;
+    // Aunque cierre el puerto del motor, el vigía mantiene vivo a su dueño hasta recoger al hijo.
+    this.#vigia.ref();
     this.#vigia.postMessage(null);
     for (const fd of [this.#ordenes, this.#sondeo, this.#respuestas]) closeSync(fd);
     // Antes del arranque, el worker todavía pasará al servidor su extremo de cada FIFO y el fichero de datos.
@@ -314,6 +352,8 @@ export class CanalCompartido implements CanalGpu {
       this.#soltarServidor();
       this.#soltarShm();
     }
+    // La piscina puede terminar este dueño justo después de su fase de cierre.
+    Atomics.wait(this.#control, RECOGIDO, 0, PLAZO_RECOGIDA_MS);
   }
 }
 

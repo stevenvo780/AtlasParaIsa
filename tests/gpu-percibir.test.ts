@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
 import { CanalCompartido, enviarOrden, recibirRespuesta } from '../src/world/gpu/canal.js';
 import { observarPercepcionGpu } from '../src/world/gpu/invariantes.js';
 import { PercibidorGpu } from '../src/world/gpu/percibir-gpu.js';
@@ -43,16 +45,10 @@ function canalDePrueba(fase: string, ejecutar: (canal: CanalCompartido, marca: s
 
 const segmentosM3 = () => readdirSync('/dev/shm').filter(nombre => nombre.startsWith('atlas-m3-'));
 
-/** Un zombi ya no es un proceso vivo: su padre murió o aún no lo recogió. */
-function vivo(pid: number): boolean {
-  try { return readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]?.[0] !== 'Z'; }
-  catch { return false; }
-}
-
-async function esperarMuerte(pid: number, plazoMs = 10_000): Promise<void> {
-  const fin = performance.now() + plazoMs;
-  while (vivo(pid) && performance.now() < fin) await new Promise(r => setTimeout(r, 20));
-  assert.equal(vivo(pid), false, `el servidor ${pid} sigue vivo`);
+async function esperarRecoleccion(pid: number): Promise<void> {
+  const proc = `/proc/${pid}`, fin = performance.now() + 10_000;
+  while (existsSync(proc) && performance.now() < fin) await new Promise(r => setTimeout(r, 20));
+  assert.equal(existsSync(proc), false, `el servidor ${pid} sigue en la tabla de procesos`);
 }
 
 function percibir(p: Percibidor, lote: LotePercepcion, planes: readonly Plan[], plazo = PLAZO_MS): Percepcion {
@@ -91,31 +87,70 @@ test('M3 cerrar, matar el servidor o matar el motor no deja procesos de Python n
   assert.deepEqual(segmentosM3(), antes, 'los nombres del canal se borran al abrirlo');
   const pid = abierto.pid!;
   abierto.cerrar();
-  await esperarMuerte(pid);
+  await esperarRecoleccion(pid);
 
   // Cerrar antes de que el worker arranque al servidor también lo mata en cuanto existe.
   const prematuro = new CanalCompartido(0, { script: SERVIDOR_PRUEBA, entorno });
   prematuro.cerrar();
   const fin = performance.now() + 10_000;
   while (!prematuro.pid && performance.now() < fin) await new Promise(r => setTimeout(r, 20));
-  if (prematuro.pid) await esperarMuerte(prematuro.pid);
+  assert.ok(prematuro.pid);
+  await esperarRecoleccion(prematuro.pid);
+
+  const invalido = new CanalCompartido(0, { script: SERVIDOR_PRUEBA,
+    entorno: { ...entorno, CARTA_GPU_PRUEBA_FASE: 'arranque-invalido' } });
+  try {
+    assert.throws(() => invalido.iniciar(PLAZO_MS), /no confirmó el arranque/);
+    assert.ok(invalido.pid);
+    await esperarRecoleccion(invalido.pid);
+  } finally { invalido.cerrar(); }
+
+  const sinPython = new CanalCompartido(0, { script: SERVIDOR_PRUEBA, entorno: { PATH: '' } });
+  try {
+    assert.throws(() => sinPython.iniciar(PLAZO_MS), ErrorDispositivo);
+    assert.equal(sinPython.pid, null);
+  } finally { sinPython.cerrar(); }
 
   const caido = new CanalCompartido(0, { script: SERVIDOR_PRUEBA, entorno });
   caido.iniciar(PLAZO_MS);
   process.kill(caido.pid!, 'SIGKILL');
-  await esperarMuerte(caido.pid!);
+  await esperarRecoleccion(caido.pid!);
   assert.throws(() => enviarOrden(caido, { desde: 0 }), ErrorDispositivo);
   assert.throws(() => caido.recibir(PLAZO_MS), ErrorDispositivo);
   caido.cerrar();
 
-  // Un motor que muere sin cerrar: el servidor ve EOF en sus órdenes y termina solo.
-  const motor = spawnSync(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./fixtures/canal-huerfano.ts', import.meta.url))],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: 60_000 });
-  assert.equal(motor.signal, 'SIGKILL');
-  const huerfano = Number(motor.stdout.trim());
-  assert.ok(Number.isSafeInteger(huerfano) && huerfano > 0, `pid del servidor huérfano: ${motor.stdout}`);
-  await esperarMuerte(huerfano);
+  // Un servidor bloqueado en CUDA tampoco volvería a leer el EOF de la tubería.
+  const fixture = (nombre: string) => fileURLToPath(new URL(`./fixtures/${nombre}`, import.meta.url));
+  const motor = spawnSync('python3', ['-B', fixture('canal-huerfano.py'), process.execPath, '--import', 'tsx', fixture('canal-huerfano.ts')],
+    { encoding: 'utf8', timeout: 40_000 });
+  assert.equal(motor.status, 0, motor.stderr || String(motor.error));
+  assert.match(motor.stdout, /^\d+\n$/);
+  await esperarRecoleccion(Number(motor.stdout));
   assert.deepEqual(segmentosM3(), antes);
+});
+
+test('M3 el cierre recoge Python antes de que la piscina termine su dueño', async () => {
+  const dueno = new Worker(`
+    const { parentPort, workerData } = require('node:worker_threads');
+    (async () => {
+      (await import(workerData.loader)).register();
+      const { CanalCompartido } = await import(workerData.modulo);
+      const canal = new CanalCompartido(0, { script: workerData.script,
+        entorno: { CARTA_GPU_PRUEBA_FASE: 'bloqueado', CARTA_GPU_PRUEBA_MARCA: '/dev/null' } });
+      canal.iniciar(5000);
+      canal.cerrar();
+      parentPort.on('message', () => {});
+      parentPort.postMessage([canal.pid, require('node:fs').existsSync('/proc/' + canal.pid)]);
+    })().catch(error => { setImmediate(() => { throw error; }); });
+  `, { eval: true, execArgv: [], workerData: { loader: import.meta.resolve('tsx/esm/api'),
+    modulo: new URL('../src/world/gpu/canal.ts', import.meta.url).href, script: SERVIDOR_PRUEBA } });
+  let resultado;
+  try { [resultado] = await once(dueno, 'message'); }
+  finally { await dueno.terminate(); }
+  const [pid, enTablaAlCerrar] = resultado as [number, boolean];
+  assert.ok(pid);
+  assert.equal(enTablaAlCerrar, false);
+  assert.equal(existsSync(`/proc/${pid}`), false);
 });
 
 test('M3 CPU distingue ruta, visibilidad, criterio de organismos, generación, red (con la plasticidad dentro) y W·rasgos', () => {

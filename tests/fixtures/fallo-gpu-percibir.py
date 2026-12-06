@@ -31,7 +31,10 @@ def main():
             os.kill(os.getpid(), signal.SIGKILL)
 
     matar('arranque')
-    emitir({'listo': True})
+    emitir({'listo': fase != 'arranque-invalido'})
+    if fase in ('arranque-invalido', 'bloqueado'):
+        while True:
+            time.sleep(60)
     while cabecera := sys.stdin.buffer.read(4):
         matar('antes-de-leer')
         largo = struct.unpack('<I', cabecera)[0]

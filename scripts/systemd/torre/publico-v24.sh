@@ -23,6 +23,15 @@ if [[ "$HOST" == 100.64.0.1 ]]; then
       source scripts/systemd/torre/perfil-presentacion-v28.sh
       afinidad=(taskset --cpu-list "$perfil_v28_cpus")
       ;;
+    v30)
+      source scripts/systemd/torre/perfil-presentacion-v30.sh
+      perfil_v30_l3=/sys/devices/system/cpu/cpu8/cache/index3
+      if [[ $(<"$perfil_v30_l3/size") != 32768K || $(<"$perfil_v30_l3/shared_cpu_list") != "$perfil_v30_cpus" ]]; then
+        printf 'La afinidad V30 requiere el CCD de 32 MiB (CPU %s).\n' "$perfil_v30_cpus" >&2
+        exit 1
+      fi
+      afinidad=(taskset --cpu-list "$perfil_v30_cpus")
+      ;;
     *) printf 'Perfil de presentación desconocido.\n' >&2; exit 1 ;;
   esac
   ln -sf -- "$(command -v node)" dist/carta-isa

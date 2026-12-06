@@ -244,9 +244,10 @@ export function renderDvrBar(state: DvrBarState, hoverPoint: SeriePunto | null =
     + `<input type="range" class="dvr-range" data-dvr-range min="${min}" max="${max}" step="1" value="${tick}" aria-label="Línea de tiempo del mundo" aria-valuetext="${time}"></div>`
     + `<span class="dvr-hover" data-dvr-hover>${esc(dvrHoverLabel(hoverPoint))}</span>`
     + `<div class="dvr-estado" data-dvr-estado role="status">${state.estado === 'error' ? ESTADO_ERROR : ''}</div></div>`
-    + `<div class="dvr-ritmo-wrap"><button type="button" class="dvr-ritmo" data-dvr-ritmo aria-expanded="false" aria-controls="${RITMO_ID}" aria-haspopup="menu" aria-label="Ritmo: ${etiqueta}">${etiqueta}</button>`
+    + `<button type="button" class="dvr-plegar" data-dvr-plegar aria-expanded="false" aria-controls="dvr-ritmo-grupo dvr-vivo" aria-label="Ritmo y borde vivo" title="Ritmo y borde vivo"></button>`
+    + `<div class="dvr-ritmo-wrap" id="dvr-ritmo-grupo"><button type="button" class="dvr-ritmo" data-dvr-ritmo aria-expanded="false" aria-controls="${RITMO_ID}" aria-haspopup="menu" aria-label="Ritmo: ${etiqueta}">${etiqueta}</button>`
     + `<div id="${RITMO_ID}" class="dvr-ritmo-menu" role="menu" aria-label="Velocidad" hidden>${botonesRitmo(modo, speed)}</div></div>`
-    + `<button type="button" class="dvr-live${live ? ' is-live' : ''}" data-dvr-live aria-pressed="${live}" title="${vivoTitle}">${vivoTexto}</button>`
+    + `<button type="button" class="dvr-live${live ? ' is-live' : ''}" data-dvr-live aria-pressed="${live}" id="dvr-vivo" title="${vivoTitle}">${vivoTexto}</button>`
     + `<div class="dvr-more-wrap"><button type="button" class="dvr-more" data-dvr-mas aria-expanded="false" aria-controls="${POPOVER_ID}" aria-haspopup="dialog" aria-label="Paso, tramos y telemetría" title="Paso, tramos y telemetría">⋯</button>`
     + `<div id="${POPOVER_ID}" class="dvr-popover" role="dialog" aria-label="Paso, tramos y telemetría" hidden>`
     + `<div class="dvr-controls" role="group" aria-label="Fotograma a fotograma"><button type="button" class="dvr-button" data-dvr-step="-1" aria-label="Fotograma anterior (,)" title="Fotograma anterior (,)">⏮</button>`
@@ -260,6 +261,7 @@ export function renderDvrBar(state: DvrBarState, hoverPoint: SeriePunto | null =
 
 /** Monta la barra en `container` (`#dvr-bar`). Delegación de eventos: el HTML interior se puede reemplazar sin reenganchar. */
 export function mountDvrBar(container: HTMLElement, handlers: DvrBarHandlers): DvrBarController {
+  const sincronizarPlegado = (): void => { container.querySelector?.('[data-dvr-plegar]')?.setAttribute('aria-expanded', String(container.classList?.contains('is-unfolded') ?? false)); };
   let serieKey = '', last: DvrBarState | null = null;
   let inicio: number | null = null, fin: number | null = null;
   /** El puntero está sobre la pista: no aceptar el tick del reproductor. */
@@ -325,6 +327,8 @@ export function mountDvrBar(container: HTMLElement, handlers: DvrBarHandlers): D
     if (!button || !container.contains(button)) return;
     // Un clic en la etiqueta solo abre o cierra. No elige un modo: eso lo hace un botón del menú, una sola vez.
     if (button.hasAttribute('data-dvr-ritmo')) { if (ritmoAbierto()) cerrarRitmo(true); else abrirRitmo(); return; }
+    // V30 (móvil): la cinta plegada guarda ritmo y borde vivo tras este botón; el estado vive en el contenedor.
+    if (button.hasAttribute('data-dvr-plegar')) { container.classList.toggle('is-unfolded'); sincronizarPlegado(); return; }
     if (button.hasAttribute('data-dvr-mas')) { if (popoverAbierto()) cerrarPopover(true); else abrirPopover(); return; }
     if (button.hasAttribute('data-tramo-inicio') && last) { inicio = last.currentTick; actualizarTramo(); }
     else if (button.hasAttribute('data-tramo-fin') && last) { fin = last.currentTick; actualizarTramo(); }
@@ -566,7 +570,7 @@ export function mountDvrBar(container: HTMLElement, handlers: DvrBarHandlers): D
       // botones bajo el puntero y el clic caía en un nodo ya retirado.
       const pintada = !!query('[data-dvr-range]');
       if (!pintada) {
-        if (!hold) { serieKey = nextSerie; container.innerHTML = renderDvrBar(state); }
+        if (!hold) { serieKey = nextSerie; container.innerHTML = renderDvrBar(state); sincronizarPlegado(); }
       } else if (nextSerie !== serieKey) {
         serieKey = nextSerie;
         const svg = query('.dvr-sparkline'); if (svg) svg.innerHTML = sparklineMarkup(state.serie, min, max, state.bifurcaciones, state.lagunas);

@@ -6,11 +6,14 @@ const triggers: Record<NotebookPage, string> = {
   whisper: 'whisper-toggle', stats: 'stats-toggle',
 };
 
-/** Desktop windows coexist; mobile keeps one sheet and a return point. */
+/** V30: hasta este ancho el cuaderno abre una sola ventana acoplada (móvil y tableta): dos no caben sin tapar el mapa. */
+export const CUADERNO_EXCLUSIVO_MAX = 900;
+
+/** Desktop windows coexist; mobile and tablet keep one window and a return point. */
 export class Notebook {
   private readonly opened = new Set<NotebookPage>();
   private readonly onResize = (): void => {
-    if ((this.root.ownerDocument?.defaultView?.innerWidth ?? 761) > 760 || this.opened.size < 2) return;
+    if ((this.root.ownerDocument?.defaultView?.innerWidth ?? CUADERNO_EXCLUSIVO_MAX + 1) > CUADERNO_EXCLUSIVO_MAX || this.opened.size < 2) return;
     const last = [...this.opened].at(-1)!;
     this.show(last, true);
   };
@@ -19,7 +22,7 @@ export class Notebook {
   }
 
   show(page: NotebookPage, open = !this.opened.has(page)): boolean {
-    if (open && (this.root.ownerDocument?.defaultView?.innerWidth ?? 761) <= 760) this.opened.clear();
+    if (open && (this.root.ownerDocument?.defaultView?.innerWidth ?? CUADERNO_EXCLUSIVO_MAX + 1) <= CUADERNO_EXCLUSIVO_MAX) this.opened.clear();
     if (open) { this.opened.delete(page); this.opened.add(page); this.panels[page]?.bringToFront(); }
     else this.opened.delete(page);
     for (const [name, trigger] of Object.entries(triggers)) {

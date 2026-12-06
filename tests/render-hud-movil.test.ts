@@ -36,6 +36,8 @@ test('Móvil, tablet y escritorio: HUD, Vidas, minimapa y salud', { timeout: 120
       const rhythm = page.locator('#world-rhythm');
       if (width === 390) await expect(rhythm).toContainText('cada 5 s'); else await expect(rhythm).toContainText('6,1 pasos/s · más lento');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'sin desborde horizontal');
+      // V30: en móvil las acciones viven tras el menú ≡ de la barra de una fila.
+      if (width === 390) { await expect(page.locator('.game-actions')).toBeHidden(); await page.locator('#hud-menu-toggle').click(); }
       const actions = await page.locator('.game-actions').boundingBox();
       assert.ok(actions && actions.x >= 0 && actions.x + actions.width <= width, `barra de acciones dentro de ${width}px: ${JSON.stringify(actions)}`);
       const logout = await page.locator('#logout-button').boundingBox();
@@ -44,24 +46,42 @@ test('Móvil, tablet y escritorio: HUD, Vidas, minimapa y salud', { timeout: 120
         .filter(b => (b as HTMLElement).offsetParent !== null)
         .map(b => { const r = b.getBoundingClientRect(); return { id: b.id || b.textContent, w: r.width, h: r.height }; })
         .filter(r => r.w < 44 || r.h < 44));
-      if (width === 390) assert.deepEqual(small, [], `objetivos menores de 44 px: ${JSON.stringify(small)}`);
+      if (width === 390) {
+        assert.deepEqual(small, [], `objetivos menores de 44 px: ${JSON.stringify(small)}`);
+        await page.locator('#hud-menu-toggle').click(); await expect(page.locator('.game-actions')).toBeHidden();
+        // V30: zoom, luces de salud, Vivos y el menú son objetivos táctiles de 44 × 44 px.
+        const tactiles = await page.locator('#zoom-in, #zoom-out, #map-reset, #salud-mundo, #salud-motor, #salud-chip, .hud-kpi-primary, #hud-menu-toggle').evaluateAll(nodes => nodes
+          .map(n => { const r = n.getBoundingClientRect(); return { id: n.id || n.className, w: r.width, h: r.height }; }).filter(r => r.w < 44 || r.h < 44));
+        assert.deepEqual(tactiles, [], `objetivos táctiles menores de 44 px: ${JSON.stringify(tactiles)}`);
+        // Teclado: el menú se abre con Enter, Escape lo cierra y devuelve el foco a su botón.
+        const menu = page.locator('#hud-menu-toggle');
+        await menu.focus(); await page.keyboard.press('Enter');
+        await expect(menu).toHaveAttribute('aria-expanded', 'true'); await expect(page.locator('#chronicle-button')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(menu).toHaveAttribute('aria-expanded', 'false'); await expect(menu).toBeFocused(); await expect(page.locator('.game-actions')).toBeHidden();
+      }
+      // Cada acción tiene nombre accesible aunque su rótulo visible se oculte (tableta).
+      for (const name of ['Crónica', 'Ajustes', 'La carta', 'Sonido opcional', 'Cerrar sesión']) assert.equal(await page.getByRole('button', { name, exact: true, includeHidden: true }).count(), 1, name);
       const minimap = page.locator('#world-minimap');
       const expand = page.locator('#minimap-expand');
       const population = page.locator('#population-drawer');
+      // V30: el móvil abre con el lienzo limpio; «Mapa» muestra el minimapa con un toque.
+      if (width === 390) {
+        const mapa = page.locator('#observe-tool');
+        await expect(minimap).toBeHidden(); await expect(mapa).toHaveAttribute('aria-expanded', 'false');
+        await mapa.click(); await expect(mapa).toHaveAttribute('aria-expanded', 'true');
+      } else await expect(page.locator('#observe-tool')).not.toHaveAttribute('aria-expanded', /./);
       await expect(minimap).toBeVisible();
+      for (const expanded of [false, true]) {
+        await expect(expand).toHaveAttribute('aria-expanded', String(expanded));
+        if (expanded) break;
+        await expand.click();
+      }
+      await expand.click();
       await page.locator('#population-toggle').click();
       await expect(population).toBeVisible();
-      if (width === 390) {
-        await expect(minimap).toBeHidden();
-      } else {
-        for (const expanded of [false, true]) {
-          await expect(expand).toHaveAttribute('aria-expanded', String(expanded));
-          const [mapBox, drawerBox] = await Promise.all([minimap.boundingBox(), population.boundingBox()]);
-          assert.ok(mapBox && drawerBox && mapBox.x + mapBox.width <= drawerBox.x,
-            `Vidas y minimapa ${expanded ? 'ampliado' : 'normal'} tienen espacio separado a ${width}px`);
-          await expand.click();
-        }
-      }
+      // Vidas ocupa la columna del minimapa: el minimapa se retira en vez de quedar debajo.
+      await expect(minimap).toBeHidden();
       await population.locator('[data-close="population"]').click();
       await expect(minimap).toBeVisible();
       await chip.click();
@@ -93,4 +113,26 @@ test('Móvil, tablet y escritorio: HUD, Vidas, minimapa y salud', { timeout: 120
       assert.deepEqual(errors, []); await context.close();
     }
   } finally { await browser?.close(); await server?.close(); }
+});
+
+test('cerrar sesión retira las escuchas del HUD: cruzar 760 px después no lanza errores', { timeout: 60_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium absent: HUD listener lifecycle not checked.'); return; }
+  const server = await createServer(); await server.listen(); const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.message));
+    let authenticated = true;
+    await page.route('**/api/session', r => r.fulfill({ json: { authenticated } }));
+    await page.route('**/api/logout', r => { authenticated = false; return r.fulfill({ json: { ok: true } }); });
+    await page.route('**/api/world**', r => r.fulfill({ json: vistaInicial() }));
+    await page.routeWebSocket(/\/ws(\?.*)?$/, ws => ws.onMessage(() => {}));
+    await page.goto(server.resolvedUrls!.local[0]!); await expect(page.locator('#connection-label')).toHaveText('En vivo');
+    if (await page.locator('#letter-dialog').isVisible()) await page.getByRole('button', { name: 'Entrar al mundo' }).click();
+    await page.locator('#logout-button').click();
+    await expect(page.locator('#game')).toHaveCount(0);
+    for (const width of [390, 1280, 390]) { await page.setViewportSize({ width, height: 800 }); await page.waitForTimeout(150); }
+    await page.keyboard.press('Escape');
+    assert.deepEqual(errors, [], 'sin errores tras cerrar sesión y cruzar el corte de 760 px');
+  } finally { await browser.close(); await server.close(); }
 });

@@ -215,13 +215,14 @@ export function paintVetasComposicion(g: CanvasRenderingContext2D, tile: Tile, c
     if (!color) continue;
     const sombra = hexDe([color[0] * .7 | 0, color[1] * .7 | 0, color[2] * .7 | 0]);
     const luz = hexDe([Math.min(255, color[0] + 40), Math.min(255, color[1] + 40), Math.min(255, color[2] + 40)]);
-    const base = hexDe(color), salt = 170 + indice * 40;
+    // V30: la veta es un velo del color de la sustancia (no una mota opaca): el suelo se lee como suelo y la Geología la detalla.
+    const base = hexToRgba(hexDe(color), '.42'), salt = 170 + indice * 40;
     for (let i = 0; i < trazos; i++) {
       const bx = 1 + hash3(tile.x, tile.y, salt + i) % 13, by = 1 + hash3(tile.x, tile.y, salt + 20 + i) % 13;
       const largo = 2 + hash3(tile.x, tile.y, salt + 30 + i) % 3, baja = (hash3(tile.x, tile.y, salt + 35 + i) & 1) === 1;
       for (let k = 0; k < largo; k++) px(g, ox + bx + k, oy + by + (baja ? k >> 1 : -(k >> 1)), 1, 1, base);
-      px(g, ox + bx, oy + by + 1, largo, 1, hexToRgba(sombra, '.55'));
-      if (i % 2 === 0) px(g, ox + bx, oy + by - 1, 1, 1, luz);
+      px(g, ox + bx, oy + by + 1, largo, 1, hexToRgba(sombra, '.22'));
+      if (i % 3 === 0) px(g, ox + bx, oy + by - 1, 1, 1, hexToRgba(luz, '.35'));
     }
     pintadas.push(id);
   }

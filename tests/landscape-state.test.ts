@@ -20,7 +20,9 @@ test('woody art requires declared stock and keeps growth, depletion and seeded v
   assert.ok(mature.height >= 28 && mature.height <= 44, 'mature canopy spans two to three 14px human bodies');
   assert.ok(treeForm({ ...tree, wood: .5 })!.height < mature.height);
   assert.ok(treeForm({ ...tree, growth: .1 })!.height < mature.height);
-  assert.equal(treeForm({ ...tree, vegetation: 0 })!.foliage, 0);
+  // V30: la copa es biomasa del árbol (su crecimiento); la hierba agotada a sus pies no lo deja sin hojas.
+  assert.ok(treeForm({ ...tree, vegetation: 0 })!.foliage > 0);
+  assert.equal(treeForm({ ...tree, growth: 0, vegetation: 0 })!.foliage, 0);
   assert.ok(treeForm(tree, .5)!.height < mature.height);
   assert.ok(treeForm(tree, .5)!.width < mature.width);
   assert.deepEqual(treeForm(tree, 0), treeForm(tree, .4), 'the biome border keeps a visible minimum form');
@@ -147,7 +149,9 @@ test('material raster keeps local transitions, exhausted cover and cache depende
       return {
         sameBucketStable: baseline.join(',') === sameBucket.join(','), buildsBefore, buildsSame, buildsChanged, changedChunks,
         neighbourChanges: neighbourBefore.join(',') !== neighbourAfter.join(','), distantStable: distantBefore.join(',') === distantAfter.join(','),
-        unknownRepeatsKnown: neighbourBefore.join(',') === missingNeighbour.join(','), waterCreatesShore: neighbourBefore.join(',') !== waterNeighbour.join(','),
+        // V30: lejos del lado desconocido la casilla repite lo conocido; junto a él se deshace en un borde tramado (sin inventar suelo).
+        unknownRepeatsKnown: neighbourBefore.every((v, i) => (i >> 2) % 16 < 9 || missingNeighbour[i] === v)
+          && missingNeighbour.some((v, i) => i % 4 === 3 && v === 0 && (i >> 2) % 16 < 9), waterCreatesShore: neighbourBefore.join(',') !== waterNeighbour.join(','),
         arrivalRebakes: buildsArrived > buildsMissing && arrivedNeighbour.join(',') !== missingNeighbour.join(','),
         exhaustedEdgeReceivesGrass: depletedAmongGreen.join(',') !== depletedAmongBare.join(','),
         zeroTrafficEdgeReceivesWear: baselineZeroTraffic.join(',') !== noBorrowedTraffic.join(','),
@@ -447,5 +451,91 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
     }, null, 2) + '\n');
     await page.screenshot({ path: 'artifacts/landscape-state-inspection.png' });
     await page.evaluate('window.stateRenderer.destroy()');
+  } finally { await browser.close(); await server.close(); }
+});
+
+test('V30: el borde con lo no descubierto se trama en trozos con origen positivo y negativo', { timeout: 60_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium absent: unknown-edge dithering not run.'); return; }
+  const server = await createServer();
+  await server.listen(); const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 640, height: 480 }, reducedMotion: 'reduce' });
+    await page.addInitScript('window.__name = value => value');
+    await page.route('**/__edge_test.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="margin:0"><canvas style="width:640px;height:480px"></canvas></body>' }));
+    await page.goto(new URL('__edge_test.html', server.resolvedUrls!.local[0]).href);
+    const result = await page.evaluate(async () => {
+      const path = '/src/client/landscape.ts'; const { Landscape } = await import(/* @vite-ignore */ path);
+      const out: Record<string, { borde: number; interior: number; trozo: number }> = {};
+      for (const origen of [16, -16]) {
+        const renderer = new Landscape(document.querySelector('canvas')!, () => {});
+        // Una ventana de 16×16 casillas cuyo origen no coincide con el del lienzo del trozo.
+        const tiles = Array.from({ length: 16 * 16 }, (_, i) => ({ x: origen + i % 16, y: origen + Math.floor(i / 16),
+          terrain: 'meadow', biome: 'grassland', feature: 'none', moisture: .5, fertility: .5,
+          vegetation: .5, growth: .5, food: 0, wood: 0, stone: 0, traffic: 0, cultivation: 0, drinkingWater: 0 }));
+        renderer.update({ version: 5, sequence: 1, tick: 1, phase: 'day', day: 1, weather: 'clear', width: 16, height: 16,
+          originX: origen, originY: origen, tiles, people: [], animals: [], structures: [], places: [], memories: [], events: [] });
+        const transparentes = (x: number, y: number): number => {
+          const canvas = document.createElement('canvas'); canvas.width = canvas.height = 16; const g = canvas.getContext('2d')!;
+          g.translate(-x * 16, -y * 16); renderer.bakeTileBase(g, x, y);
+          const d = g.getImageData(0, 0, 16, 16).data; let n = 0;
+          for (let i = 3; i < d.length; i += 4) if (d[i] === 0) n++;
+          return n;
+        };
+        // El trozo de la esquina se hornea con su traslación real: el corte también debe verse en su raster.
+        renderer.cam.x = origen + 4; renderer.cam.y = origen + 4; renderer.render(0);
+        const chunk = renderer.chunks.find((c: { x: number; y: number }) => c.x === origen && c.y === origen);
+        let trozo = 0;
+        if (chunk) { const d = chunk.canvas.getContext('2d')!.getImageData(0, 0, 16, 16).data; for (let i = 3; i < d.length; i += 4) if (d[i] === 0) trozo++; }
+        out[origen] = { borde: transparentes(origen, origen), interior: transparentes(origen + 8, origen + 8), trozo };
+      }
+      return out;
+    });
+    for (const origen of ['16', '-16']) {
+      assert.ok(result[origen]!.borde > 0, `origen ${origen}: la casilla de la esquina se deshace en el borde (${JSON.stringify(result)})`);
+      assert.equal(result[origen]!.interior, 0, `origen ${origen}: una casilla rodeada de suelo conocido queda entera`);
+      assert.ok(result[origen]!.trozo > 0, `origen ${origen}: el trozo horneado conserva el tramado`);
+    }
+  } finally { await browser.close(); await server.close(); }
+});
+
+test('V30: el ráster en caché de una obra en montaje conserva todo el andamio (paridad con el dibujo directo)', { timeout: 60_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium absent: cached structure parity not run.'); return; }
+  const server = await createServer();
+  await server.listen(); const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 240 }, reducedMotion: 'reduce' });
+    await page.addInitScript('window.__name = value => value');
+    await page.route('**/__obra_test.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="margin:0"><canvas style="width:320px;height:240px"></canvas></body>' }));
+    await page.goto(new URL('__obra_test.html', server.resolvedUrls!.local[0]).href);
+    const result = await page.evaluate(async () => {
+      const rutaPaisaje = '/src/client/landscape.ts', rutaArte = '/src/client/structure-art.ts';
+      const { Landscape } = await import(/* @vite-ignore */ rutaPaisaje);
+      const { paintStructureOverview, paintStructureFromPieces, ANDAMIO } = await import(/* @vite-ignore */ rutaArte);
+      const renderer = new Landscape(document.querySelector('canvas')!, () => {});
+      // Tres casillas y una sola pieza colocada en la primera: el andamio abarca las tres.
+      const obra = { id: 'montaje', x: 3, y: 4, blueprintId: 'b1', name: 'Refugio', components: ['frame', 'roof'], condition: .9,
+        water: 0, food: 0, uses: 0, builtAt: 1, builderId: 'p1', cells: [{ x: 3, y: 4 }, { x: 4, y: 4 }, { x: 5, y: 4 }],
+        piezas: [{ x: 3, y: 4, rol: 'pieza', forma: 1, principal: 5, masa: 2, T: 290 }],
+        faseObra: { terminada: false, pendientes: [{ x: 4, y: 4 }, { x: 5, y: 4 }] } };
+      const color = () => 'rgb(136,128,120)';
+      const pixeles = (pintar: (g: CanvasRenderingContext2D) => void) => {
+        const c = document.createElement('canvas'); c.width = 96; c.height = 64; const g = c.getContext('2d')!;
+        g.translate(-3 * 16 + 16, -4 * 16 + 32); pintar(g); return Array.from(g.getImageData(0, 0, 96, 64).data);
+      };
+      const out: Record<string, { iguales: boolean; andamio: number }> = {};
+      for (const [nombre, vista] of [['panorama', paintStructureOverview], ['detalle', paintStructureFromPieces]] as const) {
+        const directo = pixeles(g => vista(g, obra, color, undefined, false, renderer.atomosSustancia));
+        const enCache = pixeles(g => renderer.drawObraMaterial(g, obra, vista, color, undefined, false));
+        // Poste del andamio en la casilla opuesta (x = 5): debe estar en los dos.
+        const posteX = (5 + 1) * 16 - 2 - (3 * 16 - 16);
+        let andamio = 0; for (let y = 0; y < 64; y++) if (enCache[(y * 96 + posteX) * 4 + 3]! > 0) andamio++;
+        out[nombre] = { iguales: directo.every((v, i) => Math.abs(v - enCache[i]!) <= 2), andamio };
+      }
+      return { out, ANDAMIO };
+    });
+    for (const [nombre, r] of Object.entries(result.out)) {
+      assert.ok(r.iguales, `${nombre}: el ráster en caché pinta lo mismo que el dibujo directo`);
+      assert.ok(r.andamio >= 8, `${nombre}: el poste opuesto del andamio sigue en la caché (${r.andamio} px)`);
+    }
   } finally { await browser.close(); await server.close(); }
 });

@@ -21,7 +21,7 @@ test('facility facts separate cumulative benefits, stored water, empty reserves 
  assert.doesNotMatch(structureCard({...structure,components:['frame','roof'],water:0},null),/data-structure-water/);
  assert.equal(resourceQuantity(0),'0');assert.equal(resourceQuantity(.004),'&lt;0,01');assert.equal(resourceQuantity(.4),'0,4');
  assert.equal(JSON.stringify(structure),preserved);
- const tile={x:0,y:0,terrain:'meadow' as const,wood:12,vegetation:0,growth:1,food:0,moisture:.5,feature:'tree' as const};
+ const tile={x:0,y:0,terrain:'meadow' as const,wood:12,vegetation:0,growth:0,food:0,moisture:.5,feature:'tree' as const};
  assert.equal(treeForm(tile)!.foliage,0);assert.ok(treeForm(tile)!.height>=28);assert.equal(treeForm({...tile,wood:0}),null);
  assert.equal(treeForm({...tile,feature:'stump'}),null);
 });

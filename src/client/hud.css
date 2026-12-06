@@ -1,0 +1,213 @@
+/* V30 — el HUD es una rejilla: cada superficie tiene su celda y ninguna puede pisar a otra.
+ * Filas: 1 barra · 2 escena (ventanas) · 3 leyenda · 4 cinta · 5 navegación. El lienzo queda debajo, a pantalla completa.
+ * Solo una ventana arrastrada (`.panel-floating`) sale de la rejilla, y eso lo decide quien la arrastra. */
+#game.game-shell {
+  --hud-papel: #f8f5ea; --hud-papel-2: #f1eddd; --hud-tinta: #2f3d33; --hud-suave: #5d6b55; --hud-linea: #ddd8c3;
+  --hud-musgo: #2d4a3b; --hud-sombra: 0 6px 24px #0f1f1529, 0 1px 0 #ffffff9e inset;
+  --inicio-panel-flotante: 92px; --reserva-navegacion-flotante: 150px;
+  display: grid; grid-template-columns: minmax(0, 236px) minmax(0, 1fr) minmax(0, 392px);
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto; gap: 10px 14px;
+  padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  background: #3b4233;
+}
+#game > :is(canvas, #map-loading, [data-landscape-layer]) { grid-area: auto; }
+#game > :not(canvas):not(#map-loading):not([data-landscape-layer]):not(dialog):not(.hud-dock) { position: relative; inset: auto; transform: none; margin: 0; min-width: 0; }
+#game .hud-surface:not(.dvr-bar) { background: var(--hud-papel); border: 1px solid #e6e1cd; box-shadow: var(--hud-sombra); backdrop-filter: none; }
+
+/* ── Barra superior: Día y fase · Vivos · indicadores · salud · acciones ─────────────────────────── */
+#game .game-top {
+  grid-row: 1; grid-column: 1 / -1; z-index: 30; display: grid; align-items: center; gap: 0;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "reloj vivos banda salud acciones";
+  min-height: 60px; padding: 5px 6px; border-radius: 14px; background: var(--hud-papel); border: 1px solid #e6e1cd;
+  box-shadow: var(--hud-sombra); pointer-events: auto;
+}
+#game .game-top > * { min-width: 0; }
+#game .game-clock { grid-area: reloj; position: static; transform: none; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 14px 4px 10px; background: none; border: 0; box-shadow: none; color: var(--hud-tinta); }
+#game .game-clock .clock-sun { display: none; }
+#game .game-clock > div:first-of-type { display: flex; flex-direction: column; gap: 2px; }
+#game .game-clock strong { font-family: var(--serif); font-size: 22px; line-height: 1.05; letter-spacing: -.3px; white-space: nowrap; }
+#game .game-clock #world-phase { font-size: 11px; color: var(--hud-suave); white-space: nowrap; }
+#game .game-clock .clock-line { width: 1px; height: 30px; background: var(--hud-linea); }
+#game .game-clock .clock-status { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--hud-suave); }
+#game .game-clock .world-rhythm { font-size: 10px; color: var(--hud-suave); white-space: nowrap; }
+#game #hud-telemetry { display: contents; }
+#game #hud-telemetry .hud-kpi { border: 0; }
+#game #hud-telemetry .hud-kpi-primary { grid-area: vivos; align-self: center; display: grid; grid-template-columns: auto; gap: 1px; min-height: 48px; min-width: 0; padding: 5px 14px 6px; border-radius: 10px; background: var(--hud-musgo); color: #fbf6e6; }
+#game #hud-telemetry .hud-kpi-primary > span { font-size: 9px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; opacity: .85; }
+#game #hud-telemetry .hud-kpi-primary strong { margin: 0; font-size: 22px; line-height: 1.05; font-weight: 700; font-variant-numeric: tabular-nums; color: inherit; }
+#game #hud-telemetry .hud-kpi-primary small { display: none; }
+#game .hud-band { grid-area: banda; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; padding: 2px 10px; min-width: 0; }
+#game .hud-band .hud-kpi { flex: 0 1 auto; min-height: 40px; padding: 4px 9px; border-radius: 8px; background: none; white-space: nowrap; }
+#game .hud-band .hud-kpi + .hud-kpi { border-left: 0; }
+#game .hud-band .hud-kpi:hover { background: #ebe7d6; }
+#game .hud-band .hud-kpi > span { font-size: 9px; letter-spacing: .3px; color: var(--hud-suave); }
+#game .hud-band .hud-kpi > strong { margin-top: 2px; font-size: 12px; font-weight: 650; color: var(--hud-tinta); font-variant-numeric: tabular-nums; }
+#game .hud-band .hud-kpi small, #game .hud-band [data-hud-nav="performance"] { display: none; }
+#game .salud-indicador { grid-area: salud; position: static; display: flex; align-items: center; gap: 4px; padding: 0 6px; }
+#game .salud-indicador .salud-luz, #game .salud-indicador .salud-chip { position: static; min-height: 34px; box-shadow: none; }
+#game .salud-indicador .salud-luz { padding: 2px 10px 2px 8px; }
+#game #salud-mundo [data-luz-valor] { display: none; }
+#game #salud-mundo { grid-template-columns: 8px auto; grid-template-rows: auto; }
+#game .hud-menu-toggle { grid-area: menu; display: none; }
+#game .game-actions { grid-area: acciones; display: flex; align-items: center; gap: 2px; min-height: 48px; padding: 0 0 0 6px; background: none; border: 0; border-left: 1px solid var(--hud-linea); box-shadow: none; }
+#game .game-actions .action-button { width: auto; min-width: 46px; height: 48px; flex-direction: column; gap: 3px; padding: 4px 6px; font-size: 10px; color: var(--hud-suave); }
+#game .game-actions .action-button > span { display: block; line-height: 1; }
+
+/* ── Escena: ventanas del cuaderno, mensajes y capas ─────────────────────────────────────────────── */
+/* Dos muelles flex: las ventanas abiertas a la vez se reparten la fila en vez de apilarse unas sobre otras.
+ * Los muelles no se posicionan: una ventana arrastrada sigue midiéndose contra #game. */
+#game > .hud-dock { position: static; grid-row: 2; display: flex; flex-wrap: wrap; align-content: stretch; gap: 10px; min-width: 0; min-height: 0; pointer-events: none; overflow: visible; }
+#game > .hud-dock-left { grid-column: 1 / 3; justify-content: flex-start; }
+#game > .hud-dock-right { grid-column: 3; justify-content: flex-end; }
+/* La base es el mínimo: si los mínimos no caben en la fila, la segunda ventana baja (se apilan) en vez de pisarse. */
+#game .hud-dock > .game-drawer { position: relative; inset: auto; transform: none; margin: 0; pointer-events: auto; flex: 1 1 280px; min-width: min(280px, 100%); width: auto; max-width: min(var(--dock-width, 390px), 100%); height: auto; max-height: 100%; min-height: 0; align-self: stretch; z-index: 15; }
+#game .hud-dock > #stats-drawer { flex-basis: 340px; min-width: min(340px, 100%); max-width: min(640px, 100%); }
+#game .hud-dock-right > #inspector-drawer { flex: 1 1 auto; }
+#game .game-message-stack { grid-row: 2; grid-column: 2; align-self: start; justify-self: center; width: min(460px, 100%); z-index: 21; align-items: stretch; }
+#game .game-message-stack > .return-toast { position: relative; inset: auto; transform: none; width: auto; max-width: none; pointer-events: auto; }
+#game #layers-popover { grid-row: 2; grid-column: 2; align-self: end; justify-self: center; width: min(380px, 100%); max-height: 100%; z-index: 26; }
+#game .map-hint { grid-row: 4; grid-column: 2; align-self: end; justify-self: center; z-index: 4; }
+
+/* ── Columna izquierda: el minimapa y, a su pie, el territorio ──────────────────────────────────── */
+#game #world-minimap { grid-row: 2 / 6; grid-column: 1; align-self: end; justify-self: start; width: 236px; max-height: 100%; overflow: auto; padding: 10px; border-radius: 14px; z-index: 12; scrollbar-width: none; }
+#game #world-minimap canvas { width: 100%; height: auto; aspect-ratio: 1; }
+#game #world-minimap.is-expanded { width: 340px; }
+#game #world-minimap #minimap-expand { min-height: 30px; padding: 0 2px; font-size: 11px; font-weight: 600; color: var(--hud-suave); }
+#game #minimap-status { padding: 6px 2px 0; font-size: 10px; line-height: 1.4; color: var(--hud-suave); }
+#game #world-minimap .world-coordinates { position: static; display: grid; gap: 2px; max-width: none; margin-top: 6px; padding: 7px 2px 0; border-top: 1px solid var(--hud-linea); background: none; color: var(--hud-tinta); }
+#game #world-minimap .world-coordinates > span { font-size: 10px; line-height: 1.4; color: var(--hud-suave); overflow-wrap: anywhere; }
+#game #world-minimap #camera-coordinates { font-family: var(--serif); font-size: 13px; color: var(--hud-tinta); }
+#game:has(:is(#population-drawer, #settings-drawer, #whisper-drawer, #stats-drawer):not([hidden]):not(.panel-floating)) #world-minimap { display: none; }
+
+/* ── Columna derecha: leyenda plegable sobre la cámara ──────────────────────────────────────────── */
+#game #heat-legend { grid-row: 3; grid-column: 3; align-self: end; justify-self: end; width: min(320px, 100%); max-height: 34dvh; overflow: auto; padding: 4px 6px 6px; border-radius: 12px; z-index: 13; visibility: visible; color: var(--hud-tinta); }
+#game #heat-legend .layer-legend-row span, #game #heat-legend .eyebrow { color: var(--hud-tinta); }
+#game #heat-legend .legend-body > button { border-color: var(--hud-linea); color: var(--hud-tinta); }
+#game #heat-legend .legend-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 34px; margin: 0; padding: 4px 8px; border: 0; border-radius: 8px; font-size: 11px; font-weight: 650; letter-spacing: .3px; color: inherit; }
+#game #heat-legend .legend-toggle::after { content: "▾"; font-size: 12px; transition: transform .15s; }
+#game #heat-legend .legend-toggle[aria-expanded="false"]::after { transform: rotate(-90deg); }
+#game #heat-legend.is-collapsed { width: auto; }
+#game #heat-legend.is-collapsed .legend-body { display: none; }
+#game #heat-legend .legend-body { padding: 2px 6px 4px; }
+#game .camera-controls { grid-row: 4 / 6; grid-column: 3; align-self: end; justify-self: end; display: flex; flex-direction: row; padding: 4px; border-radius: 12px; z-index: 12; visibility: visible; }
+
+/* ── Abajo al centro: la cinta y, debajo, el cuaderno ────────────────────────────────────────────── */
+#game .dvr-bar { grid-row: 4; grid-column: 2; justify-self: center; width: min(860px, 100%); max-width: 100%; left: auto; right: auto; bottom: auto; transform: none; z-index: 24; }
+#game .world-navigation { grid-row: 5; grid-column: 2; justify-self: center; left: auto; bottom: auto; transform: none; z-index: 25; max-width: 100%; border-radius: 14px; }
+#game.has-dvr:has(.game-drawer:not([hidden]):not(.inspector-drawer)) .dvr-bar { display: block; }
+/* La pista cede ancho antes que los controles; la hora no se comprime y deja sitio al «…» de carga.
+ * Si la fila completa no cabe en la columna (1101–1280 px, tableta), la pista baja a una segunda fila. */
+#game .dvr-bar { container: cinta / inline-size; }
+/* La altura la da la fila del transporte (una consulta de contenedor no puede cambiar la del propio contenedor). */
+#game .dvr-bar:has(.dvr-transport) { height: auto; max-height: none; }
+#game .dvr-plegar { display: none; align-items: center; justify-content: center; padding: 0; border: 1px solid #81977766; border-radius: 8px; color: inherit; background: #ffffff12; }
+#game .dvr-plegar::before { content: "▸"; font-size: 13px; }
+#game .dvr-bar.is-unfolded .dvr-plegar::before { content: "▾"; }
+#game .dvr-transport { grid-template-columns: auto max-content minmax(0, 1fr) max-content max-content auto; grid-template-rows: 38px; height: auto; }
+#game .dvr-scrubber { min-width: 0; }
+#game .dvr-time { flex-shrink: 0; min-width: max-content; overflow: visible; text-overflow: clip; padding-right: 1.3em; }
+#game .dvr-transport[data-loading=true] .dvr-time { padding-right: 0; }
+@media (min-width: 761px) {
+  @container cinta (max-width: 560px) {
+    #game .dvr-transport { grid-template-columns: auto max-content minmax(0, 1fr) max-content max-content; grid-template-rows: 34px 32px; row-gap: 4px; }
+    #game .dvr-play { grid-area: 1 / 1; } #game .dvr-time { grid-area: 1 / 2; }
+    #game .dvr-ritmo-wrap { grid-area: 1 / 3; justify-self: end; } #game .dvr-live { grid-area: 1 / 4; } #game .dvr-more-wrap { grid-area: 1 / 5; }
+    #game .dvr-scrubber { grid-area: 2 / 1 / 3 / -1; }
+  }
+}
+
+/* ── Escritorio estrecho (1101–1365 px): la banda de indicadores baja a una línea propia bajo la barra ── */
+@media (max-width: 1365px) and (min-width: 1101px) {
+  #game .game-top { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "reloj vivos salud acciones" "banda banda banda banda"; row-gap: 2px; }
+  #game .salud-indicador { justify-self: end; }
+  #game .hud-band { border-top: 1px solid var(--hud-linea); padding-top: 3px; }
+}
+
+/* ── Tableta (761–1100 px): la cinta y el cuaderno ocupan todo el ancho ─────────────────────────── */
+@media (max-width: 1100px) and (min-width: 761px) {
+  #game.game-shell { grid-template-columns: minmax(0, 1fr) minmax(0, 360px); grid-template-rows: auto minmax(0, 1fr) auto auto auto auto; }
+  #game .game-top { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "reloj vivos salud acciones" "banda banda banda banda"; row-gap: 2px; }
+  #game .hud-band { border-top: 1px solid var(--hud-linea); padding-top: 3px; }
+  #game .game-actions .action-button { min-width: 42px; padding: 4px 3px; }
+  #game .game-actions .action-button > span { display: none; }
+  #game .salud-indicador .salud-luz > span { display: none; }
+  #game .salud-indicador .salud-chip { font-size: 0; gap: 0; padding: 0 12px; }
+  #game > .hud-dock-left { grid-row: 2 / 5; grid-column: 1; }
+  #game > .hud-dock-right { grid-row: 2; grid-column: 2; }
+  #game .game-message-stack, #game #layers-popover { grid-column: 1; }
+  #game #world-minimap { grid-row: 2 / 5; grid-column: 1; width: 200px; }
+  #game #heat-legend { grid-row: 3; grid-column: 2; }
+  #game .camera-controls { grid-row: 4; grid-column: 2; }
+  #game .dvr-bar { grid-row: 5; grid-column: 1 / -1; }
+  #game .world-navigation { grid-row: 6; grid-column: 1 / -1; }
+  #game .map-hint { display: none; }
+}
+
+/* ── Móvil (≤ 760 px): lienzo limpio. Barra de una fila, cinta plegada, navegación abajo ─────────── */
+@media (max-width: 760px) {
+  #game.game-shell { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(0, 1fr) auto auto auto; gap: 6px; padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
+  #game .game-top { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "reloj vivos salud menu"; min-height: 50px; padding: 3px 4px 3px 6px; border-radius: 12px; }
+  #game .game-clock { padding: 2px 6px 2px 4px; min-height: 44px; gap: 8px; }
+  #game .game-clock > div:first-of-type { flex-direction: row; align-items: baseline; gap: 6px; }
+  #game .game-clock strong { font-size: 18px; }
+  #game .game-clock .clock-line, #game .game-clock .clock-status, #game .game-clock #world-phase, #game .hud-band { display: none; }
+  /* Las tres luces de salud siguen a la vista (y tocables, 44 px) como puntos: el detalle está en Mundo › Rendimiento. */
+  #game .salud-indicador { gap: 0; padding: 0; margin-right: 2px; border-radius: 999px; background: #eeebdd; }
+  #game .salud-indicador :is(.salud-luz, .salud-chip) { display: inline-flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; min-height: 44px; height: 44px; padding: 0; border: 0; background: none; font-size: 0; gap: 0; }
+  #game .salud-indicador .salud-luz > :is(span, strong) { display: none; }
+  #game .salud-indicador .salud-luz > i { width: 10px; height: 10px; border-radius: 50%; }
+  #game .salud-indicador .salud-chip::before { width: 10px; height: 10px; }
+  #game #hud-telemetry .hud-kpi-primary { justify-self: start; min-height: 44px; min-width: 44px; padding: 3px 10px 4px; border-radius: 9px; }
+  #game #hud-telemetry .hud-kpi-primary strong { font-size: 17px; white-space: nowrap; }
+  #game #hud-telemetry .hud-kpi-primary > span { font-size: 8px; }
+  #game .hud-menu-toggle { display: inline-flex; width: 44px; height: 44px; border-radius: 10px; color: var(--hud-tinta); }
+  #game .hud-menu-toggle > span, #game .hud-menu-toggle > span::before, #game .hud-menu-toggle > span::after { display: block; width: 18px; height: 2px; border-radius: 1px; background: currentColor; }
+  #game .hud-menu-toggle > span { position: relative; }
+  #game .hud-menu-toggle > span::before, #game .hud-menu-toggle > span::after { content: ""; position: absolute; left: 0; }
+  #game .hud-menu-toggle > span::before { top: -6px; } #game .hud-menu-toggle > span::after { top: 6px; }
+  #game .game-top.is-menu-open .hud-menu-toggle { background: #e9e5d3; }
+  #game .game-actions { display: none; position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; flex-direction: column; align-items: stretch; min-width: 190px; padding: 6px; border: 1px solid #e6e1cd; border-radius: 12px; background: var(--hud-papel); box-shadow: 0 12px 34px #0f1f1540; }
+  #game .game-top.is-menu-open .game-actions { display: flex; }
+  #game .game-actions .action-button { flex-direction: row; justify-content: flex-start; gap: 12px; width: 100%; height: 44px; padding: 0 12px; font-size: 13px; color: var(--hud-tinta); }
+  #game .game-actions .action-button > span { display: block; }
+  #game > .hud-dock { grid-row: 2; grid-column: 1 / -1; align-items: flex-end; overflow: visible; }
+  #game .hud-dock > .game-drawer { flex: 1 1 100%; min-width: 0; align-self: flex-end; padding: 14px 16px 12px; }
+  #game .hud-dock > #stats-drawer { align-self: stretch; }
+  #game .game-message-stack { grid-row: 2; grid-column: 1 / -1; width: 100%; }
+  #game #layers-popover { grid-row: 2; grid-column: 1 / -1; width: 100%; max-height: 100%; }
+  #game #world-minimap { display: none; grid-row: 2; grid-column: 1; width: 200px; }
+  #game.show-minimap:not(.notebook-open) #world-minimap { display: block; }
+  #game #heat-legend { display: none; grid-row: 3; grid-column: 1 / -1; width: 100%; max-height: 28dvh; }
+  #game:has(#layers-popover:not([hidden])) #heat-legend:not([hidden]) { display: block; }
+  #game .camera-controls { grid-row: 2; grid-column: 2; align-self: end; flex-direction: column; padding: 3px; }
+  #game .camera-controls > .icon-button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+  #game:is(.notebook-open, :has(#layers-popover:not([hidden]))) .camera-controls { display: none; }
+  #game .dvr-bar { grid-row: 4; grid-column: 1 / -1; width: 100%; padding: 4px 6px; }
+  #game .world-navigation { grid-row: 5; grid-column: 1 / -1; width: 100%; padding: 3px; border-radius: 12px; }
+  #game .world-navigation button { min-height: 50px; gap: 3px; }
+  /* Cinta plegada: reproducir · hora · pista · ritmo/borde (botón) · más. Todos los objetivos miden 44 px. */
+  #game .dvr-plegar { display: inline-flex; }
+  #game .dvr-transport { grid-template-columns: auto auto minmax(0, 1fr) auto auto; grid-template-rows: 44px; gap: 5px; }
+  #game .dvr-play { grid-area: 1 / 1; } #game .dvr-time { grid-area: 1 / 2; min-width: 0; max-width: 30vw; overflow: hidden; text-overflow: ellipsis; padding-right: 0; font-size: 12px; }
+  #game .dvr-scrubber { grid-area: 1 / 3; height: 44px; min-height: 44px; max-height: 44px; }
+  #game .dvr-bar input.dvr-range { height: 44px; min-height: 44px; max-height: 44px; }
+  #game .dvr-plegar { grid-area: 1 / 4; } #game .dvr-more-wrap { grid-area: 1 / 5; }
+  #game .dvr-bar :is(.dvr-button, .dvr-speed, .dvr-ritmo, .dvr-live, .dvr-more, .dvr-plegar) { min-height: 44px; min-width: 44px; }
+  #game .dvr-bar:not(.is-unfolded) :is(.dvr-ritmo-wrap, .dvr-live) { display: none; }
+  /* Desplegada: 1) reproducir · hora · plegar · más; 2) ritmo · borde vivo (o «Último fotograma»); 3) la pista.
+   * La hora tiene columna propia y nunca cede su ancho a los rótulos largos del Archivo. */
+  #game .dvr-bar.is-unfolded .dvr-transport { grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr) 44px 44px; grid-template-rows: 44px 44px 44px; }
+  #game .dvr-bar.is-unfolded .dvr-play { grid-area: 1 / 1; }
+  #game .dvr-bar.is-unfolded .dvr-time { grid-area: 1 / 2 / 2 / 4; max-width: none; justify-self: start; }
+  #game .dvr-bar.is-unfolded .dvr-plegar { grid-area: 1 / 4; } #game .dvr-bar.is-unfolded .dvr-more-wrap { grid-area: 1 / 5; }
+  #game .dvr-bar.is-unfolded .dvr-ritmo-wrap { grid-area: 2 / 1 / 3 / 3; min-width: 0; }
+  #game .dvr-bar.is-unfolded .dvr-live { grid-area: 2 / 3 / 3 / 6; min-width: 0; max-width: none; }
+  #game .dvr-bar.is-unfolded :is(.dvr-ritmo, .dvr-live) { width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #game .dvr-bar.is-unfolded .dvr-scrubber { grid-area: 3 / 1 / 4 / -1; }
+  #game .map-hint { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { #game #heat-legend .legend-toggle::after { transition: none; } }
+#game #heat-legend .sustancias-leyenda { display: flex; flex-wrap: wrap; gap: 4px; }
+#game #heat-legend .sustancias-leyenda small { flex-basis: 100%; font-size: 10px; color: var(--hud-suave); }
+#game #heat-legend .sustancia-chip { background: #2d4a3b; }
+#game #map-loading { background: radial-gradient(ellipse at 50% 45%, #4a5340, #3b4233 70%); color: #efe6cf; }

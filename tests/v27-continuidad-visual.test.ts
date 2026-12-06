@@ -74,7 +74,7 @@ test('V27: zoom, cámara y residencia conservan la escena visible', { timeout: 6
       renderer.bakeGround(true, 0);
       renderer.syncTerrain(0);
       renderer.render(60);
-      sueloMientrasSePrepara.push(pixel() !== '66,95,80,255');
+      sueloMientrasSePrepara.push(pixel() !== '59,66,51,255');
     }
 
     renderer.cam.zoom = 5;

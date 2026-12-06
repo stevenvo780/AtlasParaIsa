@@ -398,6 +398,8 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, ch
       const chunksResidentes = Object.keys(mundo.chunks).length;
       const censo = (porEspecie: Record<string, number>) => ({ total: Object.values(porEspecie).reduce((a, b) => a + b, 0), porEspecie });
       medicionFauna = { residente: censo(residente), archivado: censo(archivado), total: censo(total), chunksResidentes,
+        gestantesResidentes: mundo.animals.filter(a => a.health > 0 && a.cuerpo?.gestacion).length,
+        generacionMaxResidente: mundo.animals.reduce((max, a) => a.health > 0 ? Math.max(max, a.generation) : max, 0),
         reservaVegetalMediaKg: reservaVegetalMediaKg(mundo, chunksResidentes), pasoP95Ms: tiemposDia[Math.ceil(tiemposDia.length * 0.95) - 1] };
     }
     const vecinos = mundo.people.filter(p => p.role === 'neighbor');

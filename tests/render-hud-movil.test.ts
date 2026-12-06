@@ -49,12 +49,28 @@ test('Móvil, tablet y escritorio: HUD, Vidas, minimapa y salud', { timeout: 120
       if (width === 390) {
         assert.deepEqual(small, [], `objetivos menores de 44 px: ${JSON.stringify(small)}`);
         await page.locator('#hud-menu-toggle').click(); await expect(page.locator('.game-actions')).toBeHidden();
+        // V30: zoom, luces de salud, Vivos y el menú son objetivos táctiles de 44 × 44 px.
+        const tactiles = await page.locator('#zoom-in, #zoom-out, #map-reset, #salud-mundo, #salud-motor, #salud-chip, .hud-kpi-primary, #hud-menu-toggle').evaluateAll(nodes => nodes
+          .map(n => { const r = n.getBoundingClientRect(); return { id: n.id || n.className, w: r.width, h: r.height }; }).filter(r => r.w < 44 || r.h < 44));
+        assert.deepEqual(tactiles, [], `objetivos táctiles menores de 44 px: ${JSON.stringify(tactiles)}`);
+        // Teclado: el menú se abre con Enter, Escape lo cierra y devuelve el foco a su botón.
+        const menu = page.locator('#hud-menu-toggle');
+        await menu.focus(); await page.keyboard.press('Enter');
+        await expect(menu).toHaveAttribute('aria-expanded', 'true'); await expect(page.locator('#chronicle-button')).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(menu).toHaveAttribute('aria-expanded', 'false'); await expect(menu).toBeFocused(); await expect(page.locator('.game-actions')).toBeHidden();
       }
+      // Cada acción tiene nombre accesible aunque su rótulo visible se oculte (tableta).
+      for (const name of ['Crónica', 'Ajustes', 'La carta', 'Sonido opcional', 'Cerrar sesión']) assert.equal(await page.getByRole('button', { name, exact: true, includeHidden: true }).count(), 1, name);
       const minimap = page.locator('#world-minimap');
       const expand = page.locator('#minimap-expand');
       const population = page.locator('#population-drawer');
       // V30: el móvil abre con el lienzo limpio; «Mapa» muestra el minimapa con un toque.
-      if (width === 390) { await expect(minimap).toBeHidden(); await page.locator('#observe-tool').click(); }
+      if (width === 390) {
+        const mapa = page.locator('#observe-tool');
+        await expect(minimap).toBeHidden(); await expect(mapa).toHaveAttribute('aria-expanded', 'false');
+        await mapa.click(); await expect(mapa).toHaveAttribute('aria-expanded', 'true');
+      } else await expect(page.locator('#observe-tool')).not.toHaveAttribute('aria-expanded', /./);
       await expect(minimap).toBeVisible();
       for (const expanded of [false, true]) {
         await expect(expand).toHaveAttribute('aria-expanded', String(expanded));

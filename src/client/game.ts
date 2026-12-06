@@ -577,7 +577,7 @@ function wire(): void {
   el('follow-toggle').addEventListener('click', () => { if (selected.kind === 'tile') return; following = !following; landscape?.follow(following ? selected.id : null, selected.kind); renderControls(); if (mobile()) drawer('inspector', false); });
   el('direct-toggle').addEventListener('click', () => { if (observerOnly) return; control = control === 'direct' ? 'inspect' : 'direct'; renderControls(); if (control === 'direct' && mobile()) drawer('inspector', false); });
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-order]')) button.addEventListener('click', () => sendCommand(button.dataset.order as Order));
-  el('observe-tool').addEventListener('click', () => { control = 'inspect'; if (pickingWhisper) setPickingWhisper(false); notebook?.close(); el('observe-tool').setAttribute('aria-pressed', 'true'); if (mobile()) el('game').classList.toggle('show-minimap'); renderControls(); });
+  el('observe-tool').addEventListener('click', () => { control = 'inspect'; if (pickingWhisper) setPickingWhisper(false); notebook?.close(); el('observe-tool').setAttribute('aria-pressed', 'true'); if (mobile()) el('game').classList.toggle('show-minimap'); sincronizarMapa(); renderControls(); });
   wireHudChrome();
   el<HTMLFormElement>('tile-form').addEventListener('submit', event => { event.preventDefault(); const x = Number(el<HTMLInputElement>('tile-x').value), y = Number(el<HTMLInputElement>('tile-y').value); if (!Number.isInteger(x) || !Number.isInteger(y)) return; selected = { kind: 'tile', x, y }; focusTile(x, y); landscape?.select(selected); inspectorSignature = ''; renderInspector(); if (!el('layers-popover').hidden) toggleLayers(); drawer('inspector', true); });
   el('landscape').addEventListener('keydown', event => { const keyboard = event as KeyboardEvent; if (control !== 'direct' || keyboard.ctrlKey || keyboard.metaKey || keyboard.altKey || keyboard.repeat) return; const key = keyboard.key.toLowerCase(); const offsets: Record<string, [number, number]> = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] }; const offset = offsets[key], p = person(); if (!offset || !p) return; event.preventDefault(); sendCommand('move', { x: p.x + offset[0], y: p.y + offset[1] }); });
@@ -884,8 +884,16 @@ function renderLayers(chipsSustancias = leyendaSustancias(world)): void {
   const abierta = leyendaAbierta ?? visibles.size > 0;
   legend.classList.toggle('is-collapsed', !abierta);
   const titulo = visibles.size ? `Capas · ${visibles.size}` : 'Lotes en vista';
+  const conFoco = document.activeElement instanceof HTMLElement && legend.contains(document.activeElement) && document.activeElement.matches('[data-action="toggle-legend"]');
   legend.innerHTML = `<button type="button" class="legend-toggle" data-action="toggle-legend" aria-expanded="${abierta}">${esc(titulo)}</button><div class="legend-body">`
     + catalogo.filter(layer => visibles.has(layer.id)).map(layer => `<p class="layer-legend-row"><i class="layer-swatch" style="background:${layer.color}"></i><span><strong>${esc(layer.label)}</strong> · ${esc(layer.description)}</span><button type="button" data-remove-layer="${layer.id}" aria-label="Quitar ${esc(layer.label)}">×</button></p>`).join('') + (visibles.size ? '<button type="button" data-action="clear-layers">Limpiar</button>' : '') + chipsSustancias + '</div>';
+  if (conFoco) legend.querySelector<HTMLElement>('[data-action="toggle-legend"]')?.focus({ preventScroll: true });
+}
+/** En móvil «Mapa» despliega el minimapa: su `aria-expanded` lo dice; en escritorio el minimapa siempre está a la vista. */
+function sincronizarMapa(): void {
+  const boton = el('observe-tool');
+  if (mobile()) boton.setAttribute('aria-expanded', String(el('game').classList.contains('show-minimap')));
+  else boton.removeAttribute('aria-expanded');
 }
 /** `null` mientras la persona no haya plegado o desplegado la leyenda a mano. */
 let leyendaAbierta: boolean | null = null;
@@ -897,10 +905,7 @@ function wireHudChrome(): void {
   el('game-actions').addEventListener('click', event => { if ((event.target as HTMLElement).closest('button')) setMenu(false); });
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && top?.classList.contains('is-menu-open')) { setMenu(false); toggle.focus(); } });
   el('landscape').addEventListener('pointerdown', () => setMenu(false));
-  el('dvr-bar').addEventListener('click', event => {
-    if (!mobile() || !(event.target as HTMLElement).closest('.dvr-time')) return;
-    el('dvr-bar').classList.toggle('is-unfolded');
-  });
+  sincronizarMapa(); matchMedia('(max-width: 760px)').addEventListener('change', sincronizarMapa);
 }
 function toggleLayers(): void {
   const panel = el('layers-popover'); panel.hidden = !panel.hidden;

@@ -475,7 +475,7 @@ function prepararYo(c: CtxLeyMateria, f: Fila): void {
   yo.uid = a.uid ?? 0; yo.x = a.x; yo.y = a.y; yo.masa = v.masa; yo.genoma = fa.genoma;
   yo.hambre = v.hambre; yo.sed = v.sed; yo.reservaRel = v.energia; yo.reservaJ = reservaJ(c, cu);
   // Una cría con energía disponible sigue necesitando proteína para formar tejido.
-  yo.hambre = Math.max(yo.hambre, (1 - v.sed) * apetitoDeTejidoFauna(c, cu));
+  yo.hambre = Math.max(yo.hambre, (1 - v.sed) * apetitoDeTejidoFauna(c, cu, a.age));
   yo.habituacion = fa.habituacion; yo.sobresalto = sobresaltoActual(fa, c.tick);
   const vt = c.materia.vista(cu.tejido);
   yo.jPorKgCarne = vt.masa > 0 ? vt.energia / vt.masa : 0;

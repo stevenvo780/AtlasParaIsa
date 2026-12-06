@@ -216,7 +216,7 @@ export const G_SINTESIS = 1 / 1200;
 /** Crecimiento máximo de la fauna en múltiplos de la inversa de su escala de desgaste. */
 export const ESCALA_SINTESIS_FAUNA = 7;
 /** Fracción de la escala de desgaste que ocupa la síntesis completa del embrión de fauna. */
-export const FRACCION_VIDA_GESTACION_FAUNA = 0.24;
+export const FRACCION_VIDA_GESTACION_FAUNA = 0.42;
 /** J por kg y celda: moverse cuesta C_MOVER·(masa + carga)·distancia, pagado con `quemar` (cargar no tiene tope). */
 export const C_MOVER = 50;
 

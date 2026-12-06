@@ -1066,16 +1066,16 @@ const angulo = (d: number): number => Math.atan2(Math.sin(d), Math.cos(d));
  * desempate léxico dibujaba cuatro rayos rectos desde el origen en vez de explorar cuencas y valles. */
 export function explorationTarget(world: World, person: Person, tiles: Tile[], cells?: readonly number[], fast?: ResidentFastAccess, ancla?: Ancla): Point {
   const semilla = world.seed | 0, yo = hashId(person.id), tick = world.tick;
+  const visited = person.visited, novelty = world.noveltyEnabled;
   // Deriva angular suave (≈ ±10°) del rumbo en cada nueva elección: la misma persona no sigue una recta eterna.
-  person.heading = angulo(person.heading + (mezcla(semilla, yo, tick, 0x9e37) - 0.5) * 0.35);
+  if (novelty) person.heading = angulo(person.heading + (mezcla(semilla, yo, tick, 0x9e37) - 0.5) * 0.35);
   const headingX = Math.cos(person.heading), headingY = Math.sin(person.heading);
   const companions = world.cooperationEnabled ? vecinos(world, person, 8, p => p.id !== person.id && distance(person, p) <= 7 && (person.bonds[p.id] ?? 0) > 0.3, 'explorationTarget') : [];
   const desperate = paramsOf(world).social.vinculoEncuentro > 0 && (person.thirst > 0.85 || person.hunger > 0.85);
   const comp0 = !desperate && companions.length ? companions[0]! : undefined;
   const compDist = comp0 ? distance(person, comp0) : 0;
   const compWeight = person.sociability * (1 - person.curiosity) * 0.18;
-  const headingWeight = desperate ? 3.9 : 0.5;
-  const visited = person.visited, novelty = world.noveltyEnabled;
+  const headingWeight = desperate ? (novelty ? 3.9 : 0.65) : (novelty ? 0.5 : 0.2);
   const anclaDist = ancla ? distance(person, ancla) : 0;
   const foodArr = fast?.foodArr, dwArr = fast?.drinkingWaterArr, vegArr = fast?.vegetationArr;
   const lee = (arr: ArrayLike<number> | undefined, cell: number, alt: number | undefined): number => {
@@ -1094,9 +1094,9 @@ export function explorationTarget(world: World, person: Person, tiles: Tile[], c
     // Los gradientes son parte del motivo de novedad (curiosidad por lo que se ve): sin él, la ablación deja solo rumbo y compañía.
     const gradiente = !novelty ? 0 : Math.min(1, lee(dwArr, cell, t.drinkingWater) / 0.1) * 0.9 + Math.min(1, lee(foodArr, cell, t.food) / 0.2) * 0.5
       + Math.min(1, lee(vegArr, cell, t.vegetation) / 0.5) * 0.3 + Math.min(1, ((t.wood ?? 0) + (t.stone ?? 0)) / 4) * 0.3;
-    // La inercia mide el ángulo con el rumbo, no la proyección: la proyección favorece las celdas más lejanas de la
-    // cuadrícula (los ejes, a distancia 6 exacta) y vuelve a dibujar la cruz.
-    const alineacion = ((t.x - person.x) * headingX + (t.y - person.y) * headingY) / away;
+    // Con la exploración activa se mide el ángulo: la proyección de referencia favorece las celdas a 6 exactas.
+    const avance = (t.x - person.x) * headingX + (t.y - person.y) * headingY;
+    const alineacion = novelty ? avance / away : avance;
     const s = alineacion * headingWeight
       + (novelty && !(visitedSet ??= new Set(visited)).has(`${t.x},${t.y}`) ? 1.5 : 0)
       + gradiente
@@ -1104,11 +1104,13 @@ export function explorationTarget(world: World, person: Person, tiles: Tile[], c
       + (comp0 ? (compDist - distance(t, comp0)) * compWeight : 0)
       + (ancla ? (anclaDist - distance(t, ancla)) * ancla.peso : 0)
       // Desempate simétrico: un jitter de hash, sin preferir un lado ni un eje.
-      + mezcla(semilla ^ yo, t.x, t.y, tick) * 1e-3;
-    if (!best || s > bestScore) { best = t; bestScore = s; }
+      + (novelty ? mezcla(semilla ^ yo, t.x, t.y, tick) * 1e-3 : 0);
+    if (!best || s > bestScore || (!novelty && s === bestScore && (t.x < best.x || (t.x === best.x && t.y < best.y)))) {
+      best = t; bestScore = s;
+    }
   }
   // El rumbo se recoloca hacia la dirección elegida: la inercia sigue lo que de verdad se recorre.
-  if (best) person.heading = angulo(person.heading + 0.4 * angulo(Math.atan2(best.y - person.y, best.x - person.x) - person.heading));
+  if (novelty && best) person.heading = angulo(person.heading + 0.4 * angulo(Math.atan2(best.y - person.y, best.x - person.x) - person.heading));
   return best ?? person;
 }
 

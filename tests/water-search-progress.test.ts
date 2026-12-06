@@ -34,10 +34,11 @@ test('urgent water search finishes local waypoints, perceives the source and pay
   const actor = actorOf(world), openingEnergy = actor.energy;
   const path = new Set<string>();
   for (let n = 0; n < 120; n++) {
+    const before = world.totals.waterConsumed;
     stepWorld(world); stepWorld(dry); stepWorld(withoutNovelty);
-    path.add(`${actor.x},${actor.y}`);
+    if (before === 0) path.add(`${actor.x},${actor.y}`);
     if (actor.x > 24) assert.notEqual(actor.action, 'drink', 'a source beyond perception cannot select a remote drinking target');
-    if (world.totals.waterConsumed > 0) assert.deepEqual({ x: actor.x, y: actor.y }, { x: 17, y: 12 }, 'hydration requires physical arrival');
+    if (world.totals.waterConsumed > before) assert.deepEqual({ x: actor.x, y: actor.y }, { x: 17, y: 12 }, 'hydration requires physical arrival');
   }
   assert.ok(path.size >= 11, 'search must leave the two-cell replanning loop');
   assert.ok(world.totals.waterConsumed > .1);
@@ -53,7 +54,9 @@ test('urgent water search finishes local waypoints, perceives the source and pay
 test('newly perceived water interrupts a committed search before its waypoint', () => {
   const world = corridor(), actor = actorOf(world);
   advance(world, 6);
-  assert.equal(actor.x, 27); assert.equal(actor.target.x, 25);
+  assert.equal(actor.action, 'explore');
+  assert.equal(actor.x, 27);
+  assert.ok(actor.target.x < 26, 'the new source lies before the committed waypoint');
   const local = tileAt(world, { x: 26, y: 12 })!; local.drinkingWater = .1;
   stepWorld(world);
   assert.equal(actor.action, 'drink'); assert.deepEqual(actor.target, { x: 26, y: 12 });
@@ -65,11 +68,12 @@ test('newly perceived water interrupts a committed search before its waypoint', 
 test('a blocked waypoint is discarded and visible water across the barrier is not treated as reachable', () => {
   const world = corridor(), actor = actorOf(world);
   advance(world, 6);
+  const blocked = { ...actor.target };
   tileAt(world, { x: 26, y: 12 })!.terrain = 'water';
-  tileAt(world, { x: 25, y: 12 })!.drinkingWater = .5;
+  tileAt(world, blocked)!.drinkingWater = .5;
   stepWorld(world);
   assert.notEqual(actor.action, 'drink');
-  assert.notEqual(actor.target.x, 25, 'a formerly reachable target must not persist behind a new barrier');
+  assert.notDeepEqual(actor.target, blocked, 'a formerly reachable target must not persist behind a new barrier');
   advance(world, 30);
   assert.equal(world.totals.waterConsumed, 0); assert.ok(actor.x >= 27); assertWorld(world);
 });

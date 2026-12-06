@@ -91,7 +91,13 @@ test('no containment or no local source gives no preparation, fill or stored-wat
     for (let tick = 0; tick < 120; tick++) stepWorld(lab.world);
     assert.equal(lab.actor.technology.waterPreparation, undefined);
     assert.equal(lab.world.technology.water!.filled, 0); assert.equal(lab.world.technology.water!.consumed, 0);
-    assert.equal(lab.world.technology.water!.work, 0); assert.equal(lab.world.technology.recipes[0]!.utility, 0);
+    assert.equal(lab.world.technology.water!.work, 0);
+    // The same recipe can earn utility by cutting or abrading real material.
+    const receipts = lab.world.technology.history;
+    assert.ok(receipts.every(e => e.kind !== 'water' || e.benefit === 0));
+    const recipe = lab.world.technology.recipes[0]!;
+    const toolBenefit = receipts.filter(e => e.kind === 'use' && e.recipeId === recipe.id).reduce((total, e) => total + e.benefit, 0);
+    assert.equal(recipe.utility, toolBenefit, 'any utility comes from a paid tool use outside water handling');
     assertWorld(lab.world);
   }
 });

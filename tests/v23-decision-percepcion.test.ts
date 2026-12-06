@@ -129,11 +129,13 @@ function vecinasDeTierra(world: World, x: number, y: number): Tile[] {
   return [[0, -1], [-1, 0], [1, 0], [0, 1]].map(([dx, dy]) => tileIn(x + dx!, y + dy!)).filter((t): t is Tile => !!t && t.terrain !== 'water');
 }
 
-/** Una persona cuyo disco no tenga cisternas, con al menos dos vecinas de tierra; su slot y esas vecinas. */
-function personaConVecinas(world: World): { persona: Person; slot: number; vecinas: Tile[] } {
+/** Escena con al menos dos vecinas de tierra y sin cisternas que compitan con las fuentes de prueba. */
+function escenaDePercepcion(): { world: World; persona: Person; slot: number; vecinas: Tile[] } {
+  const world = crear(7);
+  world.structures = [];
   for (let slot = 0; slot < world.people.length; slot++) {
     const persona = world.people[slot]!, vecinas = vecinasDeTierra(world, persona.x, persona.y);
-    if (vecinas.length >= 2 && !world.structures.some(s => distance(s, persona) <= RADIUS + 3)) return { persona, slot, vecinas };
+    if (vecinas.length >= 2) return { world, persona, slot, vecinas };
   }
   throw new Error('ninguna persona sirve');
 }
@@ -567,7 +569,7 @@ function decidirTrasCambio(world: World, persona: Person, slot: number, cambio: 
 }
 
 test('quien decide después de que otro agotó su fuente no la elige, aunque el trayecto sea asequible', () => {
-  const world = mundo(7, 300), { persona, slot, vecinas: [w1, w2] } = personaConVecinas(world);
+  const { world, persona, slot, vecinas: [w1, w2] } = escenaDePercepcion();
   aislar(world, persona, 'sed');
   w1!.drinkingWater = 0.0055; w2!.drinkingWater = 0.1;
   decidirTrasCambio(world, persona, slot, () => {});
@@ -577,7 +579,7 @@ test('quien decide después de que otro agotó su fuente no la elige, aunque el 
 });
 
 test('si otro come de la mejor fuente y deja de ser la mejor, aunque siga valiendo, se elige la nueva mejor', () => {
-  const world = mundo(7, 300), { persona, slot, vecinas: [f1, f2] } = personaConVecinas(world);
+  const { world, persona, slot, vecinas: [f1, f2] } = escenaDePercepcion();
   aislar(world, persona, 'hambre');
   f1!.food = 0.5; f2!.food = 0.3;
   decidirTrasCambio(world, persona, slot, () => {});
@@ -587,7 +589,7 @@ test('si otro come de la mejor fuente y deja de ser la mejor, aunque siga valien
 });
 
 test('la comida apenas por encima del umbral se percibe y se elige; la que no lo supera, no', () => {
-  const world = mundo(7, 300), { persona, slot, vecinas: [f1] } = personaConVecinas(world);
+  const { world, persona, slot, vecinas: [f1] } = escenaDePercepcion();
   aislar(world, persona, 'hambre');
   f1!.food = 0.0250000001;
   const { salida } = percibirTodos(world);
@@ -602,7 +604,7 @@ test('la comida apenas por encima del umbral se percibe y se elige; la que no lo
 });
 
 test('quien comparte elige al más hambriento de ahora, no al que lo era cuando se capturó el lote', () => {
-  const world = mundo(7, 300), { persona, slot, vecinas: [ca, cb] } = personaConVecinas(world);
+  const { world, persona, slot, vecinas: [ca, cb] } = escenaDePercepcion();
   const [a, b] = world.people.filter(p => p !== persona && p.role === 'neighbor');
   assert.ok(a && b && world.places.length > 0, 'hacen falta dos vecinos y un lugar');
   Object.assign(persona, { hunger: 0.1, thirst: 0, fatigue: 0, energy: 1, socialLoad: 0, inventory: 1, generosity: 1, lastShared: -1e9 });

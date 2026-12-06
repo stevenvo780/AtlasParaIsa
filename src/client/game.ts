@@ -46,6 +46,7 @@ import { idDeRol, nombreConocido, olvidarVistos, recordarPersona, recordarVistos
 import './style.css';
 import './game.css';
 import './notebook.css';
+import './hud.css';
 
 const root = document.querySelector<HTMLDivElement>('#app')!;
 let world: WorldView | null = null;
@@ -576,7 +577,8 @@ function wire(): void {
   el('follow-toggle').addEventListener('click', () => { if (selected.kind === 'tile') return; following = !following; landscape?.follow(following ? selected.id : null, selected.kind); renderControls(); if (mobile()) drawer('inspector', false); });
   el('direct-toggle').addEventListener('click', () => { if (observerOnly) return; control = control === 'direct' ? 'inspect' : 'direct'; renderControls(); if (control === 'direct' && mobile()) drawer('inspector', false); });
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-order]')) button.addEventListener('click', () => sendCommand(button.dataset.order as Order));
-  el('observe-tool').addEventListener('click', () => { control = 'inspect'; if (pickingWhisper) setPickingWhisper(false); notebook?.close(); el('observe-tool').setAttribute('aria-pressed', 'true'); renderControls(); });
+  el('observe-tool').addEventListener('click', () => { control = 'inspect'; if (pickingWhisper) setPickingWhisper(false); notebook?.close(); el('observe-tool').setAttribute('aria-pressed', 'true'); if (mobile()) el('game').classList.toggle('show-minimap'); renderControls(); });
+  wireHudChrome();
   el<HTMLFormElement>('tile-form').addEventListener('submit', event => { event.preventDefault(); const x = Number(el<HTMLInputElement>('tile-x').value), y = Number(el<HTMLInputElement>('tile-y').value); if (!Number.isInteger(x) || !Number.isInteger(y)) return; selected = { kind: 'tile', x, y }; focusTile(x, y); landscape?.select(selected); inspectorSignature = ''; renderInspector(); if (!el('layers-popover').hidden) toggleLayers(); drawer('inspector', true); });
   el('landscape').addEventListener('keydown', event => { const keyboard = event as KeyboardEvent; if (control !== 'direct' || keyboard.ctrlKey || keyboard.metaKey || keyboard.altKey || keyboard.repeat) return; const key = keyboard.key.toLowerCase(); const offsets: Record<string, [number, number]> = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] }; const offset = offsets[key], p = person(); if (!offset || !p) return; event.preventDefault(); sendCommand('move', { x: p.x + offset[0], y: p.y + offset[1] }); });
   el('game').addEventListener('keydown', event => { if ((event as KeyboardEvent).key === 'Escape') { if (pickingWhisper) { setPickingWhisper(false); return; } if (!el('layers-popover').hidden) { toggleLayers(); el('layers-toggle').focus(); return; } if (!el('inspector-drawer').hidden && !el('task-palette').hidden) { toggleTasks(false); el('task-toggle').focus(); return; } if (control === 'direct') { control = 'inspect'; renderControls(); if (!el('inspector-drawer').hidden) el('direct-toggle').focus(); else el('landscape').focus(); return; } notebook?.close(); } });
@@ -662,23 +664,14 @@ function navigateEntity(event: MouseEvent): void {
 
 /** Session-owned V24 windows, network refreshes and camera/audio bridge. */
 function startClientUi(): void {
-  const vw = window.innerWidth, vh = window.innerHeight;
-  // El minimapa ampliado ocupa 330 px desde el margen izquierdo de 20 px.
-  const afterMinimap = 20 + 330 + 16;
-  const rects = {
-    // Las ventanas de la izquierda dejan el mapa libre al abrirse por primera vez.
-    population: { x: afterMinimap, y: 96, width: 390, height: 560 },
-    whisper: { x: afterMinimap + 40, y: 140, width: 380, height: 500 },
-    inspector: { x: vw - 414, y: 96, width: 390, height: 580 },
-    settings: { x: vw - 454, y: 140, width: 360, height: 520 },
-    stats: { x: Math.max(24, Math.round((vw - 920) / 2)), y: 88, width: Math.min(920, vw - 48), height: Math.min(720, vh - 160) },
-  };
+  // V30: la rejilla del HUD coloca cada ventana; solo pasa a flotar (y se recuerda) cuando se arrastra.
+  const pages: NotebookPage[] = ['population', 'whisper', 'inspector', 'settings', 'stats'];
   // Ventanas libres solo en escritorio; en móvil rige la hoja única del cuaderno (sin estilos en línea).
   const syncPanels = (): void => {
-    for (const page of Object.keys(rects) as NotebookPage[]) {
+    for (const page of pages) {
       const panel = el(`${page}-drawer`);
       if (mobile()) { panels[page]?.destroy(); delete panels[page]; panel.classList.remove('is-floating'); }
-      else if (!panels[page]) { panel.classList.add('is-floating'); panels[page] = makeFloatingPanel(panel, { id: page, handleSelector: 'header', defaultRect: rects[page] }); }
+      else if (!panels[page]) { panel.classList.add('is-floating'); panels[page] = makeFloatingPanel(panel, { id: page, handleSelector: 'header' }); }
     }
   };
   syncPanels();
@@ -887,7 +880,27 @@ function renderLayers(chipsSustancias = leyendaSustancias(world)): void {
   const summary = el('layers-summary'); summary.hidden = !visibles.size; summary.textContent = activeLayersSummary(visibles);
   const legend = el('heat-legend');
   legend.hidden = !visibles.size && !chipsSustancias;
-  legend.innerHTML = catalogo.filter(layer => visibles.has(layer.id)).map(layer => `<p class="layer-legend-row"><i class="layer-swatch" style="background:${layer.color}"></i><span><strong>${esc(layer.label)}</strong> · ${esc(layer.description)}</span><button type="button" data-remove-layer="${layer.id}" aria-label="Quitar ${esc(layer.label)}">×</button></p>`).join('') + (visibles.size ? '<button type="button" data-action="clear-layers">Limpiar</button>' : '') + chipsSustancias;
+  // V30: la leyenda se pliega; abierta mientras haya capas activas, plegada si solo resume los lotes en vista.
+  const abierta = leyendaAbierta ?? visibles.size > 0;
+  legend.classList.toggle('is-collapsed', !abierta);
+  const titulo = visibles.size ? `Capas · ${visibles.size}` : 'Lotes en vista';
+  legend.innerHTML = `<button type="button" class="legend-toggle" data-action="toggle-legend" aria-expanded="${abierta}">${esc(titulo)}</button><div class="legend-body">`
+    + catalogo.filter(layer => visibles.has(layer.id)).map(layer => `<p class="layer-legend-row"><i class="layer-swatch" style="background:${layer.color}"></i><span><strong>${esc(layer.label)}</strong> · ${esc(layer.description)}</span><button type="button" data-remove-layer="${layer.id}" aria-label="Quitar ${esc(layer.label)}">×</button></p>`).join('') + (visibles.size ? '<button type="button" data-action="clear-layers">Limpiar</button>' : '') + chipsSustancias + '</div>';
+}
+/** `null` mientras la persona no haya plegado o desplegado la leyenda a mano. */
+let leyendaAbierta: boolean | null = null;
+/** V30: menú ≡ de la barra (móvil), cinta plegable en móvil. Nada de esto cambia qué se mide. */
+function wireHudChrome(): void {
+  const top = document.querySelector<HTMLElement>('.game-top'), toggle = el('hud-menu-toggle');
+  const setMenu = (open: boolean): void => { top?.classList.toggle('is-menu-open', open); toggle.setAttribute('aria-expanded', String(open)); };
+  toggle.addEventListener('click', () => setMenu(!top?.classList.contains('is-menu-open')));
+  el('game-actions').addEventListener('click', event => { if ((event.target as HTMLElement).closest('button')) setMenu(false); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && top?.classList.contains('is-menu-open')) { setMenu(false); toggle.focus(); } });
+  el('landscape').addEventListener('pointerdown', () => setMenu(false));
+  el('dvr-bar').addEventListener('click', event => {
+    if (!mobile() || !(event.target as HTMLElement).closest('.dvr-time')) return;
+    el('dvr-bar').classList.toggle('is-unfolded');
+  });
 }
 function toggleLayers(): void {
   const panel = el('layers-popover'); panel.hidden = !panel.hidden;
@@ -898,10 +911,12 @@ function wireClientUi(): void {
   renderLayers();
   el('layers-toggle').addEventListener('click', toggleLayers);
   const layerClick = (event: Event): void => {
+    const plegar = (event.target as HTMLElement).closest<HTMLElement>('[data-action="toggle-legend"]');
+    if (plegar) { leyendaAbierta = plegar.getAttribute('aria-expanded') !== 'true'; renderLayers(); return; }
     const button = (event.target as HTMLElement).closest<HTMLElement>('[data-action="clear-layers"], [data-remove-layer]'); if (!button) return;
     activeLayers = isMapLayerId(button.dataset.removeLayer) ? toggleLayer(activeLayers, button.dataset.removeLayer) : clearLayers(); renderLayers();
   };
-  el('layers-options').addEventListener('change', event => { const id = (event.target as HTMLElement).dataset.layer; if (isMapLayerId(id)) { activeLayers = toggleLayer(activeLayers, id); renderLayers(); } });
+  el('layers-options').addEventListener('change', event => { const id = (event.target as HTMLElement).dataset.layer; if (isMapLayerId(id)) { activeLayers = toggleLayer(activeLayers, id); leyendaAbierta = null; renderLayers(); } });
   el('layers-options').addEventListener('click', layerClick); el('heat-legend').addEventListener('click', layerClick);
   const applyGraphics = (): void => {
     graphicsSettings = sanitizeGraphicsSettings(graphicsSettings);

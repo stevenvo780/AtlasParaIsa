@@ -148,8 +148,12 @@ export function telemetryKpis(world: WorldView | null, esperaCinta = false, nive
       detail: `Paso p95 ${number(runtime?.p95StepMs, 2)} ms · ${number(runtime?.tickHz, 2)} Hz en el estado recibido. Abrir Mundo › Rendimiento.` },
   ];
 }
+/** La cifra de «Vivos» va en la barra; las demás forman la banda secundaria, que se pliega en filas y nunca se recorta. */
 export function renderTelemetry(world: WorldView | null): string {
-  return telemetryKpis(world).map(kpi => `<button type="button" class="hud-kpi${kpi.nav === 'people' ? ' hud-kpi-primary' : ''}" data-hud-nav="${kpi.nav}" title="${esc(kpi.detail)}" aria-label="${esc(`${kpi.label}: ${kpi.value}. ${kpi.summary ?? ''} ${kpi.detail}`)}"><span>${esc(kpi.label)}</span><strong data-hud-value>${esc(kpi.value)}</strong><small data-hud-extra>${esc(kpi.summary ?? '')}</small></button>`).join('');
+  const boton = (kpi: TelemetryKpi): string => `<button type="button" class="hud-kpi${kpi.nav === 'people' ? ' hud-kpi-primary' : ''}" data-hud-nav="${kpi.nav}" title="${esc(kpi.detail)}" aria-label="${esc(`${kpi.label}: ${kpi.value}. ${kpi.summary ?? ''} ${kpi.detail}`)}"><span>${esc(kpi.label)}</span><strong data-hud-value>${esc(kpi.value)}</strong><small data-hud-extra>${esc(kpi.summary ?? '')}</small></button>`;
+  const kpis = telemetryKpis(world);
+  return kpis.filter(kpi => kpi.nav === 'people').map(boton).join('')
+    + `<div class="hud-band">${kpis.filter(kpi => kpi.nav !== 'people').map(boton).join('')}</div>`;
 }
 
 function facts(entries: [string, string | undefined][], ausencia: CausaAusencia = 'no-grabado'): string {

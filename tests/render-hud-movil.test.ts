@@ -36,6 +36,8 @@ test('Móvil, tablet y escritorio: HUD, Vidas, minimapa y salud', { timeout: 120
       const rhythm = page.locator('#world-rhythm');
       if (width === 390) await expect(rhythm).toContainText('cada 5 s'); else await expect(rhythm).toContainText('6,1 pasos/s · más lento');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'sin desborde horizontal');
+      // V30: en móvil las acciones viven tras el menú ≡ de la barra de una fila.
+      if (width === 390) { await expect(page.locator('.game-actions')).toBeHidden(); await page.locator('#hud-menu-toggle').click(); }
       const actions = await page.locator('.game-actions').boundingBox();
       assert.ok(actions && actions.x >= 0 && actions.x + actions.width <= width, `barra de acciones dentro de ${width}px: ${JSON.stringify(actions)}`);
       const logout = await page.locator('#logout-button').boundingBox();
@@ -44,24 +46,26 @@ test('Móvil, tablet y escritorio: HUD, Vidas, minimapa y salud', { timeout: 120
         .filter(b => (b as HTMLElement).offsetParent !== null)
         .map(b => { const r = b.getBoundingClientRect(); return { id: b.id || b.textContent, w: r.width, h: r.height }; })
         .filter(r => r.w < 44 || r.h < 44));
-      if (width === 390) assert.deepEqual(small, [], `objetivos menores de 44 px: ${JSON.stringify(small)}`);
+      if (width === 390) {
+        assert.deepEqual(small, [], `objetivos menores de 44 px: ${JSON.stringify(small)}`);
+        await page.locator('#hud-menu-toggle').click(); await expect(page.locator('.game-actions')).toBeHidden();
+      }
       const minimap = page.locator('#world-minimap');
       const expand = page.locator('#minimap-expand');
       const population = page.locator('#population-drawer');
+      // V30: el móvil abre con el lienzo limpio; «Mapa» muestra el minimapa con un toque.
+      if (width === 390) { await expect(minimap).toBeHidden(); await page.locator('#observe-tool').click(); }
       await expect(minimap).toBeVisible();
+      for (const expanded of [false, true]) {
+        await expect(expand).toHaveAttribute('aria-expanded', String(expanded));
+        if (expanded) break;
+        await expand.click();
+      }
+      await expand.click();
       await page.locator('#population-toggle').click();
       await expect(population).toBeVisible();
-      if (width === 390) {
-        await expect(minimap).toBeHidden();
-      } else {
-        for (const expanded of [false, true]) {
-          await expect(expand).toHaveAttribute('aria-expanded', String(expanded));
-          const [mapBox, drawerBox] = await Promise.all([minimap.boundingBox(), population.boundingBox()]);
-          assert.ok(mapBox && drawerBox && mapBox.x + mapBox.width <= drawerBox.x,
-            `Vidas y minimapa ${expanded ? 'ampliado' : 'normal'} tienen espacio separado a ${width}px`);
-          await expand.click();
-        }
-      }
+      // Vidas ocupa la columna del minimapa: el minimapa se retira en vez de quedar debajo.
+      await expect(minimap).toBeHidden();
       await population.locator('[data-close="population"]').click();
       await expect(minimap).toBeVisible();
       await chip.click();

@@ -503,6 +503,8 @@ export function projectTapeFrame(world: World, runtime: RuntimeStats, instanceId
 
 /** Minimum spacing between live mirror posts while the turbo loop runs uncapped. */
 export const TURBO_MIRROR_MS = 250;
+/** En observación con cinta, las consultas vivas comparten una caché de pared, incluso en turbo. */
+export const OBSERVER_MIRROR_MS = 5000;
 
 export function demografiaDeCinta(world: World) {
   return { poblacion: world.people.length, nacimientos: world.birthCounter, muertes: world.demographyDynamics.deaths };
@@ -765,9 +767,14 @@ async function runSimulation(options: SimWorkerOptions) {
   let observer: ReturnType<typeof createTileObserver> | undefined;
   const turbo = !!options.turbo || options.tickMs === 0;
   const espejoSiempre = options.espejoSiempre ?? process.env.CARTA_ESPEJO_SIEMPRE === '1';
+  const permiteEspejoEspaciado = !!options.observerOnly && !options.agencyEnabled && !espejoSiempre;
+  let errorCinta = false;
+  const espejoEspaciado = () => permiteEspejoEspaciado && !!app?.grabaCinta && !errorCinta;
   let recargaPendiente = false;
   let postedRetired = new WeakSet<Chunk>();
   let lastPostAt = -Infinity;
+  // Las cadencias omitidas no rejuvenecen la caché de observación.
+  let ultimaCadenciaEspejo = -Infinity;
   let lastPulseAt = -Infinity;
   let lastMirrorTick = -1;
   let seqEspejo = 0;
@@ -809,9 +816,10 @@ async function runSimulation(options: SimWorkerOptions) {
   }
   function atenderDemandaSiLista() {
     if (closing || !app || app.failed || app.guardadoEnBarrera || espejosEnVuelo > 0 || !tieneDemanda()) return;
-    if (app.salud().tick <= lastMirrorTick) return;
     const now = performance.now();
-    if (!app.turbo || demandaPuntual || espejoAplazadoPorVuelo || now - lastPostAt >= TURBO_MIRROR_MS) publish(false);
+    if (espejoEspaciado() && now - lastPostAt < OBSERVER_MIRROR_MS) return;
+    if (app.salud().tick <= lastMirrorTick) return;
+    if (!app.turbo || demandaPuntual || espejoAplazadoPorVuelo || now - ultimaCadenciaEspejo >= TURBO_MIRROR_MS) publish(false);
   }
   function publish(forcePost = false) {
     const live = app!;
@@ -821,17 +829,19 @@ async function runSimulation(options: SimWorkerOptions) {
     }
     const now = performance.now();
     const forzado = forcePost || recargaPendiente;
-    const enCadencia = !live.turbo || now - lastPostAt >= TURBO_MIRROR_MS;
     if (!forzado) {
-      const pulsoDebido = !live.turbo || now - lastPulseAt >= TURBO_MIRROR_MS;
-      if (!enCadencia && !demandaPuntual && !espejoAplazadoPorVuelo) {
+      const espaciado = espejoEspaciado();
+      const pulsoDebido = (!live.turbo && !espaciado) || now - lastPulseAt >= TURBO_MIRROR_MS;
+      const pausaDeCache = espaciado && now - lastPostAt < OBSERVER_MIRROR_MS;
+      const enCadencia = !live.turbo || now - ultimaCadenciaEspejo >= TURBO_MIRROR_MS;
+      if (pausaDeCache || !enCadencia && !demandaPuntual && !espejoAplazadoPorVuelo) {
         if (pulsoDebido) emitirPulso(now);
         return;
       }
       if (!tieneDemanda()) {
         // Sin demanda demostrable: evita reunir el mundo y mantiene vivos el reloj y la salud vía pulso ligero.
         espejoAplazadoPorVuelo = false;
-        lastPostAt = now;
+        ultimaCadenciaEspejo = now;
         espejosSinDemanda++;
         if (pulsoDebido) emitirPulso(now);
         return;
@@ -839,7 +849,7 @@ async function runSimulation(options: SimWorkerOptions) {
       if (espejosEnVuelo > 0) {
         // Contrapresión: máximo un espejo rutinario en vuelo; la salud y el reloj siguen llegando por pulso ligero.
         espejoAplazadoPorVuelo = true;
-        lastPostAt = now;
+        ultimaCadenciaEspejo = now;
         espejosEnVueloOmitidos++;
         if (pulsoDebido) emitirPulso(now);
         return;
@@ -855,6 +865,7 @@ async function runSimulation(options: SimWorkerOptions) {
       recargaPendiente = false;
     }
     lastPostAt = now;
+    ultimaCadenciaEspejo = now;
     lastPulseAt = now;
     lastMirrorTick = world.tick;
     const seq = ++seqEspejo;
@@ -924,6 +935,7 @@ async function runSimulation(options: SimWorkerOptions) {
         ...(cpuPersistidor && { cpuPersistidor: Number(cpuPersistidor) }),
       } : undefined,
       onEstadoCinta: error => {
+        errorCinta = error !== null;
         port.postMessage({ type: 'cinta', error });
         if (error) port.postMessage({ type: 'log', level: 'warn', value: { cinta: 'detenida', motivo: error } });
       },

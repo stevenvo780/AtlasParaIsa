@@ -179,8 +179,12 @@ export interface ReadOnlyBackend {
   directory?(): WorldDirectoryResponse;
   whispers?(): WhispersResponse;
   whisper?(request: DivineWhisperRequest, hash: string): Promise<DivineWhisper>;
-  /** Avisa a la pasarela cuántos clientes WS vivos hay conectados (demanda demostrable de espejo). */
-  onClientesWs?(activos: number): void;
+  /** Los sockets del visor pueden anunciar la cinta antes de sumar demanda de espejo. */
+  readonly espejoEspaciado?: boolean;
+  /** En observación, `sinDemanda` cuenta sockets esperando un aviso o reproduciendo la cinta. */
+  onClientesWs?(total: number, sinDemanda: number): void;
+  /** Pide actualizar el espejo compartido tras una consulta explícita que usa su copia en caché. */
+  solicitarEspejo?(): void;
 }
 export type SaludServidor = Salud & { epoca?: number; ultimoTickGuardado?: number };
 
@@ -327,6 +331,7 @@ export const ENLACE_LENTO_MS = 250;
 type ClienteWs = {
   hash: string; alive: boolean; messages: number; window: number; viewport?: Viewport; lastView?: WorldView;
   subscribeMs: number; lastBroadcastAt: number;
+  esperaSuscripcion?: ReturnType<typeof setTimeout>;
   /** Último envío de cualquier mensaje: decide cuándo toca un latido de aplicación. */
   lastSentAt: number;
   /** `null` = cliente sin acuse (pestaña con el cliente anterior): conserva el camino de siempre. */
@@ -348,6 +353,10 @@ const DELTA_MIN_COMPRIMIDO = 2048;
 /** Sin nada que mandar durante este tiempo (y sin `state` en vuelo), el servidor manda un latido.
  * Holgado frente a los 8 s de silencio que tolera `src/client/connection.ts`. */
 export const LATIDO_WS_MS = 3000;
+/** Cadencia que ya anuncia el reproductor DVR al abrir su socket de control. */
+const INTERVALO_WS_CINTA_MS = 3_600_000;
+/** Deja llegar el aviso que el reproductor envía en `onopen`, también en una reconexión. */
+const ESPERA_SUSCRIPCION_WS_MS = 400;
 /** Edad máxima, en pasos, de la vista de reserva cuando nadie mira (ver `renovarReserva` en `createApp`):
  * 10 s a ritmo nominal, por una proyección con la cámara por defecto cada tantos pasos. */
 export const VISTA_RESERVA_PASOS = 100;
@@ -1288,8 +1297,17 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       if (!sessions.sessionValid(client.hash)) { socket.close(4001, 'La sesión terminó.'); continue; }
       // T024 (P1): un cliente suscrito con `intervaloMs` no recibe empujes más seguido que eso.
       if (client.subscribeMs && now - client.lastBroadcastAt < client.subscribeMs) continue;
+      if (gateway?.espejoEspaciado && client.esperaSuscripcion) continue;
       sendView(socket);
     }
+  }
+  function notificarClientesWs() {
+    if (!gateway?.onClientesWs) return;
+    let sinDemanda = 0;
+    for (const client of clients.values()) {
+      if (client.esperaSuscripcion || client.subscribeMs === INTERVALO_WS_CINTA_MS) sinDemanda++;
+    }
+    gateway.onClientesWs(clients.size, sinDemanda);
   }
   function sendView(socket: WebSocket) {
     const client = clients.get(socket); if (!client) return;
@@ -1933,6 +1951,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
             try { viewport = normalizeViewport({ x: Number(url.searchParams.get('x')), y: Number(url.searchParams.get('y')), width: Number(url.searchParams.get('width')), height: Number(url.searchParams.get('height')) }); }
             catch { throw new HttpError(400, 'Ventana de cámara no válida.'); }
           }
+          gateway?.solicitarEspejo?.();
           // Sin comprimir pesaba 0,45–1,4 MB y el cliente lo aborta a los 10 s: por un enlace lento
           // la reconexión fallaba en bucle. gzip lo deja ~8× menor y corre en el threadpool.
           if (!aceptaGzip(req)) { armarGraciaCarga(); return json(res, 200, view(viewport)); }
@@ -1991,7 +2010,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
           return res.end(r.cuerpo);
         }
         // V24: discovered-terrain minimap and global directory (whole world, never clipped to a camera).
-        if (req.method === 'GET' && url.pathname === '/api/worldmap') {
+        if (req.method === 'GET' && (url.pathname === '/api/worldmap' || url.pathname === '/api/world/map')) {
           if (gateway && !gateway.worldmap) throw new HttpError(404, 'Ruta no encontrada.');
           return jsonCacheable(req, res, 200, gateway ? gateway.worldmap!() : worldmapDirecto());
         }
@@ -2060,16 +2079,27 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       const hash = authorized(req);
       if (clients.size >= 12) throw new HttpError(429, 'Demasiadas conexiones.');
       ws.handleUpgrade(req, socket, head, client => {
-        clients.set(client, { hash, alive: true, messages: 0, window: Date.now(), subscribeMs: 0, lastBroadcastAt: 0, lastSentAt: Date.now(),
+        const info: ClienteWs = { hash, alive: true, messages: 0, window: Date.now(), subscribeMs: 0, lastBroadcastAt: 0, lastSentAt: Date.now(),
           ...(solicitud.viewport ? { viewport: solicitud.viewport } : {}),
-          flujo: solicitud.acuse ? { enVuelo: null, pendiente: false, enviados: 0, aplazados: 0, acuses: 0, ultimoAcuseMs: null, ultimoEnlaceMs: null, comprimir: compresion !== 'nunca', rapidos: 0, lentos: 0 } : null, delta: null });
-        gateway?.onClientesWs?.(clients.size);
+          flujo: solicitud.acuse ? { enVuelo: null, pendiente: false, enviados: 0, aplazados: 0, acuses: 0, ultimoAcuseMs: null, ultimoEnlaceMs: null, comprimir: compresion !== 'nunca', rapidos: 0, lentos: 0 } : null, delta: null };
+        if (gateway?.espejoEspaciado) {
+          info.esperaSuscripcion = setTimeout(() => {
+            info.esperaSuscripcion = undefined;
+            notificarClientesWs();
+          }, ESPERA_SUSCRIPCION_WS_MS);
+          info.esperaSuscripcion.unref();
+        }
+        clients.set(client, info);
+        notificarClientesWs();
         client.on('error', () => client.terminate());
         client.on('pong', () => { const info = clients.get(client); if (info) info.alive = true; });
-        client.on('close', () => { clients.delete(client); gateway?.onClientesWs?.(clients.size); });
+        client.on('close', () => {
+          clearTimeout(info.esperaSuscripcion);
+          clients.delete(client);
+          notificarClientesWs();
+        });
         client.on('message', async (data, binary) => {
           try {
-            const info = clients.get(client)!;
             // Cualquier mensaje prueba que el par vive: el pong puede venir detrás de un `state` grande.
             info.alive = true;
             if (!sessions.sessionValid(hash)) { client.close(4001, 'La sesión terminó.'); return; }
@@ -2099,6 +2129,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
               if (req.viewport) { try { info.viewport = normalizeViewport(req.viewport); } catch { throw new HttpError(400, 'Ventana de cámara no válida.'); } }
               if (info.delta) { info.delta.prev = null; info.delta.buffer = []; info.delta.needFull = true; }
               if (info.flujo) info.flujo.enVuelo = null;
+              gateway?.solicitarEspejo?.();
               sendView(client); return;
             }
             if (parsed?.type === 'viewport') {
@@ -2106,6 +2137,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
               if (info.delta) { info.delta.prev = null; info.delta.needFull = true; }
               // Con acuse, si hay un `state` en vuelo esto solo lo apunta: al llegar el acuse sale uno
               // con la cámara más reciente, por muchas que hayan llegado entretanto.
+              gateway?.solicitarEspejo?.();
               sendView(client); return;
             }
             // T036(h): one inhabitant's biography at a time, read-only; the snapshot no longer carries it.
@@ -2126,6 +2158,9 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
               // Modo ligero móvil (P1): el cliente pide una cadencia más espaciada; 1000 ms es el piso.
               if (typeof parsed.intervaloMs !== 'number' || !Number.isFinite(parsed.intervaloMs) || parsed.intervaloMs < 0) throw new HttpError(400, 'Intervalo de suscripción no válido.');
               info.subscribeMs = Math.max(1000, Math.floor(parsed.intervaloMs));
+              clearTimeout(info.esperaSuscripcion);
+              info.esperaSuscripcion = undefined;
+              notificarClientesWs();
               return;
             }
             if (!parsed || parsed.type !== 'gesture') throw new HttpError(400, 'Mensaje desconocido.');

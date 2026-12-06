@@ -77,9 +77,14 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
   let ultimoRuntime: RuntimeStats | undefined;
   let ultimoRespaldo: unknown;
   let ultimaTraza: TrazaObservador = { vistasMotor: 0, pulsos: 0, espejos: 0, espejosSinDemanda: 0, espejosEnVueloOmitidos: 0, enVuelo: 0 };
-  let visoresWs = 0;
+  let clientesWs = 0;
+  let clientesSinDemanda = 0;
   let suscriptoresEspejo = 0;
-  let ultimaDemandaHttp = -Infinity;
+  let ultimaSolicitudEspejo = -Infinity;
+  let actualizacionSolicitada = false;
+  const espejoSiempre = options.espejoSiempre ?? process.env.CARTA_ESPEJO_SIEMPRE === '1';
+  const espejoEspaciado = () => !!(options.observerOnly && !options.agencyEnabled && !espejoSiempre && mirror?.grabaCinta && !errorCinta);
+  const visoresWs = () => espejoEspaciado() ? clientesWs - clientesSinDemanda : clientesWs;
   let closing = false, started = !options.manual, isReady = false;
   let nextId = 0;
   const calls = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
@@ -100,13 +105,16 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
     try { worker.postMessage(mensaje); } catch { /* el worker ya se cerró */ }
   }
   function sincronizarDemanda(solicitarEspejo: boolean) {
-    enviarControl({ type: 'demanda', visoresWs, suscriptoresEspejo, ...(solicitarEspejo ? { solicitarEspejo: true } : {}) });
+    enviarControl({ type: 'demanda', visoresWs: visoresWs(), suscriptoresEspejo, ...(solicitarEspejo ? { solicitarEspejo: true } : {}) });
   }
-  function marcarDemandaHttp() {
+  function solicitarEspejo() {
     if (!isReady || !started || closing || fatal || workerExited) return;
+    const espaciado = espejoEspaciado();
+    if (espaciado && actualizacionSolicitada) return;
     const ahora = performance.now();
-    if (ahora - ultimaDemandaHttp < TURBO_MIRROR_MS) return;
-    ultimaDemandaHttp = ahora;
+    if (ahora - ultimaSolicitudEspejo < TURBO_MIRROR_MS) return;
+    ultimaSolicitudEspejo = ahora;
+    actualizacionSolicitada = espaciado;
     sincronizarDemanda(true);
   }
   events.on('newListener', (nombre: string | symbol) => {
@@ -121,7 +129,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
   }
   function worldmap(): WorldMapResponse {
     const current = loadedMirror();
-    marcarDemandaHttp();
+    solicitarEspejo();
     // Chunks archived before this process started are discovered terrain too: read once, in bounded turns.
     if (archive) atlas.fillFromArchive(archive, current.view.tick);
     if (worldmapCache?.mirror === current && worldmapCache.version === atlas.version) return worldmapCache.value;
@@ -135,13 +143,13 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
   /** The mirror carries the FULL population (it is never clipped to a camera): the directory is global. */
   function directory(): WorldDirectoryResponse {
     const current = loadedMirror();
-    marcarDemandaHttp();
+    solicitarEspejo();
     if (directoryCache?.mirror !== current) directoryCache = { mirror: current, value: buildWorldDirectory(current.view) };
     return directoryCache.value;
   }
   function whispers(): WhispersResponse {
     const current = loadedMirror();
-    marcarDemandaHttp();
+    solicitarEspejo();
     if (whispersCache?.mirror !== current)
       whispersCache = { mirror: current, value: { tick: current.view.tick, whispers: (current.view.whispers ?? []).map(w => ({ ...w })) } };
     return whispersCache.value;
@@ -206,7 +214,6 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
   }
   function view(viewport?: Viewport): WorldView {
     if (!mirror) throw new HttpError(503, 'El mundo todavía está cargando.');
-    marcarDemandaHttp();
     const v = normalizeViewport(viewport), source = mirror.view;
     const tiles: Tile[] = [], chunks = new Map<string, Chunk>();
     const places = new Map(source.places.map(p => [p.id, p]));
@@ -244,6 +251,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
       technology: source.technology && { ...source.technology, items: source.technology.items.filter(i => visibleIds.has(i.ownerId)),
         ...(source.technology.knowledge ? { knowledge: source.technology.knowledge.filter(k => visibleIds.has(k.actorId)) } : {}) },
       regionesVivas: clavesVivasEn({ chunks: activeKeys }, v),
+      ...(espejoEspaciado() && ultimoRuntime && medicion.salud.epoca === mirror.salud.epoca && { performance: ultimoRuntime }),
       ...((fatal || simulationPaused || mirror.failed) ? { paused: true, pauseReason: 'El mundo está en pausa. Se muestra el último paso completo.' } : {}) };
   }
   const backend: ReadOnlyBackend = {
@@ -273,13 +281,17 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
     },
     person: id => rpc('personDetail', id),
     recipe: id => rpc('recipeDetail', id),
-    regions: () => { marcarDemandaHttp(); return { tick: mirror?.view.tick ?? 0, regionesVivas: Object.keys(activeKeys) }; },
+    regions: () => { solicitarEspejo(); return { tick: mirror?.view.tick ?? 0, regionesVivas: Object.keys(activeKeys) }; },
     motor: () => !simulationPaused && !fatal ? ultimoMotor ?? mirror?.motor : undefined,
     worldmap, directory, whispers,
-    onClientesWs(activos: number) {
-      const previo = visoresWs;
-      visoresWs = Math.max(0, activos);
-      sincronizarDemanda(previo === 0 && visoresWs > 0);
+    solicitarEspejo,
+    get espejoEspaciado() { return espejoEspaciado(); },
+    onClientesWs(total: number, sinDemanda: number) {
+      const previo = visoresWs();
+      clientesWs = total;
+      clientesSinDemanda = sinDemanda;
+      const actual = visoresWs();
+      if (previo !== actual) sincronizarDemanda(!espejoEspaciado() && previo === 0 && actual > 0);
     },
     whisper: async (request: DivineWhisperRequest, hash: string): Promise<DivineWhisper> => {
       if (!valid(hash)) throw new HttpError(401, 'La sesión terminó.');
@@ -327,7 +339,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
         tapeTopeBytes: options.tapeTopeBytes, tapeSinCreditoMs: options.tapeSinCreditoMs,
         turboSaveIntervalMs: options.turboSaveIntervalMs,
         observerOnly: options.observerOnly, agencyEnabled: options.agencyEnabled,
-        espejoSiempre: options.espejoSiempre } satisfies SimWorkerOptions } });
+        espejoSiempre } satisfies SimWorkerOptions } });
   let workerExited = false;
   const limpiarSesiones = setInterval(() => podarSesiones(sessions, validSessionHashes), 60_000);
   limpiarSesiones.unref();
@@ -393,6 +405,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
         events.emit('pulso', pulse.salud.tick);
       } else if (message.type === 'mirror') {
         const update = message as MirrorUpdate;
+        actualizacionSolicitada = false;
         // La salud no espera a que se reconstruya la proyección, que puede ocupar muchas vueltas.
         medicion = { salud: update.salud, saludMedidaEn: update.saludMedidaEn };
         ultimoMotor = update.motor;
@@ -412,7 +425,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
             }
             archive = new Store(options.worldPath, { readOnly: true });
             isReady = true;
-            if (visoresWs > 0 || suscriptoresEspejo > 0) sincronizarDemanda(false);
+            if (visoresWs() > 0 || suscriptoresEspejo > 0) sincronizarDemanda(false);
             readyResolve();
             if (started) void rpc('start').catch(fail);
           } else { isReady = true; readyResolve(); }
@@ -422,7 +435,9 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
         simulationPaused = true;
         if (mirror) transport.broadcast();
       } else if (message.type === 'cinta') {
+        const previo = visoresWs();
         errorCinta = typeof message.error === 'string' ? message.error : undefined;
+        if (previo !== visoresWs()) sincronizarDemanda(false);
       } else if (message.type === 'log') {
         if (options.deployment) {
           const log = message.level === 'warn' ? console.warn : console.info;

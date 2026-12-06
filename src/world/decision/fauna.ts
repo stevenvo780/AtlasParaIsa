@@ -326,9 +326,8 @@ export const decisionVacia = (): DecisionFaunaV23 => ({
   accion: 'rest', tx: 0, ty: 0, razon: '', presa: -1, presaUid: 0, pareja: 0, huyeDe: 0, miedo: 0, habituacion: 0,
 });
 
-/** ¿Le rinde más un kg de carne que uno de pasto? Los dos pasan por la misma boca (`TASA_INGESTA`·masa^0,75 kg/tick), así
- * que la dieta la decide lo que su κ saca de cada kg, no cuánto alimento haya: la carne da su fracción `carnivoria` y el
- * pasto la complementaria (la misma convención que pastar y cazar). */
+/** ¿Le rinde más un kg de carne que uno de pasto? La dieta compara lo que su κ saca de cada kg: la carne da su fracción
+ * `carnivoria` y el pasto la complementaria (la misma convención que pastar y cazar). */
 export const prefiereCarne = (carnivoria: number, jPorKgCarne: number, jPorKgPasto: number): boolean =>
   sat01(carnivoria) * jPorKgCarne > (1 - sat01(carnivoria)) * jPorKgPasto;
 

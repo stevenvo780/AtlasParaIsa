@@ -22,7 +22,7 @@ import type { Violacion } from './invariantes.js';
 import { crearPlantilla } from './materia/copiar.js';
 import { reparto } from './materia/romper.js';
 import {
-  basalJ, beber, celdaDeMuerte, concebir, costeGestacionJ, crecer, depositar, extraer, fundarCuerpo, funcionVitalFauna,
+  apetitoDeTejidoFauna, basalJ, beber, celdaDeMuerte, concebir, costeGestacionJ, crecer, depositar, extraer, fundarCuerpo, funcionVitalFauna,
   gestar, herir, ingerirSelecto, lotesDe, masaDe, metabolizar, morir, pagar, parir, plantillaDe, reservaJ, vistaCuerpo,
   type CausaDesgasteFauna,
 } from './materia/cuerpo.js';
@@ -41,7 +41,7 @@ import { faunaRegistrada } from './soa/organismos-mundo.js';
 import { count } from './statistics.js';
 
 // ── Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí ─────────────────────
-import { TASA_INGESTA, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL, TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA } from '../shared/naturaleza.js';
+import { TASA_INGESTA, TASA_PASTOREO, EXPONENTE_PASTOREO, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL, TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA } from '../shared/naturaleza.js';
 export { TASA_INGESTA, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL, TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA };
 
 /** Las seis plantillas fundadoras: genes de partida y masa adulta en kg. El índice es el linaje (`Plantilla.linaje`), en
@@ -354,7 +354,10 @@ function aguaVecina(c: CtxLeyMateria, e: Estado, cols: Campos, x: number, y: num
   const terreno = c.terreno, dueno = terreno.duenoChunk[terreno.chunkDe(celda)];
   for (const [dx, dy] of VECINAS) {
     const v = c.terreno.celda(x + dx, y + dy);
-    if (v >= 0 && terreno.duenoChunk[terreno.chunkDe(v)] === dueno) agua = Math.max(agua, aguaPotable(c, e, cols, v));
+    if (v >= 0 && terreno.duenoChunk[terreno.chunkDe(v)] === dueno) {
+      agua = Math.max(agua, aguaPotable(c, e, cols, v));
+      if (propia(c, v) && cols.terreno?.[v] === T_AGUA) agua = Math.max(agua, aguaAbierta(c, e, v));
+    }
   }
   e.aguaVecina.set(celda, agua);
   return agua;
@@ -456,6 +459,8 @@ function prepararYo(c: CtxLeyMateria, f: Fila): void {
   vistaCuerpo(c, cu, v);
   yo.uid = a.uid ?? 0; yo.x = a.x; yo.y = a.y; yo.masa = v.masa; yo.genoma = fa.genoma;
   yo.hambre = v.hambre; yo.sed = v.sed; yo.reservaRel = v.energia; yo.reservaJ = reservaJ(c, cu);
+  // Una cría con energía disponible sigue necesitando proteína para formar tejido.
+  yo.hambre = Math.max(yo.hambre, (1 - v.sed) * apetitoDeTejidoFauna(c, cu));
   yo.habituacion = fa.habituacion; yo.sobresalto = sobresaltoActual(fa, c.tick);
   const vt = c.materia.vista(cu.tejido);
   yo.jPorKgCarne = vt.masa > 0 ? vt.energia / vt.masa : 0;
@@ -467,7 +472,7 @@ function prepararYo(c: CtxLeyMateria, f: Fila): void {
     f.fertil = !g && provision > 0 && yo.reservaJ >= provision;
     if (provision > 0) yo.hambre = Math.max(yo.hambre, 1 - yo.reservaJ / provision);
     // Buscar también los átomos que faltan: el combustible por sí solo no sintetiza al embrión.
-    if (g) yo.hambre = Math.max(yo.hambre, pendiente);
+    if (g) yo.hambre = Math.max(yo.hambre, pendiente * (1 - v.sed));
   }
   yo.fertil = f.fertil;
 }
@@ -509,7 +514,7 @@ function morder(c: CtxLeyMateria, f: Fila, presa: Ref): void {
 function comer(c: CtxLeyMateria, e: Estado, f: Fila, celda: number, rol: Rol, tope: number): number {
   const cu = f.animal.cuerpo!, masa = f.vista.masa;
   let libre = Math.min(tope, CAPACIDAD_DIGESTIVO * masa - c.materia.vista(cu.digestivo).masa);
-  let boca = TASA_INGESTA * masa ** 0.75;
+  let boca = rol === Rol.Vida ? TASA_PASTOREO * masa ** EXPONENTE_PASTOREO : TASA_INGESTA * masa ** 0.75;
   if (!(libre > 0)) return 0;
   if (rol === Rol.Vida) {
     const vida = lotesDeCelda(c, celda, e.lotes).vida;
@@ -543,6 +548,10 @@ function beberAqui(c: CtxLeyMateria, e: Estado, f: Fila, celda: number, tope: nu
     if (!propia(c, v)) continue;
     const agua = lotesDeCelda(c, v, e.lotes).agua;
     if (agua !== REF_NULA) bebido += beber(c, cu, agua, kg - bebido);
+    if (bebido < kg && campos(c, e).terreno?.[v] === T_AGUA) {
+      const abierta = aguaAbiertaDeCelda(c, v);
+      if (abierta !== REF_NULA) bebido += beber(c, cu, abierta, kg - bebido);
+    }
   }
   if (bebido > 0) c.mundo.animalDynamics.waterConsumed += bebido;
 }

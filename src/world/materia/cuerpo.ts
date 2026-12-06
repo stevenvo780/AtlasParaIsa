@@ -24,7 +24,7 @@ import { DEMOGRAPHY_TICKS_PER_DAY } from '../../shared/demography.js';
 import type { SustanciaId } from '../../shared/materia.js';
 import {
   ABSORCION_AGUA, AGUA_OBJETIVO_KG_KG, BASAL_J_KG_TICK, CAPACIDAD_ATOMO, CAPACIDAD_GAS_KG, CONDUCTANCIA_PIEL_MAX,
-  CONDUCTANCIA_PIEL_MIN, ELEMENTOS, ETA, FRACCION_EVAPORATIVA, FRACCION_O2_REFERENCIA, G_SINTESIS, KAPPA0, KAPPA_HUMANA,
+  CONDUCTANCIA_PIEL_MIN, ELEMENTOS, ESCALA_SINTESIS_FAUNA, ETA, FRACCION_EVAPORATIVA, FRACCION_O2_REFERENCIA, G_SINTESIS, KAPPA0, KAPPA_HUMANA,
   LINAJE_HUMANO, M0, MASA_ADULTA_HUMANA, NE, NU, R, REPARTO_AGUA_TUBO, RESERVA_OBJETIVO_J_KG, TRANSITO_TICKS, TROUTON_J,
   T_CUERPO, UNIDAD_HUMANA, VENTILACION, VIDA_EXPONENTE, VIDA_L0,
 } from '../../shared/naturaleza.js';
@@ -929,7 +929,8 @@ export function crecer(c: CtxLeyMateria, cuerpo: Cuerpo, dt: number, medir = tru
   reponer(c, cuerpo, p, dt, edadActiva);
   const tiene = masaLote(c, cuerpo.tejido) / (d.masaMg * MG), falta = p.masaAdulta / (d.masaMg * MG) - tiene;
   if (falta > 0) {
-    const max = Math.min(falta, G_SINTESIS * tiene * dt);
+    const ritmo = edadActiva === undefined ? G_SINTESIS : ritmoFauna(d);
+    const max = Math.min(falta, ritmo * tiene * dt);
     if (edadActiva !== undefined) sintetizarFauna(c, cuerpo, p, cuerpo.tejido, max, edadActiva);
     else {
       const sintetizarTejido = p === humanas.get(c.globales.registro) ? sintetizarTejidoHumano : sintetizar;
@@ -942,12 +943,25 @@ export function crecer(c: CtxLeyMateria, cuerpo: Cuerpo, dt: number, medir = tru
 
 // ── Comer y beber ────────────────────────────────────────────────────────────────────────────────────────
 
-function unidadesEnTransito(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla): number {
+const ritmoFauna = (datos: Datos): number => Math.min(G_SINTESIS, ESCALA_SINTESIS_FAUNA / datos.escalaSenescencia);
+
+function unidadesEnTransito(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, ritmo = G_SINTESIS): number {
   const masa = masaLote(c, cuerpo.tejido);
-  const crecerKg = Math.max(0, Math.min(p.masaAdulta - masa, G_SINTESIS * masa * TRANSITO_TICKS));
+  const crecerKg = Math.max(0, Math.min(p.masaAdulta - masa, ritmo * masa * TRANSITO_TICKS));
   const g = cuerpo.gestacion;
   const gestarKg = g ? Math.max(0, Math.min(p.m0 - masaLote(c, g.embrion), G_SINTESIS * p.m0 * TRANSITO_TICKS)) : 0;
   return Math.floor((crecerKg + gestarKg) / (datosDe(c, p).masaMg * MG));
+}
+
+/** Hambre de proteína para el tejido y el embrión que pueden crecer durante un tránsito. */
+export function apetitoDeTejidoFauna(c: CtxLeyMateria, cuerpo: Cuerpo): number {
+  const p = plantillaDe(c, cuerpo), unidades = unidadesEnTransito(c, cuerpo, p, ritmoFauna(datosDe(c, p)));
+  if (unidades <= 0) return 0;
+  const { proteina } = entorno.sustancias(c);
+  const entrada = p.sintesis.entradas.find(t => t.id === proteina);
+  if (!entrada) return 0;
+  const a = c.materia, hay = a.cuantos(cuerpo.digestivo, proteina) + a.cuantos(cuerpo.reserva, proteina);
+  return clamp01(1 - hay / (unidades * entrada.nu));
 }
 
 /** Fracción del nutriente estructural que falta para el tejido que puede formarse durante un tránsito del tubo. */

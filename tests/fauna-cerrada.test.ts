@@ -3,13 +3,18 @@ import assert from 'node:assert/strict';
 import {
   AREA_CELDA, GEN, decisionVacia, elegirFaunaV23, prefiereCarne, type AgenteVisto, type CeldaVista, type PercepcionFaunaV23, type YoFauna,
 } from '../src/world/decision/fauna.js';
-import { FUNDADORES, genomaFundador, golpearAnimal, leyFauna } from '../src/world/ley-fauna.js';
-import { TASA_INGESTA } from '../src/shared/naturaleza.js';
+import { FUNDADORES, genomaFundador, golpearAnimal, leyFauna, plantillaFauna } from '../src/world/ley-fauna.js';
+import {
+  AGUA_CORPORAL, CAPACIDAD_DIGESTIVO, EXPONENTE_PASTOREO, G_SINTESIS, MADUREZ_MASA, SALUD_FERTIL,
+  TASA_BEBER, TASA_INGESTA, TASA_PASTOREO, VIDA_EXPONENTE, VIDA_L0,
+} from '../src/shared/naturaleza.js';
 import { balanceConservacion, paramsDeEncender } from '../scripts/lab/encender.mjs';
-import { createWorld, stepWorld } from '../src/world/index.js';
-import { masaDe } from '../src/world/materia/cuerpo.js';
+import { createWorld, stepWorld, TICKS_PER_DAY } from '../src/world/index.js';
+import { beber, crecer, funcionVitalFauna, fundarCuerpo, ingerirSelecto, masaDe, metabolizar, vistaCuerpo } from '../src/world/materia/cuerpo.js';
+import { lotesDeCelda, sustanciasDe } from '../src/world/materia/ley-mundo.js';
 import { Rol } from '../src/world/materia/tipos.js';
 import { ctxMateriaDe } from '../src/world/motor/acceso.js';
+import { duenoSi } from '../src/world/motor/contexto.js';
 import { DATO_GOLPEAR } from '../src/world/motor/contratos.js';
 
 // ── La dieta: lo que rinde cada kg que pasa por la boca ───────────────────────────────────────────────────────
@@ -79,3 +84,55 @@ test('un mordisco arranca como mucho la boca de quien muerde y el trozo cae en s
   if (celdaCazador >= 0) assert.ok(cadaveres() - enCelda > 0, 'el trozo queda donde está quien muerde');
   assert.equal(balanceConservacion(mundo)?.ok, true);
 });
+
+for (const [nombre, linaje] of [['liebre', 0], ['ciervo', 1]] as const) {
+  test(`una cría de ${nombre} alcanza la madurez con pasto y agua debitados`, () => {
+    const mundo = createWorld(71002, paramsDeEncender({ regimen: 'abierto', hasta: 'fauna' }));
+    stepWorld(mundo);
+    const c = ctxMateriaDe(mundo), { H2O, proteina } = sustanciasDe(c);
+    const genoma = genomaFundador(linaje), p = plantillaFauna(c, genoma, linaje);
+    const cria = fundarCuerpo(c, p.id, p.m0, 1, 1);
+    const termica = { pelaje: genoma[GEN.pelaje]!, acuatico: false, oxidacion: { respiracion: 0, basal: 0 } };
+    const lotes = { suelo: -1, agua: -1, vida: -1, aire: -1 };
+    const pasturas: number[] = [];
+    let celda = -1;
+    for (const t of mundo.tiles) {
+      const k = c.terreno.celda(t.x, t.y);
+      if (k < 0) continue;
+      const { vida } = lotesDeCelda(c, k, lotes);
+      if (vida < 0 || c.materia.cuantos(vida, proteina) <= 100) continue;
+      if (celda < 0) celda = k;
+      pasturas.push(vida);
+    }
+    assert.ok(celda >= 0);
+    // Hay acceso continuo a vegetación del terreno y a un tanque de agua finito, declarado en el libro de la prueba.
+    const agua = c.materia.nuevo(Rol.Agua, -1, 0), aguaInicial = 10_000_000;
+    c.materia.fuente(agua, Float64Array.of(H2O, aguaInicial), c.libro);
+    const escalaVida = VIDA_L0 * p.masaAdulta ** VIDA_EXPONENTE;
+    // La longevidad de referencia integra el desgaste cuadrático hasta perder la mitad de la proteína, sin reparación.
+    const vida = Math.log(p.masaAdulta / p.m0) / G_SINTESIS + Math.cbrt(3 * Math.log(2)) * escalaVida;
+    const vista = { hambre: 0, sed: 0, energia: 0, salud: 0, masa: 0, carga: 0, T: 0 };
+    let edad = 0, pastura = 0, comido = 0;
+    while (edad < vida * 0.35) {
+      // La sonda ejecuta solo el cuerpo, por lo que reserva su arena explícitamente en vez de avanzar las otras leyes.
+      if (edad % (TICKS_PER_DAY / 5) === 0) duenoSi(mundo)?.reservarMateria(0);
+      vistaCuerpo(c, cria, vista);
+      const libre = CAPACIDAD_DIGESTIVO * vista.masa - c.materia.vista(cria.digestivo).masa;
+      const fuente = pasturas[pastura];
+      if (fuente !== undefined && libre > 0) {
+        comido += ingerirSelecto(c, cria, fuente, Math.min(libre, TASA_PASTOREO * vista.masa ** EXPONENTE_PASTOREO));
+        if (c.materia.cuantos(fuente, proteina) < 30) pastura++;
+      }
+      if (vista.sed > 0.05) beber(c, cria, agua, Math.min(TASA_BEBER * vista.masa ** 0.75, vista.sed * vista.masa * AGUA_CORPORAL));
+      metabolizar(c, cria, celda, 1, edad, termica);
+      crecer(c, cria, 1, false, ++edad);
+      if (!funcionVitalFauna(c, cria)) break;
+      if (c.materia.vista(cria.tejido).masa >= MADUREZ_MASA * p.masaAdulta && vista.salud >= SALUD_FERTIL) break;
+    }
+    assert.ok(funcionVitalFauna(c, cria));
+    assert.ok(c.materia.vista(cria.tejido).masa >= MADUREZ_MASA * p.masaAdulta);
+    assert.ok(edad / vida >= 0.2 && edad / vida <= 0.35, `madurez al ${(100 * edad / vida).toFixed(1)} % de la vida`);
+    assert.ok(comido > 0 && c.materia.cuantos(agua, H2O) < aguaInicial);
+    assert.equal(balanceConservacion(mundo)?.ok, true);
+  });
+}

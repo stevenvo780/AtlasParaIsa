@@ -275,6 +275,9 @@ test('el embrión sigue creciendo aunque consuma el último precursor disponible
   assert.ok(madre?.cuerpo && madre.fauna && otro?.uid);
   const cuerpo = madre.cuerpo;
   concebir(c, cuerpo, { genoma: madre.fauna.genoma, otro: otro.uid, inicio: c.tick });
+  // La ración de esta prueba es una sola unidad, aunque la madre haya pastado durante la preparación.
+  const racionPrevia = c.materia.nuevo(Rol.Objeto, -1, 0);
+  c.materia.moverParte(cuerpo.digestivo, racionPrevia, { parte: Parte.Todo, esp: 0, cuantos: 0, kappa: null });
   for (const { id, nu } of plantillaDe(c, cuerpo).partes) {
     assert.equal(c.materia.moverParte(cuerpo.tejido, cuerpo.digestivo, { parte: Parte.Exacta, esp: id, cuantos: nu, kappa: null }), nu);
   }

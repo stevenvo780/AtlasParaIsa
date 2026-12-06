@@ -497,3 +497,45 @@ test('V30: el borde con lo no descubierto se trama en trozos con origen positivo
     }
   } finally { await browser.close(); await server.close(); }
 });
+
+test('V30: el ráster en caché de una obra en montaje conserva todo el andamio (paridad con el dibujo directo)', { timeout: 60_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium absent: cached structure parity not run.'); return; }
+  const server = await createServer();
+  await server.listen(); const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 320, height: 240 }, reducedMotion: 'reduce' });
+    await page.addInitScript('window.__name = value => value');
+    await page.route('**/__obra_test.html', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="margin:0"><canvas style="width:320px;height:240px"></canvas></body>' }));
+    await page.goto(new URL('__obra_test.html', server.resolvedUrls!.local[0]).href);
+    const result = await page.evaluate(async () => {
+      const rutaPaisaje = '/src/client/landscape.ts', rutaArte = '/src/client/structure-art.ts';
+      const { Landscape } = await import(/* @vite-ignore */ rutaPaisaje);
+      const { paintStructureOverview, paintStructureFromPieces, ANDAMIO } = await import(/* @vite-ignore */ rutaArte);
+      const renderer = new Landscape(document.querySelector('canvas')!, () => {});
+      // Tres casillas y una sola pieza colocada en la primera: el andamio abarca las tres.
+      const obra = { id: 'montaje', x: 3, y: 4, blueprintId: 'b1', name: 'Refugio', components: ['frame', 'roof'], condition: .9,
+        water: 0, food: 0, uses: 0, builtAt: 1, builderId: 'p1', cells: [{ x: 3, y: 4 }, { x: 4, y: 4 }, { x: 5, y: 4 }],
+        piezas: [{ x: 3, y: 4, rol: 'pieza', forma: 1, principal: 5, masa: 2, T: 290 }],
+        faseObra: { terminada: false, pendientes: [{ x: 4, y: 4 }, { x: 5, y: 4 }] } };
+      const color = () => 'rgb(136,128,120)';
+      const pixeles = (pintar: (g: CanvasRenderingContext2D) => void) => {
+        const c = document.createElement('canvas'); c.width = 96; c.height = 64; const g = c.getContext('2d')!;
+        g.translate(-3 * 16 + 16, -4 * 16 + 32); pintar(g); return Array.from(g.getImageData(0, 0, 96, 64).data);
+      };
+      const out: Record<string, { iguales: boolean; andamio: number }> = {};
+      for (const [nombre, vista] of [['panorama', paintStructureOverview], ['detalle', paintStructureFromPieces]] as const) {
+        const directo = pixeles(g => vista(g, obra, color, undefined, false, renderer.atomosSustancia));
+        const enCache = pixeles(g => renderer.drawObraMaterial(g, obra, vista, color, undefined, false));
+        // Poste del andamio en la casilla opuesta (x = 5): debe estar en los dos.
+        const posteX = (5 + 1) * 16 - 2 - (3 * 16 - 16);
+        let andamio = 0; for (let y = 0; y < 64; y++) if (enCache[(y * 96 + posteX) * 4 + 3]! > 0) andamio++;
+        out[nombre] = { iguales: directo.every((v, i) => Math.abs(v - enCache[i]!) <= 2), andamio };
+      }
+      return { out, ANDAMIO };
+    });
+    for (const [nombre, r] of Object.entries(result.out)) {
+      assert.ok(r.iguales, `${nombre}: el ráster en caché pinta lo mismo que el dibujo directo`);
+      assert.ok(r.andamio >= 8, `${nombre}: el poste opuesto del andamio sigue en la caché (${r.andamio} px)`);
+    }
+  } finally { await browser.close(); await server.close(); }
+});

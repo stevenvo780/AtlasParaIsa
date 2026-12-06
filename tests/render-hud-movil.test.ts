@@ -114,3 +114,25 @@ test('Móvil, tablet y escritorio: HUD, Vidas, minimapa y salud', { timeout: 120
     }
   } finally { await browser?.close(); await server?.close(); }
 });
+
+test('cerrar sesión retira las escuchas del HUD: cruzar 760 px después no lanza errores', { timeout: 60_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium absent: HUD listener lifecycle not checked.'); return; }
+  const server = await createServer(); await server.listen(); const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(e.message));
+    let authenticated = true;
+    await page.route('**/api/session', r => r.fulfill({ json: { authenticated } }));
+    await page.route('**/api/logout', r => { authenticated = false; return r.fulfill({ json: { ok: true } }); });
+    await page.route('**/api/world**', r => r.fulfill({ json: vistaInicial() }));
+    await page.routeWebSocket(/\/ws(\?.*)?$/, ws => ws.onMessage(() => {}));
+    await page.goto(server.resolvedUrls!.local[0]!); await expect(page.locator('#connection-label')).toHaveText('En vivo');
+    if (await page.locator('#letter-dialog').isVisible()) await page.getByRole('button', { name: 'Entrar al mundo' }).click();
+    await page.locator('#logout-button').click();
+    await expect(page.locator('#game')).toHaveCount(0);
+    for (const width of [390, 1280, 390]) { await page.setViewportSize({ width, height: 800 }); await page.waitForTimeout(150); }
+    await page.keyboard.press('Escape');
+    assert.deepEqual(errors, [], 'sin errores tras cerrar sesión y cruzar el corte de 760 px');
+  } finally { await browser.close(); await server.close(); }
+});

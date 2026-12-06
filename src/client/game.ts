@@ -722,6 +722,7 @@ function startClientUi(): void {
 }
 function stopClientUi(): void {
   uiSession?.abort(); uiSession = null;
+  hudChrome?.abort(); hudChrome = null;
   for (const timer of uiTimers.splice(0)) clearInterval(timer);
   cancelAnimationFrame(uiRaf); minimap?.destroy(); minimap = null;
   notebook?.destroy();
@@ -897,15 +898,19 @@ function sincronizarMapa(): void {
 }
 /** `null` mientras la persona no haya plegado o desplegado la leyenda a mano. */
 let leyendaAbierta: boolean | null = null;
-/** V30: menú ≡ de la barra (móvil), cinta plegable en móvil. Nada de esto cambia qué se mide. */
+/** Escuchas del HUD fuera del shell (documento, `matchMedia`): viven lo que la sesión y se retiran en `stopClientUi`. */
+let hudChrome: AbortController | null = null;
+/** V30: menú ≡ de la barra (móvil) y `aria-expanded` de Mapa. Nada de esto cambia qué se mide. */
 function wireHudChrome(): void {
+  hudChrome?.abort(); hudChrome = new AbortController();
+  const { signal } = hudChrome;
   const top = document.querySelector<HTMLElement>('.game-top'), toggle = el('hud-menu-toggle');
   const setMenu = (open: boolean): void => { top?.classList.toggle('is-menu-open', open); toggle.setAttribute('aria-expanded', String(open)); };
   toggle.addEventListener('click', () => setMenu(!top?.classList.contains('is-menu-open')));
   el('game-actions').addEventListener('click', event => { if ((event.target as HTMLElement).closest('button')) setMenu(false); });
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && top?.classList.contains('is-menu-open')) { setMenu(false); toggle.focus(); } });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && top?.classList.contains('is-menu-open')) { setMenu(false); toggle.focus(); } }, { signal });
   el('landscape').addEventListener('pointerdown', () => setMenu(false));
-  sincronizarMapa(); matchMedia('(max-width: 760px)').addEventListener('change', sincronizarMapa);
+  sincronizarMapa(); matchMedia('(max-width: 760px)').addEventListener('change', sincronizarMapa, { signal });
 }
 function toggleLayers(): void {
   const panel = el('layers-popover'); panel.hidden = !panel.hidden;

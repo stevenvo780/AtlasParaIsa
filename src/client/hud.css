@@ -194,11 +194,16 @@
   #game .dvr-plegar { grid-area: 1 / 4; } #game .dvr-more-wrap { grid-area: 1 / 5; }
   #game .dvr-bar :is(.dvr-button, .dvr-speed, .dvr-ritmo, .dvr-live, .dvr-more, .dvr-plegar) { min-height: 44px; min-width: 44px; }
   #game .dvr-bar:not(.is-unfolded) :is(.dvr-ritmo-wrap, .dvr-live) { display: none; }
-  #game .dvr-bar.is-unfolded .dvr-transport { grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; grid-template-rows: 44px 44px; }
-  #game .dvr-bar.is-unfolded .dvr-time { grid-area: 1 / 2; max-width: none; }
-  #game .dvr-bar.is-unfolded .dvr-ritmo-wrap { grid-area: 1 / 3; } #game .dvr-bar.is-unfolded .dvr-live { grid-area: 1 / 4; }
-  #game .dvr-bar.is-unfolded .dvr-plegar { grid-area: 1 / 5; } #game .dvr-bar.is-unfolded .dvr-more-wrap { grid-area: 1 / 6; }
-  #game .dvr-bar.is-unfolded .dvr-scrubber { grid-area: 2 / 1 / 3 / -1; }
+  /* Desplegada: 1) reproducir · hora · plegar · más; 2) ritmo · borde vivo (o «Último fotograma»); 3) la pista.
+   * La hora tiene columna propia y nunca cede su ancho a los rótulos largos del Archivo. */
+  #game .dvr-bar.is-unfolded .dvr-transport { grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr) 44px 44px; grid-template-rows: 44px 44px 44px; }
+  #game .dvr-bar.is-unfolded .dvr-play { grid-area: 1 / 1; }
+  #game .dvr-bar.is-unfolded .dvr-time { grid-area: 1 / 2 / 2 / 4; max-width: none; justify-self: start; }
+  #game .dvr-bar.is-unfolded .dvr-plegar { grid-area: 1 / 4; } #game .dvr-bar.is-unfolded .dvr-more-wrap { grid-area: 1 / 5; }
+  #game .dvr-bar.is-unfolded .dvr-ritmo-wrap { grid-area: 2 / 1 / 3 / 3; min-width: 0; }
+  #game .dvr-bar.is-unfolded .dvr-live { grid-area: 2 / 3 / 3 / 6; min-width: 0; max-width: none; }
+  #game .dvr-bar.is-unfolded :is(.dvr-ritmo, .dvr-live) { width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #game .dvr-bar.is-unfolded .dvr-scrubber { grid-area: 3 / 1 / 4 / -1; }
   #game .map-hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { #game #heat-legend .legend-toggle::after { transition: none; } }

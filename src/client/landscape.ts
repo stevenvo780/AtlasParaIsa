@@ -3041,11 +3041,18 @@ export class Landscape {
     const MARGEN = 18, clave = `${vista === paintStructureFromPieces ? 'd' : 'p'}:${recorte ? 1 : 0}:${this.paleta.version}`;
     let porCapa = this.obraRasters.get(capa);
     if (!porCapa) { porCapa = new Map(); this.obraRasters.set(capa, porCapa); }
-    const left = Math.floor(capa.extent.left) - MARGEN, top = Math.floor(capa.extent.top) - MARGEN;
+    // El andamio de una obra en montaje cubre toda su huella, no solo las piezas colocadas: los límites la incluyen.
+    const huella = ext.faseObra?.terminada === false ? footprintCells(ext) : [];
+    const xs = huella.map(c => c.x), ys = huella.map(c => c.y);
+    const ex = huella.length
+      ? { left: Math.min(capa.extent.left, Math.min(...xs) * ART), right: Math.max(capa.extent.right, (Math.max(...xs) + 1) * ART),
+        top: Math.min(capa.extent.top, Math.min(...ys) * ART - ART), bottom: Math.max(capa.extent.bottom, (Math.max(...ys) + 1) * ART) }
+      : capa.extent;
+    const left = Math.floor(ex.left) - MARGEN, top = Math.floor(ex.top) - MARGEN;
     let raster = porCapa.get(clave);
     if (!raster) {
       raster = document.createElement('canvas');
-      raster.width = Math.ceil(capa.extent.right) + MARGEN - left; raster.height = Math.ceil(capa.extent.bottom) + MARGEN - top;
+      raster.width = Math.ceil(ex.right) + MARGEN - left; raster.height = Math.ceil(ex.bottom) + MARGEN - top;
       const rg = raster.getContext('2d')!; rg.translate(-left, -top);
       vista(rg, ext, colorPieza, layer, recorte, this.atomosSustancia);
       porCapa.set(clave, raster);

@@ -31,7 +31,7 @@ import { addEvent, deathContext } from '../src/world/mundo/crear.js';
 import { chunkKey } from '../src/world/terrain.js';
 import { Store } from '../src/server/store.js';
 import { type ChronicleEvent, type WorldView } from '../src/shared/types.js';
-import { compartirCulturaLotes, CulturaLotes } from '../src/world/cultura-lotes.js';
+import { compartirCulturaLotes, culturaLotesDe, CulturaLotes } from '../src/world/cultura-lotes.js';
 import { transferEstate } from '../src/world/demografia/morir.js';
 import { advancePopulation } from '../src/world/lineage.js';
 import { reservaJ } from '../src/world/materia/cuerpo.js';
@@ -391,6 +391,7 @@ test('T04A: la muerte deja la receta perdida tras recargar y el redescubrimiento
   const recargado = corte.instantanea.world, contexto = ctxMateriaDe(recargado);
   assert.equal(recargado.recetasLotesPerdidas?.[id], true);
   assert.deepEqual(leerReceta(contexto.globales.registro, id)?.map(p => p.op), pasos.map(p => p.op));
+  assert.deepEqual(culturaLotesDe(contexto.globales.registro)?.perdidasConPerfil().map(([idPerdido]) => idPerdido), [id]);
   assert.equal(tecnicaMundoDe(recargado)?.perdidas, 1);
 
   const p = recargado.people[0]!, celda = celdaPropia(contexto, p.x, p.y);
@@ -447,6 +448,9 @@ test('T04A: la barrera suma migraciones y contabiliza un solo redescubrimiento a
   otro.people = [];
   cerrar();
   assert.equal(cultura.perdida(id) && remota.perdida(id), true);
+  const perfil = cultura.perdidasConPerfil();
+  assert.equal(perfil[0]?.[0], id);
+  assert.deepEqual(remota.perdidasConPerfil(), perfil, 'el dueño remoto ve el perfil publicado en la barrera');
   assert.equal(mundo.totals.recetasPerdidas, 1);
   assert.equal(sucesos.length, 1);
   mundo.people = [a];
@@ -460,6 +464,7 @@ test('T04A: la barrera suma migraciones y contabiliza un solo redescubrimiento a
   cerrar();
   assert.equal(mundo.totals.recetasRedescubiertas, 1);
   assert.equal(cultura.perdida(id) || remota.perdida(id), false);
+  assert.deepEqual(remota.perdidasConPerfil(), [], 'el perfil activo ya no se ofrece como perdido');
   assert.equal(sucesos.length, 2);
 });
 

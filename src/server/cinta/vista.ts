@@ -19,6 +19,7 @@ import { PAGE_CELLS, PAGE_SIDE } from '../../world/soa/region.js';
 
 const { ancho: anchoOrganismo, desde: campoO } = disposicion(ESQUEMA_ORGANISMO);
 const { ancho: anchoCelda, desde: campoC } = disposicion(ESQUEMA_CELDA);
+const camposMateriales = [[campoC.mat0, campoC.fr0], [campoC.mat1, campoC.fr1], [campoC.mat2, campoC.fr2]] as const;
 const escalaU8 = 255;
 const q2 = (n: number): number => Math.round(n * 100) / 100;
 const importantes = new Set<ChronicleEvent['kind']>(['birth', 'death', 'community', 'settlement', 'discovery', 'invention']);
@@ -175,18 +176,21 @@ function teselas(e: CacheVista, f: Fotograma): Tile[] {
       const x = px * PAGE_SIDE + i % PAGE_SIDE, y = py * PAGE_SIDE + Math.floor(i / PAGE_SIDE);
       const T = bin.getFloat32(b + campoC.T, true);
       const paved = bin.getFloat32(b + campoC.paved, true);
-      const base = { ...pagina[i], x, y };
+      const tesela: Tile = { ...pagina[i], x, y };
       if (!Number.isNaN(paved)) {
-        if (paved > 0) base.paved = paved;
-        else delete base.paved;
+        if (paved > 0) tesela.paved = paved;
+        else delete tesela.paved;
       }
-      if (Number.isNaN(T)) { tiles.push(base); continue; }
-      const mat: MatTesela = [];
-      for (let j = 0; j < 3; j++) {
-        const id = bin.getUint32(b + campoC[`mat${j}`], true);
-        if (id !== 0) mat.push([id, bin.getUint8(b + campoC[`fr${j}`]) / escalaU8]);
+      if (!Number.isNaN(T)) {
+        const mat: MatTesela = [];
+        for (const [material, fraccion] of camposMateriales) {
+          const id = bin.getUint32(b + material, true);
+          if (id !== 0) mat.push([id, bin.getUint8(b + fraccion) / escalaU8]);
+        }
+        tesela.mat = mat;
+        tesela.T = T;
       }
-      tiles.push({ ...base, mat, T });
+      tiles.push(tesela);
     }
   }
   return tiles;

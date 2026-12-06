@@ -588,6 +588,7 @@ const conCambios = (p: TapeEntityPatch<TapeIdentified>): boolean =>
 const coord = (t: Tile): string => `${t.x},${t.y}`;
 
 function cambiosTeselas(previous: Tile[], current: Tile[], delta: TapeClientDelta): void {
+  if (!previous.length && !current.length) return; // El escritor de cinta calcula su parche por separado.
   const antes = new Map(previous.map((t, i) => [coord(t), { t, i }]));
   const vigentes = new Set<string>();
   const movidas = new Set<string>();

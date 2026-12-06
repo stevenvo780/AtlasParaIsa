@@ -168,17 +168,19 @@ export class EscritorCinta {
     this.ultimoTick = corte.t;
     this.ultimoCorteEn = performance.now();
     if (completo) this.olvidarTeselas();
-    const activas = new Set((corte.tilesCambiadas === 'todas' ? corte.vista.tiles : corte.tilesCambiadas)
-      .map(t => `${t.x},${t.y}`));
-    for (const clave of corte.tilesRetiradas ?? []) {
-      if (activas.has(clave)) continue;
-      if (this.teselas.delete(clave) && this.bloques[0]) this.retiradas[0]!.add(clave);
-      for (let i = 0; i < this.grabadas.length; i++) {
-        if (this.grabadas[i]!.delete(clave) && this.bloques[i + 1]) this.retiradas[i + 1]!.add(clave);
+    const cambiadas = corte.tilesCambiadas === 'todas' ? corte.vista.tiles : corte.tilesCambiadas;
+    if (corte.tilesRetiradas?.length) {
+      const activas = new Set(cambiadas.map(t => `${t.x},${t.y}`));
+      for (const clave of corte.tilesRetiradas) {
+        if (activas.has(clave)) continue;
+        if (this.teselas.delete(clave) && this.bloques[0]) this.retiradas[0]!.add(clave);
+        for (let i = 0; i < this.grabadas.length; i++) {
+          if (this.grabadas[i]!.delete(clave) && this.bloques[i + 1]) this.retiradas[i + 1]!.add(clave);
+        }
+        for (const claves of this.sucias) claves.delete(clave);
       }
-      for (const claves of this.sucias) claves.delete(clave);
     }
-    for (const tesela of corte.tilesCambiadas === 'todas' ? corte.vista.tiles : corte.tilesCambiadas) {
+    for (const tesela of cambiadas) {
       const clave = `${tesela.x},${tesela.y}`;
       if (igual(this.teselas.get(clave), tesela)) continue;
       this.teselas.set(clave, tesela);

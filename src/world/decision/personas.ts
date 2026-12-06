@@ -1064,7 +1064,7 @@ const angulo = (d: number): number => Math.atan2(Math.sin(d), Math.cos(d));
  * Explorar es seguir gradientes locales reales (agua, alimento, vegetación, madera y piedra a la vista y el tráfico de
  * quien ya pasó) con un rumbo que deriva poco a poco y se recoloca hacia donde de verdad se fue: el rumbo fijo con
  * desempate léxico dibujaba cuatro rayos rectos desde el origen en vez de explorar cuencas y valles. */
-function explorationTarget(world: World, person: Person, tiles: Tile[], cells?: readonly number[], fast?: ResidentFastAccess, ancla?: Ancla): Point {
+export function explorationTarget(world: World, person: Person, tiles: Tile[], cells?: readonly number[], fast?: ResidentFastAccess, ancla?: Ancla): Point {
   const semilla = world.seed | 0, yo = hashId(person.id), tick = world.tick;
   // Deriva angular suave (≈ ±10°) del rumbo en cada nueva elección: la misma persona no sigue una recta eterna.
   person.heading = angulo(person.heading + (mezcla(semilla, yo, tick, 0x9e37) - 0.5) * 0.35);
@@ -1074,7 +1074,7 @@ function explorationTarget(world: World, person: Person, tiles: Tile[], cells?: 
   const comp0 = !desperate && companions.length ? companions[0]! : undefined;
   const compDist = comp0 ? distance(person, comp0) : 0;
   const compWeight = person.sociability * (1 - person.curiosity) * 0.18;
-  const headingWeight = desperate ? 0.65 : 0.12;
+  const headingWeight = desperate ? 3.9 : 0.5;
   const visited = person.visited, novelty = world.noveltyEnabled;
   const anclaDist = ancla ? distance(person, ancla) : 0;
   const foodArr = fast?.foodArr, dwArr = fast?.drinkingWaterArr, vegArr = fast?.vegetationArr;
@@ -1091,9 +1091,12 @@ function explorationTarget(world: World, person: Person, tiles: Tile[], cells?: 
     const rawTraffic = fast && cell >= 0 ? fast.trafficArr[cell]! : undefined;
     const traffic = fast && cell >= 0 ? (rawTraffic === rawTraffic ? rawTraffic! : 0) : (t.traffic ?? 0);
     // Lo que se ve en la celda: cada recurso aporta hasta su peso al saturar, para no arrastrar a todos al mismo punto.
-    const gradiente = Math.min(1, lee(dwArr, cell, t.drinkingWater) / 0.1) * 0.5 + Math.min(1, lee(foodArr, cell, t.food) / 0.2) * 0.4
-      + Math.min(1, lee(vegArr, cell, t.vegetation) / 0.5) * 0.25 + Math.min(1, ((t.wood ?? 0) + (t.stone ?? 0)) / 4) * 0.15;
-    const s = ((t.x - person.x) * headingX + (t.y - person.y) * headingY) * headingWeight
+    const gradiente = Math.min(1, lee(dwArr, cell, t.drinkingWater) / 0.1) * 0.9 + Math.min(1, lee(foodArr, cell, t.food) / 0.2) * 0.5
+      + Math.min(1, lee(vegArr, cell, t.vegetation) / 0.5) * 0.3 + Math.min(1, ((t.wood ?? 0) + (t.stone ?? 0)) / 4) * 0.3;
+    // La inercia mide el ángulo con el rumbo, no la proyección: la proyección favorece las celdas más lejanas de la
+    // cuadrícula (los ejes, a distancia 6 exacta) y vuelve a dibujar la cruz.
+    const alineacion = ((t.x - person.x) * headingX + (t.y - person.y) * headingY) / away;
+    const s = alineacion * headingWeight
       + (novelty && !(visitedSet ??= new Set(visited)).has(`${t.x},${t.y}`) ? 1.5 : 0)
       + gradiente
       + traffic * 0.1

@@ -41,9 +41,11 @@ export interface IndiceBloque extends MetadatosBloque {
 }
 export type LeerBytes = (offset: number, bytes: number) => Buffer;
 export type LeerTesela = (x: string, y: string, json: string) => void;
+export interface ParteDecodificada { lineas: readonly string[]; lotes?: Buffer }
+export type LotesDiferidos = string | Buffer;
 /** El callback recibe una parte cuyo CRC ya se verificó y devuelve sus líneas decodificadas. */
-export type LineasParte = (parte: Readonly<Parte>, decodificar: () => readonly string[]) => readonly string[];
-interface OpcionesLecturaMarco { lineasParte?: LineasParte; camara?: Viewport; diferirLotes?: (json: string) => void }
+export type LineasParte = (parte: Readonly<Parte>, decodificar: () => ParteDecodificada, sinLotes: boolean) => ParteDecodificada;
+interface OpcionesLecturaMarco { lineasParte?: LineasParte; camara?: Viewport; diferirLotes?: (json: LotesDiferidos) => void }
 
 const tickValido = (t: number): boolean => Number.isSafeInteger(t) && t >= 0;
 const nivelValido = (n: number): n is Nivel => Number.isInteger(n) && n >= 0 && n <= 4;
@@ -438,50 +440,54 @@ function* piezasJson(json: string): Generator<string> {
   yield json.slice(desde);
 }
 
-/** En N0, `lotes` reemplaza toda la lista y se proyecta sobre la cámara del fotograma emitido. */
+const CLAVE_LOTES = '"lotes":';
+
+/** La cabecera habitual trae los lotes planos seguidos por el aire. Separa sus bytes antes de convertirla a texto. */
+function decodificarGlobal(bruto: Buffer, compartido: boolean): ParteDecodificada | undefined {
+  const salto = bruto.indexOf('\n');
+  const global = salto < 0 ? bruto : bruto.subarray(0, salto);
+  const inicio = global.indexOf(`${CLAVE_LOTES}[`);
+  if (inicio < 1) return undefined;
+  const desde = inicio + CLAVE_LOTES.length;
+  const aire = global.indexOf('],"aire":', desde);
+  const fin = aire < 0 ? global.length - 2 : aire;
+  const cierre = global.indexOf(']', desde + 1), otroCorchete = global.indexOf('[', desde + 1);
+  if (fin <= desde || cierre !== fin || (otroCorchete >= 0 && otroCorchete < fin)) return undefined;
+  const prefijo = global.toString('utf8', 0, inicio);
+  if (prefijo !== '{' && !prefijo.endsWith(',')) return undefined;
+  const cabecera = `${prefijo}${CLAVE_LOTES}[]${global.toString('utf8', fin + 1)}`;
+  try {
+    if (prefijo !== '{') JSON.parse(`${prefijo.slice(0, -1)}}`);
+    const lote: unknown = JSON.parse(cabecera).lotes;
+    if (!Array.isArray(lote) || lote.length !== 0) return undefined;
+  } catch { return undefined; } // Un nombre anidado o una forma heredada usa el separador estructural.
+  const lotes = global.subarray(desde, fin + 1);
+  const lineas = salto < 0 ? [cabecera] : [cabecera, ...bruto.toString('utf8', salto + 1).split('\n')];
+  // La lectura de un lote sin comprimir puede compartir el Buffer que contiene muchas partes.
+  return { lineas, lotes: compartido ? Buffer.from(lotes) : lotes };
+}
+
 function separarLotes(global: string, recibir?: (json: string) => void): string {
-  const clave = '"lotes":';
-  if (!recibir || !global.includes(clave)) return global;
-  const inicio = global.indexOf(`${clave}[`), desde = inicio + clave.length;
-  if (inicio >= 1) {
-    // Los fotogramas del motor emiten una lista plana seguida por aire. Verifica ambas fronteras antes de saltarla.
-    const aire = global.indexOf('],"aire":', desde);
-    const fin = aire < 0 && global.endsWith(']}') ? global.length - 2 : aire;
-    const cierre = global.indexOf(']', desde + 1);
-    const otroCorchete = global.indexOf('[', desde + 1);
-    const prefijo = global.slice(0, inicio);
-    if (fin > desde && cierre === fin && (otroCorchete === -1 || otroCorchete > fin) && (prefijo === '{' || prefijo.endsWith(','))) {
-      const cabecera = `${global.slice(0, desde)}[]${global.slice(fin + 1)}`;
-      let separada = false;
-      try {
-        if (prefijo !== '{') JSON.parse(`${prefijo.slice(0, -1)}}`);
-        const lotes: unknown = JSON.parse(cabecera).lotes;
-        separada = Array.isArray(lotes) && lotes.length === 0;
-      } catch { /* Un nombre anidado o una forma heredada se separa según su estructura. */ }
-      if (separada) {
-        recibir(global.slice(desde, fin + 1));
-        return cabecera;
-      }
-    }
-  }
+  if (!recibir || !global.includes(CLAVE_LOTES)) return global;
   const campos: string[] = [];
   for (const campo of piezasJson(global.slice(1, -1))) {
-    if (campo.startsWith(clave)) {
-      recibir(campo.slice(clave.length));
-      campos.push(`${clave}[]`);
+    if (campo.startsWith(CLAVE_LOTES)) {
+      recibir(campo.slice(CLAVE_LOTES.length));
+      campos.push(`${CLAVE_LOTES}[]`);
     } else campos.push(campo);
   }
   return `{${campos.join(',')}}`;
 }
 
-/** Lee los lotes de una cámara en su orden original. El escritor habitual pone x e y al principio. */
+/** Filtra la lista plana. Cuando la forma difiere, la proyección filtra la lista que reconstruye JSON.parse. */
 export function leerLotesVisibles(json: string, { x, y, width, height }: Viewport): WorldView['lotes'] {
   const completo = () => JSON.parse(json) as WorldView['lotes'];
   if (!json.startsWith('[{') || !json.endsWith('}]')) return completo();
   const visibles: string[] = [];
   for (const fila of json.slice(2, -2).split('},{')) {
     const coma = fila.indexOf(','), finY = fila.indexOf(',', coma + 1);
-    if (!fila.startsWith('"x":') || !fila.startsWith('"y":', coma + 1) || finY <= coma || /[{}\[\]]/.test(fila)) return completo();
+    if (!fila.startsWith('"x":') || !fila.startsWith('"y":', coma + 1) || finY <= coma || /[{}\[\]\\]/.test(fila)
+        || fila.includes('"x":', finY) || fila.includes('"y":', finY)) return completo();
     const px = Number(fila.slice(4, coma)), py = Number(fila.slice(coma + 5, finY));
     if (!Number.isFinite(px) || !Number.isFinite(py)) return completo();
     if (px >= x && px < x + width && py >= y && py < y + height) visibles.push(`{${fila}}`);
@@ -511,15 +517,22 @@ export function leerMarcoJson(indice: IndiceBloque, i: number, leer: LeerBytes, 
       bloque = leer(desde, fin - desde);
     }
     const bytes = verificarParte(p, bloque!.subarray(p.offset - desde, p.offset - desde + p.bytes));
-    const decodificar = () => {
-      const bruto = p.bytes === p.crudos ? bytes : zstdDecompressSync(bytes,
+    const sinLotes = !p.sector && !!diferirLotes;
+    const decodificar = (): ParteDecodificada => {
+      const compartido = p.bytes === p.crudos;
+      const bruto = compartido ? bytes : zstdDecompressSync(bytes,
         { chunkSize: Math.min(128 * 1024, p.crudos), maxOutputLength: p.crudos, params: VENTANA });
       if (bruto.length !== p.crudos) throw errorFormato('Longitud descomprimida');
-      return bruto.toString().split('\n');
+      return (sinLotes && decodificarGlobal(bruto, compartido)) || { lineas: bruto.toString().split('\n') };
     };
-    const lineas = lineasParte ? lineasParte(p, decodificar) : decodificar();
+    const { lineas, lotes } = lineasParte ? lineasParte(p, decodificar, sinLotes) : decodificar();
     let j = 0;
-    if (!p.sector) global = lineas[j++]!;
+    if (!p.sector) {
+      const cabecera = lineas[j++]!;
+      if (cabecera[0] !== '{' || cabecera.at(-1) !== '}') throw errorFormato('Cabecera JSON');
+      if (lotes) diferirLotes?.(lotes);
+      global = lotes ? cabecera : separarLotes(cabecera, diferirLotes);
+    }
     for (; j < lineas.length; j++) {
       const linea = lineas[j]!, a = linea.indexOf(':'), b = linea.indexOf(':', a + 1);
       const campo = Number(linea.slice(0, a)), posiciones = linea.slice(a + 1, b);
@@ -589,8 +602,7 @@ export function leerMarcoJson(indice: IndiceBloque, i: number, leer: LeerBytes, 
       if (hay(campo)) extra.push(`"${nombre}Patch":{"upserts":[${lista(campo)}],"removed":[${lista(campo + 1)}]${hay(campo + 2) ? `,"order":[${lista(campo + 2)}]` : ''}}`);
     });
   }
-  const cabecera = separarLotes(global, diferirLotes);
-  return `{"tick":${tick}${cabecera.length > 2 ? ',' + cabecera.slice(1, -1) : ''}${extra.length ? ',' + extra.join(',') : ''}}`;
+  return `{"tick":${tick}${global.length > 2 ? ',' + global.slice(1, -1) : ''}${extra.length ? ',' + extra.join(',') : ''}}`;
 }
 
 /** El escritor y la recuperación verifican todo el bloque sin descomprimir. El salto valida solo las partes que lee. */

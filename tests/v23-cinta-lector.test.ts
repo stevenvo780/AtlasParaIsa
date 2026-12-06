@@ -139,8 +139,8 @@ test('I1 lector: los tramos reconstruyen cada fotograma de L0, cruzando bloques,
   for (const f of frames) igualFotograma(f, esperado.get(f.tick)!, `tick ${f.tick}`);
   // Entre dos bloques, la base sigue siendo la clave ≤ t, y lo que lleva hasta el primer fotograma ≥ t entra aunque pase de n.
   const entre = JSON.parse(lector.chunk({ t: 126, n: 2 })) as ChunkResp;
-  assert.equal(entre.t0, 0);
-  assert.deepEqual(reproducir(entre.baseFrame, entre.deltas).map(f => f.tick), Array.from({ length: 33 }, (_, i) => i * 4));
+  assert.equal(entre.t0, 120);
+  assert.deepEqual(reproducir(entre.baseFrame, entre.deltas).map(f => f.tick), [120, 124, 128]);
 
   // Con cámara: recorte exacto, fondo donde la cinta no grabó y deltas que cruzan bloques.
   const camara = { x: 20, y: 8, w: 24, h: 30 }, vista = { x: 20, y: 8, width: 24, height: 30 };
@@ -387,6 +387,10 @@ test('un salto de lotes distingue la cabecera plana y los campos homónimos anid
     if (datos === planos) {
       const clave = JSON.parse(lector.chunk({ t: 0, n: 1, x: -1, y: -3, w: 4, h: 4 })) as ChunkResp;
       assert.deepEqual(clave.baseFrame?.lotes, [visible]);
+      const partes = (lector as unknown as { partes: ReadonlyMap<string, { lotes?: Buffer }> }).partes;
+      assert.ok([...partes.values()].some(parte => Buffer.isBuffer(parte.lotes)), 'la lista cacheada queda en bytes');
+      const entero = JSON.parse(lector.chunk({ t: 0, n: 1 })) as ChunkResp;
+      assert.deepEqual(entero.baseFrame?.lotes, base.lotes, 'la lectura sin cámara no usa la cabecera recortada');
     }
   }
 });
@@ -425,11 +429,11 @@ test('I7 lector: la época del catálogo, lo huérfano y las lagunas nunca se si
   assert.equal(trasLaguna.t0, 700);
   // Con `epoca` se sirve la historia entera de esa época, también lo huérfano: es continua y la respuesta dice de quién es.
   const huerfano = leer({ t: 250, n: 120, epoca: 0 });
-  assert.equal(huerfano.epoca, 0); assert.equal(huerfano.t0, 128, 'la clave ≤ t de la época pedida');
-  assert.deepEqual(huerfano.ticks, Array.from({ length: 69 }, (_, i) => 128 + i * 4)); assert.equal(huerfano.hayMas, false);
+  assert.equal(huerfano.epoca, 0); assert.equal(huerfano.t0, 248, 'la clave ≤ t de la época pedida');
+  assert.deepEqual(huerfano.ticks, Array.from({ length: 39 }, (_, i) => 248 + i * 4)); assert.equal(huerfano.hayMas, false);
   for (const t of [197, 199]) {
     const cruce = leer({ t, n: 120, epoca: 0 });
-    assert.equal(cruce.epoca, 0, `t=${t}`); assert.deepEqual(cruce.ticks, Array.from({ length: 69 }, (_, i) => 128 + i * 4), `t=${t}`);
+    assert.equal(cruce.epoca, 0, `t=${t}`); assert.deepEqual(cruce.ticks, Array.from({ length: 53 }, (_, i) => 192 + i * 4), `t=${t}`);
   }
   assert.equal(leer({ t: 100, n: 120, epoca: 9 }).deltas.length, 0, 'una época que no existe no sirve nada');
 
@@ -497,7 +501,7 @@ test('un hueco de la poda corta el tramo, otro nivel lo cubre y el alias salta a
   const antes = JSON.parse(lector.chunk({ t: 400, n: 120 })) as ChunkResp;
   assert.equal(antes.nivel, 0); assert.equal(antes.t1, 508, 'el tramo no cruza el hueco');
   assert.equal(antes.cambioDeNivelEn, 509); assert.equal(antes.hayMas, true);
-  assert.deepEqual(ticksDe(antes), cada(384, 508));
+  assert.deepEqual(ticksDe(antes), cada(400, 508));
   const hueco = JSON.parse(lector.chunk({ t: 700, n: 120 })) as ChunkResp;
   assert.equal(hueco.nivel, 1, 'L1 cubre el hueco de L0'); assert.equal(hueco.cambioDeNivelEn, 1024);
   assert.ok(ticksDe(hueco).every(x => x < 1024) && hueco.t0 <= 700);
@@ -559,7 +563,8 @@ test('una clave mayor que el tope de bytes no deja la paginación sin avanzar', 
   let desde = 1;
   for (const esperado of [4, 8, 12]) {
     const r = JSON.parse(lector.chunk({ t: desde, n: 120 })) as ChunkResp;
-    assert.equal(r.t0, 0); assert.equal(r.t1, esperado, 'un fotograma ≥ t más que la vez anterior'); assert.equal(r.hayMas, true);
+    assert.equal(r.t0, Math.floor(desde / 8) * 8);
+    assert.equal(r.t1, esperado, 'un fotograma ≥ t más que la vez anterior'); assert.equal(r.hayMas, true);
     desde = r.t1 + 1;
   }
   const completos = JSON.parse(lector.chunkAntiguo(0, 240)) as TapeChunkResponse;
@@ -591,10 +596,10 @@ test('el fondo se pinta en el tick del fotograma y lo huérfano sobre el archivo
   const fondo: Fondo = (x, y, tick) => { vistos.add(tick); return { x, y, terrain: 'meadow', food: 0, moisture: 0.5, vegetation: 0.5 }; };
   const camara = { x: 0, y: 0, w: 40, h: 40 };
   lector.chunk({ t: 0, n: 120, ...camara }, fondo);
-  assert.deepEqual([...vistos].sort((a, b) => a - b), [0, 128], 'la clave de cada bloque, en su tick');
+  assert.deepEqual([...vistos].sort((a, b) => a - b), cada(0, 192, 8), 'la clave de cada bloque, en su tick');
   vistos.clear();
   lector.chunk({ t: 130, n: 120, epoca: 0, ...camara }, fondo);
-  assert.deepEqual([...vistos].sort((a, b) => a - b), [128, 200], 'lo posterior a la bifurcación, sobre el archivo de 200');
+  assert.deepEqual([...vistos].sort((a, b) => a - b), cada(128, 200, 8), 'lo posterior a la bifurcación, sobre el archivo de 200');
 });
 
 test('los hilos lectores: metadatos sin esperar a los tramos, espera acotada y cancelable', { timeout: 300_000 }, async t => {
@@ -718,7 +723,7 @@ test('un tramo largo no retrasa /health ni un meta que llega a la vez', { timeou
   assert.deepEqual(estados, Array(6).fill(200), 'los seis tramos se sirvieron correctamente');
   const p95 = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length * 0.95)]!;
   t.diagnostic(JSON.stringify({ tramoMs: tramos.map(Math.round), saludVacioP95: p95(vacio).toFixed(1), saludP95: p95(salud).toFixed(1),
-    saludMax: Math.max(...salud).toFixed(1), salud: salud.length, metaMax: Math.max(...metas).toFixed(1) }));
+    saludMax: salud.reduce((max, ms) => Math.max(max, ms), 0).toFixed(1), salud: salud.length, metaMax: Math.max(...metas).toFixed(1) }));
   assert.ok(salud.length >= 20, 'hubo /health mientras se servía el tramo');
   assert.ok(Math.min(...tramos) > 4 * p95(salud), 'el tramo es mucho más largo que /health');
   assert.ok(p95(salud) < 50, `/health p95 ${p95(salud)} ms durante el tramo`);

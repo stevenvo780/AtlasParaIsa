@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { crc32 } from 'node:zlib';
-import { clientDelta, codificarBloque, codificarBloquePorPartes, cotaIndiceBloque, crearCodificadorBloque, decodificarBloque, leerIndiceBloque, leerMarcoJson, sectoresVisibles, verificarBloque } from '../src/server/cinta/formato.js';
+import { clientDelta, codificarBloque, codificarBloquePorPartes, cotaIndiceBloque, crearCodificadorBloque, decodificarBloque, leerIndiceBloque, leerLotesVisibles, leerMarcoJson, sectoresVisibles, verificarBloque } from '../src/server/cinta/formato.js';
 import { projectTapeFrame } from '../src/server/sim-worker.js';
 import { applyClientTapeDelta, indexTiles } from '../src/shared/tape-delta.js';
 import type { PersonView, RuntimeStats, Tile, WorldView } from '../src/shared/types.js';
@@ -18,6 +18,14 @@ const runtime: RuntimeStats = {
 };
 const alCable = (v: WorldView): WorldView => JSON.parse(JSON.stringify(v));
 const tesela = (x: number): Tile => ({ x, y: 0, terrain: 'meadow', moisture: 0.4, vegetation: 0.7, food: 0.3 });
+
+test('el recorte de lotes conserva la semántica JSON ante coordenadas repetidas o escapadas', () => {
+  const camara = { x: 0, y: 0, width: 8, height: 8 };
+  for (const fila of ['{"x":100,"y":2,"x":4}', '{"x":4,"y":100,"\\u0079":2}']) {
+    const json = `[${fila}]`;
+    assert.deepEqual(leerLotesVisibles(json, camara), JSON.parse(json));
+  }
+});
 
 test('I1: un bloque CNT2 reconstruye los cortes cuantizados con el aplicador compartido', () => {
   const mundo = createWorld(74033, parseParams('motor.hilos=1'));

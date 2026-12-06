@@ -9,7 +9,7 @@ import { phaseAt } from '../../world/mundo/crear.js';
 import { TICKS_PER_DAY } from '../../world/mundo/tipos.js';
 import { INDICE_CINTA, NIVELES, rutaSegmento, VERSION_CATALOGO } from './catalogo.js';
 import { clientDelta, indiceCoincide, leerIndiceBloque, leerLotesVisibles, leerMarcoJson, sectoresVisibles,
-  type IndiceBloque, type LeerBytes, type LeerTesela, type LineasParte } from './formato.js';
+  type IndiceBloque, type LeerBytes, type LeerTesela, type LineasParte, type LotesDiferidos, type ParteDecodificada } from './formato.js';
 import { reducirTesela } from './reducir.js';
 
 /** Memoria de índices por lector (cinta-sonnet §6). */
@@ -36,7 +36,7 @@ interface Fotograma { vista: WorldView; teselas: Map<string, string>; delta?: Ta
 /** `contados`: fotogramas ≥ `desde`; `ultimo` es -1 si el tramo salió vacío. */
 interface Tramo { base?: string; partes: string[]; t0: number; t1: number; ultimo: number; contados: number }
 interface OpcionesTramo { clave: boolean; n: number; hasta: number; camara?: Viewport; fondo?: Fondo; completos?: boolean; cachePartes?: boolean }
-interface ParteCacheada { segmento: number; lineas: readonly string[]; coste: number }
+interface ParteCacheada extends ParteDecodificada { segmento: number; coste: number }
 
 const PISTA_VACIA: Pista = { bloques: [], intervalos: [] };
 /** Un error que se arregla releyendo el catálogo: el bloque ya no es el que el índice describe. */
@@ -312,31 +312,34 @@ export class LectorCinta {
     return indice;
   }
 
-  private decodificarParte(b: Bloque, parte: Parameters<LineasParte>[0], decodificar: Parameters<LineasParte>[1]): readonly string[] {
-    const k = `${b.epoca}:${b.segmento}:${b.offset}:${b.crc}:${parte.offset}:${parte.crc}`;
+  private decodificarParte(b: Bloque, parte: Parameters<LineasParte>[0], decodificar: Parameters<LineasParte>[1],
+    sinLotes: boolean): ParteDecodificada {
+    const k = `${b.epoca}:${b.segmento}:${b.offset}:${b.crc}:${parte.offset}:${parte.crc}:${Number(sinLotes)}`;
     const anterior = this.partes.get(k);
     if (anterior) {
       this.partes.delete(k);
       this.partes.set(k, anterior);
-      return anterior.lineas;
+      return anterior;
     }
-    const lineas = decodificar();
+    const leida = decodificar();
+    const { lineas, lotes } = leida;
     // Una línea puede retener la cadena UTF-16 original. Cada línea añade solo un descriptor.
-    const coste = parte.crudos * 2 + lineas.length * 64 + 256;
+    const texto = lotes ? lineas.reduce((n, linea) => n + linea.length, 0) : parte.crudos;
+    const coste = texto * 2 + lineas.length * 64 + (lotes?.buffer.byteLength ?? 0) + 256;
     const presupuesto = Math.min(this.cacheBytes, CACHE_PARTES_BYTES);
-    if (coste > presupuesto) return lineas;
-    this.partes.set(k, { segmento: b.segmento, lineas, coste });
+    if (coste > presupuesto) return leida;
+    this.partes.set(k, { segmento: b.segmento, ...leida, coste });
     this.partesBytes += coste;
     for (const [vieja, entrada] of this.partes) {
       if (this.partesBytes <= presupuesto && this.partes.size <= CACHE_PARTES_ENTRADAS) break;
       this.partes.delete(vieja); this.partesBytes -= entrada.coste;
     }
-    return lineas;
+    return leida;
   }
 
   private *abrirBloque(b: Bloque, cachePartes = false): Generator<{
     indice: IndiceBloque; json: (i: number, sectores?: ReadonlySet<number>, tesela?: LeerTesela, camara?: Viewport,
-      diferirLotes?: (json: string) => void) => string;
+      diferirLotes?: (json: LotesDiferidos) => void) => string;
   }> {
     const fd = openSync(rutaSegmento(this.directorio, b.nivel, b.segmento), 'r');
     const leer: LeerBytes = (offset, bytes) => {
@@ -358,7 +361,8 @@ export class LectorCinta {
     };
     try {
       const indice = protegido(() => this.indiceBloque(b, leer));
-      const lineas: LineasParte | undefined = cachePartes && this.cacheBytes > 0 ? (p, decodificar) => this.decodificarParte(b, p, decodificar) : undefined;
+      const lineas: LineasParte | undefined = cachePartes && this.cacheBytes > 0
+        ? (p, decodificar, sinLotes) => this.decodificarParte(b, p, decodificar, sinLotes) : undefined;
       yield { indice, json: (i, sectores, tesela, camara, diferirLotes) =>
         protegido(() => leerMarcoJson(indice, i, leer, sectores, tesela, { lineasParte: lineas, camara, diferirLotes })) };
     } finally { closeSync(fd); }
@@ -457,12 +461,12 @@ export class LectorCinta {
       for (const { indice, json } of this.abrirBloque(b, cachePartes)) {
         const visibles = camara && sectoresVisibles(indice, camara);
         const teselas = new Map<string, string>();
-        let lotes: string | undefined;
-        const diferirLotes = cachePartes && camara ? (actual: string) => { lotes = actual; } : undefined;
+        let lotes: LotesDiferidos | undefined;
+        const diferirLotes = cachePartes && camara ? (actual: LotesDiferidos) => { lotes = actual; } : undefined;
         const copiar = (mapa: Map<string, string>): LeerTesela => (x, y, fila) => mapa.set(`${x},${y}`, fila);
         let vista = JSON.parse(json(0, visibles, copiar(teselas), camara, diferirLotes)) as WorldView;
         const completarLotes = () => {
-          if (camara && lotes !== undefined && vista.lotes !== undefined) vista.lotes = leerLotesVisibles(lotes, camara);
+          if (camara && lotes !== undefined && vista.lotes !== undefined) vista.lotes = leerLotesVisibles(lotes.toString(), camara);
         };
         const personas = new Entidades(vista.people);
         let animales = vista.animals && new Entidades(vista.animals);

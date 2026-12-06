@@ -70,7 +70,7 @@ test('B1: retirar teselas poda todos los espejos y graba bajas sin retirar las r
   } finally { db.close(); }
 });
 
-test('B1: confirmar flujos en ráfaga conserva bloques de 32 en L0 y retiene L1–L4 hasta 30 s', t => {
+test('B1: confirmar flujos en ráfaga sella bloques de dos en L0 y retiene L1–L4 hasta 30 s', t => {
   const path = directorio(t), escritor = new EscritorCinta({ directorio: path });
   escritor.abrir({ instanciaId: 'cadencia', epoca: 0, tMundo: 0, motivo: 'reinicio' });
   const db = new DatabaseSync(join(path, INDICE_CINTA), { readOnly: true });
@@ -79,10 +79,11 @@ test('B1: confirmar flujos en ráfaga conserva bloques de 32 en L0 y retiene L1�
       escritor.registrar(corte(i + 1, 0, i * 4, i === 0));
       escritor.confirmarPorInactividad(performance.now() + 500);
     }
-    assert.deepEqual(db.prepare('SELECT nivel,fotogramas FROM bloques').all().map(r => [r.nivel, r.fotogramas]), [[0, 32]]);
+    assert.deepEqual(db.prepare('SELECT nivel,fotogramas FROM bloques').all().map(r => [r.nivel, r.fotogramas]),
+      Array.from({ length: 16 }, () => [0, 2]));
     assert.equal(db.prepare('SELECT count(*) AS n FROM serie').get()?.n, 1);
     escritor.confirmarPorInactividad(performance.now() + 30_001);
-    assert.equal(db.prepare('SELECT count(*) AS n FROM bloques').get()?.n, 5);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM bloques').get()?.n, 20);
     escritor.registrar(corte(33, 0, 128));
   } finally { escritor.close(); db.close(); }
 });
@@ -93,9 +94,9 @@ test('Ola 4: inactividad corta (1 s) sella solo L0 parcial para Borde vivo y pre
   const db = new DatabaseSync(join(path, INDICE_CINTA), { readOnly: true });
   try {
     escritor.registrar(corte(1, 0, 0, true));
-    escritor.registrar(corte(2, 0, 4));
+    assert.equal(db.prepare('SELECT count(*) AS n FROM bloques').get()?.n, 0);
     escritor.confirmarPorInactividad(performance.now() + 1_000);
-    assert.deepEqual(db.prepare('SELECT nivel,fotogramas FROM bloques ORDER BY nivel').all().map(r => [r.nivel, r.fotogramas]), [[0, 2]]);
+    assert.deepEqual(db.prepare('SELECT nivel,fotogramas FROM bloques ORDER BY nivel').all().map(r => [r.nivel, r.fotogramas]), [[0, 1]]);
   } finally { escritor.close(); db.close(); }
 });
 

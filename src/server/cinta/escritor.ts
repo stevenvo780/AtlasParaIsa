@@ -12,6 +12,8 @@ import { reducir, reducirTesela } from './reducir.js';
 import type { CorteConBajas } from './vista.js';
 
 const FOTOGRAMAS_BLOQUE = 32;
+// Un salto L0 reconstruye como máximo una delta desde la clave del bloque.
+const FOTOGRAMAS_BLOQUE_L0 = 2;
 const PRESUPUESTO_CUERPO_BLOQUE = 16 * 1024 ** 2;
 export const PASO_MAXIMO = 32;
 export function cintaDeMundo(worldPath: string, directorio?: string): string {
@@ -212,7 +214,7 @@ export class EscritorCinta {
           bloque.codificador.agregar(delta);
           bloque.previo = vista;
           bloque.fotogramas++;
-          if (bloque.fotogramas >= FOTOGRAMAS_BLOQUE) this.escribir(nivel);
+          if (bloque.fotogramas >= (nivel === 0 ? FOTOGRAMAS_BLOQUE_L0 : FOTOGRAMAS_BLOQUE)) this.escribir(nivel);
           continue;
         }
         this.escribir(nivel);

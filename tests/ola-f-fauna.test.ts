@@ -289,7 +289,7 @@ test('el embrión sigue creciendo aunque consuma el último precursor disponible
   assert.equal(balanceConservacion(mundo)?.ok, true);
 });
 
-test('el embrión toma su ración de síntesis antes de que el tejido materno use el resto', () => {
+test('el embrión toma su ración de síntesis antes de que el tejido materno use el resto', t => {
   const mundo = createWorld(7, paramsDeEncender({ regimen: 'abierto', hasta: 'intentos' }));
   stepWorld(mundo);
   const c = ctxMateriaDe(mundo), [madre, otro] = mundo.animals;
@@ -305,6 +305,8 @@ test('el embrión toma su ración de síntesis antes de que el tejido materno us
   }
   const proteina = sustanciasDe(c).proteina, proteinaMaterna = c.materia.cuantos(cuerpo.tejido, proteina);
 
+  // La ración embrionaria por tick puede ser menor que un cuanto. Fijamos un sorteo que la materializa.
+  t.mock.method(c, 'azar', () => 0.1);
   stepWorld(mundo);
 
   assert.ok(c.materia.cuantos(embrion, proteina) > 0);

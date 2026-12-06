@@ -209,6 +209,7 @@ function tensionDominante(traits: Readonly<DemographicTraits>, hungry: number, t
 export function updateDemography(actor: DemographicActor, environment: DemographicEnvironment, dt = 1,
   detalle?: DetalleDemografia): DemographicTransition {
   validate(actor, environment, dt);
+  if (detalle) detalle.sorteo = false;
   const state = { ...actor.state }, damage = emptyDamage();
   // Death is absorbing. Protection does not resurrect an identity already recorded as dead.
   if (state.deathCause !== null) return { state, death: state.deathCause, preventedDeath: null, offspringEligible: false, senescenceRisk: 0, damage };

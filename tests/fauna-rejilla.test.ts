@@ -118,12 +118,14 @@ test('el tramo de dueños usa el índice de fauna durante F3 y lo cierra antes d
 
 test('paridad con muchos animales: rejilla y recorrido lineal dan el mismo digesto', { timeout: 600_000 }, () => {
   const poblado = (): World => {
-    const w = createWorld(51926);
+    // Ejercitar una manada real desde la siembra, sin depender de la expansión para alcanzar el mínimo.
+    const w = createWorld(71001);
     for (let i = 0; i < 1200; i++) stepWorld(w);
     return w;
   };
   const conRejilla = poblado();
-  assert.ok(conRejilla.animals.length >= 50, `fauna viva: ${conRejilla.animals.length}`);
+  const faunaPreparada = conRejilla.animals.filter(a => a.health > 0).length;
+  assert.ok(faunaPreparada >= 50, `fauna viva: ${faunaPreparada}`);
   const sinRejilla = poblado();
   for (let i = 0; i < 240; i++) {
     stepWorld(conRejilla);

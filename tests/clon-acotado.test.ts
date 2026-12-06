@@ -115,11 +115,16 @@ test('el clon por campo conserva el estado y el compartir de objetos del clon es
 });
 
 test('un lugar compartido con el meta de su chunk sigue siendo el mismo objeto en el borrador', () => {
-  const world = mundoEnvejecido(7);
-  const par = caminosCompartidos(world).find(path => path.includes('.chunks.'));
-  assert.ok(par, 'la fixture debe compartir un lugar entre places y chunks');
-  const indice = Number(/^\$\.places\[(\d+)\]/.exec(par!)![1]);
-  const clave = /\$\.chunks\.([^.]+)\.places/.exec(par!)![1]!;
+  const world = createWorld(7);
+  // El lugar natural reaparece por la activación normal, sin esperar a que la trayectoria encuentre uno.
+  const chunk = generateChunk(world.seed, 38, 30);
+  const place = chunk.places[0]!;
+  assert.ok(place, 'la fixture debe incluir un lugar en el chunk dormido');
+  world.retiredChunks.push(chunk);
+  activate(world, place.x, place.y);
+  const indice = world.places.findIndex(p => p.id === place.id), clave = chunk.key;
+  assert.ok(world.places[indice]);
+  assert.equal(world.chunks[clave]!.places.find(p => p.id === place.id), world.places[indice]);
   const before = digestoCanonico(world), draft = cloneWorld(world);
   const lugar = draft.places[indice]!;
   assert.equal(draft.chunks[clave]!.places.find(p => p.id === lugar.id), lugar);

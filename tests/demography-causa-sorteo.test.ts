@@ -60,3 +60,14 @@ test('S4: la misma entrada da la misma causa (pura en estado, entorno, semilla, 
     assert.deepEqual(x, y);
   }
 });
+
+test('S4: el diagnóstico de tirada informa solo la transición observada', () => {
+  const detalle: DetalleDemografia = { reparacion: 0, desgasteEdad: 0, saludAntesSorteo: 0 };
+  const ambiente = entorno(0);
+  const viejo = cuerpo(0, 10, 0.05, 1, 0.1);
+  assert.equal(updateDemography(viejo, ambiente, 1, detalle).death, 'senescence');
+  assert.equal(detalle.sorteo, true);
+  const joven = cuerpo(0, 0.1, 1, 0.1, 0.1);
+  assert.equal(updateDemography(joven, ambiente, 1, detalle).death, null);
+  assert.equal(detalle.sorteo, false);
+});

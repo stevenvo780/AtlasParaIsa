@@ -288,6 +288,7 @@ export interface AgenteVisto {
 export interface CeldaVista {
   celda: number; x: number; y: number; d: number;
   comida: number;     // campo `comida` (unidades de la vista heredada)
+  carronaJ?: number;  // energía de la carroña inspeccionada en una celda vecina propia
   agua: number;       // agua que se puede beber estando en esta celda (la suya o la de una vecina de agua)
   habitable: boolean; // terreno de su medio (tierra o agua)
   libre: number;      // m² libres para la huella (AREA_CELDA − Σ huellas de quien estaba en ella)
@@ -390,7 +391,7 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
     const m = agua >= 0 ? p.celdas[agua]! : undefined;
     if (!m || cv.d < m.d || cv.d === m.d && cv.agua > m.agua) agua = i;
   }
-  // Comer: pasto (J de la celda para su κ − mover), carroña de su celda o la presa de más rendimiento.
+  // Comer: pasto, carroña accesible o la presa de más rendimiento, descontando el movimiento.
   let pasto = -1, jPasto = 0;
   for (let i = 0; i < p.nCeldas; i++) {
     const cv = p.celdas[i]!;
@@ -400,7 +401,17 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
   }
   // Solo quien digiere mejor la carne que el pasto caza o antepone la carroña al pasto que ve.
   const carnivoro = prefiereCarne(carn, yo.jPorKgCarne, p.jPorKgPasto);
-  const jCarrona = carnivoro || pasto < 0 ? p.carronaJ * carn : 0;
+  let jCarrona = carnivoro || pasto < 0 ? p.carronaJ * carn : 0;
+  let carrona: CeldaVista | undefined;
+  if (carnivoro) for (let i = 0; i < p.nCeldas; i++) {
+    const cv = p.celdas[i]!;
+    if (cv.d !== 1 || !cv.habitable || cv.libre < miHuella) continue;
+    const j = (cv.carronaJ ?? 0) * carn - C_MOVER * yo.masa;
+    if (j > jCarrona) {
+      jCarrona = j;
+      carrona = cv;
+    }
+  }
   let presa = -1, jPresa = 0;
   if (carnivoro) for (let i = 0; i < p.nAgentes; i++) {
     const a = p.agentes[i]!;
@@ -430,7 +441,8 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
   } else if (vComer > 0 && vComer >= vCriar) {
     if (jCarrona >= jPasto && jCarrona >= jPresa && jCarrona > 0) {
       out.accion = 'graze';
-      out.razon = 'Come la carne que hay donde está.';
+      if (carrona) { out.tx = carrona.x; out.ty = carrona.y; }
+      out.razon = carrona ? 'Va a comer la carroña que percibe cerca.' : 'Come la carne que hay donde está.';
     } else if (presa >= 0 && jPresa > jPasto) {
       const a = p.agentes[presa]!;
       out.accion = 'hunt'; out.tx = a.x; out.ty = a.y; out.presa = a.ref; out.presaUid = a.uid;

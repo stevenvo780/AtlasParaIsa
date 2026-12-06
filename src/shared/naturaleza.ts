@@ -331,7 +331,7 @@ export const DISTANCIA_CRUCE = 0.5;
 /** kg/(tick·kg^0,75): caudal de carne que puede tragar el animal. */
 export const TASA_INGESTA = 8e-5;
 /** Masa máxima que puede abarcar la mandíbula en un ataque, como fracción de la masa del depredador. */
-export const FRACCION_MASA_MORDISCO = 0.02;
+export const FRACCION_MASA_MORDISCO = 0.008;
 /** kg/(tick·kg^EXPONENTE_PASTOREO): caudal de bocados de vegetación durante un tick. Su proteína está diluida en fibra. */
 export const TASA_PASTOREO = 4.8e-4;
 /** El pastoreo se aproxima al área de la boca: los animales pequeños procesan más hoja por kg de cuerpo. */

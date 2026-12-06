@@ -115,6 +115,7 @@ interface Estado {
   aguaVecina: Map<number, number>;
   aguaPotable: Map<number, number>;
   aguaAbierta: Map<number, number>;
+  carrona: Map<number, number>;
   partos: Fila[];
   mordiscos: Intento[];
   cruces: { de: Ref; celda: number; nonce: number; huella: number; tickOrigen?: number }[];
@@ -129,7 +130,7 @@ function estado(c: CtxLey): Estado {
   let e = estados.get(c.mundo);
   if (!e) estados.set(c.mundo, e = {
     filas: new Map(), muertes: muertesFaunaVacias(), porSlot: new Map(), plantillas: new Map(), jPorComida: 0, jPorKgPasto: 0, hojaPorFruto: 0, ocupacion: new Map(), aguaVecina: new Map(),
-    aguaPotable: new Map(), aguaAbierta: new Map(), partos: [], mordiscos: [], cruces: [], paginasFauna: new Set(), orden: [],
+    aguaPotable: new Map(), aguaAbierta: new Map(), carrona: new Map(), partos: [], mordiscos: [], cruces: [], paginasFauna: new Set(), orden: [],
     lotes: { suelo: REF_NULA, agua: REF_NULA, vida: REF_NULA, aire: REF_NULA },
     buf: new Float64Array(16), campos: null,
   });
@@ -377,10 +378,24 @@ function aguaAbierta(c: CtxLeyMateria, e: Estado, celda: number): number {
 const pastoEn = (cols: Campos, e: Estado, celda: number): number =>
   (cols.comida?.[celda] ?? 0) + (cols.vegetacion?.[celda] ?? 0) * e.hojaPorFruto;
 
+function energiaCarrona(c: CtxLeyMateria, e: Estado, celda: number): number {
+  const guardada = e.carrona.get(celda);
+  if (guardada !== undefined) return guardada;
+  let energia = 0;
+  if (propia(c, celda)) {
+    const n = Math.min(c.materia.lotes(celda, Rol.Cadaver, e.buf), e.buf.length);
+    for (let i = 0; i < n; i++) energia += c.materia.vista(e.buf[i]!).energia;
+  }
+  e.carrona.set(celda, energia);
+  return energia;
+}
+
 function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
   const a = f.animal, g = a.fauna!.genoma, p = f.percepcion, fr = c.frente, cols = campos(c, e);
   const acuatico = (g[GEN.acuatico] ?? 0) > 0.5, r = radioVista(g[GEN.percepcion] ?? 0.5), miSlot = slotDe(f.ref);
   const miCelda = c.terreno.celda(a.x, a.y), miHuella = huella(f.vista.masa);
+  const tejido = c.materia.vista(a.cuerpo!.tejido);
+  const buscaCarrona = prefiereCarne(g[GEN.carnivoria] ?? 0, tejido.masa > 0 ? tejido.energia / tejido.masa : 0, e.jPorKgPasto);
   p.nAgentes = 0;
   cercanos(c, a.x, a.y, r, 0, (slot, d2) => {
     if (slot === miSlot) return;
@@ -411,6 +426,7 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
       cv.celda = celda; cv.x = x; cv.y = y; cv.d = Math.sqrt(d2);
       cv.habitable = habitableEn(codigo, acuatico);
       cv.comida = pastoEn(cols, e, celda);
+      cv.carronaJ = buscaCarrona && d2 === 1 && cv.habitable ? energiaCarrona(c, e, celda) : 0;
       cv.agua = cv.habitable ? Math.max(aguaPotable(c, e, cols, celda), aguaVecina(c, e, cols, x, y, celda)) : 0;
       if (acuatico && cv.habitable) cv.agua = Math.max(cv.agua, aguaAbierta(c, e, celda));
       cv.libre = AREA_CELDA - (e.ocupacion.get(celda) ?? 0) + (celda === miCelda ? miHuella : 0);
@@ -418,11 +434,7 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
   }
   p.alarma = alarmaEn(c, miCelda);
   p.jPorComida = e.jPorComida; p.jPorKgPasto = e.jPorKgPasto;
-  p.carronaJ = 0;
-  if (propia(c, miCelda)) {
-    const n = Math.min(c.materia.lotes(miCelda, Rol.Cadaver, e.buf), e.buf.length);
-    for (let i = 0; i < n; i++) p.carronaJ += c.materia.vista(e.buf[i]!).energia;
-  }
+  p.carronaJ = energiaCarrona(c, e, miCelda);
 }
 const agenteVacio = (): AgenteVisto => ({ ref: REF_NULA, uid: 0, persona: false, x: 0, y: 0, d: 0, masa: 0, carnivoria: 0,
   velocidad: 0, defensa: 0, afin: false, pareja: false });
@@ -960,6 +972,7 @@ export const leyFauna: Ley = {
     const c = ctxMateriaDe(cl.mundo), e = estado(c);
     e.ocupacion.clear(); e.aguaVecina.clear(); e.aguaPotable.clear();
     e.aguaAbierta.clear();
+    e.carrona.clear();
     for (const f of e.filas.values()) {
       f.carneComida = 0;
       vistaCuerpo(c, f.animal.cuerpo!, f.vista);

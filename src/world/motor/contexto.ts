@@ -13,7 +13,7 @@
  */
 import { deserialize, serialize } from 'node:v8';
 import { enlaceCinta, type DescriptorEnlace, type EnlaceCinta, type SucesoVisible } from '../../shared/fotograma.js';
-import { NE, NU, R } from '../../shared/naturaleza.js';
+import { KAPPA0, NE, NU, R } from '../../shared/naturaleza.js';
 import type { ChronicleEvent, CommunityView, Gesture, PlaceView, Tile } from '../../shared/types.js';
 import type { StructureView } from '../../shared/life.js';
 import { applyGesture } from '../actuar/gestos.js';
@@ -534,6 +534,7 @@ export class Dueno implements CtxF0 {
       ? new ArchivoMateriaFria(raizFria, dadas?.contenido ?? lotes.maxCapacity, desborde) : undefined;
     const contenido = this.#contenido = archivo?.contenido ?? dadas?.contenido;
     this.quimica = quimica;
+    const digestibilidadBase = new Map<number, number>();
     this.materia = new ArenaLotes({
       lotes, desborde, contenido, paginas: terreno.paginasMateria, terreno, quimica, hilo: this.hilo, agua: base.H2O,
       verificar: this.#piezas.verificarMateria || this.params.motor.depuracion,
@@ -541,10 +542,21 @@ export class Dueno implements CtxF0 {
       // Lo digerible con κ a la temperatura del cuerpo, solo exotérmicas: la fracción que se oxida en un día de tránsito
       // (la misma regla que `MundoMaterial` da a su arena).
       digerible: (s: Readonly<Sustancia>, kappa: Kappa) => {
+        // La vista de cualquier lote pide la misma catálisis base. El servicio inmediato resuelve
+        // de forma estable la pareja de sustancias y el nivel durante esta época.
+        const usaBase = kappa[0] === KAPPA0 && kappa[1] === KAPPA0 && kappa[2] === KAPPA0 && kappa[3] === KAPPA0;
+        if (usaBase) {
+          const guardada = digestibilidadBase.get(s.id);
+          if (guardada !== undefined) return guardada;
+        }
         const r = quimica.reaccion(s.id, base.O2, nivelDeLote(T_DIGESTION_K, kappa));
-        if (!r || r.dH >= 0) return 0;
-        const nu = r.entradas.find(t => t.id === s.id)?.nu ?? 1;
-        return (-r.dH / nu) * -Math.expm1(-NU * Math.exp(-barreraEfectiva(r, kappa) / (R * T_DIGESTION_K)) * TICKS_PER_DAY);
+        let digerible = 0;
+        if (r && r.dH < 0) {
+          const nu = r.entradas.find(t => t.id === s.id)?.nu ?? 1;
+          digerible = (-r.dH / nu) * -Math.expm1(-NU * Math.exp(-barreraEfectiva(r, kappa) / (R * T_DIGESTION_K)) * TICKS_PER_DAY);
+        }
+        if (usaBase && r !== undefined) digestibilidadBase.set(s.id, digerible);
+        return digerible;
       },
     });
   }

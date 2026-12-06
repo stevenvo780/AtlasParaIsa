@@ -221,6 +221,8 @@ export function escribirFotograma(c: CtxLey, f: FotogramaEnCurso, filasLocales: 
     paginas[2 * fila + 1] = t.paginaY[chunk];
     if (reparto) reparto[fila] = c.hilo;
     const primera = chunk * PAGE_CELLS;
+    // La temperatura viene de un único lote de aire por página.
+    const temperatura = materia ? temperaturaDe(materia, primera) : NaN;
     offset = r.celdas + fila * PAGE_CELLS * anchoCelda;
     for (let celda = primera; celda < primera + PAGE_CELLS; celda++, offset += anchoCelda) {
       const mat = materia && matDeCelda(materia, celda);
@@ -231,7 +233,7 @@ export function escribirFotograma(c: CtxLey, f: FotogramaEnCurso, filasLocales: 
       binario.setUint8(offset + campoC.fr0, Math.round((a?.[1] ?? 0) * escalaU8));
       binario.setUint8(offset + campoC.fr1, Math.round((b?.[1] ?? 0) * escalaU8));
       binario.setUint8(offset + campoC.fr2, Math.round((d?.[1] ?? 0) * escalaU8));
-      binario.setFloat32(offset + campoC.T, materia ? temperaturaDe(materia, celda) : NaN, true);
+      binario.setFloat32(offset + campoC.T, temperatura, true);
       const i = celda - primera;
       const hayPiezas = obra && pieza && obra.materia.lotes(celda, Rol.Pieza, pieza) > 0;
       const tile = hayPiezas && buscarTesela?.(t.paginaX[chunk]! * PAGE_SIDE + i % PAGE_SIDE, t.paginaY[chunk]! * PAGE_SIDE + Math.floor(i / PAGE_SIDE));

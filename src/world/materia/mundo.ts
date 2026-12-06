@@ -493,7 +493,15 @@ export const bruto = { ida: 0, vuelta: 0 };
  * diferencia. Devuelve el neto de `l` al aire y deja los dos brutos en `bruto`.
  */
 export function intercambioBruto(c: CtxPaso, l: LoteRef, aire: LoteRef, id: SustanciaId, g: number, capL: number, capA: number, dt: number): number {
-  const f = -Math.expm1(-g * dt * (1 / capL + 1 / capA)), pL = f * capA / (capL + capA), pA = f * capL / (capL + capA);
+  const f = relajacionGas(g, capL, capA, dt);
+  return intercambiarConProbabilidades(c, l, aire, id, f * capA / (capL + capA), f * capL / (capL + capA));
+}
+
+function relajacionGas(g: number, capL: number, capA: number, dt: number): number {
+  return -Math.expm1(-g * dt * (1 / capL + 1 / capA));
+}
+
+function intercambiarConProbabilidades(c: CtxPaso, l: LoteRef, aire: LoteRef, id: SustanciaId, pL: number, pA: number): number {
   const ida = bruto.ida = binomial(c.arena.cuantos(l, id), pL, c.azar), vuelta = bruto.vuelta = binomial(c.arena.cuantos(aire, id), pA, c.azar);
   const neto = ida - vuelta;
   if (neto > 0) return c.arena.moverParte(l, aire, { parte: Parte.Exacta, esp: id, cuantos: neto, kappa: null });
@@ -1092,9 +1100,14 @@ export class MundoMaterial {
 
   /** Sustancias de `l` en el búfer de trabajo (válido hasta la siguiente llamada). */
   especies(l: LoteRef): Uint32Array {
+    const n = this.leerEspecies(l);
+    return this.ids.subarray(0, n);
+  }
+
+  private leerEspecies(l: LoteRef): number {
     let n = this.arena.especies(l, this.ids);
     if (n > this.ids.length) n = this.arena.especies(l, this.ids = new Uint32Array(2 * n));
-    return this.ids.subarray(0, n);
+    return n;
   }
 
   private pide(esp: SustanciaId, cuantos: number): Pedido { this.pedido.esp = esp; this.pedido.cuantos = cuantos; return this.pedido; }
@@ -1254,8 +1267,10 @@ export class MundoMaterial {
     this.tomarAzar(p);
     if (!dormida) pasoLote(c, a, dt, SIN);
     const capAire = CAP_AIRE_TESELA * (i1 - i0);
+    const relajacion = relajacionGas(G_SUELO, CAP_SUELO, capAire, dt);
+    const pSuelo = relajacion * capAire / (CAP_SUELO + capAire), pAire = relajacion * CAP_SUELO / (CAP_SUELO + capAire);
     for (let i = i0; i < i1; i++) {
-      if (!dormida) this.intercambiar(this.suelo[i]!, a, G_SUELO, CAP_SUELO, capAire, dt, T);
+      if (!dormida) this.intercambiarSuelo(this.suelo[i]!, a, capAire, dt, T, pSuelo, pAire);
       if (this.agua[i]! >= 0) fluir(c, this.agua[i]!, this.suelo[i]!, this.S.H2O, this.params.gCharca, this.params.escalas.agua, this.params.escalas.humedad, 0, dt);
     }
     this.vapor(p, dt, Taire, f.evapScale ?? 1);
@@ -1395,15 +1410,25 @@ export class MundoMaterial {
   /** Intercambio de gases suelo–aire (`intercambioBruto` por cada gas presente en cualquiera de los dos). El NH₃ se
    * disuelve en el agua del suelo (Henry): al volumen del poro se le suma el del agua por su solubilidad, así que un suelo
    * húmedo retiene casi todo su N mineral y uno seco lo pierde al aire (volatilización). */
-  private intercambiar(l: LoteRef, aire: LoteRef, g: number, capL: number, capA: number, dt: number, T: number): void {
+  private intercambiarSuelo(l: LoteRef, aire: LoteRef, capA: number, dt: number, T: number, pSuelo: number, pAire: number): void {
     const vistos = this.vistos, fi = this.params.fisica;
     vistos.clear();
-    for (const lote of [l, aire]) for (const id of this.especies(lote)) {
-      if (vistos.has(id) || id === this.S.H2O || !this.esGas(id, T)) continue;
-      vistos.add(id);
-    }
+    // El orden de las especies fija el orden de consumo de azar. Lee ambos lotes antes de mover nada.
+    this.anotarGases(l, T);
+    this.anotarGases(aire, T);
     const disuelve = 1 + fi.solubilidadNH3 * fi.aguaPorPoro * this.arena.cuantos(l, this.S.H2O) / this.params.escalas.humedad;
-    for (const id of vistos) intercambioBruto(this.ctx, l, aire, id, g, id === this.S.NH3 ? capL * disuelve : capL, capA, dt);
+    for (const id of vistos) {
+      if (id === this.S.NH3) intercambioBruto(this.ctx, l, aire, id, G_SUELO, CAP_SUELO * disuelve, capA, dt);
+      else intercambiarConProbabilidades(this.ctx, l, aire, id, pSuelo, pAire);
+    }
+  }
+
+  private anotarGases(l: LoteRef, T: number): void {
+    const n = this.leerEspecies(l), ids = this.ids, vistos = this.vistos;
+    for (let i = 0; i < n; i++) {
+      const id = ids[i]!;
+      if (!vistos.has(id) && id !== this.S.H2O && this.esGas(id, T)) vistos.add(id);
+    }
   }
 
   /**

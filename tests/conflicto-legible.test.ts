@@ -19,17 +19,14 @@ import { HISTORICAL_PARAMS, PARAM_RANGES, paramsOf, parseParams, setParams, type
  * lejos. El histórico es 0; reglas 11 adopta 8 para mundos nuevos.
  */
 
-/** Carril de la ronda 3 (base P de la ronda 2) con el disparador de disputas abierto (claves de la noche). */
-const CARRIL_D = 'persistencia.cadaTicks=300,poblacion.cortejo=2,poblacion.radioCortejo=128,poblacion.exigeComunidad=false,'
-  + 'poblacion.comprobacionContinua=true,conducta.habituacion=0.35,agua.memoria=0.6,social.disputaNecesidad=0.45,social.disputaEscasez=3,social.disputaRadio=3';
 const REGLAS10 = parseParams('social.disputaNecesidad=0.65,social.disputaEscasez=1,social.disputaRadio=2,social.memoriaDisputa=0');
 
 /** Réplica mínima como `scripts/lab/replica.ts`: Store temporal y `save` antes del primer paso. */
-function replica(t: { after(callback: () => void): void }, seed: number, pasos: number, params?: string): World {
+function replica(t: { after(callback: () => void): void }, seed: number, pasos: number): World {
   const directory = mkdtempSync(join(tmpdir(), 'atlas-conflicto-'));
   const store = new Store(join(directory, 'world.sqlite'));
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
-  const world = createWorld(seed, parseParams(params, REGLAS10));
+  const world = createWorld(seed, REGLAS10);
   world.version = 10; // El digesto previo fue medido con esa etiqueta y los defaults de reglas 10.
   store.save(world);
   for (let tick = 1; tick <= pasos; tick++) stepWorld(world);
@@ -70,18 +67,22 @@ function digestoSinLaClave(world: World): string {
   try { return digestoCanonico(world); } finally { setParams(world, vigentes); }
 }
 
-// V23: sin digestos dorados con valor fijo. «memoriaDisputa=0 no cambia el mundo» se comprueba como
-// reproducibilidad: dos réplicas de lo mismo (misma semilla, un hilo, sin tarjeta) dan el mismo digesto.
-// La semilla 51926 del carril ya no tiene disputas sin topes en 2400 pasos; 61001 tiene 7.
+// Los cambios en exploración y abastecimiento mueven el lugar y momento de los encuentros.
+// Además de reproducir un mundo entero, se comprueba el digesto de una disputa provocada por escasez local.
 test('(i) con memoriaDisputa=0 el mundo es reproducible, también cuando hay disputas', { timeout: 2_800_000 }, t => {
   assert.equal(HISTORICAL_PARAMS.social.memoriaDisputa, 0);
   assert.deepEqual(PARAM_RANGES['social.memoriaDisputa'], [0, 32]);
   const defecto = replica(t, 42, 1200);
   assert.equal(digestoSinLaClave(defecto), digestoSinLaClave(replica(t, 42, 1200)), 'seed 42, defaults, 1200 pasos: dos corridas, mismo digesto');
-  const carril = replica(t, 61001, 2400, CARRIL_D);
-  assert.ok((carril.totals.conflicts ?? 0) > 0, 'el control ejerce el camino de la disputa de hoy');
-  assert.equal(digestoSinLaClave(carril), digestoSinLaClave(replica(t, 61001, 2400, CARRIL_D)), 'seed 61001, carril con disputas, 2400 pasos: dos corridas, mismo digesto');
-  for (const world of [defecto, carril]) assert.ok(world.people.every(p => p.conflictMemory === undefined), 'sin la ley nadie recuerda disputas');
+  const disputa = () => {
+    const { world } = escena();
+    stepWorld(world);
+    assert.equal(world.totals.conflicts, 1);
+    return world;
+  };
+  const a = disputa(), b = disputa();
+  assert.equal(digestoSinLaClave(a), digestoSinLaClave(b), 'la misma disputa produce el mismo digesto');
+  for (const world of [defecto, a, b]) assert.ok(world.people.every(p => p.conflictMemory === undefined), 'sin la ley nadie recuerda disputas');
 });
 
 /**

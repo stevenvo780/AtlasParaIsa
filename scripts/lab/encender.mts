@@ -4,7 +4,7 @@
  *
  *   tsx scripts/lab/encender.mts --semilla 51926 --hasta materia --dias 3 [--params p.json | "a.b=1,c.d=2"] [--regimen abierto|defecto]
  *        [--hilos N] [--gpu 0[,1]] [--cada N] [--tope-mortales N] [--continuar] [--salida corrida.jsonl] [--sin-comprobar]
- *        [--n N] [--ticks N] [--perfil] [--digesto] [--panel-corto]
+ *        [--n N] [--ticks N] [--perfil] [--digesto] [--panel-corto] [--demografia]
  *
  *  --hasta X     enciende los interruptores hasta X incluido, en el orden de `ORDEN_ENCENDIDO` (`escalon()`); se aplica
  *                ENCIMA de `--params` y conserva sus interruptores adicionales.
@@ -14,6 +14,8 @@
  *  --continuar   no para en la primera violación dura: las anota todas (para ver su alcance, no para estabilizar).
  *  --panel-corto mide cada paso y sigue tras la extinción mortal. Comprueba al inicio, según --cada (120 por defecto)
  *                y al cierre de cada día.
+ *  --demografia  añade a cada fila `dia` el campo `demografia` (`demografia-dia.ts`): vivos por generación, masa de
+ *                crías y adultos, causas de no concebir, reparto de acciones y apetito de tejido de los adultos sanos.
  *  CARTA_PANEL_AVANCE=1
  *                progreso optativo en stderr (paso, reunion, verificacion, archivo,
  *                censo y digesto, con tick al abrir y cerrar el tramo).
@@ -51,12 +53,14 @@ import { digestoCanonico } from '../../src/world/digesto.js';
 import { escalon, INTERRUPTORES, ORDEN_ENCENDIDO, type Interruptor, type InterruptoresV23 } from '../../src/shared/interruptores.js';
 import { archivoDeChunks, poblar } from './poblacion.mjs';
 import { crearAvance, panelAvanceActivo } from './panel-corto/avance.js';
+import { observadorDemografia } from './demografia-dia.js';
 
 export interface OpcionesEncender {
   semilla: number; hasta?: Interruptor; params?: string; dias: number; regimen: 'abierto' | 'defecto';
   /** Cada cuántos ticks se comprueba todo. En el panel son 120 por defecto, fuera del panel rige cada invariante. */
   cada?: number; topeMortales?: number; continuar: boolean; salida?: string; comprobar: boolean; gpu?: number[];
   n?: number; ticks?: number; perfil?: boolean; digesto?: boolean; hilos?: number; panelCorto?: boolean; faunaCerrada?: boolean;
+  demografia?: boolean;
 }
 
 const entero = (texto: string, nombre: string, minimo = 1): number => {
@@ -75,6 +79,7 @@ export function argumentosEncender(args: string[]): OpcionesEncender {
     if (bandera === '--digesto') { o.digesto = true; continue; }
     if (bandera === '--panel-corto') { o.panelCorto = true; continue; }
     if (bandera === '--fauna-cerrada') { o.faunaCerrada = true; continue; }
+    if (bandera === '--demografia') { o.demografia = true; continue; }
     const valor = args[++i];
     if (valor === undefined) throw new Error(`Falta valor para ${bandera}`);
     switch (bandera) {
@@ -209,6 +214,7 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, ch
   // Apagado por defecto. Encendido, las marcas van a stderr y no entran en puertaCorta ni en M6.
   const avance = panelAvanceActivo() ? crearAvance() : undefined;
   const inicioPanel = panel ? performance.now() : 0;
+  const demografia = o.demografia ? observadorDemografia() : undefined;
   const tiemposPanel = () => panel && { ...panel.tiemposMs, pared: performance.now() - inicioPanel };
   const cpuMs = (): number => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
   const medicion: FaseMedicion | undefined = o.perfil && !motor ? { clock: cpuMs, fases: {}, v23: {} } : undefined;
@@ -347,7 +353,8 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, ch
       const toca = cada === undefined || tick % cada === 0;
       const cierraDia = t + 1 === TICKS_PER_DAY || tick === ticks;
       const revisarPaso = toca || Boolean(panel && cierraDia);
-      if (!panel || cierraDia || o.comprobar && revisarPaso) reunir(tick);
+      if (!panel || cierraDia || o.comprobar && revisarPaso || demografia && tick % 120 === 0) reunir(tick);
+      if (demografia && tick % 120 === 0) demografia.muestra(mundo);
       if (params.v23.fauna) {
         // El coordinador recoge los sucesos confirmados de todos los dueños en el mismo paso.
         const eventos = origen.events;
@@ -424,6 +431,7 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, ch
       comunidades: mundo.communities.length, estructuras: mundo.structures.length,
       reparacionesAcumuladas: mundo.inventionDynamics.repairs, ruinasAcumuladas: mundo.inventionDynamics.ruins ?? 0,
       totales: { ...mundo.totals }, conservacion: balanceConservacion(mundo), violaciones, duras,
+      ...(demografia && { demografia: demografia.cierre(mundo) }),
       ...(params.motor.gpu.length ? { gpuMateria: diagnosticoMateriaGpu(mundo) } : {}),
     });
     avance?.salir('censo', tick);

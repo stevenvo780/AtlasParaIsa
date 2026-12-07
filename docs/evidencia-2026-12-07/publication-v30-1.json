@@ -1,0 +1,180 @@
+{
+  "release": "V30.1",
+  "commit": "d851c19f758aca6314123967eaad3e57ee5350fc",
+  "fixCommit": "3495baa37395e408e1e9b0b31e373961531635b3",
+  "publishedAt": "2026-12-07T17:47:55-05:00",
+  "publishedAtUtc": "2026-12-07T22:47:55Z",
+  "releaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v30-1-d851c19f",
+  "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v30-1-20261207-1747",
+  "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v30-1-20261207-1747-cinta",
+  "seed": 2728652078,
+  "worldInstanceId": "8687843e-7dd3-4bfc-b171-b082c501f899",
+  "rulesVersion": 14,
+  "protocolVersion": 10,
+  "sqliteUserVersion": 5,
+  "snapshotFormat": "snapshot-parts-v5",
+  "snapshotMatterFormat": "VMPT v2 (Zstd)",
+  "tapeFormat": "CNT2 n0–n4",
+  "tapeByteLimit": 50000000000,
+  "assetJs": "/assets/index-CgooRM3Y.js",
+  "assetJsSha256": "0158a6c76db4efbf03ce7759ea080f20a2b8045404a77be92e95a55171eb72ed",
+  "assetCss": "/assets/index-CsGrSbXD.css",
+  "assetCssSha256": "196895589b5c7fb6cd174a57e8374560d5762eba32d90b431d4222b0bb7c77cc",
+  "hotfixSummary": {
+    "incident": "El mundo público V30 (semilla 3962961108) se extinguió el día 34,31 (tick 82.337, quedando solo S e I). 26/33 hijos G1 y 6/9 G2 se quedaron en 3,3–9,9 kg (salud 0,05–0,15 < SALUD_FERTIL = 0,55) hasta morir de vejez sin reproducirse.",
+    "rootCause": "PESO_CRECIMIENTO = 0,5 en src/world/decision/personas.ts recortaba el apetito de tejido y el agua para tejido a ≤ 0,50 (eat ≤ 0,70), perdiendo frente a research (0,717), craft, rest y explore en crías de 3 kg cuyo hambre energético es bajo.",
+    "fix": [
+      "Elimina PESO_CRECIMIENTO en src/world/decision/personas.ts (vuelve al peso íntegro 1,0 para crecimiento y gestación, idéntico a V29).",
+      "Corrige la guarda antisobrecaza en src/world/decision/personas.ts:548 para usar person.hunger > 0.8 en vez de apetito > 0.8 (hallazgo de revisión cruzada de Codex Sol).",
+      "Añade regresión tests/v30-1-crecimiento-crias.test.ts, caso de guarda antisobrecaza en tests/v24-f3-caza.test.ts y sonda opcional --demografia en scripts/lab/encender.mts."
+    ],
+    "knownCaveat": "En la semilla extrema 3962961108 persiste un segundo freno ya presente en V29 (dispersión espacial entre fértiles sin pareja a ≤ 3 celdas): V30.1 sobrevive en 12 hab. al día 35 (mínimo 9, frente a extinción en 1 de V30 y mejor que V29 en el día 16: 38 vs 23)."
+  },
+  "profile": {
+    "name": "v30",
+    "cpuList": "8-15,24-31",
+    "ccdL3MiB": 32,
+    "logicalCpus": 16,
+    "owners": 16,
+    "gpu": [],
+    "pythonGpuChildren": 0,
+    "verifiedThreads": 26,
+    "observerOnly": true
+  },
+  "authorization": {
+    "approvedBy": "Steven",
+    "approvedAtUtc": "2026-12-07T19:03:54Z",
+    "instruction": "revisa la poblacion murio corrije y despliega / cuando este corregido mandas de una vez a prod"
+  },
+  "previousRelease": {
+    "release": "V30",
+    "commit": "a7c8f458dd662223a619b4db6a0c17730b684c21",
+    "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v30-20261207-1118",
+    "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v30-20261207-1118-cinta",
+    "worktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v30-a7c8f458",
+    "mortalExtinctionTick": 82337,
+    "mortalExtinctionDay": 34.31,
+    "lastObservedHealth": {
+      "estado": "ok",
+      "tick": 1456870,
+      "ultimoTickGuardado": 1456800,
+      "epoca": 0,
+      "ticksPorSegundo": 548.23,
+      "recargas": 0,
+      "duras24h": 0
+    },
+    "stopRequestedAtUtc": "2026-12-07T22:47:22Z",
+    "stoppedAtUtc": "2026-12-07T22:47:25Z",
+    "lastDurableTick": 1458000,
+    "worldQuickCheck": "ok",
+    "finalWorldBackup": "/mnt/Data2/respaldos-atlas-v30-20261207-1118/world-20261207-1747.sqlite.gz",
+    "finalWorldBackupSize": "51M",
+    "finalWorldBackupGzipOk": true,
+    "finalTapeBackup": "/mnt/Data2/respaldos-atlas-v30-20261207-1118/cinta/cinta-20261207T224722Z-vBv502SK",
+    "finalTapeBackupSize": "2.3G",
+    "finalTapeQuickCheck": "ok",
+    "finalTapeForeignKeyErrors": 0
+  },
+  "backups": {
+    "dest": "/mnt/Data2/respaldos-atlas-v30-1-20261207-1747",
+    "tape": "/mnt/Data2/respaldos-atlas-v30-1-20261207-1747/cinta",
+    "firstWorld": "/mnt/Data2/respaldos-atlas-v30-1-20261207-1747/world-20261207-1749.sqlite.gz",
+    "firstWorldSize": "6.3M",
+    "firstWorldGzipOk": true,
+    "firstTape": "/mnt/Data2/respaldos-atlas-v30-1-20261207-1747/cinta/cinta-20261207T224912Z-WTdvAjMn",
+    "firstTapeSize": "19M",
+    "firstTapeQuickCheck": "ok",
+    "firstTapeForeignKeyErrors": 0,
+    "verifiedTick": 5000,
+    "verifiedMatterFormat": "VMPT v2",
+    "timers": [
+      "atlas-respaldo-publico.timer",
+      "atlas-respaldo-cinta.timer"
+    ],
+    "timersActive": true
+  },
+  "rollback": {
+    "environmentV30": "~/.config/atlas-para-isa/publicacion-v30-antes-de-v30-1.env",
+    "environmentV29": "~/.config/atlas-para-isa/publicacion-v29-antes-de-v30.env",
+    "activeEnvironment": "~/.config/atlas-para-isa/publicacion-v24.env",
+    "v301Environment": "~/.config/atlas-para-isa/publicacion-v30-1-d851c19f.env",
+    "preservePreviousWorlds": true
+  },
+  "deployCheck": {
+    "repository": "/datos/workspaces/personal/AtlasParaIsa",
+    "revision": "d851c19f758aca6314123967eaad3e57ee5350fc",
+    "helperSha256": "502f6ab727ae8c00d01526026aa55fd2f46f0bd45dff4214b5534550d690da1c",
+    "startedAt": "2026-12-07T22:47:05Z",
+    "finishedAt": "2026-12-07T22:47:08.734Z",
+    "status": "passed",
+    "exitCode": 0,
+    "buildExitCode": 0,
+    "smokeExitCode": 0,
+    "cleanup": true
+  },
+  "verification": {
+    "panel5x35dEvidence": "docs/evidencia-2026-12-07/v30-1-validacion-5x35d.json",
+    "panel5x35dResults": {
+      "51926": { "d15": 72, "d30": 182, "d35": 245, "births": 370, "hardViolations": 0, "formaCruz": false },
+      "19101": { "d15": 86, "d30": 152, "d35": 192, "births": 321, "hardViolations": 0, "formaCruz": false },
+      "19103": { "d15": 101, "d30": 197, "d35": 259, "births": 439, "hardViolations": 0, "formaCruz": false, "controlV30_d35": 13 },
+      "19104": { "d15": 78, "d30": 146, "d35": 174, "births": 305, "hardViolations": 0, "formaCruz": false },
+      "3962961108": { "d15": 35, "d30": 12, "d35": 12, "births": 57, "hardViolations": 0, "formaCruz": false, "controlV30_d35": 1 }
+    },
+    "crossReview": {
+      "implementers": ["claude/claude-opus-5-5", "claude/claude-sonnet-5-5"],
+      "reviewer": "codex/gpt-6.2-sol",
+      "verdict": "APROBADO",
+      "postGuard15dCheck": {
+        "19103": { "d15Mortals": 90, "medianChildMass5to10dKg": 39.68, "hardViolations": 0 },
+        "51926": { "d15Mortals": 77, "medianChildMass5to10dKg": 33.98, "hardViolations": 0 }
+      }
+    },
+    "typecheck": "passed",
+    "build": "passed",
+    "h1Parity": "exact match (3d digest 7d9f6182…, 1d with/without --demografia d48c4e6b…)",
+    "suite": "3547/3635 passed (84 skipped, 0 new failures); 26/26 targeted tests on d851c19f passed"
+  },
+  "live": {
+    "service": {
+      "unit": "atlas-publico.service",
+      "mainPid": 3518807,
+      "processName": "carta-isa",
+      "affinity": "8-15,24-31",
+      "threads": 26,
+      "childProcesses": 0,
+      "restarts": 0,
+      "memoryBytesAtCheck": 2978922496
+    },
+    "firstWorldSnap": {
+      "tick": 5000,
+      "day": 2.08,
+      "people": 26,
+      "births": 10,
+      "deaths": 0,
+      "animals": 312,
+      "structures": 103
+    },
+    "samples": [
+      { "atUtc": "2026-12-07T22:48:05Z", "estado": "ok", "tick": 961, "ultimoTickGuardado": 800, "ticksPorSegundo": 173.29, "gpu": [], "recargas": 0, "duras24h": 0 },
+      { "atUtc": "2026-12-07T22:48:38Z", "estado": "ok", "tick": 3537, "ultimoTickGuardado": 3400, "ticksPorSegundo": 56.34, "gpu": [], "recargas": 0, "duras24h": 0 },
+      { "atUtc": "2026-12-07T22:49:09Z", "estado": "ok", "tick": 4999, "ultimoTickGuardado": 4800, "ticksPorSegundo": 66.77, "gpu": [], "recargas": 0, "duras24h": 0 }
+    ],
+    "windowSummary": {
+      "durationSeconds": 64,
+      "tickDelta": 4038,
+      "meanTicksPerSecond": 63.09
+    },
+    "access": [
+      { "entrada": "dominio", "url": "https://atlas.humanizar.tech", "bundle": "/assets/index-CgooRM3Y.js", "sha256": "0158a6c76db4efbf03ce7759ea080f20a2b8045404a77be92e95a55171eb72ed", "http": 200, "cintaMetaSinSesion": 401, "cintaChunkSinSesion": 401, "loginOrigenAjeno": 403 },
+      { "entrada": "vpn", "url": "https://100.64.0.1:3443", "bundle": "/assets/index-CgooRM3Y.js", "sha256": "0158a6c76db4efbf03ce7759ea080f20a2b8045404a77be92e95a55171eb72ed", "http": 200, "cintaMetaSinSesion": 401, "cintaChunkSinSesion": 401, "loginOrigenAjeno": 403 },
+      { "entrada": "lan", "url": "https://192.168.78.211:3443", "bundle": "/assets/index-CgooRM3Y.js", "sha256": "0158a6c76db4efbf03ce7759ea080f20a2b8045404a77be92e95a55171eb72ed", "http": 200, "cintaMetaSinSesion": 401, "cintaChunkSinSesion": 401, "loginOrigenAjeno": 403 }
+    ],
+    "session": {
+      "authenticated": false,
+      "observerOnly": true,
+      "tapeEnabled": true,
+      "turbo": true
+    }
+  }
+}

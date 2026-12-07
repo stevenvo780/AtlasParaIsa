@@ -1,0 +1,2013 @@
+{
+ "commit": "3495baa3 (fix) · sonda 7ea147f9",
+ "rama": "sprint/v30-fix-poblacion",
+ "fecha": "2026-12-07",
+ "modo": "scripts/lab/encender.mts --hasta intentos --regimen abierto --hilos 4 --dias 35 --panel-corto --demografia (v23.*=true como el público), chrt -i 0 nice -n 19",
+ "causaRaiz": {
+  "archivo": "src/world/decision/personas.ts",
+  "introducidaEn": "3e4f3512 (V30)",
+  "descripcion": "PESO_CRECIMIENTO=0,5 cotaba apetitoDeTejido y aguaParaTejido. Cría de 3 kg con hambre<0,5: eat puntúa 0,70 < research 0,717 / explore 0,67; las crías comían 5-28 % del tiempo y quedaban en 3-12 kg (salud<SALUD_FERTIL) hasta la vejez.",
+  "correccion": "Se elimina la cota: el apetito de tejido y el agua para tejido apremian enteros (idéntico a V29).",
+  "adultosSanosApetitoLleno": "Diagnóstico 2 semillas×7-10 d: 0 de ~3.800 muestras de adultos ≥95 % masa sin gestación con apetitoDeTejido≥0,99. En 35 d con la corrección: 0,1-5,3 % de las muestras diarias (mediana ≈0,4 %).",
+  "variantesMedidas": {
+   "v30_peso0.5": "crías 2-5 d en 4,3-5,0 kg, comen 22-28 %",
+   "v29_peso1.0": "crías 2-5 d 7-20 kg, comen 70-76 %; nacimientos d6: 28 / 50 (d7)",
+   "ocupacionSintesis": "crecimiento similar pero ~35 % menos nacimientos (19 vs 28; 32 vs 50): descartada"
+  }
+ },
+ "segundoFreno": {
+  "existe": true,
+  "introducidoEnV30": false,
+  "semilla": "3962961108",
+  "descripcion": "Crías limitadas por la ingesta (bocado ∝ masa^0,75) crecen más despacio en esta semilla (5-10 d: 20-30 kg vs 34-44 en las demás); la ventana fértil (salud≥0,55 hasta vejez, vida 11-15 d) queda en 1-3 días y los fértiles tienen pareja no pariente a ≤128 celdas pero ninguna a ≤3 (radioPareja): gestantes 0-4 con 5-12 fértiles. No es cuello de botella de parentesco (sinNoPariente=0 todos los días).",
+  "controlV29": "bedd7c84 en la misma semilla, 16 d: mismo patrón (d11: 12 fértiles, 0 gestantes; pop 45→23 d10→d15).",
+  "pendiente": "Decisión de Steven: calibración crecimiento/longevidad o alcance del encuentro; no se toca en el hotfix."
+ },
+ "semillas": {
+  "3962961108": {
+   "dias": 35,
+   "estado": "completo",
+   "poblacionInicial": 14,
+   "poblacion": {
+    "d5": 36,
+    "d10": 49,
+    "d15": 35,
+    "d20": 16,
+    "d25": 13,
+    "d30": 12,
+    "d35": 12
+   },
+   "poblacionMinima": 9,
+   "extinta": false,
+   "log2Pop30Sobre15": -1.544,
+   "nacimientosTotales": 57,
+   "nacimientosD18a35": 14,
+   "diasConNacimientosTrasD17": 9,
+   "nacimientosPorDia": {
+    "1": 7,
+    "2": 3,
+    "3": 6,
+    "4": 3,
+    "5": 4,
+    "6": 7,
+    "7": 2,
+    "8": 3,
+    "9": 2,
+    "10": 1,
+    "11": 0,
+    "12": 1,
+    "13": 1,
+    "14": 2,
+    "15": 1,
+    "16": 0,
+    "17": 0,
+    "18": 0,
+    "19": 1,
+    "20": 1,
+    "21": 1,
+    "22": 0,
+    "23": 3,
+    "24": 0,
+    "25": 0,
+    "26": 0,
+    "27": 0,
+    "28": 0,
+    "29": 1,
+    "30": 3,
+    "31": 1,
+    "32": 2,
+    "33": 1,
+    "34": 0,
+    "35": 0
+   },
+   "muertesPorCausa": {
+    "starvation": 0,
+    "dehydration": 1,
+    "exposure": 2,
+    "senescence": 56
+   },
+   "vivosPorGeneracionFinal": {
+    "G3+": 12
+   },
+   "nacidosVistosPorGeneracion": {
+    "G1": 37,
+    "G2": 6,
+    "G3": 6,
+    "G4": 8
+   },
+   "masaPorDia": {
+    "d5": {
+     "crias": {
+      "n": 22,
+      "masaMediaKg": 9.01,
+      "masaMediaPorEdadKg": {
+       "0-2d": 4.42,
+       "2-5d": 11.15
+      }
+     },
+     "adultosKg": 60
+    },
+    "d10": {
+     "crias": {
+      "n": 34,
+      "masaMediaKg": 20.96,
+      "masaMediaPorEdadKg": {
+       "5-10d": 25.9,
+       "2-5d": 17.46,
+       "0-2d": 3.73
+      }
+     },
+     "adultosKg": 60
+    },
+    "d15": {
+     "crias": {
+      "n": 14,
+      "masaMediaKg": 22.18,
+      "masaMediaPorEdadKg": {
+       "10d+": 35.77,
+       "0-2d": 8.92,
+       "5-10d": 23.25,
+       "2-5d": 12.18
+      }
+     },
+     "adultosKg": 59.67
+    },
+    "d20": {
+     "crias": {
+      "n": 6,
+      "masaMediaKg": 30.78,
+      "masaMediaPorEdadKg": {
+       "5-10d": 42.23,
+       "0-2d": 7.4,
+       "10d+": 43.17
+      }
+     },
+     "adultosKg": 60
+    },
+    "d25": {
+     "crias": {
+      "n": 5,
+      "masaMediaKg": 25.82,
+      "masaMediaPorEdadKg": {
+       "2-5d": 23.7,
+       "5-10d": 34.28
+      }
+     },
+     "adultosKg": 60
+    },
+    "d30": {
+     "crias": {
+      "n": 4,
+      "masaMediaKg": 4.53,
+      "masaMediaPorEdadKg": {
+       "0-2d": 4.53
+      }
+     },
+     "adultosKg": 60
+    },
+    "d35": {
+     "crias": {
+      "n": 8,
+      "masaMediaKg": 18.72,
+      "masaMediaPorEdadKg": {
+       "5-10d": 27.14,
+       "2-5d": 10.3
+      }
+     },
+     "adultosKg": 60
+    }
+   },
+   "causasNoCriaFinal": {
+    "fertil": 1,
+    "vejez": 4,
+    "salud": 7
+   },
+   "faunaFinal": 2360,
+   "faunaPico": 2360,
+   "depredaciones": 404,
+   "cazaHumana": 13,
+   "recetasRedescubiertas": 17,
+   "recetasPerdidas": 57,
+   "reparaciones": 1851,
+   "estructuras": 156,
+   "violaciones": 0,
+   "violacionesDuras": 0,
+   "conservacionOkTodosLosDias": true,
+   "causasFaunaConciliadas": true,
+   "accionesTodas": {
+    "basicas": 0.764,
+    "trabajo": 0.139,
+    "social": 0.024,
+    "explorar": 0.074
+   },
+   "accionesCrias": {
+    "basicas": 0.98,
+    "trabajo": 0.005,
+    "social": 0.0,
+    "explorar": 0.015
+   },
+   "adultosSanosApetitoTejidoLleno": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0.004,
+    0,
+    0,
+    0.004,
+    0.003,
+    0.01,
+    0.007,
+    0.011,
+    0.003,
+    0,
+    0.053,
+    0.004,
+    0,
+    0.005,
+    0,
+    0,
+    0.009,
+    0,
+    0,
+    0.008,
+    0.008,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "cruzFinal": {
+    "brazos": {
+     "norte": 0,
+     "sur": 0,
+     "este": 0,
+     "oeste": 0
+    },
+    "formaCruz": false,
+    "chunks": 411
+   },
+   "pasoMaximoMs": 669.559116,
+   "accionesAdultos": {
+    "basicas": 0.516,
+    "trabajo": 0.292,
+    "social": 0.051,
+    "explorar": 0.141
+   },
+   "faunaResidente": {
+    "residenteFinal": 45,
+    "residentePico": 615,
+    "chunksResidentesFinal": 34,
+    "residentePorChunkCada5Dias": [
+     4.0,
+     4.0,
+     5.0,
+     3.7,
+     6.2,
+     0.8,
+     1.3
+    ],
+    "totalConArchivadosFinal": 2360
+   }
+  },
+  "51926": {
+   "dias": 35,
+   "estado": "completo",
+   "poblacionInicial": 14,
+   "poblacion": {
+    "d5": 47,
+    "d10": 62,
+    "d15": 72,
+    "d20": 90,
+    "d25": 129,
+    "d30": 182,
+    "d35": 245
+   },
+   "poblacionMinima": 24,
+   "extinta": false,
+   "log2Pop30Sobre15": 1.338,
+   "nacimientosTotales": 370,
+   "nacimientosD18a35": 274,
+   "diasConNacimientosTrasD17": 18,
+   "nacimientosPorDia": {
+    "1": 10,
+    "2": 4,
+    "3": 6,
+    "4": 8,
+    "5": 5,
+    "6": 7,
+    "7": 6,
+    "8": 2,
+    "9": 3,
+    "10": 2,
+    "11": 5,
+    "12": 6,
+    "13": 12,
+    "14": 5,
+    "15": 4,
+    "16": 8,
+    "17": 3,
+    "18": 9,
+    "19": 6,
+    "20": 16,
+    "21": 14,
+    "22": 17,
+    "23": 10,
+    "24": 9,
+    "25": 7,
+    "26": 15,
+    "27": 10,
+    "28": 15,
+    "29": 19,
+    "30": 26,
+    "31": 17,
+    "32": 24,
+    "33": 16,
+    "34": 22,
+    "35": 22
+   },
+   "muertesPorCausa": {
+    "starvation": 1,
+    "dehydration": 0,
+    "exposure": 19,
+    "senescence": 119
+   },
+   "vivosPorGeneracionFinal": {
+    "G3+": 243,
+    "G2": 2
+   },
+   "nacidosVistosPorGeneracion": {
+    "G1": 50,
+    "G2": 44,
+    "G3": 78,
+    "G4": 114,
+    "G5": 84
+   },
+   "masaPorDia": {
+    "d5": {
+     "crias": {
+      "n": 33,
+      "masaMediaKg": 9.41,
+      "masaMediaPorEdadKg": {
+       "2-5d": 11.48,
+       "0-2d": 6.24
+      }
+     },
+     "adultosKg": 60
+    },
+    "d10": {
+     "crias": {
+      "n": 45,
+      "masaMediaKg": 27.17,
+      "masaMediaPorEdadKg": {
+       "5-10d": 34.15,
+       "2-5d": 22.5,
+       "0-2d": 6.26
+      }
+     },
+     "adultosKg": 60
+    },
+    "d15": {
+     "crias": {
+      "n": 41,
+      "masaMediaKg": 18.66,
+      "masaMediaPorEdadKg": {
+       "5-10d": 29.42,
+       "2-5d": 17.77,
+       "0-2d": 6.81,
+       "10d+": 44.55
+      }
+     },
+     "adultosKg": 59.94
+    },
+    "d20": {
+     "crias": {
+      "n": 53,
+      "masaMediaKg": 18.3,
+      "masaMediaPorEdadKg": {
+       "5-10d": 44.3,
+       "2-5d": 18.07,
+       "0-2d": 5.15,
+       "10d+": 52.34
+      }
+     },
+     "adultosKg": 60
+    },
+    "d25": {
+     "crias": {
+      "n": 84,
+      "masaMediaKg": 22.74,
+      "masaMediaPorEdadKg": {
+       "5-10d": 39.7,
+       "2-5d": 18.19,
+       "0-2d": 5.79
+      }
+     },
+     "adultosKg": 59.89
+    },
+    "d30": {
+     "crias": {
+      "n": 114,
+      "masaMediaKg": 20.07,
+      "masaMediaPorEdadKg": {
+       "5-10d": 41.46,
+       "2-5d": 21.32,
+       "0-2d": 5.19
+      }
+     },
+     "adultosKg": 59.98
+    },
+    "d35": {
+     "crias": {
+      "n": 156,
+      "masaMediaKg": 19.26,
+      "masaMediaPorEdadKg": {
+       "5-10d": 33.61,
+       "2-5d": 15.88,
+       "0-2d": 5.55,
+       "10d+": 40.19
+      }
+     },
+     "adultosKg": 59.95
+    }
+   },
+   "causasNoCriaFinal": {
+    "vejez": 62,
+    "enfriamiento": 19,
+    "gestando": 27,
+    "fertil": 16,
+    "salud": 77,
+    "inmadura": 44
+   },
+   "faunaFinal": 3119,
+   "faunaPico": 3183,
+   "depredaciones": 541,
+   "cazaHumana": 33,
+   "recetasRedescubiertas": 17,
+   "recetasPerdidas": 61,
+   "reparaciones": 2651,
+   "estructuras": 360,
+   "violaciones": 0,
+   "violacionesDuras": 0,
+   "conservacionOkTodosLosDias": true,
+   "causasFaunaConciliadas": true,
+   "accionesTodas": {
+    "basicas": 0.84,
+    "trabajo": 0.125,
+    "social": 0.014,
+    "explorar": 0.022
+   },
+   "accionesCrias": {
+    "basicas": 0.998,
+    "trabajo": 0.001,
+    "social": 0.001,
+    "explorar": 0.0
+   },
+   "adultosSanosApetitoTejidoLleno": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0.008,
+    0,
+    0.006,
+    0.003,
+    0.005,
+    0.019,
+    0,
+    0,
+    0.002,
+    0.005,
+    0.009,
+    0.002,
+    0.017,
+    0.003,
+    0.001,
+    0.004,
+    0,
+    0,
+    0.006,
+    0.002,
+    0.004,
+    0.004,
+    0,
+    0.003,
+    0,
+    0.001,
+    0.002,
+    0.001
+   ],
+   "cruzFinal": {
+    "brazos": {
+     "norte": 0,
+     "sur": 0,
+     "este": 0,
+     "oeste": 0
+    },
+    "formaCruz": false,
+    "chunks": 314
+   },
+   "pasoMaximoMs": 2371.385702000931,
+   "accionesAdultos": {
+    "basicas": 0.573,
+    "trabajo": 0.333,
+    "social": 0.035,
+    "explorar": 0.059
+   },
+   "faunaResidente": {
+    "residenteFinal": 1011,
+    "residentePico": 1283,
+    "chunksResidentesFinal": 107,
+    "residentePorChunkCada5Dias": [
+     11.7,
+     10.4,
+     10.2,
+     9.7,
+     11.4,
+     11.8,
+     9.4
+    ],
+    "totalConArchivadosFinal": 3119
+   }
+  },
+  "19101": {
+   "dias": 35,
+   "estado": "completo",
+   "poblacionInicial": 14,
+   "poblacion": {
+    "d5": 41,
+    "d10": 71,
+    "d15": 86,
+    "d20": 84,
+    "d25": 106,
+    "d30": 152,
+    "d35": 192
+   },
+   "poblacionMinima": 19,
+   "extinta": false,
+   "log2Pop30Sobre15": 0.822,
+   "nacimientosTotales": 321,
+   "nacimientosD18a35": 218,
+   "diasConNacimientosTrasD17": 18,
+   "nacimientosPorDia": {
+    "1": 5,
+    "2": 4,
+    "3": 7,
+    "4": 5,
+    "5": 6,
+    "6": 9,
+    "7": 8,
+    "8": 4,
+    "9": 6,
+    "10": 5,
+    "11": 4,
+    "12": 5,
+    "13": 8,
+    "14": 9,
+    "15": 7,
+    "16": 4,
+    "17": 7,
+    "18": 8,
+    "19": 8,
+    "20": 7,
+    "21": 8,
+    "22": 15,
+    "23": 9,
+    "24": 11,
+    "25": 9,
+    "26": 8,
+    "27": 13,
+    "28": 13,
+    "29": 13,
+    "30": 18,
+    "31": 19,
+    "32": 17,
+    "33": 15,
+    "34": 16,
+    "35": 11
+   },
+   "muertesPorCausa": {
+    "starvation": 0,
+    "dehydration": 0,
+    "exposure": 28,
+    "senescence": 115
+   },
+   "vivosPorGeneracionFinal": {
+    "G3+": 190,
+    "G2": 2
+   },
+   "nacidosVistosPorGeneracion": {
+    "G1": 47,
+    "G2": 46,
+    "G3": 58,
+    "G4": 95,
+    "G5": 66,
+    "G6": 9
+   },
+   "masaPorDia": {
+    "d5": {
+     "crias": {
+      "n": 27,
+      "masaMediaKg": 11.52,
+      "masaMediaPorEdadKg": {
+       "2-5d": 15.74,
+       "0-2d": 5.37
+      }
+     },
+     "adultosKg": 60
+    },
+    "d10": {
+     "crias": {
+      "n": 49,
+      "masaMediaKg": 20.18,
+      "masaMediaPorEdadKg": {
+       "2-5d": 15.3,
+       "5-10d": 34.9,
+       "0-2d": 6.75
+      }
+     },
+     "adultosKg": 59.86
+    },
+    "d15": {
+     "crias": {
+      "n": 58,
+      "masaMediaKg": 23.82,
+      "masaMediaPorEdadKg": {
+       "5-10d": 38.85,
+       "2-5d": 17.9,
+       "0-2d": 6.81,
+       "10d+": 35.83
+      }
+     },
+     "adultosKg": 59.93
+    },
+    "d20": {
+     "crias": {
+      "n": 60,
+      "masaMediaKg": 27.66,
+      "masaMediaPorEdadKg": {
+       "10d+": 50.98,
+       "5-10d": 45.5,
+       "2-5d": 19.78,
+       "0-2d": 5.64
+      }
+     },
+     "adultosKg": 60
+    },
+    "d25": {
+     "crias": {
+      "n": 71,
+      "masaMediaKg": 21.76,
+      "masaMediaPorEdadKg": {
+       "5-10d": 38.59,
+       "2-5d": 21.86,
+       "0-2d": 5.61
+      }
+     },
+     "adultosKg": 59.94
+    },
+    "d30": {
+     "crias": {
+      "n": 88,
+      "masaMediaKg": 17.88,
+      "masaMediaPorEdadKg": {
+       "5-10d": 37.04,
+       "2-5d": 17.41,
+       "0-2d": 4.86,
+       "10d+": 16.39
+      }
+     },
+     "adultosKg": 59.95
+    },
+    "d35": {
+     "crias": {
+      "n": 128,
+      "masaMediaKg": 22.2,
+      "masaMediaPorEdadKg": {
+       "10d+": 41.49,
+       "5-10d": 35.19,
+       "2-5d": 17.39,
+       "0-2d": 6.3
+      }
+     },
+     "adultosKg": 59.88
+    }
+   },
+   "causasNoCriaFinal": {
+    "vejez": 48,
+    "fertil": 16,
+    "gestando": 24,
+    "enfriamiento": 8,
+    "salud": 69,
+    "inmadura": 27
+   },
+   "faunaFinal": 2373,
+   "faunaPico": 2489,
+   "depredaciones": 1384,
+   "cazaHumana": 72,
+   "recetasRedescubiertas": 23,
+   "recetasPerdidas": 50,
+   "reparaciones": 5500,
+   "estructuras": 614,
+   "violaciones": 0,
+   "violacionesDuras": 0,
+   "conservacionOkTodosLosDias": true,
+   "causasFaunaConciliadas": true,
+   "accionesTodas": {
+    "basicas": 0.87,
+    "trabajo": 0.093,
+    "social": 0.014,
+    "explorar": 0.024
+   },
+   "accionesCrias": {
+    "basicas": 0.994,
+    "trabajo": 0.001,
+    "social": 0.0,
+    "explorar": 0.005
+   },
+   "adultosSanosApetitoTejidoLleno": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0.005,
+    0.01,
+    0.003,
+    0,
+    0.006,
+    0.002,
+    0.002,
+    0.006,
+    0,
+    0,
+    0,
+    0.002,
+    0.005,
+    0.009,
+    0.004,
+    0,
+    0.002,
+    0.002,
+    0,
+    0,
+    0.004,
+    0.002,
+    0.002,
+    0.001,
+    0.003,
+    0.003,
+    0.001,
+    0.001
+   ],
+   "cruzFinal": {
+    "brazos": {
+     "norte": 0,
+     "sur": 0,
+     "este": 0,
+     "oeste": 0
+    },
+    "formaCruz": false,
+    "chunks": 420
+   },
+   "pasoMaximoMs": 2745.908350000158,
+   "accionesAdultos": {
+    "basicas": 0.647,
+    "trabajo": 0.257,
+    "social": 0.038,
+    "explorar": 0.057
+   },
+   "faunaResidente": {
+    "residenteFinal": 856,
+    "residentePico": 897,
+    "chunksResidentesFinal": 230,
+    "residentePorChunkCada5Dias": [
+     5.8,
+     4.5,
+     3.3,
+     5.3,
+     5.4,
+     4.6,
+     3.7
+    ],
+    "totalConArchivadosFinal": 2373
+   }
+  },
+  "19103": {
+   "dias": 35,
+   "estado": "completo",
+   "poblacionInicial": 14,
+   "poblacion": {
+    "d5": 51,
+    "d10": 84,
+    "d15": 101,
+    "d20": 117,
+    "d25": 144,
+    "d30": 197,
+    "d35": 259
+   },
+   "poblacionMinima": 24,
+   "extinta": false,
+   "log2Pop30Sobre15": 0.964,
+   "nacimientosTotales": 439,
+   "nacimientosD18a35": 309,
+   "diasConNacimientosTrasD17": 18,
+   "nacimientosPorDia": {
+    "1": 10,
+    "2": 3,
+    "3": 8,
+    "4": 6,
+    "5": 10,
+    "6": 6,
+    "7": 8,
+    "8": 7,
+    "9": 5,
+    "10": 10,
+    "11": 8,
+    "12": 10,
+    "13": 5,
+    "14": 12,
+    "15": 9,
+    "16": 5,
+    "17": 8,
+    "18": 9,
+    "19": 11,
+    "20": 14,
+    "21": 14,
+    "22": 12,
+    "23": 13,
+    "24": 13,
+    "25": 13,
+    "26": 12,
+    "27": 16,
+    "28": 26,
+    "29": 17,
+    "30": 19,
+    "31": 25,
+    "32": 25,
+    "33": 18,
+    "34": 30,
+    "35": 22
+   },
+   "muertesPorCausa": {
+    "starvation": 0,
+    "dehydration": 0,
+    "exposure": 28,
+    "senescence": 166
+   },
+   "vivosPorGeneracionFinal": {
+    "G3+": 259
+   },
+   "nacidosVistosPorGeneracion": {
+    "G1": 55,
+    "G2": 60,
+    "G3": 74,
+    "G4": 124,
+    "G5": 116,
+    "G6": 10
+   },
+   "masaPorDia": {
+    "d5": {
+     "crias": {
+      "n": 37,
+      "masaMediaKg": 13.78,
+      "masaMediaPorEdadKg": {
+       "2-5d": 20.26,
+       "0-2d": 5.29
+      }
+     },
+     "adultosKg": 60
+    },
+    "d10": {
+     "crias": {
+      "n": 56,
+      "masaMediaKg": 20.56,
+      "masaMediaPorEdadKg": {
+       "5-10d": 37.79,
+       "2-5d": 15.4,
+       "0-2d": 4.84
+      }
+     },
+     "adultosKg": 59.9
+    },
+    "d15": {
+     "crias": {
+      "n": 74,
+      "masaMediaKg": 21.06,
+      "masaMediaPorEdadKg": {
+       "5-10d": 33.81,
+       "10d+": 45.86,
+       "2-5d": 17.81,
+       "0-2d": 5.25
+      }
+     },
+     "adultosKg": 59.81
+    },
+    "d20": {
+     "crias": {
+      "n": 77,
+      "masaMediaKg": 20.67,
+      "masaMediaPorEdadKg": {
+       "10d+": 43.13,
+       "5-10d": 34.64,
+       "2-5d": 17.41,
+       "0-2d": 5.75
+      }
+     },
+     "adultosKg": 59.85
+    },
+    "d25": {
+     "crias": {
+      "n": 99,
+      "masaMediaKg": 22.39,
+      "masaMediaPorEdadKg": {
+       "10d+": 49.71,
+       "5-10d": 36.91,
+       "2-5d": 18.68,
+       "0-2d": 6.5
+      }
+     },
+     "adultosKg": 59.92
+    },
+    "d30": {
+     "crias": {
+      "n": 132,
+      "masaMediaKg": 22.59,
+      "masaMediaPorEdadKg": {
+       "10d+": 33.94,
+       "5-10d": 40.48,
+       "2-5d": 20.14,
+       "0-2d": 6.14
+      }
+     },
+     "adultosKg": 59.88
+    },
+    "d35": {
+     "crias": {
+      "n": 173,
+      "masaMediaKg": 22.64,
+      "masaMediaPorEdadKg": {
+       "10d+": 44.43,
+       "5-10d": 41.04,
+       "2-5d": 20.5,
+       "0-2d": 6.47
+      }
+     },
+     "adultosKg": 59.91
+    }
+   },
+   "causasNoCriaFinal": {
+    "vejez": 50,
+    "enfriamiento": 21,
+    "salud": 72,
+    "gestando": 41,
+    "fertil": 23,
+    "inmadura": 52
+   },
+   "faunaFinal": 2139,
+   "faunaPico": 2144,
+   "depredaciones": 1638,
+   "cazaHumana": 198,
+   "recetasRedescubiertas": 40,
+   "recetasPerdidas": 104,
+   "reparaciones": 3099,
+   "estructuras": 418,
+   "violaciones": 0,
+   "violacionesDuras": 0,
+   "conservacionOkTodosLosDias": true,
+   "causasFaunaConciliadas": true,
+   "accionesTodas": {
+    "basicas": 0.858,
+    "trabajo": 0.096,
+    "social": 0.017,
+    "explorar": 0.028
+   },
+   "accionesCrias": {
+    "basicas": 0.995,
+    "trabajo": 0.001,
+    "social": 0.0,
+    "explorar": 0.004
+   },
+   "adultosSanosApetitoTejidoLleno": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0.02,
+    0.013,
+    0,
+    0,
+    0.002,
+    0,
+    0.005,
+    0.002,
+    0.002,
+    0,
+    0.012,
+    0.005,
+    0,
+    0.005,
+    0,
+    0,
+    0.005,
+    0.004,
+    0.001,
+    0.001,
+    0.005,
+    0.002,
+    0.002,
+    0.003,
+    0.004,
+    0.002,
+    0.003,
+    0.004
+   ],
+   "cruzFinal": {
+    "brazos": {
+     "norte": 0,
+     "sur": 0,
+     "este": 0,
+     "oeste": 0
+    },
+    "formaCruz": false,
+    "chunks": 450
+   },
+   "pasoMaximoMs": 4329.483499998227,
+   "accionesAdultos": {
+    "basicas": 0.571,
+    "trabajo": 0.296,
+    "social": 0.052,
+    "explorar": 0.08
+   },
+   "faunaResidente": {
+    "residenteFinal": 942,
+    "residentePico": 982,
+    "chunksResidentesFinal": 209,
+    "residentePorChunkCada5Dias": [
+     2.7,
+     2.5,
+     3.6,
+     3.8,
+     4.0,
+     5.0,
+     4.5
+    ],
+    "totalConArchivadosFinal": 2139
+   }
+  },
+  "19104": {
+   "dias": 35,
+   "estado": "completo",
+   "poblacionInicial": 14,
+   "poblacion": {
+    "d5": 35,
+    "d10": 57,
+    "d15": 78,
+    "d20": 93,
+    "d25": 127,
+    "d30": 146,
+    "d35": 174
+   },
+   "poblacionMinima": 20,
+   "extinta": false,
+   "log2Pop30Sobre15": 0.904,
+   "nacimientosTotales": 305,
+   "nacimientosD18a35": 206,
+   "diasConNacimientosTrasD17": 18,
+   "nacimientosPorDia": {
+    "1": 6,
+    "2": 2,
+    "3": 6,
+    "4": 2,
+    "5": 5,
+    "6": 9,
+    "7": 4,
+    "8": 5,
+    "9": 7,
+    "10": 0,
+    "11": 5,
+    "12": 7,
+    "13": 12,
+    "14": 7,
+    "15": 9,
+    "16": 4,
+    "17": 9,
+    "18": 7,
+    "19": 4,
+    "20": 10,
+    "21": 13,
+    "22": 10,
+    "23": 11,
+    "24": 14,
+    "25": 10,
+    "26": 11,
+    "27": 15,
+    "28": 6,
+    "29": 11,
+    "30": 13,
+    "31": 12,
+    "32": 13,
+    "33": 15,
+    "34": 18,
+    "35": 13
+   },
+   "muertesPorCausa": {
+    "starvation": 0,
+    "dehydration": 0,
+    "exposure": 22,
+    "senescence": 123
+   },
+   "vivosPorGeneracionFinal": {
+    "G3+": 172,
+    "G2": 2
+   },
+   "nacidosVistosPorGeneracion": {
+    "G1": 40,
+    "G2": 53,
+    "G3": 71,
+    "G4": 79,
+    "G5": 57,
+    "G6": 5
+   },
+   "masaPorDia": {
+    "d5": {
+     "crias": {
+      "n": 21,
+      "masaMediaKg": 10.14,
+      "masaMediaPorEdadKg": {
+       "2-5d": 12.1,
+       "0-2d": 6.22
+      }
+     },
+     "adultosKg": 60
+    },
+    "d10": {
+     "crias": {
+      "n": 38,
+      "masaMediaKg": 26.38,
+      "masaMediaPorEdadKg": {
+       "2-5d": 22.19,
+       "5-10d": 41.96,
+       "0-2d": 8.25
+      }
+     },
+     "adultosKg": 59.92
+    },
+    "d15": {
+     "crias": {
+      "n": 47,
+      "masaMediaKg": 19.48,
+      "masaMediaPorEdadKg": {
+       "5-10d": 48.2,
+       "2-5d": 19.93,
+       "0-2d": 6.25
+      }
+     },
+     "adultosKg": 59.98
+    },
+    "d20": {
+     "crias": {
+      "n": 51,
+      "masaMediaKg": 22.09,
+      "masaMediaPorEdadKg": {
+       "5-10d": 40.36,
+       "2-5d": 17.27,
+       "0-2d": 5.13
+      }
+     },
+     "adultosKg": 59.9
+    },
+    "d25": {
+     "crias": {
+      "n": 74,
+      "masaMediaKg": 19.79,
+      "masaMediaPorEdadKg": {
+       "2-5d": 19.25,
+       "10d+": 56.08,
+       "0-2d": 5.49,
+       "5-10d": 40.45
+      }
+     },
+     "adultosKg": 59.92
+    },
+    "d30": {
+     "crias": {
+      "n": 97,
+      "masaMediaKg": 22.46,
+      "masaMediaPorEdadKg": {
+       "2-5d": 18.13,
+       "5-10d": 35.52,
+       "0-2d": 5.35,
+       "10d+": 42.44
+      }
+     },
+     "adultosKg": 59.94
+    },
+    "d35": {
+     "crias": {
+      "n": 121,
+      "masaMediaKg": 21.69,
+      "masaMediaPorEdadKg": {
+       "10d+": 41.12,
+       "5-10d": 35.92,
+       "0-2d": 5.58,
+       "2-5d": 15.49
+      }
+     },
+     "adultosKg": 60
+    }
+   },
+   "causasNoCriaFinal": {
+    "vejez": 46,
+    "salud": 52,
+    "inmadura": 32,
+    "gestando": 25,
+    "enfriamiento": 7,
+    "fertil": 12
+   },
+   "faunaFinal": 3090,
+   "faunaPico": 3090,
+   "depredaciones": 1067,
+   "cazaHumana": 73,
+   "recetasRedescubiertas": 39,
+   "recetasPerdidas": 97,
+   "reparaciones": 5042,
+   "estructuras": 921,
+   "violaciones": 0,
+   "violacionesDuras": 0,
+   "conservacionOkTodosLosDias": true,
+   "causasFaunaConciliadas": true,
+   "accionesTodas": {
+    "basicas": 0.862,
+    "trabajo": 0.102,
+    "social": 0.018,
+    "explorar": 0.019
+   },
+   "accionesCrias": {
+    "basicas": 0.996,
+    "trabajo": 0.001,
+    "social": 0.0,
+    "explorar": 0.002
+   },
+   "adultosSanosApetitoTejidoLleno": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0.009,
+    0.005,
+    0,
+    0.016,
+    0,
+    0,
+    0.002,
+    0,
+    0.002,
+    0.002,
+    0.012,
+    0.003,
+    0.001,
+    0.008,
+    0.006,
+    0.003,
+    0.004,
+    0.001,
+    0.005,
+    0,
+    0.004,
+    0,
+    0.005,
+    0.005,
+    0.001,
+    0
+   ],
+   "cruzFinal": {
+    "brazos": {
+     "norte": 0,
+     "sur": 0,
+     "este": 0,
+     "oeste": 0
+    },
+    "formaCruz": false,
+    "chunks": 331
+   },
+   "pasoMaximoMs": 3466.439275998622,
+   "accionesAdultos": {
+    "basicas": 0.639,
+    "trabajo": 0.268,
+    "social": 0.046,
+    "explorar": 0.046
+   },
+   "faunaResidente": {
+    "residenteFinal": 918,
+    "residentePico": 1002,
+    "chunksResidentesFinal": 157,
+    "residentePorChunkCada5Dias": [
+     9.3,
+     8.6,
+     7.6,
+     7.8,
+     7.0,
+     6.2,
+     5.8
+    ],
+    "totalConArchivadosFinal": 3090
+   }
+  }
+ },
+ "controles": {
+  "control-3962961108": {
+   "dias": 35,
+   "estado": "completo",
+   "poblacionInicial": 14,
+   "poblacion": {
+    "d5": 38,
+    "d10": 55,
+    "d15": 41,
+    "d20": 18,
+    "d25": 4,
+    "d30": 2,
+    "d35": 1
+   },
+   "poblacionMinima": 1,
+   "extinta": false,
+   "log2Pop30Sobre15": -4.358,
+   "nacimientosTotales": 44,
+   "nacimientosD18a35": 2,
+   "diasConNacimientosTrasD17": 1,
+   "nacimientosPorDia": {
+    "1": 5,
+    "2": 6,
+    "3": 1,
+    "4": 7,
+    "5": 6,
+    "6": 3,
+    "7": 4,
+    "8": 5,
+    "9": 1,
+    "10": 4,
+    "11": 0,
+    "12": 0,
+    "13": 0,
+    "14": 0,
+    "15": 0,
+    "16": 0,
+    "17": 0,
+    "18": 0,
+    "19": 0,
+    "20": 2,
+    "21": 0,
+    "22": 0,
+    "23": 0,
+    "24": 0,
+    "25": 0,
+    "26": 0,
+    "27": 0,
+    "28": 0,
+    "29": 0,
+    "30": 0,
+    "31": 0,
+    "32": 0,
+    "33": 0,
+    "34": 0,
+    "35": 0
+   },
+   "muertesPorCausa": {
+    "starvation": 0,
+    "dehydration": 2,
+    "exposure": 5,
+    "senescence": 50
+   },
+   "vivosPorGeneracionFinal": {
+    "G3+": 1
+   },
+   "nacidosVistosPorGeneracion": {
+    "G1": 36,
+    "G2": 6,
+    "G3": 2
+   },
+   "masaPorDia": {
+    "d5": {
+     "crias": {
+      "n": 24,
+      "masaMediaKg": 5.6,
+      "masaMediaPorEdadKg": {
+       "2-5d": 7.08,
+       "0-2d": 4.35
+      }
+     },
+     "adultosKg": 60
+    },
+    "d10": {
+     "crias": {
+      "n": 38,
+      "masaMediaKg": 9.31,
+      "masaMediaPorEdadKg": {
+       "5-10d": 12.98,
+       "2-5d": 5.31,
+       "0-2d": 3.55
+      }
+     },
+     "adultosKg": 59.89
+    },
+    "d15": {
+     "crias": {
+      "n": 28,
+      "masaMediaKg": 16.95,
+      "masaMediaPorEdadKg": {
+       "10d+": 25.35,
+       "5-10d": 10.66
+      }
+     },
+     "adultosKg": 59.7
+    },
+    "d20": {
+     "crias": {
+      "n": 12,
+      "masaMediaKg": 11.2,
+      "masaMediaPorEdadKg": {
+       "10d+": 12.41,
+       "0-2d": 5.17
+      }
+     },
+     "adultosKg": 60
+    },
+    "d25": {
+     "crias": {
+      "n": 3,
+      "masaMediaKg": 34.25,
+      "masaMediaPorEdadKg": {
+       "10d+": 4.35,
+       "5-10d": 49.2
+      }
+     },
+     "adultosKg": 60
+    },
+    "d30": {
+     "crias": {
+      "n": 0,
+      "masaMediaKg": null,
+      "masaMediaPorEdadKg": {}
+     },
+     "adultosKg": 60
+    },
+    "d35": {
+     "crias": {
+      "n": 0,
+      "masaMediaKg": null,
+      "masaMediaPorEdadKg": {}
+     },
+     "adultosKg": 60
+    }
+   },
+   "causasNoCriaFinal": {
+    "vejez": 1
+   },
+   "faunaFinal": 2311,
+   "faunaPico": 2312,
+   "depredaciones": 231,
+   "cazaHumana": 0,
+   "recetasRedescubiertas": 4,
+   "recetasPerdidas": 21,
+   "reparaciones": 3144,
+   "estructuras": 90,
+   "violaciones": 0,
+   "violacionesDuras": 0,
+   "conservacionOkTodosLosDias": true,
+   "causasFaunaConciliadas": true,
+   "accionesTodas": {
+    "basicas": 0.714,
+    "trabajo": 0.166,
+    "social": 0.032,
+    "explorar": 0.087
+   },
+   "accionesCrias": {
+    "basicas": 0.828,
+    "trabajo": 0.097,
+    "social": 0.027,
+    "explorar": 0.048
+   },
+   "adultosSanosApetitoTejidoLleno": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0.014,
+    0.012,
+    0.003,
+    0,
+    0,
+    0,
+    0.031,
+    0.024,
+    0.076,
+    0.053,
+    0.034,
+    0,
+    0,
+    0.009,
+    0.202,
+    0.357,
+    0,
+    0,
+    0.308,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "cruzFinal": {
+    "brazos": {
+     "norte": 0,
+     "sur": 0,
+     "este": 0,
+     "oeste": 0
+    },
+    "formaCruz": false,
+    "chunks": 355
+   },
+   "pasoMaximoMs": 1459.5434970000001,
+   "accionesAdultos": {
+    "basicas": 0.513,
+    "trabajo": 0.29,
+    "social": 0.042,
+    "explorar": 0.155
+   },
+   "faunaResidente": {
+    "residenteFinal": 62,
+    "residentePico": 417,
+    "chunksResidentesFinal": 6,
+    "residentePorChunkCada5Dias": [
+     4.7,
+     3.4,
+     3.1,
+     2.0,
+     3.4,
+     3.8,
+     10.3
+    ],
+    "totalConArchivadosFinal": 2311
+   }
+  },
+  "control-19103": {
+   "dias": 35,
+   "estado": "completo",
+   "poblacionInicial": 14,
+   "poblacion": {
+    "d5": 39,
+    "d10": 58,
+    "d15": 54,
+    "d20": 38,
+    "d25": 24,
+    "d30": 19,
+    "d35": 13
+   },
+   "poblacionMinima": 13,
+   "extinta": false,
+   "log2Pop30Sobre15": -1.507,
+   "nacimientosTotales": 81,
+   "nacimientosD18a35": 18,
+   "diasConNacimientosTrasD17": 10,
+   "nacimientosPorDia": {
+    "1": 4,
+    "2": 4,
+    "3": 5,
+    "4": 3,
+    "5": 9,
+    "6": 7,
+    "7": 3,
+    "8": 5,
+    "9": 2,
+    "10": 4,
+    "11": 0,
+    "12": 6,
+    "13": 0,
+    "14": 7,
+    "15": 2,
+    "16": 1,
+    "17": 1,
+    "18": 1,
+    "19": 3,
+    "20": 0,
+    "21": 1,
+    "22": 2,
+    "23": 2,
+    "24": 2,
+    "25": 0,
+    "26": 2,
+    "27": 1,
+    "28": 3,
+    "29": 0,
+    "30": 1,
+    "31": 0,
+    "32": 0,
+    "33": 0,
+    "34": 0,
+    "35": 0
+   },
+   "muertesPorCausa": {
+    "starvation": 1,
+    "dehydration": 1,
+    "exposure": 23,
+    "senescence": 57
+   },
+   "vivosPorGeneracionFinal": {
+    "G3+": 13
+   },
+   "nacidosVistosPorGeneracion": {
+    "G1": 43,
+    "G2": 18,
+    "G3": 10,
+    "G4": 9,
+    "G5": 1
+   },
+   "masaPorDia": {
+    "d5": {
+     "crias": {
+      "n": 25,
+      "masaMediaKg": 4.64,
+      "masaMediaPorEdadKg": {
+       "2-5d": 5.61,
+       "0-2d": 3.58
+      }
+     },
+     "adultosKg": 60
+    },
+    "d10": {
+     "crias": {
+      "n": 46,
+      "masaMediaKg": 12.96,
+      "masaMediaPorEdadKg": {
+       "5-10d": 18.68,
+       "2-5d": 7.28,
+       "0-2d": 3.36
+      }
+     },
+     "adultosKg": 60
+    },
+    "d15": {
+     "crias": {
+      "n": 40,
+      "masaMediaKg": 6.93,
+      "masaMediaPorEdadKg": {
+       "10d+": 6.95,
+       "5-10d": 8.37,
+       "2-5d": 7.52,
+       "0-2d": 3.78
+      }
+     },
+     "adultosKg": 59.79
+    },
+    "d20": {
+     "crias": {
+      "n": 29,
+      "masaMediaKg": 11.22,
+      "masaMediaPorEdadKg": {
+       "10d+": 12.93,
+       "5-10d": 11.73,
+       "2-5d": 8.33,
+       "0-2d": 5.84
+      }
+     },
+     "adultosKg": 59.94
+    },
+    "d25": {
+     "crias": {
+      "n": 17,
+      "masaMediaKg": 14.36,
+      "masaMediaPorEdadKg": {
+       "10d+": 23.34,
+       "5-10d": 13.75,
+       "2-5d": 6.67,
+       "0-2d": 7.86
+      }
+     },
+     "adultosKg": 60
+    },
+    "d30": {
+     "crias": {
+      "n": 15,
+      "masaMediaKg": 13.72,
+      "masaMediaPorEdadKg": {
+       "5-10d": 22.6,
+       "2-5d": 9.37,
+       "10d+": 4.96,
+       "0-2d": 4.02
+      }
+     },
+     "adultosKg": 60
+    },
+    "d35": {
+     "crias": {
+      "n": 10,
+      "masaMediaKg": 21.51,
+      "masaMediaPorEdadKg": {
+       "10d+": 3.78,
+       "5-10d": 29.12
+      }
+     },
+     "adultosKg": 60
+    }
+   },
+   "causasNoCriaFinal": {
+    "vejez": 6,
+    "salud": 4,
+    "fertil": 3
+   },
+   "faunaFinal": 372,
+   "faunaPico": 429,
+   "depredaciones": 457,
+   "cazaHumana": 10,
+   "recetasRedescubiertas": 8,
+   "recetasPerdidas": 30,
+   "reparaciones": 2647,
+   "estructuras": 68,
+   "violaciones": 0,
+   "violacionesDuras": 0,
+   "conservacionOkTodosLosDias": true,
+   "causasFaunaConciliadas": true,
+   "accionesTodas": {
+    "basicas": 0.757,
+    "trabajo": 0.154,
+    "social": 0.054,
+    "explorar": 0.035
+   },
+   "accionesCrias": {
+    "basicas": 0.855,
+    "trabajo": 0.106,
+    "social": 0.016,
+    "explorar": 0.023
+   },
+   "adultosSanosApetitoTejidoLleno": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0.033,
+    0.011,
+    0.011,
+    0.122,
+    0.094,
+    0.007,
+    0,
+    0.013,
+    0.04,
+    0.04,
+    0,
+    0,
+    0.056,
+    0.043,
+    0.028,
+    0,
+    0.029,
+    0,
+    0,
+    0.016,
+    0.033,
+    0,
+    0,
+    0,
+    0
+   ],
+   "cruzFinal": {
+    "brazos": {
+     "norte": 0,
+     "sur": 0,
+     "este": 0,
+     "oeste": 0
+    },
+    "formaCruz": false,
+    "chunks": 136
+   },
+   "pasoMaximoMs": 1527.8968340000001,
+   "accionesAdultos": {
+    "basicas": 0.488,
+    "trabajo": 0.285,
+    "social": 0.16,
+    "explorar": 0.067
+   },
+   "faunaResidente": {
+    "residenteFinal": 105,
+    "residentePico": 229,
+    "chunksResidentesFinal": 38,
+    "residentePorChunkCada5Dias": [
+     4.6,
+     4.4,
+     2.4,
+     2.7,
+     1.9,
+     2.7,
+     2.8
+    ],
+    "totalConArchivadosFinal": 372
+   }
+  },
+  "v29-3962961108-d16": {
+   "dias": 16,
+   "estado": "completo",
+   "poblacionInicial": 14,
+   "poblacion": {
+    "d5": 32,
+    "d10": 45,
+    "d15": 23,
+    "d20": null,
+    "d25": null,
+    "d30": null,
+    "d35": null
+   },
+   "poblacionMinima": 21,
+   "extinta": false,
+   "log2Pop30Sobre15": null,
+   "nacimientosTotales": 37,
+   "nacimientosD18a35": 0,
+   "diasConNacimientosTrasD17": 0,
+   "nacimientosPorDia": {
+    "1": 7,
+    "2": 2,
+    "3": 6,
+    "4": 1,
+    "5": 2,
+    "6": 6,
+    "7": 4,
+    "8": 3,
+    "9": 3,
+    "10": 1,
+    "11": 0,
+    "12": 0,
+    "13": 0,
+    "14": 0,
+    "15": 0,
+    "16": 2
+   },
+   "muertesPorCausa": {
+    "starvation": 0,
+    "dehydration": 0,
+    "exposure": 5,
+    "senescence": 23
+   },
+   "vivosPorGeneracionFinal": {
+    "G1": 20,
+    "G2": 2,
+    "G0": 1
+   },
+   "nacidosVistosPorGeneracion": {
+    "G1": 35,
+    "G2": 2
+   },
+   "masaPorDia": {
+    "d5": {
+     "crias": {
+      "n": 18,
+      "masaMediaKg": 8.56,
+      "masaMediaPorEdadKg": {
+       "2-5d": 9.18,
+       "0-2d": 5.48
+      }
+     },
+     "adultosKg": 60
+    },
+    "d10": {
+     "crias": {
+      "n": 32,
+      "masaMediaKg": 22.86,
+      "masaMediaPorEdadKg": {
+       "5-10d": 30.29,
+       "2-5d": 19.51,
+       "0-2d": 5.91
+      }
+     },
+     "adultosKg": 60
+    },
+    "d15": {
+     "crias": {
+      "n": 9,
+      "masaMediaKg": 31.75,
+      "masaMediaPorEdadKg": {
+       "5-10d": 31.75
+      }
+     },
+     "adultosKg": 60
+    }
+   },
+   "causasNoCriaFinal": {
+    "vejez": 11,
+    "fertil": 6,
+    "salud": 3,
+    "enfriamiento": 1,
+    "inmadura": 2
+   },
+   "faunaFinal": 1921,
+   "faunaPico": 1921,
+   "depredaciones": 125,
+   "cazaHumana": 4,
+   "recetasRedescubiertas": 0,
+   "recetasPerdidas": 17,
+   "reparaciones": 498,
+   "estructuras": 114,
+   "violaciones": 0,
+   "violacionesDuras": 0,
+   "conservacionOkTodosLosDias": true,
+   "causasFaunaConciliadas": true,
+   "accionesTodas": {
+    "basicas": 0.805,
+    "trabajo": 0.103,
+    "social": 0.01,
+    "explorar": 0.082
+   },
+   "accionesCrias": {
+    "basicas": 0.986,
+    "trabajo": 0.001,
+    "social": 0.0,
+    "explorar": 0.013
+   },
+   "adultosSanosApetitoTejidoLleno": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0.004,
+    0,
+    0.004,
+    0,
+    0.013,
+    0.059,
+    0
+   ],
+   "cruzFinal": {
+    "brazos": {
+     "norte": 0,
+     "sur": 0,
+     "este": 0,
+     "oeste": 0
+    },
+    "formaCruz": false,
+    "chunks": 267
+   },
+   "pasoMaximoMs": 1105.3493170000002,
+   "accionesAdultos": {
+    "basicas": 0.535,
+    "trabajo": 0.256,
+    "social": 0.025,
+    "explorar": 0.184
+   },
+   "faunaResidente": {
+    "residenteFinal": 512,
+    "residentePico": 931,
+    "chunksResidentesFinal": 63,
+    "residentePorChunkCada5Dias": [
+     4.3,
+     7.7,
+     8.4
+    ],
+    "totalConArchivadosFinal": 1921
+   }
+  }
+ },
+ "paridadH1": {
+  "semilla": 51926,
+  "dias": 3,
+  "digestoA": "7d9f61820a8a4b835a4dbb735ea529aa88f7b56b0420007f515336423dfe65b1",
+  "digestoB": "7d9f61820a8a4b835a4dbb735ea529aa88f7b56b0420007f515336423dfe65b1",
+  "iguales": true,
+  "duras": 0
+ },
+ "observacion": "Con 4 dueños la semilla 19103 no reproduce bit a bit el día 1 entre dos corridas del mismo código (19/5 vs 18/4); 3962961108 sí. h=1 es exacto."
+}

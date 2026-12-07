@@ -67,12 +67,14 @@ function planAffordable(person: Person, payload: number, steps: number, work: nu
 
 let chooseDepth = 0;
 
-/** Cuánto apremia, frente al hambre y la sed de verdad, lo que le falta al cuerpo para formar tejido. Quien crece (o gesta)
- * lleva siempre un déficit de proteína y fósforo cercano a 1 —la demanda es la del ritmo máximo de síntesis y ningún
- * bocado de forraje la cubre—, y sin esta cota ese déficit gana a todo lo demás: en V29 el 50 % de la gente comía a
- * todas horas con hambre 0 y reserva llena. Aplazar el crecimiento un rato no mata (la energía y el agua sí), así que
- * apremia la mitad: comer para crecer compite con trabajar, en vez de aplastarlo. */
-const PESO_CRECIMIENTO = 0.5;
+/* V30.1: lo que le falta al cuerpo para formar tejido apremia ENTERO, como el hambre y la sed (`apetitoDeTejido`,
+ * `aguaParaTejido`). V30 lo cotaba a la mitad (PESO_CRECIMIENTO = 0,5) y extinguió el mundo público (semilla 3962961108,
+ * día 34,31): una cría de 3 kg tiene un basal minúsculo, su hambre real queda < 0,5 y con la cota comer puntuaba ≤ 0,70,
+ * por debajo de un oficio aprendido (0,72) o de descansar; las crías G1/G2 se quedaron en 3–10 kg (salud < SALUD_FERTIL)
+ * hasta la vejez y murieron sin descendencia. El déficit de tejido solo existe mientras hay tejido que formar en un
+ * tránsito: en el laboratorio (2 semillas × 7–10 días, 4 dueños) ningún adulto con ≥ 95 % de su masa adulta y sin
+ * gestación llegó a apetito de tejido ≥ 0,99 (0 de ~3.800 muestras) y los adultos siguieron dedicando 16–43 % del
+ * tiempo al trabajo; quien come a todas horas es quien crece o gesta, que es quien lo necesita. */
 
 /**
  * Decide la siguiente acción y objetivo de `person` (F3 de ARQ-motor). Lo regular de su ventana r = 7 (pasos BFS, la
@@ -150,7 +152,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     }
   }
   const payload = cuerpo ? 0 : containedWaterQuanta(person) / 1000;
-  const apetito = cuerpo && materia ? Math.max(person.hunger, PESO_CRECIMIENTO * apetitoDeTejido(materia, cuerpo)) : person.hunger;
+  const apetito = cuerpo && materia ? Math.max(person.hunger, apetitoDeTejido(materia, cuerpo)) : person.hunger;
   const obra = ley(world, 'obra');
   const tramo = 30;
   const carga = person.carga ?? [];
@@ -160,7 +162,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   const reserva = cuerpo && materia ? reservaJ(materia, cuerpo) : 0;
   const masa = cuerpo && materia ? masaLote(materia, cuerpo.tejido) : 0;
   const sed = cuerpo && materia && masa > 0
-    ? Math.max(person.thirst, PESO_CRECIMIENTO * clamp(aguaParaTejido(materia, cuerpo) / (AGUA_OBJETIVO_KG_KG * masa))) : person.thirst;
+    ? Math.max(person.thirst, clamp(aguaParaTejido(materia, cuerpo) / (AGUA_OBJETIVO_KG_KG * masa))) : person.thirst;
   const pasoJ = cuerpo && materia ? C_MOVER * (masaDe(materia, cuerpo) + cargaKg(materia, carga)) : 0;
   const puedePagar = (pasos: number, trabajo = 0) => cuerpo
     ? reserva >= pasos * (pasoJ + 6 * basal) + trabajo * (TRABAJO_J_TICK + basal)

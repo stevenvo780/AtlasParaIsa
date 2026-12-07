@@ -31,11 +31,11 @@ import { addEvent, deathContext } from '../src/world/mundo/crear.js';
 import { chunkKey } from '../src/world/terrain.js';
 import { Store } from '../src/server/store.js';
 import { type ChronicleEvent, type WorldView } from '../src/shared/types.js';
-import { compartirCulturaLotes, CulturaLotes } from '../src/world/cultura-lotes.js';
+import { compartirCulturaLotes, culturaLotesDe, CulturaLotes } from '../src/world/cultura-lotes.js';
 import { transferEstate } from '../src/world/demografia/morir.js';
 import { advancePopulation } from '../src/world/lineage.js';
 import { reservaJ } from '../src/world/materia/cuerpo.js';
-import { celdaPropia, iniciarProceso, leerReceta, registrarReceta } from '../src/world/materia/proceso.js';
+import { CLAVES_FUNCIONALES, celdaPropia, iniciarProceso, leerReceta, registrarReceta } from '../src/world/materia/proceso.js';
 import { RegistroContenido } from '../src/world/motor/registro.js';
 import { TICKS_PER_DAY, type Person } from '../src/world/mundo/tipos.js';
 import { recordarReceta, tauRecetaTicks, vidaReceta } from '../src/world/technology-memory.js';
@@ -267,9 +267,10 @@ test('T04A obra: el mantenimiento preventivo actúa en la celda no ancla y no du
 test('se labra y coloca madera recogida para mantener una cubierta sin roca debajo', () => {
   const { mundo, c, S, persona, punto, suelo, estructura, obra } = escenaObra(7, 4.5);
   mundo.structures = [estructura];
-  for (const [dx, dy] of [[0, 0], [0, -1], [-1, 0], [1, 0], [0, 1]] as const) {
+  // Sin roca a pie de obra ni en la cantera de 3 celdas a la redonda (la que se acarrea pagando el esfuerzo).
+  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
     const celda = celdaObra(c, { x: punto.x + dx, y: punto.y + dy });
-    rocaDe(c, celda, 100);
+    if (celda >= 0) rocaDe(c, celda, 100);
   }
   assert.equal(tileAt(mundo, punto)!.stone ?? 0, 0);
   assert.equal(oportunidadReparacionMaterial(mundo, persona), undefined);
@@ -390,6 +391,7 @@ test('T04A: la muerte deja la receta perdida tras recargar y el redescubrimiento
   const recargado = corte.instantanea.world, contexto = ctxMateriaDe(recargado);
   assert.equal(recargado.recetasLotesPerdidas?.[id], true);
   assert.deepEqual(leerReceta(contexto.globales.registro, id)?.map(p => p.op), pasos.map(p => p.op));
+  assert.deepEqual(culturaLotesDe(contexto.globales.registro)?.perdidasConPerfil().map(([idPerdido]) => idPerdido), [id]);
   assert.equal(tecnicaMundoDe(recargado)?.perdidas, 1);
 
   const p = recargado.people[0]!, celda = celdaPropia(contexto, p.x, p.y);
@@ -416,6 +418,37 @@ test('T04A: la muerte deja la receta perdida tras recargar y el redescubrimiento
   const vista = { people: [], tecnicaMundo: tecnicaMundoDe(recargado) } as unknown as WorldView;
   assert.match(tecnicaGrabada(vista, null), /Recetas redescubiertas/);
   assert.equal(vista.tecnicaMundo?.redescubrimientos, 1);
+});
+
+test('T04A: perder un perfil refrescado da los mismos bytes al continuar o al recargar', t => {
+  const { mundo, motor, c, id } = prepararCultura(t);
+  const portador = mundo.people[0]!;
+  const refrescar = (nivel: number) => {
+    const vector = CLAVES_FUNCIONALES.map((_, i) => i === 0 ? nivel : 0);
+    recordarReceta(tecnicaDe(portador), { id, usada: mundo.tick, generacion: 1, padres: [], vector });
+    mantenerTecnica(c);
+    return vector;
+  };
+  refrescar(0.25);
+  const actualizado = refrescar(0.75);
+
+  const store = new Store(':memory:');
+  t.after(() => store.close());
+  store.guardar(motor.instantanea());
+  const corte = store.cargarInstantanea()!;
+  const perder = (ctx: CtxLeyMateria) => {
+    ctx.mundo.tick += Math.ceil(vidaReceta(tauRecetaTicks(portador.genome.learningRate))) + 1;
+    mantenerTecnica(ctx);
+    assert.equal(ctx.mundo.recetasLotesPerdidas?.[id], true);
+    const registro = ctx.globales.registro;
+    assert.deepEqual(culturaLotesDe(registro)?.perdidasConPerfil(), [[id, { vector: actualizado, generacion: 1, padres: [] }]]);
+    const entrada = registro.leer(registro.n - 1);
+    assert.ok(entrada);
+    return entrada;
+  };
+  const continuo = perder(c);
+  motor.cargar(corte.instantanea, corte.epoca);
+  assert.deepEqual(perder(ctxMateriaDe(corte.instantanea.world)), continuo);
 });
 
 test('T04A: la barrera suma migraciones y contabiliza un solo redescubrimiento aunque dos dueños lo completen', () => {
@@ -446,6 +479,9 @@ test('T04A: la barrera suma migraciones y contabiliza un solo redescubrimiento a
   otro.people = [];
   cerrar();
   assert.equal(cultura.perdida(id) && remota.perdida(id), true);
+  const perfil = cultura.perdidasConPerfil();
+  assert.equal(perfil[0]?.[0], id);
+  assert.deepEqual(remota.perdidasConPerfil(), perfil, 'el dueño remoto ve el perfil publicado en la barrera');
   assert.equal(mundo.totals.recetasPerdidas, 1);
   assert.equal(sucesos.length, 1);
   mundo.people = [a];
@@ -459,7 +495,23 @@ test('T04A: la barrera suma migraciones y contabiliza un solo redescubrimiento a
   cerrar();
   assert.equal(mundo.totals.recetasRedescubiertas, 1);
   assert.equal(cultura.perdida(id) || remota.perdida(id), false);
+  assert.deepEqual(remota.perdidasConPerfil(), [], 'el perfil activo ya no se ofrece como perdido');
   assert.equal(sucesos.length, 2);
+
+  // Una misma receta puede perderse repetidamente con perfiles distintos, incluso volviendo al primero.
+  otro.people = [];
+  for (const vector of [perfil[0]![1].vector.map(v => v + 1), perfil[0]![1].vector]) {
+    a.technology.tecnica!.recetas[0]!.vector = vector;
+    cerrar();
+    mundo.people = [];
+    cerrar();
+    const esperado = [[id, { ...perfil[0]![1], vector }]];
+    assert.deepEqual(cultura.perdidasConPerfil(), esperado);
+    assert.deepEqual(remota.perdidasConPerfil(), esperado);
+    assert.deepEqual(Object.keys(mundo.perfilesRecetasLotes!), [String(id)]);
+    assert.equal(registro.n, 1, 'el registro conserva la firma de receta sin agregar entradas por pérdida');
+    mundo.people = [a];
+  }
 });
 
 test('T04A: un motor de dos dueños detecta el olvido tras cargar un corte V25 sin estado cultural', async t => {

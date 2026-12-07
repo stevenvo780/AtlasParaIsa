@@ -13,6 +13,7 @@ import type { WhisperRecord } from '../whispers.js';
 import type { ChronicleJournal } from '../chronicle-journal.js';
 import type { Chunk } from '../terrain.js';
 import type { Animal } from '../animals.js';
+import type { PerfilReceta } from '../cultura-lotes.js';
 import type { AnimalDynamics, BlueprintView, StructureView, InventionDynamics } from '../../shared/life.js';
 
 /**
@@ -112,6 +113,8 @@ export interface World {
   history: WorldSample[]; totals: Record<string, number>;
   /** Recetas de lotes que quedaron sin portadores en un paso observado. Ausente en guardados previos. */
   recetasLotesPerdidas?: Record<number, true>;
+  /** Último perfil de cada receta perdida alguna vez. Se reemplaza al perderla de nuevo. */
+  perfilesRecetasLotes?: Record<number, PerfilReceta>;
   animals: Animal[]; animalCounter: number; animalDynamics: AnimalDynamics;
   /** V23: el próximo uid de la tabla de organismos, común a personas y fauna (ausente hasta la primera alta). */
   siguienteUid?: number;

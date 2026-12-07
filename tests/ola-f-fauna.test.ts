@@ -21,11 +21,11 @@ import { DATO_GOLPEAR, DATO_MATERIA, REF_NULA, TipoIntento, slotDe, type Intento
 const azarFijo = (): (() => number) => { let s = 1; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
 
 const agente = (o: Partial<AgenteVisto>): AgenteVisto => ({ ref: 1, uid: 2, persona: false, x: 0, y: 0, d: 1, masa: 1,
-  carnivoria: 0, velocidad: 0.3, defensa: 0, pareja: false, ...o });
+  carnivoria: 0, velocidad: 0.3, defensa: 0, afin: false, pareja: false, ...o });
 const celda = (o: Partial<CeldaVista>): CeldaVista => ({ celda: 0, x: 0, y: 0, d: 0, comida: 0, agua: 0, habitable: true,
   libre: AREA_CELDA, ...o });
 const percepcion = (agentes: AgenteVisto[], celdas: CeldaVista[], o: Partial<PercepcionFaunaV23> = {}): PercepcionFaunaV23 =>
-  ({ agentes, nAgentes: agentes.length, celdas, nCeldas: celdas.length, alarma: 0, jPorComida: 1e5, carronaJ: 0, ...o });
+  ({ agentes, nAgentes: agentes.length, celdas, nCeldas: celdas.length, alarma: 0, jPorComida: 1e5, jPorKgPasto: 1e7, carronaJ: 0, ...o });
 const yo = (k: number, o: Partial<YoFauna> = {}): YoFauna => ({ uid: 1, x: 0, y: 0, masa: FUNDADORES[k]!.masa,
   genoma: genomaFundador(k), hambre: 0.5, sed: 0.1, reservaRel: 0.5, reservaJ: 1e6, habituacion: 0, sobresalto: 0,
   fertil: false, jPorKgCarne: 5e6, ...o });
@@ -275,6 +275,9 @@ test('el embrión sigue creciendo aunque consuma el último precursor disponible
   assert.ok(madre?.cuerpo && madre.fauna && otro?.uid);
   const cuerpo = madre.cuerpo;
   concebir(c, cuerpo, { genoma: madre.fauna.genoma, otro: otro.uid, inicio: c.tick });
+  // La ración de esta prueba es una sola unidad, aunque la madre haya pastado durante la preparación.
+  const racionPrevia = c.materia.nuevo(Rol.Objeto, -1, 0);
+  c.materia.moverParte(cuerpo.digestivo, racionPrevia, { parte: Parte.Todo, esp: 0, cuantos: 0, kappa: null });
   for (const { id, nu } of plantillaDe(c, cuerpo).partes) {
     assert.equal(c.materia.moverParte(cuerpo.tejido, cuerpo.digestivo, { parte: Parte.Exacta, esp: id, cuantos: nu, kappa: null }), nu);
   }
@@ -286,7 +289,7 @@ test('el embrión sigue creciendo aunque consuma el último precursor disponible
   assert.equal(balanceConservacion(mundo)?.ok, true);
 });
 
-test('el embrión toma su ración de síntesis antes de que el tejido materno use el resto', () => {
+test('el embrión toma su ración de síntesis antes de que el tejido materno use el resto', t => {
   const mundo = createWorld(7, paramsDeEncender({ regimen: 'abierto', hasta: 'intentos' }));
   stepWorld(mundo);
   const c = ctxMateriaDe(mundo), [madre, otro] = mundo.animals;
@@ -302,6 +305,8 @@ test('el embrión toma su ración de síntesis antes de que el tejido materno us
   }
   const proteina = sustanciasDe(c).proteina, proteinaMaterna = c.materia.cuantos(cuerpo.tejido, proteina);
 
+  // La ración embrionaria por tick puede ser menor que un cuanto. Fijamos un sorteo que la materializa.
+  t.mock.method(c, 'azar', () => 0.1);
   stepWorld(mundo);
 
   assert.ok(c.materia.cuantos(embrion, proteina) > 0);

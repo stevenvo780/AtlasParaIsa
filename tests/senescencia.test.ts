@@ -70,8 +70,11 @@ test('the nine calls of one tick reach the same senescence verdict for any hypot
     const first = decisions[0]!;
     for (const decision of decisions) {
       assert.equal(decision.senescenceRisk, first.senescenceRisk, `riesgo distinto entre previsiones del mismo tick (semilla ${seed}, edad ${age})`);
-      assert.equal(decision.death === 'senescence', first.death === 'senescence', `veredicto distinto entre previsiones del mismo tick (semilla ${seed}, edad ${age})`);
-      assert.ok(decision.death === null || decision.death === 'senescence', 'un tick de daño no puede matar por recursos en este arnés: sólo se compara la senescencia');
+      // El veredicto (muere o no) es el mismo; desde V30 (S4) la ETIQUETA de una muerte por la tirada sí depende del cuerpo
+      // hipotético: si la privación puso más de la mitad del riesgo, se rotula con ella en vez de ocultarla bajo la vejez.
+      assert.equal(decision.death !== null, first.death !== null, `veredicto distinto entre previsiones del mismo tick (semilla ${seed}, edad ${age})`);
+      assert.ok(decision.death === null || ['senescence', 'starvation', 'dehydration', 'exposure'].includes(decision.death));
+      if (decision.death === 'senescence') assert.ok(first.death !== null);
       checks++;
     }
     if (first.death) deaths++; else survivals++;

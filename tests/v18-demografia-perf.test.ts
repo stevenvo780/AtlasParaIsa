@@ -3,11 +3,12 @@
  *
  * Tres garantías, cada una contra una referencia que no depende del código optimizado:
  * 1. Determinismo bit a bit: `digestoCanonico` de escenarios con lluvia, refugios techados, abrigos
- *    portátiles, muertes de las cuatro causas, envejecimiento y legados es el que daba el código anterior
- *    a V18 (huellas capturadas con `af88d13`, antes de editar `lineage.ts`/`demography.ts`).
- * 2. Fail-closed: la copia LITERAL del código anterior (`original*`, abajo) es el oráculo. Para cada
+ *    portátiles, muertes de las cuatro causas, envejecimiento y legados es el de otra corrida del
+ *    mismo escenario (V23, sin huellas fijas).
+ * 2. Fail-closed: el código anterior (`original*`, abajo) es el oráculo. Para cada
  *    entrada —válida, corrupta o mutada en sitio entre dos llamadas— el código vigente tiene que aceptar
- *    lo mismo y lanzar el mismo tipo de error con el mismo mensaje.
+ *    lo mismo y lanzar el mismo tipo de error con el mismo mensaje. V30 cambia la etiqueta de la
+ *    muerte por tirada cuando la privación domina, comprobada sobre la transición del oráculo.
  * 3. Coste: un paso de `advancePopulation` con 3 000 habitantes, 2 500 legados citados, 200 pendientes,
  *    600 refugios techados y lluvia, con recorridos lineales de habitantes, estructuras y legados.
  */
@@ -30,9 +31,9 @@ import { researchTechnology, technologyWorkCost } from '../src/world/technology.
 import { advanceTechnologyCheckpoint } from '../src/world/technology-checkpoint.js';
 import { hostOpenWorldParams } from '../src/server/hardware-limits.js';
 
-// ───────────────────────────── Oráculo: código anterior a V18, literal ─────────────────────────────
-// Copia de `src/world/lineage.ts` y `src/world/demography.ts` en `af88d13`. No se optimiza: es la
-// definición de «exactamente como antes».
+// ───────────────────────────── Oráculo: código anterior a V18 ─────────────────────────────
+// Copia de `src/world/lineage.ts` y `src/world/demography.ts` en `af88d13`. El gancho de etiqueta
+// se invoca solo en la rama de la tirada. El resto sigue siendo «exactamente como antes».
 
 const O_CAUSES: readonly DemographicDeathCause[] = ['starvation', 'dehydration', 'exposure', 'senescence'];
 const O_TRAIT_KEYS = ['resilience', 'foodDemand', 'waterDemand', 'maturityAge', 'fertilityCooldown', 'senescenceStart', 'maximumAge'] as const;
@@ -181,7 +182,8 @@ function oMortalityRisk(startAge: number, endAge: number, traits: Readonly<Demog
   if (!(hazard > 0)) return 0;
   return Number.isFinite(hazard) ? oClamp(1 - Math.exp(-hazard)) : 1;
 }
-function originalUpdateDemography(actor: DemographicActor, environment: DemographicEnvironment, dt = 1): DemographicTransition {
+function originalUpdateDemography(actor: DemographicActor, environment: DemographicEnvironment, dt = 1,
+  causaDeTirada?: (riesgo: number) => DemographicDeathCause): DemographicTransition {
   originalValidate(actor, environment, dt);
   const state = { ...actor.state }, damage = { starvation: 0, dehydration: 0, exposure: 0, senescence: 0 };
   if (state.deathCause !== null) return { state, death: state.deathCause, preventedDeath: null, offspringEligible: false, senescenceRisk: 0, damage };
@@ -212,7 +214,7 @@ function originalUpdateDemography(actor: DemographicActor, environment: Demograp
   const senescenceRisk = oMortalityRisk(actor.state.age, state.age, traits, care, law);
   if (state.health <= 0) death = [...O_CAUSES].sort((a, b) => damage[b] - damage[a])[0]!;
   else if (senescenceRisk > 0 && localRandom(seed, `senescence:${id}:${tick}`)() < senescenceRisk) {
-    damage.senescence += state.health; state.health = 0; death = 'senescence';
+    damage.senescence += state.health; state.health = 0; death = causaDeTirada?.(senescenceRisk) ?? 'senescence';
   }
   if (death && environment.protected) {
     state.health = Math.max(O_HEALTH_FLOOR, state.health); state.vitality = Math.max(O_VITALITY_FLOOR, state.vitality);
@@ -220,6 +222,22 @@ function originalUpdateDemography(actor: DemographicActor, environment: Demograp
   }
   if (death) { state.deathCause = death; state.vitality = 0; }
   return { state, death, preventedDeath: null, offspringEligible: oEligible(actor, state), senescenceRisk, damage };
+}
+
+/** Sobre la transición anterior, aplica la única diferencia admitida para entradas válidas en V30. */
+function expectedDemographyV30(actor: DemographicActor, environment: DemographicEnvironment, dt: number): DemographicTransition {
+  return originalUpdateDemography(actor, environment, dt, risk => {
+    const { traits, state } = actor;
+    const fullVitality = oMortalityRisk(state.age, state.age + dt, traits, state.health, environment.senescence!);
+    if (2 * fullVitality >= risk) return 'senescence';
+    const strains = {
+      starvation: oClamp((actor.hunger - 0.72) / 0.28) * 0.65 * traits.foodDemand,
+      dehydration: oClamp((actor.thirst - 0.7) / 0.3) * traits.waterDemand,
+      exposure: environment.exposure * (1 - environment.shelter) * (1 - traits.resilience * 0.7) * 0.2,
+    };
+    const deprivations = (['starvation', 'dehydration', 'exposure'] as const).filter(cause => strains[cause] > 0);
+    return deprivations.sort((a, b) => strains[b] - strains[a])[0] ?? 'senescence';
+  });
 }
 
 // ───────────────────────────────────────── Utilidades ─────────────────────────────────────────
@@ -337,6 +355,12 @@ interface Escenario { digest: string; deaths: number; causes: World['demographyD
 function escenario(seed: number, params: WorldParams, ticks = 300): Escenario {
   const world = createWorld(seed, params), cloaks = paramsOf(world).tecnologia.efectosHerramientas ? 6 : 0;
   populate(world, seed, 48, { cloaks, dead: 40, shelters: 12, pending: 10 });
+  // Con S4, los ancianos privados pueden morir bajo otra etiqueta. Un anciano bien cuidado
+  // mantiene el caso de senescencia en cada escenario sin tocar los cuerpos que prueban privación.
+  const elder = world.people[6]!;
+  const age = 3 * demographicTraits(elder.genome, paramsOf(world).cuerpo).maximumAge;
+  Object.assign(elder, { bornAt: world.tick - age, demography: initialDemography(age),
+    hunger: 0.1, thirst: 0.1, energy: 1, fatigue: 0 });
   const emit = emitFor(world), masses = () => world.people.reduce((sum, person) => sum + person.technology.items.reduce((s, item) => s + item.mass, 0), 0);
   const before = masses();
   for (let t = 1; t <= ticks; t++) {
@@ -538,7 +562,7 @@ test('V18 fail-closed: demographicTraits y updateDemography dan el valor o el Ra
   ];
   for (const [label, change, dt = 1] of cases) {
     const a1 = base(), e1 = env(), a2 = base(), e2 = env(); change(a1, e1); change(a2, e2);
-    sameOutcome(`updateDemography ${label}`, () => updateDemography(a1, e1, dt), () => originalUpdateDemography(a2, e2, dt));
+    sameOutcome(`updateDemography ${label}`, () => updateDemography(a1, e1, dt), () => expectedDemographyV30(a2, e2, dt));
     assert.deepStrictEqual(a1, a2, `${label}: updateDemography no debe mutar su entrada`);
   }
   const random = mulberry32(99);
@@ -548,7 +572,7 @@ test('V18 fail-closed: demographicTraits y updateDemography dan el valor o el Ra
     a.state = { age: Math.floor(random() * traits.maximumAge * 1.5), health: random() || 1, vitality: random(), deathCause: null };
     e.shelter = random(); e.exposure = random() < 0.5 ? 1 : random(); e.protected = random() < 0.1; e.tick = k;
     const dt = 1 + Math.floor(random() * 3);
-    sameOutcome(`updateDemography aleatorio ${k}`, () => updateDemography(a, e, dt), () => originalUpdateDemography(a, e, dt));
+    sameOutcome(`updateDemography aleatorio ${k}`, () => updateDemography(a, e, dt), () => expectedDemographyV30(a, e, dt));
   }
 });
 

@@ -8,7 +8,11 @@ import { Store } from '../src/server/store.js';
 import { createWorld, stepWorld, type Person, type World } from '../src/world/index.js';
 import { digestoCanonico } from '../src/world/digesto.js';
 import { indiceDiversidad } from '../src/world/diversidad.js';
-import { cooperationOpportunity } from '../src/world/society.js';
+import { cooperationOpportunity, resourceDispute } from '../src/world/society.js';
+import { addEvent } from '../src/world/mundo/crear.js';
+import { tileAt } from '../src/world/spatial.js';
+import { demographicTraits, initialDemography } from '../src/world/demography.js';
+import { fertile, reproduce } from '../src/world/demografia/nacer.js';
 import { researchTechnology, technologyWorkCost, type TechnologyProgram } from '../src/world/technology.js';
 import { resolveTechnologyRecipe } from '../src/world/technology-catalogue.js';
 import { DEFAULT_PARAMS, HISTORICAL_PARAMS, PARAM_DESCRIPTORS, PARAM_RANGES, paramsOf, parseParams, setParams, type WorldParams } from '../src/world/params.js';
@@ -130,15 +134,31 @@ test('(ii) conducta.habituacion=0.35 cambia el mundo y no reduce la diversidad d
   assert.ok(abierto.oficios > base.oficios, `entropía de oficios ${abierto.oficios} <= ${base.oficios}`);
 });
 
-/** V23: sin los topes de fauna (M2a, 1aae52f) la semilla 51926 ya no disputa en 2400 pasos ni con el umbral abierto
- * (0 conflictos y 0 turnos, medido en 744da87); las pruebas de disputa usan la 61001, como conflicto-legible. */
-const SEMILLA_DISPUTAS = 61001;
+const UMBRAL_DISPUTA = 'social.disputaNecesidad=0.45,social.disputaEscasez=3,social.disputaRadio=3';
 
-test('(iii) abrir el umbral de disputa produce disputas donde antes había cero', { timeout: 600000 }, t => {
-  const { conflictos, turnos } = disputas(replicaDetallada(t, 2400, 'social.disputaNecesidad=0.45,social.disputaEscasez=3,social.disputaRadio=3', SEMILLA_DISPUTAS).world);
-  // Medido en la semilla 61001: 0 conflictos y 1 turno en 2400 pasos, frente a 0 y 0 con los defaults. La
-  // cooperación sube de 57 a 58.
-  assert.ok(conflictos + turnos > 0, `sigue en cero: conflictos=${conflictos}, turnos=${turnos}`);
+// Se fijan las condiciones que antes aparecían por azar en una trayectoria concreta.
+function disputa(params?: string, desfaseDestino = 0, calma = 180) {
+  const world = createWorld(61001, parseParams(params, BASE));
+  world.tick = 240;
+  const [a, b] = world.people.slice(2, 4) as [Person, Person];
+  world.people = [a, b];
+  const { x, y } = world.places[0]!;
+  tileAt(world, { x, y })!.food = 0.1;
+  Object.assign(a, { x, y, target: { x, y }, action: 'eat', hunger: 0.55, thirst: 0.1,
+    lastDispute: world.tick - calma, communityId: 'a', bonds: { [b.id]: 0.6 } });
+  Object.assign(b, { x: x + 3, y, target: { x: x + desfaseDestino, y }, action: 'eat', hunger: 0.55, thirst: 0.1,
+    lastDispute: world.tick - calma, communityId: 'b' });
+  resourceDispute(world, a, event => addEvent(world, event));
+  return { conflictos: world.totals.conflicts ?? 0, turnos: world.events.filter(event => event.text.includes('acordaron turnarse')).length };
+}
+
+test('(iii) necesidad, escasez y distancia deben admitir el mismo reclamo para que produzca un turno', () => {
+  assert.deepEqual(disputa(), { conflictos: 0, turnos: 0 });
+  for (const clave of ['Necesidad', 'Escasez', 'Radio']) {
+    const sinAbrir = UMBRAL_DISPUTA.split(',').filter(param => !param.startsWith(`social.disputa${clave}=`)).join(',');
+    assert.deepEqual(disputa(sinAbrir), { conflictos: 0, turnos: 0 }, `el límite histórico de ${clave} sigue en pie`);
+  }
+  assert.deepEqual(disputa(UMBRAL_DISPUTA), { conflictos: 0, turnos: 1 });
 });
 
 /** Ninguna ventana de `intervalo` pasos consecutivos supera el techo por ventana. Basta
@@ -150,25 +170,43 @@ function techoPorVentana(nacimientos: readonly number[], intervalo = DEFAULT_PAR
 
 const DIA = 2400;
 
-test('(viii) abrir el embudo de natalidad hace nacer a alguien en la semilla 7 sin levantar el calendario', { timeout: 900000 }, t => {
-  // Diagnóstico 2026-09-22 (`scripts/lab/diagnostico-natalidad.ts`): en la semilla 7 hay
-  // ~9 fértiles de 14 mortales, pero sólo 6 tienen comunidad y ninguno encuentra pareja.
-  // Medido con el radio real de la ley, mirando los 7200 pasos y no sólo las comprobaciones:
-  // el par fértil, no consanguíneo y con vínculo mutuo ≥ 0,3 MÁS CERCANO de toda la corrida
-  // está a 18,38 celdas. Por eso `radioPareja=6` (ni 12) abre nada y hacía falta 20. V23: sin los topes de fauna
-  // (M2a, 1aae52f) la semilla 7 tampoco pare en 3 días con 20 ni con 24, y con 28 pare 3 veces (medido en 744da87).
-  const hoy = replicaDetallada(t, 3 * DIA, undefined, 7);
-  assert.equal(hoy.world.birthCounter, 0, 'con las leyes históricas la semilla 7 no pare a nadie en 3 días');
-  assert.equal(replicaDetallada(t, 3 * DIA,
-    'poblacion.exigeComunidad=false,poblacion.radioPareja=6,poblacion.radioLugar=8,poblacion.comprobacionContinua=true', 7).world.birthCounter,
-    0, 'con radioPareja=6 la semilla 7 SIGUE sin parir: el cerrojo no eran 3 celdas');
-
-  const abierto = replicaDetallada(t, 3 * DIA,
-    'poblacion.exigeComunidad=false,poblacion.radioPareja=28,poblacion.radioLugar=8,poblacion.comprobacionContinua=true', 7);
-  assert.ok(abierto.world.birthCounter > 0, `sigue sin nacer nadie: ${JSON.stringify(abierto.nacimientos)}`);
-  assert.equal(abierto.world.birthCounter, abierto.nacimientos.length);
-  assert.ok(techoPorVentana(abierto.nacimientos) <= DEFAULT_PARAMS.poblacion.nacimientosPorComprobacion,
-    `alguna ventana de 120 pasos supera el techo: ${JSON.stringify(abierto.nacimientos)}`);
+test('(viii) abrir el embudo permite nacimientos de parejas fértiles distantes sin levantar el calendario', () => {
+  // Tres parejas sin comunidad se tienen confianza a veinte celdas. Cada persona tiene
+  // reservas y un lugar cercano. Sus posiciones no dependen de la trayectoria de exploración.
+  const nacimientosCon = (params?: string) => {
+    const world = createWorld(7, parseParams(params, BASE));
+    world.tick = 6000;
+    world.people = world.people.slice(2, 8);
+    const { x, y } = world.places[0]!;
+    world.places = [{ ...world.places[0]!, x, y: y + 1 }];
+    for (const [i, p] of world.people.entries()) {
+      const traits = demographicTraits(p.genome);
+      Object.assign(p, { x: x + (i % 2) * 20, y: y + Math.floor(i / 2),
+        communityId: null, hunger: 0.1, thirst: 0.1, fatigue: 0.1, energy: 0.9, inventory: 0.3,
+        demography: initialDemography(Math.ceil(traits.maturityAge)),
+        lastBirth: world.tick - traits.fertilityCooldown,
+        bonds: { [world.people[i ^ 1]!.id]: 0.5 } });
+      assert.ok(fertile(world, p));
+    }
+    const nacimientos: number[] = [];
+    const inicio = world.tick;
+    const intervalo = BASE.poblacion.intervaloComprobacionTicks;
+    for (; world.tick <= inicio + intervalo; world.tick++) {
+      const antes = world.birthCounter;
+      reproduce(world);
+      for (let n = antes; n < world.birthCounter; n++) nacimientos.push(world.tick - inicio);
+    }
+    assert.equal(world.birthCounter, nacimientos.length);
+    return nacimientos;
+  };
+  const base = 'poblacion.radioLugar=8,poblacion.comprobacionContinua=true';
+  assert.deepEqual(nacimientosCon(), []);
+  assert.deepEqual(nacimientosCon(`${base},poblacion.radioPareja=28`), [], 'aún se exige comunidad');
+  assert.deepEqual(nacimientosCon(`${base},poblacion.exigeComunidad=false,poblacion.radioPareja=6`), [], 'el radio de pareja no alcanza');
+  const abierto = nacimientosCon(`${base},poblacion.exigeComunidad=false,poblacion.radioPareja=28`);
+  const { intervaloComprobacionTicks, nacimientosPorComprobacion } = BASE.poblacion;
+  assert.deepEqual(abierto, [0, 0, intervaloComprobacionTicks]);
+  assert.equal(techoPorVentana(abierto), nacimientosPorComprobacion);
 });
 
 test('(x) comprobacionContinua no reescribe un evento ya archivado al meter al recién nacido en el censo', { timeout: 900000 }, t => {
@@ -195,23 +233,14 @@ test('(ix) comprobacionContinua sola cambia el muestreo, no el calendario máxim
     `alguna ventana de 120 pasos supera el techo: ${JSON.stringify(continua.nacimientos)}`);
 });
 
-/** Conflictos contados + turnos acordados en la crónica del mundo. */
-function disputas(world: World): { conflictos: number; turnos: number; cooperaciones: number } {
-  return { conflictos: world.totals.conflicts ?? 0, cooperaciones: world.totals.cooperation ?? 0,
-    turnos: world.events.filter(event => event.text.includes('acordaron turnarse')).length };
-}
-
-test('(vii) abrir también la coincidencia de destino y la espera sigue produciendo más disputas que los defaults', { timeout: 900000 }, t => {
-  const defecto = disputas(replicaDetallada(t, 2400, undefined, SEMILLA_DISPUTAS).world);
-  const abierto = disputas(replicaDetallada(t, 2400,
-    'social.disputaNecesidad=0.45,social.disputaEscasez=3,social.disputaRadio=3,social.disputaDestino=1.5,social.disputaEspera=60', SEMILLA_DISPUTAS).world);
-  assert.deepEqual(defecto, { conflictos: 0, turnos: 0, cooperaciones: 57 }, 'con los params históricos la disputa sigue sin ocurrir jamás');
-  assert.ok(abierto.conflictos + abierto.turnos > defecto.conflictos + defecto.turnos,
-    `abierto=${JSON.stringify(abierto)} no supera a defecto=${JSON.stringify(defecto)}`);
-  // Medido en la semilla 61001: 0 conflictos, 1 turno y 58 cooperaciones, EXACTAMENTE lo mismo que con
-  // `disputaNecesidad/Escasez/Radio` solos (test iii). En esta trayectoria la coincidencia de destino y la
-  // espera de 180 ticks no son el cerrojo: aflojarlas a 1,5 y 60 no abre ninguna disputa más.
-  assert.deepEqual(abierto, { conflictos: 0, turnos: 1, cooperaciones: 58 });
+test('(vii) la tolerancia de destino y la espera actúan cuando el reclamo cruza esos límites', () => {
+  const destino = `${UMBRAL_DISPUTA},social.disputaDestino=1.5`;
+  const espera = 'social.disputaEspera=60';
+  const ambos = `${destino},${espera}`;
+  assert.deepEqual(disputa(ambos), disputa(UMBRAL_DISPUTA), 'si ambos criterios ya se cumplen, abrirlos no cambia el turno');
+  assert.deepEqual(disputa(destino, 1, 60), { conflictos: 0, turnos: 0 }, 'aún no se cumple la espera de 180');
+  assert.deepEqual(disputa(`${UMBRAL_DISPUTA},${espera}`, 1, 60), { conflictos: 0, turnos: 0 }, 'aún no coinciden los destinos');
+  assert.deepEqual(disputa(ambos, 1, 60), { conflictos: 0, turnos: 1 });
 });
 
 const edge: TechnologyProgram = { inputs: [{ source: 'raw', material: 'stone', mass: 1000 }],

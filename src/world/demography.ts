@@ -176,12 +176,40 @@ function nextVitality(actor: DemographicActor, hungry: number, thirsty: number, 
   return clamp(actor.state.vitality + (recovery - strain) * days);
 }
 
+/** Mínima parte del riesgo de la tirada que debe deberse a la privación para no atribuirla a la vejez. */
+const PARTE_PRIVACION = 0.5;
+
+/**
+ * Causa de una muerte decidida por la tirada de senescencia (S4). La tirada no cambia: solo se rotula. El cuidado
+ * (`salud × vitalidad`) baja el riesgo y la vitalidad la hunden hambre, sed y exposición; si con la vitalidad plena
+ * (mismo cuerpo, misma edad y misma salud guardada) el riesgo habría sido menos de la mitad del real, la privación
+ * puso más de la mitad del riesgo y la muerte se atribuye al componente que más tensiona la vitalidad en este
+ * intervalo (el mismo reparto de `nextVitality`); si no hay tal componente o la privación no domina, es vejez.
+ * Pura en (cuerpo, entorno, semilla, id, tick): las previsiones repetidas del mismo tick dan lo mismo.
+ */
+function causaDeSorteo(actor: DemographicActor, edadFin: number, riesgo: number, hungry: number, thirsty: number,
+  exposure: number, resistance: number, law: Readonly<SenescenceLaw>): DemographicDeathCause {
+  const sano = mortalityRisk(actor.state.age, edadFin, actor.traits, clamp(actor.state.health), law);
+  if (!(riesgo > 0) || !(sano < riesgo * PARTE_PRIVACION)) return 'senescence';
+  return tensionDominante(actor.traits, hungry, thirsty, exposure, resistance) ?? 'senescence';
+}
+
+function tensionDominante(traits: Readonly<DemographicTraits>, hungry: number, thirsty: number, exposure: number, resistance: number):
+  DemographicDeathCause | null {
+  const tension: [DemographicDeathCause, number][] = [['starvation', hungry * 0.65 * traits.foodDemand],
+    ['dehydration', thirsty * traits.waterDemand], ['exposure', exposure * resistance * 0.2]];
+  let mejor: DemographicDeathCause | null = null, valor = 0;
+  for (const [causa, v] of tension) if (v > valor) { mejor = causa; valor = v; }
+  return mejor;
+}
+
 /** Pure demographic transition. dt is simulation ticks (0..2400), not wall-clock seconds.
  * Needs/environment are held constant over this interval; age advances exactly once. The host
  * supplies the post-action body, handles deaths after the step and pays all reproduction costs. */
 export function updateDemography(actor: DemographicActor, environment: DemographicEnvironment, dt = 1,
   detalle?: DetalleDemografia): DemographicTransition {
   validate(actor, environment, dt);
+  if (detalle) detalle.sorteo = false;
   const state = { ...actor.state }, damage = emptyDamage();
   // Death is absorbing. Protection does not resurrect an identity already recorded as dead.
   if (state.deathCause !== null) return { state, death: state.deathCause, preventedDeath: null, offspringEligible: false, senescenceRisk: 0, damage };
@@ -219,7 +247,9 @@ export function updateDemography(actor: DemographicActor, environment: Demograph
   const senescenceRisk = mortalityRisk(actor.state.age, state.age, traits, care, law);
   if (state.health <= 0) death = dominantCause(damage);
   else if (senescenceRisk > 0 && localRandom(seed, `senescence:${id}:${tick}`)() < senescenceRisk) {
-    damage.senescence += state.health; state.health = 0; death = 'senescence';
+    damage.senescence += state.health; state.health = 0;
+    death = causaDeSorteo(actor, state.age, senescenceRisk, hungry, thirsty, exposure, resistance, law);
+    if (detalle) detalle.sorteo = true;
   }
   if (death && environment.protected) {
     state.health = Math.max(PROTECTED_HEALTH_FLOOR, state.health); state.vitality = Math.max(PROTECTED_VITALITY_FLOOR, state.vitality);
@@ -230,4 +260,4 @@ export function updateDemography(actor: DemographicActor, environment: Demograph
 }
 
 /** Magnitudes de la transición antes de la tirada probabilística, solo para un observador. */
-export interface DetalleDemografia { reparacion: number; desgasteEdad: number; saludAntesSorteo: number }
+export interface DetalleDemografia { reparacion: number; desgasteEdad: number; saludAntesSorteo: number; sorteo?: boolean }

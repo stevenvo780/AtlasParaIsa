@@ -13,7 +13,7 @@ import { fuerzaReceta, nuevaTecnica, olvidarRecetas, pruneTechnologyCompetence, 
 import { containerAffordance } from './material-affordances.js';
 import { firstTileAt } from './tile-index.js';
 import { boundParamsOf, HISTORICAL_PARAMS, ley, paramsOf, type WorldParams } from './params.js';
-import { ACTIVE_CAPABILITY_THRESHOLD, isGenuineFunctionalNovelty, novedadFuncional, type PerfilFuncional } from './tecnologia-complejidad.js';
+import { ACTIVE_CAPABILITY_THRESHOLD, DEFAULT_NOVELTY_TOLERANCE, distanciaEquivalente, isGenuineFunctionalNovelty, novedadFuncional, type PerfilFuncional } from './tecnologia-complejidad.js';
 import type { Person } from './mundo/tipos.js';
 import type { RecetaRecordada, TecnicaPersona } from '../shared/technology.js';
 import { formaDeCodigo } from '../shared/materia.js';
@@ -1349,6 +1349,18 @@ function perfilReceta(c: CtxLeyMateria, r: RecetaRecordada): PerfilFuncional {
   const b = c.globales.registro.leer(r.id);
   return { id: String(r.id), signature: b ? hex(b) : '', generation: r.generacion, parents: r.padres.map(String), capacities: perfilDeVector(r.vector) };
 }
+/** La receta perdida (con perfil conocido) cuya función coincide con la del producto; la más cercana, y a igual
+ * distancia la de menor id. */
+function perdidaEquivalente(cultura: NonNullable<ReturnType<typeof culturaLotesDe>>, vector: readonly number[], tolerancia: number):
+  ReturnType<typeof cultura.perdidasConPerfil>[number] | undefined {
+  const capacidades = perfilDeVector(vector);
+  let mejor: ReturnType<typeof cultura.perdidasConPerfil>[number] | undefined, mejorD = Infinity;
+  for (const entrada of cultura.perdidasConPerfil()) {
+    const d = distanciaEquivalente(CLAVES_FUNCIONALES, capacidades, perfilDeVector(entrada[1].vector), tolerancia);
+    if (d !== undefined && d < mejorD) { mejor = entrada; mejorD = d; }
+  }
+  return mejor;
+}
 const compuesta = (r: PerfilFuncional) => r.generation >= 2 && r.parents.length >= 2;
 
 /** El producto va a cuestas o se queda. Ganar una receta nueva o perdida exige terminar el proceso material y
@@ -1376,6 +1388,20 @@ function terminarTecnica(c: CtxLeyMateria, p: PersonaTecnica, t: TecnicaPersona)
     parents: pe.padres.map(String), capacities: perfilDeVector(vector) };
   const existentes = [...t.recetas.map(r => perfilReceta(c, r)), ...vistos];
   if (!novedadFuncional(CLAVES_FUNCIONALES, candidato, existentes, c.params.tecnologia.mejoraLocal, compuesta)) return fabrica;
+  // Equivalencia funcional (S2): un producto que hace lo mismo que una receta perdida, aunque sus bytes difieran, es
+  // ese saber redescubierto. La tolerancia es la de la novedad funcional (`mejoraLocal`; con 0, su valor por defecto
+  // 0,05, el mismo que usa `finishProject`: una tolerancia 0 solo igualaría vectores idénticos). Se paga igual (el proceso material ya terminó) y la persona recuerda la receta perdida con
+  // su id, generación y padres; no se crea una receta nueva ni se devuelve nada gratis.
+  const perdida = cultura && perdidaEquivalente(cultura, vector, c.params.tecnologia.mejoraLocal || DEFAULT_NOVELTY_TOLERANCE);
+  if (perdida) {
+    const [idPerdida, perfil] = perdida;
+    recordarReceta(t, { id: idPerdida, usada: c.tick, generacion: perfil.generacion, padres: perfil.padres, vector });
+    for (const padre of pe.padres) usarReceta(t, padre, c.tick);
+    cultura.recuperar(idPerdida, { kind: 'invention', actors: [p.id], x: p.x, y: p.y, source: 'simulation',
+      text: `${p.name} redescubrió la receta n.º ${idPerdida}.`,
+      cause: `Terminó el proceso material y obtuvo un producto de ${v.masa.toFixed(2)} kg que hace lo mismo que la receta perdida; ninguna persona viva recordaba la receta al cerrar el paso anterior.` });
+    return true;
+  }
   // Insertar los mismos bytes devuelve el id canónico existente, también cuando quedó perdido.
   const id = registro.insertar(bytes);
   recordar(id);

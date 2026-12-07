@@ -200,7 +200,7 @@ test('gestar requiere energía y agua por encima del mantenimiento inmediato', (
 
 test('la sed impulsa búsqueda en territorio seco y aprovecha un agua alcanzable', () => {
   const celdas = [{ celda: 1, x: 1, y: 0, d: 1, comida: 1, agua: 0, habitable: true, libre: 100 }];
-  const p = { agentes: [], nAgentes: 0, celdas, nCeldas: 1, alarma: 0, jPorComida: 100000, carronaJ: 0 };
+  const p = { agentes: [], nAgentes: 0, celdas, nCeldas: 1, alarma: 0, jPorComida: 100000, jPorKgPasto: 1e7, carronaJ: 0 };
   const a = { uid: 1, x: 0, y: 0, masa: 2.5, genoma: genomaFundador(0), hambre: 0.1, sed: 0.9, reservaRel: 0.9,
     reservaJ: 10000, habituacion: 0, sobresalto: 0, fertil: true, jPorKgCarne: 100000 };
   assert.equal(elegirFaunaV23(a, p, () => 0.4, decisionVacia()).accion, 'roam');

@@ -12,16 +12,17 @@
  * F5 muertes y partos; F6 publica sus filas. A los demás se les escribe por intento (`Golpear`, `Tomar`).
  */
 import type { AnimalView } from '../shared/life.js';
-import { C_MOVER, G_SINTESIS, KAPPA0, KAPPA_HUMANA, M0, SALUD_FERTIL } from '../shared/naturaleza.js';
+import { C_MOVER, FRACCION_MASA_MORDISCO, KAPPA0, KAPPA_HUMANA, M0, SALUD_FERTIL, TRANSITO_TICKS } from '../shared/naturaleza.js';
 import { ACTIONS, SPECIES, syncFauna, type Animal, type EstadoFauna } from './animals.js';
 import {
-  AREA_CELDA, DISTANCIA_CRUCE, GEN, GENES_FAUNA, HUELLA_FORMA, decisionVacia, elegirFaunaV23, huella, radioVista, velocidadDe,
+  AREA_CELDA, DISTANCIA_CRUCE, GEN, GENES_FAUNA, HUELLA_FORMA, decisionVacia, elegirFaunaV23, huella, prefiereCarne, radioVista, velocidadDe,
   type AgenteVisto, type CeldaVista, type DecisionFaunaV23, type PercepcionFaunaV23, type YoFauna,
 } from './decision/fauna.js';
 import type { Violacion } from './invariantes.js';
 import { crearPlantilla } from './materia/copiar.js';
+import { reparto } from './materia/romper.js';
 import {
-  basalJ, beber, celdaDeMuerte, concebir, costeGestacionJ, crecer, depositar, extraer, fundarCuerpo, funcionVitalFauna,
+  apetitoDeTejidoFauna, basalJ, beber, celdaDeMuerte, concebir, costeGestacionJ, crecer, depositar, extraer, fundarCuerpo, funcionVitalFauna,
   gestar, herir, ingerirSelecto, lotesDe, masaDe, metabolizar, morir, pagar, parir, plantillaDe, reservaJ, vistaCuerpo,
   type CausaDesgasteFauna,
 } from './materia/cuerpo.js';
@@ -40,7 +41,7 @@ import { faunaRegistrada } from './soa/organismos-mundo.js';
 import { count } from './statistics.js';
 
 // ── Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí ─────────────────────
-import { TASA_INGESTA, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL, TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA } from '../shared/naturaleza.js';
+import { TASA_INGESTA, TASA_PASTOREO, EXPONENTE_PASTOREO, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL, TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA } from '../shared/naturaleza.js';
 export { TASA_INGESTA, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL, TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA };
 
 /** Las seis plantillas fundadoras: genes de partida y masa adulta en kg. El índice es el linaje (`Plantilla.linaje`), en
@@ -65,6 +66,18 @@ const ID_ANIMAL = /^animal-[a-zA-Z0-9-]{1,110}$/;
 /** Fracción de enlaces del fragmento que se cortan al desgarrar tejido. Pagar todos costaba ≈20 MJ/kg de tejido
  * efectivo (1,7 g por mordisco de lobo); se calibra la superficie de la rotura en ≈20 kJ/kg. */
 const FRACTURA_TEJIDO = 1e-3;
+/** Dientes y garras concentran el trabajo sobre la superficie del desgarro. */
+const FRACTURA_MORDISCO = 2.5e-4;
+const IDS_TEJIDO = new Uint32Array(32), CUANTOS_TEJIDO = new Float64Array(IDS_TEJIDO.length);
+
+/** kg que el golpe desprendería del tejido (`romper`: la fracción reparto/cohesión de su masa), sin tocarlo y sin
+ * recortar a la masa que hay: así escala en proporción al trabajo aunque el golpe bastase para llevárselo entero. */
+function kgDelGolpe(c: CtxLeyMateria, tejido: LoteRef, golpe: Float64Array, fractura: number): number {
+  const a = c.materia, v = a.vista(tejido), n = Math.min(a.especies(tejido, IDS_TEJIDO, CUANTOS_TEJIDO), IDS_TEJIDO.length);
+  let cohesion = 0;
+  for (let k = 0; k < n; k++) cohesion += fractura * CUANTOS_TEJIDO[k]! * c.quimica.sustancia(IDS_TEJIDO[k]!).prop.dMedia;
+  return cohesion > 0 ? reparto(golpe, v).blanco / cohesion * v.masa : 0;
+}
 
 type CausaMuerteFauna = CausaDesgasteFauna | 'depredación' | 'caza humana';
 type MuertesFauna = Record<CausaMuerteFauna, number>;
@@ -83,6 +96,7 @@ interface Fila {
   causaLetal: CausaMuerteFauna | undefined;
   /** m² con que este animal cuenta ahora en `Estado.ocupacion` de su celda (la de su masa en F2, o la de después de comer). */
   huellaContada: number;
+  carneComida: number;
 }
 interface Campos { terreno: Col | null; comida: Col | null; agua: Col | null; vegetacion: Col | null }
 interface Estado {
@@ -92,6 +106,8 @@ interface Estado {
   plantillas: Map<string, Plantilla>;
   /** J de oxidación por unidad del campo `comida`, medidos en las celdas propias donde hay fauna (media del último F2). */
   jPorComida: number;
+  /** J de oxidación por kg de pasto en esas mismas celdas. */
+  jPorKgPasto: number;
   hojaPorFruto: number;
   /** m² ocupados por celda propia (Σ huellas de los animales de este dueño). */
   ocupacion: Map<number, number>;
@@ -99,6 +115,7 @@ interface Estado {
   aguaVecina: Map<number, number>;
   aguaPotable: Map<number, number>;
   aguaAbierta: Map<number, number>;
+  carrona: Map<number, number>;
   partos: Fila[];
   mordiscos: Intento[];
   cruces: { de: Ref; celda: number; nonce: number; huella: number; tickOrigen?: number }[];
@@ -112,8 +129,8 @@ const estados = new WeakMap<World, Estado>();
 function estado(c: CtxLey): Estado {
   let e = estados.get(c.mundo);
   if (!e) estados.set(c.mundo, e = {
-    filas: new Map(), muertes: muertesFaunaVacias(), porSlot: new Map(), plantillas: new Map(), jPorComida: 0, hojaPorFruto: 0, ocupacion: new Map(), aguaVecina: new Map(),
-    aguaPotable: new Map(), aguaAbierta: new Map(), partos: [], mordiscos: [], cruces: [], paginasFauna: new Set(), orden: [],
+    filas: new Map(), muertes: muertesFaunaVacias(), porSlot: new Map(), plantillas: new Map(), jPorComida: 0, jPorKgPasto: 0, hojaPorFruto: 0, ocupacion: new Map(), aguaVecina: new Map(),
+    aguaPotable: new Map(), aguaAbierta: new Map(), carrona: new Map(), partos: [], mordiscos: [], cruces: [], paginasFauna: new Set(), orden: [],
     lotes: { suelo: REF_NULA, agua: REF_NULA, vida: REF_NULA, aire: REF_NULA },
     buf: new Float64Array(16), campos: null,
   });
@@ -144,7 +161,8 @@ function marcarFauna(c: CtxLey, e: Estado, celda: number): void {
 }
 
 const vistaVacia = (): VistaCuerpo => ({ hambre: 0, sed: 0, energia: 0, salud: 0, masa: 0, carga: 0, T: 0 });
-const percepcionVacia = (): PercepcionFaunaV23 => ({ agentes: [], nAgentes: 0, celdas: [], nCeldas: 0, alarma: 0, jPorComida: 0, carronaJ: 0 });
+const percepcionVacia = (): PercepcionFaunaV23 => ({ agentes: [], nAgentes: 0, celdas: [], nCeldas: 0, alarma: 0, jPorComida: 0,
+  jPorKgPasto: 0, carronaJ: 0 });
 const yoVacio = (): YoFauna => ({ uid: 0, x: 0, y: 0, masa: 0, genoma: [], hambre: 0, sed: 0, reservaRel: 0, reservaJ: 0,
   habituacion: 0, sobresalto: 0, fertil: false, jPorKgCarne: 0 });
 const sobresaltoActual = (f: EstadoFauna, tick: number): number =>
@@ -270,7 +288,7 @@ function cruzar(c: CtxLey, madre: readonly number[], genoma: Col, base: number):
 
 function nuevaFila(e: Estado, animal: Animal, ref: Ref): Fila {
   const f: Fila = { animal, ref, vista: vistaVacia(), percepcion: percepcionVacia(), yo: yoVacio(), decision: decisionVacia(),
-    celda: -1, destino: -1, dx: 0, dy: 0, fertil: false, causaLetal: undefined, huellaContada: 0 };
+    celda: -1, destino: -1, dx: 0, dy: 0, fertil: false, causaLetal: undefined, huellaContada: 0, carneComida: 0 };
   e.filas.set(animal, f);
   e.porSlot.set(slotDe(ref), f);
   return f;
@@ -340,7 +358,10 @@ function aguaVecina(c: CtxLeyMateria, e: Estado, cols: Campos, x: number, y: num
   const terreno = c.terreno, dueno = terreno.duenoChunk[terreno.chunkDe(celda)];
   for (const [dx, dy] of VECINAS) {
     const v = c.terreno.celda(x + dx, y + dy);
-    if (v >= 0 && terreno.duenoChunk[terreno.chunkDe(v)] === dueno) agua = Math.max(agua, aguaPotable(c, e, cols, v));
+    if (v >= 0 && terreno.duenoChunk[terreno.chunkDe(v)] === dueno) {
+      agua = Math.max(agua, aguaPotable(c, e, cols, v));
+      if (propia(c, v) && cols.terreno?.[v] === T_AGUA) agua = Math.max(agua, aguaAbierta(c, e, v));
+    }
   }
   e.aguaVecina.set(celda, agua);
   return agua;
@@ -357,10 +378,24 @@ function aguaAbierta(c: CtxLeyMateria, e: Estado, celda: number): number {
 const pastoEn = (cols: Campos, e: Estado, celda: number): number =>
   (cols.comida?.[celda] ?? 0) + (cols.vegetacion?.[celda] ?? 0) * e.hojaPorFruto;
 
+function energiaCarrona(c: CtxLeyMateria, e: Estado, celda: number): number {
+  const guardada = e.carrona.get(celda);
+  if (guardada !== undefined) return guardada;
+  let energia = 0;
+  if (propia(c, celda)) {
+    const n = Math.min(c.materia.lotes(celda, Rol.Cadaver, e.buf), e.buf.length);
+    for (let i = 0; i < n; i++) energia += c.materia.vista(e.buf[i]!).energia;
+  }
+  e.carrona.set(celda, energia);
+  return energia;
+}
+
 function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
   const a = f.animal, g = a.fauna!.genoma, p = f.percepcion, fr = c.frente, cols = campos(c, e);
   const acuatico = (g[GEN.acuatico] ?? 0) > 0.5, r = radioVista(g[GEN.percepcion] ?? 0.5), miSlot = slotDe(f.ref);
   const miCelda = c.terreno.celda(a.x, a.y), miHuella = huella(f.vista.masa);
+  const tejido = c.materia.vista(a.cuerpo!.tejido);
+  const buscaCarrona = prefiereCarne(g[GEN.carnivoria] ?? 0, tejido.masa > 0 ? tejido.energia / tejido.masa : 0, e.jPorKgPasto);
   p.nAgentes = 0;
   cercanos(c, a.x, a.y, r, 0, (slot, d2) => {
     if (slot === miSlot) return;
@@ -373,7 +408,8 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
     ag.carnivoria = persona ? 0 : fr.genoma[gb + GEN.carnivoria]!;
     ag.velocidad = velocidadDe(ag.masa, persona ? 0.5 : fr.genoma[gb + GEN.velocidad]!);
     ag.defensa = persona ? 0 : fr.genoma[gb + GEN.defensa]!;
-    ag.pareja = !persona && fr.pareja[slot] === 0 && distanciaGeneticaCol(g, fr.genoma, gb) <= DISTANCIA_CRUCE;
+    ag.afin = !persona && distanciaGeneticaCol(g, fr.genoma, gb) <= DISTANCIA_CRUCE;
+    ag.pareja = ag.afin && fr.pareja[slot] === 0;
   });
   p.nCeldas = 0;
   const ri = Math.floor(r), r2 = r * r;
@@ -390,21 +426,18 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
       cv.celda = celda; cv.x = x; cv.y = y; cv.d = Math.sqrt(d2);
       cv.habitable = habitableEn(codigo, acuatico);
       cv.comida = pastoEn(cols, e, celda);
+      cv.carronaJ = buscaCarrona && d2 > 0 && cv.habitable ? energiaCarrona(c, e, celda) : 0;
       cv.agua = cv.habitable ? Math.max(aguaPotable(c, e, cols, celda), aguaVecina(c, e, cols, x, y, celda)) : 0;
       if (acuatico && cv.habitable) cv.agua = Math.max(cv.agua, aguaAbierta(c, e, celda));
       cv.libre = AREA_CELDA - (e.ocupacion.get(celda) ?? 0) + (celda === miCelda ? miHuella : 0);
     }
   }
   p.alarma = alarmaEn(c, miCelda);
-  p.jPorComida = e.jPorComida;
-  p.carronaJ = 0;
-  if (propia(c, miCelda)) {
-    const n = Math.min(c.materia.lotes(miCelda, Rol.Cadaver, e.buf), e.buf.length);
-    for (let i = 0; i < n; i++) p.carronaJ += c.materia.vista(e.buf[i]!).energia;
-  }
+  p.jPorComida = e.jPorComida; p.jPorKgPasto = e.jPorKgPasto;
+  p.carronaJ = energiaCarrona(c, e, miCelda);
 }
 const agenteVacio = (): AgenteVisto => ({ ref: REF_NULA, uid: 0, persona: false, x: 0, y: 0, d: 0, masa: 0, carnivoria: 0,
-  velocidad: 0, defensa: 0, pareja: false });
+  velocidad: 0, defensa: 0, afin: false, pareja: false });
 const celdaVacia = (): CeldaVista => ({ celda: -1, x: 0, y: 0, d: 0, comida: 0, agua: 0, habitable: false, libre: 0 });
 
 /** J químicos por unidad de pasto, muestreados en celdas ocupadas. La percepción incluye la hoja y el fruto del halo. */
@@ -412,7 +445,7 @@ function medirPasto(c: CtxLeyMateria, e: Estado): void {
   const cols = campos(c, e);
   if (!cols.comida) return;
   if (e.hojaPorFruto === 0) e.hojaPorFruto = hojaEnUnidadesDeFruto(c);
-  let j = 0, comida = 0;
+  let j = 0, comida = 0, kg = 0;
   const vistas = new Set<number>();
   for (const f of e.filas.values()) {
     const celda = c.terreno.celda(f.animal.x, f.animal.y);
@@ -422,16 +455,18 @@ function medirPasto(c: CtxLeyMateria, e: Estado): void {
     if (!(q > 0)) continue;
     const vida = lotesDeCelda(c, celda, e.lotes).vida;
     if (vida === REF_NULA || !c.materia.vivo(vida)) continue;
-    j += c.materia.vista(vida).energia; comida += q;
+    const v = c.materia.vista(vida);
+    j += v.energia; comida += q; kg += v.masa;
   }
   if (comida > 0) e.jPorComida = j / comida;
+  if (kg > 0) e.jPorKgPasto = j / kg;
 }
 
 // ── F3: elegir ────────────────────────────────────────────────────────────────────────────────────────────
 
 function provisionGestacion(c: CtxLeyMateria, cu: Cuerpo, edad: number): number {
-  // Coste de síntesis más mantenimiento durante el tiempo mínimo que exige esa síntesis.
-  return costeGestacionJ(c, cu) + basalJ(c, cu, 1 / G_SINTESIS, edad);
+  // La reserva inicial cubre la síntesis y el mantenimiento hasta que pueda asimilar otra comida.
+  return costeGestacionJ(c, cu) + basalJ(c, cu, 2 * TRANSITO_TICKS, edad);
 }
 
 function prepararYo(c: CtxLeyMateria, f: Fila): void {
@@ -439,6 +474,8 @@ function prepararYo(c: CtxLeyMateria, f: Fila): void {
   vistaCuerpo(c, cu, v);
   yo.uid = a.uid ?? 0; yo.x = a.x; yo.y = a.y; yo.masa = v.masa; yo.genoma = fa.genoma;
   yo.hambre = v.hambre; yo.sed = v.sed; yo.reservaRel = v.energia; yo.reservaJ = reservaJ(c, cu);
+  // Una cría con energía disponible sigue necesitando proteína para formar tejido.
+  yo.hambre = Math.max(yo.hambre, (1 - v.sed) * apetitoDeTejidoFauna(c, cu, a.age));
   yo.habituacion = fa.habituacion; yo.sobresalto = sobresaltoActual(fa, c.tick);
   const vt = c.materia.vista(cu.tejido);
   yo.jPorKgCarne = vt.masa > 0 ? vt.energia / vt.masa : 0;
@@ -450,7 +487,7 @@ function prepararYo(c: CtxLeyMateria, f: Fila): void {
     f.fertil = !g && provision > 0 && yo.reservaJ >= provision;
     if (provision > 0) yo.hambre = Math.max(yo.hambre, 1 - yo.reservaJ / provision);
     // Buscar también los átomos que faltan: el combustible por sí solo no sintetiza al embrión.
-    if (g) yo.hambre = Math.max(yo.hambre, pendiente);
+    if (g) yo.hambre = Math.max(yo.hambre, pendiente * (1 - v.sed));
   }
   yo.fertil = f.fertil;
 }
@@ -477,14 +514,14 @@ export function golpearAnimal(c: CtxLeyMateria, de: Ref, presa: Ref, golpe: Floa
 
 /** Un mordisco de un tick de contacto: trabajo pagado con la reserva, filo y esbeltez de dientes y garras según la
  * carnivoría, tenacidad y dureza las de su propio tejido (el hueso de la mandíbula). */
-function morder(c: CtxLeyMateria, f: Fila, presa: Ref): void {
-  const cu = f.animal.cuerpo!, carn = sat01(f.animal.fauna!.genoma[GEN.carnivoria] ?? 0);
-  const trabajo = pagar(c, cu, TRABAJO_MORDISCO * f.vista.masa * carn);
+export function morder(c: CtxLeyMateria, depredador: Animal, masa: number, presa: Ref): void {
+  const cu = depredador.cuerpo!, carn = sat01(depredador.fauna!.genoma[GEN.carnivoria] ?? 0);
+  const trabajo = pagar(c, cu, TRABAJO_MORDISCO * masa * carn);
   if (!(trabajo > 0)) return;
   const vt = c.materia.vista(cu.tejido), golpe = new Float64Array(5);
   golpe[DATO_GOLPEAR.trabajo] = trabajo; golpe[DATO_GOLPEAR.filo] = carn; golpe[DATO_GOLPEAR.tenacidad] = vt.tenacidad;
   golpe[DATO_GOLPEAR.esbeltez] = carn; golpe[DATO_GOLPEAR.dureza] = Math.max(vt.dureza, carn);
-  golpearAnimal(c, f.ref, presa, golpe);
+  golpearAnimal(c, c.ref(depredador.uid!), presa, golpe);
 }
 
 /** Come de los lotes `rol` de su celda propia lo que quepa en el tubo, deje pasar la boca en un tick y no pase de `tope`
@@ -492,7 +529,7 @@ function morder(c: CtxLeyMateria, f: Fila, presa: Ref): void {
 function comer(c: CtxLeyMateria, e: Estado, f: Fila, celda: number, rol: Rol, tope: number): number {
   const cu = f.animal.cuerpo!, masa = f.vista.masa;
   let libre = Math.min(tope, CAPACIDAD_DIGESTIVO * masa - c.materia.vista(cu.digestivo).masa);
-  let boca = TASA_INGESTA * masa ** 0.75;
+  let boca = rol === Rol.Vida ? TASA_PASTOREO * masa ** EXPONENTE_PASTOREO : TASA_INGESTA * masa ** 0.75 - f.carneComida;
   if (!(libre > 0)) return 0;
   if (rol === Rol.Vida) {
     const vida = lotesDeCelda(c, celda, e.lotes).vida;
@@ -503,9 +540,10 @@ function comer(c: CtxLeyMateria, e: Estado, f: Fila, celda: number, rol: Rol, to
   const n = Math.min(c.materia.lotes(celda, rol, e.buf), e.buf.length);
   let comido = 0;
   for (let i = 0; i < n && libre > 0 && boca > 0; i++) {
-    const kg = ingerirSelecto(c, cu, e.buf[i]!, Math.min(libre, boca));
+    const kg = ingerirSelecto(c, cu, e.buf[i]!, Math.min(libre, boca), true);
     libre -= kg; boca -= kg; comido += kg;
   }
+  f.carneComida += comido;
   return comido;
 }
 
@@ -526,6 +564,10 @@ function beberAqui(c: CtxLeyMateria, e: Estado, f: Fila, celda: number, tope: nu
     if (!propia(c, v)) continue;
     const agua = lotesDeCelda(c, v, e.lotes).agua;
     if (agua !== REF_NULA) bebido += beber(c, cu, agua, kg - bebido);
+    if (bebido < kg && campos(c, e).terreno?.[v] === T_AGUA) {
+      const abierta = aguaAbiertaDeCelda(c, v);
+      if (abierta !== REF_NULA) bebido += beber(c, cu, abierta, kg - bebido);
+    }
   }
   if (bebido > 0) c.mundo.animalDynamics.waterConsumed += bebido;
 }
@@ -639,7 +681,7 @@ function actuar(c: CtxLeyMateria, e: Estado, f: Fila): void {
   if (d.accion === 'hunt' && d.presa !== REF_NULA) {
     const s = slotDe(d.presa);
     if (fr.vivo[s] === 1 && fr.gen[s] === genDe(d.presa) && Math.hypot(fr.x[s]! - a.x, fr.y[s]! - a.y) <= 1.5) {
-      morder(c, f, d.presa);
+      morder(c, a, f.vista.masa, d.presa);
       return;
     }
   }
@@ -682,10 +724,12 @@ function alimentarse(c: CtxLeyMateria, e: Estado, f: Fila): void {
   if (d.accion === 'drink') beberAqui(c, e, f, celda, tope);
   else if (d.accion === 'graze' || d.accion === 'hunt') {
     const carn = sat01(a.fauna!.genoma[GEN.carnivoria] ?? 0);
-    // Carne primero si la hay y la digiere mejor que la hierba; si no, la vegetación de la celda.
-    let queda = tope;
-    if (carn > 0 && c.materia.lotes(celda, Rol.Cadaver, e.buf) > 0) queda -= comer(c, e, f, celda, Rol.Cadaver, queda);
-    if (d.accion === 'graze' && carn < 1 && queda > 0) comer(c, e, f, celda, Rol.Vida, queda);
+    // Primero lo que mejor digiere por kg (la carne o la vegetación de la celda) y con lo que quepa, lo otro.
+    const carne = (queda: number): number =>
+      carn > 0 && c.materia.lotes(celda, Rol.Cadaver, e.buf) > 0 ? comer(c, e, f, celda, Rol.Cadaver, queda) : 0;
+    const pasto = (queda: number): number => d.accion === 'graze' && carn < 1 && queda > 0 ? comer(c, e, f, celda, Rol.Vida, queda) : 0;
+    if (prefiereCarne(carn, f.yo.jPorKgCarne, e.jPorKgPasto)) pasto(tope - carne(tope));
+    else carne(tope - pasto(tope));
   } else return;
   contarHuella(e, f, celda, masaDe(c, a.cuerpo!));
 }
@@ -788,20 +832,41 @@ function aplicarGolpear(cl: CtxLey, i: Intento): Aplicado {
   // La defensa (cuernos, colmillos, cuero) reparte el golpe: llega trabajo/(1 + defensa).
   const golpe = Float64Array.from(i.dato);
   golpe[DATO_GOLPEAR.trabajo] = golpe[DATO_GOLPEAR.trabajo]! / (1 + sat01(fa.genoma[GEN.defensa] ?? 0));
-  const masa = masaDe(c, cu), celda = c.terreno.celda(a.x, a.y);
-  const carne = herir(c, cu, golpe, FRACTURA_TEJIDO);
+  const masa = masaDe(c, cu), celda = celdaDeMuerte(c, a.x, a.y);
+  const atacante = slotDe(i.de), fr = c.frente;
+  const mordisco = i.de !== REF_NULA && fr.clase[atacante] !== Clase.Persona;
+  const fractura = mordisco ? FRACTURA_MORDISCO : FRACTURA_TEJIDO;
+  if (mordisco) {
+    const mandibula = FRACCION_MASA_MORDISCO * Math.max(0, fr.cuerpo[atacante * CUERPO_ANCHO + CAMPOS_CUERPO.masa] ?? 0);
+    const kg = kgDelGolpe(c, cu.tejido, golpe, fractura);
+    if (kg > mandibula) golpe[DATO_GOLPEAR.trabajo] = golpe[DATO_GOLPEAR.trabajo]! * mandibula / kg;
+  }
+  const carne = herir(c, cu, golpe, fractura);
   let arrancado = 0;
   if (carne !== REF_NULA && c.materia.vivo(carne)) {
     arrancado = c.materia.vista(carne).masa;
-    // La carne arrancada cae a su celda como un trozo de cadáver.
-    if (celda >= 0) {
-      const todo = { parte: Parte.Todo, esp: 0, cuantos: 0, kappa: null };
-      if (propia(c, celda)) {
-        const trozo = c.materia.lotes(celda, Rol.Cadaver, e.buf) > 0 ? e.buf[0]! : c.materia.nuevo(Rol.Cadaver, celda, 0);
-        c.materia.moverParte(carne, trozo, todo);
-      } else depositar(c, celda, Rol.Cadaver, 0, Float64Array.from(c.materia.garantizar(carne, todo, c.libro)));
-      c.materia.liberar(carne);
+    // Si todavía alcanza el fragmento, comparte el caudal de carne del tick con lo que ya comió.
+    // Solo el dueño del cuerpo puede escribir el digestivo. Todo exceso queda en la celda herida.
+    const cazador = mordisco ? filaDeRef(e, i.de) : undefined;
+    if (cazador && !cazador.causaLetal && Math.hypot(cazador.animal.x - a.x, cazador.animal.y - a.y) <= 1.5) {
+      const cuerpo = cazador.animal.cuerpo!, suya = c.terreno.celda(cazador.animal.x, cazador.animal.y);
+      if (propia(c, suya)) {
+        const masaCazador = cazador.vista.masa || masaDe(c, cuerpo);
+        const traga = Math.min(TASA_INGESTA * masaCazador ** 0.75 - cazador.carneComida,
+          CAPACIDAD_DIGESTIVO * masaCazador - c.materia.vista(cuerpo.digestivo).masa, margenKg(c, e, cazador, suya));
+        const comido = ingerirSelecto(c, cuerpo, carne, traga, true);
+        if (comido > 0) {
+          cazador.carneComida += comido;
+          contarHuella(e, cazador, suya, masaDe(c, cuerpo));
+        }
+      }
     }
+    const todo = { parte: Parte.Todo, esp: 0, cuantos: 0, kappa: null };
+    if (propia(c, celda)) {
+      const trozo = c.materia.lotes(celda, Rol.Cadaver, e.buf) > 0 ? e.buf[0]! : c.materia.nuevo(Rol.Cadaver, celda, 0);
+      c.materia.moverParte(carne, trozo, todo);
+    } else depositar(c, celda, Rol.Cadaver, 0, Float64Array.from(c.materia.garantizar(carne, todo, c.libro)));
+    c.materia.liberar(carne);
   }
   if (arrancado > 0 && !f.causaLetal) {
     const atacante = slotDe(i.de);
@@ -907,7 +972,9 @@ export const leyFauna: Ley = {
     const c = ctxMateriaDe(cl.mundo), e = estado(c);
     e.ocupacion.clear(); e.aguaVecina.clear(); e.aguaPotable.clear();
     e.aguaAbierta.clear();
+    e.carrona.clear();
     for (const f of e.filas.values()) {
+      f.carneComida = 0;
       vistaCuerpo(c, f.animal.cuerpo!, f.vista);
       const celda = c.terreno.celda(f.animal.x, f.animal.y);
       f.huellaContada = celda >= 0 ? huella(f.vista.masa) : 0;

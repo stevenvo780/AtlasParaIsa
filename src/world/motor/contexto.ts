@@ -42,7 +42,7 @@ import { tileIndexAppended, tileLookup } from '../tile-index.js';
 import { ctxSi, desenlazarCtx, enlazarCtx, type CtxF0, type Ley } from './acceso.js';
 import { aplicarCola, contarEnvioIntento, esIntentoDeLey } from './aplicar.js';
 import { Buzones, type FaseMotor } from './buzon.js';
-import { CulturaLotes, culturaLotesDe, type ParteCulturaLotes } from '../cultura-lotes.js';
+import { CulturaLotes, culturaLotesDe, type MemoriaCulturaLotes, type ParteCulturaLotes } from '../cultura-lotes.js';
 import { Contadores, crearLibros, type BalanceBuzones } from './contadores.js';
 import {
   Clase, DATO_MATERIA, DATO_TOMAR, ORDEN, REF_NULA, TipoIntento, genDe, refDe, slotDe,
@@ -124,7 +124,7 @@ export interface PiezasDueno {
   /** null con un solo dueño: los ids salen de los contadores del propio mundo. */
   contadores: Contadores | null;
   registro: RegistroContenido;
-  culturaLotes?: SharedArrayBuffer;
+  culturaLotes?: MemoriaCulturaLotes;
   azar: () => number;
   control: Float64Array | null;
   /** Memoria de la materia ya creada (varios dueños) o null para que el dueño la cree al encender `v23.materia`. */

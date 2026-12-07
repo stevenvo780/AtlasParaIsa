@@ -8,10 +8,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld } from '../src/world/index.js';
 import { digestoCanonico } from '../src/world/digesto.js';
-import { Clase, refDe, slotDe } from '../src/world/motor/contratos.js';
+import { Clase, REF_NULA, refDe, slotDe } from '../src/world/motor/contratos.js';
+import { duenoSi } from '../src/world/motor/contexto.js';
 import { DEFAULT_PARAMS, paramsOf, parseParams } from '../src/world/params.js';
 import { mortonCode } from '../src/world/soa/morton.js';
 import { TablaOrganismosSoA } from '../src/world/soa/organismos.js';
+import { paramsDeEncender } from '../scripts/lab/encender.mjs';
 
 test('Morton: páginas vecinas en Z, orden total también con coordenadas negativas', () => {
   assert.deepEqual([mortonCode(0, 0), mortonCode(1, 0), mortonCode(0, 1), mortonCode(1, 1)].map(c => c - mortonCode(0, 0)), [0n, 1n, 2n, 3n]);
@@ -72,9 +74,14 @@ test('guarda de escritura: el frente publicado no cambia durante el tick; sin de
 
 test('guarda de escritura: motor.depuracion es diagnóstico, apagado por defecto, y no cambia el mundo', () => {
   assert.equal(DEFAULT_PARAMS.motor.depuracion, false);
-  assert.equal(paramsOf(createWorld(4821)).motor.depuracion, false);
-  const sin = createWorld(4821), con = createWorld(4821, parseParams('motor.depuracion=true'));
+  assert.equal(paramsOf(createWorld(71001)).motor.depuracion, false);
+  const leyes = paramsDeEncender({ regimen: 'abierto', hasta: 'fauna' });
+  const sin = createWorld(71001, leyes), con = createWorld(71001, parseParams('motor.depuracion=true', leyes));
   for (let paso = 0; paso < 60; paso++) { stepWorld(sin); stepWorld(con); }
-  assert.ok(con.animals.length > 0, 'la fauna pasó por la tabla de organismos con la guarda activa');
+  const organismos = duenoSi(con)?.organismos;
+  assert.ok(organismos?.tabla.verificar, 'la guarda debe activarse en la tabla');
+  assert.equal(organismos.tabla.lectura().tick, con.tick);
+  assert.ok(con.animals.some(a => a.health > 0 && organismos.fauna.ref(a) !== REF_NULA),
+    'la fauna pasó por la tabla de organismos con la guarda activa');
   assert.equal(digestoCanonico(con), digestoCanonico(sin));
 });

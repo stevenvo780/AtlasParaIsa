@@ -68,7 +68,7 @@ export function baseReunionDe(cabecera: World): BaseReunion {
 
 /** El mundo que recibe cada dueño al abrir la época (se serializa: no comparte nada con `mundo`). */
 export function cabeceraDe(mundo: World): World {
-  const { recetasLotesPerdidas: _recetasLotesPerdidas, ...resto } = mundo;
+  const { recetasLotesPerdidas: _recetasLotesPerdidas, perfilesRecetasLotes: _perfilesRecetasLotes, ...resto } = mundo;
   return {
     ...resto, tiles: [], people: [], animals: [], structures: [], chunks: {}, retiredChunks: [], legacy: [], retiredLegacy: [],
     events: [], history: [], chronicleJournal: undefined,
@@ -133,6 +133,7 @@ export function reunir(coordinador: World, cabecera: BaseReunion, partes: readon
   const copia = <T>(v: T): T => adoptarCoordinador ? v : structuredClone(v);
   const mundo: World = { ...coordinador };
   if (coordinador.recetasLotesPerdidas) mundo.recetasLotesPerdidas = copia(coordinador.recetasLotesPerdidas);
+  if (coordinador.perfilesRecetasLotes) mundo.perfilesRecetasLotes = copia(coordinador.perfilesRecetasLotes);
   mundo.tiles = adoptarCoordinador ? coordinador.tiles : coordinador.tiles.map(t => ({ ...t }) as Tile);
   mundo.people = copia(coordinador.people);
   mundo.animals = copia(coordinador.animals);

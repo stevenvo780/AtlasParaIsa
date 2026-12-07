@@ -7,7 +7,7 @@
  * Solo observa: no escribe en el mundo ni consume azar.
  */
 import type { Person, World } from '../../src/world/index.js';
-import { ley } from '../../src/world/params.js';
+import { ley, paramsOf } from '../../src/world/params.js';
 import { ctxSi, type CtxLeyMateria } from '../../src/world/motor/acceso.js';
 import { apetitoDeTejido, masaLote } from '../../src/world/materia/cuerpo.js';
 import { porQueNoCria } from '../../src/world/natalidad.js';
@@ -96,6 +96,29 @@ export function observadorDemografia(): ObservadorDemografia {
           (masaCriasPorEdad[tramo] ??= []).push(masa);
         } else masaAdultos.push(masa);
       }
+      // Parejas posibles de cada fértil: quien aporta genoma (pasa madurez, vejez y salud) sin compartir progenitor.
+      const { radioPareja, radioCortejo } = paramsOf(mundo).poblacion;
+      const vivos = mundo.people.filter(p => p.role === 'neighbor' && p.demography.deathCause === null);
+      const aportan = vivos.filter(p => { const k = porQueNoCria(mundo, p); return k === null || k === 'gestando' || k === 'enfriamiento' || k === 'reserva'; });
+      const parientes = (a: Person, b: Person) => a.genome.parents.includes(b.id) || b.genome.parents.includes(a.id)
+        || a.genome.parents.some(id => b.genome.parents.includes(id));
+      const parejas = { fertiles: 0, sinNoPariente: 0, noParienteFueraCortejo: 0, noParienteEnCortejo: 0, noParienteEnPareja: 0 };
+      for (const p of vivos) {
+        if (porQueNoCria(mundo, p) !== null) continue;
+        parejas.fertiles++;
+        let d = Infinity;
+        for (const q of aportan) if (q !== p && !parientes(p, q)) d = Math.min(d, Math.hypot(q.x - p.x, q.y - p.y));
+        if (d === Infinity) parejas.sinNoPariente++;
+        else if (d <= radioPareja) parejas.noParienteEnPareja++;
+        else if (d <= radioCortejo) parejas.noParienteEnCortejo++;
+        else parejas.noParienteFueraCortejo++;
+      }
+      // Concentración del linaje: cuántos progenitores distintos tienen los vivos nacidos y cuánto acapara el primero.
+      const hijosPor = new Map<string, number>();
+      for (const p of vivos) for (const id of new Set(p.genome.parents)) hijosPor.set(id, (hijosPor.get(id) ?? 0) + 1);
+      const nacidosVivos = vivos.filter(p => p.genome.generation > 0).length;
+      const top = [...hijosPor.values()].sort((a, b) => b - a);
+      const linaje = { nacidosVivos, progenitoresDistintos: hijosPor.size, hijosDelPrimero: top[0] ?? 0, hijosDelSegundo: top[1] ?? 0 };
       const media = (xs: number[]) => xs.length ? +(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(2) : null;
       const reparto = (k: Clase) => k.muestras ? {
         muestras: k.muestras,
@@ -104,7 +127,7 @@ export function observadorDemografia(): ObservadorDemografia {
         apetitoTejidoMedio: +(k.apetito / k.muestras).toFixed(3), hambreMedia: +(k.hambre / k.muestras).toFixed(3),
       } : null;
       const salida = {
-        muestras, cruz: cruzDe([...Object.keys(mundo.chunks), ...archivados]), vivosPorGeneracion, nacidosVistosPorGeneracion: { ...nacidosPorGeneracion }, causasNoCria, gestantes,
+        muestras, parejas, linaje, cruz: cruzDe([...Object.keys(mundo.chunks), ...archivados]), vivosPorGeneracion, nacidosVistosPorGeneracion: { ...nacidosPorGeneracion }, causasNoCria, gestantes,
         crias: { n: masaCrias.length, masaMediaKg: media(masaCrias), masaMediaPorEdadKg: Object.fromEntries(Object.entries(masaCriasPorEdad).map(([t, xs]) => [t, media(xs)])) },
         adultos: { n: masaAdultos.length, masaMediaKg: media(masaAdultos) },
         accionesCrias: reparto(crias), accionesAdultos: reparto(adultos),

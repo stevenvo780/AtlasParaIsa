@@ -544,8 +544,9 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
         if (!victim || animal.id < victim.id) victim = animal;
       }
       // V25/P2: la guarda antisobrecaza va ANTES de fijar el plan: una celda con el último animal no eclipsa otra pagable
-      // con ≥ 2 (ni inhibe `presaAjena`/`seekingFood` si ninguna cumple), salvo hambre extrema.
-      if (!huntPlan && victim && (!cuerpo || (tile.fauna ?? 0) >= 2 || apetito > 0.8)) {
+      // con ≥ 2 (ni inhibe `presaAjena`/`seekingFood` si ninguna cumple), salvo hambre extrema (el hambre real, no el apetito
+      // de tejido, que en una cría vale 1 con hambre leve).
+      if (!huntPlan && victim && (!cuerpo || (tile.fauna ?? 0) >= 2 || person.hunger > 0.8)) {
         const work = Math.max(0, (emergente ? huntWorkDuration(person, victim) : baseWork)
           - (person.action === 'hunt' && distance(person.target, tile) === 0 ? person.work : 0));
         if (puedePagar(reachableSteps[ri]!, work)) huntPlan = { tile, victim, work };

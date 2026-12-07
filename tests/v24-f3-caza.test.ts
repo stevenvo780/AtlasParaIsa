@@ -5,7 +5,7 @@ import type { CompoundLot } from '../src/shared/chemistry.js';
 import { evaluateMaterialProperties } from '../src/shared/chemistry.js';
 import { escalon } from '../src/shared/interruptores.js';
 import {
-  assertWorld, cloneWorld, createWorld, stepWorld, type Person, type World,
+  assertWorld, cloneWorld, createWorld, stepWorld, TICKS_PER_DAY, type Person, type World,
 } from '../src/world/index.js';
 import {
   animalesVivosEnCelda, conRejillaFauna, sinRejillaFaunaParaPruebas, syncFauna, type Animal,
@@ -17,7 +17,7 @@ import { parseParams } from '../src/world/params.js';
 import { conRejilla } from '../src/world/rejilla.js';
 import { tileAt } from '../src/world/spatial.js';
 import { ctxMateriaDe } from '../src/world/motor/acceso.js';
-import { reservaJ } from '../src/world/materia/cuerpo.js';
+import { apetitoDeTejido, fundarCuerpo, plantillaHumana, reservaJ } from '../src/world/materia/cuerpo.js';
 
 after(async () => {
   await closeEcosystemWorkers();
@@ -520,4 +520,45 @@ test('F3 huntForecast: conserva casos legacy, decisiones sin rejilla y paridad d
   }
   assertWorld(f1);
   assert.equal(digestoCanonico(f1), digestoCanonico(f2));
+});
+
+test('V30.1 guarda antisobrecaza: una cría con hambre leve y apetito de tejido lleno no caza el último animal de una celda', () => {
+  const montar = (hambre: number) => {
+    const w = createWorld(51926, parseParams({ quimica: { emergente: true }, v23: escalon('fauna') }));
+    stepWorld(w);
+    Object.assign(w, { weather: 'clear', adaptationEnabled: false, cooperationEnabled: false, reproductionEnabled: false,
+      places: [], structures: [], memories: [], invitations: [], whispers: undefined });
+    const persona = w.people[2]!, base = structuredClone(w.animals[0]!);
+    w.people = [persona];
+    for (const t of w.tiles) t.food = 0; // sin comida en el mundo: solo la caza puede alimentar
+    for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) {
+      Object.assign(tileAt(w, { x: CENTRO.x + dx, y: CENTRO.y + dy })!,
+        { terrain: 'meadow', biome: 'grassland', food: 0, drinkingWater: 0, wood: 0, stone: 0, fauna: 0, species: undefined });
+    }
+    const c = ctxMateriaDe(w), pl = plantillaHumana(c);
+    persona.cuerpo = fundarCuerpo(c, pl.id, pl.m0, 0.8, 0.8);
+    persona.demography.age = Math.round(0.2 * TICKS_PER_DAY);
+    assert.ok(apetitoDeTejido(c, persona.cuerpo) > 0.9, 'la recién nacida tiene el apetito de tejido lleno');
+    // Cerca (d = 1): un solo animal. Lejos (d = 3): dos animales. Ambas celdas son pagables.
+    const cria = (id: string, dx: number) => crearAnimal(base, id, dx, 0, {
+      cuerpo: structuredClone(base.cuerpo), fauna: { ...structuredClone(base.fauna!), habituacion: 0 }, habituation: 0 });
+    w.animals = [cria('animal-cerca', 1), cria('animal-lejos-1', 3), cria('animal-lejos-2', 3)];
+    syncFauna(w.tiles, w.animals);
+    Object.assign(persona, { x: CENTRO.x, y: CENTRO.y, target: { x: CENTRO.x, y: CENTRO.y }, action: 'explore', work: 0,
+      decisionAt: 0, hunger: hambre, thirst: 0.05, fatigue: 0, energy: 0.95, inventory: 0, compounds: undefined,
+      huntingPreyId: undefined, command: null });
+    return { w, persona };
+  };
+  // Hambre leve (0,30): la guarda usa el hambre real, no el apetito de tejido; solo la celda con 2 animales es cazable.
+  const leve = montar(0.30);
+  choose(leve.w, leve.persona);
+  assert.equal(leve.persona.action, 'hunt', `la cría con hambre leve caza (eligió ${leve.persona.action}: ${leve.persona.reason})`);
+  assert.deepEqual(leve.persona.target, { x: CENTRO.x + 3, y: CENTRO.y }, 'caza la celda con 2 animales, no el último de la cercana');
+  // Con un único animal cerca (último de su celda) y nada más cazable, la guarda también impide el plan de caza: la cría
+  // come en lugar de cazar. (Con hambre > 0,8 la guarda cede, pero ahí `eat` ya domina la elección, así que no se observa.)
+  const unica = montar(0.30);
+  unica.w.animals = unica.w.animals.filter(a => a.id === 'animal-cerca');
+  syncFauna(unica.w.tiles, unica.w.animals);
+  choose(unica.w, unica.persona);
+  assert.notEqual(unica.persona.action, 'hunt', 'no caza el último animal de la celda con hambre leve');
 });

@@ -76,6 +76,11 @@ export function observadorDemografia(): ObservadorDemografia {
     },
     cierre(mundo, archivados = []) {
       const c = materiaDe(mundo);
+      // La muerte es absorbente: un id que ya no está vivo no vuelve a aparecer, así que `vistos` se poda a los vivos
+      // (acotado a O(población viva)) sin cambiar ningún conteo de `nacidosPorGeneracion`.
+      const vivosIds = new Set<string>();
+      for (const p of mundo.people) if (p.role === 'neighbor' && p.demography.deathCause === null) vivosIds.add(p.id);
+      for (const id of vistos.keys()) if (!vivosIds.has(id)) vistos.delete(id);
       const vivosPorGeneracion: Record<string, number> = {};
       const causasNoCria: Record<string, number> = {};
       const masaCrias: number[] = [], masaAdultos: number[] = [], masaCriasPorEdad: Record<string, number[]> = {};

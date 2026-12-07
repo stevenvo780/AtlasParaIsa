@@ -16,8 +16,10 @@ import { createWorld, stepWorld, TICKS_PER_DAY, type Person, type World } from '
 import { parseParams } from '../src/world/params.js';
 import { apetitoDeTejido, fundarCuerpo, masaLote, plantillaHumana } from '../src/world/materia/cuerpo.js';
 import { ctxMateriaDe } from '../src/world/motor/acceso.js';
-import { conservacion } from '../src/world/materia/ley-mundo.js';
-import { MASA_ADULTA_HUMANA } from '../src/shared/naturaleza.js';
+import { conservacion, sustanciasDe } from '../src/world/materia/ley-mundo.js';
+import { MASA_ADULTA_HUMANA, SALUD_FERTIL } from '../src/shared/naturaleza.js';
+import { porQueNoCria } from '../src/world/natalidad.js';
+import { aguaParaTejido } from '../src/world/materia/cuerpo.js';
 
 function escenario(seed = 51926): { mundo: World; persona: Person } {
   const params = parseParams({ v23: escalon('intentos'), motor: { hilos: 1, gpu: [] } });
@@ -89,8 +91,52 @@ test('V30.1: una cría con comida a mano dedica su primer medio día sobre todo 
     masa = masaLote(c, p.cuerpo.tejido);
   }
   assert.equal(vivos, ticks, 'la cría sobrevive el medio día');
-  // Medido (semilla 51926): con la cota de V30 comía el 5 % de los ticks y no ganaba ni un gramo de tejido; con el apetito
-  // íntegro, el 62 % y +20 % de masa. El crecimiento lo limita después la ingesta (bocado ∝ masa^0,75), no la decisión.
-  assert.ok(comiendo / vivos >= 0.5, `la cría come el ${(100 * comiendo / vivos).toFixed(1)} % de los ticks`);
-  assert.ok(masa >= 1.1 * m0, `la cría pasa de ${m0.toFixed(2)} a ${masa.toFixed(2)} kg de tejido en medio día`);
+  // Medido (semilla 51926): con la cota de V30 comía el 5 % de los ticks y no ganaba ni un gramo de tejido. Con el apetito
+  // íntegro y la guarda antisobrecaza por apetito (`apetito > 0,8`) comía el 62 % y ganaba +20 % de masa; con la guarda por
+  // hambre real (`person.hunger > 0,8`, revisión cruzada de Codex Sol) la cría ya no caza el último animal de una celda con
+  // hambre leve, pierde esa carne y come el 45,5 % y gana +7,7 %: sigue lejos del 5 % / 0 % de V30. El crecimiento lo limita
+  // después la ingesta (bocado ∝ masa^0,75), no la decisión.
+  assert.ok(comiendo / vivos >= 0.4, `la cría come el ${(100 * comiendo / vivos).toFixed(1)} % de los ticks`);
+  assert.ok(masa >= 1.05 * m0, `la cría pasa de ${m0.toFixed(2)} a ${masa.toFixed(2)} kg de tejido en medio día`);
+});
+
+/** Una celda con agua para beber, sin fauna cerca (la caza no entra en juego). */
+function aCeldaConAgua(mundo: World, persona: Person): void {
+  const vivos = mundo.animals.filter(a => a.health > 0);
+  const celda = mundo.tiles.find(t => (t.drinkingWater ?? 0) > 0.3 && !vivos.some(a => Math.max(Math.abs(a.x - t.x), Math.abs(a.y - t.y)) <= 9));
+  assert.ok(celda, 'el escenario tiene una celda con agua lejos de la fauna');
+  persona.x = celda.x; persona.y = celda.y;
+}
+
+test('V30.1: una cría con proteína ya disponible y déficit de agua para el tejido bebe antes que seguir con su oficio', () => {
+  const { mundo, persona } = escenario();
+  const c = ctxMateriaDe(mundo), pl = plantillaHumana(c);
+  // Cría con poca agua en la reserva y proteína/orgP/grasa de sobra en el tubo: el tejido se frena solo por el agua.
+  persona.cuerpo = fundarCuerpo(c, pl.id, pl.m0, 0.8, 0.05);
+  persona.demography.age = Math.round(0.2 * TICKS_PER_DAY);
+  aCeldaConAgua(mundo, persona);
+  const { proteina, orgP, CH2 } = sustanciasDe(c);
+  c.materia.fuente(persona.cuerpo.digestivo, Float64Array.of(proteina, 2_000_000, orgP, 1_000_000, CH2, 1_000_000), c.libro);
+  assert.ok(apetitoDeTejido(c, persona.cuerpo) < 0.05, 'la proteína y el fósforo ya están en el tubo: no hay apetito de tejido');
+  const falta = aguaParaTejido(c, persona.cuerpo);
+  assert.ok(falta > 0, 'al tejido le falta agua para incorporar lo que ya tiene');
+  conOficio(persona, 0.1);
+  persona.thirst = 0.2;
+  choose(mundo, persona);
+  assert.equal(persona.action, 'drink', `la sed de tejido no queda aplastada por el oficio (eligió ${persona.action}: ${persona.reason})`);
+});
+
+test('V30.1: la cría que crece supera SALUD_FERTIL y deja de estar bloqueada por «salud»; la estancada en m0 no', () => {
+  const { mundo, persona } = escenario();
+  const c = ctxMateriaDe(mundo), pl = plantillaHumana(c);
+  const adulta = persona.demography.age;
+  assert.notEqual(porQueNoCria(mundo, persona), 'salud', 'el adulto fundador no está bloqueado por salud');
+  persona.cuerpo = fundarCuerpo(c, pl.id, pl.m0, 0.8, 0.8);
+  assert.equal(porQueNoCria(mundo, persona), 'salud', 'estancada en m0 (salud ≈ m0 / masa adulta): bloqueada por salud');
+  assert.ok(pl.m0 / MASA_ADULTA_HUMANA < SALUD_FERTIL);
+  const crecida = (SALUD_FERTIL + 0.05) * MASA_ADULTA_HUMANA;
+  persona.cuerpo = fundarCuerpo(c, pl.id, crecida, 0.8, 0.8);
+  assert.ok(masaLote(c, persona.cuerpo.tejido) / MASA_ADULTA_HUMANA >= SALUD_FERTIL);
+  assert.equal(persona.demography.age, adulta);
+  assert.notEqual(porQueNoCria(mundo, persona), 'salud', 'con tejido ≥ SALUD_FERTIL de la masa adulta, la salud ya no la bloquea');
 });

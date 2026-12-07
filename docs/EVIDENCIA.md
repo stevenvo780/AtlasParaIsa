@@ -10,6 +10,10 @@
 > sus runbooks y los bancos de un solo uso se retiraron de main y se conservan en el tag
 > `archivo/campanas-20260922`; las evidencias JSON que produjeron siguen en `docs/evidencia-2026-09-22/`.
 
+## 7 de diciembre de 2026 — candidato V30 integrado (`sprint/v30`)
+
+La [revisión V30](REVISION-V30-2026-12-07.md) documenta el candidato integrado `f88d2463` (rendimiento radical CPU puro **3,56 Hz** con visor WS y `/api/cinta/chunk` p95 **120,2 ms**, rediseño visual HUD Grid **0 solapes** y **79,15 %** móvil libre, biología S1/S2/S4 y optimización `growPolyomino` 12,5×, mundo maduro V30 real a día 20 con `formaCruz: false` y compacidad 52,08 %, paridad `h=1`, suite completa 3.528/3.632 sin fallos reales, salvedades explícitas de auditoría Claude Opus 5.5 y el contrato de vuelta atrás `VMPT v2`). Evidencia JSON en `docs/evidencia-2026-12-07/`.
+
 ## 5 de diciembre de 2026 — candidato V28, coherencia y recuperación
 
 La [revisión V28](REVISION-V28-2026-12-05.md) registra el contraste del fotograma de V27, las pruebas de cámara y cinta bajo latencia y la reproducción del fallo de coordinación del motor.

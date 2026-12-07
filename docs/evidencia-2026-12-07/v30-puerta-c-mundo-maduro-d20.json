@@ -1,0 +1,199 @@
+{
+  "base": "/tmp/v30-puerta-c-world/world.sqlite",
+  "tick": 48006,
+  "diaSimulado": 20,
+  "versionReglas": 14,
+  "demografia": {
+    "poblacion": 33,
+    "poblacionMortal": 31,
+    "nacimientos": 58,
+    "muertes": 41,
+    "muertesPorCausa": {
+      "starvation": 3,
+      "dehydration": 0,
+      "exposure": 8,
+      "senescence": 30,
+      "otras": 0
+    },
+    "comunidades": 2
+  },
+  "acciones": {
+    "actual": {
+      "total": 33,
+      "porAccion": {
+        "forage": 3,
+        "drink": 8,
+        "craft": 3,
+        "eat": 11,
+        "rest": 6,
+        "repair": 1,
+        "farm": 1
+      },
+      "basicasEatDrinkRest": {
+        "n": 25,
+        "porcentaje": 75.76
+      },
+      "obraOficio": {
+        "n": 8,
+        "porcentaje": 24.24
+      },
+      "cooperacion": {
+        "n": 0,
+        "porcentaje": 0
+      },
+      "exploracion": {
+        "n": 0,
+        "porcentaje": 0
+      },
+      "otras": {
+        "n": 0,
+        "porcentaje": 0
+      }
+    },
+    "acumulada": {
+      "total": 14253,
+      "porAccion": {
+        "forage": 587,
+        "explore": 415,
+        "build": 97,
+        "eat": 9955,
+        "drink": 2295,
+        "repair": 490,
+        "cooperate": 290,
+        "gather": 50,
+        "craft": 59,
+        "research": 3,
+        "farm": 12
+      },
+      "basicasEatDrinkRest": {
+        "n": 12250,
+        "porcentaje": 85.95
+      },
+      "obraOficio": {
+        "n": 1298,
+        "porcentaje": 9.11
+      },
+      "cooperacion": {
+        "n": 290,
+        "porcentaje": 2.03
+      },
+      "exploracion": {
+        "n": 415,
+        "porcentaje": 2.91
+      },
+      "otras": {
+        "n": 0,
+        "porcentaje": 0
+      }
+    }
+  },
+  "obras": {
+    "total": 279,
+    "vacia": 24,
+    "parcial": 9,
+    "terminada": 39,
+    "terminadaConCobijo": 39,
+    "terminadaSinCobijo": 0,
+    "ruina": 122,
+    "ruinaConPiezas": 85,
+    "sinObraMaterial": 0,
+    "tamanoMaxCeldas": 1,
+    "conCobijoFuente": "faseObra.cobijo|condition>0"
+  },
+  "economiaCultura": {
+    "trade": 0,
+    "constructionHelp": 3,
+    "teaching": 536,
+    "cooperation": 551,
+    "conflicts": 51,
+    "roadsPaved": {
+      "contador": 0,
+      "teselasPavimentadas": 0
+    },
+    "repairs": 1965,
+    "ruins": 647,
+    "recetasPerdidas": 13,
+    "recetasRedescubiertas": 3,
+    "inventionDynamics": {
+      "attempts": 4,
+      "accepted": 4,
+      "repairs": 1965,
+      "waterCollected": 207.9578098800001,
+      "foodStored": 201.60413480600002,
+      "foodTaken": 78.94269487800021,
+      "ruins": 647
+    }
+  },
+  "fauna": {
+    "total": 359,
+    "porEspecie": {
+      "wolf": 61,
+      "fox": 33,
+      "hare": 203,
+      "deer": 52,
+      "boar": 10
+    },
+    "births": 239,
+    "deaths": 420,
+    "razonNacimientosMuertes": 0.569,
+    "predations": 123,
+    "humanHunts": 10
+  },
+  "territorio": {
+    "chunksActivos": 25,
+    "chunksArchivados": 128,
+    "chunksSolapeActivosArchivados": 20,
+    "chunksUnion": 133,
+    "chunksRetiradosEnMemoria": 0,
+    "chunksDescubiertos": 87,
+    "teselas": 6400,
+    "boundingBox": {
+      "minX": -80,
+      "maxX": 47,
+      "minY": -32,
+      "maxY": 63,
+      "ancho": 128,
+      "alto": 96
+    },
+    "compacidadPorcentaje": 52.08,
+    "cruz": {
+      "centroReferencia": {
+        "cx": 0,
+        "cy": 0,
+        "origen": "fijo (0,0)"
+      },
+      "medianaNucleoActivo": {
+        "cx": 0,
+        "cy": 1
+      },
+      "avanceMinimo": 20,
+      "umbralBrazo": 10,
+      "brazosBanda2": {
+        "norte": 0,
+        "sur": 0,
+        "este": 0,
+        "oeste": 0
+      },
+      "brazosBanda4": {
+        "norte": 0,
+        "sur": 0,
+        "este": 0,
+        "oeste": 0
+      },
+      "sensibilidad": "consistente",
+      "formaCruz": false
+    },
+    "snapshotBytes": 1948677,
+    "tamanos": {
+      "snapshot_parts": {
+        "filas": 16,
+        "bytes": 5132521
+      },
+      "snapshot_matter_parts": {
+        "filas": 34,
+        "bytes": 11847683
+      },
+      "ficheroBytes": 31514624
+    }
+  }
+}

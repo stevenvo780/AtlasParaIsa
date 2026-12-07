@@ -1,0 +1,79 @@
+{
+  "commit": "f88d2463f466b4831fa430414a1bf22cb2669dd3",
+  "fixture": {
+    "baseTick": 138800,
+    "sha256": "7c11eac5aa6d17fc598c2d95a51a0b377f324ff2b1676c03314dbc26f8557e14"
+  },
+  "cpuList": "8-15,24-31",
+  "presentacion": "v30",
+  "groups": [],
+  "steps": 200,
+  "blocks": 1,
+  "runs": [
+    {
+      "profileId": "cpu16",
+      "block": 1,
+      "baseTick": 138800,
+      "firstTick": 138820,
+      "lastTick": 139020,
+      "ultimoGuardado": 139000,
+      "cargaTorreMediana": 14.45,
+      "steps": 200,
+      "seconds": 56.171873452,
+      "netHz": 3.5605007935315536,
+      "recargas": 0,
+      "health": "ok",
+      "viewerP95Ms": 188.8547120000003,
+      "rutasP95Ms": {
+        "worldMs": 106.13293999999951,
+        "metaMs": 4.919388000002073,
+        "chunkMs": 120.20559599999979
+      },
+      "stepP95MedianMs": 372.8264080000008,
+      "faseMsMedianaEma": {
+        "F0": 2.6418079420346943,
+        "eco": 46.339882057082576,
+        "percibir": 36.38003489752124,
+        "actuar": 53.464949232324955,
+        "aplicar": 51.6515793303702
+      },
+      "esperaBarreraMsMedianaEma": 38.57032986037235,
+      "ocupacionMediaMediana": 0.5489881541579962,
+      "ocupacionMinMediana": 0.3545582592487335,
+      "saveMs": 5467.886941000004,
+      "guardados": [
+        {
+          "tick": 139000,
+          "materializar": {
+            "paredMs": 399.379614999998,
+            "cpuMs": 386.841
+          },
+          "guardar": {
+            "paredMs": 5467.886941000004,
+            "cpuMs": 5289.143
+          }
+        }
+      ],
+      "rssMedianaMiB": 6057.16015625,
+      "rssPicoMuestreadoMiB": 7119.140625,
+      "worldSqliteBytes": 1012736000,
+      "worldSqliteConWalBytes": 1112806912,
+      "partesMateriaBytes": 273619060,
+      "frames": 1,
+      "tapeReads": 41,
+      "tapeBytes": 222339139,
+      "nivel0": {
+        "bloques": 26,
+        "fotogramas": 52,
+        "bytes": 220641883,
+        "t0": 138801,
+        "t1": 139005
+      },
+      "cintaDiscoBytes": 222339139,
+      "cintaN0Bytes": 220641883,
+      "viewerCycles": 41,
+      "wsFailures": 0,
+      "gpu": []
+    }
+  ]
+}

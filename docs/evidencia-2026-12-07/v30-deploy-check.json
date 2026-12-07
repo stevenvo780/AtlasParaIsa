@@ -1,0 +1,15 @@
+{
+  "repository": "/workspace/AtlasParaIsa-anexo/worktrees/v30-integracion",
+  "revision": "f88d2463f466b4831fa430414a1bf22cb2669dd3",
+  "helperSha256": "502f6ab727ae8c00d01526026aa55fd2f46f0bd45dff4214b5534550d690da1c",
+  "dependencies": "/workspace/AtlasParaIsa/node_modules",
+  "worktree": "/tmp/atlas-deploy-check.1cMtVY/worktree",
+  "startedAt": "2026-12-07T00:50:34Z",
+  "finishedAt": "2026-12-07T00:50:45.349Z",
+  "status": "passed",
+  "phase": "complete",
+  "exitCode": 0,
+  "buildExitCode": 0,
+  "smokeExitCode": 0,
+  "cleanup": true
+}

@@ -431,7 +431,7 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, ch
       comunidades: mundo.communities.length, estructuras: mundo.structures.length,
       reparacionesAcumuladas: mundo.inventionDynamics.repairs, ruinasAcumuladas: mundo.inventionDynamics.ruins ?? 0,
       totales: { ...mundo.totals }, conservacion: balanceConservacion(mundo), violaciones, duras,
-      ...(demografia && { demografia: demografia.cierre(mundo) }),
+      ...(demografia && { demografia: demografia.cierre(mundo, archivo.keys()) }),
       ...(params.motor.gpu.length ? { gpuMateria: diagnosticoMateriaGpu(mundo) } : {}),
     });
     avance?.salir('censo', tick);

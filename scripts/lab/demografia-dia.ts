@@ -25,7 +25,18 @@ const grupo = (a: string): 'basicas' | 'trabajo' | 'social' | 'explorar' =>
 interface Clase { muestras: number; acciones: Record<string, number>; grupos: Record<string, number>; apetito: number; hambre: number }
 const clase = (): Clase => ({ muestras: 0, acciones: {}, grupos: { basicas: 0, trabajo: 0, social: 0, explorar: 0 }, apetito: 0, hambre: 0 });
 
-export interface ObservadorDemografia { muestra(mundo: World): void; cierre(mundo: World): Record<string, unknown> }
+export interface ObservadorDemografia { muestra(mundo: World): void; cierre(mundo: World, archivados?: Iterable<string>): Record<string, unknown> }
+
+/** Forma de cruz con el criterio de `scripts/ops/resumen-mundo-maduro.mts`: centro fijo (0,0), chunks activos ∪ archivados
+ * con |perpendicular| ≤ 2 y avance ≥ 20; cruz si los cuatro brazos tienen ≥ 10. */
+export function cruzDe(claves: Iterable<string>): { brazos: Record<string, number>; formaCruz: boolean; chunks: number } {
+  const puntos = [...new Set(claves)].map(k => k.split(',').map(Number) as [number, number]);
+  const brazos = {
+    norte: puntos.filter(([x, y]) => Math.abs(x) <= 2 && y <= -20).length, sur: puntos.filter(([x, y]) => Math.abs(x) <= 2 && y >= 20).length,
+    este: puntos.filter(([x, y]) => Math.abs(y) <= 2 && x >= 20).length, oeste: puntos.filter(([x, y]) => Math.abs(y) <= 2 && x <= -20).length,
+  };
+  return { brazos, formaCruz: Object.values(brazos).every(n => n >= 10), chunks: puntos.length };
+}
 
 export function observadorDemografia(): ObservadorDemografia {
   let crias = clase(), adultos = clase(), muestras = 0;
@@ -63,7 +74,7 @@ export function observadorDemografia(): ObservadorDemografia {
         }
       }
     },
-    cierre(mundo) {
+    cierre(mundo, archivados = []) {
       const c = materiaDe(mundo);
       const vivosPorGeneracion: Record<string, number> = {};
       const causasNoCria: Record<string, number> = {};
@@ -93,7 +104,7 @@ export function observadorDemografia(): ObservadorDemografia {
         apetitoTejidoMedio: +(k.apetito / k.muestras).toFixed(3), hambreMedia: +(k.hambre / k.muestras).toFixed(3),
       } : null;
       const salida = {
-        muestras, vivosPorGeneracion, nacidosVistosPorGeneracion: { ...nacidosPorGeneracion }, causasNoCria, gestantes,
+        muestras, cruz: cruzDe([...Object.keys(mundo.chunks), ...archivados]), vivosPorGeneracion, nacidosVistosPorGeneracion: { ...nacidosPorGeneracion }, causasNoCria, gestantes,
         crias: { n: masaCrias.length, masaMediaKg: media(masaCrias), masaMediaPorEdadKg: Object.fromEntries(Object.entries(masaCriasPorEdad).map(([t, xs]) => [t, media(xs)])) },
         adultos: { n: masaAdultos.length, masaMediaKg: media(masaAdultos) },
         accionesCrias: reparto(crias), accionesAdultos: reparto(adultos),

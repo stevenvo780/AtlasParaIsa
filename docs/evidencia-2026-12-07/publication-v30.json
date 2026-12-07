@@ -1,0 +1,224 @@
+{
+  "release": "V30",
+  "commit": "a7c8f458dd662223a619b4db6a0c17730b684c21",
+  "codeCommit": "f88d2463d5b3bd558f5ff29f9506a295d621078c",
+  "publishedAt": "2026-12-07T11:18:10-05:00",
+  "publishedAtUtc": "2026-12-07T16:18:10Z",
+  "releaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v30-a7c8f458",
+  "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v30-20261207-1118",
+  "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v30-20261207-1118-cinta",
+  "seed": 3962961108,
+  "worldInstanceId": "e00b0716-182d-4ce3-aa99-7c0d8a7a8d28",
+  "rulesVersion": 14,
+  "protocolVersion": 10,
+  "sqliteUserVersion": 5,
+  "snapshotFormat": "snapshot-parts-v5",
+  "snapshotMatterFormat": "VMPT v2 (Zstd)",
+  "tapeFormat": "CNT2 n0–n4",
+  "tapeByteLimit": 50000000000,
+  "assetJs": "/assets/index-CgooRM3Y.js",
+  "assetJsSha256": "0158a6c76db4efbf03ce7759ea080f20a2b8045404a77be92e95a55171eb72ed",
+  "assetCss": "/assets/index-CsGrSbXD.css",
+  "assetCssSha256": "196895589b5c7fb6cd174a57e8374560d5762eba32d90b431d4222b0bb7c77cc",
+  "profile": {
+    "name": "v30",
+    "cpuList": "8-15,24-31",
+    "ccdL3MiB": 32,
+    "logicalCpus": 16,
+    "owners": 16,
+    "gpu": [],
+    "gpuGroups": [],
+    "pythonGpuChildren": 0,
+    "verifiedThreads": 26,
+    "observerOnly": true,
+    "selection": "Perfil CPU puro (CARTA_TORRE_PERFIL=v30): 16 hilos en el CCD de 32 MiB L3 (8-15,24-31), 0 GPU y sin procesos auxiliares Python, dejando libre el CCD V-Cache."
+  },
+  "authorization": {
+    "approvedBy": "Steven",
+    "approvedAtUtc": "2026-12-07T16:10:24Z",
+    "decisions": {
+      "Q1": "A — Acepta el criterio de estabilidad por censo total en biología cerrada 3×60 d y las salvedades documentadas (S1 fauna abierta / ciervos 71003, panel 4×30 d M2/M4 ola senescente y métricas de obras al día 20).",
+      "Q2": "A — Fusionar sprint/v30 a main, respaldar y detener V29, y publicar V30 en mundo nuevo limpio con perfil CPU puro."
+    }
+  },
+  "previousRelease": {
+    "release": "V29",
+    "commit": "bedd7c84a75a86f5728374fc9133bac77cc01004",
+    "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v29-20261205-continuidad",
+    "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v29-20261205-continuidad-cinta",
+    "worktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v29-bedd7c84",
+    "lastObservedHealth": {
+      "observedAtUtc": "2026-12-07T16:11:00Z",
+      "estado": "degradado",
+      "tick": 199040,
+      "ultimoTickGuardado": 199000,
+      "epoca": 1,
+      "ticksPorSegundo": 0.194,
+      "recargas": 0,
+      "duras24h": 0
+    },
+    "stopRequestedAtUtc": "2026-12-07T16:15:58Z",
+    "stoppedAtUtc": "2026-12-07T16:16:59Z",
+    "stopMethod": "stop-sigterm agotó 60 s bajo 23 GiB de RAM pico y systemd finalizó con SIGKILL; world.sqlite pasó PRAGMA quick_check=ok en el guardado durable 199000.",
+    "lastDurableTick": 199000,
+    "lastDurableSavedAtUtc": "2026-12-07T16:07:06.838Z",
+    "worldQuickCheck": "ok",
+    "finalWorldBackup": "/mnt/Data2/respaldos-atlas-v29-20261205-continuidad/world-20261207-1113.sqlite.gz",
+    "finalWorldBackupBytes": "536M",
+    "finalWorldBackupGzipOk": true,
+    "finalTapeBackup": "/mnt/Data2/respaldos-atlas-v29-20261205-continuidad/cinta/cinta-20261207T161553Z-icmiDrhN",
+    "finalTapeBackupSize": "12G",
+    "finalTapeQuickCheck": "ok",
+    "finalTapeForeignKeyErrors": 0
+  },
+  "backups": {
+    "dest": "/mnt/Data2/respaldos-atlas-v30-20261207-1118",
+    "tape": "/mnt/Data2/respaldos-atlas-v30-20261207-1118/cinta",
+    "firstWorld": "/mnt/Data2/respaldos-atlas-v30-20261207-1118/world-20261207-1119.sqlite.gz",
+    "firstWorldSize": "9.5M",
+    "firstWorldGzipOk": true,
+    "firstTape": "/mnt/Data2/respaldos-atlas-v30-20261207-1118/cinta/cinta-20261207T162001Z-aMrA5xP8",
+    "firstTapeSize": "23M",
+    "firstTapeQuickCheck": "ok",
+    "firstTapeForeignKeyErrors": 0,
+    "verifiedTick": 5200,
+    "verifiedMatterFormat": "VMPT v2",
+    "tapeLevels": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "timers": [
+      "atlas-respaldo-publico.timer",
+      "atlas-respaldo-cinta.timer"
+    ],
+    "timersActive": true
+  },
+  "rollback": {
+    "environment": "~/.config/atlas-para-isa/publicacion-v29-antes-de-v30.env",
+    "activeEnvironment": "~/.config/atlas-para-isa/publicacion-v24.env",
+    "v30Environment": "~/.config/atlas-para-isa/publicacion-v30-a7c8f458.env",
+    "preserveV29": true,
+    "vmptV2Note": "V30 escribe snapshot_matter en formato VMPT v2 (Zstd), rechazado por V29. Al haber desplegado V30 en un mundo nuevo limpio, el directorio original de V29 permanece intacto y la vuelta atrás es atómica restaurando publicacion-v29-antes-de-v30.env sobre publicacion-v24.env."
+  },
+  "deployCheck": {
+    "repository": "/datos/workspaces/personal/AtlasParaIsa",
+    "revision": "a7c8f458dd662223a619b4db6a0c17730b684c21",
+    "helperSha256": "502f6ab727ae8c00d01526026aa55fd2f46f0bd45dff4214b5534550d690da1c",
+    "dependencies": "/datos/workspaces/personal/AtlasParaIsa/node_modules",
+    "worktree": "/tmp/atlas-deploy-check.E1hmqP/worktree",
+    "startedAt": "2026-12-07T16:12:56Z",
+    "finishedAt": "2026-12-07T16:13:01.059Z",
+    "status": "passed",
+    "phase": "complete",
+    "exitCode": 0,
+    "buildExitCode": 0,
+    "smokeExitCode": 0,
+    "cleanup": true
+  },
+  "gates": {
+    "revisionReport": "docs/REVISION-V30-2026-12-07.md",
+    "puertaA": "docs/evidencia-2026-12-07/v30-puerta-a-banco.json",
+    "puertaB": "docs/evidencia-2026-12-07/v30-puerta-b-visual.json",
+    "puertaC": "docs/evidencia-2026-12-07/v30-puerta-c-mundo-maduro-d20.json",
+    "biologiaCerrada3x60d": "docs/evidencia-2026-12-07/v30-t03-cerrado-3x60d-resumen.json",
+    "biologiaAbierta3x15d": "docs/evidencia-2026-12-07/v30-abierto-3x15d.json",
+    "panelOficial4x30dV23On": "docs/evidencia-2026-12-07/v30-panel-4x30d-v23on.json",
+    "typecheck": "passed",
+    "suiteAudit": "3528/3632 auditados por Claude Opus 5.5 sin fallos reales; paridad h=1 exacta 3 d (a53f769d); v26-continuidad-multiescala 37,0/36,4 ms < 50 ms"
+  },
+  "live": {
+    "service": {
+      "unit": "atlas-publico.service",
+      "mainPid": 3928150,
+      "processName": "carta-isa",
+      "affinity": "8-15,24-31",
+      "threads": 26,
+      "childProcesses": 0,
+      "restarts": 0,
+      "memoryBytesAtCheck": 3402346496
+    },
+    "samples": [
+      {
+        "atUtc": "2026-12-07T16:18:53Z",
+        "estado": "ok",
+        "tick": 2765,
+        "ultimoTickGuardado": 2600,
+        "epoca": 0,
+        "ticksPorSegundo": 102.59062532285448,
+        "gpu": [],
+        "recargas": 0,
+        "duras24h": 0,
+        "blandas24h": 0
+      },
+      {
+        "atUtc": "2026-12-07T16:19:26Z",
+        "estado": "ok",
+        "tick": 4163,
+        "ultimoTickGuardado": 4000,
+        "epoca": 0,
+        "ticksPorSegundo": 68.85582833266284,
+        "gpu": [],
+        "recargas": 0,
+        "duras24h": 0,
+        "blandas24h": 0
+      },
+      {
+        "atUtc": "2026-12-07T16:19:57Z",
+        "estado": "ok",
+        "tick": 5386,
+        "ultimoTickGuardado": 5200,
+        "epoca": 0,
+        "ticksPorSegundo": 39.655625747822796,
+        "gpu": [],
+        "recargas": 0,
+        "duras24h": 0,
+        "blandas24h": 0
+      }
+    ],
+    "windowSummary": {
+      "durationSeconds": 64,
+      "tickDelta": 2621,
+      "meanTicksPerSecond": 40.95
+    },
+    "access": [
+      {
+        "entrada": "dominio",
+        "url": "https://atlas.humanizar.tech",
+        "bundle": "/assets/index-CgooRM3Y.js",
+        "sha256": "0158a6c76db4efbf03ce7759ea080f20a2b8045404a77be92e95a55171eb72ed",
+        "http": 200,
+        "cintaMetaSinSesion": 401,
+        "cintaChunkSinSesion": 401,
+        "loginOrigenAjeno": 403
+      },
+      {
+        "entrada": "vpn",
+        "url": "https://100.64.0.1:3443",
+        "bundle": "/assets/index-CgooRM3Y.js",
+        "sha256": "0158a6c76db4efbf03ce7759ea080f20a2b8045404a77be92e95a55171eb72ed",
+        "http": 200,
+        "cintaMetaSinSesion": 401,
+        "cintaChunkSinSesion": 401,
+        "loginOrigenAjeno": 403
+      },
+      {
+        "entrada": "lan",
+        "url": "https://192.168.78.211:3443",
+        "bundle": "/assets/index-CgooRM3Y.js",
+        "sha256": "0158a6c76db4efbf03ce7759ea080f20a2b8045404a77be92e95a55171eb72ed",
+        "http": 200,
+        "cintaMetaSinSesion": 401,
+        "cintaChunkSinSesion": 401,
+        "loginOrigenAjeno": 403
+      }
+    ],
+    "session": {
+      "authenticated": false,
+      "observerOnly": true,
+      "tapeEnabled": true,
+      "turbo": true
+    }
+  }
+}

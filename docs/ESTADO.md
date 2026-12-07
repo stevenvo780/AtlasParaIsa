@@ -5,20 +5,36 @@ estas cifras. Se actualiza en cada publicación, junto con su contrato
 `docs/evidencia-AAAA-MM-DD/publication*.json`; si este fichero y el contrato discrepan, manda
 el contrato.
 
-## Vigente (V29 desde el 05-12-2026 a las 11:27:56 -05, en la torre)
+## Vigente (V30 desde el 07-12-2026 a las 11:18:10 -05, en la torre)
 
-V29 sirve `bedd7c84` desde el worktree aislado `publico-v29-bedd7c84`. Conserva el mundo de V28 a partir del guardado confirmado **115.800**. Los refugios, obras y ruinas se distinguen al cambiar de escala y la cinta registra la acción real de los habitantes. [Contrato de publicación](evidencia-2026-12-05/publication-v29.json) · [Revisión V29](REVISION-V29-2026-12-05.md).
+V30 sirve `a7c8f458` (código integrado `f88d2463`) desde el worktree aislado `publico-v30-a7c8f458` sobre un **mundo nuevo limpio** con perfil CPU puro. Desacopla `motor.vista()`/`publish()` en modo observación+cinta, añade caché LRU L0 y compresión `VMPT v2` (Zstd), rediseña el HUD en CSS Grid sin solapes ni recortes, corrige la exploración en cruz `+`, activa depredación acotada con carroña (S1), redescubrimiento cultural deduplicado (S2) y atribución honesta de hambre (S4). Publicado tras las cuatro revisiones cruzadas, la auditoría final de Claude Opus 5.5 y la autorización explícita de Steven (Q1-A y Q2-A). [Contrato de publicación](evidencia-2026-12-07/publication-v30.json) · [Revisión V30](REVISION-V30-2026-12-07.md).
+
+| Qué | Publicación V30 |
+|---|---|
+| Perfil | CPU puro (`CARTA_TORRE_PERFIL=v30`): 16 dueños en los hilos `8-15,24-31` del CCD de 32 MiB de L3 (afinidad verificada en los 26 hilos de `carta-isa`, 0 procesos GPU/Python, `gpu: []`), dejando libre el CCD V-Cache. |
+| Mundo y cinta | `AtlasParaIsa-anexo/mundos/v30-20261207-1118` (semilla `3962961108`, instancia `e00b0716-182d-4ce3-aa99-7c0d8a7a8d28`, credencial `access.scrypt` heredada de V29) y `v30-20261207-1118-cinta`. Reglas 14, protocolo 10, SQLite 5, `snapshot-parts-v5` con `snapshot_matter` en **`VMPT v2` (Zstd)** verificado y cinta CNT2 n0–n4 (tope 50 GB). |
+| Acceso | Dominio (`https://atlas.humanizar.tech`), VPN (`https://100.64.0.1:3443`) y LAN (`https://192.168.78.211:3443`) devuelven `200` con el bundle `/assets/index-CgooRM3Y.js` (`sha256` cotejado en las tres entradas). `/api/cinta/meta` y `/api/cinta/chunk` sin sesión devuelven `401`, `POST /api/login` de origen ajeno devuelve `403` y el servidor sigue en modo observación pura (`observerOnly: true`, `turbo: true`). |
+| Primera observación | En 64 segundos avanzó del paso `2.765` al `5.386` (`40,95` pasos/s medios; último guardado durable `5.200`), `estado: ok`, `gpu: []`, `0` recargas, `0` reinicios, `0` violaciones duras ni blandas y `3,40 GB` de memoria actual. |
+| Respaldos | `/mnt/Data2/respaldos-atlas-v30-20261207-1118` y su subdirectorio `cinta`. Primer respaldo verificado (`world-20261207-1119.sqlite.gz`, 9,5 MiB, `gzip -t` OK; cinta `cinta-20261207T162001Z-aMrA5xP8`, 23 MiB, n1–n4, `quick_check=ok`, `0` errores FK) y ambos timers horarios activos. |
+| Validación | `deploy-check.sh a7c8f458` verde en la torre (`build=0`, `smoke=0`), Puerta (a) `3,56 Hz` (6,7× V29 banco), Puerta (b) visual `pasa: true` (`0` solapes, `79,15 %` lienzo libre móvil), Puerta (c) mundo nuevo a día 20 (`formaCruz: false`), 3×60 d cerrado en censo total y 4×30 d oficial con `v23.*=true`, con las salvedades documentadas en [Revisión V30](REVISION-V30-2026-12-07.md) y aceptadas por Steven. |
+| Vuelta a V29 | Detener `atlas-publico.service`, sustituir atómicamente `publicacion-v29-antes-de-v30.env` sobre `publicacion-v24.env` y arrancar el servicio. El mundo, la cinta y el worktree originales de V29 siguen intactos (`VMPT v2` no toca ningún archivo de V29). **No arrancar ambos en paralelo.** |
+
+## Anteriores, conservados
+
+### V29 (mundo del 5 al 7 de diciembre de 2026, en la torre)
+
+V29 sirvió `bedd7c84` desde el worktree aislado `publico-v29-bedd7c84`. Conservó el mundo de V28 a partir del guardado confirmado **115.800**. Los refugios, obras y ruinas se distinguen al cambiar de escala y la cinta registra la acción real de los habitantes. [Contrato de publicación](evidencia-2026-12-05/publication-v29.json) · [Revisión V29](REVISION-V29-2026-12-05.md).
 
 | Qué | Publicación V29 |
 |---|---|
 | Perfil | 16 dueños en los hilos `8-15,24-31` del CCD de 32 MiB. RTX 5070 Ti y RTX 2060 con grupos 12+4. Se conservó el perfil durante la reanudación. |
 | Mundo y cinta | `AtlasParaIsa-anexo/mundos/v29-20261205-continuidad` y `v29-20261205-continuidad-cinta`. La cinta conserva los niveles n0–n4 previos y registra la bifurcación al retomar el paso durable. |
-| Acceso | Dominio, VPN y LAN responden con el bundle `/assets/index-Uqo8znMi.js` verificado. La cinta exige sesión y el servidor sigue en modo observación. |
-| Verificación | La réplica aislada y el servidor público cruzaron el paso 116.000. Última muestra 116.131, con 116.000 duradero, cero recargas y cero reinicios. El build, smoke y las pruebas por tandas pasaron. |
+| Acceso | Dominio, VPN y LAN respondieron con el bundle `/assets/index-Uqo8znMi.js` verificado. La cinta exigió sesión y el servidor siguió en modo observación. |
+| Verificación | La réplica aislada y el servidor público cruzaron el paso 116.000. Al inicio marcó 116.131, con 116.000 duradero, cero recargas y cero reinicios. El build, smoke y las pruebas por tandas pasaron. |
 | Respaldos | `/mnt/Data2/respaldos-atlas-v29-20261205-continuidad` y su subdirectorio `cinta`. Primera copia verificada en el paso 116.000. |
 | Vuelta a V28 | Detener `atlas-publico.service`, copiar `publicacion-v28-antes-de-v29.env` a `publicacion-v24.env` mediante sustitución atómica y arrancar el servicio. Ambos directorios originales de V28 siguen disponibles. |
 
-## Anteriores, conservados
+V29 se detuvo el 7 de diciembre de 2026 a las 11:16:59 -05 (parada solicitada a las 11:15:58 -05; `stop-sigterm` agotó 60 s con 23 GiB de memoria pico y `0,194 Hz`, cerrando por `SIGKILL`; última salud observada en el paso `199.040`, último guardado durable `199.000` a las 11:07:06 -05, `world.sqlite` verificado con `PRAGMA quick_check=ok`). Antes del corte se verificaron el respaldo final del mundo (`/mnt/Data2/respaldos-atlas-v29-20261205-continuidad/world-20261207-1113.sqlite.gz`, 536 MiB, `gzip -t` OK) y la cinta (`/mnt/Data2/respaldos-atlas-v29-20261205-continuidad/cinta/cinta-20261207T161553Z-icmiDrhN`, 12 GiB, `quick_check=ok`, `0` errores FK). Sus directorios originales, su worktree `publico-v29-bedd7c84` y su entorno de vuelta `publicacion-v29-antes-de-v30.env` quedan intactos. **No arrancarlo en paralelo.**
 
 ### V28 (mundo iniciado el 4 de diciembre de 2026, 23:49:12 -05)
 

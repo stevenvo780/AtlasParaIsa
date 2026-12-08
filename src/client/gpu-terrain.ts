@@ -80,27 +80,62 @@ export function mipBytes(width: number, height: number): number {
 }
 export interface TerrainCamera { x: number; y: number; zoom: number; width: number; height: number; dpr: number; }
 
+/**
+ * LRU acotada por número de entradas. V31: `protect` marca las claves que el fotograma actual necesita en pantalla; esas no
+ * se expulsan aunque sean las más antiguas. Si lo protegido supera la capacidad, la caché crece temporalmente (solo con
+ * entradas protegidas) y vuelve a su tope en cuanto la protección se retira: así un viewport más grande que el tope nominal
+ * no expulsa lo que sigue a la vista para reconstruirlo en el fotograma siguiente.
+ */
 export class BoundedCache<T> {
   private readonly values = new Map<string, T>();
+  private protectedKeys: ReadonlySet<string> | null = null;
   constructor(readonly capacity: number, private readonly release: (value: T, key: string) => void) {
     if (!Number.isInteger(capacity) || capacity < 1) throw new Error('Cache capacity must be a positive integer');
   }
   get size(): number { return this.values.size; }
+  /** Entradas en orden LRU (de la menos a la más reciente), sin tocar el orden. */
+  entries(): IterableIterator<[string, T]> { return this.values.entries(); }
   get(key: string): T | undefined {
     const value = this.values.get(key);
     if (value !== undefined) { this.values.delete(key); this.values.set(key, value); }
     return value;
   }
+  /** Sin promover: para medir o recorrer sin cambiar qué se expulsa. */
+  peek(key: string): T | undefined { return this.values.get(key); }
   set(key: string, value: T): void {
     const old = this.values.get(key);
     if (old !== undefined && old !== value) this.release(old, key);
     this.values.delete(key); this.values.set(key, value);
-    while (this.values.size > this.capacity) {
-      const oldest = this.values.entries().next().value!;
-      this.values.delete(oldest[0]); this.release(oldest[1], oldest[0]);
-    }
+    this.trim();
   }
-  clear(): void { for (const [key, value] of this.values) this.release(value, key); this.values.clear(); }
+  /** Claves que no se expulsan mientras dure la protección (`null` la retira y devuelve la caché a su tope). */
+  protect(keys: ReadonlySet<string> | null): void { this.protectedKeys = keys; this.trim(); }
+  delete(key: string): void {
+    const value = this.values.get(key);
+    if (value === undefined) return;
+    this.values.delete(key); this.release(value, key);
+  }
+  clear(): void { for (const [key, value] of this.values) this.release(value, key); this.values.clear(); this.protectedKeys = null; }
+  private trim(): void {
+    if (this.values.size <= this.capacity) return;
+    const keep = this.protectedKeys;
+    if (!keep?.size) {
+      while (this.values.size > this.capacity) {
+        const oldest = this.values.entries().next().value!;
+        this.values.delete(oldest[0]); this.release(oldest[1], oldest[0]);
+      }
+      return;
+    }
+    // Se expulsa de la más antigua a la más reciente saltando lo protegido; si todo lo que queda está protegido, se crece.
+    let excess = this.values.size - this.capacity;
+    const victims: [string, T][] = [];
+    for (const entry of this.values) {
+      if (excess <= 0) break;
+      if (keep.has(entry[0])) continue;
+      victims.push(entry); excess--;
+    }
+    for (const [key, value] of victims) { this.values.delete(key); this.release(value, key); }
+  }
 }
 
 export function classifyRenderer(label: string): GpuStatus {
@@ -187,6 +222,23 @@ export class GpuTerrain {
     if (item) { this.gl?.deleteTexture(item.texture); this.textures.delete(key); this.bytes -= item.bytes; }
   }
 
+  /**
+   * V31 — sube el raster (nivel 0) y genera su cadena de mips en la textura ya enlazada. Solo si ambas llamadas terminan sin
+   * error se registran la revisión y los bytes; un lienzo 0×0 (liberado por la caché o sin dimensiones aún) devuelve `false`
+   * sin tocar la textura, de modo que se reintenta cuando el lienzo recupera tamaño. Un solo `getError` (llamada síncrona
+   * al proceso de GPU) cubre las dos: si `texImage2D` falla, `generateMipmap` sobre un nivel 0 incompleto también falla.
+   */
+  private upload(gl: WebGL2RenderingContext, item: { revision: number; bytes: number }, chunk: TerrainRaster): boolean {
+    const { width, height } = chunk.canvas;
+    if (!(width > 0 && height > 0)) return false;
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, chunk.canvas);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    if (gl.getError() !== gl.NO_ERROR) return false;
+    this.bytes -= item.bytes; item.bytes = mipBytes(width, height); this.bytes += item.bytes;
+    item.revision = chunk.revision; this.uploads++;
+    return true;
+  }
+
   render(chunks: readonly TerrainRaster[], camera: TerrainCamera): boolean {
     this.drawCalls = 0;
     if (!this.active || !this.gl) return false;
@@ -202,7 +254,9 @@ export class GpuTerrain {
       const y = Math.round((camera.height/2 + (chunk.y-camera.y)*camera.zoom)*camera.dpr);
       const endX = Math.round((camera.width/2 + (chunk.x+spanX-camera.x)*camera.zoom)*camera.dpr);
       const endY = Math.round((camera.height/2 + (chunk.y+spanY-camera.y)*camera.zoom)*camera.dpr);
-      if (endX < 0 || endY < 0 || x > width || y > height) continue;
+      // V31: un rectángulo degenerado (trozo de menos de un píxel, o lienzo liberado) no se sube ni se dibuja.
+      if (endX < 0 || endY < 0 || x > width || y > height || endX <= x || endY <= y) continue;
+      if (!(chunk.canvas.width > 0 && chunk.canvas.height > 0)) continue;
       let item = this.textures.get(chunk.key);
       if (!item) {
         const texture = gl.createTexture();
@@ -213,12 +267,9 @@ export class GpuTerrain {
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       } else gl.bindTexture(gl.TEXTURE_2D, item.texture);
-      if (item.revision !== chunk.revision) {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, chunk.canvas);
-        gl.generateMipmap(gl.TEXTURE_2D);
-        this.bytes -= item.bytes; item.bytes = mipBytes(chunk.canvas.width, chunk.canvas.height); this.bytes += item.bytes;
-        item.revision = chunk.revision; this.uploads++;
-      }
+      // Una subida fallida no queda registrada: se reintenta en el fotograma siguiente y, mientras, no se dibuja una textura
+      // incompleta (WebGL la muestrea negra opaca).
+      if (item.revision !== chunk.revision && !this.upload(gl, item, chunk)) continue;
       // Escala sin redondear (igual para todos los trozos del fotograma): ningún trozo elige un nivel distinto por medio píxel.
       const level = mipLevel(chunk.canvas.width, spanX * camera.zoom * camera.dpr, mipCount(chunk.canvas.width, chunk.canvas.height));
       gl.uniform1f(this.lod, level);

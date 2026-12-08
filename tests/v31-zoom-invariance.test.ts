@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { createBrowserTestServer as createServer } from './lib/vite.js';
-import { downsampleHalf, mipBytes, mipCount, mipLevel } from '../src/client/gpu-terrain.js';
+import { BoundedCache, GpuTerrain, downsampleHalf, mipBytes, mipCount, mipLevel } from '../src/client/gpu-terrain.js';
 import { ClientTileCache } from '../src/client/tile-cache.js';
 import { PROTOCOL_VERSION } from '../src/shared/types.js';
 
@@ -223,5 +223,329 @@ test('Chromium: misma cámara y mismos datos = mismos píxeles en near, far y ma
     assert.ok(result.mapJump.maxBlockDelta < 2, `far→map: salto máximo por bloque de 8×8 teselas ${result.mapJump.maxBlockDelta.toFixed(2)} RGB (< 2)`);
     assert.ok(result.water.far > 50 && result.water.map >= result.water.far * .85, `el agua sobrevive al mapa: ${result.water.map} frente a ${result.water.far}`);
     assert.ok(result.coarseTiles < .2, `el mapa no son teselas de tierra de color plano: ${(result.coarseTiles * 100).toFixed(1)} %`);
+  } finally { await browser.close(); await server.close(); }
+});
+
+/* ------------------------------------------------------------------ */
+/* Revisión cruzada (Codex Sol) sobre V31: siete hallazgos             */
+/* ------------------------------------------------------------------ */
+
+test('BoundedCache.protect: lo visible no se expulsa, la caché crece mientras haga falta y vuelve a su tope', () => {
+  const released: string[] = [];
+  const cache = new BoundedCache<number>(3, (_value, key) => released.push(key));
+  for (const key of ['a', 'b', 'c']) cache.set(key, 1);
+  cache.protect(new Set(['a', 'b', 'c', 'd', 'e']));
+  cache.set('d', 1); cache.set('e', 1);
+  assert.equal(cache.size, 5, 'cinco claves protegidas con tope 3: crece en vez de expulsar lo que se ve');
+  assert.deepEqual(released, []);
+  cache.set('x', 1);
+  assert.deepEqual(released, ['x'], 'lo no protegido es lo único que se desaloja, aunque sea lo más reciente');
+  cache.protect(new Set(['d', 'e']));
+  assert.equal(cache.size, 3, 'al dejar de verse, vuelve al tope');
+  assert.deepEqual(released, ['x', 'a', 'b'], 'desaloja de lo más antiguo a lo más reciente, saltando lo protegido');
+  cache.protect(null); cache.set('f', 1);
+  assert.equal(cache.size, 3);
+  assert.equal(cache.peek('c'), undefined);
+});
+
+/** Un WebGL2 de mentira: lo justo para que `GpuTerrain.render` dibuje y suba texturas, con errores programables. */
+function fakeGl(errors: number[] = []) {
+  const calls: string[] = [];
+  const gl: Record<string, unknown> = {
+    NO_ERROR: 0, INVALID_VALUE: 0x501, TEXTURE_2D: 1, RGBA: 2, UNSIGNED_BYTE: 3, TEXTURE_MIN_FILTER: 4, TEXTURE_MAG_FILTER: 5, LINEAR_MIPMAP_NEAREST: 6,
+    NEAREST: 7, TEXTURE_WRAP_S: 8, TEXTURE_WRAP_T: 9, CLAMP_TO_EDGE: 10, COLOR_BUFFER_BIT: 11, TRIANGLES: 12,
+    viewport() {}, clearColor() {}, clear() {}, useProgram() {}, uniform1f() {}, uniform2f() {}, uniform4f() {}, texParameteri() {}, bindTexture() {},
+    createTexture: () => ({}), deleteTexture() {},
+    texImage2D: () => { calls.push('texImage2D'); }, generateMipmap: () => { calls.push('generateMipmap'); },
+    drawArrays: () => { calls.push('draw'); }, getError: () => errors.shift() ?? 0,
+  };
+  return { gl, calls };
+}
+
+/** `GpuTerrain` sin DOM: el estado que deja `initialize` con un programa enlazado. */
+function headlessGpu(gl: Record<string, unknown>): GpuTerrain {
+  const gpu = Object.create(GpuTerrain.prototype) as GpuTerrain & Record<string, unknown>;
+  Object.assign(gpu, { gl, program: {}, status: 'hardware', textures: new Map(), bytes: 0, drawCalls: 0, uploads: 0, destroyed: false,
+    canvas: { style: {} }, rect: null, viewport: null, lod: null });
+  return gpu;
+}
+
+test('GpuTerrain: una subida inválida (lienzo 0×0 o error de WebGL) no queda registrada y se reintenta', () => {
+  const camera = { x: 4, y: 4, zoom: 16, width: 256, height: 256, dpr: 1 };
+  const raster = (width: number, revision: number) => ({ key: '0:0', revision, x: 0, y: 0, canvas: { width, height: width } as HTMLCanvasElement });
+  // 1) Lienzo liberado (0×0): ni textura, ni subida, ni dibujo; `upload` devuelve false sin tocar WebGL.
+  const empty = fakeGl(), gpu = headlessGpu(empty.gl);
+  assert.equal(gpu.render([raster(0, 1)], camera), true);
+  assert.deepEqual(empty.calls, []);
+  assert.equal(gpu.textureCount, 0); assert.equal(gpu.uploads, 0); assert.equal(gpu.textureBytes, 0);
+  const item = { revision: -1, bytes: 0 };
+  assert.equal((gpu as unknown as { upload(gl: unknown, item: unknown, chunk: unknown): boolean }).upload(empty.gl, item, raster(0, 1)), false);
+  assert.deepEqual(item, { revision: -1, bytes: 0 });
+  // 2) WebGL rechaza la subida: revisión y bytes sin registrar y nada dibujado (una textura incompleta se vería negra).
+  const failing = fakeGl([0x501]), gpu2 = headlessGpu(failing.gl);
+  gpu2.render([raster(128, 7)], camera);
+  assert.deepEqual(failing.calls, ['texImage2D', 'generateMipmap']);
+  assert.equal(gpu2.uploads, 0); assert.equal(gpu2.textureBytes, 0); assert.equal(gpu2.drawCalls, 0);
+  // 3) El fotograma siguiente lo reintenta y, ahora sí, registra la revisión y los bytes de la cadena de mips.
+  gpu2.render([raster(128, 7)], camera);
+  assert.equal(gpu2.uploads, 1); assert.equal(gpu2.textureBytes, mipBytes(128, 128)); assert.equal(gpu2.drawCalls, 1);
+  gpu2.render([raster(128, 7)], camera);
+  assert.equal(gpu2.uploads, 1, 'misma revisión: no se vuelve a subir');
+  // 4) Un rectángulo degenerado (el trozo ocupa menos de un píxel) no se sube ni se dibuja.
+  const tiny = fakeGl(), gpu3 = headlessGpu(tiny.gl);
+  gpu3.render([raster(128, 1)], { ...camera, zoom: .01 });
+  assert.deepEqual(tiny.calls, []); assert.equal(gpu3.textureCount, 0);
+});
+
+/** Página con el paisaje real y un generador de mundo determinista (río, charcas, bosque, camino, cultivo). */
+async function openLandscapePage(browser: import('@playwright/test').Browser, base: string, viewport: { width: number; height: number }, dpr: number) {
+  const page = await browser.newPage({ viewport, deviceScaleFactor: dpr, reducedMotion: 'reduce' });
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript('window.__name = value => value');
+  await page.route('**/__v31_review.html', route => route.fulfill({ contentType: 'text/html',
+    body: '<!doctype html><body style="margin:0"><canvas id="a" style="position:absolute;inset:0;width:100%;height:100%"></canvas><div style="position:absolute;inset:0;visibility:hidden"><canvas id="b" style="width:100%;height:100%"></canvas></div></body>' }));
+  await page.goto(new URL('__v31_review.html', base).href);
+  await page.evaluate(async () => {
+    const { Landscape } = await import(/* @vite-ignore */ '/src/client/landscape.ts' as string);
+    const { ClientTileCache } = await import(/* @vite-ignore */ '/src/client/tile-cache.ts' as string);
+    const { PROTOCOL_VERSION } = await import(/* @vite-ignore */ '/src/shared/types.ts' as string);
+    const rand = (x: number, y: number, s: number) => { const v = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
+    const tileAt = (x: number, y: number, H: number, forestCut = .6) => {
+      const river = Math.abs(y - (H / 2 + Math.sin(x / 17) * 22)) < 3.2 + Math.sin(x / 9);
+      const pond = (x - 90) ** 2 + (y - 60) ** 2 < 60 || (x - 230) ** 2 + (y - 170) ** 2 < 90;
+      const water = river || pond, forest = !water && (Math.sin(x / 23) + Math.cos(y / 19)) > forestCut, r = rand(x, y, 1);
+      const road = !water && y === 40 && x > 20 && x < 300, crop = !water && !forest && x > 200 && x < 216 && y > 20 && y < 34;
+      return { x, y, terrain: water ? 'water' : 'meadow', biome: water ? (pond ? 'wetland' : 'ocean') : forest ? 'forest' : 'grassland',
+        feature: forest ? (r < .3 ? 'pine' : 'tree') : 'none', wood: forest ? 6 + Math.floor(r * 8) : 0, growth: .5 + r * .5,
+        vegetation: water ? 0 : .3 + r * .6, moisture: water ? 1 : .35 + rand(x, y, 2) * .4, food: crop ? .8 : .2, fertility: .6,
+        cultivation: crop ? .8 : 0, traffic: road ? .6 : 0, paved: 0, drinkingWater: water ? 1 : 0, elevation: .3 + rand(x, y, 3) * .1, variety: Math.floor(r * 4) };
+    };
+    const world = (W: number, H: number, forestCut?: number) => { const tiles = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) tiles.push(tileAt(x, y, H, forestCut)); return tiles; };
+    const boot = (canvasId: string, cache: unknown, tiles: Record<string, number>[], OX: number, OY: number, w: number, h: number) => {
+      const canvas = document.getElementById(canvasId) as HTMLCanvasElement;
+      const r: any = new Landscape(canvas, () => {}, undefined, undefined, { modo: 'completo' });
+      r.setTileCache(cache);
+      // `maxDpr: 2` para que la página a DPR 2 se dibuje de verdad a DPR 2 (por defecto se recorta a 1,5).
+      r.setGraphicsSettings({ ...r.graphicsSettings, minZoom: 2, maxDpr: 2, atmosphere: false, shadows: false, vegetationSway: false, waterRipples: false });
+      r.resize(); r.reduceMotion = true;
+      const windowTiles = tiles.filter(t => t.x! >= OX && t.x! < OX + w && t.y! >= OY && t.y! < OY + h);
+      r.update({ version: PROTOCOL_VERSION, sequence: 1, tick: 1, day: 1, phase: 'day', weather: 'clear', width: w, height: h, originX: OX, originY: OY,
+        tiles: windowTiles, people: [], animals: [], structures: [], places: [], events: [], memories: [] });
+      cancelAnimationFrame(r.raf);
+      let clock = 1000;
+      const frame = (dt = 16) => { clock += dt; const t0 = performance.now(); r.frame(clock); cancelAnimationFrame(r.raf); return performance.now() - t0; };
+      const camera = (x: number, y: number, zoom: number) => { r.focusTo = null; r.followedId = null; r.cam.x = x; r.cam.y = y; r.cam.zoom = zoom; };
+      const settle = (max = 4000) => { let i = 0; for (; i < max && (r.bakePending || r.pendingPrep?.length || i < 3); i++) frame(); frame(); return i; };
+      const pixels = (): Uint8ClampedArray => r.ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      return { r, canvas, frame, camera, settle, pixels };
+    };
+    const differing = (a: Uint8ClampedArray, b: Uint8ClampedArray) => { let n = 0; for (let i = 0; i < a.length; i += 4) if (a[i] !== b[i] || a[i + 1] !== b[i + 1] || a[i + 2] !== b[i + 2]) n++; return n; };
+    (window as any).__v31 = { ClientTileCache, world, boot, differing };
+  });
+  return { page, errors };
+}
+
+test('Chromium (revisión): mapa 4K a z4 sin expulsar lo visible, presupuesto acotado y convergencia a 0 con la cámara quieta', { timeout: 600_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium ausente: la convergencia del mapa 4K no se ejecutó.'); return; }
+  const server = await createServer();
+  await server.listen();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const { page, errors } = await openLandscapePage(browser, server.resolvedUrls!.local[0]!, { width: 3840, height: 2160 }, 1);
+    const result = await page.evaluate(() => {
+      const { ClientTileCache, world, boot } = (window as any).__v31;
+      // Mundo de 1 024 × 576 teselas, todo conocido por la caché: a z4 en 3 840 × 2 160 se ven 31 × 18 bloques del mapa.
+      const W = 1024, H = 576, tiles = world(W, H, 1.2), cache = new ClientTileCache(4096);
+      cache.ingest(tiles, 1);
+      const { r, frame, camera } = boot('a', cache, tiles, 464, 256, 96, 64);
+      camera(W / 2 + .5, H / 2 + .5, 4);
+      const work = () => { const c = r.getPerfCounters(); return { maps: c.mapChunkBuilds, bakes: c.terrainBakes, canopies: c.canopyChunkBuilds }; };
+      const times: number[] = [], buildsPerFrame: number[] = [];
+      let frames = 0;
+      for (; frames < 20000 && (frames < 3 || r.bakePending || r.pendingPrep?.length); frames++) {
+        const before = work().maps; times.push(frame()); buildsPerFrame.push(work().maps - before);
+      }
+      const v = r.visibleBounds(), BLOCK = 32;
+      const visibleBlocks = (Math.floor(Math.min(v.x1, W - 1) / BLOCK) - Math.floor(Math.max(v.x0, 0) / BLOCK) + 1) * (Math.floor(Math.min(v.y1, H - 1) / BLOCK) - Math.floor(Math.max(v.y0, 0) / BLOCK) + 1);
+      const steadyFrom = work();
+      for (let i = 0; i < 40; i++) frame();
+      const steadyTo = work();
+      const sizeInMap = r.mapCache.size, tier = r.lodTier();
+      // Al salir del mapa, la protección se retira y la caché vuelve a su tope nominal.
+      camera(W / 2 + .5, H / 2 + .5, 32); frame(); frame();
+      const sizeAfter = r.mapCache.size;
+      const sorted = [...times].sort((a, b) => a - b);
+      r.destroy();
+      return { tier, frames, visibleBlocks, sizeInMap, sizeAfter, steady: { maps: steadyTo.maps - steadyFrom.maps, bakes: steadyTo.bakes - steadyFrom.bakes, canopies: steadyTo.canopies - steadyFrom.canopies },
+        maxBuildsPerFrame: Math.max(...buildsPerFrame), totalBuilds: steadyFrom.maps, p50: sorted[Math.floor(sorted.length / 2)], p95: sorted[Math.floor(sorted.length * .95)], max: sorted[sorted.length - 1], maxAt: times.indexOf(sorted[sorted.length - 1]!), slowFrames: times.filter(ms => ms > 100).length };
+    });
+    t.diagnostic(JSON.stringify(result));
+    assert.deepEqual(errors, []);
+    assert.equal(result.tier, 'map');
+    assert.ok(result.visibleBlocks > 300, `bloques visibles a z4 en 4K: ${result.visibleBlocks}`);
+    assert.ok(result.frames < 20000, 'el trabajo pendiente converge a 0 con la cámara quieta');
+    assert.ok(result.sizeInMap >= result.visibleBlocks, `la caché del mapa retiene todo lo visible (${result.sizeInMap} ≥ ${result.visibleBlocks}) aunque supere su tope de 256`);
+    assert.deepEqual(result.steady, { maps: 0, bakes: 0, canopies: 0 }, 'sin thrash: con la cámara quieta y todo compuesto no se recompone ni rehornea nada');
+    assert.ok(result.totalBuilds <= result.visibleBlocks * 1.05, `cada bloque visible se compone una vez (${result.totalBuilds} composiciones para ${result.visibleBlocks} bloques)`);
+    assert.ok(result.maxBuildsPerFrame <= 64, `presupuesto por fotograma: como mucho ${result.maxBuildsPerFrame} bloques compuestos en un fotograma (antes, cientos)`);
+    assert.ok(result.sizeAfter <= 256, `fuera del mapa la caché vuelve a su tope: ${result.sizeAfter}`);
+  } finally { await browser.close(); await server.close(); }
+});
+
+test('Chromium (revisión): expulsar un vecino de la caché re-sella el trozo adyacente y su arte coincide con el recálculo limpio', { timeout: 300_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium ausente: la invalidación por expulsión no se ejecutó.'); return; }
+  const server = await createServer();
+  await server.listen();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const { page, errors } = await openLandscapePage(browser, server.resolvedUrls!.local[0]!, { width: 640, height: 400 }, 1);
+    const result = await page.evaluate(() => {
+      const { ClientTileCache, world, boot } = (window as any).__v31;
+      const tiles = world(176, 16) as { x: number; y: number; terrain: string }[];
+      const strip = (cx: number) => tiles.filter(t => t.x >= cx * 16 && t.x < cx * 16 + 16);
+      // Caché de 4 trozos de 16×16: entran los trozos 0, 1, 2 y 5 (el 0 es el menos reciente).
+      const cache = new ClientTileCache(4);
+      for (const cx of [0, 1, 2, 5]) cache.ingest(strip(cx), 1);
+      const make = (id: string) => {
+        const app = boot(id, cache, tiles, 16, 0, 16, 16);
+        app.camera(24, 8, 32);
+        // La rejilla es exactamente el trozo 1 de la caché (x 16…31): el trozo de arte 2:0 lee su borde x = 15 de la caché.
+        app.r.setWindow(16, 0, 16, 16, strip(1)); app.r.bakeGround(true); app.r.syncTerrain(Infinity);
+        return app;
+      };
+      const raster = (r: any, key: string) => { const c = r.terrainCache.peek(key).canvas as HTMLCanvasElement; return Array.from(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data); };
+      const same = (a: number[], b: number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+      const sameRefs = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+      const { r } = make('a');
+      const stamp0 = r.chunkStamp.get('2:0'), right0 = r.chunkStamp.get('3:0'), raster0 = raster(r, '2:0'), fog0 = r.knowledgeRevision;
+      // Mapa: la pieza del trozo 2:0 se copia con su sello vigente.
+      const drawMap = () => { r.cam.x = 24; r.cam.y = 8; r.cam.zoom = 6; for (let i = 0; i < 400 && (i === 0 || r.bakePending); i++) r.drawMapChunks(r.ctx); };
+      drawMap();
+      const piece0 = r.mapPieces.peek('2:0')?.groundStamp;
+      // Expulsión: llega un trozo nuevo y sale el 0 (el borde izquierdo de 2:0 deja de conocerse).
+      cache.ingest(strip(10), 2);
+      const evicted = !cache.has(0, 0);
+      r.cam.zoom = 32; r.syncTerrain(Infinity);
+      const stamp1 = r.chunkStamp.get('2:0'), right1 = r.chunkStamp.get('3:0');
+      const refsMatch = sameRefs(r.chunkRefs.get('2:0'), r.chunkTileRefs(16, 0));
+      const bakedWithStamp = r.terrainCache.peek('2:0').stamp === stamp1;
+      const clean = make('b');
+      const afterEviction = { raster: same(raster(r, '2:0'), raster(clean.r, '2:0')), signature: r.chunkSignature(16, 0) === clean.r.chunkSignature(16, 0), changed: !same(raster0, raster(r, '2:0')) };
+      drawMap();
+      const piece1 = r.mapPieces.peek('2:0')?.groundStamp;
+      clean.r.destroy();
+      // Alta con cambio: vuelve el trozo 0 con la columna x = 15 convertida en agua.
+      cache.ingest(strip(0).map(t => t.x === 15 ? { ...t, terrain: 'water', biome: 'ocean', moisture: 1, vegetation: 0, feature: 'none', wood: 0, drinkingWater: 1 } : t), 3);
+      r.cam.zoom = 32; r.syncTerrain(Infinity);
+      const stamp2 = r.chunkStamp.get('2:0');
+      const clean2 = make('b');
+      const afterChange = { raster: same(raster(r, '2:0'), raster(clean2.r, '2:0')), signature: r.chunkSignature(16, 0) === clean2.r.chunkSignature(16, 0), refs: sameRefs(r.chunkRefs.get('2:0'), r.chunkTileRefs(16, 0)) };
+      clean2.r.destroy();
+      const fog1 = r.knowledgeRevision;
+      r.destroy();
+      return { evicted, restamped: stamp1 !== stamp0, untouched: right1 === right0, refsMatch, bakedWithStamp, afterEviction,
+        piece: { before: piece0 === stamp0, after: piece1 === stamp1 }, changeRestamped: stamp2 !== stamp1, afterChange, fogRebuilt: fog1 > fog0 };
+    });
+    t.diagnostic(JSON.stringify(result));
+    assert.deepEqual(errors, []);
+    assert.deepEqual(result, { evicted: true, restamped: true, untouched: true, refsMatch: true, bakedWithStamp: true,
+      afterEviction: { raster: true, signature: true, changed: true }, piece: { before: true, after: true }, changeRestamped: true,
+      afterChange: { raster: true, signature: true, refs: true }, fogRebuilt: true });
+  } finally { await browser.close(); await server.close(); }
+});
+
+test('Chromium (revisión): a DPR 2 el mapa solo entra cuando la escala física ya pide el nivel ≥ 1, el mismo que lejos', { timeout: 300_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium ausente: el cruce far→map a DPR 2 no se ejecutó.'); return; }
+  const server = await createServer();
+  await server.listen();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const { page, errors } = await openLandscapePage(browser, server.resolvedUrls!.local[0]!, { width: 640, height: 400 }, 2);
+    const result = await page.evaluate(() => {
+      const { ClientTileCache, world, boot } = (window as any).__v31;
+      const tiles = world(320, 224), cache = new ClientTileCache(4096);
+      cache.ingest(tiles, 1);
+      const { r, camera, settle, pixels, canvas } = boot('a', cache, tiles, 102, 72, 96, 64);
+      const CX = 150.5, CY = 104.5, rows: { zoom: number; tier: string; level: number }[] = [];
+      for (let zoom = 8; zoom >= 4; zoom *= .97) { camera(CX, CY, zoom); settle(); rows.push({ zoom, tier: r.lodTier(), level: r.terrainLevelDrawn }); }
+      const at = (zoom: number) => { camera(CX, CY, zoom); settle(); return { tier: r.lodTier(), level: r.terrainLevelDrawn }; };
+      const z701 = at(7.01), z699 = at(6.99);
+      // El primer zoom del mapa, dibujado como mapa y (forzando el nivel) como lejos: mismo nivel → mismas medias.
+      const firstMap = rows.find(row => row.tier === 'map')!;
+      const blockMeans = (data: Uint8ClampedArray) => {
+        const out: number[][] = [];
+        for (let by = 0; by < 3; by++) for (let bx = 0; bx < 6; bx++) {
+          const wx = Math.floor(CX) - 24 + bx * 8, wy = Math.floor(CY) - 12 + by * 8, d = r.dpr;
+          const sx0 = Math.round(((wx - r.cam.x) * r.cam.zoom + r.cssW / 2) * d), sy0 = Math.round(((wy - r.cam.y) * r.cam.zoom + r.cssH / 2) * d);
+          const sx1 = Math.round(((wx + 8 - r.cam.x) * r.cam.zoom + r.cssW / 2) * d), sy1 = Math.round(((wy + 8 - r.cam.y) * r.cam.zoom + r.cssH / 2) * d);
+          let rr = 0, gg = 0, bb = 0, n = 0;
+          for (let y = sy0; y < sy1; y++) for (let x = sx0; x < sx1; x++) { const o = (y * canvas.width + x) * 4; rr += data[o]!; gg += data[o + 1]!; bb += data[o + 2]!; n++; }
+          out.push([rr / n, gg / n, bb / n]);
+        }
+        return out;
+      };
+      camera(CX, CY, firstMap.zoom); settle(); const map = blockMeans(pixels());
+      r.lodTier = () => 'far'; r.gpu = null; settle(); const far = blockMeans(pixels()); const farLevel = r.terrainLevelDrawn;
+      const deltas = map.map((m, i) => Math.hypot(m[0]! - far[i]![0]!, m[1]! - far[i]![1]!, m[2]! - far[i]![2]!));
+      delete r.lodTier;
+      r.destroy();
+      return { dpr: r.dpr, rows, z701, z699, firstMap, farLevel, maxDelta: Math.max(...deltas) };
+    });
+    t.diagnostic(JSON.stringify({ ...result, rows: result.rows.map(row => `${row.zoom.toFixed(2)}:${row.tier}/${row.level}`).join(' ') }));
+    assert.deepEqual(errors, []);
+    assert.equal(result.dpr, 2);
+    assert.deepEqual(result.z701, { tier: 'far', level: 0 });
+    assert.deepEqual(result.z699, { tier: 'far', level: 0 }, 'a DPR 2, z6,99 sigue lejos con el nivel 0 (antes: mapa con nivel 1)');
+    for (const row of result.rows) if (row.tier === 'map') assert.ok(row.level >= 1, `z${row.zoom.toFixed(2)}: el mapa nunca dibuja un nivel menor que 1`);
+    for (const row of result.rows) if (row.level === 0) assert.notEqual(row.tier, 'map', `z${row.zoom.toFixed(2)}: con nivel 0 no hay mapa`);
+    assert.ok(result.firstMap.zoom < 5.66 && result.firstMap.level === 1, `el mapa entra donde la escala física pide el nivel 1 (z${result.firstMap.zoom.toFixed(2)})`);
+    assert.equal(result.farLevel, result.firstMap.level, 'lejos y mapa usan el mismo nivel en el cruce');
+    assert.ok(result.maxDelta < 2, `mismo zoom, mismo nivel: lejos y mapa difieren ${result.maxDelta.toFixed(2)} RGB por bloque de 8×8 teselas (< 2)`);
+  } finally { await browser.close(); await server.close(); }
+});
+
+test('Chromium (revisión): el mapa se muestrea con una transformación continua (sin salto de medio píxel ni juntas) y destroy lo vacía todo', { timeout: 300_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium ausente: el muestreo continuo del mapa no se ejecutó.'); return; }
+  const server = await createServer();
+  await server.listen();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const { page, errors } = await openLandscapePage(browser, server.resolvedUrls!.local[0]!, { width: 640, height: 400 }, 1);
+    const result = await page.evaluate(async () => {
+      const { ClientTileCache, world, boot, differing } = (window as any).__v31;
+      const { TERRAIN_CANVAS_BUDGET_BYTES } = await import(/* @vite-ignore */ '/src/client/landscape.ts' as string);
+      const tiles = world(320, 224), cache = new ClientTileCache(4096);
+      cache.ingest(tiles, 1);
+      const { r, camera, settle, pixels } = boot('a', cache, tiles, 102, 72, 96, 64);
+      // Cámara del caso de la revisión: con x = 150,5 y z5 los bordes de bloque caen justo en medio píxel.
+      const CX = 150.5, CY = 104.5;
+      camera(CX, CY, 5); settle(); const a = pixels().slice();
+      camera(CX, CY, 5 * (1 + 1e-9)); settle(); const b = pixels().slice();
+      const halfPixel = differing(a, b) / (a.length / 4);
+      // Juntas: con zoom y cámara fraccionarios, ningún píxel del interior (todo conocido) puede quedar con el color de la niebla.
+      const fogPixels = (data: Uint8ClampedArray) => { let n = 0; for (let i = 0; i < data.length; i += 4) if (data[i] === 59 && data[i + 1] === 66 && data[i + 2] === 51) n++; return n; };
+      const seams: number[] = [];
+      for (const [x, y, zoom] of [[150.53, 104.77, 5.37], [149.11, 101.29, 4.13], [151.9, 103.6, 6.61], [150.25, 104.4, 3.3]] as const) { camera(x, y, zoom); settle(); seams.push(fogPixels(pixels())); }
+      // Bytes: con mapa y lejos ya vistos, `cacheBytes` cuenta las cuatro cachés de lienzos (y cabe en su presupuesto).
+      camera(CX, CY, 12); settle();
+      const d = r.getDiagnostics();
+      const sum = (cache: any, pick: (v: any) => (HTMLCanvasElement | null)[]) => { let n = 0; for (const [, v] of cache.entries()) for (const c of pick(v)) if (c) n += c.width * c.height * 4; return n; };
+      const parts = { terrain: sum(r.terrainCache, v => [v.canvas, ...v.mips]), canopy: sum(r.canopyCache, v => [v.canvas, ...v.mips]),
+        map: sum(r.mapCache, v => [v.canvas, ...v.mips]), pieces: sum(r.mapPieces, v => [v.ground, v.canopy]) };
+      const bytes = { reported: d.cacheBytes, expected: parts.terrain + parts.canopy + parts.map + parts.pieces + r.spriteBytes, parts, budget: TERRAIN_CANVAS_BUDGET_BYTES };
+      r.destroy();
+      const after = r.getDiagnostics();
+      const emptied = { stamps: r.chunkStamp.size, refs: r.chunkRefs.size, seals: r.sealMemory.size, keys: r.windowChunkKeys.length, pending: r.pendingPrep, bytes: after.cacheBytes,
+        entries: after.cacheEntries, caches: r.terrainCache.size + r.canopyCache.size + r.mapCache.size + r.mapPieces.size, fog: r.fogMask, listener: r.unsubscribeCache };
+      return { halfPixel, seams, bytes, emptied };
+    });
+    t.diagnostic(JSON.stringify(result));
+    assert.deepEqual(errors, []);
+    assert.ok(result.halfPixel < .005, `z5 frente a z5·(1+1e-9): ${(result.halfPixel * 100).toFixed(3)} % de píxeles distintos (antes 59,9 %)`);
+    assert.deepEqual(result.seams, [0, 0, 0, 0], 'sin juntas entre bloques con zoom y cámara fraccionarios');
+    assert.equal(result.bytes.reported, result.bytes.expected, 'cacheBytes = suelo + copas + bloques del mapa + piezas (con mips) + sprites');
+    assert.ok(result.bytes.parts.canopy > 0 && result.bytes.parts.map > 0 && result.bytes.parts.pieces > 0, 'las tres cachés que antes no contaban tienen lienzos');
+    assert.ok(result.bytes.reported - 0 <= result.bytes.budget + 2 * 1024 * 1024, 'los lienzos caben en el presupuesto declarado');
+    assert.deepEqual(result.emptied, { stamps: 0, refs: 0, seals: 0, keys: 0, pending: null, bytes: 0, entries: 0, caches: 0, fog: null, listener: null });
   } finally { await browser.close(); await server.close(); }
 });

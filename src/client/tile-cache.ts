@@ -29,6 +29,13 @@ interface CacheChunk {
 
 export interface ComposedViewport { tiles: Tile[]; coverage: number; }
 
+/**
+ * V31: aviso de que cambió lo guardado en un trozo de la caché (`cx`, `cy` en unidades de `CHUNK_SIZE`): teselas nuevas,
+ * teselas reemplazadas o el trozo expulsado. `null` = se vació todo. Quien hornea arte que lee la caché (bordes de trozo,
+ * niebla) invalida con esto lo que dependía de esas teselas.
+ */
+export type TileCacheListener = (change: { cx: number; cy: number } | null) => void;
+
 /** Clave numérica única para (cx, cy); |cx|,|cy| < 2^20 cubre ±16 M de teselas. */
 function chunkKey(cx: number, cy: number): number { return (cx + 1_048_576) * 2_097_152 + (cy + 1_048_576); }
 
@@ -41,6 +48,7 @@ export class ClientTileCache {
    * cuando solo cambia el valor de una casilla ya conocida. La máscara de niebla del paisaje se rehace con él.
    */
   knowledgeRevision = 0;
+  private readonly listeners = new Set<TileCacheListener>();
 
   constructor(readonly maxChunks = DEFAULT_MAX_CHUNKS) {
     if (!Number.isInteger(maxChunks) || maxChunks < 1) throw new RangeError('maxChunks debe ser un entero ≥ 1.');
@@ -54,6 +62,11 @@ export class ClientTileCache {
 
   has(cx: number, cy: number): boolean { return this.chunks.has(chunkKey(cx, cy)); }
 
+  /** V31: se suscribe a altas, cambios y expulsiones por trozo. Devuelve la baja. */
+  subscribe(listener: TileCacheListener): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
+
+  private notify(change: { cx: number; cy: number } | null): void { for (const listener of this.listeners) listener(change); }
+
   /** Última tesela conocida en (x, y), sin alterar el orden LRU. */
   peek(x: number, y: number): Tile | undefined {
     const fx = Math.floor(x), fy = Math.floor(y);
@@ -64,6 +77,8 @@ export class ClientTileCache {
   ingest(tiles: readonly Tile[], tick: number): void {
     if (!tiles.length) return;
     const touched = new Map<number, CacheChunk>();
+    /** Trozos en los que alguna casilla recibió otra tesela (alta o reemplazo): lo que se avisa. */
+    const changed = new Set<CacheChunk>();
     let last: CacheChunk | undefined;
     for (const tile of tiles) {
       const x = Math.floor(tile.x), y = Math.floor(tile.y);
@@ -78,12 +93,16 @@ export class ClientTileCache {
         last = chunk;
       }
       const slot = (y & (CHUNK_SIZE - 1)) * CHUNK_SIZE + (x & (CHUNK_SIZE - 1));
-      if (!chunk.tiles[slot]) { chunk.count++; this.stored++; this.knowledgeRevision++; }
+      const before = chunk.tiles[slot];
+      if (!before) { chunk.count++; this.stored++; this.knowledgeRevision++; }
+      if (before !== tile) changed.add(chunk);
       chunk.tiles[slot] = tile;
       chunk.tick = tick;
     }
     for (const [key, chunk] of touched) { this.chunks.delete(key); this.chunks.set(key, chunk); }
     this.evict();
+    // Tras expulsar: un trozo recién tocado que salió en la misma tanda ya avisó como expulsado (y lo nuevo se perdió).
+    if (this.listeners.size) for (const chunk of changed) if (this.chunks.get(chunkKey(chunk.cx, chunk.cy)) === chunk) this.notify({ cx: chunk.cx, cy: chunk.cy });
   }
 
   /**
@@ -135,7 +154,7 @@ export class ClientTileCache {
   }
 
   /** Cierre de sesión o cambio de mundo: nada de lo guardado vale ya. */
-  clear(): void { this.chunks.clear(); this.stored = 0; this.knowledgeRevision++; }
+  clear(): void { this.chunks.clear(); this.stored = 0; this.knowledgeRevision++; this.notify(null); }
 
   private evict(): void {
     while (this.chunks.size > this.maxChunks) {
@@ -143,6 +162,7 @@ export class ClientTileCache {
       this.chunks.delete(oldest[0]);
       this.stored -= oldest[1].count;
       this.knowledgeRevision++;
+      this.notify({ cx: oldest[1].cx, cy: oldest[1].cy });
     }
   }
 }

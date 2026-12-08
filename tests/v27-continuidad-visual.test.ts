@@ -139,3 +139,97 @@ test('V27: zoom, cámara y residencia conservan la escena visible', { timeout: 6
     obrasEnAmbas: 'refugio,segundo', planosEnAmbas: 'refugio,segundo', sinDuplicados: true,
     soloInstanteActual: 'segundo', soloTramoActual: 'segundo', relojIndependiente: true });
 });
+
+/**
+ * V31 (revisión cruzada): la comprobación de arriba mide con la caché CALIENTE (todo horneado antes de mirar). Esta mide la
+ * entrada en FRÍO: un paisaje recién creado, sin un solo raster horneado, que abre lejos y en el mapa sobre un mundo grande
+ * ya conocido por la caché de teselas. Con el bucle real (`frame`) se mide la latencia hasta el primer terreno visible, el
+ * progreso fotograma a fotograma y el tiempo de cada fotograma: el horneado se reparte y el hilo principal no se cuelga.
+ */
+test('V31: entrada en frío lejos y en el mapa: primer terreno pronto, progreso visible y fotogramas acotados', { timeout: 600_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium ausente'); return; }
+  const server = await createBrowserTestServer();
+  await server.listen();
+  t.after(() => server.close());
+  const browser = await chromium.launch({ headless: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript('window.__name=value=>value');
+  await page.route('**/__v27_frio.html', route => route.fulfill({ contentType: 'text/html',
+    body: '<body style="margin:0"><canvas style="position:absolute;inset:0;width:100%;height:100%"></canvas></body>' }));
+  await page.goto(new URL('__v27_frio.html', server.resolvedUrls!.local[0]).href);
+  const runs = await page.evaluate(async () => {
+    const paths = ['/src/client/landscape.ts', '/src/client/tile-cache.ts', '/src/shared/types.ts'];
+    const { Landscape } = await import(/* @vite-ignore */ paths[0]!);
+    const { ClientTileCache } = await import(/* @vite-ignore */ paths[1]!);
+    const { PROTOCOL_VERSION } = await import(/* @vite-ignore */ paths[2]!);
+    const canvas = document.querySelector('canvas')!;
+    const W = 512, H = 352, rand = (x: number, y: number, s: number) => { const v = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v); };
+    const tiles: Tile[] = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const water = Math.abs(y - (H / 2 + Math.sin(x / 17) * 22)) < 3 + Math.sin(x / 9), forest = !water && (Math.sin(x / 23) + Math.cos(y / 19)) > .7, r = rand(x, y, 1);
+      tiles.push({ x, y, terrain: water ? 'water' : 'meadow', biome: water ? 'ocean' : forest ? 'forest' : 'grassland', feature: forest ? (r < .3 ? 'pine' : 'tree') : 'none',
+        wood: forest ? 6 + Math.floor(r * 8) : 0, growth: .5 + r * .5, vegetation: water ? 0 : .3 + r * .6, moisture: water ? 1 : .35 + rand(x, y, 2) * .4, food: .2,
+        fertility: .6, drinkingWater: water ? 1 : 0, elevation: .3 + rand(x, y, 3) * .1, variety: Math.floor(r * 4) } as Tile);
+    }
+    const cache = new ClientTileCache(4096);
+    cache.ingest(tiles, 1);
+    const FOG = [59, 66, 51];
+    const coverage = (data: Uint8ClampedArray) => {
+      let land = 0, total = 0;
+      for (let y = 8; y < canvas.height; y += 16) for (let x = 8; x < canvas.width; x += 16) {
+        const o = (y * canvas.width + x) * 4; total++;
+        if (data[o] !== FOG[0] || data[o + 1] !== FOG[1] || data[o + 2] !== FOG[2]) land++;
+      }
+      return land / total;
+    };
+    const out: Record<string, unknown>[] = [];
+    for (const zoom of [10, 5]) {
+      // Paisaje nuevo en cada caso: ni rasters, ni copas, ni bloques del mapa, ni sellos.
+      const r: any = new Landscape(canvas, () => {}, undefined, undefined, { modo: 'completo' });
+      r.setTileCache(cache);
+      r.setGraphicsSettings({ ...r.graphicsSettings, minZoom: 2, atmosphere: false, shadows: false, vegetationSway: false, waterRipples: false });
+      r.resize(); r.reduceMotion = true;
+      const OX = W / 2 - 48, OY = H / 2 - 32;
+      const t0 = performance.now();
+      r.update({ version: PROTOCOL_VERSION, sequence: 1, tick: 1, day: 1, phase: 'day', weather: 'clear', width: 96, height: 64, originX: OX, originY: OY,
+        tiles: tiles.filter(tile => tile.x >= OX && tile.x < OX + 96 && tile.y >= OY && tile.y < OY + 64), people: [], animals: [], structures: [], places: [], events: [], memories: [] } as WorldView);
+      cancelAnimationFrame(r.raf);
+      const updateMs = performance.now() - t0;
+      r.focusTo = null; r.followedId = null; r.cam.x = W / 2 + .5; r.cam.y = H / 2 + .5; r.cam.zoom = zoom;
+      let clock = 1000, elapsed = updateMs, firstFrame = -1, firstMs = -1;
+      const times: number[] = [], progress: number[] = [];
+      for (let i = 0; i < 6000; i++) {
+        clock += 16;
+        const f0 = performance.now(); r.frame(clock); cancelAnimationFrame(r.raf); const ms = performance.now() - f0;
+        times.push(ms); elapsed += ms;
+        const seen = coverage(r.ctx.getImageData(0, 0, canvas.width, canvas.height).data);
+        progress.push(seen);
+        if (firstFrame < 0 && seen > 0) { firstFrame = i; firstMs = elapsed; }
+        if (i > 2 && !r.bakePending && !r.pendingPrep?.length) break;
+      }
+      const sorted = [...times].sort((a, b) => a - b);
+      let drops = 0; for (let i = 1; i < progress.length; i++) if (progress[i]! < progress[i - 1]! - .002) drops++;
+      const final = progress[progress.length - 1]!;
+      out.push({ zoom, tier: r.lodTier(), frames: times.length, updateMs, firstFrame, firstMs, final, drops,
+        halfwayFrame: progress.findIndex(p => p >= final / 2), distinctSteps: new Set(progress.map(p => p.toFixed(3))).size,
+        p50: sorted[Math.floor(sorted.length / 2)], p95: sorted[Math.floor(sorted.length * .95)], max: sorted[sorted.length - 1], totalMs: elapsed });
+      r.destroy();
+    }
+    return out;
+  });
+  t.diagnostic(JSON.stringify(runs));
+  assert.deepEqual(errors, []);
+  assert.deepEqual(runs.map(run => run.tier), ['far', 'map']);
+  for (const run of runs as { zoom: number; frames: number; updateMs: number; firstFrame: number; firstMs: number; final: number; drops: number; halfwayFrame: number; distinctSteps: number; p95: number; max: number }[]) {
+    assert.ok(run.frames < 6000, `z${run.zoom}: el horneado en frío termina (${run.frames} fotogramas)`);
+    assert.ok(run.firstFrame >= 0 && run.firstFrame <= 10, `z${run.zoom}: primer terreno en el fotograma ${run.firstFrame} (≤ 10)`);
+    assert.ok(run.firstMs < 1500, `z${run.zoom}: primer terreno a los ${run.firstMs.toFixed(0)} ms de entrar en frío (< 1 500)`);
+    assert.ok(run.final > .95, `z${run.zoom}: al terminar se ve terreno en ${(run.final * 100).toFixed(1)} % de la pantalla`);
+    assert.equal(run.drops, 0, `z${run.zoom}: lo ya visible nunca vuelve a niebla mientras se hornea el resto`);
+    assert.ok(run.distinctSteps >= 3 && run.halfwayFrame < run.frames - 1, `z${run.zoom}: el terreno aparece por tandas (progreso visible), no de golpe al final`);
+    assert.ok(run.updateMs < 400, `z${run.zoom}: el primer estado no hornea la ventana entera (${run.updateMs.toFixed(0)} ms)`);
+    assert.ok(run.max < 400 && run.p95 < 150, `z${run.zoom}: el hilo principal no se cuelga (máx ${run.max.toFixed(0)} ms, p95 ${run.p95.toFixed(0)} ms por fotograma)`);
+  }
+});

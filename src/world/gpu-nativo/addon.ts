@@ -63,6 +63,12 @@ export interface AddonCrudo {
   consultarEvento(devId: number, evId: number): Resultado<{ listo: boolean }>;
   esperarEventoEnStream(devId: number, streamId: number, evId: number): Resultado;
   sincronizarStream(devId: number, streamId: number): Resultado;
+  /** Estado interno del addon (sin punteros): puente V8, recursos huerfanos y reintentos de liberacion. */
+  diagnostico?(): Resultado<{
+    puenteV8Ok: boolean; accesosV8: number; bibliotecaFijada: boolean; fallosCleanup: number; reintentosHuerfanos: number;
+    registrosHost: number; registrosHuerfanos: number; modulos: number; modulosPendientes: number; modulosHuerfanos: number;
+    dispositivos: number; dispositivosHuerfanos: number;
+  }>;
   autoprueba(devId: number, elementos?: number): Resultado<{
     elementos: number; errores: number; bytes: number;
     h2dUs: number; kernelUs: number; dtohUs: number; totalUs: number;

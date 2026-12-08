@@ -5,7 +5,9 @@
 //   FAKE_CUDA_DIR            directorio con ficheros-bandera consultados en CADA llamada:
 //                            fail_unregister  -> cuMemHostUnregister devuelve error
 //                            fail_release     -> cuDevicePrimaryCtxRelease_v2 devuelve error
+//                            fail_unload      -> cuModuleUnload devuelve error
 //   FAKE_FAIL_GETFUNC_AT=n   la n-esima llamada a cuModuleGetFunction falla
+//   FAKE_FAIL_SETCURRENT_AT=n la n-esima llamada a cuCtxSetCurrent falla
 //   FAKE_PARAMS="k:8,8,4;j:8" parametros que cuFuncGetParamInfo reporta por kernel
 //   -DCON_PARAMINFO          exporta cuFuncGetParamInfo (sin el, simula un driver antiguo)
 #include <cstdarg>
@@ -39,7 +41,11 @@ int cuDeviceGetAttribute(int* v, int a, int) { *v = (a == 1) ? 1024 : (a == 5) ?
 int cuDeviceGetPCIBusId(char* b, int len, int) { std::snprintf(b, len, "0000:00:00.0"); return 0; }
 int cuDevicePrimaryCtxRetain(void** c, int) { *c = &g_ctx; logea("ctxRetain"); return 0; }
 int cuDevicePrimaryCtxRelease_v2(int) { if (bandera("fail_release")) { logea("ctxRelease FAIL"); return 999; } logea("ctxRelease"); return 0; }
-int cuCtxSetCurrent(void*) { return 0; }
+int cuCtxSetCurrent(void*) {
+  static int llamadas = 0; llamadas++; const char* at = std::getenv("FAKE_FAIL_SETCURRENT_AT");
+  if (at != nullptr && std::atoi(at) == llamadas) { logea("ctxSetCurrent FAIL"); return 998; }
+  return 0;
+}
 int cuMemGetInfo_v2(size_t* f, size_t* t) { *f = 1ull << 30; *t = 1ull << 30; return 0; }
 int cuMemAlloc_v2(unsigned long long* p, size_t) { static unsigned long long n = 0x10000; n += 0x10000; *p = n; return 0; }
 int cuMemFree_v2(unsigned long long) { return 0; }
@@ -53,7 +59,7 @@ int cuMemHostUnregister(void* p) {
 int cuMemcpyHtoDAsync_v2(unsigned long long, const void*, size_t, void*) { return 0; }
 int cuMemcpyDtoHAsync_v2(void*, unsigned long long, size_t, void*) { return 0; }
 int cuModuleLoadData(void** m, const void*) { *m = &g_mod; logea("moduleLoad"); return 0; }
-int cuModuleUnload(void*) { logea("moduleUnload"); return 0; }
+int cuModuleUnload(void*) { if (bandera("fail_unload")) { logea("moduleUnload FAIL"); return 999; } logea("moduleUnload"); return 0; }
 int cuModuleGetFunction(void** f, void*, const char* nombre) {
   g_getfunc++; const char* at = std::getenv("FAKE_FAIL_GETFUNC_AT");
   if (at != nullptr && std::atoi(at) == g_getfunc) { logea("getFunction FAIL %s", nombre); return 500; }

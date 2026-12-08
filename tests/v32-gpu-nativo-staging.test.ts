@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { correrConDriverFalso } from './fixtures/driver-falso.js';
 import {
   alineacionSab, cargarAddon, disponible, DispositivoGpu, PTX_AUTOPRUEBA, ResidenciaVram, StagingDoble,
   type DispositivoGpu as TipoDispositivo,
@@ -382,4 +383,142 @@ test('staging y residencia: el cierre conserva handles si el addon no confirma o
   libOk = true;
   assert.equal(residencia.cerrar(), true);
   assert.deepEqual(residencia.nombres(), []);
+});
+
+// ---- Hallazgo 1: el .node sobrevive a dlclose cuando sale el ULTIMO Worker con un registro pinned huerfano ----
+const SCRIPT_ULTIMO_WORKER = `
+const { Worker } = require('node:worker_threads');
+const fs = require('node:fs');
+// El hilo PRINCIPAL nunca carga el addon: solo los Workers lo hacen, asi que cuando sale el 1.o se hace dlclose.
+const flag = process.env.FAKE_CUDA_DIR + '/fail_unregister';
+const leer = () => fs.readFileSync(process.env.FAKE_CUDA_LOG, 'utf8').split('\\n').filter(Boolean);
+const codigo1 = \`
+const { parentPort, workerData } = require('node:worker_threads');
+const addon = require(workerData.addon);
+const dev = addon.abrirDispositivo(0, 0);
+const sab = new SharedArrayBuffer(3 * 4096 + 8192);
+const off = addon.alineacionSab(sab, 4096).offset;
+new Uint8Array(sab)[off + 64] = 0xAB;
+const reg = addon.registrarHost(sab, off, 4096, dev.devId);
+parentPort.postMessage({ devOk: dev.ok, regOk: reg.ok, diag: addon.diagnostico() });
+\`;
+const codigo2 = \`
+const { parentPort, workerData } = require('node:worker_threads');
+const addon = require(workerData.addon);
+const antes = addon.diagnostico();
+const nuevo = addon.abrirDispositivo(0, 0);
+const despues = addon.diagnostico();
+const cierre = addon.cerrarDispositivo(nuevo.devId);
+parentPort.postMessage({ antes, despues, nuevoOk: nuevo.ok, cierre });
+\`;
+fs.writeFileSync(flag, '');                                 // cuMemHostUnregister fallara cuando el Worker 1 salga
+const w1 = new Worker(codigo1, { eval: true, workerData: { addon: process.env.ADDON } });
+let msg1 = null; w1.once('message', (m) => { msg1 = m; });
+w1.once('exit', () => {
+  const trasSalir = leer();
+  fs.unlinkSync(flag);                                      // el driver ya deja desregistrar
+  const w2 = new Worker(codigo2, { eval: true, workerData: { addon: process.env.ADDON } });
+  let msg2 = null; w2.once('message', (m) => { msg2 = m; });
+  w2.once('exit', () => console.log('RESULTADO:' + JSON.stringify({ msg1, msg2, trasSalir, trasReintento: leer() })));
+});
+`;
+
+test('V32-cierre dlclose: al salir el ultimo Worker con un registro pinned huerfano, el .node sigue mapeado y el siguiente Worker reintenta', () => {
+  const { resultado, status } = correrConDriverFalso<{
+    msg1: { devOk: boolean; regOk: boolean; diag: { bibliotecaFijada: boolean; registrosHost: number } };
+    msg2: { antes: { bibliotecaFijada: boolean; registrosHuerfanos: number; registrosHost: number; reintentosHuerfanos: number; dispositivosHuerfanos: number };
+            despues: { registrosHost: number; reintentosHuerfanos: number }; nuevoOk: boolean; cierre: { ok: boolean } };
+    trasSalir: string[]; trasReintento: string[];
+  }>(SCRIPT_ULTIMO_WORKER, { env: { FAKE_PROBE_MAGIC: '1' } });
+  assert.equal(status, 0);
+  assert.deepEqual([resultado.msg1.devOk, resultado.msg1.regOk, resultado.msg1.diag.bibliotecaFijada], [true, true, true]);
+  // Al salir el Worker 1 el driver rechazo el desregistro y NO se libero el contexto primario.
+  assert.ok(resultado.trasSalir.includes('hostUnregister FAIL'), resultado.trasSalir.join('|'));
+  assert.equal(resultado.trasSalir.filter((l) => l.startsWith('ctxRelease')).length, 0);
+  // El Worker 2 (otro Environment) ve el registro huerfano del Worker 1: la tabla estatica NO se destruyo con el dlclose.
+  const { antes, despues } = resultado.msg2;
+  assert.equal(antes.bibliotecaFijada, true);
+  assert.equal(antes.registrosHuerfanos, 1, 'el registro huerfano sobrevivio al dlclose del ultimo Worker');
+  assert.equal(antes.dispositivosHuerfanos, 1);
+  assert.equal(antes.reintentosHuerfanos, 0);
+  // Al abrir el dispositivo el barrido reintenta DE VERDAD el desregistro, con el respaldo intacto (marca 0xAB = 171).
+  assert.ok(despues.reintentosHuerfanos > 0, `reintentos=${despues.reintentosHuerfanos}`);
+  assert.equal(despues.registrosHost, 0);
+  const iFail = resultado.trasReintento.indexOf('hostUnregister FAIL');
+  const iMarca = resultado.trasReintento.indexOf('hostUnregister magic=171');
+  assert.ok(iFail >= 0 && iMarca > iFail, resultado.trasReintento.join('|'));
+  assert.ok(resultado.trasReintento.indexOf('ctxRelease') > iMarca, 'el contexto del propietario se libera solo tras desregistrar con exito');
+  assert.equal(resultado.msg2.nuevoOk, true); assert.equal(resultado.msg2.cierre.ok, true);
+});
+
+// ---- Hallazgo 2: publicacion exclusiva por evento, vista inmutable, copia parcial coherente ----
+test('residencia: tabla() devuelve una copia congelada; mutarla no altera el estado interno', () => {
+  const { disp, eventos } = dispositivoFalso();
+  const residencia = new ResidenciaVram(disp);
+  const definida = residencia.definirTabla('i', 16);
+  assert.equal(Object.isFrozen(definida), true);
+  const vista = residencia.tabla('i');
+  assert.equal(Object.isFrozen(vista), true);
+  assert.equal(Object.isFrozen(vista.rangosSuciosPendientes), true);
+  assert.notEqual(vista, residencia.tabla('i'), 'cada llamada entrega una copia nueva');
+  const mutable = vista as unknown as Record<string, unknown>;
+  assert.throws(() => { mutable.versionSubida = 99; }, TypeError);
+  assert.throws(() => { mutable.vramId = 1; }, TypeError);
+  assert.throws(() => { (vista.rangosSuciosPendientes as unknown as unknown[]).push({ inicio: 0, fin: 1 }); }, TypeError);
+  assert.equal(residencia.tabla('i').versionSubida, -1);
+  assert.equal(residencia.estaSucia('i', 99), true);
+  // Una copia tomada antes de confirmar NO cambia retroactivamente (es una foto), la nueva si.
+  const antes = residencia.tabla('i');
+  const r = residencia.subirSiSucia('i', 4, new Uint8Array(16), stagingFalso(), 0, 0);
+  for (const e of eventos.values()) e.completo = true;
+  assert.equal(residencia.confirmar(r.ticket!), true);
+  assert.equal(antes.versionSubida, -1);
+  assert.equal(residencia.tabla('i').versionSubida, 4);
+});
+
+test('residencia: ya no existe publicacion directa de versionSubida; solo confirmar el evento ligado la publica', () => {
+  const { disp, eventos } = dispositivoFalso();
+  const residencia = new ResidenciaVram(disp);
+  residencia.definirTabla('d', 8);
+  assert.equal((residencia as unknown as Record<string, unknown>).marcarVersionSubida, undefined);
+  for (const metodo of Object.getOwnPropertyNames(Object.getPrototypeOf(residencia))) {
+    assert.ok(!/marcar|publicar|fijarVersion/i.test(metodo), `metodo publico sospechoso: ${metodo}`);
+  }
+  // Ni mutando la vista, ni con un evento sin completar: la version sigue sin publicarse.
+  assert.throws(() => { (residencia.tabla('d') as unknown as Record<string, unknown>).versionSubida = 3; }, TypeError);
+  const tk = residencia.subirSiSucia('d', 3, new Uint8Array(8), stagingFalso(), 0, 0).ticket!;
+  assert.equal(residencia.confirmar(tk), false);
+  assert.equal(residencia.tabla('d').versionSubida, -1);
+  for (const e of eventos.values()) e.completo = true;
+  assert.equal(residencia.confirmar(tk), true);
+  assert.equal(residencia.tabla('d').versionSubida, 3);
+});
+
+test('residencia: una copia parcial invalida la version completa previa (al encolarse y tras confirmar)', () => {
+  const { disp, eventos } = dispositivoFalso();
+  const residencia = new ResidenciaVram(disp);
+  residencia.definirTabla('c', 16);
+  // 1) subida completa v5 confirmada: es la version vigente.
+  const completa = residencia.subirSiSucia('c', 5, new Uint8Array(16), stagingFalso(), 0, 0).ticket!;
+  for (const e of eventos.values()) e.completo = true;
+  assert.equal(residencia.confirmar(completa), true);
+  assert.equal(residencia.tabla('c').versionSubida, 5);
+  assert.equal(residencia.estaSucia('c', 5), false);
+  // 2) copia PARCIAL de la v6: parte de los bytes de VRAM cambia; la v5 completa ya no es vigente.
+  for (const e of eventos.values()) e.completo = false;
+  const parcial = residencia.subirSiSucia('c', 6, new Uint8Array(4), stagingFalso(), 1, 0).ticket!;
+  assert.equal(residencia.tabla('c').versionSubida, -1, 'invalidada en cuanto la copia parcial queda encolada');
+  for (const e of eventos.values()) e.completo = true;
+  assert.equal(residencia.confirmar(parcial), true);
+  const tras = residencia.tabla('c');
+  assert.equal(tras.versionSubida, -1, 'tras confirmar la copia parcial la v5 completa NO figura como vigente');
+  assert.equal(residencia.estaSucia('c', 5), true);
+  assert.equal(residencia.estaSucia('c', 6), true);
+  assert.deepEqual(tras.rangosSuciosPendientes, [{ inicio: 4, fin: 16 }]);
+  // 3) una subida completa posterior restablece la version vigente.
+  const completa2 = residencia.subirSiSucia('c', 7, new Uint8Array(16), stagingFalso(), 0, 0).ticket!;
+  for (const e of eventos.values()) e.completo = true;
+  assert.equal(residencia.confirmar(completa2), true);
+  assert.equal(residencia.tabla('c').versionSubida, 7);
+  assert.deepEqual(residencia.tabla('c').rangosSuciosPendientes, []);
 });

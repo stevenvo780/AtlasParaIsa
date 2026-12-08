@@ -8,7 +8,17 @@
 import type { DispositivoGpu } from './dispositivo.js';
 import type { StagingDoble } from './staging.js';
 
+/** Vista inmutable (copia congelada) de una tabla residente: mutarla no altera el estado interno. */
 export interface TablaResidente {
+  readonly nombre: string;
+  readonly vramId: number;
+  readonly bytes: number;
+  /** Version completa vigente en VRAM; -1 si no hay ninguna (nunca subida o invalidada por una copia parcial). */
+  readonly versionSubida: number;
+  readonly versionPendiente: number | null;
+  readonly rangosSuciosPendientes: readonly { readonly inicio: number; readonly fin: number }[];
+}
+interface TablaInterna {
   nombre: string;
   vramId: number;
   bytes: number;
@@ -58,7 +68,7 @@ export interface ResultadoSubida {
 
 export class ResidenciaVram {
   readonly #dispositivo: DispositivoGpu;
-  readonly #tablas = new Map<string, TablaResidente>();
+  readonly #tablas = new Map<string, TablaInterna>();
   readonly #tickets = new Map<symbol, TicketInterno>();
   readonly #pendientePorTabla = new Map<string, symbol>();
   readonly #buferesOcupados = new Set<number>();
@@ -73,21 +83,30 @@ export class ResidenciaVram {
     if (this.#tablas.has(nombre)) throw new Error(`tabla residente duplicada: ${nombre}`);
     const seg = this.#dispositivo.asignarVramSegura(bytes);
     if (!seg.ok) throw new Error(`GPU ${seg.error.nombre} (${seg.error.codigo}): ${seg.error.mensaje}`);
-    const tabla: TablaResidente = { nombre, vramId: seg.vramId, bytes, versionSubida: -1, versionPendiente: null, rangosSuciosPendientes: [] };
+    const tabla: TablaInterna = { nombre, vramId: seg.vramId, bytes, versionSubida: -1, versionPendiente: null, rangosSuciosPendientes: [] };
     this.#tablas.set(nombre, tabla);
-    return tabla;
+    return this.#vista(tabla);
   }
   definirTablaSegura(nombre: string, bytes: number): { ok: true; tabla: TablaResidente } | { ok: false; error: { nombre: string; mensaje: string } } {
     try { return { ok: true, tabla: this.definirTabla(nombre, bytes) }; } catch (e) { return { ok: false, error: { nombre: 'OOM_O_ERROR', mensaje: e instanceof Error ? e.message : String(e) } }; }
   }
-  tabla(nombre: string): TablaResidente {
+  /** Copia congelada del estado de la tabla; el llamador nunca recibe el objeto interno. */
+  tabla(nombre: string): TablaResidente { return this.#vista(this.#interna(nombre)); }
+  nombres(): string[] { return [...this.#tablas.keys()]; }
+  estaSucia(nombre: string, versionActual: number): boolean { return this.#interna(nombre).versionSubida !== versionActual; }
+  // `versionSubida` solo la publica #publicar, tras confirmar el evento CUDA ligado a una subida completa:
+  // no existe ninguna API publica para fijarla a mano.
+  #interna(nombre: string): TablaInterna {
     const t = this.#tablas.get(nombre);
     if (t === undefined) throw new Error(`tabla residente desconocida: ${nombre}`);
     return t;
   }
-  nombres(): string[] { return [...this.#tablas.keys()]; }
-  estaSucia(nombre: string, versionActual: number): boolean { return this.tabla(nombre).versionSubida !== versionActual; }
-  marcarVersionSubida(nombre: string, version: number): void { this.tabla(nombre).versionSubida = version; }
+  #vista(t: TablaInterna): TablaResidente {
+    return Object.freeze({
+      nombre: t.nombre, vramId: t.vramId, bytes: t.bytes, versionSubida: t.versionSubida, versionPendiente: t.versionPendiente,
+      rangosSuciosPendientes: Object.freeze(t.rangosSuciosPendientes.map((r) => Object.freeze({ inicio: r.inicio, fin: r.fin }))),
+    });
+  }
   /** Token de la subida pendiente de la tabla, o null. */
   ticketPendiente(nombre: string): TokenSubida | null {
     const id = this.#pendientePorTabla.get(nombre);
@@ -119,7 +138,12 @@ export class ResidenciaVram {
     const tabla = this.#tablas.get(t.tabla);
     if (tabla === undefined) return false;
     if (t.completa) { tabla.versionSubida = t.version; tabla.rangosSuciosPendientes = []; }
-    else { tabla.rangosSuciosPendientes = [{ inicio: t.bytes, fin: tabla.bytes }]; }
+    else {
+      // Una copia parcial ya mutó parte de los bytes en VRAM: la version completa anterior deja de ser vigente
+      // hasta que otra subida completa se confirme.
+      if (t.version !== tabla.versionSubida) tabla.versionSubida = -1;
+      tabla.rangosSuciosPendientes = [{ inicio: t.bytes, fin: tabla.bytes }];
+    }
     tabla.versionPendiente = null;
     t.confirmado = true;
     this.#tickets.delete(t.token.id);
@@ -161,7 +185,7 @@ export class ResidenciaVram {
     bufer: 0 | 1,
     streamId = 0,
   ): ResultadoSubida {
-    const t = this.tabla(nombre);
+    const t = this.#interna(nombre);
     if (this.#pendientePorTabla.has(nombre)) {
       return { ok: false, nombre: 'SUBIDA_PENDIENTE', mensaje: `la tabla ${nombre} ya tiene una subida pendiente sin confirmar`, subida: false, bytes: 0 };
     }
@@ -181,6 +205,9 @@ export class ResidenciaVram {
       this.#eventosLibres.push(evId); // nada se encolo: el evento sigue sin grabar y es reutilizable
       throw e;
     }
+    // Desde que una copia PARCIAL esta encolada, los bytes de la tabla pueden ser una mezcla: la version completa
+    // previa ya no se puede dar por vigente (ni mientras la copia vuela, ni si luego falla grabar su evento).
+    if (datos.byteLength < t.bytes) t.versionSubida = -1;
     try {
       this.#dispositivo.grabarEvento(evId, streamId);
     } catch (e) {

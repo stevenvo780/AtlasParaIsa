@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -481,4 +483,187 @@ test('V32-cierre validacion PTX estricta (autoridad en un driver sin cuFuncGetPa
     if (c.esperado === 'ok') { assert.equal(r.ok, true, c.clave); assert.equal(r.abiDriver, false, `${c.clave}: sin cuFuncGetParamInfo la validacion PTX es la autoridad`); }
     else { assert.equal(r.ok, false, c.clave); assert.equal(r.nombre, c.esperado, c.clave); }
   });
+});
+
+// ---- Hallazgo 3: barrera de ABI de V8 (compilacion y carga) ----
+const SCRIPT_ABI_V8 = `
+const spoof = process.env.SPOOF;
+if (spoof === 'modules') Object.defineProperty(process.versions, 'modules', { value: '1', configurable: true });
+if (spoof === 'v8') Object.defineProperty(process.versions, 'v8', { value: '1.0.0-node.1', configurable: true });
+const addon = require(process.env.ADDON);
+const r = { tras_init: addon.diagnostico() };
+const dev = addon.abrirDispositivo(0, 0);
+const sab = new SharedArrayBuffer(3 * 4096 + 8192);
+const al = addon.alineacionSab(sab, 4096);
+r.alineacion = al.ok ? 'ok' : al.nombre;
+const off = al.ok ? al.offset : 0;
+const reg = addon.registrarHost(sab, off, 4096, dev.devId);
+r.registrar = reg.ok ? 'ok' : reg.nombre;
+if (reg.ok) addon.desregistrarHost(reg.regId);
+r.tras_uso = addon.diagnostico();
+addon.cerrarDispositivo(dev.devId);
+console.log('RESULTADO:' + JSON.stringify(r));
+`;
+type SalidaAbi = { tras_init: { puenteV8Ok: boolean; accesosV8: number }; tras_uso: { puenteV8Ok: boolean; accesosV8: number }; alineacion: string; registrar: string };
+
+test('V32-cierre barrera de ABI V8: con ABI coincidente el puente funciona; con modules/v8 distintos NINGUN handle V8 se toca', () => {
+  const sano = correrConDriverFalso<SalidaAbi>(SCRIPT_ABI_V8);
+  assert.equal(sano.status, 0);
+  assert.equal(sano.resultado.tras_init.puenteV8Ok, true);
+  assert.ok(sano.resultado.tras_init.accesosV8 >= 2, 'el puente se verifica tras pasar la barrera');
+  assert.equal(sano.resultado.registrar, 'ok');
+  for (const spoof of ['modules', 'v8']) {
+    const roto = correrConDriverFalso<SalidaAbi>(SCRIPT_ABI_V8, { env: { SPOOF: spoof } });
+    assert.equal(roto.status, 0, spoof);
+    assert.equal(roto.resultado.tras_init.puenteV8Ok, false, `${spoof}: el puente V8 queda cerrado en Init`);
+    assert.equal(roto.resultado.tras_init.accesosV8, 0, `${spoof}: ningun handle V8 tocado durante Init`);
+    assert.equal(roto.resultado.registrar, 'ARGUMENTO_INVALIDO', spoof);
+    assert.equal(roto.resultado.tras_uso.accesosV8, 0, `${spoof}: ni alineacionSab ni registrarHost tocan V8`);
+    assert.equal(roto.resultado.tras_uso.puenteV8Ok, false);
+  }
+});
+
+test('V32-cierre compilar-addon.sh: falla si los headers no son del ABI del node activo y elige el include coherente', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'atlas-abi-'));
+  try {
+    const falsos = join(dir, 'include-falso'); mkdirSync(falsos);
+    writeFileSync(join(falsos, 'node_version.h'), '#define NODE_MODULE_VERSION 1\n');
+    const salida = join(dir, 'no-debe-existir.node');
+    const mal = spawnSync('bash', ['scripts/gpu/compilar-addon.sh'], { cwd: RAIZ, encoding: 'utf8', env: { ...process.env, NODE_INCLUDE_DIR: falsos, CARTA_ADDON_OUT: salida } });
+    assert.notEqual(mal.status, 0);
+    assert.match(mal.stderr, /ABI incompatible/);
+    assert.equal(existsSync(salida), false, 'no se produce ningun binario con un ABI incoherente');
+    const inexistente = spawnSync('bash', ['scripts/gpu/compilar-addon.sh'], { cwd: RAIZ, encoding: 'utf8', env: { ...process.env, NODE_INCLUDE_DIR: join(dir, 'nada'), CARTA_ADDON_OUT: salida } });
+    assert.notEqual(inexistente.status, 0);
+    assert.match(inexistente.stderr, /node_version\.h/);
+    const bien = spawnSync('bash', ['scripts/gpu/compilar-addon.sh'], { cwd: RAIZ, encoding: 'utf8', env: { ...process.env, CARTA_ADDON_OUT: salida } });
+    assert.equal(bien.status, 0, bien.stderr);
+    assert.match(bien.stdout, new RegExp(`ABI node ${process.versions.modules}`));
+    assert.equal(existsSync(salida), true);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---- Hallazgo 4: hook de cierre por tandas, sin asignaciones dinamicas, con >32 respaldos ----
+const SCRIPT_HOOK_TANDAS = `
+const { Worker } = require('node:worker_threads');
+const fs = require('node:fs');
+const addon = require(process.env.ADDON);             // el principal mantiene el addon cargado para leer el diagnostico
+const flag = process.env.FAKE_CUDA_DIR + '/fail_unregister';
+const leer = () => fs.readFileSync(process.env.FAKE_CUDA_LOG, 'utf8').split('\\n').filter(Boolean);
+const N = 70;                                          // > 2 tandas de 32 respaldos
+const codigo = \`
+const { parentPort, workerData } = require('node:worker_threads');
+const addon = require(workerData.addon);
+const dev = addon.abrirDispositivo(0, 0);
+const sab = new SharedArrayBuffer((workerData.n + 2) * 4096);
+const off = addon.alineacionSab(sab, 4096).offset;
+let ok = 0; for (let i = 0; i < workerData.n; i++) if (addon.registrarHost(sab, off + i * 4096, 4096, dev.devId).ok) ok++;
+parentPort.postMessage({ registrados: ok });
+\`;
+const lanzar = () => new Promise((resolve) => { const w = new Worker(codigo, { eval: true, workerData: { addon: process.env.ADDON, n: N } }); let m = null; w.once('message', (x) => { m = x; }); w.once('exit', () => resolve(m)); });
+(async () => {
+  const r = {};
+  // A) el driver deja desregistrar: el hook libera los 70 respaldos en tandas.
+  r.a = await lanzar(); r.aDiag = addon.diagnostico(); r.aLog = leer().filter((l) => l === 'hostUnregister').length;
+  // B) el driver rechaza: los 70 quedan huerfanos con su respaldo (ninguno se pierde).
+  fs.writeFileSync(flag, '');
+  r.b = await lanzar(); r.bDiag = addon.diagnostico();
+  fs.unlinkSync(flag);
+  // C) el siguiente open reintenta los 70 huerfanos por tandas.
+  const dev = addon.abrirDispositivo(0, 0); r.cDiag = addon.diagnostico(); addon.cerrarDispositivo(dev.devId);
+  r.total = leer().filter((l) => l === 'hostUnregister').length;
+  console.log('RESULTADO:' + JSON.stringify(r));
+})();
+`;
+
+test('V32-cierre hook de cierre sin asignaciones: 70 respaldos se liberan por tandas de 32 y los huerfanos se conservan y reintentan', () => {
+  type D = { registrosHost: number; registrosHuerfanos: number; reintentosHuerfanos: number; dispositivosHuerfanos: number };
+  const { resultado, status } = correrConDriverFalso<{ a: { registrados: number }; aDiag: D; aLog: number; b: { registrados: number }; bDiag: D; cDiag: D; total: number }>(SCRIPT_HOOK_TANDAS);
+  assert.equal(status, 0);
+  assert.equal(resultado.a.registrados, 70);
+  assert.equal(resultado.aDiag.registrosHost, 0, 'el hook libero los 70 registros');
+  assert.equal(resultado.aLog, 70, 'cada registro se desregistro exactamente una vez');
+  assert.equal(resultado.b.registrados, 70);
+  assert.equal(resultado.bDiag.registrosHost, 70); assert.equal(resultado.bDiag.registrosHuerfanos, 70);
+  assert.equal(resultado.bDiag.dispositivosHuerfanos, 1);
+  assert.equal(resultado.cDiag.registrosHost, 0); assert.equal(resultado.cDiag.dispositivosHuerfanos, 0);
+  assert.ok(resultado.cDiag.reintentosHuerfanos >= 70, `reintentos=${resultado.cDiag.reintentosHuerfanos}`);
+  assert.equal(resultado.total, 140, '70 del caso A + 70 reintentados del caso C; los 70 intentos fallidos de B no cuentan como exito');
+});
+
+test('V32-cierre el hook de cierre no usa reserve ni std::vector (la asignacion dinamica no puede lanzar bad_alloc)', () => {
+  const fuente = readFileSync(join(RAIZ, 'native/atlas-gpu/addon.cc'), 'utf8');
+  const ini = fuente.indexOf('bool barrerHostLocked'); const fin = fuente.indexOf('// Libera recursos de un dispositivo');
+  assert.ok(ini > 0 && fin > ini);
+  const bloque = fuente.slice(ini, fin);
+  assert.doesNotMatch(bloque, /reserve\s*\(|std::vector|std::string\s+\w+\s*[=;(]|new\s+\w|push_back|make_shared/, 'sin asignaciones dinamicas en el barrido del hook');
+  assert.match(bloque, /Lote lote\[kTamLote\]/);
+});
+
+// ---- Hallazgo 5: el rollback de cargarPtx conserva el modulo si falla cuModuleUnload ----
+const SCRIPT_ROLLBACK_UNLOAD = `
+const fs = require('node:fs');
+const addon = require(process.env.ADDON);
+const ctl = process.env.FAKE_CUDA_DIR;
+const ptx = Buffer.from(process.env.PTX_B64, 'base64').toString('utf8');
+const fns = JSON.parse(process.env.FNS);
+const dev = addon.abrirDispositivo(0, 0);
+const r = {};
+if (process.env.SIN_FAIL_UNLOAD !== '1') fs.writeFileSync(ctl + '/fail_unload', '');
+const x = addon.cargarPtx(dev.devId, ptx, fns);                  // falla en la 2.a funcion -> rollback con cuModuleUnload fallando
+r.carga = { ok: x.ok, nombre: x.nombre };
+r.diag1 = addon.diagnostico();
+let usables = 0; for (let id = 1; id <= 60; id++) { const l = addon.lanzarKernel1D(dev.devId, id, 1, 1, 0, []); if (l.nombre !== 'FUNCION_NO_EXISTE') usables++; }
+r.fnUsables = usables;
+const c1 = addon.cerrarDispositivo(dev.devId);                   // el cierre reintenta la descarga: sigue fallando
+r.c1 = { ok: c1.ok, nombre: c1.nombre };
+r.diag2 = addon.diagnostico();
+if (fs.existsSync(ctl + '/fail_unload')) fs.unlinkSync(ctl + '/fail_unload');   // el driver se recupera
+const c2 = addon.cerrarDispositivo(dev.devId);
+r.c2 = { ok: c2.ok };
+r.diag3 = addon.diagnostico();
+console.log('RESULTADO:' + JSON.stringify(r));
+`;
+type SalidaRollback = {
+  carga: { ok: boolean; nombre?: string }; fnUsables: number; c1: { ok: boolean; nombre?: string }; c2: { ok: boolean };
+  diag1: { modulos: number; modulosPendientes: number }; diag2: { modulos: number }; diag3: { modulos: number; dispositivos: number };
+};
+
+test('V32-cierre rollback de cargarPtx con cuModuleUnload fallando: ninguna funcion usable, el modulo se conserva y el cierre reintenta la descarga', () => {
+  const { resultado, log, status } = correrConDriverFalso<SalidaRollback>(SCRIPT_ROLLBACK_UNLOAD, {
+    env: { PTX_B64: b64(PTX_DOS), FNS: FNS_DOS, FAKE_PARAMS: 'k1:8,4;k2:8', FAKE_FAIL_GETFUNC_AT: '2' },
+  });
+  assert.equal(status, 0);
+  assert.deepEqual(resultado.carga, { ok: false, nombre: 'FAKE_ERROR_500' });
+  assert.equal(resultado.fnUsables, 0, 'ninguna funcion del modulo fallido queda usable');
+  assert.equal(resultado.diag1.modulos, 1, 'el modulo NO se pierde: sigue en la tabla');
+  assert.equal(resultado.diag1.modulosPendientes, 1);
+  // Cierre con el driver aun fallando: ok:false, el dispositivo y el modulo se conservan.
+  assert.deepEqual(resultado.c1, { ok: false, nombre: 'FAKE_ERROR_999' });
+  assert.equal(resultado.diag2.modulos, 1);
+  // Recuperado el driver: el cierre reintenta cuModuleUnload, lo consigue y recien entonces libera el dispositivo.
+  assert.deepEqual(resultado.c2, { ok: true });
+  assert.equal(resultado.diag3.modulos, 0); assert.equal(resultado.diag3.dispositivos, 0);
+  assert.equal(cuenta(log, 'moduleLoad'), 1);
+  assert.equal(cuenta(log, 'moduleUnload FAIL'), 2, 'rollback + 1.er cierre');
+  assert.equal(cuenta(log, 'moduleUnload'), 1, 'la descarga reintentada por el 2.o cierre');
+  assert.ok(log.indexOf('ctxRelease') > log.lastIndexOf('moduleUnload'), 'el contexto se libera solo tras descargar el modulo');
+});
+
+test('V32-cierre rollback de cargarPtx con cuCtxSetCurrent fallando: el modulo no se descarga a ciegas, se conserva y el cierre lo descarga', () => {
+  // Llamadas a cuCtxSetCurrent: 1 = abrirDispositivo, 2 = cargarPtx, 3 = el rollback.
+  const { resultado, log, status } = correrConDriverFalso<SalidaRollback>(SCRIPT_ROLLBACK_UNLOAD, {
+    env: { PTX_B64: b64(PTX_DOS), FNS: FNS_DOS, FAKE_PARAMS: 'k1:8,4;k2:8', FAKE_FAIL_GETFUNC_AT: '2', FAKE_FAIL_SETCURRENT_AT: '3', SIN_FAIL_UNLOAD: '1' },
+  });
+  assert.equal(status, 0);
+  assert.equal(resultado.carga.ok, false);
+  assert.equal(resultado.fnUsables, 0);
+  assert.equal(resultado.diag1.modulos, 1); assert.equal(resultado.diag1.modulosPendientes, 1);
+  assert.ok(log.includes('ctxSetCurrent FAIL'), log.join('|'));
+  assert.equal(cuenta(log, 'moduleUnload') >= 1, true);
+  // Sin descarga a ciegas en el rollback: la unica descarga ocurre al cerrar (c1), y ya tiene exito.
+  assert.deepEqual(resultado.c1, { ok: true });
+  assert.equal(resultado.diag2.modulos, 0);
+  assert.equal(cuenta(log, 'moduleUnload'), 1);
+  assert.ok(log.indexOf('ctxSetCurrent FAIL') < log.indexOf('moduleUnload'));
 });

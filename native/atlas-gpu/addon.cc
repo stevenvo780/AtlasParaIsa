@@ -31,7 +31,10 @@ namespace {
 CudaApi g_api;
 std::mutex g_mutex;
 std::atomic<bool> g_puenteV8Roto{false};
+std::atomic<uint64_t> g_accesosV8{0};        // conversiones napi_value -> v8::Local (0 si la barrera de ABI cierra el puente)
+std::atomic<bool> g_bibliotecaFijada{false};  // este .node nunca se desmapea mientras viva el proceso
 uint64_t g_fallosCleanup = 0;
+uint64_t g_reintentosHuerfanos = 0;           // intentos de liberar un recurso que ya era huerfano (bajo g_mutex)
 uint64_t g_nextId = 1;
 bool g_loadFailed = false;
 std::string g_loadError;
@@ -45,7 +48,9 @@ struct HostReg { void* ptr; size_t bytes; std::shared_ptr<v8::BackingStore> back
 struct VramBuf { uint64_t devId; CUdeviceptr ptr; size_t bytes; napi_env ownerEnv; };
 struct StreamRec { uint64_t devId; CUstream stream; napi_env ownerEnv; };
 struct EventRec { uint64_t devId; CUevent event; napi_env ownerEnv; };
-struct ModuleRec { uint64_t devId; CUmodule module; napi_env ownerEnv; };
+// pendiente: el rollback de cargarPtx no pudo descargar el modulo; se conserva (nadie puede alcanzarlo por JS)
+// hasta que cerrarDispositivo o el cierre del entorno consigan cuModuleUnload.
+struct ModuleRec { uint64_t devId; CUmodule module; napi_env ownerEnv; bool pendiente = false; };
 struct FuncRec { uint64_t devId; uint64_t modId; CUfunction fn; std::string nombre; std::vector<ArgTipo> firma; bool tieneFirma; napi_env ownerEnv; };
 std::map<uint64_t, DeviceCtx> g_devices;
 std::map<uint64_t, HostReg> g_hostRegs;
@@ -114,7 +119,21 @@ bool getStr(napi_env env, napi_value v, std::string& out) {
 // internamente (un napi_value ES un handle de v8::Local). Se verifica al cargar.
 v8::Local<v8::Value> aV8(napi_value v) {
   static_assert(sizeof(v8::Local<v8::Value>) == sizeof(napi_value), "puente V8 incompatible");
+  g_accesosV8.fetch_add(1);
   v8::Local<v8::Value> l; std::memcpy(static_cast<void*>(&l), &v, sizeof(v)); return l;
+}
+// El addon mantiene SIEMPRE una referencia propia a su biblioteca: si el ultimo Worker que la cargo sale y Node
+// hace dlclose, las tablas estaticas (g_hostRegs con sus shared_ptr<BackingStore>, dispositivos huerfanos...)
+// siguen vivas para que el siguiente entorno reintente el desregistro. Sin esto, la biblioteca se desmapearia con
+// la memoria aun registrada en CUDA (cuMemHostRegister) y el respaldo liberado bajo el driver.
+void marcadorBiblioteca() {}
+void fijarBiblioteca() noexcept {
+  if (g_bibliotecaFijada.load()) return;
+  Dl_info info; std::memset(&info, 0, sizeof(info));
+  if (dladdr(reinterpret_cast<void*>(&marcadorBiblioteca), &info) == 0 || info.dli_fname == nullptr) return;
+  // La referencia devuelta se retiene a proposito (nunca se dlclose): el contador no vuelve a 0.
+  void* h = dlopen(info.dli_fname, RTLD_NOW | RTLD_NODELETE);
+  if (h != nullptr) g_bibliotecaFijada.store(true);
 }
 bool verificarPuenteV8(napi_env env) {
   napi_value s = nullptr; if (napi_create_string_utf8(env, "puente", NAPI_AUTO_LENGTH, &s) != napi_ok || s == nullptr) return false;
@@ -283,16 +302,37 @@ bool hayRecursosDeDevLocked(uint64_t devId) {
   return false;
 }
 void ctxDeLocked(uint64_t devId) { auto dit = g_devices.find(devId); if (dit != g_devices.end()) g_api.cuCtxSetCurrent(dit->second.ctx); }
-// Limpieza de UN ownerEnv (y de los huerfanos si env == nullptr) bajo g_mutex. Lo que el driver
-// se niega a liberar NO se pierde: queda marcado huerfano (ownerEnv = nullptr) con su respaldo
+// Limpieza de UN ownerEnv (y de los huerfanos: ownerEnv == nullptr) bajo g_mutex, SIN asignar memoria dinamica:
+// recorre las tablas en sitio y no usa std::vector ni reserve(), de modo que no puede lanzar std::bad_alloc.
+// Lo que el driver se niega a liberar NO se pierde: queda marcado huerfano (ownerEnv = nullptr) con su respaldo
 // (shared_ptr<BackingStore>) y su contexto primario vivos, para reintentarlo en el siguiente barrido.
-// Los respaldos liberados se devuelven en `sueltos` para soltarlos FUERA de g_mutex.
-void limpiarRecursosDeEnvLocked(napi_env env, Sueltos& sueltos) noexcept {
+// Los respaldos liberados se entregan en `lote` (bufer fijo del llamador, en pila) para soltarlos FUERA de g_mutex.
+using Lote = std::shared_ptr<v8::BackingStore>;
+constexpr size_t kTamLote = 32;
+// Fase A: registros host (primero, porque un dispositivo no se libera con registros vivos). Visita los ids >= `desde`;
+// devuelve true si se detuvo con el lote lleno (quedan ids por visitar, el siguiente `desde` va actualizado).
+bool barrerHostLocked(napi_env env, Lote* lote, size_t cap, size_t& n, uint64_t& desde) noexcept {
   try {
     auto mio = [&](napi_env e) { return e == env || e == nullptr; };
-    sueltos.reserve(sueltos.size() + g_hostRegs.size());
+    for (auto it = g_hostRegs.lower_bound(desde); it != g_hostRegs.end();) {
+      if (n >= cap) { desde = it->first; return true; }
+      if (!mio(it->second.ownerEnv)) { ++it; continue; }
+      if (g_api.lib == nullptr) { lote[n++] = std::move(it->second.backing); it = g_hostRegs.erase(it); continue; }
+      if (it->second.ownerEnv == nullptr) g_reintentosHuerfanos++;
+      CUresult prep = prepararDesregistroLocked(it->second.devId, env);
+      if (prep != CUDA_SUCCESS) { g_fallosCleanup++; it->second.ownerEnv = nullptr; std::fprintf(stderr, "atlas-gpu cleanup: sincronizacion previa al desregistro fallo (%d), registro huerfano conservado con su respaldo y su dispositivo\n", static_cast<int>(prep)); ++it; continue; }
+      CUresult r = g_api.cuMemHostUnregister(it->second.ptr);
+      if (r != CUDA_SUCCESS) { g_fallosCleanup++; it->second.ownerEnv = nullptr; std::fprintf(stderr, "atlas-gpu cleanup: cuMemHostUnregister fallo (%d), registro huerfano conservado con su respaldo y su dispositivo\n", static_cast<int>(r)); ++it; continue; }
+      lote[n++] = std::move(it->second.backing); it = g_hostRegs.erase(it);
+    }
+  } catch (...) {}
+  return false;
+}
+// Fase B: todo lo que no es un registro host (los registros ya se barrieron enteros).
+void barrerRestoLocked(napi_env env) noexcept {
+  try {
+    auto mio = [&](napi_env e) { return e == env || e == nullptr; };
     if (g_api.lib == nullptr) {
-      for (auto it = g_hostRegs.begin(); it != g_hostRegs.end();) { if (mio(it->second.ownerEnv)) { sueltos.push_back(std::move(it->second.backing)); it = g_hostRegs.erase(it); } else ++it; }
       for (auto it = g_funcs.begin(); it != g_funcs.end();) { if (mio(it->second.ownerEnv)) it = g_funcs.erase(it); else ++it; }
       for (auto it = g_modules.begin(); it != g_modules.end();) { if (mio(it->second.ownerEnv)) it = g_modules.erase(it); else ++it; }
       for (auto it = g_streams.begin(); it != g_streams.end();) { if (mio(it->second.ownerEnv)) it = g_streams.erase(it); else ++it; }
@@ -301,32 +341,28 @@ void limpiarRecursosDeEnvLocked(napi_env env, Sueltos& sueltos) noexcept {
       for (auto it = g_devices.begin(); it != g_devices.end();) { if (mio(it->second.ownerEnv)) it = g_devices.erase(it); else ++it; }
       return;
     }
-    for (auto it = g_hostRegs.begin(); it != g_hostRegs.end();) {
-      if (!mio(it->second.ownerEnv)) { ++it; continue; }
-      CUresult prep = prepararDesregistroLocked(it->second.devId, env);
-      if (prep != CUDA_SUCCESS) { g_fallosCleanup++; it->second.ownerEnv = nullptr; std::fprintf(stderr, "atlas-gpu cleanup: sincronizacion previa al desregistro fallo (%d), registro huerfano conservado con su respaldo y su dispositivo\n", static_cast<int>(prep)); ++it; continue; }
-      CUresult r = g_api.cuMemHostUnregister(it->second.ptr);
-      if (r != CUDA_SUCCESS) { g_fallosCleanup++; it->second.ownerEnv = nullptr; std::fprintf(stderr, "atlas-gpu cleanup: cuMemHostUnregister fallo (%d), registro huerfano conservado con su respaldo y su dispositivo\n", static_cast<int>(r)); ++it; continue; }
-      sueltos.push_back(std::move(it->second.backing)); it = g_hostRegs.erase(it);
-    }
     for (auto it = g_funcs.begin(); it != g_funcs.end();) { if (mio(it->second.ownerEnv)) it = g_funcs.erase(it); else ++it; }
     for (auto it = g_modules.begin(); it != g_modules.end();) {
       if (!mio(it->second.ownerEnv)) { ++it; continue; }
+      if (it->second.ownerEnv == nullptr || it->second.pendiente) g_reintentosHuerfanos++;
       ctxDeLocked(it->second.devId);
       if (g_api.cuModuleUnload(it->second.module) == CUDA_SUCCESS) it = g_modules.erase(it); else { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; }
     }
     for (auto it = g_streams.begin(); it != g_streams.end();) {
       if (!mio(it->second.ownerEnv)) { ++it; continue; }
+      if (it->second.ownerEnv == nullptr) g_reintentosHuerfanos++;
       ctxDeLocked(it->second.devId);
       if (g_api.cuStreamDestroy_v2(it->second.stream) == CUDA_SUCCESS) it = g_streams.erase(it); else { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; }
     }
     for (auto it = g_events.begin(); it != g_events.end();) {
       if (!mio(it->second.ownerEnv)) { ++it; continue; }
+      if (it->second.ownerEnv == nullptr) g_reintentosHuerfanos++;
       ctxDeLocked(it->second.devId);
       if (g_api.cuEventDestroy_v2(it->second.event) == CUDA_SUCCESS) it = g_events.erase(it); else { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; }
     }
     for (auto it = g_vram.begin(); it != g_vram.end();) {
       if (!mio(it->second.ownerEnv)) { ++it; continue; }
+      if (it->second.ownerEnv == nullptr) g_reintentosHuerfanos++;
       ctxDeLocked(it->second.devId);
       if (g_api.cuMemFree_v2(it->second.ptr) == CUDA_SUCCESS) it = g_vram.erase(it); else { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; }
     }
@@ -334,19 +370,27 @@ void limpiarRecursosDeEnvLocked(napi_env env, Sueltos& sueltos) noexcept {
     for (auto it = g_devices.begin(); it != g_devices.end();) {
       if (!mio(it->second.ownerEnv)) { ++it; continue; }
       if (hayRecursosDeDevLocked(it->first)) { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; continue; }
+      if (it->second.ownerEnv == nullptr) g_reintentosHuerfanos++;
       CUresult r = g_api.cuDevicePrimaryCtxRelease_v2(it->second.dev);
       if (r != CUDA_SUCCESS) { g_fallosCleanup++; it->second.ownerEnv = nullptr; std::fprintf(stderr, "atlas-gpu cleanup: cuDevicePrimaryCtxRelease fallo (%d), dispositivo huerfano conservado\n", static_cast<int>(r)); ++it; continue; }
       it = g_devices.erase(it);
     }
   } catch (...) {}
 }
-// Hook de cierre del Environment (se registra con node::AddEnvironmentCleanupHook).
-void cleanupEnv(void* data) noexcept {
+// Barrido completo de `env` (+ huerfanos) por tandas: cada tanda toma g_mutex, llena un lote fijo de a lo sumo
+// kTamLote respaldos y lo suelta FUERA del candado al cerrar la iteracion. Cero asignaciones dinamicas.
+// Con g_api.lib cargada exige que el llamador NO tenga g_mutex.
+void barrerEntornoFueraDeLock(napi_env env) noexcept {
   try {
-    napi_env env = static_cast<napi_env>(data); Sueltos sueltos;
-    { std::lock_guard<std::mutex> lock(g_mutex); if (g_api.lib != nullptr) limpiarRecursosDeEnvLocked(nullptr, sueltos); limpiarRecursosDeEnvLocked(env, sueltos); }
+    uint64_t desde = 0; bool mas = true;
+    while (mas) {
+      Lote lote[kTamLote]; size_t n = 0;
+      { std::lock_guard<std::mutex> lock(g_mutex); mas = barrerHostLocked(env, lote, kTamLote, n, desde); if (!mas) barrerRestoLocked(env); }
+    }  // `lote` (los BackingStore) se destruye aqui, sin g_mutex
   } catch (...) {}
 }
+// Hook de cierre del Environment (se registra con napi_add_env_cleanup_hook).
+void cleanupEnv(void* data) noexcept { barrerEntornoFueraDeLock(static_cast<napi_env>(data)); }
 // Libera recursos de un dispositivo (bajo g_mutex). Host primero; false si algo falla y se conserva lo pendiente.
 bool releaseDeviceResourcesLocked(uint64_t devId, napi_env soloEnv, Sueltos& sueltos, ErrorCapturado& errOut) {
   auto dit = g_devices.find(devId); if (dit == g_devices.end()) { errOut = capNom(-11, "DISPOSITIVO_NO_ABIERTO", "devId desconocido"); return false; }
@@ -431,12 +475,14 @@ napi_value fnAbrir(napi_env env, napi_callback_info info) {
     int indice = static_cast<int>(indiceU); double pisoD = 0; bool tienePiso = false;
     if (argc >= 2 && argv[1] != nullptr) { napi_valuetype t = napi_undefined; napi_typeof(env, argv[1], &t); if (t != napi_undefined && t != napi_null) { if (!parseF64(env, argv[1], pisoD) || pisoD < 0) return errLit(env, -1, "ARGUMENTO_INVALIDO", "vramMinLibreBytes invalido"); tienePiso = true; } }
     (void)tienePiso;
-    ErrorCapturado err; uint64_t nuevoId = 0; size_t libre = 0, total = 0; bool insuficiente = false; Sueltos sueltos;
+    ErrorCapturado err; uint64_t nuevoId = 0; size_t libre = 0, total = 0; bool insuficiente = false;
+    { std::lock_guard<std::mutex> lock(g_mutex); ensureApiLocked(err); }
+    // Reintenta los recursos huerfanos que el driver no solto antes; los respaldos se sueltan fuera de g_mutex.
+    if (!err.presente) barrerEntornoFueraDeLock(nullptr);
+    if (!err.presente)
     {
       std::lock_guard<std::mutex> lock(g_mutex);
-      if (!ensureApiLocked(err)) {}
-      else {
-        limpiarRecursosDeEnvLocked(nullptr, sueltos);  // reintenta los recursos huerfanos que el driver no solto antes
+      {
         CUdevice dev = 0; CUresult r = g_api.cuDeviceGet(&dev, indice);
         if (r != CUDA_SUCCESS) err = capCuda(r);
         else {
@@ -515,6 +561,7 @@ napi_value fnRegistrarHost(napi_env env, napi_callback_info info) {
     { napi_valuetype t = napi_undefined; napi_typeof(env, argv[3], &t); if (t == napi_undefined || t == napi_null || !parseU64(env, argv[3], devId) || devId == 0) return errLit(env, -1, "ARGUMENTO_INVALIDO", "devId propietario explicito y valido requerido"); }
     // `rs.store` (shared_ptr<BackingStore>) es la PROPIEDAD nativa del respaldo: vive en el registro hasta que
     // cuMemHostUnregister confirme, incluso si el Isolate/Environment del Worker desaparece.
+    if (!g_bibliotecaFijada.load()) return errLit(env, -24, "BIBLIOTECA_NO_FIJADA", "el addon no pudo fijar su biblioteca: registrar memoria pinned no es seguro");
     ErrorCapturado err; uint64_t nuevoId = 0;
     {
       std::lock_guard<std::mutex> lock(g_mutex);
@@ -629,11 +676,21 @@ napi_value fnDestruirEvento(napi_env env, napi_callback_info info) {
 namespace {
 struct FnSpec { std::string nombre; std::vector<ArgTipo> firma; bool tieneFirma = false; };
 // Deshace (bajo g_mutex) un modulo ya registrado y todas sus funciones. Idempotente.
+// 1) Invalida YA todas las funciones del modulo (las insertadas y cualquier otra con ese modId): ninguna queda usable.
+// 2) El modulo solo se borra de g_modules si cuCtxSetCurrent Y cuModuleUnload tienen exito; si falla cualquiera de los
+//    dos se CONSERVA la entrada marcada `pendiente` (con su ownerEnv) para que cerrarDispositivo o el cierre del
+//    entorno reintenten cuModuleUnload y el handle del modulo no se pierda.
 void deshacerModuloLocked(uint64_t modId, const std::vector<uint64_t>& fnIds) noexcept {
   try {
     for (uint64_t id : fnIds) g_funcs.erase(id);
+    for (auto f = g_funcs.begin(); f != g_funcs.end();) { if (f->second.modId == modId) f = g_funcs.erase(f); else ++f; }
     auto mit = g_modules.find(modId);
-    if (mit != g_modules.end()) { ctxDeLocked(mit->second.devId); g_api.cuModuleUnload(mit->second.module); g_modules.erase(mit); }
+    if (mit == g_modules.end()) return;
+    CUresult c = setCurrentLocked(mit->second.devId);
+    CUresult u = c == CUDA_SUCCESS ? g_api.cuModuleUnload(mit->second.module) : c;
+    if (u == CUDA_SUCCESS) { g_modules.erase(mit); return; }
+    mit->second.pendiente = true; g_fallosCleanup++;
+    std::fprintf(stderr, "atlas-gpu rollback: no se pudo descargar el modulo %llu (%d), se conserva pendiente de descarga\n", static_cast<unsigned long long>(modId), static_cast<int>(u));
   } catch (...) {}
 }
 napi_value fnCargarPtx(napi_env env, napi_callback_info info) {
@@ -942,17 +999,60 @@ napi_value fnAutoprueba(napi_env env, napi_callback_info info) {
   } catch (...) { return errLit(env, -3, "EXCEPCION_NATIVA", "excepcion en autoprueba"); }
 }
 }  // namespace
+// Estado interno para diagnostico y pruebas: nunca expone punteros.
+napi_value fnDiagnostico(napi_env env, napi_callback_info) {
+  try {
+    uint64_t hostTot = 0, hostHuer = 0, modTot = 0, modPend = 0, modHuer = 0, devTot = 0, devHuer = 0, fallos = 0, reint = 0;
+    {
+      std::lock_guard<std::mutex> lock(g_mutex);
+      for (auto& kv : g_hostRegs) { hostTot++; if (kv.second.ownerEnv == nullptr) hostHuer++; }
+      for (auto& kv : g_modules) { modTot++; if (kv.second.pendiente) modPend++; if (kv.second.ownerEnv == nullptr) modHuer++; }
+      for (auto& kv : g_devices) { devTot++; if (kv.second.ownerEnv == nullptr) devHuer++; }
+      fallos = g_fallosCleanup; reint = g_reintentosHuerfanos;
+    }
+    napi_value o = okObj(env);
+    setBool(env, o, "puenteV8Ok", !g_puenteV8Roto.load()); setNum(env, o, "accesosV8", static_cast<double>(g_accesosV8.load()));
+    setBool(env, o, "bibliotecaFijada", g_bibliotecaFijada.load()); setNum(env, o, "fallosCleanup", static_cast<double>(fallos));
+    setNum(env, o, "reintentosHuerfanos", static_cast<double>(reint));
+    setNum(env, o, "registrosHost", static_cast<double>(hostTot)); setNum(env, o, "registrosHuerfanos", static_cast<double>(hostHuer));
+    setNum(env, o, "modulos", static_cast<double>(modTot)); setNum(env, o, "modulosPendientes", static_cast<double>(modPend)); setNum(env, o, "modulosHuerfanos", static_cast<double>(modHuer));
+    setNum(env, o, "dispositivos", static_cast<double>(devTot)); setNum(env, o, "dispositivosHuerfanos", static_cast<double>(devHuer));
+    return o;
+  } catch (...) { return errLit(env, -3, "EXCEPCION_NATIVA", "excepcion en diagnostico"); }
+}
+// Barrera de ABI de V8: se evalua en Init ANTES de cualquier acceso V8 (aV8 / memcpy de handles) y solo con
+// N-API pura. El addon se compila contra los headers de UN node; si el proceso en ejecucion tiene otro ABI
+// (NODE_MODULE_VERSION o version de V8 distintas) el puente V8 queda cerrado: ningun handle se reinterpreta jamas.
+bool abiV8Coincide(napi_env env) {
+  const napi_node_version* ver = nullptr;
+  if (napi_get_node_version(env, &ver) != napi_ok || ver == nullptr || ver->major != static_cast<uint32_t>(NODE_MAJOR_VERSION)) return false;
+  napi_value global = nullptr, process = nullptr, versions = nullptr, modV = nullptr, v8V = nullptr;
+  if (napi_get_global(env, &global) != napi_ok || global == nullptr) return false;
+  if (napi_get_named_property(env, global, "process", &process) != napi_ok || process == nullptr) return false;
+  if (napi_get_named_property(env, process, "versions", &versions) != napi_ok || versions == nullptr) return false;
+  if (napi_get_named_property(env, versions, "modules", &modV) != napi_ok || napi_get_named_property(env, versions, "v8", &v8V) != napi_ok) return false;
+  std::string modulos, v8s;
+  if (!getStr(env, modV, modulos) || !getStr(env, v8V, v8s)) return false;
+  if (modulos != std::to_string(static_cast<int>(NODE_MODULE_VERSION))) return false;
+  const std::string prefijoV8 = std::to_string(static_cast<int>(V8_MAJOR_VERSION)) + "." + std::to_string(static_cast<int>(V8_MINOR_VERSION)) + ".";
+  return v8s.compare(0, prefijoV8.size(), prefijoV8) == 0;
+}
 #define EXPORT_FN(name, fn) do { napi_value f = nullptr; napi_create_function(env, name, NAPI_AUTO_LENGTH, fn, nullptr, &f); napi_set_named_property(env, exports, name, f); } while (0)
 napi_value initAddon(napi_env env, napi_value exports) {
-  if (!verificarPuenteV8(env)) g_puenteV8Roto.store(true);
-  node::AddEnvironmentCleanupHook(v8::Isolate::GetCurrent(), cleanupEnv, static_cast<void*>(env));
+  fijarBiblioteca();
+  // 1.o la barrera de ABI (N-API pura); solo si pasa se toca por primera vez un handle V8.
+  if (!abiV8Coincide(env)) g_puenteV8Roto.store(true);
+  else if (!verificarPuenteV8(env)) g_puenteV8Roto.store(true);
+  { bool pend = false; napi_is_exception_pending(env, &pend); if (pend) { napi_value ex = nullptr; napi_get_and_clear_last_exception(env, &ex); g_puenteV8Roto.store(true); } }
+  // Hook de limpieza por N-API pura (no requiere Isolate de V8).
+  napi_add_env_cleanup_hook(env, cleanupEnv, static_cast<void*>(env));
   EXPORT_FN("disponible", fnDisponible); EXPORT_FN("listarDispositivos", fnListar); EXPORT_FN("abrirDispositivo", fnAbrir); EXPORT_FN("cerrarDispositivo", fnCerrar);
   EXPORT_FN("alineacionSab", fnAlineacionSab); EXPORT_FN("registrarHost", fnRegistrarHost); EXPORT_FN("desregistrarHost", fnDesregistrarHost);
   EXPORT_FN("asignarVram", fnAsignarVram); EXPORT_FN("liberarVram", fnLiberarVram); EXPORT_FN("crearStream", fnCrearStream); EXPORT_FN("destruirStream", fnDestruirStream);
   EXPORT_FN("crearEvento", fnCrearEvento); EXPORT_FN("destruirEvento", fnDestruirEvento); EXPORT_FN("cargarPtx", fnCargarPtx); EXPORT_FN("descargarModulo", fnDescargarModulo);
   EXPORT_FN("copiarHtoDAsync", fnCopiarHtoD); EXPORT_FN("copiarDtoHAsync", fnCopiarDtoH); EXPORT_FN("lanzarKernel1D", fnLanzarKernel);
   EXPORT_FN("grabarEvento", fnGrabarEvento); EXPORT_FN("esperarEvento", fnEsperarEvento); EXPORT_FN("consultarEvento", fnConsultarEvento);
-  EXPORT_FN("esperarEventoEnStream", fnEsperarEventoEnStream); EXPORT_FN("sincronizarStream", fnSincronizarStream); EXPORT_FN("autoprueba", fnAutoprueba);
+  EXPORT_FN("esperarEventoEnStream", fnEsperarEventoEnStream); EXPORT_FN("sincronizarStream", fnSincronizarStream); EXPORT_FN("autoprueba", fnAutoprueba); EXPORT_FN("diagnostico", fnDiagnostico);
   return exports;
 }
 NAPI_MODULE(NODE_GYP_MODULE_NAME, initAddon)

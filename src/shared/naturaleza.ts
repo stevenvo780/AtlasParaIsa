@@ -280,6 +280,9 @@ export const VENTILACION = 1;
  * entre las dos; por debajo de la mínima el cuerpo tirita (quema reserva) y por encima de la máxima suda. */
 export const CONDUCTANCIA_PIEL_MIN = 6;
 export const CONDUCTANCIA_PIEL_MAX = 40;
+/** Conductancia exterior seca del mamífero: ≈ 0,83 W por K y kg^(2/3), equivalente
+ * a ≈ 8 W/(m²·K) con 0,1 m²/kg^(2/3). El pelaje y la piel aportan resistencias propias. */
+export const CONDUCTANCIA_AIRE_FAUNA = 30;
 /** Fracción del gasto de mantenimiento que sale evaporando agua por la respiración y la piel (en reposo, ~0,25). */
 export const FRACCION_EVAPORATIVA = 0.25;
 /** J/(cuanto·K): regla de Trouton, ΔH_vap = TROUTON_J·T_eb (la misma que usa W para el vapor). */

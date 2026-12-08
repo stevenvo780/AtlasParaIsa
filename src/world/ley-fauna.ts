@@ -683,7 +683,8 @@ function actuar(c: CtxLeyMateria, e: Estado, f: Fila): void {
   const dtActivo = 1;
   const oxidacion = fa.oxidacion ??= { respiracion: 0, basal: 0 };
   const desgaste = metabolizar(c, cu, f.celda, dtActivo, a.age,
-    { pelaje: fa.genoma[GEN.pelaje] ?? 0, acuatico: (fa.genoma[GEN.acuatico] ?? 0) > 0.5, oxidacion });
+    { pelaje: fa.genoma[GEN.pelaje] ?? 0, acuatico: (fa.genoma[GEN.acuatico] ?? 0) > 0.5,
+      eficienciaAgua: fa.genoma[GEN.eficienciaAgua] ?? 0, oxidacion });
   a.age += dtActivo;
   if (desgaste && !funcionVitalFauna(c, cu)) {
     f.causaLetal = desgaste;

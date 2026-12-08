@@ -41,6 +41,15 @@ test('la sed urgente hace buscar agua por una ruta transitable incluso con hambr
   assert.equal(sinRuta.accion, 'roam', 'el agua inaccesible no retiene al animal en el obstáculo');
 });
 
+test('la sed urgente permite beber fuera del contacto con una amenaza', () => {
+  const lobo: AgenteVisto = { ...liebre, masa: 40, carnivoria: 0.96, x: 2, d: 2 };
+  const celdas = [celda(0, 0, { agua: 1 }), celda(-1, 0), celda(1, 0)];
+  const lejos = decidir(0, { sed: 0.9 }, celdas, [lobo]);
+  assert.equal(lejos.accion, 'drink');
+  const contacto = decidir(0, { sed: 0.9 }, celdas, [{ ...lobo, x: 1, d: 1 }]);
+  assert.equal(contacto.accion, 'flee');
+});
+
 for (const [linaje, nombre] of [[4, 'lobo'], [5, 'zorro']] as const) {
   test(`el ${nombre} caza con hambre y espacio, usa la carroña y deja de cazar durante la digestión`, () => {
     const celdas = [celda(0, 0), celda(1, 0)];

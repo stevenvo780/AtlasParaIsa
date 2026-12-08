@@ -388,7 +388,7 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
   out.presa = -1; out.presaUid = 0; out.pareja = 0; out.huyeDe = 0; out.tx = yo.x; out.ty = yo.y;
   // Se conserva la cautela ante carnívoros; el cuadrado de su dieta reduce las falsas alarmas
   // provocadas por herbívoros y omnívoros. Un cortejo no cuenta como amenaza.
-  let amenaza = 0, mayor = 0, cx = 0, cy = 0, hayGrande = false;
+  let amenaza = 0, mayor = 0, cx = 0, cy = 0, hayGrande = false, contacto = false;
   for (let i = 0; i < p.nAgentes; i++) {
     const a = p.agentes[i]!;
     if (a.masa > yo.masa) hayGrande = true;
@@ -396,12 +396,15 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
     const peso = (a.persona ? 1 : sat01(a.carnivoria) ** 2) * (a.masa / Math.max(yo.masa, 1e-9)) / (1 + a.d);
     if (!(peso > 0)) continue;
     amenaza += peso; cx += peso * a.x; cy += peso * a.y;
+    if (a.d <= 1.5 && (a.persona || a.carnivoria >= 0.6)) contacto = true;
     if (peso > mayor) { mayor = peso; out.huyeDe = a.uid; }
   }
   out.habituacion = habituar(yo.habituacion, cautela, hayGrande, p.alarma);
   out.miedo = miedoDe(cautela, out.habituacion, amenaza, p.alarma, yo.sobresalto);
 
-  if (out.miedo > yo.reservaRel && amenaza > 0) {
+  const sedUrgente = yo.sed >= 1 - yo.sed;
+  const aguaUrgente = sedUrgente && !contacto ? pasoHaciaAgua(yo, p, miHuella) : undefined;
+  if (out.miedo > yo.reservaRel && amenaza > 0 && !aguaUrgente) {
     // Huye a la celda vecina habitable que más se aleja del centro de las amenazas.
     const ax = cx / amenaza, ay = cy / amenaza;
     let mejor = -1, lejos = -1;
@@ -422,9 +425,9 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
   const hambre = yo.hambre * (1 - sat01(yo.saciedad ?? 0));
   // A igualdad de urgencia, beber evita consumir agua del tejido. Con agua a los pies
   // no hace falta caminar ni renunciar a una comida para reponerla (F4).
-  const sedUrgente = yo.sed >= 1 - yo.sed;
-  const agua = yo.sed > 0 && (sedUrgente || yo.sed >= hambre && (!yo.fertil || yo.sed >= yo.reservaRel - yo.sed))
-    ? pasoHaciaAgua(yo, p, miHuella) : undefined;
+  const agua = sedUrgente && !contacto ? aguaUrgente
+    : yo.sed > 0 && (sedUrgente || yo.sed >= hambre && (!yo.fertil || yo.sed >= yo.reservaRel - yo.sed))
+      ? pasoHaciaAgua(yo, p, miHuella) : undefined;
   if (agua) {
     out.accion = 'drink'; out.tx = agua.x; out.ty = agua.y;
     out.razon = 'La sed le hace seguir un paso transitable hacia el agua que percibe.';

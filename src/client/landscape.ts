@@ -670,6 +670,13 @@ export class Landscape {
   private readonly mapPieces = new BoundedCache<MapPiece>(MAP_PIECE_LIMIT, piece => { for (const c of [piece.ground, piece.canopy]) if (c) c.width = c.height = 0; piece.ground = piece.canopy = null; });
   /** V31: queda suelo (o bloque del mapa) por hornear en lo visible: hasta entonces ahí se ve niebla, nunca otra paleta. */
   private bakePending = false;
+  /** V31: la última copa pedida esperó al presupuesto del fotograma. */
+  private canopyDeferred = false;
+  /** V31: claves que cada caché de lienzos protege ahora (lo que se ve): el recorte por bytes no las toca. */
+  private readonly shielded: { terrain: ReadonlySet<string> | null; canopy: ReadonlySet<string> | null; map: ReadonlySet<string> | null } = { terrain: null, canopy: null, map: null };
+  /** V31: tope de bytes de los lienzos del terreno (las pruebas lo bajan para ejercitar el recorte). */
+  private canvasBudgetBytes = TERRAIN_CANVAS_BUDGET_BYTES;
+  private trimMark = '';
   /**
    * V31: presupuesto de trabajo del fotograma en curso (ms), compartido por la recomposición/firma de la ventana, el
    * horneado de suelo y copas, las copias de piezas y la composición de bloques del mapa. `null` fuera de `frame`.
@@ -764,6 +771,8 @@ export class Landscape {
   private readonly loteCache = new BoundedCache<HTMLCanvasElement>(LOTE_CACHE_LIMIT, canvas => { canvas.width = canvas.height = 0; });
   private lotesDeEscena?: { world: WorldView; key: string; sprites: Sprite[] };
   private grid: (Tile | undefined)[] = [];
+  /** V31: 1 = la celda de `grid` es la tesela vigente del servidor; 0 = copia de la caché (o vacía): se actualiza al instante con ella. */
+  private gridServer = new Uint8Array(0);
   private prevPeople = new Map<string, PersonView>();
   private lastProjection: WorldView | null = null;
   private readonly tapeStructureWindows = new Map<string, { structures: readonly StructureView[]; blueprints: WorldView['blueprints'] }>();
@@ -1090,12 +1099,45 @@ export class Landscape {
     // V31: lo que la caché aprende, cambia u olvida invalida —por la misma vía que un parche de teselas— las firmas, los
     // rasters, las copas, las piezas y bloques del mapa y la niebla de los trozos que leían esas teselas (borde incluido).
     if (cache) this.unsubscribeCache = cache.subscribe(change => this.noteCacheChange(change));
-    this.cacheChanges = 'all';
+    this.cacheChanges = 'all'; this.knowledgeRevision++;
+    this.refreshCachedCells(this.originX, this.originY, this.originX + this.worldW, this.originY + this.worldH);
+  }
+
+  /**
+   * V31: vuelve a leer de la caché las celdas de la rejilla (en `[x0, x1) × [y0, y1)`, coordenadas del mundo) que NO son la
+   * verdad vigente del servidor: una copia cambiada se sustituye y una expulsada se retira. Las teselas que el servidor manda
+   * ahora (dentro de su ventana) no se tocan: mandan sobre la caché.
+   */
+  private refreshCachedCells(x0: number, y0: number, x1: number, y1: number): boolean {
+    const cache = this.tileCache, w = this.worldW, h = this.worldH;
+    if (!cache || !w || !h || this.grid.length !== w * h) return false;
+    const sw = this.serverWindow;
+    let changed = false;
+    for (let y = Math.max(y0, this.originY); y < Math.min(y1, this.originY + h); y++) {
+      const row = (y - this.originY) * w - this.originX;
+      const live = !!sw && y >= sw.y && y < sw.y + sw.h;
+      for (let x = Math.max(x0, this.originX); x < Math.min(x1, this.originX + w); x++) {
+        const i = row + x;
+        if (this.gridServer[i] && live && x >= sw!.x && x < sw!.x + sw!.w) continue;
+        const fresh = cache.peek(x, y), old = this.grid[i];
+        if (fresh === old) continue;
+        this.grid[i] = fresh; this.gridServer[i] = 0;
+        if (!old) this.gridCount++; else if (!fresh) this.gridCount--;
+        changed = true;
+      }
+    }
+    if (changed) { this.gridRevision++; this.sceneKey = ''; }
+    return changed;
   }
 
   /** V31: anota los trozos de arte que leen el trozo `change` de la caché (con el borde de 1 tesela de su firma). */
   private noteCacheChange(change: { cx: number; cy: number } | null): void {
     if (this.destroyed) return;
+    this.knowledgeRevision++; // la niebla (lo que se conoce) se rehace
+    // La rejilla compuesta guarda COPIAS de la caché fuera de lo que el servidor manda ahora: lo que la caché cambia o expulsa
+    // se actualiza (o se retira) en ellas al instante, antes de volver a firmar los trozos que las leen y sus bordes.
+    if (change) this.refreshCachedCells(change.cx * TILE_CACHE_CHUNK, change.cy * TILE_CACHE_CHUNK, (change.cx + 1) * TILE_CACHE_CHUNK, (change.cy + 1) * TILE_CACHE_CHUNK);
+    else this.refreshCachedCells(this.originX, this.originY, this.originX + this.worldW, this.originY + this.worldH);
     if (!change || this.cacheChanges === 'all') { this.cacheChanges = 'all'; return; }
     const set: Set<string> = this.cacheChanges ?? new Set<string>();
     this.cacheChanges = set;
@@ -1114,11 +1156,21 @@ export class Landscape {
     const changes = this.cacheChanges;
     if (!changes) return;
     this.cacheChanges = null;
-    this.knowledgeRevision++;
     if (changes === 'all') this.sealMemory.clear(); else for (const key of changes) this.sealMemory.delete(key);
     if (!this.groundBaked || this.worldW === 0) return;
     let restamped = false, formsChanged = false;
-    for (const key of changes === 'all' ? [...this.chunkRefs.keys()] : changes) {
+    // V31: volver a firmar un trozo es trabajo diferible: se cobra al presupuesto del fotograma y, agotado (o a 0), el resto
+    // queda anotado para el siguiente (`bakePending` lo mantiene vivo).
+    const budget = this.frameBudget, start = performance.now();
+    const todo = changes === 'all' ? [...this.chunkRefs.keys()] : [...changes];
+    for (let n = 0; n < todo.length; n++) {
+      const key = todo[n]!;
+      if (budget && (budget.left <= 0 || performance.now() - start >= budget.left)) {
+        const rest: Set<string> = this.cacheChanges ?? new Set<string>();
+        for (let m = n; m < todo.length; m++) rest.add(todo[m]!);
+        this.cacheChanges = rest;
+        break;
+      }
       const previous = this.chunkRefs.get(key);
       if (!previous) continue; // fuera de la ventana: se firma al entrar
       const sep = key.indexOf(':'), x0 = Number(key.slice(0, sep)) * CHUNK_ART_TILES, y0 = Number(key.slice(sep + 1)) * CHUNK_ART_TILES;
@@ -1225,6 +1277,36 @@ export class Landscape {
     return bytes;
   }
 
+  /**
+   * V31: recorte ACTIVO por bytes. Las cuatro cachés de lienzos se acotan por número de entradas, pero lo visible puede
+   * superarlas (se protege): si los bytes vivos pasan del tope, se expulsa lo MENOS reciente que no se ve (piezas, copas,
+   * bloques y suelo, por ese orden) hasta cabir. Lo visible nunca se expulsa, aunque por sí solo no quepa.
+   */
+  private trimCanvasBytes(): void {
+    // Con trabajo en curso (bloques a medio componer) lo que se expulsa habría que volver a hornear: se recorta al converger.
+    if (this.bakePending || this.pendingPrep?.length) return;
+    const c = this.perf;
+    const mark = `${c.terrainBakes}:${c.canopyChunkBuilds}:${c.mapChunkBuilds}:${this.terrainCache.size}:${this.canopyCache.size}:${this.mapCache.size}:${this.mapPieces.size}:${this.canvasBudgetBytes}`;
+    if (mark === this.trimMark) return;
+    let bytes = this.terrainCanvasBytes();
+    if (bytes > this.canvasBudgetBytes) {
+      const size = (...canvases: (HTMLCanvasElement | null | undefined)[]): number => { let n = 0; for (const canvas of canvases) if (canvas) n += canvas.width * canvas.height * 4; return n; };
+      const drawn = new Set(this.chunks.map(chunk => chunk.key));
+      const sweep = <T>(cache: BoundedCache<T>, keep: (key: string) => boolean, weight: (value: T) => number): void => {
+        for (const [key, value] of [...cache.entries()]) {
+          if (bytes <= this.canvasBudgetBytes) return;
+          if (keep(key)) continue;
+          bytes -= weight(value); cache.delete(key);
+        }
+      };
+      sweep(this.mapPieces, () => false, piece => size(piece.ground, piece.canopy));
+      sweep(this.canopyCache, key => !!this.shielded.canopy?.has(key), entry => size(entry.canvas, ...entry.mips));
+      sweep(this.mapCache, key => !!this.shielded.map?.has(key), block => size(block.canvas, ...block.mips));
+      sweep(this.terrainCache, key => !!this.shielded.terrain?.has(key) || drawn.has(key), chunk => size(chunk.canvas, ...chunk.mips));
+    }
+    this.trimMark = `${c.terrainBakes}:${c.canopyChunkBuilds}:${c.mapChunkBuilds}:${this.terrainCache.size}:${this.canopyCache.size}:${this.mapCache.size}:${this.mapPieces.size}:${this.canvasBudgetBytes}`;
+  }
+
   getDiagnostics(): RenderDiagnostics {
     return { fps: this.fps, frameMs: this.frameMs, backend: this.gpu?.active ? 'webgl2' : 'canvas2d-cached', gpuStatus: this.gpu?.status ?? 'unavailable', gpuLabel: this.gpu?.label || undefined,
       visibleTiles: this.visibleTiles, drawCalls: this.drawCalls + (this.gpu?.drawCalls ?? 0), cacheBuilds: this.cacheBuilds + this.spriteBuilds,
@@ -1291,7 +1373,8 @@ export class Landscape {
     this.motionQuery?.removeEventListener('change', this.onMotionChange);
     this.pointers.clear();
     this.prevPeople.clear();
-    this.grid = [];
+    this.grid = []; this.gridServer = new Uint8Array(0); this.gridTilesRef = null; this.serverWindow = null; this.cacheChanges = null;
+    this.shielded.terrain = this.shielded.canopy = this.shielded.map = null; this.chunks = [];
     this.prev = null;
     this.curr = null;
     this.lastProjection = null;
@@ -1303,7 +1386,7 @@ export class Landscape {
     this.groundBaked = false; this.bakePending = false; this.frameBudget = null;
     this.layerImages.data = this.layerImages.legacy = null; this.heatImage = null; this.layerDirty = [];
     if (this.fogMask) this.fogMask.width = this.fogMask.height = 0;
-    this.fogMask = null; this.fogDist = null; this.fogKey = '';
+    this.fogMask = null; this.fogImage = null; this.fogDist = null; this.fogKey = '';
     for (const slot of this.hallSlots.values()) slot.canvas.width = slot.canvas.height = 0;
     this.hallSlots.clear(); this.sceneProps = null; this.staticPropsOwner = null; if (this.staticPropsCanvas) this.staticPropsCanvas.width = this.staticPropsCanvas.height = 0;
     this.groundStamp.width = this.groundStamp.height = 0;
@@ -1322,7 +1405,7 @@ export class Landscape {
   private rebuildGrid(world: WorldView, force = false): boolean {
     const ox = world.originX ?? 0, oy = world.originY ?? 0, w = Math.max(0, Math.floor(world.width)), h = Math.max(0, Math.floor(world.height));
     if (!force && this.groundBaked && this.bakedSeed === this.worldSeed && world.tiles === this.gridTilesRef && ox === this.originX && oy === this.originY && w === this.worldW && h === this.worldH) return false;
-    this.setWindow(ox, oy, w, h, world.tiles);
+    this.setWindow(ox, oy, w, h, world.tiles, 'server');
     if (force) this.gridRevision++;
     return true;
   }
@@ -1343,7 +1426,11 @@ export class Landscape {
     this.structuredTiles = cells;
   }
 
-  private setWindow(originX: number, originY: number, w: number, h: number, tiles: readonly Tile[]): void {
+  /**
+   * `source` dice de dónde vienen las teselas: `'server'` (por defecto: todas son la verdad que se da por vigente), `'cache'`
+   * (copias de la caché) o el conjunto de las teselas vivas del servidor entre ellas (el resto son copias de la caché).
+   */
+  private setWindow(originX: number, originY: number, w: number, h: number, tiles: readonly Tile[], source: 'server' | 'cache' | ReadonlySet<Tile> = 'server'): void {
     this.originX = originX;
     this.originY = originY;
     if (w !== this.worldW || h !== this.worldH) {
@@ -1355,7 +1442,7 @@ export class Landscape {
     }
     const cells = w * h;
     const previous = this.grid;
-    const next = new Array<Tile | undefined>(cells);
+    const next = new Array<Tile | undefined>(cells), server = new Uint8Array(cells);
     let count = 0;
     for (const t of tiles) {
       const tx = Math.floor(t.x) - this.originX;
@@ -1363,6 +1450,7 @@ export class Landscape {
       if (tx < 0 || ty < 0 || tx >= w || ty >= h) continue;
       if (!next[ty * w + tx]) count++;
       next[ty * w + tx] = t;
+      server[ty * w + tx] = source === 'server' || (source !== 'cache' && source.has(t)) ? 1 : 0;
     }
     this.gridCount = count;
     // V22: la revisión solo avanza si cambió alguna tesela (identidad) o la ventana; las cachés de escena cuelgan de ella.
@@ -1370,7 +1458,7 @@ export class Landscape {
     for (let i = 0; !changed && i < cells; i++) if (previous[i] !== next[i]) changed = true;
     if (changed) this.gridRevision++;
     this.gridOriginX = originX; this.gridOriginY = originY;
-    this.grid = next; this.gridTilesRef = tiles;
+    this.grid = next; this.gridServer = server; this.gridTilesRef = tiles;
   }
 
   /** Teselas que `drawScene` pinta con la cámara de ahora (misma holgura que allí: copas altas). */
@@ -1393,7 +1481,7 @@ export class Landscape {
     const w = Math.ceil((view.x1 + 1 + mx) / WINDOW_ALIGN) * WINDOW_ALIGN - x, h = Math.ceil((view.y1 + 1 + my) / WINDOW_ALIGN) * WINDOW_ALIGN - y;
     const composed = cache.composeViewport(x, y, w, h, live);
     this.perf.windowComposes++;
-    this.setWindow(x, y, w, h, composed.tiles);
+    this.setWindow(x, y, w, h, composed.tiles, new Set(live));
     // Paneo, teclado o zoom: la rejilla nueva entra ya, pero los trozos que faltan se hornean por tandas.
     // Hornearlos todos aquí clavaba el fotograma (cientos de ms al alejar). Lo ya visto sigue en la caché.
     this.bakeGround(false, this.frameBudget ? Math.max(0, Math.min(BAKE_BUDGET_MS, this.frameBudget.left)) : BAKE_BUDGET_MS);
@@ -1426,7 +1514,7 @@ export class Landscape {
       if (lx < 0 || ly < 0 || lx >= w || ly >= h) continue;
       const i = ly * w + lx, old = this.grid[i];
       if (old === t || (byValue && old !== undefined && sameTile(old, t))) continue;
-      this.grid[i] = t; pairs.push([old, t]);
+      this.grid[i] = t; this.gridServer[i] = 1; pairs.push([old, t]);
       if (!old) { this.gridCount++; presence = true; }
       if (this.layerDirty.length < LAYER_DIRTY_LIMIT) this.layerDirty.push(t);
       const x = lx + this.originX, y = ly + this.originY;
@@ -1475,7 +1563,8 @@ export class Landscape {
     // Al volver a acercar, una rejilla compuesta lejos sigue «cubriendo» la cámara pero haría un lienzo de escena de cientos de MiB:
     // se recompone a la medida de lo visible (la holgura cercana es de ±WINDOW_MARGIN + alineación a trozos).
     const oversized = this.lodTier() === 'near' && (grid.w > view.x1 - view.x0 + NEAR_GRID_SLACK || grid.h > view.y1 - view.y0 + NEAR_GRID_SLACK);
-    if (oversized || !this.windowCovers(grid, view)) this.composeWindow(view, world.tiles);
+    // Recomponer la ventana es trabajo diferible: con el presupuesto del fotograma agotado (o a 0) espera al siguiente.
+    if ((oversized || !this.windowCovers(grid, view)) && !(this.frameBudget && this.frameBudget.left <= 0)) this.composeWindow(view, world.tiles);
     if (this.windowCovers(this.serverWindow, view)) { this.viewCoverage = 1; this.loadingSince = 0; return; }
     if (now - this.coverageAt > 250) this.measureCoverage(view, now);
     if (this.viewCoverage < 1 && now - this.cameraMovedAt < LOADING_MAX_MS) { if (!this.loadingSince) this.loadingSince = now; } else this.loadingSince = 0;
@@ -1693,11 +1782,11 @@ export class Landscape {
   private syncTerrain(budgetMs: number, priority?: ReadonlySet<string>): void {
     if (this.worldW === 0 || this.worldH === 0) return;
     this.applyCacheChanges();
-    if (this.lodTier() === 'map') { this.chunks = []; this.terrainCache.protect(null); return; }
+    if (this.lodTier() === 'map') { this.chunks = []; this.terrainCache.protect(null); this.shielded.terrain = null; return; }
     const start = performance.now();
     const needed = this.neededChunkKeys();
     // V31: lo que se dibuja en este fotograma no se expulsa para hornear otro trozo (la caché crece si hace falta).
-    this.terrainCache.protect(new Set(needed));
+    const shield = new Set(needed); this.terrainCache.protect(shield); this.shielded.terrain = shield;
     // Se hornea primero lo tocado por el tick y, después, lo más cercano al centro; se dibuja en el orden estable de la ventana.
     const ordered = this.byCameraDistance(needed);
     const keys = priority ? [...ordered.filter(key => priority.has(key)), ...ordered.filter(key => !priority.has(key))] : ordered;
@@ -1729,7 +1818,7 @@ export class Landscape {
       }
     }
     this.chunks = chunks;
-    this.bakePending = !!this.pendingPrep?.length || atrasados || missing > 0;
+    this.bakePending = !!this.pendingPrep?.length || atrasados || missing > 0 || this.cacheChanges !== null;
   }
 
   /** V31: claves `cx:cy` de trozos ordenadas por distancia al centro de la cámara (el centro se hornea antes). */
@@ -2424,6 +2513,7 @@ export class Landscape {
     t0 = performance.now(); this.resumePrep(Math.min(budget.left, BAKE_BUDGET_MS / 2)); spend(t0);
     t0 = performance.now(); this.syncTerrain(Math.max(0, budget.left)); spend(t0);
     this.render(now);
+    this.trimCanvasBytes();
     this.frameBudget = null;
     const elapsed = performance.now() - renderAt;
     this.frameMs = this.frameMs === 0 ? elapsed : this.frameMs * .9 + elapsed * .1;
@@ -2449,7 +2539,8 @@ export class Landscape {
     const rasters = tier === 'map' ? [] : this.chunks;
     this.terrainLevelDrawn = this.terrainLevel();
     // Fuera del mapa sus bloques dejan de estar a la vista: la caché vuelve a su tope nominal.
-    if (tier !== 'map') this.mapCache.protect(null);
+    if (tier !== 'map') { this.mapCache.protect(null); this.shielded.map = null; }
+    if (tier !== 'far') { this.canopyCache.protect(null); this.shielded.canopy = null; }
     const accelerated = this.gpu?.render(rasters, { ...this.cam, width: this.cssW, height: this.cssH, dpr: this.dpr }) ?? false;
     ctx.clearRect(0, 0, cw, ch);
     this.labelCtx.setTransform(1,0,0,1,0,0); this.labelCtx.clearRect(0,0,cw,ch);
@@ -3548,13 +3639,17 @@ export class Landscape {
     // Una ventana grande se reparte: un zoom no hornea cientos de copas en el mismo fotograma. V31: el presupuesto cuenta solo
     // el tiempo de hornear (no el de volcar), si no, con fotogramas lentos las últimas filas no se horneaban nunca.
     // V31: una ventana grande comparte el presupuesto del fotograma (el que dejó el suelo); lo visible no se expulsa.
-    const budget: BakeBudget = (cx1 - cx0 + 1) * (cy1 - cy0 + 1) <= 128 ? { left: Infinity } : this.frameBudget ?? { left: BAKE_BUDGET_MS };
+    // V31: todo el horneado de copas del fotograma (también el de un encuadre pequeño) sale del presupuesto compartido; solo
+    // fuera de un fotograma (las pruebas que dibujan a mano) una ventana pequeña se hornea entera.
+    const budget: BakeBudget = this.frameBudget ?? ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) <= 128 ? { left: Infinity } : { left: BAKE_BUDGET_MS });
     const visible = new Set<string>();
     for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) visible.add(`${cx}:${cy}`);
-    this.canopyCache.protect(visible);
+    this.canopyCache.protect(visible); this.shielded.canopy = visible;
     g.imageSmoothingEnabled = level > 0; g.imageSmoothingQuality = 'low';
+    let deferred = false;
     for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
       const entry = this.canopyFor(cx, cy, budget);
+      if (this.canopyDeferred) { deferred = true; this.canopyDeferred = false; }
       if (!entry?.canvas) continue;
       const source = level === 0 ? entry.canvas : entry.mips[Math.min(level, entry.mips.length) - 1];
       if (!source || source.width === 0) continue;
@@ -3562,6 +3657,8 @@ export class Landscape {
         CHUNK_ART_TILES * ART + CANOPY_PAD.left + CANOPY_PAD.right, CHUNK_ART_TILES * ART + CANOPY_PAD.top + CANOPY_PAD.bottom);
       this.drawCalls++; this.perf.canopyBlits++;
     }
+    // Copas que esperan presupuesto: el fotograma siguiente las sigue horneando (el trabajo pendiente no se da por terminado).
+    if (deferred) this.bakePending = true;
     g.imageSmoothingEnabled = false;
   }
 
@@ -3570,10 +3667,12 @@ export class Landscape {
     const key = `${cx}:${cy}`, stamp = this.chunkStamp.get(key);
     if (stamp === undefined) return undefined;
     let entry = this.canopyCache.get(key);
-    if ((!entry || entry.stamp !== stamp || entry.structureRevision !== this.footprintRevision) && budget.left > 0) {
-      const t0 = performance.now();
-      entry = this.buildCanopy(key, cx * CHUNK_ART_TILES, cy * CHUNK_ART_TILES, stamp, entry);
-      budget.left -= performance.now() - t0;
+    if (!entry || entry.stamp !== stamp || entry.structureRevision !== this.footprintRevision) {
+      if (budget.left > 0) {
+        const t0 = performance.now();
+        entry = this.buildCanopy(key, cx * CHUNK_ART_TILES, cy * CHUNK_ART_TILES, stamp, entry);
+        budget.left -= performance.now() - t0;
+      } else this.canopyDeferred = true;
     }
     return entry;
   }
@@ -3624,7 +3723,7 @@ export class Landscape {
    */
   private drawMapChunks(ctx: CanvasRenderingContext2D): void {
     this.applyCacheChanges();
-    if (!this.worldW || !this.worldH) { this.bakePending = false; this.mapCache.protect(null); return; }
+    if (!this.worldW || !this.worldH) { this.bakePending = false; this.mapCache.protect(null); this.shielded.map = null; return; }
     // V31: el mismo presupuesto del fotograma (lo que dejaron la ventana y la firma); fuera de `frame`, uno propio.
     const v = this.visibleBounds(), budget: BakeBudget = this.frameBudget ?? { left: MAP_BAKE_BUDGET_MS };
     const bx0 = Math.floor(Math.max(v.x0, this.originX) / MAP_BLOCK), bx1 = Math.floor(Math.min(v.x1, this.originX + this.worldW - 1) / MAP_BLOCK);
@@ -3638,7 +3737,7 @@ export class Landscape {
     // V31: los bloques a la vista no se expulsan para componer otro (a 4K y z4 hay ≈ 510 frente a un tope de 256): la caché
     // crece mientras se vean y solo desaloja bloques fuera del encuadre. Antes la LRU tiraba bloques visibles y los volvía a
     // componer en el fotograma siguiente, sin fin, con la cámara quieta.
-    this.mapCache.protect(new Set(order.map(({ bx, by }) => `${bx}:${by}`)));
+    const shield = new Set(order.map(({ bx, by }) => `${bx}:${by}`)); this.mapCache.protect(shield); this.shielded.map = shield;
     ctx.save();
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low';
     // V31: UNA transformación continua (mundo → píxel físico) para todos los bloques, sin redondear cada borde. Con bordes
@@ -3665,7 +3764,7 @@ export class Landscape {
       ctx.drawImage(source, block.x, block.y, MAP_BLOCK, MAP_BLOCK); this.drawCalls++;
     }
     ctx.restore();
-    this.bakePending = pending || !!this.pendingPrep?.length;
+    this.bakePending = pending || !!this.pendingPrep?.length || this.cacheChanges !== null;
   }
 
   /** V31: trozos (en unidades de trozo) cuyo arte cae dentro de un bloque: los suyos y un anillo (copas que desbordan). */

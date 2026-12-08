@@ -532,12 +532,14 @@ test('Chromium (revisión): el mapa se muestrea con una transformación continua
       const sum = (cache: any, pick: (v: any) => (HTMLCanvasElement | null)[]) => { let n = 0; for (const [, v] of cache.entries()) for (const c of pick(v)) if (c) n += c.width * c.height * 4; return n; };
       const parts = { terrain: sum(r.terrainCache, v => [v.canvas, ...v.mips]), canopy: sum(r.canopyCache, v => [v.canvas, ...v.mips]),
         map: sum(r.mapCache, v => [v.canvas, ...v.mips]), pieces: sum(r.mapPieces, v => [v.ground, v.canopy]) };
+      const fogBefore = r.fogImage !== null;
       const bytes = { reported: d.cacheBytes, expected: parts.terrain + parts.canopy + parts.map + parts.pieces + r.spriteBytes, parts, budget: TERRAIN_CANVAS_BUDGET_BYTES };
       r.destroy();
       const after = r.getDiagnostics();
       const emptied = { stamps: r.chunkStamp.size, refs: r.chunkRefs.size, seals: r.sealMemory.size, keys: r.windowChunkKeys.length, pending: r.pendingPrep, bytes: after.cacheBytes,
-        entries: after.cacheEntries, caches: r.terrainCache.size + r.canopyCache.size + r.mapCache.size + r.mapPieces.size, fog: r.fogMask, listener: r.unsubscribeCache };
-      return { halfPixel, seams, bytes, emptied };
+        entries: after.cacheEntries, caches: r.terrainCache.size + r.canopyCache.size + r.mapCache.size + r.mapPieces.size, fog: r.fogMask, listener: r.unsubscribeCache,
+        fogImage: r.fogImage, gridTilesRef: r.gridTilesRef, gridServer: r.gridServer.length, grid: r.grid.length };
+      return { halfPixel, seams, bytes, emptied, fogBefore };
     });
     t.diagnostic(JSON.stringify(result));
     assert.deepEqual(errors, []);
@@ -546,6 +548,185 @@ test('Chromium (revisión): el mapa se muestrea con una transformación continua
     assert.equal(result.bytes.reported, result.bytes.expected, 'cacheBytes = suelo + copas + bloques del mapa + piezas (con mips) + sprites');
     assert.ok(result.bytes.parts.canopy > 0 && result.bytes.parts.map > 0 && result.bytes.parts.pieces > 0, 'las tres cachés que antes no contaban tienen lienzos');
     assert.ok(result.bytes.reported - 0 <= result.bytes.budget + 2 * 1024 * 1024, 'los lienzos caben en el presupuesto declarado');
-    assert.deepEqual(result.emptied, { stamps: 0, refs: 0, seals: 0, keys: 0, pending: null, bytes: 0, entries: 0, caches: 0, fog: null, listener: null });
+    assert.deepEqual(result.emptied, { stamps: 0, refs: 0, seals: 0, keys: 0, pending: null, bytes: 0, entries: 0, caches: 0, fog: null, listener: null, fogImage: null, gridTilesRef: null, gridServer: 0, grid: 0 });
+  } finally { await browser.close(); await server.close(); }
+});
+
+/* ------------------------------------------------------------------ */
+/* Re-verificación final (Codex Sol): tres hallazgos                   */
+/* ------------------------------------------------------------------ */
+
+test('Chromium (re-verificación): una copia de la caché DENTRO de la rejilla compuesta se actualiza y se retira al instante (rejilla, sello y raster)', { timeout: 300_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium ausente: la rejilla con copias de caché no se ejecutó.'); return; }
+  const server = await createServer();
+  await server.listen();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const { page, errors } = await openLandscapePage(browser, server.resolvedUrls!.local[0]!, { width: 640, height: 400 }, 1);
+    const result = await page.evaluate(() => {
+      const { ClientTileCache, world, boot } = (window as any).__v31;
+      const tiles = world(176, 16) as { x: number; y: number; terrain: string }[];
+      const strip = (cx: number) => tiles.filter(t => t.x >= cx * 16 && t.x < cx * 16 + 16);
+      const cache = new ClientTileCache(16);
+      for (let cx = 0; cx < 11; cx++) cache.ingest(strip(cx), 1);
+      const make = (id: string) => { const app = boot(id, cache, tiles, 16, 0, 16, 16); app.camera(36, 8, 32); app.settle(); return app; };
+      const raster = (r: any, key: string) => { const c = r.terrainCache.peek(key)?.canvas as HTMLCanvasElement | undefined; return c && c.width ? Array.from(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data) : null; };
+      const same = (a: number[] | null, b: number[] | null) => a === b || (!!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]));
+      const { r, frame, settle } = make('a');
+      const cell = (rr: any) => { const i = (8 - rr.originY) * rr.worldW + (40 - rr.originX); return { tile: rr.grid[i], server: rr.gridServer[i] }; };
+      const before = cell(r), ref = r.gridTilesRef;
+      const stamp0 = { a: r.chunkStamp.get('5:1'), b: r.chunkStamp.get('4:1') }, raster0 = raster(r, '5:1');
+      const win = r.serverWindow, insideServer = 40 >= win.x && 40 < win.x + win.w;
+      const verdict = (clean: any) => ({
+        tile: r.tileAt(40, 8)?.terrain ?? null, cleanTile: clean.r.tileAt(40, 8)?.terrain ?? null,
+        refs: r.chunkRefs.get('5:1').every((v: unknown, i: number) => v === clean.r.chunkRefs.get('5:1')[i]),
+        raster5: same(raster(r, '5:1'), raster(clean.r, '5:1')), raster4: same(raster(r, '4:1'), raster(clean.r, '4:1')),
+        signature: r.chunkSignature(40, 8) === clean.r.chunkSignature(40, 8),
+      });
+      // 1) Reemplazo: la copia (40, 8) pasa de pradera a agua en la caché. La rejilla lo refleja SIN pasar por un fotograma.
+      const water = { ...tiles.find(t => t.x === 40 && t.y === 8)!, terrain: 'water', biome: 'ocean', moisture: 1, vegetation: 0, feature: 'none', wood: 0, drinkingWater: 1 };
+      cache.ingest([water], 2);
+      const gridNow = r.tileAt(40, 8)?.terrain ?? null, gridSameObject = r.tileAt(40, 8) === cache.peek(40, 8), stampBeforeFrame = r.chunkStamp.get('5:1');
+      settle();
+      const clean1 = make('b');
+      const replaced = { gridNow, gridSameObject, stampBeforeFrame: stampBeforeFrame === stamp0.a, sealed: r.chunkStamp.get('5:1') !== stamp0.a, neighbourSealed: r.chunkStamp.get('4:1') !== stamp0.b,
+        changedRaster: !same(raster(r, '5:1'), raster0), ...verdict(clean1) };
+      clean1.r.destroy();
+      const stamp1 = r.chunkStamp.get('5:1');
+      // 2) Expulsión: salen de la caché los trozos hasta perder el de la copia: la celda se retira al instante.
+      let flush = 0;
+      while (cache.has(2, 0) && flush < 40) { cache.ingest([{ ...tiles[0], x: 1000 + flush * 16, y: 0 }], 3); flush++; }
+      const evictedNow = { evicted: !cache.has(2, 0), gridNow: r.tileAt(40, 8) === undefined, gridStillFlagged: cell(r).server };
+      settle();
+      const clean2 = make('b');
+      const evicted = { ...evictedNow, sealed: r.chunkStamp.get('5:1') !== stamp1, ...verdict(clean2) };
+      clean2.r.destroy();
+      const out = { before: { copy: before.tile !== undefined, server: before.server }, insideServer, sameWindow: r.gridTilesRef === ref, replaced, evicted };
+      r.destroy();
+      return out;
+    });
+    t.diagnostic(JSON.stringify(result));
+    assert.deepEqual(errors, []);
+    assert.deepEqual(result.before, { copy: true, server: 0 }, 'la celda (40, 8) de la rejilla compuesta es una copia de la caché, no una tesela del servidor');
+    assert.equal(result.insideServer, false);
+    assert.equal(result.replaced.gridNow, 'water', 'la rejilla refleja el reemplazo en cuanto la caché lo avisa (sin recomponer la ventana)');
+    assert.equal(result.replaced.gridSameObject, true);
+    assert.equal(result.replaced.stampBeforeFrame, true, 'el sello se vuelve a firmar en el fotograma (trabajo diferible), no a mitad de la ingesta');
+    assert.deepEqual({ ...result.replaced, gridNow: undefined, gridSameObject: undefined, stampBeforeFrame: undefined },
+      { gridNow: undefined, gridSameObject: undefined, stampBeforeFrame: undefined, sealed: true, neighbourSealed: true, changedRaster: true, tile: 'water', cleanTile: 'water', refs: true, raster5: true, raster4: true, signature: true });
+    assert.deepEqual(result.evicted, { evicted: true, gridNow: true, gridStillFlagged: 0, sealed: true, tile: null, cleanTile: null, refs: true, raster5: true, raster4: true, signature: true },
+      'una copia expulsada de la caché se retira de la rejilla al instante y el arte coincide con el recálculo limpio');
+  } finally { await browser.close(); await server.close(); }
+});
+
+test('Chromium (re-verificación): con el presupuesto del fotograma en 0 no se hace NINGÚN trabajo diferible (bloques, sellos, suelo, copas, ventana) y al volver el presupuesto se reanuda', { timeout: 300_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium ausente: el presupuesto cero no se ejecutó.'); return; }
+  const server = await createServer();
+  await server.listen();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const { page, errors } = await openLandscapePage(browser, server.resolvedUrls!.local[0]!, { width: 640, height: 400 }, 1);
+    const result = await page.evaluate(() => {
+      const { ClientTileCache, world, boot } = (window as any).__v31;
+      const tiles = world(320, 224) as Record<string, unknown>[], cache = new ClientTileCache(4096);
+      cache.ingest(tiles, 1);
+      const { r, camera, settle, frame } = boot('a', cache, tiles, 102, 72, 96, 64);
+      const work = () => { const c = r.getPerfCounters(); return { bakes: c.terrainBakes, canopies: c.canopyChunkBuilds, maps: c.mapChunkBuilds, composes: c.windowComposes, stamps: JSON.stringify([...r.chunkStamp]) }; };
+      const zero = (before: ReturnType<typeof work>) => { const a = work(); return { bakes: a.bakes - before.bakes, canopies: a.canopies - before.canopies, maps: a.maps - before.maps, composes: a.composes - before.composes, sealsChanged: a.stamps !== before.stamps }; };
+      const out: Record<string, unknown> = {};
+
+      // Sellos: una copia de la caché fuera de la ventana del servidor cambia; con el presupuesto en 0 no se re-firma ningún trozo.
+      camera(190, 104.5, 12); settle();
+      const water = { ...(tiles[104 * 320 + 205] as object), terrain: 'water', biome: 'ocean', moisture: 1, vegetation: 0, feature: 'none', wood: 0, drinkingWater: 1 };
+      cache.ingest([water], 2);
+      const pendingBefore = r.cacheChanges !== null;
+      let w0 = work(); r.frameBudget = { left: 0 };
+      r.applyCacheChanges(); r.syncTerrain(0);
+      out.seals = { pendingBefore, ...zero(w0), stillPending: r.cacheChanges !== null, bakePending: r.bakePending };
+      // Ventana: la cámara sale de la rejilla; con el presupuesto en 0 no se recompone.
+      camera(60, 104.5, 12);
+      w0 = work(); r.frameBudget = { left: 0 }; r.ensureWindow(performance.now());
+      out.window = zero(w0);
+      // Copas: sin ninguna horneada, dibujarlas con el presupuesto en 0 no hornea ninguna (aun con un encuadre pequeño).
+      r.frameBudget = null; camera(190, 104.5, 12); settle();
+      r.canopyCache.clear();
+      const v = r.visibleBounds(), chunks = (Math.floor(v.x1 / 8) - Math.floor(v.x0 / 8) + 1) * (Math.floor((v.y1 + 3) / 8) - Math.floor(v.y0 / 8) + 1);
+      w0 = work(); r.frameBudget = { left: 0 }; r.drawCanopy(r.ctx, v.x0, v.x1, v.y0, v.y1, 1);
+      out.canopies = { ...zero(w0), chunks, cached: r.canopyCache.size, bakePending: r.bakePending };
+      // Suelo: sin ningún trozo horneado, sincronizar con el presupuesto en 0 no hornea ninguno.
+      r.terrainCache.clear();
+      w0 = work(); r.frameBudget = { left: 0 }; r.syncTerrain(0);
+      out.ground = { ...zero(w0), cached: r.terrainCache.size };
+      // Mapa: sin bloques ni piezas, dibujar con el presupuesto en 0 no compone ni hornea nada.
+      r.frameBudget = null; camera(190, 104.5, 5); settle();
+      r.mapCache.clear(); r.mapPieces.clear(); r.terrainCache.clear(); r.canopyCache.clear();
+      w0 = work(); r.frameBudget = { left: 0 }; r.drawMapChunks(r.ctx);
+      out.blocks = { ...zero(w0), cached: r.mapCache.size, bakePending: r.bakePending };
+      // Un fotograma completo con el presupuesto de siempre reanuda lo diferido y converge.
+      r.frameBudget = null; w0 = work(); const left = settle();
+      out.resumed = { frames: left, ...zero(w0), pending: r.cacheChanges !== null || r.bakePending || !!r.pendingPrep?.length, blocks: r.mapCache.size };
+      r.destroy();
+      return out;
+    });
+    t.diagnostic(JSON.stringify(result));
+    assert.deepEqual(errors, []);
+    const none = { bakes: 0, canopies: 0, maps: 0, composes: 0, sealsChanged: false };
+    const r = result as Record<string, Record<string, unknown>>;
+    assert.equal(r.seals!.pendingBefore, true);
+    assert.deepEqual({ ...r.seals, pendingBefore: undefined }, { ...none, pendingBefore: undefined, stillPending: true, bakePending: true }, '0 sellos cambiados y el aviso sigue anotado');
+    assert.deepEqual(r.window, none, '0 recomposiciones de ventana');
+    assert.ok(r.canopies!.chunks as number > 0);
+    assert.deepEqual({ ...r.canopies, chunks: undefined }, { ...none, chunks: undefined, cached: 0, bakePending: true }, '0 copas horneadas (y la espera cuenta como trabajo pendiente)');
+    assert.deepEqual(r.ground, { ...none, cached: 0 }, '0 suelos horneados');
+    assert.deepEqual(r.blocks, { ...none, cached: 0, bakePending: true }, '0 bloques compuestos y 0 trozos horneados para ellos');
+    assert.equal(r.resumed!.pending, false, 'al volver el presupuesto el trabajo diferido termina');
+    assert.ok((r.resumed!.maps as number) > 0 && (r.resumed!.bakes as number) > 0, 'y se hace (se reanuda) en los fotogramas siguientes');
+  } finally { await browser.close(); await server.close(); }
+});
+
+test('Chromium (re-verificación): el recorte por bytes expulsa lo que no se ve, protege los bloques visibles y destroy suelta la niebla y las referencias', { timeout: 300_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium ausente: el recorte por bytes no se ejecutó.'); return; }
+  const server = await createServer();
+  await server.listen();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const { page, errors } = await openLandscapePage(browser, server.resolvedUrls!.local[0]!, { width: 640, height: 400 }, 1);
+    const result = await page.evaluate(() => {
+      const { ClientTileCache, world, boot, differing } = (window as any).__v31;
+      const tiles = world(320, 224), cache = new ClientTileCache(4096);
+      cache.ingest(tiles, 1);
+      const { r, camera, settle, frame, pixels } = boot('a', cache, tiles, 102, 72, 96, 64);
+      const CX = 150.5, CY = 104.5;
+      const bytes = () => r.terrainCanvasBytes();
+      const sizeOf = (v: { canvas: HTMLCanvasElement; mips: HTMLCanvasElement[] }) => [v.canvas, ...v.mips].reduce((n, c) => n + c.width * c.height * 4, 0);
+      // La niebla existe cuando la cámara ve lo desconocido (la esquina del mundo).
+      camera(2, 2, 12); settle(); const fogBefore = r.fogImage !== null;
+      // Cerca, lejos y mapa sobre el mismo punto: las cuatro cachés se llenan; en el mapa solo los bloques están a la vista.
+      camera(CX, CY, 32); settle(); camera(CX, CY, 12); settle(); camera(CX, CY, 5); settle();
+      frame(); const reference = pixels().slice();
+      const shielded = [...r.shielded.map] as string[], visible = shielded.filter(key => r.mapCache.peek(key));
+      const visibleBytes = visible.reduce((n, key) => n + sizeOf(r.mapCache.peek(key)), 0);
+      const before = { bytes: bytes(), terrain: r.terrainCache.size, canopy: r.canopyCache.size, map: r.mapCache.size, pieces: r.mapPieces.size };
+      // Tope = solo lo visible (+ 64 KiB): hay que expulsar todo lo demás y nada de lo que se ve.
+      r.canvasBudgetBytes = visibleBytes + 64 * 1024;
+      const builds0 = r.getPerfCounters().mapChunkBuilds; frame(); frame();
+      const after = { bytes: bytes(), terrain: r.terrainCache.size, canopy: r.canopyCache.size, map: r.mapCache.size, pieces: r.mapPieces.size };
+      const kept = visible.every(key => { const b = r.mapCache.peek(key); return !!b && b.canvas.width > 0; });
+      const out = { fogBefore, before, after, budget: r.canvasBudgetBytes, visible: visible.length, visibleBytes, kept, rebuilt: r.getPerfCounters().mapChunkBuilds - builds0, pixelsChanged: differing(reference, pixels()) };
+      r.destroy();
+      return { ...out, destroyed: { fogImage: r.fogImage, gridTilesRef: r.gridTilesRef, gridServer: r.gridServer.length, grid: r.grid.length, serverWindow: r.serverWindow } };
+    });
+    t.diagnostic(JSON.stringify(result));
+    assert.deepEqual(errors, []);
+    assert.equal(result.fogBefore, true, 'antes de destruir había una imagen de niebla');
+    assert.ok(result.visible > 0 && result.before.map === result.visible, `bloques a la vista: ${result.visible}`);
+    assert.ok(result.before.bytes > result.budget, `antes del recorte los lienzos (${result.before.bytes}) superan el tope de la prueba (${result.budget})`);
+    assert.ok(result.after.bytes <= result.budget, `después caben en el tope (${result.after.bytes} ≤ ${result.budget})`);
+    assert.ok(result.after.terrain < result.before.terrain && result.after.canopy <= result.before.canopy && result.after.pieces < result.before.pieces, 'se expulsó lo que no se ve');
+    assert.equal(result.after.map, result.visible, 'los bloques visibles siguen todos en la caché');
+    assert.equal(result.kept, true);
+    assert.equal(result.rebuilt, 0, 'recortar no obliga a recomponer lo visible');
+    assert.equal(result.pixelsChanged, 0, 'el mapa se ve idéntico después del recorte');
+    assert.deepEqual(result.destroyed, { fogImage: null, gridTilesRef: null, gridServer: 0, grid: 0, serverWindow: null });
   } finally { await browser.close(); await server.close(); }
 });

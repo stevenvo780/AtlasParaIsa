@@ -10,6 +10,10 @@
 > sus runbooks y los bancos de un solo uso se retiraron de main y se conservan en el tag
 > `archivo/campanas-20260922`; las evidencias JSON que produjeron siguen en `docs/evidencia-2026-09-22/`.
 
+## 8 de diciembre de 2026 — candidato V31 integrado (`sprint/v31`)
+
+La [revisión V31](REVISION-V31-2026-12-08.md) documenta el candidato integrado `a591940a` sobre `9a795e79` con tres frentes aprobados en revisión cruzada multi-modelo: (1) visualización invariante al zoom con mipmaps reales WebGL2/2D (`0,88 RGB` en `far→map`, `0 %` repintado en gesto, `0 %` histéresis de niebla y puerta visual V30 `79,15 %` móvil libre, aprobado por Codex Sol), (2) ecología y fauna autosostenible con leyes locales conservativas (abiertos 30 d `N/M = 3,68 / 1,19 / 1,02`, sed `−89 %` en `19101` d15, `0` extinciones, `0` duras, regresión `v26:201` cerrada, aprobado por Claude Opus 5.5) y (3) autopsia `T140599` + observabilidad/recuperación (`guardado-fallido.log` y `CARTA_PAUSA_MAX_S`), rendimiento en `T140400` (`aplicar −36 %`, RSS pico `−0,71` a `−0,82 GiB`) y obras sin piezas vacías (`0` vacías, cobijo `+75 % / +114 %`, aprobado por Muse Wonder 1.0). Paridad exacta `h=1` (`ca3619ea…`), `typecheck`, `build` y suite de `3.687` pruebas verificados. Evidencia JSON en `docs/evidencia-2026-12-08/`.
+
 ## 7 de diciembre de 2026 — candidato V30 integrado (`sprint/v30`)
 
 La [revisión V30](REVISION-V30-2026-12-07.md) documenta el candidato integrado `f88d2463` (rendimiento radical CPU puro **3,56 Hz** con visor WS y `/api/cinta/chunk` p95 **120,2 ms**, rediseño visual HUD Grid **0 solapes** y **79,15 %** móvil libre, biología S1/S2/S4 y optimización `growPolyomino` 12,5×, mundo maduro V30 real a día 20 con `formaCruz: false` y compacidad 52,08 %, panel 4 semillas oficiales × 30 d `v23.*=true` en `fedora` con 4/4 vivas, 0 duras, 0 pasos > 30 s, 29 redescubrimientos S2 y salvedad M2/M4 en la ola senescente fundadora, paridad `h=1`, suite completa 3.528/3.632 sin fallos reales, salvedades explícitas de auditoría Claude Opus 5.5 y el contrato de vuelta atrás `VMPT v2`). Evidencia JSON en `docs/evidencia-2026-12-07/`.

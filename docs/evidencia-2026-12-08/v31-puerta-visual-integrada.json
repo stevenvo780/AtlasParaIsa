@@ -1,0 +1,566 @@
+{
+  "url": "http://127.0.0.1:3499",
+  "umbralLibreMovil": 75,
+  "estados": [
+    {
+      "nombre": "escritorio-1440x900-inicial",
+      "captura": "escritorio-1440x900-inicial.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "cajas": [
+        {
+          "selector": ".game-top",
+          "indice": 0,
+          "etiqueta": ".game-top",
+          "x": 14,
+          "y": 12,
+          "ancho": 1412,
+          "alto": 60
+        },
+        {
+          "selector": ".game-clock",
+          "indice": 0,
+          "etiqueta": ".game-clock",
+          "x": 21,
+          "y": 18,
+          "ancho": 176.4375,
+          "alto": 48
+        },
+        {
+          "selector": ".game-actions",
+          "indice": 0,
+          "etiqueta": "#game-actions",
+          "x": 1171.859375,
+          "y": 18,
+          "ancho": 247.140625,
+          "alto": 48
+        },
+        {
+          "selector": "#world-minimap",
+          "indice": 0,
+          "etiqueta": "#world-minimap",
+          "x": 14,
+          "y": 495.8125,
+          "ancho": 236,
+          "alto": 392.1875
+        },
+        {
+          "selector": ".world-coordinates",
+          "indice": 0,
+          "etiqueta": ".world-coordinates",
+          "x": 25,
+          "y": 790.8125,
+          "ancho": 214,
+          "alto": 86.1875
+        },
+        {
+          "selector": ".camera-controls",
+          "indice": 0,
+          "etiqueta": ".camera-controls.hud-surface",
+          "x": 1284,
+          "y": 834,
+          "ancho": 142,
+          "alto": 54
+        },
+        {
+          "selector": ".dvr-bar",
+          "indice": 0,
+          "etiqueta": "#dvr-bar",
+          "x": 264,
+          "y": 755,
+          "ancho": 756,
+          "alto": 52
+        },
+        {
+          "selector": ".world-navigation",
+          "indice": 0,
+          "etiqueta": ".world-navigation.hud-surface",
+          "x": 378.5,
+          "y": 817,
+          "ancho": 527,
+          "alto": 71
+        },
+        {
+          "selector": "#inspector-drawer",
+          "indice": 0,
+          "etiqueta": "#inspector-drawer",
+          "x": 1036,
+          "y": 82,
+          "ancho": 390,
+          "alto": 653
+        }
+      ],
+      "solapes": [],
+      "cortadas": [],
+      "recortesInternos": [],
+      "lienzoLibrePorcentaje": 60.16,
+      "cargandoVisible": false,
+      "centro": {
+        "porcentajeCubierto": 0,
+        "invasoras": []
+      }
+    },
+    {
+      "nombre": "escritorio-1440x900-primer-plano",
+      "captura": "escritorio-1440x900-primer-plano.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "cajas": [
+        {
+          "selector": ".game-top",
+          "indice": 0,
+          "etiqueta": ".game-top",
+          "x": 14,
+          "y": 12,
+          "ancho": 1412,
+          "alto": 60
+        },
+        {
+          "selector": ".game-clock",
+          "indice": 0,
+          "etiqueta": ".game-clock",
+          "x": 21,
+          "y": 18,
+          "ancho": 176.4375,
+          "alto": 48
+        },
+        {
+          "selector": ".game-actions",
+          "indice": 0,
+          "etiqueta": "#game-actions",
+          "x": 1171.859375,
+          "y": 18,
+          "ancho": 247.140625,
+          "alto": 48
+        },
+        {
+          "selector": "#world-minimap",
+          "indice": 0,
+          "etiqueta": "#world-minimap",
+          "x": 14,
+          "y": 495.8125,
+          "ancho": 236,
+          "alto": 392.1875
+        },
+        {
+          "selector": ".world-coordinates",
+          "indice": 0,
+          "etiqueta": ".world-coordinates",
+          "x": 25,
+          "y": 790.8125,
+          "ancho": 214,
+          "alto": 86.1875
+        },
+        {
+          "selector": ".camera-controls",
+          "indice": 0,
+          "etiqueta": ".camera-controls.hud-surface",
+          "x": 1284,
+          "y": 834,
+          "ancho": 142,
+          "alto": 54
+        },
+        {
+          "selector": ".dvr-bar",
+          "indice": 0,
+          "etiqueta": "#dvr-bar",
+          "x": 264,
+          "y": 755,
+          "ancho": 756,
+          "alto": 52
+        },
+        {
+          "selector": ".world-navigation",
+          "indice": 0,
+          "etiqueta": ".world-navigation.hud-surface",
+          "x": 378.5,
+          "y": 817,
+          "ancho": 527,
+          "alto": 71
+        },
+        {
+          "selector": "#inspector-drawer",
+          "indice": 0,
+          "etiqueta": "#inspector-drawer",
+          "x": 1036,
+          "y": 82,
+          "ancho": 390,
+          "alto": 653
+        }
+      ],
+      "solapes": [],
+      "cortadas": [],
+      "recortesInternos": [],
+      "lienzoLibrePorcentaje": 60.16,
+      "cargandoVisible": false,
+      "centro": {
+        "porcentajeCubierto": 0,
+        "invasoras": []
+      }
+    },
+    {
+      "nombre": "escritorio-1440x900-zoom-out",
+      "captura": "escritorio-1440x900-zoom-out.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "cajas": [
+        {
+          "selector": ".game-top",
+          "indice": 0,
+          "etiqueta": ".game-top",
+          "x": 14,
+          "y": 12,
+          "ancho": 1412,
+          "alto": 60
+        },
+        {
+          "selector": ".game-clock",
+          "indice": 0,
+          "etiqueta": ".game-clock",
+          "x": 21,
+          "y": 18,
+          "ancho": 176.4375,
+          "alto": 48
+        },
+        {
+          "selector": ".game-actions",
+          "indice": 0,
+          "etiqueta": "#game-actions",
+          "x": 1171.859375,
+          "y": 18,
+          "ancho": 247.140625,
+          "alto": 48
+        },
+        {
+          "selector": "#world-minimap",
+          "indice": 0,
+          "etiqueta": "#world-minimap",
+          "x": 14,
+          "y": 495.8125,
+          "ancho": 236,
+          "alto": 392.1875
+        },
+        {
+          "selector": ".world-coordinates",
+          "indice": 0,
+          "etiqueta": ".world-coordinates",
+          "x": 25,
+          "y": 790.8125,
+          "ancho": 214,
+          "alto": 86.1875
+        },
+        {
+          "selector": ".camera-controls",
+          "indice": 0,
+          "etiqueta": ".camera-controls.hud-surface",
+          "x": 1284,
+          "y": 834,
+          "ancho": 142,
+          "alto": 54
+        },
+        {
+          "selector": ".dvr-bar",
+          "indice": 0,
+          "etiqueta": "#dvr-bar",
+          "x": 264,
+          "y": 755,
+          "ancho": 756,
+          "alto": 52
+        },
+        {
+          "selector": ".world-navigation",
+          "indice": 0,
+          "etiqueta": ".world-navigation.hud-surface",
+          "x": 378.5,
+          "y": 817,
+          "ancho": 527,
+          "alto": 71
+        },
+        {
+          "selector": "#inspector-drawer",
+          "indice": 0,
+          "etiqueta": "#inspector-drawer",
+          "x": 1036,
+          "y": 82,
+          "ancho": 390,
+          "alto": 653
+        }
+      ],
+      "solapes": [],
+      "cortadas": [],
+      "recortesInternos": [],
+      "lienzoLibrePorcentaje": 60.16,
+      "cargandoVisible": false,
+      "centro": {
+        "porcentajeCubierto": 0,
+        "invasoras": []
+      }
+    },
+    {
+      "nombre": "escritorio-1440x900-ficha-abierta",
+      "captura": "escritorio-1440x900-ficha-abierta.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "cajas": [
+        {
+          "selector": ".game-top",
+          "indice": 0,
+          "etiqueta": ".game-top",
+          "x": 14,
+          "y": 12,
+          "ancho": 1412,
+          "alto": 60
+        },
+        {
+          "selector": ".game-clock",
+          "indice": 0,
+          "etiqueta": ".game-clock",
+          "x": 21,
+          "y": 18,
+          "ancho": 176.4375,
+          "alto": 48
+        },
+        {
+          "selector": ".game-actions",
+          "indice": 0,
+          "etiqueta": "#game-actions",
+          "x": 1171.859375,
+          "y": 18,
+          "ancho": 247.140625,
+          "alto": 48
+        },
+        {
+          "selector": ".camera-controls",
+          "indice": 0,
+          "etiqueta": ".camera-controls.hud-surface",
+          "x": 1284,
+          "y": 834,
+          "ancho": 142,
+          "alto": 54
+        },
+        {
+          "selector": ".dvr-bar",
+          "indice": 0,
+          "etiqueta": "#dvr-bar",
+          "x": 264,
+          "y": 755,
+          "ancho": 756,
+          "alto": 52
+        },
+        {
+          "selector": ".world-navigation",
+          "indice": 0,
+          "etiqueta": ".world-navigation.hud-surface",
+          "x": 378.5,
+          "y": 817,
+          "ancho": 527,
+          "alto": 71
+        },
+        {
+          "selector": "#population-drawer",
+          "indice": 0,
+          "etiqueta": "#population-drawer",
+          "x": 14,
+          "y": 82,
+          "ancho": 390,
+          "alto": 653
+        },
+        {
+          "selector": "#inspector-drawer",
+          "indice": 0,
+          "etiqueta": "#inspector-drawer",
+          "x": 1036,
+          "y": 82,
+          "ancho": 390,
+          "alto": 653
+        }
+      ],
+      "solapes": [],
+      "cortadas": [],
+      "recortesInternos": [],
+      "lienzoLibrePorcentaje": 47.65,
+      "cargandoVisible": false,
+      "centro": {
+        "porcentajeCubierto": 0,
+        "invasoras": []
+      }
+    },
+    {
+      "nombre": "tableta-768x1024-inicial",
+      "captura": "tableta-768x1024-inicial.png",
+      "viewport": {
+        "width": 768,
+        "height": 1024
+      },
+      "cajas": [
+        {
+          "selector": ".game-top",
+          "indice": 0,
+          "etiqueta": ".game-top",
+          "x": 14,
+          "y": 12,
+          "ancho": 740,
+          "alto": 108
+        },
+        {
+          "selector": ".game-clock",
+          "indice": 0,
+          "etiqueta": ".game-clock",
+          "x": 21,
+          "y": 18,
+          "ancho": 176.4375,
+          "alto": 48
+        },
+        {
+          "selector": ".game-actions",
+          "indice": 0,
+          "etiqueta": "#game-actions",
+          "x": 522,
+          "y": 18,
+          "ancho": 225,
+          "alto": 48
+        },
+        {
+          "selector": "#world-minimap",
+          "indice": 0,
+          "etiqueta": "#world-minimap",
+          "x": 14,
+          "y": 512.8125,
+          "ancho": 200,
+          "alto": 356.1875
+        },
+        {
+          "selector": ".world-coordinates",
+          "indice": 0,
+          "etiqueta": ".world-coordinates",
+          "x": 25,
+          "y": 771.8125,
+          "ancho": 178,
+          "alto": 86.1875
+        },
+        {
+          "selector": ".camera-controls",
+          "indice": 0,
+          "etiqueta": ".camera-controls.hud-surface",
+          "x": 612,
+          "y": 815,
+          "ancho": 142,
+          "alto": 54
+        },
+        {
+          "selector": ".dvr-bar",
+          "indice": 0,
+          "etiqueta": "#dvr-bar",
+          "x": 14,
+          "y": 879,
+          "ancho": 740,
+          "alto": 52
+        },
+        {
+          "selector": ".world-navigation",
+          "indice": 0,
+          "etiqueta": ".world-navigation.hud-surface",
+          "x": 120.5,
+          "y": 941,
+          "ancho": 527,
+          "alto": 71
+        },
+        {
+          "selector": "#inspector-drawer",
+          "indice": 0,
+          "etiqueta": "#inspector-drawer",
+          "x": 394,
+          "y": 130,
+          "ancho": 360,
+          "alto": 665
+        }
+      ],
+      "solapes": [],
+      "cortadas": [],
+      "recortesInternos": [],
+      "lienzoLibrePorcentaje": 39.71,
+      "cargandoVisible": false,
+      "centro": {
+        "porcentajeCubierto": 46.74,
+        "invasoras": [
+          "#inspector-drawer (#inspector-drawer[0])"
+        ]
+      }
+    },
+    {
+      "nombre": "movil-390x844-inicial",
+      "captura": "movil-390x844-inicial.png",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "cajas": [
+        {
+          "selector": ".game-top",
+          "indice": 0,
+          "etiqueta": ".game-top",
+          "x": 8,
+          "y": 8,
+          "ancho": 374,
+          "alto": 52
+        },
+        {
+          "selector": ".game-clock",
+          "indice": 0,
+          "etiqueta": ".game-clock",
+          "x": 15,
+          "y": 12,
+          "ancho": 48,
+          "alto": 44
+        },
+        {
+          "selector": ".camera-controls",
+          "indice": 0,
+          "etiqueta": ".camera-controls.hud-surface",
+          "x": 330,
+          "y": 566,
+          "ancho": 52,
+          "alto": 140
+        },
+        {
+          "selector": ".dvr-bar",
+          "indice": 0,
+          "etiqueta": "#dvr-bar",
+          "x": 8,
+          "y": 718,
+          "ancho": 374,
+          "alto": 54
+        },
+        {
+          "selector": ".world-navigation",
+          "indice": 0,
+          "etiqueta": ".world-navigation.hud-surface",
+          "x": 8,
+          "y": 778,
+          "ancho": 374,
+          "alto": 58
+        }
+      ],
+      "solapes": [],
+      "cortadas": [],
+      "recortesInternos": [],
+      "lienzoLibrePorcentaje": 79.15,
+      "cargandoVisible": false,
+      "centro": {
+        "porcentajeCubierto": 0,
+        "invasoras": []
+      }
+    }
+  ],
+  "erroresConsolaPagina": [],
+  "pasa": true,
+  "fallos": []
+}

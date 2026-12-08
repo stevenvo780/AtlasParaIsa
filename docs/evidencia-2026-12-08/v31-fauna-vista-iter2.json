@@ -1,0 +1,861 @@
+{
+  "panelA": {
+    "71001": {
+      "dia": 60,
+      "nacimientos": 33,
+      "muertes": 143,
+      "causas": {
+        "depredación": 38,
+        "inanición": 1,
+        "senescencia": 8,
+        "deshidratación": 65,
+        "exposición": 0,
+        "caza humana": 31
+      },
+      "muertesDetalle": {
+        "hare|depredación|graze|cerca": 5,
+        "hare|caza humana|flee|cerca": 9,
+        "hare|depredación|rest|cerca": 9,
+        "hare|caza humana|graze|lejos": 6,
+        "hare|caza humana|graze|cerca": 5,
+        "fox|depredación|rest|alBorde": 1,
+        "noMuestreada|depredación": 5,
+        "hare|caza humana|rest|lejos": 1,
+        "hare|depredación|graze|lejos": 7,
+        "hare|caza humana|rest|cerca": 3,
+        "hare|caza humana|flee|lejos": 6,
+        "hare|depredación|flee|lejos": 4,
+        "hare|deshidratación|graze|lejos": 36,
+        "hare|depredación|flee|cerca": 4,
+        "hare|depredación|rest|lejos": 2,
+        "hare|deshidratación|roam|lejos": 22,
+        "noMuestreada|deshidratación": 6,
+        "fox|caza humana|flee|cerca": 1,
+        "hare|senescencia|graze|lejos": 1,
+        "wolf|deshidratación|graze|lejos": 1,
+        "fox|senescencia|graze|alBorde": 1,
+        "fox|depredación|graze|lejos": 1,
+        "noMuestreada|senescencia": 3,
+        "wolf|inanición|graze|lejos": 1,
+        "wolf|senescencia|graze|cerca": 1,
+        "wolf|senescencia|graze|alBorde": 1,
+        "wolf|senescencia|rest|alBorde": 1
+      },
+      "razonNacimientosMuertes": 0.23076923076923078,
+      "proporcionMuertesSed": 0.45454545454545453,
+      "faunaInicial": {
+        "hare": 102,
+        "fox": 4,
+        "wolf": 4
+      },
+      "faunaTotal": 0,
+      "faunaResidente": 0,
+      "picoTotal": 109,
+      "picoResidente": 109,
+      "extinciones": {
+        "hare": 19,
+        "fox": 27,
+        "wolf": 56
+      },
+      "vivosAmbosGrupos": false,
+      "residentesPorGeneracion": {},
+      "primerDiaGeneracionResidente": {
+        "hare": {
+          "1": 5
+        },
+        "fox": {
+          "1": 10
+        },
+        "deer": {},
+        "boar": {},
+        "wolf": {
+          "1": 10
+        }
+      },
+      "archivadosPorGeneracion": {},
+      "proporcionG0": null,
+      "humanosInicial": 14,
+      "humanosFinal": 0,
+      "humanosD15": 40,
+      "humanosMinimo": 0,
+      "saludHumanaMedia": null,
+      "formaCruz": null,
+      "conserva": true,
+      "conservaGeometria": true,
+      "sinG0Nuevos": true
+    },
+    "71002": {
+      "dia": 60,
+      "nacimientos": 40,
+      "muertes": 106,
+      "causas": {
+        "depredación": 15,
+        "inanición": 3,
+        "senescencia": 32,
+        "deshidratación": 41,
+        "exposición": 0,
+        "caza humana": 15
+      },
+      "muertesDetalle": {
+        "noMuestreada|caza humana": 5,
+        "noMuestreada|depredación": 4,
+        "hare|depredación|graze|lejos": 2,
+        "hare|depredación|rest|lejos": 1,
+        "fox|caza humana|graze|lejos": 2,
+        "boar|caza humana|flee|cerca": 1,
+        "boar|caza humana|graze|cerca": 1,
+        "boar|depredación|flee|cerca": 1,
+        "fox|caza humana|flee|lejos": 3,
+        "fox|depredación|drink|alBorde": 1,
+        "deer|deshidratación|roam|lejos": 7,
+        "fox|depredación|graze|lejos": 1,
+        "boar|depredación|graze|cerca": 1,
+        "hare|caza humana|flee|lejos": 1,
+        "fox|depredación|flee|lejos": 1,
+        "noMuestreada|deshidratación": 4,
+        "deer|deshidratación|graze|lejos": 2,
+        "hare|caza humana|roam|lejos": 1,
+        "boar|caza humana|graze|lejos": 1,
+        "deer|depredación|graze|lejos": 1,
+        "boar|depredación|roam|lejos": 1,
+        "boar|deshidratación|drink|cerca": 3,
+        "boar|deshidratación|roam|lejos": 15,
+        "boar|senescencia|graze|alBorde": 9,
+        "boar|senescencia|graze|lejos": 1,
+        "fox|depredación|graze|cerca": 1,
+        "fox|senescencia|graze|lejos": 2,
+        "fox|senescencia|graze|alBorde": 1,
+        "fox|senescencia|rest|alBorde": 4,
+        "boar|inanición|graze|alBorde": 2,
+        "boar|deshidratación|graze|lejos": 5,
+        "wolf|deshidratación|graze|lejos": 1,
+        "boar|deshidratación|drink|lejos": 1,
+        "boar|senescencia|drink|lejos": 1,
+        "deer|deshidratación|drink|lejos": 1,
+        "wolf|deshidratación|roam|lejos": 1,
+        "deer|senescencia|drink|cerca": 1,
+        "deer|senescencia|flee|alBorde": 1,
+        "boar|deshidratación|drink|alBorde": 1,
+        "boar|inanición|drink|cerca": 1,
+        "deer|senescencia|graze|lejos": 1,
+        "deer|senescencia|graze|alBorde": 2,
+        "wolf|senescencia|rest|alBorde": 2,
+        "boar|senescencia|graze|cerca": 3,
+        "deer|senescencia|graze|cerca": 1,
+        "boar|senescencia|rest|alBorde": 3
+      },
+      "razonNacimientosMuertes": 0.37735849056603776,
+      "proporcionMuertesSed": 0.3867924528301887,
+      "faunaInicial": {
+        "hare": 8,
+        "fox": 10,
+        "boar": 34,
+        "deer": 14,
+        "wolf": 3
+      },
+      "faunaTotal": 3,
+      "faunaResidente": 3,
+      "picoTotal": 90,
+      "picoResidente": 90,
+      "extinciones": {
+        "hare": 13,
+        "fox": 35,
+        "deer": 51
+      },
+      "vivosAmbosGrupos": true,
+      "residentesPorGeneracion": {
+        "boar": {
+          "1": 2
+        },
+        "wolf": {
+          "1": 1
+        }
+      },
+      "primerDiaGeneracionResidente": {
+        "hare": {
+          "1": 11
+        },
+        "fox": {
+          "1": 5
+        },
+        "deer": {
+          "1": 8
+        },
+        "boar": {
+          "1": 8
+        },
+        "wolf": {
+          "1": 7
+        }
+      },
+      "archivadosPorGeneracion": {},
+      "proporcionG0": 0.0,
+      "humanosInicial": 14,
+      "humanosFinal": 0,
+      "humanosD15": 39,
+      "humanosMinimo": 0,
+      "saludHumanaMedia": null,
+      "formaCruz": null,
+      "conserva": true,
+      "conservaGeometria": true,
+      "sinG0Nuevos": true
+    },
+    "71003": {
+      "dia": 60,
+      "nacimientos": 86,
+      "muertes": 188,
+      "causas": {
+        "depredación": 42,
+        "inanición": 5,
+        "senescencia": 21,
+        "deshidratación": 105,
+        "exposición": 0,
+        "caza humana": 15
+      },
+      "muertesDetalle": {
+        "fox|depredación|rest|cerca": 1,
+        "hare|depredación|roam|lejos": 1,
+        "deer|caza humana|graze|cerca": 3,
+        "wolf|caza humana|flee|cerca": 2,
+        "deer|depredación|graze|cerca": 6,
+        "deer|caza humana|flee|cerca": 3,
+        "noMuestreada|caza humana": 2,
+        "deer|depredación|flee|cerca": 5,
+        "wolf|caza humana|graze|cerca": 1,
+        "noMuestreada|depredación": 6,
+        "deer|depredación|flee|alBorde": 1,
+        "deer|depredación|flee|lejos": 8,
+        "fox|caza humana|flee|cerca": 1,
+        "hare|deshidratación|roam|lejos": 1,
+        "deer|depredación|graze|lejos": 7,
+        "deer|deshidratación|graze|lejos": 40,
+        "deer|depredación|drink|cerca": 3,
+        "noMuestreada|deshidratación": 10,
+        "deer|depredación|roam|cerca": 1,
+        "deer|caza humana|graze|lejos": 1,
+        "fox|depredación|flee|lejos": 2,
+        "deer|deshidratación|roam|lejos": 42,
+        "fox|depredación|rest|lejos": 1,
+        "wolf|caza humana|flee|lejos": 1,
+        "fox|caza humana|flee|lejos": 1,
+        "deer|senescencia|graze|lejos": 2,
+        "deer|deshidratación|drink|cerca": 2,
+        "wolf|inanición|drink|cerca": 1,
+        "deer|senescencia|graze|alBorde": 9,
+        "noMuestreada|senescencia": 2,
+        "wolf|deshidratación|graze|lejos": 3,
+        "deer|deshidratación|flee|cerca": 1,
+        "deer|inanición|graze|alBorde": 3,
+        "noMuestreada|inanición": 1,
+        "wolf|senescencia|graze|alBorde": 1,
+        "wolf|deshidratación|drink|cerca": 2,
+        "wolf|deshidratación|roam|lejos": 3,
+        "deer|senescencia|graze|cerca": 2,
+        "deer|senescencia|flee|alBorde": 1,
+        "wolf|deshidratación|roam|cerca": 1,
+        "deer|senescencia|rest|alBorde": 3,
+        "wolf|senescencia|rest|alBorde": 1
+      },
+      "razonNacimientosMuertes": 0.4574468085106383,
+      "proporcionMuertesSed": 0.5585106382978723,
+      "faunaInicial": {
+        "deer": 93,
+        "wolf": 9,
+        "hare": 2,
+        "fox": 5
+      },
+      "faunaTotal": 7,
+      "faunaResidente": 7,
+      "picoTotal": 147,
+      "picoResidente": 147,
+      "extinciones": {
+        "hare": 9,
+        "fox": 13
+      },
+      "vivosAmbosGrupos": true,
+      "residentesPorGeneracion": {
+        "deer": {
+          "1": 4
+        },
+        "wolf": {
+          "1": 3
+        }
+      },
+      "primerDiaGeneracionResidente": {
+        "hare": {},
+        "fox": {
+          "1": 4
+        },
+        "deer": {
+          "1": 8
+        },
+        "boar": {},
+        "wolf": {
+          "1": 6
+        }
+      },
+      "archivadosPorGeneracion": {},
+      "proporcionG0": 0.0,
+      "humanosInicial": 14,
+      "humanosFinal": 0,
+      "humanosD15": 43,
+      "humanosMinimo": 0,
+      "saludHumanaMedia": null,
+      "formaCruz": null,
+      "conserva": true,
+      "conservaGeometria": true,
+      "sinG0Nuevos": true
+    }
+  },
+  "panelB": {
+    "51926": {
+      "dia": 30,
+      "nacimientos": 1562,
+      "muertes": 424,
+      "causas": {
+        "depredación": 368,
+        "inanición": 6,
+        "senescencia": 4,
+        "deshidratación": 7,
+        "exposición": 0,
+        "caza humana": 39
+      },
+      "muertesDetalle": {},
+      "razonNacimientosMuertes": 3.6839622641509435,
+      "proporcionMuertesSed": 0.01650943396226415,
+      "faunaInicial": {
+        "boar": 10,
+        "wolf": 4,
+        "fox": 1
+      },
+      "faunaTotal": 5827,
+      "faunaResidente": 2514,
+      "picoTotal": 5827,
+      "picoResidente": 2514,
+      "extinciones": {},
+      "vivosAmbosGrupos": true,
+      "residentesPorGeneracion": {
+        "wolf": {
+          "0": 125,
+          "1": 120,
+          "2": 8
+        },
+        "deer": {
+          "0": 677,
+          "1": 615,
+          "2": 13
+        },
+        "fox": {
+          "0": 64,
+          "1": 45,
+          "2": 2
+        },
+        "boar": {
+          "0": 500,
+          "1": 338
+        },
+        "hare": {
+          "0": 7
+        }
+      },
+      "primerDiaGeneracionResidente": {
+        "hare": {},
+        "fox": {
+          "2": 25,
+          "1": 5
+        },
+        "deer": {
+          "2": 27,
+          "1": 8
+        },
+        "boar": {
+          "1": 8
+        },
+        "wolf": {
+          "2": 21,
+          "1": 7
+        }
+      },
+      "archivadosPorGeneracion": {
+        "boar": {
+          "0": 996,
+          "1": 22
+        },
+        "deer": {
+          "0": 918,
+          "1": 25
+        },
+        "wolf": {
+          "0": 223,
+          "1": 6
+        },
+        "fox": {
+          "0": 234,
+          "1": 2
+        },
+        "hare": {
+          "0": 875
+        },
+        "fish": {
+          "0": 12
+        }
+      },
+      "proporcionG0": 0.5461416070007955,
+      "humanosInicial": 14,
+      "humanosFinal": 279,
+      "humanosD15": 97,
+      "humanosMinimo": 28,
+      "saludHumanaMedia": 0.7424583681881283,
+      "formaCruz": false,
+      "conserva": true,
+      "conservaGeometria": null,
+      "sinG0Nuevos": null
+    },
+    "19101": {
+      "dia": 30,
+      "nacimientos": 1193,
+      "muertes": 1003,
+      "causas": {
+        "depredación": 654,
+        "inanición": 1,
+        "senescencia": 129,
+        "deshidratación": 190,
+        "exposición": 0,
+        "caza humana": 29
+      },
+      "muertesDetalle": {},
+      "razonNacimientosMuertes": 1.189431704885344,
+      "proporcionMuertesSed": 0.18943170488534397,
+      "faunaInicial": {
+        "hare": 94,
+        "wolf": 14,
+        "fox": 12
+      },
+      "faunaTotal": 3477,
+      "faunaResidente": 1576,
+      "picoTotal": 3477,
+      "picoResidente": 1576,
+      "extinciones": {},
+      "vivosAmbosGrupos": true,
+      "residentesPorGeneracion": {
+        "hare": {
+          "0": 488,
+          "1": 274,
+          "2": 9
+        },
+        "wolf": {
+          "0": 132,
+          "1": 87,
+          "2": 3
+        },
+        "deer": {
+          "0": 165,
+          "1": 57
+        },
+        "fox": {
+          "0": 71,
+          "1": 54,
+          "2": 1
+        },
+        "boar": {
+          "0": 185,
+          "1": 50
+        }
+      },
+      "primerDiaGeneracionResidente": {
+        "hare": {
+          "2": 24,
+          "1": 5
+        },
+        "fox": {
+          "2": 20,
+          "1": 4
+        },
+        "deer": {
+          "1": 18
+        },
+        "boar": {
+          "1": 19
+        },
+        "wolf": {
+          "2": 24,
+          "1": 7
+        }
+      },
+      "archivadosPorGeneracion": {
+        "hare": {
+          "0": 586,
+          "1": 84,
+          "2": 3
+        },
+        "fox": {
+          "0": 137,
+          "1": 46,
+          "2": 7
+        },
+        "wolf": {
+          "0": 149,
+          "1": 38
+        },
+        "deer": {
+          "0": 526,
+          "1": 19
+        },
+        "boar": {
+          "0": 287,
+          "1": 19
+        }
+      },
+      "proporcionG0": 0.6605329949238579,
+      "humanosInicial": 14,
+      "humanosFinal": 120,
+      "humanosD15": 85,
+      "humanosMinimo": 22,
+      "saludHumanaMedia": 0.8600381624553426,
+      "formaCruz": false,
+      "conserva": true,
+      "conservaGeometria": null,
+      "sinG0Nuevos": null
+    },
+    "19103": {
+      "dia": 30,
+      "nacimientos": 781,
+      "muertes": 766,
+      "causas": {
+        "depredación": 471,
+        "inanición": 1,
+        "senescencia": 83,
+        "deshidratación": 140,
+        "exposición": 0,
+        "caza humana": 71
+      },
+      "muertesDetalle": {},
+      "razonNacimientosMuertes": 1.0195822454308094,
+      "proporcionMuertesSed": 0.18276762402088773,
+      "faunaInicial": {
+        "hare": 43,
+        "fox": 4,
+        "wolf": 8
+      },
+      "faunaTotal": 2518,
+      "faunaResidente": 1184,
+      "picoTotal": 2518,
+      "picoResidente": 1250,
+      "extinciones": {},
+      "vivosAmbosGrupos": true,
+      "residentesPorGeneracion": {
+        "wolf": {
+          "0": 71,
+          "1": 53
+        },
+        "hare": {
+          "0": 613,
+          "1": 255
+        },
+        "fox": {
+          "0": 66,
+          "1": 55,
+          "2": 3
+        },
+        "boar": {
+          "0": 28,
+          "1": 2
+        },
+        "fish": {
+          "0": 37,
+          "1": 1
+        }
+      },
+      "primerDiaGeneracionResidente": {
+        "hare": {
+          "1": 5
+        },
+        "fox": {
+          "2": 21,
+          "1": 5
+        },
+        "deer": {},
+        "boar": {
+          "1": 27
+        },
+        "wolf": {
+          "1": 7
+        }
+      },
+      "archivadosPorGeneracion": {
+        "hare": {
+          "0": 708,
+          "1": 92
+        },
+        "fox": {
+          "0": 91,
+          "1": 29
+        },
+        "wolf": {
+          "0": 93,
+          "1": 22
+        },
+        "boar": {
+          "0": 82
+        },
+        "fish": {
+          "0": 163
+        },
+        "deer": {
+          "0": 54
+        }
+      },
+      "proporcionG0": 0.6883445945945946,
+      "humanosInicial": 14,
+      "humanosFinal": 157,
+      "humanosD15": 98,
+      "humanosMinimo": 26,
+      "saludHumanaMedia": 0.809445854845705,
+      "formaCruz": false,
+      "conserva": true,
+      "conservaGeometria": null,
+      "sinG0Nuevos": null
+    }
+  },
+  "referenciaHumana": {
+    "51926": 182,
+    "19101": 152,
+    "19103": 197
+  },
+  "cotejoDia15": {
+    "71001": {
+      "base": {
+        "nacimientos": 2,
+        "muertes": 106,
+        "causas": {
+          "depredación": 38,
+          "inanición": 0,
+          "senescencia": 0,
+          "deshidratación": 42,
+          "exposición": 0,
+          "caza humana": 26
+        },
+        "kgAguaBebida": 321.40878564000343,
+        "kgPasto": 297.0695481550262,
+        "vasosKgD15": 63.58194283499999,
+        "celdasBebiblesD15": 53,
+        "humanos": 44,
+        "fauna": 6
+      },
+      "previa": {
+        "nacimientos": 2,
+        "muertes": 104,
+        "causas": {
+          "depredación": 25,
+          "inanición": 0,
+          "senescencia": 0,
+          "deshidratación": 15,
+          "exposición": 0,
+          "caza humana": 64
+        },
+        "kgAguaBebida": 308.9885240400124,
+        "kgPasto": 215.7726314440384,
+        "vasosKgD15": 72.860280345,
+        "celdasBebiblesD15": 58,
+        "humanos": 53,
+        "fauna": 8
+      },
+      "iteracion2": {
+        "nacimientos": 33,
+        "muertes": 127,
+        "causas": {
+          "depredación": 37,
+          "inanición": 0,
+          "senescencia": 0,
+          "deshidratación": 59,
+          "exposición": 0,
+          "caza humana": 31
+        },
+        "kgAguaBebida": 528.1441696799486,
+        "kgPasto": 586.4515094200804,
+        "vasosKgD15": 71.56467757499999,
+        "celdasBebiblesD15": 53,
+        "humanos": 40,
+        "fauna": 16
+      }
+    },
+    "71002": {
+      "base": {
+        "nacimientos": 5,
+        "muertes": 58,
+        "causas": {
+          "depredación": 6,
+          "inanición": 0,
+          "senescencia": 0,
+          "deshidratación": 50,
+          "exposición": 0,
+          "caza humana": 2
+        },
+        "kgAguaBebida": 1196.3655391650402,
+        "kgPasto": 870.1825171590606,
+        "vasosKgD15": 101.039343345,
+        "celdasBebiblesD15": 80,
+        "humanos": 54,
+        "fauna": 16
+      },
+      "previa": {
+        "nacimientos": 15,
+        "muertes": 56,
+        "causas": {
+          "depredación": 2,
+          "inanición": 10,
+          "senescencia": 0,
+          "deshidratación": 35,
+          "exposición": 0,
+          "caza humana": 9
+        },
+        "kgAguaBebida": 1141.996269165021,
+        "kgPasto": 524.1062657210313,
+        "vasosKgD15": 69.152649225,
+        "celdasBebiblesD15": 77,
+        "humanos": 51,
+        "fauna": 28
+      },
+      "iteracion2": {
+        "nacimientos": 39,
+        "muertes": 38,
+        "causas": {
+          "depredación": 13,
+          "inanición": 0,
+          "senescencia": 1,
+          "deshidratación": 9,
+          "exposición": 0,
+          "caza humana": 15
+        },
+        "kgAguaBebida": 3199.9210045201826,
+        "kgPasto": 2964.823250681652,
+        "vasosKgD15": 62.810378400000005,
+        "celdasBebiblesD15": 52,
+        "humanos": 39,
+        "fauna": 70
+      }
+    },
+    "71003": {
+      "base": {
+        "nacimientos": 7,
+        "muertes": 97,
+        "causas": {
+          "depredación": 1,
+          "inanición": 0,
+          "senescencia": 0,
+          "deshidratación": 95,
+          "exposición": 0,
+          "caza humana": 1
+        },
+        "kgAguaBebida": 993.5200079700132,
+        "kgPasto": 844.8161010510179,
+        "vasosKgD15": 90.20760841500002,
+        "celdasBebiblesD15": 115,
+        "humanos": 65,
+        "fauna": 19
+      },
+      "previa": {
+        "nacimientos": 3,
+        "muertes": 101,
+        "causas": {
+          "depredación": 0,
+          "inanición": 19,
+          "senescencia": 0,
+          "deshidratación": 80,
+          "exposición": 0,
+          "caza humana": 2
+        },
+        "kgAguaBebida": 659.4466953450159,
+        "kgPasto": 328.0694955070027,
+        "vasosKgD15": 107.71849466999997,
+        "celdasBebiblesD15": 138,
+        "humanos": 64,
+        "fauna": 11
+      },
+      "iteracion2": {
+        "nacimientos": 82,
+        "muertes": 104,
+        "causas": {
+          "depredación": 42,
+          "inanición": 0,
+          "senescencia": 1,
+          "deshidratación": 46,
+          "exposición": 0,
+          "caza humana": 15
+        },
+        "kgAguaBebida": 5229.314681794964,
+        "kgPasto": 4716.997545214562,
+        "vasosKgD15": 77.363814165,
+        "celdasBebiblesD15": 92,
+        "humanos": 43,
+        "fauna": 87
+      }
+    },
+    "19101": {
+      "base": {
+        "nacimientos": 18,
+        "muertes": 779,
+        "causas": {
+          "depredación": 524,
+          "inanición": 1,
+          "senescencia": 0,
+          "deshidratación": 242,
+          "exposición": 0,
+          "caza humana": 12
+        },
+        "kgAguaBebida": 11779.173126510197,
+        "kgPasto": 12764.500009051544,
+        "vasosKgD15": 6011.195983020019,
+        "celdasBebiblesD15": 4777,
+        "humanos": 122,
+        "fauna": 471
+      },
+      "previa": {
+        "nacimientos": 364,
+        "muertes": 344,
+        "causas": {
+          "depredación": 165,
+          "inanición": 26,
+          "senescencia": 0,
+          "deshidratación": 100,
+          "exposición": 0,
+          "caza humana": 53
+        },
+        "kgAguaBebida": 12531.903581655033,
+        "kgPasto": 9444.433379901486,
+        "vasosKgD15": 11224.333158780013,
+        "celdasBebiblesD15": 5388,
+        "humanos": 126,
+        "fauna": 1029
+      },
+      "iteracion2": {
+        "nacimientos": 292,
+        "muertes": 215,
+        "causas": {
+          "depredación": 177,
+          "inanición": 0,
+          "senescencia": 0,
+          "deshidratación": 26,
+          "exposición": 0,
+          "caza humana": 12
+        },
+        "kgAguaBebida": 4920.4524248815405,
+        "kgPasto": 5405.972923291656,
+        "vasosKgD15": null,
+        "celdasBebiblesD15": null,
+        "humanos": 85,
+        "fauna": 1027
+      }
+    }
+  },
+  "verificacion": {
+    "panelA_completo": true,
+    "panelB_completo": true,
+    "contrastes_completos": true,
+    "duras_paneles": 0,
+    "balance_paneles": true,
+    "g2_residente_de_cinco_especies_en_cada_abierto": false,
+    "ambos_grupos_en_cada_cerrado": false,
+    "poblacion_sin_extincion_y_crece_en_abierto": true
+  }
+}

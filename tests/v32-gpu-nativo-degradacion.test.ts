@@ -84,3 +84,68 @@ test('coste: un error del dispositivo cede a CPU', () => {
   assert.equal(coste.usarGpu(128), false);
   assert.match(coste.motivoCesion ?? '', /OUT_OF_MEMORY/);
 });
+
+test('coste: recuperacion automatica espaciada 64/128 sin reprobar manual', () => {
+  const coste = new CosteGpu();
+  coste.observarCpu(3.0, 128);
+  assert.equal(coste.usarGpu(128), true);
+  coste.observarErrorGpu('CUDA_ERROR_OUT_OF_MEMORY');
+  assert.equal(coste.cedido, true);
+  // 63 despachos CPU: sigue cedido, sin repetir el fallo cada tick
+  for (let i = 0; i < 63; i++) assert.equal(coste.usarGpu(128), false, `despacho ${i}`);
+  assert.equal(coste.cedido, true);
+  // despacho 64: sonda automatica
+  assert.equal(coste.usarGpu(128), true);
+  assert.equal(coste.sondeando, true);
+  assert.equal(coste.cedido, false);
+  // sonda exitosa confirma recuperacion
+  coste.observarEsperaGpu(0.5);
+  assert.equal(coste.sondeando, false);
+  assert.equal(coste.cedido, false);
+  assert.equal(coste.activo, true);
+  assert.equal(coste.usarGpu(128), true);
+});
+
+test('coste: sonda fallida re-cede con backoff siguiente de 128 despachos', () => {
+  const coste = new CosteGpu();
+  coste.observarCpu(3.0, 128);
+  assert.equal(coste.usarGpu(128), true);
+  coste.observarErrorGpu('fallo');
+  for (let i = 0; i < 64; i++) coste.usarGpu(128);
+  assert.equal(coste.sondeando, true);
+  coste.observarErrorGpu('sonda sigue fallando');
+  assert.equal(coste.cedido, true);
+  assert.equal(coste.sondeando, false);
+  for (let i = 0; i < 127; i++) assert.equal(coste.usarGpu(128), false, `despacho ${i}`);
+  assert.equal(coste.usarGpu(128), true);
+  assert.equal(coste.sondeando, true);
+  coste.observarEsperaGpu(0.2);
+  assert.equal(coste.activo, true);
+});
+
+test('coste: p99 alto cede y luego recupera solo tras la sonda espaciada', () => {
+  const coste = new CosteGpu({ umbralP99Ms: 1.5 });
+  coste.observarCpu(3.0, 128);
+  assert.equal(coste.usarGpu(128), true);
+  for (let i = 0; i < 64; i++) coste.observarEsperaGpu(5.0);
+  assert.equal(coste.cedido, true);
+  for (let i = 0; i < 10; i++) assert.equal(coste.usarGpu(128), false);
+  for (let i = 0; i < 54; i++) coste.usarGpu(128);
+  assert.equal(coste.sondeando, true);
+  coste.observarEsperaGpu(0.4);
+  assert.equal(coste.cedido, false);
+  assert.equal(coste.activo, true);
+});
+
+test('dispositivo: asignar VRAM imposible (OOM) devuelve estructurado sin lanzar', (t) => {
+  if (!disponible()) { t.skip('sin CUDA'); return; }
+  const apertura = DispositivoGpu.abrir(0); assert.ok(apertura.ok);
+  const dev = apertura.dispositivo;
+  try {
+    const r = dev.asignarVramSegura(1024 * 1024 * 1024 * 1024);
+    assert.equal(r.ok, false);
+    if (!r.ok) assert.ok(r.error.nombre.length > 0);
+    // asignarVram clasico sigue lanzando de forma controlada (mensaje GPU)
+    assert.throws(() => dev.asignarVram(1024 * 1024 * 1024 * 1024), /GPU/);
+  } finally { dev.cerrar(); }
+});

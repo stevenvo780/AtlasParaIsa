@@ -4,7 +4,7 @@
 // asociados) antes de soltar el contexto primario.
 import {
   cargarAddon, listarDispositivos, type ArgKernel, type DispositivoInfo,
-  type ErrorGpu, type Resultado,
+  type ErrorGpu, type FuncionSpec, type Resultado,
 } from './addon.js';
 
 export const VRAM_MIN_LIBRE_DEFECTO = 512 * 1024 * 1024;
@@ -69,50 +69,70 @@ export class DispositivoGpu {
   }
 
   asignarVram(bytes: number): number {
-    const r = this.#addon().asignarVram(this.devId, bytes); exigir(r);
-    this.#vram.add(r.vramId); return r.vramId;
+    const r = this.asignarVramSegura(bytes);
+    if (!r.ok) throw new Error(`GPU ${r.error.nombre} (${r.error.codigo}): ${r.error.mensaje}`);
+    return r.vramId;
   }
-  liberarVram(vramId: number): void {
-    if (this.#cerrado) return;
-    this.#vram.delete(vramId);
-    cargarAddon()?.liberarVram(vramId);
+  /** Asignacion sin excepcion: OOM devuelve { ok:false } estructurado. */
+  asignarVramSegura(bytes: number): { ok: true; vramId: number; bytes: number } | { ok: false; error: ErrorGpu } {
+    let r: Resultado<{ vramId: number; bytes: number }>;
+    try { r = this.#addon().asignarVram(this.devId, bytes); } catch (e) {
+      return { ok: false, error: { ok: false, codigo: -3, nombre: 'EXCEPCION', mensaje: e instanceof Error ? e.message : String(e) } };
+    }
+    if (!r.ok) return { ok: false, error: r };
+    this.#vram.add(r.vramId); return { ok: true, vramId: r.vramId, bytes: r.bytes };
+  }
+  liberarVram(vramId: number): boolean {
+    if (this.#cerrado) return false;
+    const addon = cargarAddon(); if (addon === null) return false;
+    let r: Resultado; try { r = addon.liberarVram(vramId); } catch { return false; }
+    if (!r.ok) return false;
+    this.#vram.delete(vramId); return true;
   }
   crearStream(): number {
     const r = this.#addon().crearStream(this.devId); exigir(r);
     this.#streams.add(r.streamId); return r.streamId;
   }
-  destruirStream(streamId: number): void {
-    if (this.#cerrado) return;
-    this.#streams.delete(streamId);
-    cargarAddon()?.destruirStream(streamId);
+  destruirStream(streamId: number): boolean {
+    if (this.#cerrado) return false;
+    const addon = cargarAddon(); if (addon === null) return false;
+    let r: Resultado; try { r = addon.destruirStream(streamId); } catch { return false; }
+    if (!r.ok) return false;
+    this.#streams.delete(streamId); return true;
   }
   crearEvento(): number {
     const r = this.#addon().crearEvento(this.devId); exigir(r);
     this.#eventos.add(r.evId); return r.evId;
   }
-  destruirEvento(evId: number): void {
-    if (this.#cerrado) return;
-    this.#eventos.delete(evId);
-    cargarAddon()?.destruirEvento(evId);
+  destruirEvento(evId: number): boolean {
+    if (this.#cerrado) return false;
+    const addon = cargarAddon(); if (addon === null) return false;
+    let r: Resultado; try { r = addon.destruirEvento(evId); } catch { return false; }
+    if (!r.ok) return false;
+    this.#eventos.delete(evId); return true;
   }
-  cargarPtx(ptx: string, funciones: string[]): { modId: number; fnIdPorNombre: Map<string, number> } {
+  cargarPtx(ptx: string, funciones: FuncionSpec[]): { modId: number; fnIdPorNombre: Map<string, number> } {
     const r = this.#addon().cargarPtx(this.devId, ptx, funciones); exigir(r);
     this.#modulos.add(r.modId);
     return { modId: r.modId, fnIdPorNombre: new Map(r.funciones.map((f) => [f.nombre, f.fnId])) };
   }
-  descargarModulo(modId: number): void {
-    if (this.#cerrado) return;
-    this.#modulos.delete(modId);
-    cargarAddon()?.descargarModulo(modId);
+  descargarModulo(modId: number): boolean {
+    if (this.#cerrado) return false;
+    const addon = cargarAddon(); if (addon === null) return false;
+    let r: Resultado; try { r = addon.descargarModulo(modId); } catch { return false; }
+    if (!r.ok) return false;
+    this.#modulos.delete(modId); return true;
   }
   registrarHost(buffer: SharedArrayBuffer | ArrayBuffer | ArrayBufferView, offsetBytes: number, longitudBytes: number): number {
     const r = this.#addon().registrarHost(buffer, offsetBytes, longitudBytes, this.devId); exigir(r);
     this.#hosts.add(r.regId); return r.regId;
   }
-  desregistrarHost(regId: number): void {
-    if (this.#cerrado) return;
-    this.#hosts.delete(regId);
-    cargarAddon()?.desregistrarHost(regId);
+  desregistrarHost(regId: number): boolean {
+    if (this.#cerrado) return false;
+    const addon = cargarAddon(); if (addon === null) return false;
+    let r: Resultado; try { r = addon.desregistrarHost(regId); } catch { return false; }
+    if (!r.ok) return false;
+    this.#hosts.delete(regId); return true;
   }
   copiarHtoD(vramId: number, vramOffset: number, regId: number, hostOffset: number, bytes: number, streamId = 0): void {
     exigir(this.#addon().copiarHtoDAsync(this.devId, vramId, vramOffset, regId, hostOffset, bytes, streamId));
@@ -149,19 +169,20 @@ export class DispositivoGpu {
     catch (e) { return { ok: false, codigo: -3, nombre: 'EXCEPCION', mensaje: e instanceof Error ? e.message : String(e) }; }
   }
 
-  /** Idempotente: libera hijos en orden y suelta el contexto primario. */
-  cerrar(): void {
-    if (this.#cerrado) return;
-    this.#cerrado = true;
+  /** Idempotente si tiene exito: conserva handles si el cierre falla (reintentable). */
+  cerrar(): boolean {
+    if (this.#cerrado) return true;
     const addon = cargarAddon();
-    if (addon === null) return;
-    for (const id of [...this.#modulos]) { try { addon.descargarModulo(id); } catch { /* cierre best-effort */ } }
-    for (const id of [...this.#streams]) { try { addon.destruirStream(id); } catch { /* idem */ } }
-    for (const id of [...this.#eventos]) { try { addon.destruirEvento(id); } catch { /* idem */ } }
-    for (const id of [...this.#vram]) { try { addon.liberarVram(id); } catch { /* idem */ } }
-    for (const id of [...this.#hosts]) { try { addon.desregistrarHost(id); } catch { /* idem */ } }
-    this.#modulos.clear(); this.#streams.clear(); this.#eventos.clear();
-    this.#vram.clear(); this.#hosts.clear();
-    try { addon.cerrarDispositivo(this.devId); } catch { /* el contexto se libera al salir */ }
+    if (addon === null) { this.#cerrado = true; return true; }
+    let todoOk = true;
+    for (const id of [...this.#modulos]) { let r: Resultado; try { r = addon.descargarModulo(id); } catch { todoOk = false; continue; } if (r.ok) this.#modulos.delete(id); else todoOk = false; }
+    for (const id of [...this.#streams]) { let r: Resultado; try { r = addon.destruirStream(id); } catch { todoOk = false; continue; } if (r.ok) this.#streams.delete(id); else todoOk = false; }
+    for (const id of [...this.#eventos]) { let r: Resultado; try { r = addon.destruirEvento(id); } catch { todoOk = false; continue; } if (r.ok) this.#eventos.delete(id); else todoOk = false; }
+    for (const id of [...this.#vram]) { let r: Resultado; try { r = addon.liberarVram(id); } catch { todoOk = false; continue; } if (r.ok) this.#vram.delete(id); else todoOk = false; }
+    for (const id of [...this.#hosts]) { let r: Resultado; try { r = addon.desregistrarHost(id); } catch { todoOk = false; continue; } if (r.ok) this.#hosts.delete(id); else todoOk = false; }
+    if (!todoOk) return false;
+    let rc: Resultado; try { rc = addon.cerrarDispositivo(this.devId); } catch { return false; }
+    if (!rc.ok) return false;
+    this.#cerrado = true; return true;
   }
 }

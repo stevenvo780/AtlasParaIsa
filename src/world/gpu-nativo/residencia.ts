@@ -1,6 +1,6 @@
-// Gestor de tablas residentes en VRAM: cada tabla guarda la version
-// ya subida (versionSubida); solo se empaqueta hacia staging[b] lo
-// que cambio desde esa version. Sin bitmaps nuevos en la arena.
+// Gestor de tablas residentes en VRAM con confirmacion ligada a evento:
+// subirSiSucia encola la copia pero NO confirma versionSubida; solo
+// confirmar()/confirmarConEvento() tras completar el evento la marca.
 import type { DispositivoGpu } from './dispositivo.js';
 import type { StagingDoble } from './staging.js';
 
@@ -9,48 +9,81 @@ export interface TablaResidente {
   vramId: number;
   bytes: number;
   versionSubida: number;
+  versionPendiente: number | null;
+  rangosSuciosPendientes: { inicio: number; fin: number }[];
+}
+export interface TicketSubida {
+  nombre: string;
+  version: number;
+  bufer: 0 | 1;
+  bytes: number;
+  completa: boolean;
+  confirmado: boolean;
 }
 
 export class ResidenciaVram {
   readonly #dispositivo: DispositivoGpu;
   readonly #tablas = new Map<string, TablaResidente>();
+  readonly #pendientes = new Map<string, TicketSubida>();
+  readonly #buferesOcupados = new Set<number>();
   #cerrada = false;
 
-  constructor(dispositivo: DispositivoGpu) {
-    this.#dispositivo = dispositivo;
-  }
+  constructor(dispositivo: DispositivoGpu) { this.#dispositivo = dispositivo; }
 
-  /** Define una tabla y reserva su VRAM (alineada a 256 B en el addon). */
   definirTabla(nombre: string, bytes: number): TablaResidente {
     if (this.#cerrada) throw new Error('ResidenciaVram cerrada');
     if (this.#tablas.has(nombre)) throw new Error(`tabla residente duplicada: ${nombre}`);
-    const vramId = this.#dispositivo.asignarVram(bytes);
-    const tabla: TablaResidente = { nombre, vramId, bytes, versionSubida: -1 };
+    const seg = this.#dispositivo.asignarVramSegura(bytes);
+    if (!seg.ok) throw new Error(`GPU ${seg.error.nombre} (${seg.error.codigo}): ${seg.error.mensaje}`);
+    const tabla: TablaResidente = { nombre, vramId: seg.vramId, bytes, versionSubida: -1, versionPendiente: null, rangosSuciosPendientes: [] };
     this.#tablas.set(nombre, tabla);
     return tabla;
   }
-
+  definirTablaSegura(nombre: string, bytes: number): { ok: true; tabla: TablaResidente } | { ok: false; error: { nombre: string; mensaje: string } } {
+    try { return { ok: true, tabla: this.definirTabla(nombre, bytes) }; } catch (e) { return { ok: false, error: { nombre: 'OOM_O_ERROR', mensaje: e instanceof Error ? e.message : String(e) } }; }
+  }
   tabla(nombre: string): TablaResidente {
     const t = this.#tablas.get(nombre);
     if (t === undefined) throw new Error(`tabla residente desconocida: ${nombre}`);
     return t;
   }
-
   nombres(): string[] { return [...this.#tablas.keys()]; }
+  estaSucia(nombre: string, versionActual: number): boolean { return this.tabla(nombre).versionSubida !== versionActual; }
+  marcarVersionSubida(nombre: string, version: number): void { this.tabla(nombre).versionSubida = version; }
+  ticketPendiente(nombre: string): TicketSubida | null { return this.#pendientes.get(nombre) ?? null; }
+  buferOcupado(b: 0 | 1): boolean { return this.#buferesOcupados.has(b); }
 
-  /** true si versionActual difiere de la ultima version subida. */
-  estaSucia(nombre: string, versionActual: number): boolean {
-    return this.tabla(nombre).versionSubida !== versionActual;
+  registrarSubidaPendiente(nombre: string, version: number, bufer: 0 | 1, bytes: number, completa = true): TicketSubida {
+    const t = this.tabla(nombre);
+    const ticket: TicketSubida = { nombre, version, bufer, bytes, completa, confirmado: false };
+    this.#pendientes.set(nombre, ticket);
+    t.versionPendiente = version;
+    if (!completa) t.rangosSuciosPendientes = [{ inicio: bytes, fin: t.bytes }];
+    this.#buferesOcupados.add(bufer);
+    return ticket;
   }
-
-  marcarVersionSubida(nombre: string, version: number): void {
-    this.tabla(nombre).versionSubida = version;
+  /** Confirma solo si listo=true. Devuelve si confirmo. Libera el bufer. */
+  confirmar(ticketOrNombre: TicketSubida | string, listo = true): boolean {
+    const nombre = typeof ticketOrNombre === 'string' ? ticketOrNombre : ticketOrNombre.nombre;
+    const ticket = this.#pendientes.get(nombre);
+    if (ticket === undefined) return false;
+    if (!listo) return false;
+    const t = this.tabla(nombre);
+    if (ticket.completa) { t.versionSubida = ticket.version; t.rangosSuciosPendientes = []; }
+    else { /* parcial: nunca marca version como vigente */ t.rangosSuciosPendientes = [{ inicio: ticket.bytes, fin: t.bytes }]; }
+    t.versionPendiente = null;
+    ticket.confirmado = true;
+    this.#pendientes.delete(nombre);
+    this.#buferesOcupados.delete(ticket.bufer);
+    return true;
   }
+  confirmarConEvento(ticketOrNombre: TicketSubida | string, evId: number): boolean {
+    const listo = this.#dispositivo.consultarEvento(evId);
+    return this.confirmar(ticketOrNombre, listo);
+  }
+  // Alias pedidos por la auditoria.
+  confirmarEvento(ticketOrNombre: TicketSubida | string, evId: number): boolean { return this.confirmarConEvento(ticketOrNombre, evId); }
 
-  /**
-   * Empaqueta datos en staging[bufer] y los sube a la tabla si la
-   * version cambio. Devuelve los bytes subidos (0 si estaba limpia).
-   */
   subirSiSucia(
     nombre: string,
     versionActual: number,
@@ -58,30 +91,36 @@ export class ResidenciaVram {
     staging: StagingDoble,
     bufer: 0 | 1,
     streamId = 0,
-  ): { subida: boolean; bytes: number } {
+  ): { subida: boolean; bytes: number; ticket?: TicketSubida; pendiente?: boolean } {
     const t = this.tabla(nombre);
     if (t.versionSubida === versionActual) return { subida: false, bytes: 0 };
     if (datos.byteLength > t.bytes) throw new Error(`datos mayores que la tabla ${nombre}`);
     if (datos.byteLength > staging.bytesPorBufer) throw new Error(`datos mayores que el staging para ${nombre}`);
+    if (this.#buferesOcupados.has(bufer)) throw new Error(`bufer de staging ${bufer} ocupado por subida pendiente`);
     const regId = staging.regId;
     if (regId === null) throw new Error('staging no registrado: llama a staging.registrar() primero');
     staging.vista(bufer).set(datos.subarray(0, datos.byteLength));
     this.#dispositivo.copiarHtoD(t.vramId, 0, regId, staging.offsetEnRegistro(bufer), datos.byteLength, streamId);
-    t.versionSubida = versionActual;
-    return { subida: true, bytes: datos.byteLength };
+    const completa = datos.byteLength >= t.bytes;
+    const ticket = this.registrarSubidaPendiente(nombre, versionActual, bufer, datos.byteLength, completa);
+    return { subida: true, bytes: datos.byteLength, ticket, pendiente: true };
   }
 
-  liberarTabla(nombre: string): void {
+  liberarTabla(nombre: string): boolean {
     const t = this.#tablas.get(nombre);
-    if (t === undefined) return;
+    if (t === undefined) return true;
+    const ok = this.#dispositivo.liberarVram(t.vramId);
+    if (!ok) return false;
     this.#tablas.delete(nombre);
-    this.#dispositivo.liberarVram(t.vramId);
+    this.#pendientes.delete(nombre);
+    return true;
   }
-
-  /** Idempotente: libera la VRAM de todas las tablas. */
-  cerrar(): void {
-    if (this.#cerrada) return;
+  cerrar(): boolean {
+    if (this.#cerrada) return true;
+    let todoOk = true;
+    for (const nombre of [...this.#tablas.keys()]) { if (!this.liberarTabla(nombre)) todoOk = false; }
+    if (!todoOk) return false;
     this.#cerrada = true;
-    for (const nombre of [...this.#tablas.keys()]) this.liberarTabla(nombre);
+    return true;
   }
 }

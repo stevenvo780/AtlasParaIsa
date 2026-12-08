@@ -30,6 +30,9 @@ export type ArgKernel =
   | { vramId: number }
   | { tipo: 'u32' | 'i32' | 'f32' | 'f64' | 'i64'; valor: number };
 
+export type TipoFirma = 'vram' | 'u32' | 'i32' | 'f32' | 'f64' | 'i64';
+export type FuncionSpec = string | { nombre: string; args: TipoFirma[] } | { nombre: string; firma: TipoFirma[] };
+
 export interface AddonCrudo {
   disponible(rutaLib?: string): Resultado<{ disponible: boolean }>;
   listarDispositivos(): Resultado<{ dispositivos: DispositivoInfo[] }>;
@@ -46,7 +49,7 @@ export interface AddonCrudo {
   destruirStream(streamId: number): Resultado;
   crearEvento(devId: number): Resultado<{ evId: number }>;
   destruirEvento(evId: number): Resultado;
-  cargarPtx(devId: number, ptx: string, funciones: string[]): Resultado<{
+  cargarPtx(devId: number, ptx: string, funciones: FuncionSpec[]): Resultado<{
     modId: number; funciones: { nombre: string; fnId: number }[];
   }>;
   descargarModulo(modId: number): Resultado;

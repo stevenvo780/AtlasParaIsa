@@ -83,15 +83,21 @@ export class StagingDoble {
     return b * this.bytesPorBufer + offsetLocal;
   }
 
-  desregistrar(): void {
-    if (this.#regId === null) return;
+  /** Solo suelta regId si el addon confirma ok:true; reintentable si falla. */
+  desregistrar(): boolean {
+    if (this.#regId === null) return true;
     const regId = this.#regId;
-    this.#regId = null;
+    let ok = false;
     if (this.#dispositivo !== null) {
-      this.#dispositivo.desregistrarHost(regId);
-      this.#dispositivo = null;
+      ok = this.#dispositivo.desregistrarHost(regId);
     } else {
-      cargarAddon()?.desregistrarHost(regId);
+      const addon = cargarAddon();
+      if (addon === null) ok = false;
+      else { try { ok = addon.desregistrarHost(regId).ok; } catch { ok = false; } }
     }
+    if (!ok) return false;
+    this.#regId = null;
+    this.#dispositivo = null;
+    return true;
   }
 }

@@ -28,6 +28,8 @@ inline constexpr CUresult CUDA_ERROR_NOT_READY = 600;
 inline constexpr unsigned int CU_MEMHOSTREGISTER_PORTABLE = 0x01u;
 inline constexpr CUdevice_attribute CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR = 75;
 inline constexpr CUdevice_attribute CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR = 76;
+inline constexpr CUdevice_attribute CU_DEVICE_ATTRIBUTE_MAX_THREADS_PER_BLOCK = 1;
+inline constexpr CUdevice_attribute CU_DEVICE_ATTRIBUTE_MAX_GRID_DIM_X = 5;
 
 struct CudaApi {
   void* lib = nullptr;
@@ -41,7 +43,7 @@ struct CudaApi {
   CUresult (*cuDeviceGetAttribute)(int*, CUdevice_attribute, CUdevice) = nullptr;
   CUresult (*cuDeviceGetPCIBusId)(char*, int, CUdevice) = nullptr;
   CUresult (*cuDevicePrimaryCtxRetain)(CUcontext*, CUdevice) = nullptr;
-  CUresult (*cuDevicePrimaryCtxRelease)(CUdevice) = nullptr;
+  CUresult (*cuDevicePrimaryCtxRelease_v2)(CUdevice) = nullptr;
   CUresult (*cuCtxSetCurrent)(CUcontext) = nullptr;
   CUresult (*cuMemGetInfo_v2)(size_t*, size_t*) = nullptr;
   CUresult (*cuMemAlloc_v2)(CUdeviceptr*, size_t) = nullptr;
@@ -100,26 +102,25 @@ struct CudaApi {
     ok = sym(cuDeviceGetAttribute, "cuDeviceGetAttribute") && ok;
     ok = sym(cuDeviceGetPCIBusId, "cuDeviceGetPCIBusId") && ok;
     ok = sym(cuDevicePrimaryCtxRetain, "cuDevicePrimaryCtxRetain") && ok;
-    ok = symAny(cuDevicePrimaryCtxRelease, "cuDevicePrimaryCtxRelease",
-                "cuDevicePrimaryCtxRelease_v2") && ok;
+    ok = sym(cuDevicePrimaryCtxRelease_v2, "cuDevicePrimaryCtxRelease_v2") && ok;
     ok = sym(cuCtxSetCurrent, "cuCtxSetCurrent") && ok;
-    ok = symAny(cuMemGetInfo_v2, "cuMemGetInfo_v2", "cuMemGetInfo") && ok;
-    ok = symAny(cuMemAlloc_v2, "cuMemAlloc_v2", "cuMemAlloc") && ok;
-    ok = symAny(cuMemFree_v2, "cuMemFree_v2", "cuMemFree") && ok;
-    ok = symAny(cuMemHostRegister_v2, "cuMemHostRegister_v2", "cuMemHostRegister") && ok;
+    ok = sym(cuMemGetInfo_v2, "cuMemGetInfo_v2") && ok;
+    ok = sym(cuMemAlloc_v2, "cuMemAlloc_v2") && ok;
+    ok = sym(cuMemFree_v2, "cuMemFree_v2") && ok;
+    ok = sym(cuMemHostRegister_v2, "cuMemHostRegister_v2") && ok;
     ok = sym(cuMemHostUnregister, "cuMemHostUnregister") && ok;
-    ok = symAny(cuMemcpyHtoDAsync_v2, "cuMemcpyHtoDAsync_v2", "cuMemcpyHtoDAsync") && ok;
-    ok = symAny(cuMemcpyDtoHAsync_v2, "cuMemcpyDtoHAsync_v2", "cuMemcpyDtoHAsync") && ok;
+    ok = sym(cuMemcpyHtoDAsync_v2, "cuMemcpyHtoDAsync_v2") && ok;
+    ok = sym(cuMemcpyDtoHAsync_v2, "cuMemcpyDtoHAsync_v2") && ok;
     ok = sym(cuModuleLoadData, "cuModuleLoadData") && ok;
     ok = sym(cuModuleUnload, "cuModuleUnload") && ok;
     ok = sym(cuModuleGetFunction, "cuModuleGetFunction") && ok;
     ok = sym(cuLaunchKernel, "cuLaunchKernel") && ok;
     ok = sym(cuStreamCreate, "cuStreamCreate") && ok;
-    ok = symAny(cuStreamDestroy_v2, "cuStreamDestroy_v2", "cuStreamDestroy") && ok;
+    ok = sym(cuStreamDestroy_v2, "cuStreamDestroy_v2") && ok;
     ok = sym(cuStreamSynchronize, "cuStreamSynchronize") && ok;
     ok = sym(cuStreamWaitEvent, "cuStreamWaitEvent") && ok;
     ok = sym(cuEventCreate, "cuEventCreate") && ok;
-    ok = symAny(cuEventDestroy_v2, "cuEventDestroy_v2", "cuEventDestroy") && ok;
+    ok = sym(cuEventDestroy_v2, "cuEventDestroy_v2") && ok;
     ok = sym(cuEventRecord, "cuEventRecord") && ok;
     ok = sym(cuEventSynchronize, "cuEventSynchronize") && ok;
     ok = sym(cuEventQuery, "cuEventQuery") && ok;

@@ -1,0 +1,174 @@
+{
+  "release": "V31",
+  "commit": "f671bbf3efe2763108e7e7ab9ccc4ce37a155320",
+  "codeCommit": "a591940ae3d36a2be9289ff0ec48f7b5d35847e9",
+  "publishedAt": "2026-12-08T17:13:34-05:00",
+  "publishedAtUtc": "2026-12-08T22:13:34Z",
+  "releaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v31-f671bbf3",
+  "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v31-20261208-1713",
+  "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v31-20261208-1713-cinta",
+  "seed": 1857068238,
+  "worldInstanceId": "1dfce166-cfa1-452f-8b02-86b2b13b8c8a",
+  "rulesVersion": 14,
+  "protocolVersion": 10,
+  "sqliteUserVersion": 5,
+  "snapshotFormat": "snapshot-parts-v5",
+  "tapeFormat": "CNT2 n0–n4",
+  "tapeByteLimit": 50000000000,
+  "assetJs": "/assets/index-BONNvzxZ.js",
+  "assetJsSha256": "d66bc27ce1684032d3b4fbc8c7c3f432d0cc7733d85496b1b9e61f77725f8443",
+  "assetCss": "/assets/index-CsGrSbXD.css",
+  "assetCssSha256": "196895589b5c7fb6cd174a57e8374560d5762eba32d90b431d4222b0bb7c77cc",
+  "fronts": {
+    "visualZoom": {
+      "branch": "sprint/v31-visual-zoom",
+      "commit": "0b9afef9",
+      "authors": ["Claude Opus 5.5", "Claude Sonnet 5.5"],
+      "reviewer": "Codex Sol (gpt-6.2-sol)",
+      "verdict": "APROBADO",
+      "evidence": "docs/evidencia-2026-12-08/v31-visual-invariancia-zoom.json"
+    },
+    "faunaEcology": {
+      "branch": "sprint/v31-fauna-ecologia",
+      "commit": "c690bf4f",
+      "authors": ["Codex Sol (gpt-6.2-sol)", "Muse Wonder 1.0"],
+      "reviewer": "Claude Opus 5.5",
+      "verdict": "APROBADO",
+      "evidence": "docs/evidencia-2026-12-08/v31-fauna-vista-iter2.json"
+    },
+    "perfSheltersPause": {
+      "branch": "sprint/v31-rendimiento-refugios",
+      "commit": "d8b85094",
+      "authors": ["Claude Sonnet 5.5"],
+      "reviewer": "Muse Wonder 1.0",
+      "verdict": "APROBADO",
+      "evidence": "docs/evidencia-2026-12-08/v31-f3-validacion.json"
+    }
+  },
+  "profile": {
+    "name": "v30",
+    "cpuList": "8-15,24-31",
+    "ccdL3MiB": 32,
+    "logicalCpus": 16,
+    "owners": 16,
+    "gpu": [],
+    "pythonGpuChildren": 0,
+    "verifiedThreads": 26,
+    "observerOnly": true
+  },
+  "authorization": {
+    "approvedBy": "Steven",
+    "instruction": "en cuanto este despleigas"
+  },
+  "previousRelease": {
+    "release": "V30.1",
+    "commit": "d851c19f758aca6314123967eaad3e57ee5350fc",
+    "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v30-1-20261207-1747",
+    "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v30-1-20261207-1747-cinta",
+    "worktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v30-1-d851c19f",
+    "pausedAtTick": 140599,
+    "lastDurableTick": 140400,
+    "lastDurableState": {
+      "people": 313,
+      "animals": 1382,
+      "structures": 737
+    },
+    "stopRequestedAtUtc": "2026-12-08T22:12:56Z",
+    "stoppedAtUtc": "2026-12-08T22:12:58Z",
+    "stopStatus": "0/SUCCESS",
+    "worldQuickCheck": "ok",
+    "finalWorldBackup": "/mnt/Data2/respaldos-atlas-v30-1-20261207-1747/world-20261208-1712.sqlite.gz",
+    "finalWorldBackupSize": "75M",
+    "finalWorldBackupGzipOk": true,
+    "finalTapeBackup": "/mnt/Data2/respaldos-atlas-v30-1-20261207-1747/cinta/cinta-20261208T221255Z-xQGsIHUB",
+    "finalTapeBackupSize": "4.6G",
+    "finalTapeQuickCheck": "ok",
+    "finalTapeForeignKeyErrors": 0
+  },
+  "entrypoints": {
+    "domain": { "url": "https://atlas.humanizar.tech", "http": 200, "assetJsMatch": true },
+    "vpn": { "url": "https://100.64.0.1:3443", "http": 200, "assetJsMatch": true },
+    "lan": { "url": "https://192.168.78.211:3443", "http": 200, "assetJsMatch": true },
+    "cintaMetaUnauthHttp": 401,
+    "cintaChunkUnauthHttp": 401,
+    "foreignLoginHttp": 403,
+    "session": { "authenticated": false, "observerOnly": true, "tapeEnabled": true, "turbo": true }
+  },
+  "firstObservation": {
+    "t0Utc": "2026-12-08T22:14:08Z",
+    "t0Tick": 1782,
+    "t0SavedTick": 1600,
+    "t1Utc": "2026-12-08T22:15:10Z",
+    "t1Tick": 4874,
+    "t1SavedTick": 4800,
+    "elapsedSeconds": 62,
+    "avgTicksPerSecond": 49.87,
+    "instantTicksPerSecond": 65.26,
+    "estado": "ok",
+    "gpu": [],
+    "recargas": 0,
+    "duras24h": 0,
+    "restarts": 0,
+    "memoryCurrentBytes": 2689433600,
+    "peopleAtSavedTick": 29,
+    "animalsAtSavedTick": 261,
+    "structuresAtSavedTick": 41
+  },
+  "backups": {
+    "dest": "/mnt/Data2/respaldos-atlas-v31-20261208-1713",
+    "tape": "/mnt/Data2/respaldos-atlas-v31-20261208-1713/cinta",
+    "firstWorld": "/mnt/Data2/respaldos-atlas-v31-20261208-1713/world-20261208-1715.sqlite.gz",
+    "firstWorldSize": "3.1M",
+    "firstWorldGzipOk": true,
+    "firstTape": "/mnt/Data2/respaldos-atlas-v31-20261208-1713/cinta/cinta-20261208T221512Z-g5dg1bmz",
+    "firstTapeSize": "13M",
+    "firstTapeQuickCheck": "ok",
+    "firstTapeForeignKeyErrors": 0,
+    "verifiedTick": 4800,
+    "timers": ["atlas-respaldo-publico.timer", "atlas-respaldo-cinta.timer"],
+    "timersActive": true
+  },
+  "rollback": {
+    "environmentV301": "~/.config/atlas-para-isa/publicacion-v30-1-antes-de-v31.env",
+    "environmentV30": "~/.config/atlas-para-isa/publicacion-v30-antes-de-v30-1.env",
+    "environmentV29": "~/.config/atlas-para-isa/publicacion-v29-antes-de-v30.env",
+    "activeEnvironment": "~/.config/atlas-para-isa/publicacion-v24.env",
+    "v31Environment": "~/.config/atlas-para-isa/publicacion-v31-f671bbf3.env",
+    "preservePreviousWorlds": true
+  },
+  "deployCheck": {
+    "repository": "/datos/workspaces/personal/AtlasParaIsa",
+    "revision": "f671bbf3efe2763108e7e7ab9ccc4ce37a155320",
+    "helperSha256": "502f6ab727ae8c00d01526026aa55fd2f46f0bd45dff4214b5534550d690da1c",
+    "startedAt": "2026-12-08T22:12:19Z",
+    "finishedAt": "2026-12-08T22:12:23.002Z",
+    "status": "passed",
+    "exitCode": 0,
+    "buildExitCode": 0,
+    "smokeExitCode": 0,
+    "cleanup": true
+  },
+  "verification": {
+    "integratedParityH1": {
+      "seed": 51926,
+      "days": 3,
+      "digest": "ca3619ea2a803298d852b02338b040385b3dcd89c109179e0f45bd5dc34038f6",
+      "exactMatch": true,
+      "hardViolations": 0,
+      "conservationOk": true
+    },
+    "puertaVisualV30": {
+      "evidence": "docs/evidencia-2026-12-08/v31-puerta-visual-integrada.json",
+      "pasa": true,
+      "fallos": [],
+      "mobileFreeCanvasPct": 79.15
+    },
+    "fullTestSuite": {
+      "total": 3687,
+      "passedUnderParallelLoad": 3589,
+      "loadSensitiveFilesVerifiedInIsolation": "56/56",
+      "integrationFixCommit": "a591940a",
+      "integrationFixVerifiedSuites": "76/76"
+    }
+  }
+}

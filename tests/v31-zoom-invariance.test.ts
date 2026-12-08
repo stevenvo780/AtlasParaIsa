@@ -730,3 +730,134 @@ test('Chromium (re-verificación): el recorte por bytes expulsa lo que no se ve,
     assert.deepEqual(result.destroyed, { fogImage: null, gridTilesRef: null, gridServer: 0, grid: 0, serverWindow: null });
   } finally { await browser.close(); await server.close(); }
 });
+
+test('Chromium (caso borde): una tesela del servidor que es el mismo objeto que puso la caché conserva su procedencia y no se retira al expulsarla de la caché', { timeout: 300_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium ausente: la procedencia de patchTiles no se ejecutó.'); return; }
+  const server = await createServer();
+  await server.listen();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const { page, errors } = await openLandscapePage(browser, server.resolvedUrls!.local[0]!, { width: 640, height: 400 }, 1);
+    const result = await page.evaluate(() => {
+      const { ClientTileCache, world, boot } = (window as any).__v31;
+      const tiles = world(176, 16) as { x: number; y: number; terrain: string }[];
+      const cache = new ClientTileCache(16);
+      for (let cx = 0; cx < 11; cx++) cache.ingest(tiles.filter(t => t.x >= cx * 16 && t.x < cx * 16 + 16), 1);
+      const { r, camera, settle } = boot('a', cache, tiles, 16, 0, 16, 16);
+      camera(36, 8, 32); settle();
+      const index = () => (8 - r.originY) * r.worldW + (40 - r.originX);
+      const T = cache.peek(40, 8);
+      const before = { sameObject: r.tileAt(40, 8) === T, server: r.gridServer[index()], insideServer: 40 >= r.serverWindow.x && 40 < r.serverWindow.x + r.serverWindow.w };
+      // El servidor pasa a cubrir la celda y entrega ESE MISMO objeto por un parche: la celda ya es verdad vigente del servidor.
+      r.serverWindow = { x: 16, y: 0, w: 32, h: 16 };
+      r.patchTiles([T], false, r.gridTilesRef);
+      const patched = { server: r.gridServer[index()], sameObject: r.tileAt(40, 8) === T };
+      // La caché expulsa el trozo de T: la tesela vigente del servidor sigue en la rejilla, intacta.
+      let flush = 0;
+      while (cache.has(2, 0) && flush < 40) { cache.ingest([{ ...tiles[0], x: 1000 + flush * 16, y: 0 }], 3); flush++; }
+      const after = { evicted: !cache.has(2, 0), kept: r.tileAt(40, 8) === T, server: r.gridServer[index()] };
+      r.destroy();
+      return { before, patched, after };
+    });
+    t.diagnostic(JSON.stringify(result));
+    assert.deepEqual(errors, []);
+    assert.deepEqual(result.before, { sameObject: true, server: 0, insideServer: false }, 'antes: la celda es una copia de la caché');
+    assert.deepEqual(result.patched, { server: 1, sameObject: true }, 'el parche con el mismo objeto marca la procedencia del servidor');
+    assert.deepEqual(result.after, { evicted: true, kept: true, server: 1 }, 'expulsar T de la caché no borra una tesela vigente del servidor');
+  } finally { await browser.close(); await server.close(); }
+});
+
+test('Chromium (caso borde): si componer la ventana agota el presupuesto del fotograma, el resellado y el suelo se difieren', { timeout: 300_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium ausente: el presupuesto de composeViewport no se ejecutó.'); return; }
+  const server = await createServer();
+  await server.listen();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const { page, errors } = await openLandscapePage(browser, server.resolvedUrls!.local[0]!, { width: 640, height: 400 }, 1);
+    const result = await page.evaluate(() => {
+      const { ClientTileCache, world, boot } = (window as any).__v31;
+      const tiles = world(320, 224) as Record<string, unknown>[], cache = new ClientTileCache(4096);
+      cache.ingest(tiles, 1);
+      const { r, camera, settle } = boot('a', cache, tiles, 102, 72, 96, 64);
+      camera(150.5, 104.5, 12); settle();
+      const compose = cache.composeViewport.bind(cache);
+      const run = (spendMs: number, left: number, x: number) => {
+        cache.composeViewport = (...args: unknown[]) => { const t0 = performance.now(); while (performance.now() - t0 < spendMs) { /* consume tiempo real */ } return compose(...args); };
+        camera(x, 104.5, 12);
+        const c0 = r.getPerfCounters(), pending0 = r.pendingPrep?.length ?? 0;
+        r.frameBudget = { left }; r.ensureWindow(performance.now()); r.frameBudget = null;
+        const c1 = r.getPerfCounters();
+        return { composes: c1.windowComposes - c0.windowComposes, bakes: c1.terrainBakes - c0.terrainBakes, sealed: (r.pendingPrep?.length ?? 0) > pending0 || (r.pendingPrep?.length ?? 0) > 0, pending: r.pendingPrep?.length ?? 0 };
+      };
+      // Control: componer es instantáneo y el presupuesto de 6 ms alcanza para resellar algo.
+      const control = run(0, 6, 60);
+      settle(); camera(150.5, 104.5, 12); settle();
+      // Componer consume 5 ms de un presupuesto de 2 ms: al suelo no le queda nada.
+      const spent = run(5, 2, 60);
+      cache.composeViewport = compose;
+      const out = { control, spent, resumed: (() => { settle(); return { pending: r.pendingPrep?.length ?? 0, bakePending: r.bakePending }; })() };
+      r.destroy();
+      return out;
+    });
+    t.diagnostic(JSON.stringify(result));
+    assert.deepEqual(errors, []);
+    assert.equal(result.control.composes, 1);
+    assert.equal(result.spent.composes, 1);
+    assert.ok(result.control.pending < result.spent.pending, `con presupuesto sano se resella más (${result.control.pending} pendientes) que con composeViewport agotándolo (${result.spent.pending})`);
+    assert.equal(result.spent.bakes, 0, '0 suelos horneados cuando componer agotó el presupuesto');
+    assert.equal(result.spent.sealed, true, 'el resellado queda pendiente para el siguiente fotograma');
+    assert.deepEqual(result.resumed, { pending: 0, bakePending: false }, 'al volver el presupuesto el trabajo diferido termina');
+  } finally { await browser.close(); await server.close(); }
+});
+
+test('Chromium (caso borde): con el tope de bytes superado, pasar de 2 bloques visibles a 1 sin cambiar tamaños desaloja el que salió del encuadre', { timeout: 300_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium ausente: el recorte al cambiar lo visible no se ejecutó.'); return; }
+  const server = await createServer();
+  await server.listen();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const { page, errors } = await openLandscapePage(browser, server.resolvedUrls!.local[0]!, { width: 120, height: 100 }, 1);
+    const result = await page.evaluate(() => {
+      const { ClientTileCache, world, boot } = (window as any).__v31;
+      const tiles = world(320, 224), cache = new ClientTileCache(4096);
+      cache.ingest(tiles, 1);
+      const { r, camera, settle, frame } = boot('a', cache, tiles, 102, 72, 96, 64);
+      const sizeOf = (v: { canvas: HTMLCanvasElement; mips: HTMLCanvasElement[] }) => [v.canvas, ...v.mips].reduce((n, c) => n + c.width * c.height * 4, 0);
+      // Un tope enorme: nada se recorta mientras se busca el encuadre con exactamente 2 bloques visibles.
+      r.canvasBudgetBytes = Number.MAX_SAFE_INTEGER;
+      const visible = () => [...(r.shielded.map ?? [])] as string[];
+      camera(150.5, 112, 5); settle();
+      let pair: string[] = [], x = 150.5;
+      for (let step = 0; step < 400 && pair.length !== 2; step++) { x = 150.5 + step * .5; camera(x, 112, 5); frame(); pair = visible().filter(k => r.mapCache.peek(k)); }
+      settle(); pair = visible().filter(k => r.mapCache.peek(k));
+      if (pair.length !== 2) return { error: `no hay un encuadre con 2 bloques (${pair.length})` };
+      // Panea hasta que solo quede 1 de los 2 (sin salir de lo ya compuesto).
+      let kept: string[] = [], xB = x;
+      for (let step = 1; step < 400 && kept.length !== 1; step++) { xB = x + step * .25; camera(xB, 112, 5); frame(); kept = visible().filter(k => pair.includes(k)); }
+      if (kept.length !== 1) return { error: 'ninguna cámara deja solo 1 de los 2 bloques' };
+      const [stay] = kept as [string], gone = pair.find(k => k !== stay)!;
+      camera(x, 112, 5); settle();
+      // Tope: cabe uno de los dos bloques, no los dos.
+      const both = pair.reduce((n, k) => n + sizeOf(r.mapCache.peek(k)), 0), one = sizeOf(r.mapCache.peek(stay));
+      r.canvasBudgetBytes = one + Math.floor((both - one) / 2);
+      frame(); frame(); frame();
+      const over = { bytes: r.terrainCanvasBytes(), budget: r.canvasBudgetBytes, both: pair.every(k => !!r.mapCache.peek(k)), trimOver: r.trimOver };
+      const builds0 = r.getPerfCounters().mapChunkBuilds, sizes0 = [r.terrainCache.size, r.canopyCache.size, r.mapCache.size, r.mapPieces.size].join();
+      camera(xB, 112, 5); frame(); frame(); frame();
+      const out = { error: null, over, visibleNow: visible(), stay, gone, stayAlive: !!r.mapCache.peek(stay), goneAlive: !!r.mapCache.peek(gone), bytes: r.terrainCanvasBytes(), budget: r.canvasBudgetBytes,
+        rebuilt: r.getPerfCounters().mapChunkBuilds - builds0, sizesBefore: sizes0 };
+      r.destroy();
+      return out;
+    });
+    t.diagnostic(JSON.stringify(result));
+    assert.deepEqual(errors, []);
+    assert.equal((result as { error: string | null }).error, null);
+    const ok = result as Exclude<typeof result, { error: string }>;
+    assert.equal(ok.over.both, true, 'con 2 bloques visibles no se puede bajar del tope: se conservan los dos');
+    assert.ok(ok.over.bytes > ok.over.budget, 'y los bytes siguen por encima del tope');
+    assert.equal(ok.rebuilt, 0, 'panear no compone nada nuevo (los tamaños y contadores no cambian)');
+    assert.equal(ok.stayAlive, true, 'el bloque que sigue visible queda intacto');
+    assert.equal(ok.goneAlive, false, 'el bloque que salió del encuadre se desaloja');
+    assert.ok(ok.bytes <= ok.budget, `los bytes bajan al presupuesto (${ok.bytes} ≤ ${ok.budget})`);
+  } finally { await browser.close(); await server.close(); }
+});

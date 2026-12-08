@@ -677,6 +677,8 @@ export class Landscape {
   /** V31: tope de bytes de los lienzos del terreno (las pruebas lo bajan para ejercitar el recorte). */
   private canvasBudgetBytes = TERRAIN_CANVAS_BUDGET_BYTES;
   private trimMark = '';
+  /** V31: el último recorte por bytes no pudo bajar del tope (todo lo que queda se ve): la firma incluye entonces lo protegido. */
+  private trimOver = false;
   /**
    * V31: presupuesto de trabajo del fotograma en curso (ms), compartido por la recomposición/firma de la ventana, el
    * horneado de suelo y copas, las copias de piezas y la composición de bloques del mapa. `null` fuera de `frame`.
@@ -1286,10 +1288,14 @@ export class Landscape {
     // Con trabajo en curso (bloques a medio componer) lo que se expulsa habría que volver a hornear: se recorta al converger.
     if (this.bakePending || this.pendingPrep?.length) return;
     const c = this.perf;
-    const mark = `${c.terrainBakes}:${c.canopyChunkBuilds}:${c.mapChunkBuilds}:${this.terrainCache.size}:${this.canopyCache.size}:${this.mapCache.size}:${this.mapPieces.size}:${this.canvasBudgetBytes}`;
-    if (mark === this.trimMark) return;
+    // Con el tope superado, el conjunto protegido también es parte de la firma: si la cámara deja de ver un bloque sin que
+    // cambien los tamaños ni los contadores, ese bloque pasa a ser expulsable y hay que recortar.
+    const signature = (): string => `${c.terrainBakes}:${c.canopyChunkBuilds}:${c.mapChunkBuilds}:${this.terrainCache.size}:${this.canopyCache.size}:${this.mapCache.size}:${this.mapPieces.size}:${this.canvasBudgetBytes}`
+      + (this.trimOver ? `|${[...(this.shielded.terrain ?? [])].join(',')}/${[...(this.shielded.canopy ?? [])].join(',')}/${[...(this.shielded.map ?? [])].join(',')}/${this.chunks.map(chunk => chunk.key).join(',')}` : '');
+    if (signature() === this.trimMark) return;
     let bytes = this.terrainCanvasBytes();
-    if (bytes > this.canvasBudgetBytes) {
+    this.trimOver = bytes > this.canvasBudgetBytes;
+    if (this.trimOver) {
       const size = (...canvases: (HTMLCanvasElement | null | undefined)[]): number => { let n = 0; for (const canvas of canvases) if (canvas) n += canvas.width * canvas.height * 4; return n; };
       const drawn = new Set(this.chunks.map(chunk => chunk.key));
       const sweep = <T>(cache: BoundedCache<T>, keep: (key: string) => boolean, weight: (value: T) => number): void => {
@@ -1303,8 +1309,9 @@ export class Landscape {
       sweep(this.canopyCache, key => !!this.shielded.canopy?.has(key), entry => size(entry.canvas, ...entry.mips));
       sweep(this.mapCache, key => !!this.shielded.map?.has(key), block => size(block.canvas, ...block.mips));
       sweep(this.terrainCache, key => !!this.shielded.terrain?.has(key) || drawn.has(key), chunk => size(chunk.canvas, ...chunk.mips));
+      this.trimOver = bytes > this.canvasBudgetBytes;
     }
-    this.trimMark = `${c.terrainBakes}:${c.canopyChunkBuilds}:${c.mapChunkBuilds}:${this.terrainCache.size}:${this.canopyCache.size}:${this.mapCache.size}:${this.mapPieces.size}:${this.canvasBudgetBytes}`;
+    this.trimMark = signature();
   }
 
   getDiagnostics(): RenderDiagnostics {
@@ -1479,12 +1486,15 @@ export class Landscape {
     const mx = near ? WINDOW_MARGIN : Math.max(WINDOW_MARGIN, Math.ceil((view.x1 - view.x0) / 4)), my = near ? WINDOW_MARGIN : Math.max(WINDOW_MARGIN, Math.ceil((view.y1 - view.y0) / 4));
     const x = Math.floor((view.x0 - mx) / WINDOW_ALIGN) * WINDOW_ALIGN, y = Math.floor((view.y0 - my) / WINDOW_ALIGN) * WINDOW_ALIGN;
     const w = Math.ceil((view.x1 + 1 + mx) / WINDOW_ALIGN) * WINDOW_ALIGN - x, h = Math.ceil((view.y1 + 1 + my) / WINDOW_ALIGN) * WINDOW_ALIGN - y;
+    const composeStart = performance.now();
     const composed = cache.composeViewport(x, y, w, h, live);
     this.perf.windowComposes++;
     this.setWindow(x, y, w, h, composed.tiles, new Set(live));
+    // Componer ya gastó parte del presupuesto del fotograma: el suelo solo recibe lo que quede (0 = se difiere al siguiente).
+    const composeMs = performance.now() - composeStart;
     // Paneo, teclado o zoom: la rejilla nueva entra ya, pero los trozos que faltan se hornean por tandas.
     // Hornearlos todos aquí clavaba el fotograma (cientos de ms al alejar). Lo ya visto sigue en la caché.
-    this.bakeGround(false, this.frameBudget ? Math.max(0, Math.min(BAKE_BUDGET_MS, this.frameBudget.left)) : BAKE_BUDGET_MS);
+    this.bakeGround(false, this.frameBudget ? Math.max(0, Math.min(BAKE_BUDGET_MS, this.frameBudget.left - composeMs)) : BAKE_BUDGET_MS);
     this.sceneKey = '';
     this.measureCoverage(view, performance.now());
   }
@@ -1513,8 +1523,11 @@ export class Landscape {
       const lx = Math.floor(t.x) - this.originX, ly = Math.floor(t.y) - this.originY;
       if (lx < 0 || ly < 0 || lx >= w || ly >= h) continue;
       const i = ly * w + lx, old = this.grid[i];
+      // La celda ya es la verdad vigente del servidor aunque el objeto sea el mismo que puso la caché: se anota la procedencia
+      // ANTES de salir por igualdad (si no, una expulsión posterior de la caché retiraría una tesela vigente).
+      this.gridServer[i] = 1;
       if (old === t || (byValue && old !== undefined && sameTile(old, t))) continue;
-      this.grid[i] = t; this.gridServer[i] = 1; pairs.push([old, t]);
+      this.grid[i] = t; pairs.push([old, t]);
       if (!old) { this.gridCount++; presence = true; }
       if (this.layerDirty.length < LAYER_DIRTY_LIMIT) this.layerDirty.push(t);
       const x = lx + this.originX, y = ly + this.originY;

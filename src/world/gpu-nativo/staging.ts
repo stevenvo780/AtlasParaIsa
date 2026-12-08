@@ -1,0 +1,97 @@
+// Doble bufer pinned sobre SharedArrayBuffer alineado a pagina.
+// El SAB de V8 puede arrancar en base % 4096 === 16 (medido en T01),
+// asi que se reservan 8 KiB de holgura y el offset exacto lo da el
+// helper nativo alineacionSab: (ptr + offset) % 4096 === 0 siempre.
+import { alineacionSab, cargarAddon } from './addon.js';
+import type { DispositivoGpu } from './dispositivo.js';
+
+export const PAGINA = 4096;
+export const HOLGURA_SAB = 8192;
+
+function redondearPagina(bytes: number): number {
+  return Math.ceil(bytes / PAGINA) * PAGINA;
+}
+
+export class StagingDoble {
+  readonly sab: SharedArrayBuffer;
+  /** Bytes utiles por bufer (multiplo de 4096). */
+  readonly bytesPorBufer: number;
+  /** Offset dentro del SAB donde empieza la zona alineada a 4096. */
+  readonly offsetAlineado: number;
+  /** true si offsetAlineado viene del puntero real via addon nativo. */
+  readonly alineacionReal: boolean;
+  #regId: number | null = null;
+  #dispositivo: DispositivoGpu | null = null;
+
+  constructor(bytesPorBufer: number) {
+    if (!Number.isFinite(bytesPorBufer) || bytesPorBufer <= 0) {
+      throw new Error('bytesPorBufer debe ser positivo');
+    }
+    this.bytesPorBufer = redondearPagina(bytesPorBufer);
+    this.sab = new SharedArrayBuffer(this.bytesPorBufer * 2 + HOLGURA_SAB);
+    const off = alineacionSab(this.sab, PAGINA);
+    this.alineacionReal = off >= 0;
+    // Sin addon no se conoce la direccion virtual: 0 es solo marcador,
+    // porque sin addon tampoco hay registro pinned posible.
+    this.offsetAlineado = off >= 0 ? off : 0;
+    if (this.offsetAlineado + this.bytesPorBufer * 2 > this.sab.byteLength) {
+      throw new Error('SAB de staging sin espacio tras alinear');
+    }
+  }
+
+  /** Indice de bufer para un tick: b = tick & 1. */
+  buferDeTick(tick: number): 0 | 1 {
+    return (tick & 1) as 0 | 1;
+  }
+
+  /** Vista de bytes del bufer b (0 o 1). */
+  vista(b: 0 | 1): Uint8Array {
+    return new Uint8Array(this.sab, this.offsetAlineado + b * this.bytesPorBufer, this.bytesPorBufer);
+  }
+
+  /** Vista f32 del bufer b. */
+  vistaF32(b: 0 | 1): Float32Array {
+    return new Float32Array(this.sab, this.offsetAlineado + b * this.bytesPorBufer, this.bytesPorBufer / 4);
+  }
+
+  get registrado(): boolean { return this.#regId !== null; }
+  get regId(): number | null { return this.#regId; }
+
+  /**
+   * Registra una sola vez toda la zona alineada (2 x bytesPorBufer).
+   * El hostOffset de las copias nativas es relativo a offsetAlineado.
+   */
+  registrar(dispositivo?: DispositivoGpu): number {
+    if (this.#regId !== null) return this.#regId;
+    if (!this.alineacionReal) throw new Error('sin addon nativo no hay alineacion real del SAB');
+    if (dispositivo !== undefined) {
+      this.#regId = dispositivo.registrarHost(this.sab, this.offsetAlineado, this.bytesPorBufer * 2);
+      this.#dispositivo = dispositivo;
+      return this.#regId;
+    }
+    const addon = cargarAddon();
+    if (addon === null) throw new Error('addon nativo no disponible para registrar staging');
+    const r = addon.registrarHost(this.sab, this.offsetAlineado, this.bytesPorBufer * 2);
+    if (!r.ok) throw new Error(`registrarHost ${r.nombre}: ${r.mensaje}`);
+    this.#regId = r.regId;
+    this.#dispositivo = null;
+    return this.#regId;
+  }
+
+  /** Offset dentro del registro pinned para (bufer, offset local). */
+  offsetEnRegistro(b: 0 | 1, offsetLocal = 0): number {
+    return b * this.bytesPorBufer + offsetLocal;
+  }
+
+  desregistrar(): void {
+    if (this.#regId === null) return;
+    const regId = this.#regId;
+    this.#regId = null;
+    if (this.#dispositivo !== null) {
+      this.#dispositivo.desregistrarHost(regId);
+      this.#dispositivo = null;
+    } else {
+      cargarAddon()?.desregistrarHost(regId);
+    }
+  }
+}

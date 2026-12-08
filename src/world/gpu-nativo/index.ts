@@ -1,0 +1,15 @@
+export {
+  cargarAddon, disponible, errorCargaAddon, esError, listarDispositivos,
+  reiniciarCacheAddon, alineacionSab,
+  type AddonCrudo, type ArgKernel, type DispositivoInfo, type ErrorGpu, type Resultado,
+} from './addon.js';
+export {
+  DispositivoGpu, listar, VRAM_MIN_LIBRE_DEFECTO,
+  type AperturaDispositivo, type OpcionesDispositivo,
+} from './dispositivo.js';
+export { StagingDoble, PAGINA, HOLGURA_SAB } from './staging.js';
+export { ResidenciaVram, type TablaResidente } from './residencia.js';
+export { CosteGpu, type OpcionesCoste } from './coste.js';
+export {
+  autopruebaGpu, PTX_AUTOPRUEBA, type MedicionAutoprueba, type ResultadoAutoprueba,
+} from './autoprueba.js';

@@ -136,7 +136,9 @@ test('Landscape: coste por fotograma acotado al alejar (1920×1080, minZoom real
       };
       const zoomMetrics = (zoom: number): ZoomMetrics => {
         r.cam.zoom = zoom; r.cam.x = CX; r.cam.y = CY; r.followedId = null;
-        for (let i = 0; i < 30; i++) step(i); // calentamiento: ventana, horneado y cachés de esta cámara
+        // Calentamiento: ventana, horneado y cachés de esta cámara. V31: el mapa es la cadena de mips del mismo arte (no un
+        // reclasificado por tesela), así que se espera a que lo visible esté horneado: la medida es «con la vista ya horneada».
+        for (let i = 0; i < 30 || (i < 4000 && (r.bakePending || r.pendingPrep?.length)); i++) step(i);
         const times: number[] = []; const ops0 = ops;
         const bakes = () => { const c = r.getPerfCounters(); return { rebakes: c.terrainBakes + c.mapChunkBuilds + c.canopyChunkBuilds, tilePatches: c.tilePatches }; };
         const work0 = bakes();

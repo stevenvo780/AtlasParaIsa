@@ -60,7 +60,7 @@ test('non-canopy wood stays visible as a size-dependent deposit beside pools, ro
       const shelterGround = {...view, sequence:3, tick:3, tiles:view.tiles.map(t=>t.x===8&&t.y===8?{...t,terrain:'shelter'}:t)};
       renderer.update(shelterGround);
       const props = renderer.scenePropsFor(shelterGround,0,15,0,15);
-      const canopy = renderer.buildCanopy('0:0',0,0,1,1,undefined);
+      const canopy = renderer.buildCanopy('0:0',0,0,1,undefined);
       renderer.destroy();return{results,shelter,absent,invalidated,groundProps:props.props.length,canopy:!!canopy.canvas};
     });
     for(const row of result.results){assert.ok(row.small>0,row.feature);assert.ok(row.full>row.small,row.feature);assert.ok(row.waterStillVisible>0,row.feature);}

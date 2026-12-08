@@ -1,7 +1,83 @@
 /** A bounded texture compositor. CPU art is uploaded only when a chunk changes. */
 export type GpuStatus = 'hardware' | 'software' | 'unverified' | 'unavailable' | 'context-lost';
-/** `tiles`: casillas por lado que cubre el raster (por defecto `canvas.width / 16`; un raster reducido lo declara). */
+/** `tiles`: casillas por lado que cubre el raster (por defecto `canvas.width / 16`). */
 export interface TerrainRaster { key: string; revision: number; canvas: HTMLCanvasElement; x: number; y: number; tiles?: number }
+
+/* ------------------------------------------------------------------ */
+/* V31: una sola cadena de mips por raster canónico                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * V31 — nivel de mip para dibujar `texturePx` píxeles de arte en `screenPx` píxeles de pantalla (por lado, sin redondear:
+ * todos los trozos de un fotograma eligen el mismo nivel). Es la regla de `textureLod` con `LINEAR_MIPMAP_NEAREST` y
+ * ampliación `NEAREST` que usa WebGL2, y la misma que sigue Canvas2D: nivel 0 (vecino más cercano, pixel-art) mientras se
+ * reduce menos de √2; después, el nivel más cercano en escala logarítmica, muestreado bilineal. Nunca depende del tiempo
+ * ni de un zoom «asentado»: el mismo zoom da el mismo nivel en el mismo fotograma en que se pide.
+ */
+export function mipLevel(texturePx: number, screenPx: number, maxLevel: number): number {
+  if (!(texturePx > 0) || !(screenPx > 0)) return 0;
+  const lambda = Math.log2(texturePx / screenPx);
+  if (!(lambda >= .5)) return 0;
+  return Math.max(0, Math.min(Math.floor(maxLevel), Math.round(lambda)));
+}
+
+/** Niveles por debajo del 0 de un lado de `size` px hasta 1 px (128 → 7: 64, 32, 16, 8, 4, 2, 1). */
+export function mipCount(width: number, height: number): number {
+  let levels = 0, w = width, h = height;
+  while (w > 1 || h > 1) { w = Math.max(1, Math.ceil(w / 2)); h = Math.max(1, Math.ceil(h / 2)); levels++; }
+  return levels;
+}
+
+/**
+ * V31 — reduce RGBA (sin premultiplicar, como `getImageData`) a la mitad promediando 2×2 con peso alfa: equivale a promediar
+ * en premultiplicado (lo que hacen `generateMipmap` con `UNPACK_PREMULTIPLY_ALPHA_WEBGL` y el lienzo 2D), así un borde
+ * transparente (casilla sin conocer) no oscurece el color de su vecina. Un lado impar repite su última fila/columna.
+ */
+export function downsampleHalf(src: ArrayLike<number>, width: number, height: number): { data: Uint8ClampedArray<ArrayBuffer>; width: number; height: number } {
+  const w = Math.max(1, Math.ceil(width / 2)), h = Math.max(1, Math.ceil(height / 2));
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.min(height - 1, y * 2), y1 = Math.min(height - 1, y * 2 + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.min(width - 1, x * 2), x1 = Math.min(width - 1, x * 2 + 1);
+      const a = (y0 * width + x0) * 4, b = (y0 * width + x1) * 4, c = (y1 * width + x0) * 4, d = (y1 * width + x1) * 4;
+      const aa = src[a + 3]!, ab = src[b + 3]!, ac = src[c + 3]!, ad = src[d + 3]!, alpha = aa + ab + ac + ad, o = (y * w + x) * 4;
+      if (alpha === 0) continue;
+      // `Uint8ClampedArray` ya redondea al entero más cercano: no se suma ½.
+      out[o] = (src[a]! * aa + src[b]! * ab + src[c]! * ac + src[d]! * ad) / alpha;
+      out[o + 1] = (src[a + 1]! * aa + src[b + 1]! * ab + src[c + 1]! * ac + src[d + 1]! * ad) / alpha;
+      out[o + 2] = (src[a + 2]! * aa + src[b + 2]! * ab + src[c + 2]! * ac + src[d + 2]! * ad) / alpha;
+      out[o + 3] = alpha / 4;
+    }
+  }
+  return { data: out, width: w, height: h };
+}
+
+/**
+ * V31 — cadena de mips de un lienzo (niveles 1…`levels`), promediada desde el nivel 0 de una vez al hornearlo. `reuse`
+ * aporta los lienzos de una cadena anterior del mismo raster (no se crean lienzos nuevos al rehornear). Sin DOM, `[]`.
+ */
+export function buildMipChain(canvas: HTMLCanvasElement, levels = mipCount(canvas.width, canvas.height), reuse: readonly HTMLCanvasElement[] = []): HTMLCanvasElement[] {
+  if (typeof document === 'undefined' || typeof ImageData === 'undefined' || canvas.width === 0 || canvas.height === 0 || levels <= 0) return [];
+  let image: { data: Uint8ClampedArray<ArrayBuffer>; width: number; height: number } = { data: canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data, width: canvas.width, height: canvas.height };
+  const chain: HTMLCanvasElement[] = [];
+  for (let level = 1; level <= levels; level++) {
+    image = downsampleHalf(image.data, image.width, image.height);
+    const mip = reuse[level - 1] && reuse[level - 1]!.width > 0 ? reuse[level - 1]! : document.createElement('canvas');
+    if (mip.width !== image.width || mip.height !== image.height) { mip.width = image.width; mip.height = image.height; }
+    const g = mip.getContext('2d')!;
+    g.putImageData(new ImageData(image.data, image.width, image.height), 0, 0);
+    chain.push(mip);
+  }
+  for (let i = levels; i < reuse.length; i++) reuse[i]!.width = reuse[i]!.height = 0;
+  return chain;
+}
+
+/** Bytes de un raster con su cadena de mips completa (≤ 4/3 del nivel 0). */
+export function mipBytes(width: number, height: number): number {
+  let bytes = 0, w = width, h = height;
+  for (;;) { bytes += w * h * 4; if (w <= 1 && h <= 1) return bytes; w = Math.max(1, Math.ceil(w / 2)); h = Math.max(1, Math.ceil(h / 2)); }
+}
 export interface TerrainCamera { x: number; y: number; zoom: number; width: number; height: number; dpr: number; }
 
 export class BoundedCache<T> {
@@ -44,11 +120,13 @@ export class GpuTerrain {
   private buffer: WebGLBuffer | null = null;
   private rect: WebGLUniformLocation | null = null;
   private viewport: WebGLUniformLocation | null = null;
+  private lod: WebGLUniformLocation | null = null;
   private destroyed = false;
-  private readonly textures = new Map<string, { texture: WebGLTexture; revision: number }>();
+  private bytes = 0;
+  private readonly textures = new Map<string, { texture: WebGLTexture; revision: number; bytes: number }>();
   private readonly lost = (event: Event): void => {
     event.preventDefault(); this.status = 'context-lost'; this.program = null; this.buffer = null;
-    this.textures.clear(); this.canvas.style.visibility = 'hidden';
+    this.textures.clear(); this.bytes = 0; this.canvas.style.visibility = 'hidden';
   };
   private readonly restored = (): void => { if (!this.destroyed) this.initialize(); };
 
@@ -65,6 +143,8 @@ export class GpuTerrain {
 
   get active(): boolean { return this.program !== null && this.status !== 'context-lost'; }
   get textureCount(): number { return this.textures.size; }
+  /** Bytes de las texturas vivas, con su cadena de mips. */
+  get textureBytes(): number { return this.bytes; }
 
   private initialize(): void {
     const gl = this.gl;
@@ -78,7 +158,8 @@ export class GpuTerrain {
     if (!program) { this.status = 'unavailable'; return; }
     const sources = [
       [gl.VERTEX_SHADER, '#version 300 es\nin vec2 position; uniform vec4 rect; uniform vec2 viewport; out vec2 uv; void main(){uv=position;vec2 p=rect.xy+position*rect.zw;gl_Position=vec4(p.x/viewport.x*2.-1.,1.-p.y/viewport.y*2.,0.,1.);}'],
-      [gl.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float; in vec2 uv; uniform sampler2D terrain; out vec4 color; void main(){color=texture(terrain,uv);}'],
+      // V31: el nivel de mip lo elige la CPU con `mipLevel` (la misma regla que Canvas2D), no las derivadas de pantalla.
+      [gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float; in vec2 uv; uniform sampler2D terrain; uniform float lod; out vec4 color; void main(){color=textureLod(terrain,uv,lod);}'],
     ] as const;
     for (const [kind, source] of sources) {
       const shader = gl.createShader(kind);
@@ -94,7 +175,7 @@ export class GpuTerrain {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0,0, 1,0, 0,1, 0,1, 1,0, 1,1]), gl.STATIC_DRAW);
     const position = gl.getAttribLocation(program, 'position');
     gl.enableVertexAttribArray(position); gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
-    this.rect = gl.getUniformLocation(program, 'rect'); this.viewport = gl.getUniformLocation(program, 'viewport');
+    this.rect = gl.getUniformLocation(program, 'rect'); this.viewport = gl.getUniformLocation(program, 'viewport'); this.lod = gl.getUniformLocation(program, 'lod');
     gl.uniform1i(gl.getUniformLocation(program, 'terrain'), 0);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -103,7 +184,7 @@ export class GpuTerrain {
 
   drop(key: string): void {
     const item = this.textures.get(key);
-    if (item) { this.gl?.deleteTexture(item.texture); this.textures.delete(key); }
+    if (item) { this.gl?.deleteTexture(item.texture); this.textures.delete(key); this.bytes -= item.bytes; }
   }
 
   render(chunks: readonly TerrainRaster[], camera: TerrainCamera): boolean {
@@ -116,25 +197,31 @@ export class GpuTerrain {
     gl.viewport(0, 0, width, height); gl.clearColor(59/255,66/255,51/255,1); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(this.program); gl.uniform2f(this.viewport, width, height);
     for (const chunk of chunks) {
+      const spanX = chunk.tiles ?? chunk.canvas.width / 16, spanY = chunk.tiles ?? chunk.canvas.height / 16;
       const x = Math.round((camera.width/2 + (chunk.x-camera.x)*camera.zoom)*camera.dpr);
       const y = Math.round((camera.height/2 + (chunk.y-camera.y)*camera.zoom)*camera.dpr);
-      const span = chunk.tiles ?? chunk.canvas.width / 16;
-      const endX = Math.round((camera.width/2 + (chunk.x+span-camera.x)*camera.zoom)*camera.dpr);
-      const endY = Math.round((camera.height/2 + (chunk.y+(chunk.tiles ?? chunk.canvas.height / 16)-camera.y)*camera.zoom)*camera.dpr);
+      const endX = Math.round((camera.width/2 + (chunk.x+spanX-camera.x)*camera.zoom)*camera.dpr);
+      const endY = Math.round((camera.height/2 + (chunk.y+spanY-camera.y)*camera.zoom)*camera.dpr);
       if (endX < 0 || endY < 0 || x > width || y > height) continue;
       let item = this.textures.get(chunk.key);
       if (!item) {
         const texture = gl.createTexture();
         if (!texture) { this.status = 'unavailable'; this.program = null; this.canvas.style.visibility = 'hidden'; return false; }
-        item = { texture, revision: -1 }; this.textures.set(chunk.key, item);
+        item = { texture, revision: -1, bytes: 0 }; this.textures.set(chunk.key, item);
         gl.bindTexture(gl.TEXTURE_2D, texture);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        // V31: mipmaps reales. Al reducir, bilineal dentro del nivel que fija `lod`; al ampliar, vecino más cercano (pixel-art).
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       } else gl.bindTexture(gl.TEXTURE_2D, item.texture);
       if (item.revision !== chunk.revision) {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, chunk.canvas);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        this.bytes -= item.bytes; item.bytes = mipBytes(chunk.canvas.width, chunk.canvas.height); this.bytes += item.bytes;
         item.revision = chunk.revision; this.uploads++;
       }
+      // Escala sin redondear (igual para todos los trozos del fotograma): ningún trozo elige un nivel distinto por medio píxel.
+      const level = mipLevel(chunk.canvas.width, spanX * camera.zoom * camera.dpr, mipCount(chunk.canvas.width, chunk.canvas.height));
+      gl.uniform1f(this.lod, level);
       gl.uniform4f(this.rect, x, y, endX-x, endY-y); gl.drawArrays(gl.TRIANGLES, 0, 6); this.drawCalls++;
     }
     return true;

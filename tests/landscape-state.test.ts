@@ -224,26 +224,27 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
       const revisionConFicha = chunk('0:-1').revision;
       const diferenciaHumedad = colorAprendido - rasterRojo('0:0', 40);
       const saltoSuelo = Math.abs(rasterRojo('0:-1', 127) - rasterRojo('0:0', 0));
-      const ladoUniforme = renderer.coarseGround(renderer.tileAt(3, -4)).r;
+      // V31: lejos y en el mapa se ve la cadena de mips del mismo raster: su nivel 1 conserva el color del material.
+      const ladoUniforme = (() => { const mip = chunk('0:-1').mips[0] as HTMLCanvasElement; const data = mip.getContext('2d')!.getImageData(0, 43, 64, 1).data;
+        return data.reduce((s: number, v: number, i: number) => s + (i % 4 === 0 ? v : 0), 0) / 64; })();
       renderer.update({ ...mundoMineral, sustancias: [colorMineral, { id: 82, prop: { color: 0xff5555 } }] }, []); renderer.syncTerrain(Infinity);
       const revisionFichaAjena = chunk('0:-1').revision;
       const primera = { ...tile, x: 0, y: 0 }, llegada = { ...tile, x: 1, y: 0 };
       renderer.cam.x = renderer.cam.y = 4; renderer.cam.zoom = 32;
       renderer.setWindow(0, 0, 8, 8, [primera]); renderer.bakeGround();
       const revisionParcial = chunk('0:0').revision;
-      const alphaPreview = () => {
-        const preview = renderer.groundPreview.canvas as HTMLCanvasElement;
-        const pixels = preview.getContext('2d')!.getImageData(0, 0, 3, 1).data;
-        return [pixels[3], pixels[7], pixels[11]];
-      };
+      // V31: sin vista previa con otra paleta. Mientras se hornea, se ve el raster anterior del trozo (lo ya conocido) y,
+      // en la casilla recién llegada, niebla (alfa 0) hasta el horneado real; el bloque del mapa sigue la misma cobertura.
+      const alphaChunk = () => { const g = chunk('0:0').canvas.getContext('2d')!; return [g.getImageData(8, 8, 1, 1).data[3], g.getImageData(24, 8, 1, 1).data[3]]; };
+      const alphaMapa = () => { const g = renderer.mapCache.values.get('0:0').canvas.getContext('2d')!; return [g.getImageData(4, 4, 1, 1).data[3], g.getImageData(12, 4, 1, 1).data[3]]; };
       renderer.cam.zoom = 6; renderer.drawMapChunks(renderer.ctx);
       renderer.cam.zoom = 32;
       renderer.setWindow(0, 0, 8, 8, [primera, llegada]); renderer.bakeGround(false, 0); renderer.syncTerrain(0);
       const revisionDuranteCarga = chunk('0:0').revision;
       renderer.render(0);
-      const parcialCerca = alphaPreview();
+      const parcialCerca = alphaChunk();
       renderer.cam.zoom = 6; renderer.drawMapChunks(renderer.ctx);
-      const parcialMapa = alphaPreview();
+      const parcialMapa = alphaMapa();
       renderer.cam.zoom = 32;
       renderer.resumePrep(Infinity); renderer.syncTerrain(Infinity);
       const revisionCompleta = chunk('0:0').revision;
@@ -402,10 +403,10 @@ test('landscape state: ecological surfaces, material structures and canopy cutaw
     assert.ok(result.colorAprendido > result.sinFicha && result.revisionConFicha > result.revisionSinFicha, 'a late palette entry repaints its tiles even when their references stay fixed');
     assert.equal(result.revisionFichaAjena, result.revisionConFicha, 'unreferenced materials do not rebake the chunk');
     assert.ok(result.saltoSuelo < 4 && result.diferenciaHumedad > 20, 'the moisture gradient survives without a second material-color seam at the chunk edge');
-    assert.ok(Math.abs(result.ladoUniforme - result.colorAprendido) < 7, 'placeholder and detailed terrain share the same material color');
+    assert.ok(Math.abs(result.ladoUniforme - result.colorAprendido) < 7, 'the mip level drawn far away keeps the detailed material color');
     assert.equal(result.revisionDuranteCarga, result.revisionParcial, 'the partial raster is still pending');
-    assert.deepEqual(result.parcialCerca, [0, 255, 0], 'a new known tile in a partial raster gets preview while the cached tile and fog stay untouched');
-    assert.deepEqual(result.parcialMapa, result.parcialCerca, 'map blocks use the same per-tile preview coverage');
+    assert.deepEqual(result.parcialCerca, [255, 0], 'while the partial raster waits for its bake, the cached tile stays and the new tile is fog (no second palette)');
+    assert.deepEqual(result.parcialMapa, result.parcialCerca, 'map blocks keep the same coverage as the raster they are made of');
     assert.ok(result.revisionCompleta > result.revisionParcial, 'the bake queue replaces the partial raster');
     assert.equal(result.treeCount, 1, 'full woody cell does not manufacture a decorative second tree');
     assert.equal(result.emptyCount, 0);

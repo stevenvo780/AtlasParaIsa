@@ -16,7 +16,7 @@ import { valorCrudo, posicionEnRampa, type Capa as LegacyCapa } from './calor.js
 import { geologyAt } from '../shared/chemistry.js';
 import { PROTOCOL_VERSION } from '../shared/types.js';
 import type { AnimalView, PersonView, PlaceView, StructureView, Terrain, Tile, Viewport, WorldView } from '../shared/types.js';
-import { BoundedCache, GpuTerrain, type GpuStatus, type TerrainRaster } from './gpu-terrain.js';
+import { BoundedCache, GpuTerrain, buildMipChain, mipBytes, mipLevel, type GpuStatus, type TerrainRaster } from './gpu-terrain.js';
 import { animalActions, paintAnimal, paintStructure, paintTree, treeForm, type TreeForm, type AnimalVisualTraits,
   escalaDeCuerpo, escalaDeFauna, extraccionVisible, fraccionGestacion, madurezDeFauna, nombreDeFauna, paintEmbarazo, paintMarcaExtraccion,
   paintMiedo, pelajeDeLinaje, planDeFauna } from './life-art.js';
@@ -142,8 +142,9 @@ const FAR_ZOOM = 14;
 const DETAIL_ZOOM = 48;
 /**
  * V24 — nivel «mapa»: por debajo de estos px/tesela, o si el nivel lejano necesitaría más de `FAR_CHUNK_CAP` trozos de suelo
- * visibles, el suelo y el arbolado se pintan con trozos de baja resolución (`MAP_ART` px/tesela) y los cuerpos como puntos.
- * Así el coste por fotograma queda acotado por la pantalla y no por las teselas visibles.
+ * visibles, el suelo y el arbolado se vuelcan por bloques de `MAP_BLOCK` teselas y los cuerpos como puntos. V31: el bloque es
+ * el nivel 1 de la cadena de mips del MISMO raster canónico (suelo + copas a 8 px/tesela), con sus propios mips; ya no se
+ * reclasifica el suelo con un color por tesela (`coarseGround`, retirado).
  */
 const MAP_ZOOM = 7;
 /**
@@ -155,17 +156,26 @@ const NEAR_TILE_CAP = 6400;
 /** Teselas de más por eje que puede tener la rejilla de cerca antes de recomponerla (≥ 2·WINDOW_MARGIN + 2·alineación). */
 const NEAR_GRID_SLACK = 48;
 const FAR_CHUNK_CAP = 900;
-const MAP_ART = 4;
-/** Bloques del mapa de 32×32 teselas (128×128 px): a 1080p y 4 px/tesela, ≈ 150 volcados por fotograma en vez de 2.000. */
+/** V31: px/tesela de un bloque del mapa = nivel 1 de la cadena de mips del trozo (16 → 8). */
+const MAP_ART = ART / 2;
+/** Bloques del mapa de 32×32 teselas (256×256 px): a 1080p y 4 px/tesela, ≈ 180 volcados por fotograma en vez de 2.000. */
 const MAP_BLOCK = 32;
-const MAP_CACHE_LIMIT = 512; // 128×128 RGBA = 64 KiB cada uno
-/** V24: copas del nivel lejano por trozo de 8×8 (holgura para copas altas y anchas), a la escala de la pantalla (≤ 1). */
-const CANOPY_PAD = { left: 16, right: 16, top: 40, bottom: 4 } as const;
+/** 256×256 RGBA con mips ≈ 341 KiB cada uno. Solo hay bloques donde la caché de teselas (640 trozos de 16×16) sabe algo. */
+const MAP_CACHE_LIMIT = 256;
+/** V31: piezas del mapa por trozo de 8×8 (suelo 16 KiB + copas ≤ 30 KiB): lo que cabe en la caché de teselas y algo más. */
+const MAP_PIECE_LIMIT = 3072;
+/** V31: sellos recordados de trozos fuera de la ventana (100 referencias cada uno). */
+const SEAL_MEMORY_LIMIT = 8192;
+/** V24: copas del nivel lejano por trozo de 8×8 (holgura para copas altas y anchas). V31: a escala 1 con su cadena de mips;
+ *  los márgenes son pares (el nivel 1 cae en píxel entero dentro de un bloque del mapa). */
+const CANOPY_PAD = { left: 16, right: 16, top: 44, bottom: 4 } as const;
 const CANOPY_CACHE_LIMIT = 1100;
+/** V31: niebla anclada al mundo: la máscara cubre lo visible más este margen (≥ alcance del velo + 1), alineada a la rejilla. */
+const FOG_MARGIN = 10, FOG_ALIGN = 32;
 /** V24: horneado de suelo por fotograma (ms) cuando hay muchos trozos pendientes; el resto espera al siguiente fotograma. */
 const BAKE_BUDGET_MS = 6;
-/** V24: tras tantos ms sin cambiar el zoom se rehacen las copas/suelos reducidos a la escala nueva. */
-const ZOOM_SETTLE_MS = 250;
+/** V31: en el mapa no hay escena cercana que pintar; el fotograma cede más tiempo a hornear los trozos que faltan. */
+const MAP_BAKE_BUDGET_MS = 10;
 /** V24: hasta tantos trozos sucios se rehornean en el mismo `update` (un tick normal toca muy pocos). */
 const BAKE_SYNC_CHUNKS = 24;
 /** V24: ventana completa horneada de golpe (primer encuadre, pruebas) si no pasa de tantos trozos. */
@@ -522,11 +532,16 @@ export interface RenderDiagnostics {
 }
 
 type GroundCoverage = Uint32Array | null;
-interface GroundChunk extends TerrainRaster { signature: number; stamp: number; paletteVersion: number; coverage: GroundCoverage; }
-/** V24: copas de un trozo (nivel lejano). `canvas` nulo = trozo sin árboles ni cabañas. */
-interface CanopyChunk { sig: string; stamp: number; structureRevision: number; scale: number; canvas: HTMLCanvasElement | null; }
-/** V24: suelo + arbolado de un trozo a `MAP_ART` px/tesela (nivel mapa). */
-interface MapChunk { signature: string; canvas: HTMLCanvasElement; x: number; y: number; coverage: GroundCoverage; }
+/** V31: `mips[i]` = nivel i+1 de la cadena (64, 32 … 1 px por lado), promediado al hornear; nunca se rehace por zoom. */
+interface GroundChunk extends TerrainRaster { signature: number; stamp: number; paletteVersion: number; coverage: GroundCoverage; mips: HTMLCanvasElement[]; }
+/** V24: copas de un trozo (nivel lejano). `canvas` nulo = trozo sin árboles ni cabañas. V31: a escala 1 + su cadena de mips. */
+interface CanopyChunk { sig: string; stamp: number; structureRevision: number; canvas: HTMLCanvasElement | null; mips: HTMLCanvasElement[]; }
+/** V31: suelo + copas de un bloque de `MAP_BLOCK` teselas a `MAP_ART` px/tesela (nivel 1 de los trozos) + su cadena de mips. */
+interface MapChunk { signature: string; canvas: HTMLCanvasElement; mips: HTMLCanvasElement[]; x: number; y: number; }
+/** V31: milisegundos de horneado que quedan en este fotograma (solo cuenta hornear, no volcar). */
+interface BakeBudget { left: number }
+/** V31: nivel 1 del suelo (64×64) y de las copas (80×88) de un trozo, con los sellos con que se copiaron. */
+interface MapPiece { groundStamp: number; paletteVersion: number; canopyStamp: number; structureRevision: number; ground: HTMLCanvasElement | null; canopy: HTMLCanvasElement | null; }
 export type LodTier = 'near' | 'far' | 'map';
 interface LayerImage { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; data: ImageData; key: string; x: number; y: number; w: number; h: number; }
 /** V24: con más teselas parcheadas que esto entre dos fotogramas, la imagen de capas se rehace entera. */
@@ -570,6 +585,8 @@ export class Landscape {
   private readonly gpu: GpuTerrain | null;
   private readonly terrainCache = new BoundedCache<GroundChunk>(TERRAIN_CACHE_LIMIT, (chunk, key) => {
     this.gpu?.drop(key); chunk.canvas.width = chunk.canvas.height = 0;
+    for (const mip of chunk.mips) mip.width = mip.height = 0;
+    chunk.mips = [];
   });
   private readonly groundStamp = Object.assign(document.createElement('canvas'), { width: ART, height: ART });
   private readonly groundStampContext = this.groundStamp.getContext('2d')!;
@@ -637,10 +654,13 @@ export class Landscape {
   private propsRevision = 0;
   /** Sube con cada parche de teselas (capas de datos del nivel lejano). */
   private tileRevision = 0;
-  private readonly canopyCache = new BoundedCache<CanopyChunk>(CANOPY_CACHE_LIMIT, chunk => { if (chunk.canvas) chunk.canvas.width = chunk.canvas.height = 0; });
-  private readonly mapCache = new BoundedCache<MapChunk>(MAP_CACHE_LIMIT, chunk => { chunk.canvas.width = chunk.canvas.height = 0; });
-  private groundPreview: { key: string; canvas: HTMLCanvasElement } | null = null;
-  private previewNeeded = false;
+  private readonly canopyCache = new BoundedCache<CanopyChunk>(CANOPY_CACHE_LIMIT, chunk => { if (chunk.canvas) chunk.canvas.width = chunk.canvas.height = 0; for (const mip of chunk.mips) mip.width = mip.height = 0; chunk.mips = []; });
+  private readonly mapCache = new BoundedCache<MapChunk>(MAP_CACHE_LIMIT, chunk => { chunk.canvas.width = chunk.canvas.height = 0; for (const mip of chunk.mips) mip.width = mip.height = 0; chunk.mips = []; });
+  /** V31: sello y teselas de los trozos que salieron de la ventana (para reconocerlos iguales al volver). */
+  private readonly sealMemory = new BoundedCache<{ refs: (Tile | undefined)[]; stamp: number }>(SEAL_MEMORY_LIMIT, () => {});
+  private readonly mapPieces = new BoundedCache<MapPiece>(MAP_PIECE_LIMIT, piece => { for (const c of [piece.ground, piece.canopy]) if (c) c.width = c.height = 0; piece.ground = piece.canopy = null; });
+  /** V31: queda suelo (o bloque del mapa) por hornear en lo visible: hasta entonces ahí se ve niebla, nunca otra paleta. */
+  private bakePending = false;
   private personSprites: BoundedCache<HTMLCanvasElement> | null = null;
   private spriteHits = 0; private spriteDirect = 0; private spriteFresh = 0;
   private communityColors = new Map<string, string>();
@@ -649,13 +669,7 @@ export class Landscape {
   /** Teselas parcheadas desde el último fotograma lejano (para las imágenes de capas); se vacía en cada fotograma. */
   private layerDirty: Tile[] = [];
   private reportedWindow: Viewport | null = null;
-  private reducedCache: BoundedCache<{ revision: number; size: number; canvas: HTMLCanvasElement }> | null = null;
-  private reducedBudgetAt = -1;
-  private reducedSpent = 0;
   private frameStamp = 0;
-  private lastFrameZoom = 0;
-  private zoomMovedAt = -Infinity;
-  private zoomSettled = true;
   private perf: PerfCounters = { dvrMode: false, farLod: false, lod: 'near', personSpriteBuilds: 0, personSprites: 0, terrainBakes: 0, canopyChunkBuilds: 0, mapChunkBuilds: 0,
     windowComposes: 0, tilePatches: 0, farFrames: 0, bodiesDrawn: 0, structuredTileBuilds: 0, scenePropsBuilds: 0, canopyBuilds: 0, canopyBlits: 0, hallBuilds: 0, hallBlits: 0, sceneBuilds: 0, bodyGridBuilds: 0, behindQueries: 0, behindCandidateTests: 0, behindSkipped: 0, gridRevision: 0, spritesSorted: 0 };
   /** V20: semilla del mundo para la geología latente (veta de hierro/cal/sal) horneada en el suelo. */
@@ -1006,13 +1020,13 @@ export class Landscape {
     this.reparto = null; this.repartoKey = ''; this.migraciones.clear(); this.loteCache.clear(); this.lotesDeEscena = undefined;
     this.fertilidadInicial.clear(); this.densidadPorChunk.clear();
 
-    this.sceneKey = ''; this.ambientKey = ''; this.groundPreview = null;
+    this.sceneKey = ''; this.ambientKey = ''; this.fogKey = '';
     this.sceneProps = null; this.staticPropsOwner = null;
     this.spriteCache.clear(); this.animalCache.clear(); this.personSprites?.clear(); this.hallSlots.clear();
     this.layerImages.data = this.layerImages.legacy = null; this.heatImage = null; this.layerDirty = [];
-    this.terrainCache.clear(); this.canopyCache.clear(); this.mapCache.clear(); this.reducedCache?.clear();
+    this.terrainCache.clear(); this.canopyCache.clear(); this.mapCache.clear(); this.mapPieces.clear();
     this.chunks = []; this.groundBaked = false; this.gridTilesRef = null;
-    this.chunkRefs.clear(); this.chunkStamp.clear(); this.windowChunkKeys = []; this.pendingPrep = null;
+    this.chunkRefs.clear(); this.chunkStamp.clear(); this.sealMemory.clear(); this.windowChunkKeys = []; this.pendingPrep = null;
   }
 
   /** Una orden directa se presenta sobre el estado más reciente. */
@@ -1134,8 +1148,9 @@ export class Landscape {
   getDiagnostics(): RenderDiagnostics {
     return { fps: this.fps, frameMs: this.frameMs, backend: this.gpu?.active ? 'webgl2' : 'canvas2d-cached', gpuStatus: this.gpu?.status ?? 'unavailable', gpuLabel: this.gpu?.label || undefined,
       visibleTiles: this.visibleTiles, drawCalls: this.drawCalls + (this.gpu?.drawCalls ?? 0), cacheBuilds: this.cacheBuilds + this.spriteBuilds,
-      cacheEntries: this.terrainCache.size + this.spriteCache.size + this.animalCache.size, cacheBytes: this.terrainCache.size * 128 * 128 * 4 + this.spriteBytes,
-      textureUploads: this.gpu?.uploads ?? 0, gpuTextureBytes: (this.gpu?.textureCount ?? 0) * 128 * 128 * 4, terrainBuilds: this.cacheBuilds, spriteBuilds: this.spriteBuilds, visibleAnimals: this.visibleAnimals, visibleStructures: this.visibleStructures,
+      // V31: cada trozo lleva su cadena de mips (≤ 4/3 del nivel 0), en CPU y en la textura.
+      cacheEntries: this.terrainCache.size + this.spriteCache.size + this.animalCache.size, cacheBytes: this.terrainCache.size * mipBytes(CHUNK_ART_TILES * ART, CHUNK_ART_TILES * ART) + this.spriteBytes,
+      textureUploads: this.gpu?.uploads ?? 0, gpuTextureBytes: this.gpu?.textureBytes ?? 0, terrainBuilds: this.cacheBuilds, spriteBuilds: this.spriteBuilds, visibleAnimals: this.visibleAnimals, visibleStructures: this.visibleStructures,
       bodyCutaways: this.bodyCutaways, effects: { ...this.effects }, effectBudget: VISUAL_BUDGET };
   }
 
@@ -1199,7 +1214,8 @@ export class Landscape {
     this.curr = null;
     this.lastProjection = null;
     this.tapeStructureWindows.clear();
-    this.terrainCache.clear(); this.spriteCache.clear(); this.animalCache.clear(); this.chunks = []; this.groundPreview = null; this.gpu?.destroy();
+    this.terrainCache.clear(); this.canopyCache.clear(); this.mapCache.clear(); this.mapPieces.clear(); this.spriteCache.clear(); this.animalCache.clear(); this.chunks = []; this.gpu?.destroy();
+    if (this.fogMask) this.fogMask.width = this.fogMask.height = 0;
     for (const slot of this.hallSlots.values()) slot.canvas.width = slot.canvas.height = 0;
     this.hallSlots.clear(); this.sceneProps = null; this.staticPropsOwner = null; if (this.staticPropsCanvas) this.staticPropsCanvas.width = this.staticPropsCanvas.height = 0;
     this.groundStamp.width = this.groundStamp.height = 0;
@@ -1391,7 +1407,12 @@ export class Landscape {
     return this.grid[localY * this.worldW + localX];
   }
 
-  /** El borde de la ventana puede apoyarse en teselas conocidas fuera del encuadre. */
+  /**
+   * V31 — la fuente de teselas del ARTE, anclada al mundo: la rejilla (verdad del servidor de este fotograma) y, fuera de
+   * ella, la caché de teselas. Todo lo que se hornea (suelo, bordes, caminos, cultivos, charcos, copas, firma del trozo) y la
+   * máscara de niebla leen de aquí, así que el mismo dato da el mismo píxel sea cual sea el tamaño o la posición de la
+   * rejilla compuesta (que depende del historial de zoom y paneo).
+   */
   private terrainNeighbour(x: number, y: number): Tile | undefined {
     return this.tileAt(x, y) ?? this.tileCache?.peek(x, y);
   }
@@ -1403,9 +1424,9 @@ export class Landscape {
       || (this.terrainNeighbour(x + 1, y)?.terrain ?? 'water') !== 'water';
   }
 
-  private chunkSample(x: number, y: number, startX: number, startY: number): Tile | undefined {
-    const inside = x >= startX && x < startX + CHUNK_ART_TILES && y >= startY && y < startY + CHUNK_ART_TILES;
-    return inside ? this.tileAt(x, y) : this.terrainNeighbour(x, y);
+  /** V31: dentro y en el borde del trozo, la misma fuente anclada al mundo (antes, dentro solo la rejilla). */
+  private chunkSample(x: number, y: number, _startX: number, _startY: number): Tile | undefined {
+    return this.terrainNeighbour(x, y);
   }
 
   private chunkSignature(startX: number, startY: number): number {
@@ -1465,7 +1486,7 @@ export class Landscape {
     const first = !this.groundBaked || force;
     if (force || this.bakedSeed !== this.worldSeed) {
       this.groundMaterials = new WeakMap(); this.biomeFractions = new WeakMap(); this.treeForms = new WeakMap();
-      this.chunkRefs = new Map(); this.chunkStamp.clear();
+      this.chunkRefs = new Map(); this.chunkStamp.clear(); this.sealMemory.clear();
     }
     const budgeted = syncBudget !== undefined && Number.isFinite(syncBudget);
     const prepStart = performance.now();
@@ -1483,7 +1504,11 @@ export class Landscape {
     }
     let prepOpen = true;
     for (const { cx, cy } of zonas) {
-      const key = `${cx}:${cy}`, previous = this.chunkRefs.get(key);
+      const key = `${cx}:${cy}`;
+      let previous = this.chunkRefs.get(key);
+      // V31: un trozo que vuelve a la ventana recupera su sello si sus teselas son las mismas: sus rasters, copas, piezas y
+      // bloques del mapa siguen valiendo (antes, salir y volver de un nivel lo rehorneaba todo).
+      if (!previous) { const sealed = this.sealMemory.get(key); if (sealed) { previous = sealed.refs; this.chunkStamp.set(key, sealed.stamp); } }
       if (budgeted && prepOpen && performance.now() - prepStart >= (syncBudget ?? 0)) prepOpen = false;
       if (prepOpen) this.prepareChunk(cx, cy, previous, refs, keys);
       else {
@@ -1491,7 +1516,11 @@ export class Landscape {
         pending.push({ cx, cy });
       }
     }
-    for (const key of this.chunkStamp.keys()) if (!refs.has(key)) this.chunkStamp.delete(key);
+    for (const [key, stamp] of this.chunkStamp) if (!refs.has(key)) {
+      const sealed = this.chunkRefs.get(key);
+      if (sealed) this.sealMemory.set(key, { refs: sealed, stamp });
+      this.chunkStamp.delete(key);
+    }
     this.chunkRefs = refs; this.windowChunkKeys = keys;
     this.pendingPrep = pending.length ? pending : null;
     this.propsRevision++;
@@ -1546,7 +1575,7 @@ export class Landscape {
   private refreshChunkForms(x0: number, y0: number): boolean {
     let changed = false;
     for (let y = y0; y < y0 + CHUNK_ART_TILES; y++) for (let x = x0; x < x0 + CHUNK_ART_TILES; x++) {
-      const tile = this.tileAt(x, y);
+      const tile = this.terrainNeighbour(x, y);
       if (!tile) continue;
       const before = this.treeForms.get(tile);
       this.biomeFractions.delete(tile);
@@ -1570,26 +1599,53 @@ export class Landscape {
   /**
    * V24: pone al día los trozos de suelo que se ven (dentro de `budgetMs`) y fija `this.chunks`. Un trozo con el sello viejo
    * se sigue dibujando hasta rehornearse; uno nunca horneado espera (niebla) en vez de bloquear el fotograma. En el nivel
-   * mapa no se hornea suelo a resolución completa.
+   * mapa los trozos no se vuelcan uno a uno: `drawMapChunks` hornea los que falten y compone sus bloques (V31).
+   * V31: se hornea primero lo más cercano al centro de la cámara.
    */
   private syncTerrain(budgetMs: number, priority?: ReadonlySet<string>): void {
     if (this.worldW === 0 || this.worldH === 0) return;
     if (this.lodTier() === 'map') { this.chunks = []; return; }
-    const start = performance.now(), chunks: GroundChunk[] = [];
+    const start = performance.now();
     const needed = this.neededChunkKeys();
-    const keys = priority ? [...needed.filter(key => priority.has(key)), ...needed.filter(key => !priority.has(key))] : needed;
-    let atrasados = false;
+    // Se hornea primero lo tocado por el tick y, después, lo más cercano al centro; se dibuja en el orden estable de la ventana.
+    const ordered = this.byCameraDistance(needed);
+    const keys = priority ? [...ordered.filter(key => priority.has(key)), ...ordered.filter(key => !priority.has(key))] : ordered;
+    let atrasados = false, missing = 0;
     for (const key of keys) {
-      let chunk = this.terrainCache.get(key);
+      const chunk = this.terrainCache.get(key);
       const stamp = this.chunkStamp.get(key) ?? 0;
       if ((!chunk || chunk.stamp !== stamp || chunk.paletteVersion !== this.paleta.version || chunk.canvas.width === 0)
           && (budgetMs === Infinity || !this.tileCache && priority?.has(key) || performance.now() - start < budgetMs)) {
-        chunk = this.bakeChunk(key, chunk, stamp);
+        this.bakeChunk(key, chunk, stamp);
       }
-      if (chunk && chunk.canvas.width > 0) { chunks.push(chunk); atrasados ||= chunk.stamp !== stamp; }
+    }
+    const chunks: GroundChunk[] = [];
+    for (const key of needed) {
+      const chunk = this.terrainCache.get(key);
+      if (chunk && chunk.canvas.width > 0) { chunks.push(chunk); atrasados ||= chunk.stamp !== (this.chunkStamp.get(key) ?? 0); }
+      else missing++;
+    }
+    // V31: un trozo visible que aún espera su firma (paneo, zoom o rehorneado forzado) conserva su horneado anterior.
+    if (this.pendingPrep?.length) {
+      const v = this.visibleBounds(), have = new Set(needed);
+      const cx0 = Math.floor(Math.max(v.x0, this.originX) / CHUNK_ART_TILES), cx1 = Math.floor(Math.min(v.x1, this.originX + this.worldW - 1) / CHUNK_ART_TILES);
+      const cy0 = Math.floor(Math.max(v.y0, this.originY) / CHUNK_ART_TILES), cy1 = Math.floor(Math.min(v.y1, this.originY + this.worldH - 1) / CHUNK_ART_TILES);
+      for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+        const key = `${cx}:${cy}`;
+        if (have.has(key)) continue;
+        const chunk = this.terrainCache.get(key);
+        if (chunk && chunk.canvas.width > 0) { chunks.push(chunk); atrasados = true; }
+      }
     }
     this.chunks = chunks;
-    this.previewNeeded = !!this.pendingPrep?.length || atrasados || chunks.length < keys.length;
+    this.bakePending = !!this.pendingPrep?.length || atrasados || missing > 0;
+  }
+
+  /** V31: claves `cx:cy` de trozos ordenadas por distancia al centro de la cámara (el centro se hornea antes). */
+  private byCameraDistance(keys: readonly string[]): string[] {
+    const x = this.cam.x / CHUNK_ART_TILES - .5, y = this.cam.y / CHUNK_ART_TILES - .5;
+    return keys.map(key => { const sep = key.indexOf(':'); return { key, d: Math.abs(Number(key.slice(0, sep)) - x) + Math.abs(Number(key.slice(sep + 1)) - y) }; })
+      .sort((a, b) => a.d - b.d).map(item => item.key);
   }
 
   private bakeChunk(key: string, chunk: GroundChunk | undefined, stamp: number): GroundChunk {
@@ -1604,19 +1660,21 @@ export class Landscape {
     const rows = new Uint32Array(CHUNK_ART_TILES);
     g.clearRect(0, 0, canvas.width, canvas.height); g.save(); g.translate(-x0 * ART, -y0 * ART);
     for (let y = y0; y < y0 + CHUNK_ART_TILES; y++) for (let x = x0; x < x0 + CHUNK_ART_TILES; x++) {
-      if (!this.tileAt(x, y)) continue;
+      if (!this.terrainNeighbour(x, y)) continue;
       rows[y - y0] = rows[y - y0]! | (1 << (x - x0));
       this.bakeTileBase(g, x, y);
     }
     for (let y = y0; y < y0 + CHUNK_ART_TILES; y++) for (let x = x0; x < x0 + CHUNK_ART_TILES; x++) {
-      const tile = this.tileAt(x, y);
+      const tile = this.terrainNeighbour(x, y);
       if (tile) { this.bakeV20Ground(g, tile); this.bakeFeatures(g, tile); }
     }
     g.restore();
     this.perf.terrainBakes++;
     const coverage = rows.every(row => row === 0xff) ? null : rows;
-    if (chunk && chunk.canvas === canvas) { chunk.signature = signature; chunk.stamp = stamp; chunk.paletteVersion = paletteVersion; chunk.coverage = coverage; chunk.revision = ++this.cacheBuilds; return chunk; }
-    const fresh: GroundChunk = { key, signature, stamp, paletteVersion, coverage, revision: ++this.cacheBuilds, canvas, x: x0, y: y0 };
+    // V31: la cadena de mips se promedia una vez, al hornear; lejos y en el mapa se dibuja el nivel que pide la escala.
+    const mips = buildMipChain(canvas, undefined, chunk?.mips);
+    if (chunk && chunk.canvas === canvas) { chunk.signature = signature; chunk.stamp = stamp; chunk.paletteVersion = paletteVersion; chunk.coverage = coverage; chunk.mips = mips; chunk.revision = ++this.cacheBuilds; return chunk; }
+    const fresh: GroundChunk = { key, signature, stamp, paletteVersion, coverage, mips, revision: ++this.cacheBuilds, canvas, x: x0, y: y0 };
     this.terrainCache.set(key, fresh);
     return fresh;
   }
@@ -1723,7 +1781,7 @@ export class Landscape {
   }
 
   private bakeTileBase(g: CanvasRenderingContext2D, x: number, y: number): void {
-    const tile = this.tileAt(x, y);
+    const tile = this.terrainNeighbour(x, y);
     if (!tile) return;
     const owner = this.groundMaterial(tile), samples: GroundMaterial[] = [];
     let unknown = 0;
@@ -1859,10 +1917,12 @@ export class Landscape {
     // V23: con composición servida las vetas salen de ella; `paintGeologyVeins` ya no pinta la geología latente.
     if (tile.mat?.length) paintVetasComposicion(g, tile, this.colorSustancia);
     else paintGeologyVeins(g, tile, this.worldSeed);
-    paintRoadTile(g, tile, { n: this.tileAt(tile.x, tile.y - 1), e: this.tileAt(tile.x + 1, tile.y), s: this.tileAt(tile.x, tile.y + 1), w: this.tileAt(tile.x - 1, tile.y) });
+    // V31 (S2): los vecinos del camino salen de la fuente anclada al mundo, como la firma del trozo: un borde de ventana no
+    // hornea un camino roto que la firma luego da por bueno.
+    paintRoadTile(g, tile, { n: this.terrainNeighbour(tile.x, tile.y - 1), e: this.terrainNeighbour(tile.x + 1, tile.y), s: this.terrainNeighbour(tile.x, tile.y + 1), w: this.terrainNeighbour(tile.x - 1, tile.y) });
   }
 
-  private isCropAt(x: number, y: number): boolean { const t = this.tileAt(x, y); return t !== undefined && cropStage(t) !== null; }
+  private isCropAt(x: number, y: number): boolean { const t = this.terrainNeighbour(x, y); return t !== undefined && cropStage(t) !== null; }
 
   /** Resource art follows server stock/growth. Depleted resources do not remain lush props. */
   private bakeFeatures(g: CanvasRenderingContext2D, tile: Tile): void {
@@ -1872,7 +1932,7 @@ export class Landscape {
     const edge = this.biomeEdgeFraction(tile);
     const stage = cropStage(tile);
     if (stage !== null) {
-      const inGrid = this.tileAt(x, y) === tile;
+      const inGrid = this.terrainNeighbour(x, y) === tile;
       paintCropField(g, tile, stage, ART, inGrid && this.isCropAt(x - 1, y), inGrid && this.isCropAt(x + 1, y));
     }
     const water = clamp01(tile.drinkingWater ?? 0);
@@ -1973,7 +2033,7 @@ export class Landscape {
     reservoir: boolean,
   ): void {
     const { x, y } = tile;
-    const inGrid = this.tileAt(x, y) === tile;
+    const inGrid = this.terrainNeighbour(x, y) === tile;
     const cellStrength = (t: Tile | undefined): number => {
       if (!t) return 0;
       if (t.terrain === 'water') return 0.85;
@@ -1991,7 +2051,7 @@ export class Landscape {
       for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++, idx++) {
           if (idx === 4) continue;
-          const s = cellStrength(this.tileAt(x + dx, y + dy));
+          const s = cellStrength(this.terrainNeighbour(x + dx, y + dy));
           w3[idx] = s;
           if (s > 0) neighborCount++;
         }
@@ -2228,10 +2288,8 @@ export class Landscape {
   private frame(now: number): void {
     if (this.destroyed) return;
     this.frameStamp++;
-    // V24: mientras el zoom cambia (rueda, pellizco, enfoque) no se rehacen copas ni suelos reducidos por la escala nueva:
-    // se estiran los de la escala anterior y se rehacen al asentarse (≈ ¼ s), sin tirones a mitad del gesto.
-    if (this.cam.zoom !== this.lastFrameZoom) { this.lastFrameZoom = this.cam.zoom; this.zoomMovedAt = now; }
-    this.zoomSettled = now - this.zoomMovedAt >= ZOOM_SETTLE_MS;
+    // V31: ya no hay «zoom asentado». Suelo y copas se dibujan en el mismo fotograma desde su cadena de mips (horneada una vez
+    // por contenido): lo que se ve durante el gesto es exactamente lo que queda al soltar la rueda.
     // Se conserva la fase del límite de FPS aunque el reloj de pantalla oscile.
     // El modo Ligero interpola estados recibidos salvo preferencia de movimiento reducido.
     const fpsCap = rendererProfile(this.modo).fpsCap;
@@ -2281,36 +2339,33 @@ export class Landscape {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.drawCalls = 0;
     const tier = this.lodTier();
-    // V30: lejos, WebGL2 recibe el mismo raster reducido (promediado) que Canvas2D: ambos caminos coinciden en nitidez y borde.
-    const rasters = tier === 'map' ? [] : tier === 'far' && this.gpu?.active ? this.chunks.map(chunk => {
-      const lado = Math.round(CHUNK_ART_TILES * this.cam.zoom * this.dpr), canvas = this.reducedTerrain(chunk, lado);
-      return { key: chunk.key, x: chunk.x, y: chunk.y, canvas, tiles: CHUNK_ART_TILES, revision: chunk.revision * 1024 + canvas.width };
-    }) : this.chunks;
+    // V31: cerca y lejos, WebGL2 recibe el raster canónico del trozo (16 px/tesela) con mipmaps reales y elige el nivel con
+    // `mipLevel`; Canvas2D vuelca el mismo nivel de la cadena horneada. Ni raster reducido por escala ni espera a que el zoom
+    // se asiente. En el mapa, los bloques (mips del mismo raster) van por Canvas2D en ambos caminos.
+    const rasters = tier === 'map' ? [] : this.chunks;
     const accelerated = this.gpu?.render(rasters, { ...this.cam, width: this.cssW, height: this.cssH, dpr: this.dpr }) ?? false;
     ctx.clearRect(0, 0, cw, ch);
     this.labelCtx.setTransform(1,0,0,1,0,0); this.labelCtx.clearRect(0,0,cw,ch);
     if (tier === 'map') {
       ctx.fillStyle = NIEBLA; ctx.fillRect(0, 0, cw, ch);
       this.drawMapChunks(ctx);
-    } else {
-      if (!accelerated) { ctx.fillStyle = NIEBLA; ctx.fillRect(0, 0, cw, ch); }
-      if (this.previewNeeded) {
-        this.drawGroundPreview(ctx, CHUNK_ART_TILES,
-          new Map(this.chunks.filter(chunk => chunk.canvas.width > 0).map(chunk => [chunk.key, chunk.coverage])));
+    } else if (!accelerated) {
+      ctx.fillStyle = NIEBLA; ctx.fillRect(0, 0, cw, ch);
+      // Lado del trozo en pantalla SIN redondear: todos los trozos del fotograma toman el mismo nivel.
+      const level = mipLevel(CHUNK_ART_TILES * ART, CHUNK_ART_TILES * this.cam.zoom * this.dpr, Infinity);
+      ctx.imageSmoothingEnabled = level > 0; ctx.imageSmoothingQuality = 'low';
+      for (const chunk of this.chunks) {
+        if (chunk.canvas.width === 0) continue;
+        const x = Math.round((this.cssW/2+(chunk.x-this.cam.x)*this.cam.zoom)*this.dpr);
+        const y = Math.round((this.cssH/2+(chunk.y-this.cam.y)*this.cam.zoom)*this.dpr);
+        const x1 = Math.round((this.cssW/2+(chunk.x+CHUNK_ART_TILES-this.cam.x)*this.cam.zoom)*this.dpr);
+        const y1 = Math.round((this.cssH/2+(chunk.y+CHUNK_ART_TILES-this.cam.y)*this.cam.zoom)*this.dpr);
+        if (x1 < 0 || y1 < 0 || x > cw || y > ch) continue;
+        const source = level === 0 ? chunk.canvas : chunk.mips[Math.min(level, chunk.mips.length) - 1];
+        if (!source || source.width === 0) continue;
+        ctx.drawImage(source, x, y, x1 - x, y1 - y); this.drawCalls++;
       }
-      if (!accelerated) {
-        ctx.imageSmoothingEnabled = false;
-        for (const chunk of this.chunks) {
-          if (chunk.canvas.width === 0) continue;
-          const x = Math.round((this.cssW/2+(chunk.x-this.cam.x)*this.cam.zoom)*this.dpr);
-          const y = Math.round((this.cssH/2+(chunk.y-this.cam.y)*this.cam.zoom)*this.dpr);
-          const x1 = Math.round((this.cssW/2+(chunk.x+CHUNK_ART_TILES-this.cam.x)*this.cam.zoom)*this.dpr);
-          const y1 = Math.round((this.cssH/2+(chunk.y+CHUNK_ART_TILES-this.cam.y)*this.cam.zoom)*this.dpr);
-          if (x1 < 0 || y1 < 0 || x > cw || y > ch) continue;
-          // Lejos se copia una versión reducida a la escala de la pantalla.
-          ctx.drawImage(tier === 'far' ? this.reducedTerrain(chunk, x1 - x) : chunk.canvas,x,y,x1-x,y1-y); this.drawCalls++;
-        }
-      }
+      ctx.imageSmoothingEnabled = false;
     }
 
     const world = this.curr;
@@ -2357,14 +2412,20 @@ export class Landscape {
     }
   }
 
-  /** V30: lo no recibido se funde en la niebla. Máscara de un píxel por casilla de la ventana (más un margen):
-   *  niebla plena donde no hay casilla y, hacia dentro, un velo que cae con la distancia al vacío (8 casillas),
-   *  con algo de ruido para que el borde no sea recto. Se rehace solo al cambiar la ventana o su rejilla;
-   *  cada fotograma es un único `drawImage` escalado con suavizado. */
+  /** V30: lo no recibido se funde en la niebla. Máscara de un píxel por casilla (más un margen): niebla plena donde no hay
+   *  casilla y, hacia dentro, un velo que cae con la distancia al vacío (8 casillas), con algo de ruido para que el borde no
+   *  sea recto. Cada fotograma es un único `drawImage` escalado con suavizado.
+   *  V31: la máscara se ancla al MUNDO, no a la rejilla compuesta: cubre lo visible más `FOG_MARGIN` casillas, alineado a
+   *  `FOG_ALIGN`, y «conocida» es la misma fuente que hornea el suelo (`terrainNeighbour`: rejilla ∪ caché). Así la misma
+   *  cámara con los mismos datos da el mismo velo tanto si se llega directo como tras acercar y alejar (antes, 17,9 % de
+   *  píxeles distintos a z32 tras 32→64→32). Fuera de la máscara no se mira: el margen supera el alcance del velo. */
   private featherUnknown(ctx: CanvasRenderingContext2D): void {
     if (typeof document === 'undefined' || !this.worldW || !this.worldH) return;
-    const PAD = 10, ALCANCE = 8 * 3, w = this.worldW + PAD * 2, h = this.worldH + PAD * 2;
-    const key = `${this.originX}:${this.originY}:${this.worldW}:${this.worldH}:${this.gridRevision}`;
+    const ALCANCE = 8 * 3, v = this.visibleBounds();
+    const x0 = Math.floor((v.x0 - FOG_MARGIN) / FOG_ALIGN) * FOG_ALIGN, y0 = Math.floor((v.y0 - FOG_MARGIN) / FOG_ALIGN) * FOG_ALIGN;
+    const w = Math.ceil((v.x1 + 1 + FOG_MARGIN) / FOG_ALIGN) * FOG_ALIGN - x0, h = Math.ceil((v.y1 + 1 + FOG_MARGIN) / FOG_ALIGN) * FOG_ALIGN - y0;
+    const knowledge = this.tileCache ? `c${this.tileCache.knowledgeRevision}:${this.gridRevision}` : `g${this.gridRevision}`;
+    const key = `${x0}:${y0}:${w}:${h}:${knowledge}`;
     const mask = this.fogMask ??= document.createElement('canvas');
     if (this.fogKey !== key) {
       this.fogKey = key;
@@ -2374,10 +2435,7 @@ export class Landscape {
       if (!this.fogDist || this.fogDist.length < w * h) this.fogDist = new Uint8Array(w * h);
       const dist = this.fogDist;
       // Distancia de chaflán 3-4 al vacío más cercano, en dos pasadas.
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const lx = x - PAD, ly = y - PAD;
-        dist[y * w + x] = lx >= 0 && ly >= 0 && lx < this.worldW && ly < this.worldH && this.grid[ly * this.worldW + lx] ? 255 : 0;
-      }
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) dist[y * w + x] = this.terrainNeighbour(x0 + x, y0 + y) ? 255 : 0;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const i = y * w + x; let v = dist[i]!; if (!v) continue;
         if (x > 0) v = Math.min(v, dist[i - 1]! + 3);
@@ -2394,12 +2452,11 @@ export class Landscape {
         const v = dist[i]!, o = i * 4;
         d[o] = 59; d[o + 1] = 66; d[o + 2] = 51;
         if (v >= ALCANCE) { d[o + 3] = 0; continue; }
-        const t = v / ALCANCE, ruido = .8 + .4 * rnd(this.originX + i % w, this.originY + Math.floor(i / w), 779);
+        const t = v / ALCANCE, ruido = .8 + .4 * rnd(x0 + i % w, y0 + Math.floor(i / w), 779);
         d[o + 3] = v === 0 ? 255 : Math.round(225 * Math.pow(1 - t, 1.6) * ruido);
       }
       mctx.putImageData(img, 0, 0);
     }
-    const x0 = this.originX - PAD, y0 = this.originY - PAD;
     const a = this.worldToScreen(x0 + .5, y0 + .5), b = this.worldToScreen(x0 + w - .5, y0 + h - .5);
     ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'medium';
     // Los centros de píxel caen en los centros de casilla.
@@ -3369,143 +3426,76 @@ export class Landscape {
   }
 
   /**
-   * V24 (Canvas2D sin GPU): suelo de un trozo reducido a `size` px (su tamaño en pantalla), para que el volcado sea 1:1 y
-   * no una reducción de 128×128 por trozo y fotograma. Se rehace por tandas al cambiar el zoom; entretanto, el original.
+   * Copas de un trozo de 8×8, cacheadas por contenido. V31: se hornean una sola vez a escala 1 (el pixel-art de cerca) con
+   * su cadena de mips, y se vuelca el nivel que pide la escala con la misma regla que el suelo (`mipLevel`): sin escala
+   * cuantizada en octavos ni rehorneado al asentar el zoom.
    */
-  private reducedTerrain(chunk: GroundChunk, size: number): HTMLCanvasElement {
-    const full = CHUNK_ART_TILES * ART;
-    if (size >= full) return chunk.canvas;
-    const cache = this.reducedCache ??= new BoundedCache<{ revision: number; size: number; canvas: HTMLCanvasElement }>(TERRAIN_CACHE_LIMIT, entry => { entry.canvas.width = entry.canvas.height = 0; });
-    let entry = cache.get(chunk.key);
-    if (entry && entry.revision === chunk.revision && (entry.size === size || !this.zoomSettled) && entry.canvas.width > 0) return entry.canvas;
-    if (!this.zoomSettled) return chunk.canvas;
-    if (this.reducedBudgetAt !== this.frameStamp) { this.reducedBudgetAt = this.frameStamp; this.reducedSpent = 0; }
-    if (this.reducedSpent >= 96) return entry && entry.canvas.width > 0 && entry.revision === chunk.revision ? entry.canvas : chunk.canvas;
-    this.reducedSpent++;
-    const canvas = entry && entry.canvas.width > 0 ? entry.canvas : document.createElement('canvas');
-    canvas.width = canvas.height = size;
-    // V30: reducir promediando: el muestreo al vecino más cercano cambiaba de trozo en trozo y dibujaba la rejilla de chunks.
-    const c = canvas.getContext('2d')!; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'medium'; c.drawImage(chunk.canvas, 0, 0, size, size);
-    if (entry) { entry.revision = chunk.revision; entry.size = size; entry.canvas = canvas; }
-    else { entry = { revision: chunk.revision, size, canvas }; cache.set(chunk.key, entry); }
-    return canvas;
-  }
-
-  private coarseGround(tile: Tile): RGB {
-    if (tile.terrain === 'water') return this.touchesLand(tile.x, tile.y) ? P.water : P.waterDeep;
-    if (tile.terrain === 'shelter') return P.shelterGround;
-    if ((tile.paved ?? 0) >= .5) return P.stone;
-    const m = this.groundMaterial(tile);
-    let suelo = m.soil;
-    if (m.mat?.colores.length) {
-      let r = 0, g = 0, b = 0, total = 0;
-      for (const [i, color] of m.mat.colores.entries()) {
-        const peso = m.mat.fracciones[i]!;
-        r += color.r * peso; g += color.g * peso; b += color.b * peso; total += peso;
-      }
-      if (total > 0) suelo = mix(suelo, darken(rgb(r / total, g / total, b / total), m.moisture * .2), .14);
-    }
-    if (m.mat?.emision) suelo = mix(suelo, m.mat.emision, m.mat.calor);
-    let color = mix(suelo, m.leaf, m.cover);
-    if (cropStage(tile) !== null) color = mix(color, P.amber, .35);
-    if ((tile.traffic ?? 0) >= .25) color = mix(color, P.soilLight, m.traffic * .25);
-    return mix(color, ESCARCHA, m.mat?.escarcha ?? 0);
-  }
-
-  /** Suelo de una tesela por píxel mientras llega el detalle; transparente donde el raster ya tiene suelo, también con WebGL. */
-  private drawGroundPreview(ctx: CanvasRenderingContext2D, blockSize: number, ready: ReadonlyMap<string, GroundCoverage>): void {
-    if (!this.groundBaked) return;
-    const view = this.visibleBounds();
-    const x0 = Math.max(this.originX, view.x0), y0 = Math.max(this.originY, view.y0);
-    const x1 = Math.min(this.originX + this.worldW, view.x1 + 1), y1 = Math.min(this.originY + this.worldH, view.y1 + 1);
-    const width = x1 - x0, height = y1 - y0;
-    if (width <= 0 || height <= 0) return;
-    const missing: { x: number; y: number; coverage?: Uint32Array }[] = [];
-    for (let by = Math.floor(y0 / blockSize); by <= Math.floor((y1 - 1) / blockSize); by++) {
-      for (let bx = Math.floor(x0 / blockSize); bx <= Math.floor((x1 - 1) / blockSize); bx++) {
-        const coverage = ready.get(`${bx}:${by}`);
-        if (coverage !== null) missing.push({ x: bx * blockSize, y: by * blockSize, coverage });
-      }
-    }
-    if (!missing.length) return;
-    const key = `${this.gridRevision}:${this.tileRevision}:${this.paleta.version}:${x0}:${y0}:${x1}:${y1}:${blockSize}:${missing.map(m => `${m.x},${m.y}:${m.coverage?.join(',') ?? ''}`).join(';')}`;
-    if (this.groundPreview?.key !== key) {
-      const canvas = this.groundPreview?.canvas ?? document.createElement('canvas');
-      if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-      const preview = canvas.getContext('2d')!;
-      const pixels = preview.createImageData(width, height);
-      for (const { x: bx, y: by, coverage } of missing) {
-        const xe = Math.min(x1, bx + blockSize), ye = Math.min(y1, by + blockSize);
-        for (let y = Math.max(y0, by); y < ye; y++) for (let x = Math.max(x0, bx); x < xe; x++) {
-          if ((coverage?.[y - by] ?? 0) & (1 << (x - bx))) continue;
-          const tile = this.tileAt(x, y);
-          if (!tile) continue;
-          const color = this.coarseGround(tile), offset = ((y - y0) * width + x - x0) * 4;
-          pixels.data[offset] = color.r; pixels.data[offset + 1] = color.g; pixels.data[offset + 2] = color.b; pixels.data[offset + 3] = 255;
-        }
-      }
-      preview.putImageData(pixels, 0, 0);
-      this.groundPreview = { key, canvas };
-    }
-    const a = this.worldToScreen(x0, y0), b = this.worldToScreen(x1, y1);
-    const x = Math.round(a.x * this.dpr), y = Math.round(a.y * this.dpr);
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this.groundPreview.canvas, x, y, Math.round(b.x * this.dpr) - x, Math.round(b.y * this.dpr) - y);
-    this.drawCalls++;
-  }
-
-  /** Copas y cabañas de un trozo de 8×8 a la escala de la pantalla (≤ 1 px de arte, en octavos), cacheadas por contenido. */
-  private drawCanopy(g: CanvasRenderingContext2D, x0: number, x1: number, y0: number, y1: number, k: number): void {
-    const scale = k >= 1 ? 1 : Math.max(.25, Math.ceil(k * 8) / 8);
+  private drawCanopy(g: CanvasRenderingContext2D, x0: number, x1: number, y0: number, y1: number, _k: number): void {
+    const level = mipLevel(ART, this.cam.zoom * this.dpr, Infinity);
     // Las copas suben hasta ~2,5 teselas por encima de su casilla: se incluye una fila de trozos más abajo.
     const cx0 = Math.floor(Math.max(x0 - 1, this.originX) / CHUNK_ART_TILES), cx1 = Math.floor(Math.min(x1 + 1, this.originX + this.worldW - 1) / CHUNK_ART_TILES);
     const cy0 = Math.floor(Math.max(y0, this.originY) / CHUNK_ART_TILES), cy1 = Math.floor(Math.min(y1 + 3, this.originY + this.worldH - 1) / CHUNK_ART_TILES);
-    const start = performance.now();
     // Una ventana chica (el encuadre de prueba, o un pueblo) se hornea entera: el pixel-art lejano coincide con el cercano.
-    // Una ventana grande se reparte: un zoom no hornea cientos de copas en el mismo fotograma.
-    const syncCanopy = (cx1 - cx0 + 1) * (cy1 - cy0 + 1) <= 128;
+    // Una ventana grande se reparte: un zoom no hornea cientos de copas en el mismo fotograma. V31: el presupuesto cuenta solo
+    // el tiempo de hornear (no el de volcar), si no, con fotogramas lentos las últimas filas no se horneaban nunca.
+    const budget: BakeBudget = { left: (cx1 - cx0 + 1) * (cy1 - cy0 + 1) <= 128 ? Infinity : BAKE_BUDGET_MS };
+    g.imageSmoothingEnabled = level > 0; g.imageSmoothingQuality = 'low';
     for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
-      const key = `${cx}:${cy}`, stamp = this.chunkStamp.get(key);
-      if (stamp === undefined) continue;
-      let entry = this.canopyCache.get(key);
-      if (!entry || entry.stamp !== stamp || entry.structureRevision !== this.footprintRevision || (entry.scale !== scale && this.zoomSettled)) {
-        if (!syncCanopy && performance.now() - start > BAKE_BUDGET_MS) { /* la anterior, o ninguna, hasta el fotograma siguiente */ }
-        else entry = this.buildCanopy(key, cx * CHUNK_ART_TILES, cy * CHUNK_ART_TILES, entry && !this.zoomSettled ? entry.scale : scale, stamp, entry);
-      }
+      const entry = this.canopyFor(cx, cy, budget);
       if (!entry?.canvas) continue;
-      g.drawImage(entry.canvas, cx * CHUNK_ART_TILES * ART - CANOPY_PAD.left, cy * CHUNK_ART_TILES * ART - CANOPY_PAD.top,
+      const source = level === 0 ? entry.canvas : entry.mips[Math.min(level, entry.mips.length) - 1];
+      if (!source || source.width === 0) continue;
+      g.drawImage(source, cx * CHUNK_ART_TILES * ART - CANOPY_PAD.left, cy * CHUNK_ART_TILES * ART - CANOPY_PAD.top,
         CHUNK_ART_TILES * ART + CANOPY_PAD.left + CANOPY_PAD.right, CHUNK_ART_TILES * ART + CANOPY_PAD.top + CANOPY_PAD.bottom);
       this.drawCalls++; this.perf.canopyBlits++;
     }
+    g.imageSmoothingEnabled = false;
   }
 
-  private buildCanopy(cacheKey: string, x0: number, y0: number, scale: number, stamp: number, entry: CanopyChunk | undefined): CanopyChunk {
+  /** V31: copas vigentes del trozo `cx:cy`, horneándolas si hace falta y queda presupuesto de horneado. */
+  private canopyFor(cx: number, cy: number, budget: BakeBudget): CanopyChunk | undefined {
+    const key = `${cx}:${cy}`, stamp = this.chunkStamp.get(key);
+    if (stamp === undefined) return undefined;
+    let entry = this.canopyCache.get(key);
+    if ((!entry || entry.stamp !== stamp || entry.structureRevision !== this.footprintRevision) && budget.left > 0) {
+      const t0 = performance.now();
+      entry = this.buildCanopy(key, cx * CHUNK_ART_TILES, cy * CHUNK_ART_TILES, stamp, entry);
+      budget.left -= performance.now() - t0;
+    }
+    return entry;
+  }
+
+  private buildCanopy(cacheKey: string, x0: number, y0: number, stamp: number, entry: CanopyChunk | undefined): CanopyChunk {
     const sprites: Sprite[] = [];
     let sig = '';
     for (let y = y0; y < y0 + CHUNK_ART_TILES; y++) for (let x = x0; x < x0 + CHUNK_ART_TILES; x++) {
-      const tile = this.tileAt(x, y);
+      const tile = this.terrainNeighbour(x, y);
       if (!tile || tile.terrain === 'water' || tile.terrain === 'shelter' || this.structuredTiles.has(cellKey(x, y))) continue;
       const tree = this.treeSprite(tile);
       if (tree) { sprites.push(tree); sig += `${x},${y}:${formKey(tree.tree)};`; }
     }
-    const result: CanopyChunk = entry ?? { sig: '', stamp, structureRevision: this.footprintRevision, scale, canvas: null };
-    const sameScale = result.scale === scale;
-    result.stamp = stamp; result.structureRevision = this.footprintRevision; result.scale = scale;
-    if (entry && entry.sig === sig && sameScale) return entry;
+    const result: CanopyChunk = entry ?? { sig: '', stamp, structureRevision: this.footprintRevision, canvas: null, mips: [] };
+    result.stamp = stamp; result.structureRevision = this.footprintRevision;
+    if (entry && entry.sig === sig && (entry.canvas === null || entry.canvas.width > 0)) return entry;
     result.sig = sig;
-    if (!sprites.length) { if (result.canvas) result.canvas.width = result.canvas.height = 0; result.canvas = null; }
-    else {
-      const width = Math.ceil((CHUNK_ART_TILES * ART + CANOPY_PAD.left + CANOPY_PAD.right) * scale), height = Math.ceil((CHUNK_ART_TILES * ART + CANOPY_PAD.top + CANOPY_PAD.bottom) * scale);
+    if (!sprites.length) {
+      if (result.canvas) result.canvas.width = result.canvas.height = 0;
+      for (const mip of result.mips) mip.width = mip.height = 0;
+      result.canvas = null; result.mips = [];
+    } else {
+      const width = CHUNK_ART_TILES * ART + CANOPY_PAD.left + CANOPY_PAD.right, height = CHUNK_ART_TILES * ART + CANOPY_PAD.top + CANOPY_PAD.bottom;
       const canvas = result.canvas && result.canvas.width > 0 ? result.canvas : document.createElement('canvas');
       canvas.width = width; canvas.height = height; // también limpia
       const c = canvas.getContext('2d')!;
       c.imageSmoothingEnabled = false;
-      c.setTransform(scale, 0, 0, scale, -(x0 * ART - CANOPY_PAD.left) * scale, -(y0 * ART - CANOPY_PAD.top) * scale);
+      c.setTransform(1, 0, 0, 1, -(x0 * ART - CANOPY_PAD.left), -(y0 * ART - CANOPY_PAD.top));
       sprites.sort((a, b) => a.sortY - b.sortY);
       for (const sprite of sprites) {
         c.drawImage(this.treeRaster(sprite.tree!, 1), Math.round(sprite.ax) - 16, Math.round(sprite.ay) - 44);
       }
+      c.setTransform(1, 0, 0, 1, 0, 0);
       result.canvas = canvas;
+      result.mips = buildMipChain(canvas, undefined, result.mips);
       this.perf.canopyBuilds++;
     }
     this.perf.canopyChunkBuilds++;
@@ -3513,68 +3503,149 @@ export class Landscape {
     return result;
   }
 
-  /** Nivel mapa: suelo + arbolado a `MAP_ART` px/tesela por bloques de `MAP_BLOCK`, cacheados por los sellos de sus trozos. */
+  /**
+   * Nivel mapa (V31): bloques de `MAP_BLOCK` teselas a `MAP_ART` px/tesela, compuestos con el nivel 1 de la cadena de mips
+   * de cada trozo (suelo + copas: el MISMO raster canónico que se ve cerca y lejos) y volcados con su propia cadena de mips,
+   * elegida con la misma regla (`mipLevel`) que el suelo lejano. Un bloque al que aún le falta algún trozo por hornear no se
+   * inventa: se sigue viendo su composición anterior o, si nunca la tuvo, niebla. Se compone primero lo del centro.
+   */
   private drawMapChunks(ctx: CanvasRenderingContext2D): void {
-    if (!this.worldW || !this.worldH) return;
-    const v = this.visibleBounds(), start = performance.now();
+    if (!this.worldW || !this.worldH) { this.bakePending = false; return; }
+    const v = this.visibleBounds(), budget: BakeBudget = { left: MAP_BAKE_BUDGET_MS };
     const bx0 = Math.floor(Math.max(v.x0, this.originX) / MAP_BLOCK), bx1 = Math.floor(Math.min(v.x1, this.originX + this.worldW - 1) / MAP_BLOCK);
     const by0 = Math.floor(Math.max(v.y0, this.originY) / MAP_BLOCK), by1 = Math.floor(Math.min(v.y1, this.originY + this.worldH - 1) / MAP_BLOCK);
+    const zoom = this.cam.zoom, dpr = this.dpr;
+    // Nivel del trozo (16 px/tesela) que pide la escala; el bloque ya es su nivel 1.
+    const level = Math.max(0, mipLevel(ART, zoom * dpr, Infinity) - 1);
+    const mx = this.cam.x / MAP_BLOCK - .5, my = this.cam.y / MAP_BLOCK - .5, order: { bx: number; by: number; d: number }[] = [];
+    for (let by = by0; by <= by1; by++) for (let bx = bx0; bx <= bx1; bx++) order.push({ bx, by, d: Math.abs(bx - mx) + Math.abs(by - my) });
+    order.sort((a, b) => a.d - b.d);
     ctx.save();
-    ctx.imageSmoothingEnabled = false;
-    const zoom = this.cam.zoom, dpr = this.dpr, per = MAP_BLOCK / CHUNK_ART_TILES;
-    const drawn = new Map<string, GroundCoverage>();
-    let partial = false;
-    for (let by = by0; by <= by1; by++) for (let bx = bx0; bx <= bx1; bx++) {
-      // A clipped block can retain its largest stamp and still lose a different tile chunk.
-      const stamps: number[] = [];
-      for (let cy = by * per; cy < (by + 1) * per; cy++) for (let cx = bx * per; cx < (bx + 1) * per; cx++) {
-        stamps.push(this.chunkStamp.get(`${cx}:${cy}`) ?? 0);
-      }
-      if (!stamps.some(Boolean)) continue;
-      const key = `${bx}:${by}`, signature = `${this.footprintRevision}:${this.paleta.version}:${stamps.join(',')}`;
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'low';
+    let pending = false;
+    for (const { bx, by } of order) {
+      const signature = this.mapBlockSignature(bx, by), key = `${bx}:${by}`;
       let block = this.mapCache.get(key);
-      if ((!block || block.signature !== signature) && performance.now() - start < BAKE_BUDGET_MS) block = this.buildMapBlock(key, bx * MAP_BLOCK, by * MAP_BLOCK, signature, block);
+      if (signature === null) {
+        // Sin sellos todavía (la ventana se está firmando): se conserva la composición anterior; si no, nada conocido.
+        if (!this.pendingPrep?.length || !block) continue;
+        pending = true;
+      } else if (!block || block.signature !== signature) {
+        const built = this.buildMapBlock(key, bx, by, signature, block, budget);
+        if (built) block = built; else pending = true;
+      }
       if (!block || block.canvas.width === 0) continue;
+      const source = level === 0 ? block.canvas : block.mips[Math.min(level, block.mips.length) - 1];
+      if (!source || source.width === 0) continue;
       const x = Math.round((this.cssW / 2 + (block.x - this.cam.x) * zoom) * dpr), y = Math.round((this.cssH / 2 + (block.y - this.cam.y) * zoom) * dpr);
       const xe = Math.round((this.cssW / 2 + (block.x + MAP_BLOCK - this.cam.x) * zoom) * dpr), ye = Math.round((this.cssH / 2 + (block.y + MAP_BLOCK - this.cam.y) * zoom) * dpr);
-      ctx.drawImage(block.canvas, x, y, xe - x, ye - y); this.drawCalls++;
-      drawn.set(key, block.coverage);
-      partial ||= block.coverage !== null && (block.signature !== signature || !!this.pendingPrep?.length);
+      ctx.drawImage(source, x, y, xe - x, ye - y); this.drawCalls++;
     }
     ctx.restore();
-    if (partial || drawn.size < (bx1 - bx0 + 1) * (by1 - by0 + 1)) this.drawGroundPreview(ctx, MAP_BLOCK, drawn);
+    this.bakePending = pending || !!this.pendingPrep?.length;
   }
 
-  private buildMapBlock(key: string, x0: number, y0: number, signature: string, block: MapChunk | undefined): MapChunk {
-    const size = MAP_BLOCK * MAP_ART;
-    const canvas = block && block.canvas.width > 0 ? block.canvas : Object.assign(document.createElement('canvas'), { width: size, height: size });
-    const c = canvas.getContext('2d')!;
-    const image = c.createImageData(size, size), data = image.data;
-    const rows = new Uint32Array(MAP_BLOCK);
-    const put = (px0: number, py0: number, w: number, h: number, color: RGB): void => {
-      for (let y = py0; y < py0 + h; y++) for (let x = px0; x < px0 + w; x++) {
-        const o = (y * size + x) * 4; data[o] = color.r; data[o + 1] = color.g; data[o + 2] = color.b; data[o + 3] = 255;
-      }
-    };
-    for (let ty = 0; ty < MAP_BLOCK; ty++) for (let tx = 0; tx < MAP_BLOCK; tx++) {
-      const x = x0 + tx, y = y0 + ty, tile = this.tileAt(x, y);
-      if (!tile) continue;
-      rows[ty] = rows[ty]! | (1 << tx);
-      const px0 = tx * MAP_ART, py0 = ty * MAP_ART;
-      put(px0, py0, MAP_ART, MAP_ART, this.coarseGround(tile));
-      if (tile.terrain === 'water' || this.structuredTiles.has(cellKey(x, y))) continue;
-      const form = tile.terrain !== 'shelter' ? this.treeForms.get(tile) : undefined;
-      if (form) {
-        // Árbol agregado: copa de 3×3 con un píxel de luz; el tronco asoma debajo.
-        const leaf = form.kind === 'pine' ? P.canopyDark : form.kind === 'palm' ? P.reed : form.foliage < .2 ? P.trunkLight : P.canopyMid;
-        put(px0, py0, 3, 3, leaf); put(px0 + 1, py0, 1, 1, lighten(leaf, .25)); put(px0 + 1, py0 + 3, 1, 1, P.trunk);
-      }
+  /** V31: trozos (en unidades de trozo) cuyo arte cae dentro de un bloque: los suyos y un anillo (copas que desbordan). */
+  private mapBlockRange(bx: number, by: number): { cx0: number; cx1: number; cy0: number; cy1: number; core: { cx0: number; cx1: number; cy0: number; cy1: number } } {
+    const per = MAP_BLOCK / CHUNK_ART_TILES, cx0 = bx * per, cy0 = by * per;
+    return { cx0: cx0 - 1, cx1: cx0 + per, cy0: cy0 - 1, cy1: cy0 + per, core: { cx0, cx1: cx0 + per - 1, cy0, cy1: cy0 + per - 1 } };
+  }
+
+  /** Firma de un bloque: paleta, huellas de obra y sellos de sus trozos y del anillo. `null` = nada conocido en el bloque. */
+  private mapBlockSignature(bx: number, by: number): string | null {
+    const r = this.mapBlockRange(bx, by), stamps: number[] = [];
+    let known = false;
+    for (let cy = r.cy0; cy <= r.cy1; cy++) for (let cx = r.cx0; cx <= r.cx1; cx++) {
+      const key = `${cx}:${cy}`, stamp = this.chunkStamp.get(key) ?? 0;
+      stamps.push(stamp);
+      if (!known && stamp && cx >= r.core.cx0 && cx <= r.core.cx1 && cy >= r.core.cy0 && cy <= r.core.cy1 && this.chunkKnown(key)) known = true;
     }
-    c.putImageData(image, 0, 0);
+    return known ? `${this.paleta.version}:${this.footprintRevision}:${stamps.join(',')}` : null;
+  }
+
+  /** ¿Tiene el trozo alguna tesela conocida? (sus referencias selladas, sin el borde). */
+  private chunkKnown(key: string): boolean {
+    const refs = this.chunkRefs.get(key);
+    if (!refs) return false;
+    const n = CHUNK_ART_TILES + 2;
+    for (let y = 1; y <= CHUNK_ART_TILES; y++) for (let x = 1; x <= CHUNK_ART_TILES; x++) if (refs[y * n + x]) return true;
+    return false;
+  }
+
+  /**
+   * V31: piezas del mapa de un trozo (nivel 1 de su suelo y de sus copas), vigentes para su sello. Hornea el trozo y sus copas
+   * si hace falta y queda tiempo; `null` si no llegó (`deadline`). Se guardan aparte del raster completo para que un tick que
+   * toca un trozo no obligue a rehornear los otros quince del bloque.
+   */
+  private mapPiece(cx: number, cy: number, ground: boolean, canopy: boolean, budget: BakeBudget): MapPiece | null {
+    const key = `${cx}:${cy}`, stamp = this.chunkStamp.get(key);
+    let piece = this.mapPieces.get(key);
+    if (!piece) { piece = { groundStamp: -1, paletteVersion: -1, canopyStamp: -1, structureRevision: -1, ground: null, canopy: null }; this.mapPieces.set(key, piece); }
+    if (stamp === undefined) return piece.ground || piece.canopy ? (this.clearPiece(piece), piece) : piece;
+    if (ground && (piece.groundStamp !== stamp || piece.paletteVersion !== this.paleta.version)) {
+      if (!this.chunkKnown(key)) piece.ground = this.copyInto(piece.ground, null);
+      else {
+        let chunk = this.terrainCache.get(key);
+        if (!chunk || chunk.stamp !== stamp || chunk.paletteVersion !== this.paleta.version || chunk.canvas.width === 0) {
+          if (budget.left <= 0) return null;
+          const t0 = performance.now();
+          chunk = this.bakeChunk(key, chunk, stamp);
+          budget.left -= performance.now() - t0;
+        }
+        piece.ground = this.copyInto(piece.ground, chunk.mips[0] ?? null);
+      }
+      piece.groundStamp = stamp; piece.paletteVersion = this.paleta.version;
+    }
+    if (canopy && (piece.canopyStamp !== stamp || piece.structureRevision !== this.footprintRevision)) {
+      if (budget.left <= 0) return null;
+      const entry = this.canopyFor(cx, cy, budget);
+      if (entry?.stamp !== stamp) return null;
+      piece.canopy = this.copyInto(piece.canopy, entry?.canvas ? entry.mips[0] ?? null : null);
+      piece.canopyStamp = stamp; piece.structureRevision = this.footprintRevision;
+    }
+    return piece;
+  }
+
+  private clearPiece(piece: MapPiece): void {
+    piece.ground = this.copyInto(piece.ground, null); piece.canopy = this.copyInto(piece.canopy, null);
+    piece.groundStamp = piece.canopyStamp = piece.paletteVersion = piece.structureRevision = -1;
+  }
+
+  /** Copia `source` en `target` (reutilizándolo); `null` libera `target`. */
+  private copyInto(target: HTMLCanvasElement | null, source: HTMLCanvasElement | null): HTMLCanvasElement | null {
+    if (!source || source.width === 0) { if (target) target.width = target.height = 0; return null; }
+    const canvas = target ?? document.createElement('canvas');
+    if (canvas.width !== source.width || canvas.height !== source.height) { canvas.width = source.width; canvas.height = source.height; }
+    const c = canvas.getContext('2d')!;
+    c.globalCompositeOperation = 'copy'; c.imageSmoothingEnabled = false; c.drawImage(source, 0, 0); c.globalCompositeOperation = 'source-over';
+    return canvas;
+  }
+
+  /** Compone un bloque del mapa si todas sus piezas están listas (si no, `null` y se sigue viendo el anterior o niebla). */
+  private buildMapBlock(key: string, bx: number, by: number, signature: string, block: MapChunk | undefined, budget: BakeBudget): MapChunk | null {
+    const r = this.mapBlockRange(bx, by), grounds: { cx: number; cy: number; canvas: HTMLCanvasElement }[] = [], canopies: { cx: number; cy: number; canvas: HTMLCanvasElement }[] = [];
+    for (let cy = r.core.cy0; cy <= r.core.cy1; cy++) for (let cx = r.core.cx0; cx <= r.core.cx1; cx++) {
+      const piece = this.mapPiece(cx, cy, true, false, budget);
+      if (!piece) return null;
+      if (piece.ground) grounds.push({ cx, cy, canvas: piece.ground });
+    }
+    for (let cy = r.cy0; cy <= r.cy1; cy++) for (let cx = r.cx0; cx <= r.cx1; cx++) {
+      const piece = this.mapPiece(cx, cy, false, true, budget);
+      if (!piece) return null;
+      if (piece.canopy) canopies.push({ cx, cy, canvas: piece.canopy });
+    }
+    const size = MAP_BLOCK * MAP_ART, x0 = bx * MAP_BLOCK, y0 = by * MAP_BLOCK, half = ART / MAP_ART;
+    const canvas = block && block.canvas.width > 0 ? block.canvas : document.createElement('canvas');
+    if (canvas.width !== size || canvas.height !== size) { canvas.width = size; canvas.height = size; }
+    const c = canvas.getContext('2d')!;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, size, size); c.imageSmoothingEnabled = false;
+    for (const ground of grounds) c.drawImage(ground.canvas, (ground.cx * CHUNK_ART_TILES - x0) * MAP_ART, (ground.cy * CHUNK_ART_TILES - y0) * MAP_ART);
+    // Mismo orden que `drawCanopy` (filas de trozos, de arriba abajo): las copas solapadas se tapan igual que lejos.
+    for (const canopy of canopies) c.drawImage(canopy.canvas, ((canopy.cx * CHUNK_ART_TILES - x0) * ART - CANOPY_PAD.left) / half, ((canopy.cy * CHUNK_ART_TILES - y0) * ART - CANOPY_PAD.top) / half);
+    const mips = buildMipChain(canvas, undefined, block?.mips);
     this.perf.mapChunkBuilds++;
-    const coverage = rows.every(row => row === 0xffffffff) ? null : rows;
-    if (block && block.canvas === canvas) { block.signature = signature; block.coverage = coverage; return block; }
-    const fresh: MapChunk = { signature, canvas, x: x0, y: y0, coverage };
+    if (block && block.canvas === canvas) { block.signature = signature; block.mips = mips; return block; }
+    const fresh: MapChunk = { signature, canvas, mips, x: x0, y: y0 };
     this.mapCache.set(key, fresh);
     return fresh;
   }

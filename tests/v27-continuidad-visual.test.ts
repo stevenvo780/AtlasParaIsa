@@ -71,6 +71,10 @@ test('V27: zoom, cámara y residencia conservan la escena visible', { timeout: 6
     const sueloMientrasSePrepara: boolean[] = [];
     for (const zoom of [24, 5]) {
       renderer.cam.zoom = zoom;
+      // V31: lo que se conserva mientras se re-sella es el horneado anterior del mismo trozo (no un suelo con otra paleta):
+      // primero se termina de hornear lo visible a este zoom (el mapa se compone por tandas).
+      renderer.resumePrep(Infinity); renderer.syncTerrain(Infinity);
+      for (let i = 0; i < 2000 && (i === 0 || renderer.bakePending); i++) renderer.render(60);
       renderer.bakeGround(true, 0);
       renderer.syncTerrain(0);
       renderer.render(60);

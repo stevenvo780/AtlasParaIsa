@@ -239,7 +239,8 @@ test('render browser: dirty chunks, negative coordinates, selection, bounded cac
       const diagnostics = renderer.getDiagnostics();
       return { ...diagnostics, terrainBuilds: diagnostics.terrainBuilds - before, terrainEntries: renderer.terrainCache.size };
     });
-    const terrainCapacity = 1100, terrainBytes = terrainCapacity * 128 * 128 * 4;
+    // V31: cada trozo lleva su cadena de mips (CPU y textura): como mucho 4/3 del nivel 0.
+    const terrainCapacity = 1100, terrainBytes = Math.ceil(terrainCapacity * 128 * 128 * 4 * 4 / 3);
     assert.ok(travel.terrainBuilds > terrainCapacity, 'travel visits more chunks than the cache can retain');
     assert.equal(travel.terrainEntries, terrainCapacity, 'travel fills and evicts from the terrain cache');
     assert.ok(travel.cacheBytes <= terrainBytes + 2*1024*1024, 'CPU rasters stay within the terrain and sprite budgets');

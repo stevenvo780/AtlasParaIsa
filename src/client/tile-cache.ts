@@ -36,6 +36,11 @@ export class ClientTileCache {
   private readonly chunks = new Map<number, CacheChunk>();
   /** Teselas guardadas ahora (suma de los trozos vivos). */
   private stored = 0;
+  /**
+   * V31: sube cada vez que cambia QUÉ se conoce (una casilla vacía recibe tesela, se expulsa un trozo o se vacía todo), no
+   * cuando solo cambia el valor de una casilla ya conocida. La máscara de niebla del paisaje se rehace con él.
+   */
+  knowledgeRevision = 0;
 
   constructor(readonly maxChunks = DEFAULT_MAX_CHUNKS) {
     if (!Number.isInteger(maxChunks) || maxChunks < 1) throw new RangeError('maxChunks debe ser un entero ≥ 1.');
@@ -73,7 +78,7 @@ export class ClientTileCache {
         last = chunk;
       }
       const slot = (y & (CHUNK_SIZE - 1)) * CHUNK_SIZE + (x & (CHUNK_SIZE - 1));
-      if (!chunk.tiles[slot]) { chunk.count++; this.stored++; }
+      if (!chunk.tiles[slot]) { chunk.count++; this.stored++; this.knowledgeRevision++; }
       chunk.tiles[slot] = tile;
       chunk.tick = tick;
     }
@@ -130,13 +135,14 @@ export class ClientTileCache {
   }
 
   /** Cierre de sesión o cambio de mundo: nada de lo guardado vale ya. */
-  clear(): void { this.chunks.clear(); this.stored = 0; }
+  clear(): void { this.chunks.clear(); this.stored = 0; this.knowledgeRevision++; }
 
   private evict(): void {
     while (this.chunks.size > this.maxChunks) {
       const oldest = this.chunks.entries().next().value as [number, CacheChunk];
       this.chunks.delete(oldest[0]);
       this.stored -= oldest[1].count;
+      this.knowledgeRevision++;
     }
   }
 }

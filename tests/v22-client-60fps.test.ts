@@ -182,12 +182,15 @@ test('Landscape 60 fps: caches estáticas, LOD lejano, rejilla espacial de behin
         r.setGraphicsSettings({ ...r.graphicsSettings, shadows: false, atmosphere: false, vegetationSway: false, waterRipples: false });
         const w = { ...world(1, 0), people: [] as unknown[], structures: [] as unknown[] };
         r.update(w);
-        setCam(r, 16); r.frame(1000);
+        // V31: suelo y copas comparten el presupuesto de horneado del fotograma: se avanzan fotogramas sintéticos (con tope) hasta
+        // que no queda nada por hornear, para comparar los dos caminos ya completos y no a medio hornear.
+        let t = 1000; const asentar = (): number => { let n = 0; do { r.frame(t); t += 1000 / 60; n++; } while (r.bakePending && n < 40); return n; };
+        setCam(r, 16); const asentarCerca = asentar();
         const ctx = r.ctx as CanvasRenderingContext2D, cw = ctx.canvas.width, ch = ctx.canvas.height;
         const near = ctx.getImageData(0, 0, cw, ch).data.slice();
         const nearCounters = r.getPerfCounters();
         r.lodTier = () => 'far'; // mismo zoom, mismo encuadre: solo cambia el camino de dibujo
-        r.frame(2000); r.frame(3000);
+        const asentarLejos = asentar();
         const far = ctx.getImageData(0, 0, cw, ch).data;
         let diff = 0, drawn = 0, diffFuera = 0, fuera = 0;
         // Bandas de copa: junto a una costura entre trozos el orden de copas solapadas difiere (lejos: por trozo; cerca: por Y).
@@ -203,7 +206,7 @@ test('Landscape 60 fps: caches estáticas, LOD lejano, rejilla espacial de behin
           const p = i / 4, x = p % cw, y = Math.floor(p / cw);
           if (!enBanda(x, y)) { fuera++; if (distinto) diffFuera++; }
         }
-        out.parity = { diff, drawn, diffFuera, fuera, farLod: r.getPerfCounters().farLod, nearFar: nearCounters.farLod, blits: r.getPerfCounters().canopyBlits };
+        out.parity = { asentarCerca, asentarLejos, pendiente: r.bakePending, diff, drawn, diffFuera, fuera, farLod: r.getPerfCounters().farLod, nearFar: nearCounters.farLod, blits: r.getPerfCounters().canopyBlits };
         r.destroy();
       }
 
@@ -307,6 +310,7 @@ test('Landscape 60 fps: caches estáticas, LOD lejano, rejilla espacial de behin
 
     // D
     assert.ok(r.parity.drawn > 1_000_000, 'la comparación cubre el panel entero');
+    assert.equal(r.parity.pendiente, false, `el horneado se completó (${r.parity.asentarCerca} + ${r.parity.asentarLejos} fotogramas)`);
     assert.equal(r.parity.nearFar, false); assert.equal(r.parity.farLod, true); assert.ok(r.parity.blits >= 1);
     // Fuera de las bandas de costura la tolerancia sigue siendo del 1 %; dentro, las copas frondosas (V30) se solapan más.
     assert.ok(r.parity.fuera > r.parity.drawn * .3 && r.parity.diffFuera <= r.parity.fuera * .01, `fuera de las costuras, el mismo pixel-art: ${r.parity.diffFuera} de ${r.parity.fuera}`);

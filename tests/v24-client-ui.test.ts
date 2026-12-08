@@ -130,6 +130,8 @@ function rendererHarness() {
     modo: 'completo', graphicsSettings: { ...PRESET_SETTINGS.equilibrado }, spriteCache: new Map(), hallSlots: new Map(),
     phaseLayer: { style: { opacity: '.2' } }, rainLayer: { style: { opacity: '.4' } },
     activeLayers: new Set(), layer: 'none', capaCalor: null, sceneKey: 'old', ambientKey: 'old', staticPropsOwner: {},
+    // V31: render() suelta el escudo de las cachés de mapa y copa fuera de sus niveles; Object.create no corre los inicializadores de campo.
+    mapCache: { protect() {} }, canopyCache: { protect() {} }, shielded: { terrain: null, canopy: null, map: null },
   });
 }
 function withWindow(run: () => void) {

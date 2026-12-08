@@ -192,8 +192,10 @@ test('emisor, cinta e inspector muestran la pieza real de la casa y no la repite
   crecerSAB(ranura, regionesRanura(0, 0).total);
   const versiones = new Float64Array(crearSAB(0, 65536));
   let lecturas = 0;
+  const lotePieza = s.obraMaterial.piezas[0]!.lote;
+  const leidos: number[] = [];
   const ver = c.materia.vista.bind(c.materia);
-  c.materia.vista = (lote) => { lecturas++; return ver(lote); };
+  c.materia.vista = (lote) => { lecturas++; leidos.push(lote); return ver(lote); };
   function emitir(completo: boolean, gen: number): ParteFotoDueno {
     mundo.tick += 1;
     const f: FotogramaEnCurso = { ranura, completo, tick: mundo.tick, epoca: 0, versiones };
@@ -211,12 +213,16 @@ test('emisor, cinta e inspector muestran la pieza real de la casa y no la repite
   assert.ok((pieza?.[0]?.masa ?? 0) > 0);
   assert.equal(pieza?.[0]?.rol, 'pieza');
   const lecturasDeAlta = lecturas;
+  const lecturasPrevias = leidos.length;
   assert.ok(lecturasDeAlta > 0);
+  assert.ok(leidos.includes(lotePieza), 'el alta sí lee el lote de la pieza');
 
   const quieta = emitir(false, 1);
   const otraVez = decodificar(quieta.altasBloques).filter(ev => ev.tipo === 'estructura');
   assert.equal(otraVez.length, 0);
-  assert.equal(lecturas, lecturasDeAlta, 'la pieza quieta no vuelve a leerse');
+  // V31 T03: sin `#mundoV23` (sello con 0 % de aciertos) el fotograma vuelve a leer otros lotes del mundo
+  // (aquí 2 `Rol.Objeto` de celdas distintas a la de la casa, medidos); lo que no debe repetirse es la lectura del lote de la pieza instalada: la caché `#obras` la evita.
+  assert.equal(leidos.slice(lecturasPrevias).filter(l => l === lotePieza).length, 0, 'la pieza quieta no vuelve a leerse');
 
   const fuente = fuenteFotograma(mundo, 1, 'fichas', RUNTIME, () => 10, () => undefined);
   const f: FotogramaEnCurso = { ranura, completo: true, tick: mundo.tick, epoca: 1, versiones };

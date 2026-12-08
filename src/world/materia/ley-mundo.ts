@@ -38,7 +38,7 @@ import { materializarRefugioInicial } from './piezas.js';
 
 export const leyMundo: Ley = {
   id: 'w', interruptor: 'materia', sustituye: ['ecologia', 'kernel'],
-  iniciar, alActivar, alRetirar, F0, F1: asentarLibro, eco, F6: asentarLibro,
+  iniciar, alActivar, alCeder, alRetirar, F0, F1: asentarLibro, eco, F6: asentarLibro,
   proyectar: { tesela: proyectarTesela, mundo: proyectarMundo },
   comprobar,
 };
@@ -103,7 +103,7 @@ interface Estado {
   ultimo: Float64Array;
   cadencia?: CadenciaPaginas;
   /** Chunks residentes que aún no pudieron materializarse (sin teselas todavía, o sin sitio en el libro del hilo). */
-  pendientes: Map<ChunkId, { cedido: boolean; reactivar: boolean }>;
+  pendientes: Map<ChunkId, { cedido: boolean; reactivar: boolean; ultimoReal?: number }>;
   continuidad: { puestasAlDia: number; ticksIntegrados: number };
   /** Páginas cuyo fuego y ecología ya avanzaron hasta el tick del despertar. */
   alDiaAlDespertar: Set<ChunkId>;
@@ -255,7 +255,7 @@ function cabeEnLibro(e: Estado): boolean {
  * que la arena ya tiene en sus celdas (durmió con otro dueño, o el mundo se cargó); y, si nunca existió, los materializa
  * de los escalares de sus teselas (fuente «chunk nuevo»). Devuelve false si hay que reintentarlo.
  */
-function activar(e: Estado, chunk: ChunkId, cedido: boolean, reactivar: boolean): boolean {
+function activar(e: Estado, chunk: ChunkId, cedido: boolean, reactivar: boolean, ultimoReal?: number): boolean {
   const c = e.caja.c, m = e.m;
   if (!cedido && m.activa[chunk] === 1) return true;
   const tiles = teselasDe(c, chunk);
@@ -263,7 +263,7 @@ function activar(e: Estado, chunk: ChunkId, cedido: boolean, reactivar: boolean)
   const desde = meta?.lastTick ?? c.tick;
   const dtTotal = reactivar && !cedido ? Math.max(0, c.tick - desde) : 0;
   if (!tiles.length || (dtTotal > 0 && !cabeEnLibro(e))) {
-    e.pendientes.set(chunk, { cedido, reactivar });
+    e.pendientes.set(chunk, { cedido, reactivar, ultimoReal });
     return false;
   }
   let adoptada = false, generada = false;
@@ -274,7 +274,7 @@ function activar(e: Estado, chunk: ChunkId, cedido: boolean, reactivar: boolean)
   if (!m.tiene(chunk)) {
     adoptada = m.adoptar(chunk, tiles);
     if (!adoptada) {
-      if (!cabeEnLibro(e)) { e.pendientes.set(chunk, { cedido, reactivar }); return false; }
+      if (!cabeEnLibro(e)) { e.pendientes.set(chunk, { cedido, reactivar, ultimoReal }); return false; }
       const antes = Math.abs(c.libro.fuentes[NE]!);
       const luz = luzDe(c.tick);
       m.materializar(chunk, tiles, luz);
@@ -285,9 +285,11 @@ function activar(e: Estado, chunk: ChunkId, cedido: boolean, reactivar: boolean)
   }
   e.pendientes.delete(chunk);
   e.ultimo = crecerTicks(e.ultimo, chunk + 1);
-  // Una página cedida llega con su paso material a medias: su último paso fue en su última fase, no hoy. Conservar ese
-  // tick mantiene dt = K en el paso siguiente y no pierde la integración desde que el dueño anterior la dio.
-  e.ultimo[chunk] = cedido && !generada ? ultimoPasoPrevisto(c, chunk) : c.tick;
+  // Una página cedida llega con su paso material a medias: no se integra desde hoy sino desde su último paso. Es el que
+  // le dio (o con el que se activó, si aún no dio ninguno) su dueño anterior y viaja con la cesión (`alCeder`): así el
+  // primer paso con el nuevo dueño integra exactamente lo vivido, sin K de más para una página recién creada. Si no llega
+  // (cesión sin equipaje o inválido), se reconstruye con su fase, que es lo que habría dado un dueño con el paso al día.
+  e.ultimo[chunk] = cedido && !generada ? ultimoCedido(c, chunk, ultimoReal) : c.tick;
   const i0 = m.inicio[chunk]!;
   for (let j = 0; j < tiles.length; j++) { e.teselas[i0 + j] = tiles[j]; e.matTick[i0 + j] = -1; }
   const dormida = dtTotal > 0 && !generada;
@@ -326,11 +328,19 @@ function iniciar(c: CtxLey): void {
   asentar(e);
 }
 
-function alActivar(c: CtxLey, chunk: ChunkId, cedido?: boolean): void {
+function alActivar(c: CtxLey, chunk: ChunkId, cedido?: boolean, equipaje?: unknown): void {
   const e = estado(c);
-  activar(e, chunk, cedido ?? false, true);
+  activar(e, chunk, cedido ?? false, true, typeof equipaje === 'number' ? equipaje : undefined);
   e.m.volcarCuentas(e.cuentas);
   asentar(e);
+}
+
+/** Cesión: el tick del último paso de la página (o de su activación si aún no dio ninguno) viaja con ella al nuevo dueño.
+ * Solo si está viva en este dueño: una página pendiente o sin cargar no tiene un `ultimo` fiable. */
+function alCeder(c: CtxLey, chunk: ChunkId): number | undefined {
+  const e = estado(c);
+  if (!e.m.tiene(chunk) || e.m.activa[chunk] !== 1 || e.pendientes.has(chunk) || chunk >= e.ultimo.length) return undefined;
+  return validarUltimo(e.ultimo[chunk], c.tick);
 }
 
 /** El chunk deja de ser residente: sus teselas se llevan las vistas al día (es lo que se archiva con ellas) y sus lotes
@@ -464,16 +474,28 @@ function pasoFila(K: number): number {
 /**
  * Tick (módulo `periodo`) en que la página da su paso material. Es función **solo de sus coordenadas**: ni el dueño ni
  * el resto de páginas la mueven, así que el reparto entre hilos, la cesión o el rebalanceo no cambian la física.
- * La fase es `(px + B·py) mod K`, una retícula de baja discrepancia: dos páginas con la misma fase quedan lo más lejos
- * posible entre sí, de modo que cualquier tramo compacto de N páginas (el que recibe un dueño) las reparte en fases
- * distintas y a lo sumo ⌈N/K⌉ vencen en el mismo tick. Con `K = 1` todas dan el paso en todos los ticks.
+ * La fase es `(px + B·py) mod K`, una retícula en el toro Z_K × Z_K. `B` es el multiplicador de mayor distancia euclídea
+ * mínima en el toro (`pasoFila`) entre dos páginas con la misma fase: así las que coinciden quedan lo más lejos posible
+ * entre sí y un tramo compacto de N páginas (el que recibe un dueño) queda repartido ≈ N/K por fase. No promete una cota
+ * exacta ⌈N/K⌉ ni que `B` sea coprimo con `K`: el reparto fino de colisiones lo remata `alisarFasesEco` en el rebalanceo.
+ * Con `K = 1` todas dan el paso en todos los ticks.
  */
 export function faseDePagina(px: number, py: number, periodo: number): number {
   if (periodo <= 1) return 0;
   return (((px % periodo) + periodo) % periodo + pasoFila(periodo) * (((py % periodo) + periodo) % periodo)) % periodo;
 }
 
-/** Último tick anterior a hoy en que a la página le tocaba su paso material (el que dio su dueño anterior). */
+/** `ultimo` solo si es un tick entero finito y no futuro; si no, `undefined`. */
+function validarUltimo(ultimo: unknown, tick: number): number | undefined {
+  return typeof ultimo === 'number' && Number.isSafeInteger(ultimo) && ultimo >= 0 && ultimo <= tick ? ultimo : undefined;
+}
+
+/** `ultimo` de una página cedida: el real que mandó su dueño anterior, o, solo como respaldo, el previsto por su fase. */
+function ultimoCedido(c: CtxLey, chunk: ChunkId, real: number | undefined): number {
+  return validarUltimo(real, c.tick) ?? ultimoPasoPrevisto(c, chunk);
+}
+
+/** Último tick anterior a hoy en que a la página le tocaba su paso material (respaldo: el que habría dado su dueño anterior). */
 function ultimoPasoPrevisto(c: CtxLey, chunk: ChunkId): number {
   const K = periodoMateria(c), fase = faseDePagina(c.terreno.paginaX[chunk]!, c.terreno.paginaY[chunk]!, K);
   return c.tick - 1 - (((c.tick - 1 - fase) % K) + K) % K;
@@ -510,7 +532,7 @@ function eco(c: CtxLey): void {
   enlazarMateria(e.puente);
   asentar(e);
   m.completarPlantillas();
-  if (e.pendientes.size) for (const [chunk, { cedido, reactivar }] of e.pendientes) activar(e, chunk, cedido, reactivar);
+  if (e.pendientes.size) for (const [chunk, { cedido, reactivar, ultimoReal }] of e.pendientes) activar(e, chunk, cedido, reactivar, ultimoReal);
   arderFuegos(e);
   const tocan = e.tocan;
   tocan.length = 0;

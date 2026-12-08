@@ -98,6 +98,8 @@ export interface MigranteChunk {
   /** Reparto al abrir la época: no es una activación (lo cubre `Ley.iniciar`). */
   inicial: boolean;
   cedido?: boolean;
+  /** Solo en una cesión: lo que cada ley manda con el chunk (`Ley.alCeder`), por id de ley. */
+  equipaje?: Record<string, unknown>;
   /** Solo con `emisionFotogramaDuenos`: firmas confirmado/tentativo transferidas en una cesión (`destino >= 0`). */
   estadoCinta?: EstadoCintaChunk;
 }
@@ -1029,7 +1031,7 @@ export class Dueno implements CtxF0 {
     }
     // El reparto al abrir la época no es una activación: lo cubren `Ley.iniciar` y, tras una carga, `adoptarPropios`.
     if (mig.inicial) return;
-    for (const ley of this.leyes) ley.alActivar?.(this, mig.chunk, mig.cedido);
+    for (const ley of this.leyes) ley.alActivar?.(this, mig.chunk, mig.cedido, mig.equipaje?.[ley.id]);
     for (const ley of this.leyes) if (ley.alAdoptar) {
       for (const p of mig.personas) ley.alAdoptar(this, p.persona);
       for (const a of mig.animals) ley.alAdoptar(this, a);
@@ -1066,9 +1068,17 @@ export class Dueno implements CtxF0 {
     const m = this.mundo, organismos = this.organismos, tabla = organismos.tabla, terreno = this.terrenoPercibido;
     for (const [chunk, destino] of this.cesiones.splice(0)) {
       if (!this.#activos.has(chunk)) continue;
+      let equipaje: Record<string, unknown> | undefined;
+      if (destino >= 0) {
+        for (const ley of this.leyes) {
+          const carga = ley.alCeder?.(this, chunk);
+          if (carga !== undefined) (equipaje ??= {})[ley.id] = carga;
+        }
+      }
       for (const ley of this.leyes) ley.alRetirar?.(this, chunk);
       const mig = this.#desprender(chunk, false);
       if (!mig) continue;
+      if (equipaje) mig.equipaje = equipaje;
       // Un chunk se archiva sin gente: quien estuviera en él sigue con este dueño (su halo lo volverá a pedir).
       if (destino < 0) { for (const p of mig.personas) m.people.push(p.persona); mig.personas = []; }
       for (const p of mig.personas) if (p.ref !== REF_NULA) { organismos.personas.soltar(p.persona); tabla.ceder(this.hilo, p.ref, destino); }

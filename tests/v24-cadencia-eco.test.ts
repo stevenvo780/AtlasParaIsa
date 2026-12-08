@@ -67,3 +67,11 @@ test('la cadencia material conserva el orden del barrido al cambiar páginas o p
     assert.strictEqual(comprobar(1), reactivadas);
   } finally { await motor.cerrar(); }
 });
+
+test('faseDePagina: fases literales conocidas en K = 60 (no se comparan contra la propia fórmula)', () => {
+  // Con K = 60 el multiplicador de fila es B = 8: fase = (px + 8·py) mod 60, con módulo siempre no negativo.
+  const esperadas: readonly (readonly [px: number, py: number, fase: number])[] = [
+    [0, 0, 0], [1, 0, 1], [0, 1, 8], [-1, 0, 59], [0, -1, 52], [3, 2, 19], [-5, 7, 51],
+  ];
+  for (const [px, py, fase] of esperadas) assert.equal(faseDePagina(px, py, 60), fase, `(${px},${py})`);
+});

@@ -204,6 +204,9 @@ export function alisarFasesEco(dueno: Int16Array, pesos: Float64Array, eco: Fase
   }
   const tope = total / hilos * MARGEN_CARGA_ECO;
   const asignado = Int16Array.from(dueno), bloqueadas = new Set<number>();
+  // Tope de traslados por ronda: `Math.max(1, Math.ceil(n * FRACCION_TRASLADOS_ECO))` (el 10 % de las páginas y, como mínimo, 1).
+  // Es independiente del tope de `repartirPorPeso`: aunque aquel no mueva nada, cada ronda de alisado puede mover al menos una
+  // página, y las colisiones restantes se resuelven en las rondas siguientes.
   const limite = Math.max(1, Math.ceil(n * FRACCION_TRASLADOS_ECO));
   let movidas = 0;
   while (movidas < limite) {

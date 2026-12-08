@@ -140,6 +140,13 @@ test('confirmarGuardadoVivo mantiene dueños vivos y garantías en vuelo sin rea
     store.guardar(inst2);
     assert.equal(motor.confirmarGuardado(inst2), true);
     assert.deepEqual(motor.diagnosticoPiscina?.threadIds, hilosIniciales);
+    // Drenado del tránsito eco: sin ninguna página vencida el saldo en vuelo vuelve a 0 (la garantía no deja resto). Con K = 60
+    // y estas páginas hay ticks sin paso material; se avanza como mucho un ciclo hasta llegar a uno.
+    const ciclo = params.v23.cadenciaMateria;
+    for (let i = 0; i < ciclo && !c.libro.enVuelo.every(v => v === 0); i++) motor.paso([]);
+    assert.ok(c.libro.enVuelo.every(v => v === 0), 'drenado el tránsito eco, el balance en vuelo de la garantía vuelve a 0');
+    assert.ok(!duenoInicial.pendientes().some(i => i.nonce === nonceGarantia), 'la garantía sigue ausente del buzón tras drenar');
+    comprobarBalanceExacto(mundo, 'tras drenar el tránsito eco');
 
     // Recuperación durable en corte sellado sobre un motor nuevo.
     const cargado = store.cargarGuardadoCompleto();

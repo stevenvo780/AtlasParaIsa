@@ -278,3 +278,41 @@ test('h = 1: dos corridas idénticas de 5 ciclos dan el mismo digesto y el paso 
   assert.equal(a.pasos, b.pasos);
   assert.equal(a.digesto, b.digesto);
 });
+
+test('una página que nunca dio un paso eco y se cede al tick siguiente integra desde su activación (no K de más)', async t => {
+  const periodo = 24, semilla = 7, hilos = 2;
+  const mundo = createWorld(semilla, {
+    ...DEFAULT_PARAMS, motor: { ...DEFAULT_PARAMS.motor, hilos },
+    v23: { ...DEFAULT_PARAMS.v23, materia: true, duenos: true, cadenciaMateria: periodo },
+  });
+  // Una página del dueño 1 cuya fase aún no ha llegado cuando se cede (en el tick 2): nunca ha dado un paso con su primer dueño.
+  const paginas = Object.values(mundo.chunks), repartidas = repartirPorTramos(paginas.map(p => p.cx), paginas.map(p => p.cy), hilos);
+  const candidata = paginas.find((p, i) => repartidas[i] === 1 && faseDePagina(p.cx, p.cy, periodo) >= 4);
+  assert.ok(candidata, 'hay una página del dueño 1 con fase ≥ 4');
+  const fase = faseDePagina(candidata.cx, candidata.cy, periodo);
+  const persona = mundo.people[0]!, x = candidata.cx * 16 + 8, y = candidata.cy * 16 + 8;
+  persona.x = x; persona.y = y; persona.target = { x, y };
+  const activadaEn = mundo.tick;
+  const motor = crearMotor(mundo, { ...unSoloDueno(semilla), hilos });
+  const pasos = vigilarPasos(t, () => duenoSi(mundo)?.tick ?? 0);
+  try {
+    motor.paso([]);
+    const d = duenoSi(mundo);
+    assert.ok(d?.materia);
+    const terreno = d.terrenoPercibido, pagina = terreno.paginaDe(candidata.cx, candidata.cy);
+    assert.equal(terreno.duenoChunk[pagina], 1, 'la página es del dueño 1');
+    // Cesión al dueño 0 recién arrancada: ningún paso eco de la página antes de ceder.
+    d.ordenar(1, [ORDEN.ceder, pagina, 0]);
+    terreno.duenoSiguiente[pagina] = 0;
+    motor.paso([]);
+    terreno.asignar(pagina, 0);
+    terreno.duenoSiguiente[pagina] = -1;
+    assert.equal(pasos.filter(p => p.pagina === pagina).length, 0, 'sin pasos antes de llegar a su fase');
+    for (let i = 0; i < periodo + 2 && d.tick <= fase + 1; i++) motor.paso([]);
+    const primero = pasos.find(p => p.pagina === pagina);
+    assert.ok(primero, 'la página cedida da su primer paso en el dueño 0');
+    assert.equal(primero.tick, fase, 'cae en su fase');
+    assert.equal(primero.dt, primero.tick - activadaEn, `integra exactamente desde su activación (${activadaEn}), no K = ${periodo}`);
+    assert.ok(primero.dt < periodo);
+  } finally { await motor.cerrar(); }
+});

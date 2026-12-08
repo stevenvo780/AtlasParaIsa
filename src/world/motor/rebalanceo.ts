@@ -3,6 +3,11 @@
  * las fijó la preparación de la oleada y las consume m4a (y srv para `hilos: 'auto'`). Son funciones puras: se prueban
  * sin motor, sin hilos y sin reloj. Las medidas (ms de pared) las toma el coordinador; aquí solo se decide.
  *
+ * Nota (V32): el camino que usa hoy el coordinador es `repartirPonderado`, que reparte por pesos contados (`pesoPagina`),
+ * no por ms de pared; los ms medidos por página no llegan al coordinador (solo el total por dueño). Desde V32 (T04a)
+ * `repartirPonderado` termina con `alisarFasesEco`, que separa entre dueños las páginas cuyo paso de `eco` cae en el
+ * mismo tick.
+ *
  * Idea: los chunks, en orden Morton, se cortan en `hilos` tramos contiguos de coste parecido. Un tramo contiguo en
  * Morton es una región compacta del mundo, así que los vecinos casi siempre tienen el mismo dueño y el frente entre
  * dueños es corto. El coste es el medido (EMA de ms de pared por chunk), no el contado: un hilo al que la torre le roba
@@ -146,14 +151,113 @@ export function repartir(m: MedidaReparto, hilos: number, conservarEstable = tru
   return res;
 }
 
+/** Lotes que pesan como una unidad de carga: un lote de suelo individual requiere mucho menos trabajo que un organismo. */
+export const LOTES_POR_UNIDAD = 64;
+
 /** Carga relativa observada. Un lote de suelo individual requiere mucho menos trabajo que un organismo. */
 export function pesoPagina(personas: number, fauna: number, lotes: number): number {
-  return 1 + 4 * personas + fauna + lotes / 64;
+  return 1 + 4 * personas + fauna + lotes / LOTES_POR_UNIDAD;
+}
+
+/** Parte de `pesoPagina` que corresponde al paso material (`eco`) de la página, en las mismas unidades por tick. El paso
+ * cuesta ∝ lotes y se da una vez cada `cadenciaMateria` ticks, de golpe: el peso medio lo iguala entre dueños, pero no
+ * el tick en que cae. De eso se ocupa `alisarFasesEco`. */
+export function costeEcoPagina(lotes: number): number {
+  return lotes > 0 ? lotes / LOTES_POR_UNIDAD : 0;
+}
+
+/** Fracción de las páginas que un reparto puede mover solo por alisar `eco`: cada traslado cuesta una cesión de materia
+ * y organismos. */
+export const FRACCION_TRASLADOS_ECO = 0.1;
+/** Un dueño no pasa de esta fracción sobre la carga media por recibir una página que alisa `eco`. */
+export const MARGEN_CARGA_ECO = 1.1;
+
+/** Qué páginas dan su paso de `eco` en el mismo tick (misma fase módulo la cadencia) y cuánto cuesta cada paso. */
+export interface FasesEco {
+  /** Fase de cada página, en `[0, periodo)`. */
+  fase: Int32Array;
+  periodo: number;
+  /** Coste del paso de cada página (`costeEcoPagina`), alineado con las páginas; 0 si la página no tiene materia. */
+  coste: Float64Array;
+}
+
+/**
+ * Mueve las pocas páginas necesarias para que un mismo dueño no tenga varias con el mismo tick de `eco`. El coste de la
+ * barrera es el del dueño más lento, y un paso de `eco` de una página (≈ 55 ms) iguala el trabajo medio de todo un
+ * dueño en el tick: si dos coinciden en un dueño, ese tick vale el doble. Ningún peso medio lo corrige.
+ *
+ * Búsqueda local determinista y monótona: toma la celda (dueño, fase) con más coste de `eco`, conserva en ella la página
+ * más cara y pasa la más ligera al dueño con menos coste en esa fase, si el traslado mejora de verdad (`Σ coste²` baja)
+ * y el receptor no supera ni su propia carga previa del origen ni `MARGEN_CARGA_ECO` veces la media. Cada paso baja
+ * `Σ coste²` de las celdas, así que acaba. Conserva el dueño vigente en todo lo que no mueve y devuelve `dueno` tal cual
+ * (misma referencia) si no mueve nada. No cambia la física: la fase solo depende de las coordenadas de la página.
+ */
+export function alisarFasesEco(dueno: Int16Array, pesos: Float64Array, eco: FasesEco, hilos: number): Int16Array {
+  const n = dueno.length, { fase, coste, periodo } = eco;
+  if (hilos < 2 || n < 2 || fase.length !== n || coste.length !== n || !(periodo >= 1)) return dueno;
+  const cargas = new Float64Array(hilos), celdas = new Map<number, number>();
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    cargas[dueno[i]!]! += pesos[i]!;
+    total += pesos[i]!;
+    if (coste[i]! > 0) celdas.set(dueno[i]! * periodo + fase[i]!, (celdas.get(dueno[i]! * periodo + fase[i]!) ?? 0) + coste[i]!);
+  }
+  const tope = total / hilos * MARGEN_CARGA_ECO;
+  const asignado = Int16Array.from(dueno), bloqueadas = new Set<number>();
+  const limite = Math.max(1, Math.ceil(n * FRACCION_TRASLADOS_ECO));
+  let movidas = 0;
+  while (movidas < limite) {
+    // La celda más cargada que aún puede mejorar: tiene al menos dos páginas con paso material.
+    let celda = -1, peor = 0;
+    const paginas = new Map<number, number>();
+    for (let i = 0; i < n; i++) {
+      if (!(coste[i]! > 0)) continue;
+      const c = asignado[i]! * periodo + fase[i]!;
+      paginas.set(c, (paginas.get(c) ?? 0) + 1);
+    }
+    for (const [c, k] of paginas) {
+      if (k < 2 || bloqueadas.has(c)) continue;
+      const v = celdas.get(c)!;
+      if (v > peor || (v === peor && c < celda)) { peor = v; celda = c; }
+    }
+    if (celda < 0) break;
+    const h = Math.floor(celda / periodo), f = celda - h * periodo;
+    // Se conserva la más cara; se mueve la más ligera de las demás (menos carga y menos materia que ceder).
+    let cara = -1;
+    for (let i = 0; i < n; i++) if (asignado[i] === h && fase[i] === f && coste[i]! > 0 && (cara < 0 || coste[i]! > coste[cara]!)) cara = i;
+    let mover = -1;
+    for (let i = 0; i < n; i++) {
+      if (i === cara || asignado[i] !== h || fase[i] !== f || !(coste[i]! > 0)) continue;
+      if (mover < 0 || pesos[i]! < pesos[mover]!) mover = i;
+    }
+    let a = -1, mejor = Infinity;
+    for (let o = 0; o < hilos; o++) {
+      if (o === h) continue;
+      const alli = celdas.get(o * periodo + f) ?? 0;
+      // Mejora real: el receptor queda por debajo del origen (con un cuarto de página de holgura contra el vaivén).
+      if (alli + coste[mover]! >= peor - coste[mover]! / 4) continue;
+      if (cargas[o]! + pesos[mover]! > Math.max(tope, cargas[h]!)) continue;
+      if (alli < mejor || (alli === mejor && a >= 0 && cargas[o]! < cargas[a]!)) { mejor = alli; a = o; }
+    }
+    if (a < 0) { bloqueadas.add(celda); continue; }
+    celdas.set(celda, peor - coste[mover]!);
+    celdas.set(a * periodo + f, (celdas.get(a * periodo + f) ?? 0) + coste[mover]!);
+    cargas[h]! -= pesos[mover]!;
+    cargas[a]! += pesos[mover]!;
+    asignado[mover] = a;
+    movidas++;
+  }
+  return movidas ? asignado : dueno;
 }
 
 /** Asigna primero las páginas caras. Conserva el dueño vigente en empates de carga. La clave espacial da un
  * desempate estable incluso si la arena se reconstruye con otros índices de ranura. */
-export function repartirPonderado(m: { px: Int32Array; py: Int32Array; pesos: Float64Array; dueno: Int16Array }, hilos: number): Int16Array {
+export function repartirPonderado(m: { px: Int32Array; py: Int32Array; pesos: Float64Array; dueno: Int16Array; eco?: FasesEco }, hilos: number): Int16Array {
+  const base = repartirPorPeso(m, hilos);
+  return m.eco ? alisarFasesEco(base, m.pesos, m.eco, hilos) : base;
+}
+
+function repartirPorPeso(m: { px: Int32Array; py: Int32Array; pesos: Float64Array; dueno: Int16Array }, hilos: number): Int16Array {
   const n = m.pesos.length;
   const orden = Int32Array.from({ length: n }, (_, i) => i).sort((a, b) =>
     m.pesos[b]! - m.pesos[a]! || m.px[a]! - m.px[b]! || m.py[a]! - m.py[b]!);

@@ -285,7 +285,9 @@ function activar(e: Estado, chunk: ChunkId, cedido: boolean, reactivar: boolean)
   }
   e.pendientes.delete(chunk);
   e.ultimo = crecerTicks(e.ultimo, chunk + 1);
-  e.ultimo[chunk] = c.tick;
+  // Una página cedida llega con su paso material a medias: su último paso fue en su última fase, no hoy. Conservar ese
+  // tick mantiene dt = K en el paso siguiente y no pierde la integración desde que el dueño anterior la dio.
+  e.ultimo[chunk] = cedido && !generada ? ultimoPasoPrevisto(c, chunk) : c.tick;
   const i0 = m.inicio[chunk]!;
   for (let j = 0; j < tiles.length; j++) { e.teselas[i0 + j] = tiles[j]; e.matTick[i0 + j] = -1; }
   const dormida = dtTotal > 0 && !generada;
@@ -293,7 +295,7 @@ function activar(e: Estado, chunk: ChunkId, cedido: boolean, reactivar: boolean)
   if (dormida) {
     // Si la página vence hoy, el barrido residente aplica el tick final en su orden habitual.
     const periodo = periodoMateria(c);
-    const vence = (c.tick + salDePagina(c.terreno, chunk) % periodo) % periodo === 0;
+    const vence = c.tick % periodo === faseDePagina(c.terreno.paginaX[chunk]!, c.terreno.paginaY[chunk]!, periodo);
     const ticksDormidos = dtTotal - Number(vence);
     if (ticksDormidos > 0) avanzarDormida(e, chunk, desde, ticksDormidos);
     e.ultimo[chunk] = desde + ticksDormidos;
@@ -436,38 +438,70 @@ function ventana(e: Estado, tick: number, dt: number): Pick<Forzamiento, 'dt' | 
 
 const SIN_PAGINAS: readonly ChunkId[] = [];
 
-function salDePagina(terreno: CtxLey['terreno'], p: ChunkId): number {
-  return (Math.imul(terreno.paginaX[p]!, 0x9e3779b1) ^ Math.imul(terreno.paginaY[p]!, 0x85ebca77)) >>> 0;
+/** Mejor paso por fila de la retícula de fases para el periodo `K`: el que aleja más (en distancia euclídea) a dos páginas
+ * con la misma fase. Se calcula una vez por periodo; desempata el menor. */
+const pasoFilaPorPeriodo = new Map<number, number>();
+
+function pasoFila(K: number): number {
+  let mejor = pasoFilaPorPeriodo.get(K);
+  if (mejor !== undefined) return mejor;
+  mejor = 1;
+  let distancia = -1;
+  // Una retícula de determinante K tiene un vector no nulo de norma ≤ √(2K/√3) < √(2K): basta explorar esas filas.
+  const filas = Math.ceil(Math.sqrt(2 * K)) + 1;
+  for (let B = 1; B < K; B++) {
+    let corto = K * K;
+    for (let dy = 1; dy <= filas && dy * dy < corto; dy++) {
+      const dx = (K - (B * dy) % K) % K;
+      corto = Math.min(corto, dx * dx + dy * dy, (K - dx) * (K - dx) + dy * dy);
+    }
+    if (corto > distancia) { distancia = corto; mejor = B; }
+  }
+  pasoFilaPorPeriodo.set(K, mejor);
+  return mejor;
+}
+
+/**
+ * Tick (módulo `periodo`) en que la página da su paso material. Es función **solo de sus coordenadas**: ni el dueño ni
+ * el resto de páginas la mueven, así que el reparto entre hilos, la cesión o el rebalanceo no cambian la física.
+ * La fase es `(px + B·py) mod K`, una retícula de baja discrepancia: dos páginas con la misma fase quedan lo más lejos
+ * posible entre sí, de modo que cualquier tramo compacto de N páginas (el que recibe un dueño) las reparte en fases
+ * distintas y a lo sumo ⌈N/K⌉ vencen en el mismo tick. Con `K = 1` todas dan el paso en todos los ticks.
+ */
+export function faseDePagina(px: number, py: number, periodo: number): number {
+  if (periodo <= 1) return 0;
+  return (((px % periodo) + periodo) % periodo + pasoFila(periodo) * (((py % periodo) + periodo) % periodo)) % periodo;
+}
+
+/** Último tick anterior a hoy en que a la página le tocaba su paso material (el que dio su dueño anterior). */
+function ultimoPasoPrevisto(c: CtxLey, chunk: ChunkId): number {
+  const K = periodoMateria(c), fase = faseDePagina(c.terreno.paginaX[chunk]!, c.terreno.paginaY[chunk]!, K);
+  return c.tick - 1 - (((c.tick - 1 - fase) % K) + K) % K;
 }
 
 function periodoMateria(c: CtxLey): number { return Math.max(1, Math.floor(c.params.v23.cadenciaMateria)); }
 
 function paginasVencidas(e: Estado, c: CtxLey, periodo: number): Int32Array | readonly ChunkId[] {
-  const chunks = c.chunks, tick = c.tick;
+  const chunks = c.chunks;
   if (periodo === 1) return chunks;
-  // Conserva el cálculo anterior si la suma del tick y la sal puede perder precisión.
-  if (tick > Number.MAX_SAFE_INTEGER - (periodo - 1)) {
-    const terreno = c.terreno;
-    return chunks.filter(p => (tick + salDePagina(terreno, p) % periodo) % periodo === 0);
-  }
   let indice = e.cadencia;
-  // El dueño sustituye el arreglo cuando cambia el conjunto o el orden de sus páginas.
+  // El dueño sustituye el arreglo cuando cambia el conjunto o el orden de sus páginas: solo entonces se reparte.
   if (indice?.chunks !== chunks || indice.periodo !== periodo) {
     const porFase = new Map<number, ChunkId[]>(), terreno = c.terreno;
     for (const p of chunks) {
-      const fase = (periodo - salDePagina(terreno, p) % periodo) % periodo;
+      const fase = faseDePagina(terreno.paginaX[p]!, terreno.paginaY[p]!, periodo);
       const paginas = porFase.get(fase);
       if (paginas) paginas.push(p);
       else porFase.set(fase, [p]);
     }
     e.cadencia = indice = { chunks, periodo, porFase };
   }
-  return indice.porFase.get(tick % periodo) ?? SIN_PAGINAS;
+  return indice.porFase.get(c.tick % periodo) ?? SIN_PAGINAS;
 }
 
 /**
  * Fase eco: el paso material de las páginas a las que les toca. Cada página da su paso cada K = `v23.cadenciaMateria`
- * ticks con dt = K, escalonadas por una sal de sus coordenadas (1/K de ellas en cada tick). Los fuegos arden todos los
+ * ticks con dt = K, escalonadas por una retícula de fases de sus coordenadas (`faseDePagina`: ≈ 1/K de ellas en cada tick y las vecinas en fases distintas). Los fuegos arden todos los
  * ticks, a su propio paso.
  */
 function eco(c: CtxLey): void {

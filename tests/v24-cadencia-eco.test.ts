@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { faseDePagina } from '../src/world/materia/ley-mundo.js';
 import { MundoMaterial, type Forzamiento } from '../src/world/materia/mundo.js';
 import { duenoSi } from '../src/world/motor/contexto.js';
 import { unSoloDueno } from '../src/world/motor/contratos.js';
@@ -28,10 +29,7 @@ test('la cadencia material conserva el orden del barrido al cambiar páginas o p
     const d = duenoSi(mundo);
     assert.ok(d);
     const { chunks, terreno, tick } = d;
-    const barrido = chunks.filter(p => {
-      const sal = (Math.imul(terreno.paginaX[p]!, 0x9e3779b1) ^ Math.imul(terreno.paginaY[p]!, 0x85ebca77)) >>> 0;
-      return (tick + sal % periodo) % periodo === 0;
-    });
+    const barrido = chunks.filter(p => tick % periodo === faseDePagina(terreno.paginaX[p]!, terreno.paginaY[p]!, periodo));
     assert.deepEqual(pasos, Array.from(barrido), `páginas del tick ${tick} en orden de aplicación`);
     return chunks;
   };

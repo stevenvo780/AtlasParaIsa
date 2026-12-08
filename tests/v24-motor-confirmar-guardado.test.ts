@@ -132,7 +132,9 @@ test('confirmarGuardadoVivo mantiene dueños vivos y garantías en vuelo sin rea
 
     // Al avanzar al tick 2, la garantía se entrega sin fugas y un nuevo guardado vivo vuelve a cerrar limpio.
     motor.paso([]);
-    assert.ok(c.libro.enVuelo.every(v => v === 0), 'la garantía en vuelo se entregó en el tick siguiente');
+    // La garantía ya no está en el buzón. El saldo neto en vuelo puede no ser 0: el paso de eco de una página que vence en el
+    // tick 1 (su fase depende de sus coordenadas) deja materia en vuelo hasta el tick siguiente, y el balance sigue exacto.
+    assert.ok(!duenoInicial.pendientes().some(i => i.nonce === nonceGarantia), 'la garantía en vuelo se entregó en el tick siguiente');
     comprobarBalanceExacto(mundo, 'tras entregar garantía en tick 2');
     const inst2 = motor.instantanea();
     store.guardar(inst2);

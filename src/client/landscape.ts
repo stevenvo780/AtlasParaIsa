@@ -2521,8 +2521,9 @@ export class Landscape {
     const budget: BakeBudget = this.frameBudget = { left: this.lodTier() === 'map' ? MAP_BAKE_BUDGET_MS : BAKE_BUDGET_MS };
     const spend = (t0: number): void => { budget.left -= performance.now() - t0; };
     let t0 = performance.now();
-    this.applyCacheChanges();
-    this.ensureWindow(now); spend(t0);
+    this.applyCacheChanges(); spend(t0);
+    // El resellado ya consumió parte (o todo) el presupuesto: ensureWindow solo recompone con lo que queda.
+    t0 = performance.now(); this.ensureWindow(now); spend(t0);
     t0 = performance.now(); this.resumePrep(Math.min(budget.left, BAKE_BUDGET_MS / 2)); spend(t0);
     t0 = performance.now(); this.syncTerrain(Math.max(0, budget.left)); spend(t0);
     this.render(now);

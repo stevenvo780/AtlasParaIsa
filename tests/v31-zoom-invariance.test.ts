@@ -810,6 +810,43 @@ test('Chromium (caso borde): si componer la ventana agota el presupuesto del fot
   } finally { await browser.close(); await server.close(); }
 });
 
+test('Chromium (caso borde): en frame() el resellado descuenta el presupuesto ANTES de ensureWindow: 0 recomposiciones ese fotograma y se reanuda en el siguiente', { timeout: 300_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium ausente: el presupuesto de applyCacheChanges no se ejecutó.'); return; }
+  const server = await createServer();
+  await server.listen();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const { page, errors } = await openLandscapePage(browser, server.resolvedUrls!.local[0]!, { width: 640, height: 400 }, 1);
+    const result = await page.evaluate(() => {
+      const { ClientTileCache, world, boot } = (window as any).__v31;
+      const tiles = world(320, 224) as Record<string, unknown>[], cache = new ClientTileCache(4096);
+      cache.ingest(tiles, 1);
+      const { r, camera, settle, frame } = boot('a', cache, tiles, 102, 72, 96, 64);
+      camera(150.5, 104.5, 12); settle();
+      const compose = cache.composeViewport.bind(cache);
+      let composes = 0;
+      cache.composeViewport = (...args: unknown[]) => { composes++; return compose(...args); };
+      // El resellado de este fotograma tarda 12 ms (más que el presupuesto de 6 ms): a ensureWindow no le queda nada.
+      const apply = r.applyCacheChanges.bind(r);
+      r.applyCacheChanges = () => { const t0 = performance.now(); while (performance.now() - t0 < 12) { /* consume tiempo real */ } apply(); };
+      camera(60, 104.5, 12); // fuera de la ventana compuesta: haría falta recomponer
+      const c0 = r.getPerfCounters().windowComposes;
+      frame();
+      const starved = { composes, windowComposes: r.getPerfCounters().windowComposes - c0, bakePending: r.bakePending };
+      r.applyCacheChanges = apply;
+      frame();
+      const resumed = { composes, windowComposes: r.getPerfCounters().windowComposes - c0 };
+      r.destroy();
+      return { starved, resumed };
+    });
+    t.diagnostic(JSON.stringify(result));
+    assert.deepEqual(errors, []);
+    assert.equal(result.starved.composes, 0, '0 composeViewport cuando el resellado consumió todo el presupuesto');
+    assert.equal(result.starved.windowComposes, 0, '0 recomposiciones de la ventana en ese fotograma');
+    assert.ok(result.resumed.windowComposes >= 1, 'al siguiente fotograma la ventana se recompone');
+  } finally { await browser.close(); await server.close(); }
+});
+
 test('Chromium (caso borde): con el tope de bytes superado, pasar de 2 bloques visibles a 1 sin cambiar tamaños desaloja el que salió del encuadre', { timeout: 300_000 }, async t => {
   if (!existsSync(chromium.executablePath())) { t.skip('Chromium ausente: el recorte al cambiar lo visible no se ejecutó.'); return; }
   const server = await createServer();

@@ -294,7 +294,7 @@
     "ocupacionMedia": 0.46
    }
   ],
-  "nota": "La torre estaba compartida con otros trabajos (carga 24–91): comparar solo por pares alternados. Pares 4 y 5 (código final): Hz base 7,15 y 7,23 frente a 7,44 y 7,48; p95 de paso 245 y 223 ms frente a 205 y 200 ms; fase aplicar 29,4 y 26,5 ms frente a 18,7 y 18,7 ms; RSS pico 5,15 y 5,19 GiB frente a 4,31 y 4,25 GiB.",
+  "nota": "La torre estaba compartida con otros trabajos (carga 24–91): comparar solo por pares alternados. Pares 4 y 5 (código final): Hz base 7,15 y 7,23 frente a 7,44 y 7,48; p95 de paso 245 y 223 ms frente a 205 y 200 ms; fase aplicar 29,4 y 26,5 ms frente a 18,7 y 18,7 ms; RSS pico 5,02 y 5,07 GiB frente a 4,31 y 4,25 GiB (MiB ÷ 1024: 5145 y 5192 frente a 4414 y 4354).",
   "hallazgos": [
    "perfil de CPU de los 16 dueños: el 18 % del tiempo ocupado es la emisión del fotograma de cinta; dentro, el sello de lotes del mundo (selloMundoV23) nunca acertó (0 aciertos en 100 pasos por dueño) y su coste lo pagaba cada paso",
    "vecinos.ts:36 pesa ~0,2 % del tiempo ocupado: no es un cuello medido",

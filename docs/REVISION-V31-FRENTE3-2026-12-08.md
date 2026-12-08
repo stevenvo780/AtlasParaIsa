@@ -19,7 +19,7 @@ Banco `scripts/perf/banco-motor-servicio.mjs` sobre la copia sellada `T140400` (
 | Hz | 7,15 · 7,23 | 7,44 · 7,48 |
 | p95 del paso (ms) | 245 · 223 | 205 · 200 |
 | fase `aplicar` (ms) | 29,4 · 26,5 | 18,7 · 18,7 |
-| RSS pico (GiB) | 5,15 · 5,19 | 4,31 · 4,25 |
+| RSS pico (GiB, MiB ÷ 1024) | 5,02 · 5,07 | 4,31 · 4,25 |
 | guardado durable (ms) | 1356 · 1333 (`T140600`) | 1321 · 1312 |
 
 - **Medido.** El perfil de CPU de los 16 dueños pone el 18 % del tiempo ocupado en la emisión del fotograma de cinta. El sello de lotes del mundo con que se guardaba la proyección **nunca acertó** (0 aciertos en 100 pasos de cada dueño) y su coste lo pagaba cada paso: se quitó. Además, `arena.lotesPorRol` recorre una sola vez la lista de lotes de la celda para los roles que la proyección pide por separado.

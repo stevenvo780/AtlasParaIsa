@@ -480,15 +480,24 @@ export class ArenaLotes implements ArenaMateria {
   }
 
   /**
-   * Igual que llamar a `lotes(celda, roles[j], destinos[j])` para cada rol, pero con una sola vuelta por la lista de la celda
-   * (que lleva todos sus lotes: suelo, agua, vida, objetos…). `cuentas[j]` recibe cuántos lotes tiene el rol `j`, aunque
-   * pasen de la capacidad de su destino (que solo recibe los que caben), y el orden dentro de cada rol es el de la lista.
-   * Solo vale para roles que viven en la propia celda: ni aire, ni mar, ni cielo.
+   * Igual que llamar a `lotes(celda, roles[j], destinos[j])` para cada `j`, con una sola vuelta por la lista de la celda
+   * (que lleva todos sus lotes: suelo, agua, vida, objetos…) para los roles que viven en ella. `cuentas[j]` recibe cuántos
+   * lotes tiene el rol `j`, aunque pasen de la capacidad de su destino (que solo recibe los que caben), y el orden dentro
+   * de cada rol es el de la lista. Un rol repetido llena todos sus destinos. Los roles que no se anclan a la propia celda
+   * (aire, mar y cielo viven en la celda de su página) se resuelven con `lotes`, que es lo que los define.
    */
   lotesPorRol(celda: number, roles: readonly Rol[], destinos: readonly Float64Array[], cuentas: Int32Array): void {
     const k = roles.length;
     for (let j = 0; j < k; j++) cuentas[j] = 0;
     if (!Number.isSafeInteger(celda) || celda < 0 || celda >= this.primero.length) return;
+    // Máscara de los roles propios de la celda (sin reservar memoria); con más de 31 roles se pregunta rol a rol.
+    if (k > 31) { for (let j = 0; j < k; j++) cuentas[j] = this.lotes(celda, roles[j]!, destinos[j]!); return; }
+    let propios = 0;
+    for (let j = 0; j < k; j++) {
+      if (this.celdaDe(celda, roles[j]!) === celda) propios |= 1 << j;
+      else cuentas[j] = this.lotes(celda, roles[j]!, destinos[j]!);
+    }
+    if (propios === 0) return;
     let restantes = this.op.lotes.slots;
     for (let p = Atomics.load(this.primero, celda); p && restantes-- > 0; p = Atomics.load(this.siguiente, p - 1)) {
       const s = p - 1;
@@ -496,12 +505,11 @@ export class ArenaLotes implements ArenaMateria {
       if (!this.activo(s)) continue;
       const rol = b.marcas[i * MARCAS];
       for (let j = 0; j < k; j++) {
-        if (roles[j] !== rol) continue;
+        if ((propios & (1 << j)) === 0 || roles[j] !== rol) continue;
         const n = cuentas[j]!;
         const destino = destinos[j]!;
         if (n < destino.length) destino[n] = refDe(s, b.gen[i]);
         cuentas[j] = n + 1;
-        break;
       }
     }
   }

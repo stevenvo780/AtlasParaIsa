@@ -233,7 +233,7 @@ export interface ArenaMateria {
   /** Lotes de `rol` en `celda` (Suelo, Agua y Vida: uno por tesela; Aire: el de su página). Los escribe en `destino` y
    * devuelve cuántos hay; si son más que destino.length, solo escribe los que caben. */
   lotes(celda: number, rol: Rol, destino: Float64Array): number;
-  /** Como `lotes` para varios roles propios de la celda (no aire, mar ni cielo) en una sola vuelta; `cuentas[j]` es el total del rol `j`. */
+  /** Igual que `lotes(celda, roles[j], destinos[j])` para cada `j` (roles repetidos y globales incluidos), con una sola vuelta por la celda; `cuentas[j]` es el total del rol `j`. */
   lotesPorRol?(celda: number, roles: readonly Rol[], destinos: readonly Float64Array[], cuentas: Int32Array): void;
   /** Sustancias presentes (las 8 ranuras y el desborde), con sus cantidades si se piden. Devuelve cuántas hay y
    * escribe solo las que quepan en ambos destinos, en orden de ranura. */
@@ -352,7 +352,7 @@ export interface MateriaCheckpoint<Paginas extends BytesMateria = BytesMateria> 
   inicial: readonly bigint[]; fuentes: readonly bigint[]; sumideros: readonly bigint[];
 }
 
-/** `lotes` de varios roles propios de la celda: una sola vuelta si la arena la ofrece, o una por rol. Mismo resultado. */
+/** `lotes` de varios roles: una sola vuelta si la arena la ofrece, o una por rol. Mismo resultado exacto. */
 export function lotesDeRoles(arena: ArenaMateria, celda: number, roles: readonly Rol[], destinos: readonly Float64Array[], cuentas: Int32Array): void {
   if (arena.lotesPorRol) { arena.lotesPorRol(celda, roles, destinos, cuentas); return; }
   for (let j = 0; j < roles.length; j++) cuentas[j] = arena.lotes(celda, roles[j]!, destinos[j]!);

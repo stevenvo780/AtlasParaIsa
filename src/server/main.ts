@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { cerrarPiscinasDeComputo, createApp } from './app.js';
 import { createWorkerGateway } from './gateway.js';
-import { PAUSA_GUARDADO_MAX_S } from './fallo-guardado.js';
+import { programarReinicioPorPausa, resolverPausaGuardadoMaxS } from './fallo-guardado.js';
 import { Store } from './store.js';
 import { acquireLock } from './lock.js';
 import { ley, paramsOf, setParams } from '../world/params.js';
@@ -19,6 +19,9 @@ const host = process.env.HOST ?? '127.0.0.1';
 const origin = process.env.CARTA_ORIGIN ?? `http://127.0.0.1:${port}`;
 const extraOrigins = (process.env.CARTA_EXTRA_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean);
 const secure = origin.startsWith('https://');
+// Se valida al arrancar, antes de abrir nada: dentro del manejador de la pausa un valor inválido se confundiría con una caída del worker.
+const pausaMaxS = resolverPausaGuardadoMaxS(process.env);
+const reinicioPorPausa = programarReinicioPorPausa({ plazoS: pausaMaxS, salir: codigo => process.exit(codigo) });
 if (!['127.0.0.1', 'localhost', '::1'].includes(host) && (!secure || extraOrigins.some(item => !item.startsWith('https://')))) {
   throw new Error('Configura CARTA_ORIGIN y CARTA_EXTRA_ORIGINS con HTTPS antes de escuchar fuera de loopback.');
 }
@@ -65,6 +68,7 @@ function release(): void {
 function shutdown(code?: number): Promise<void> {
   if (code !== undefined) process.exitCode = code;
   abortado = true;
+  reinicioPorPausa.cancelar(); // un apagado controlado no puede acabar en `process.exit(75)` por una pausa anterior
   if (closing) return closing;
   closing = (async () => {
     try {
@@ -96,11 +100,7 @@ try {
     });
     // Un guardado rechazado deja el mundo en pausa con el proceso vivo: systemd lo ve «activo» y nadie se entera. Pasado
     // el plazo, se sale con 75 para que el servicio reinicie sobre el último guardado verificado (Constitución VI).
-    pasarela.events.on('pausada', (aviso: { tick?: number; motivo?: string }) => {
-      const plazo = (enteroPositivo('CARTA_PAUSA_MAX_S') ?? PAUSA_GUARDADO_MAX_S);
-      console.error(`El mundo quedó en pausa en el paso ${aviso.tick ?? '?'} (${aviso.motivo ?? 'sin motivo'}); reinicio con 75 en ${plazo} s.`);
-      setTimeout(() => { console.error('Plazo de pausa agotado: salgo con 75 para que el servicio reinicie.'); process.exit(75); }, plazo * 1000);
-    });
+    pasarela.events.on('pausada', (aviso: { tick?: number; motivo?: string }) => { reinicioPorPausa.alPausar(aviso); });
     app = pasarela;
     escuchar(pasarela);
     await app.ready;

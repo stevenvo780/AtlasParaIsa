@@ -1281,7 +1281,7 @@ function construirObraMaterial(c: CtxLeyMateria, persona: Person, tile: Tile, em
   mundo.structures.push(s);
   if (contribuirObraMaterial(c, persona, s, emit)) return s;
   // Si no llegó a preparar ni su primera pieza, la obra no existe: dejarla registrada la dejaba vacía para siempre.
-  if (obraSinPieza(s)) mundo.structures.splice(mundo.structures.lastIndexOf(s), 1);
+  if (obraSinPieza(s, c)) mundo.structures.splice(mundo.structures.lastIndexOf(s), 1);
   return null;
 }
 

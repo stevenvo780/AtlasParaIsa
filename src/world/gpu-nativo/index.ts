@@ -8,7 +8,7 @@ export {
   type AperturaDispositivo, type OpcionesDispositivo,
 } from './dispositivo.js';
 export { StagingDoble, PAGINA, HOLGURA_SAB } from './staging.js';
-export { ResidenciaVram, type ResultadoSubida, type TablaResidente, type TicketSubida } from './residencia.js';
+export { ResidenciaVram, type InfoSubida, type ResultadoSubida, type TablaResidente, type TicketSubida, type TokenSubida } from './residencia.js';
 export { CosteGpu, type OpcionesCoste } from './coste.js';
 export {
   autopruebaGpu, PTX_AUTOPRUEBA, type MedicionAutoprueba, type ResultadoAutoprueba,

@@ -28,6 +28,12 @@ export function listar(): DispositivoInfo[] {
   return listarDispositivos();
 }
 
+/** Avisa del OOM al controlador de coste y al callback del llamador; ninguno de los dos puede romper el resultado estructurado. */
+function avisarOom(coste: CosteGpu | null, callback: ((error: ErrorGpu) => void) | null, error: ErrorGpu): void {
+  try { coste?.observarErrorGpu(`${error.nombre}: ${error.mensaje}`); } catch { /* el OOM ya se devuelve estructurado */ }
+  try { callback?.(error); } catch { /* un callback defectuoso no cuesta el resultado */ }
+}
+
 function errorSinAddon(): ErrorGpu {
   return { ok: false, codigo: -2, nombre: 'ADDON_NO_DISPONIBLE', mensaje: 'atlas_gpu.node no cargado o libcuda ausente' };
 }
@@ -71,7 +77,7 @@ export class DispositivoGpu {
     }
     if (!r.ok) {
       const err = r as ErrorGpu & { vramLibre?: number };
-      if (esOomGpu(err)) { opciones.coste?.observarErrorGpu(`${err.nombre}: ${err.mensaje}`); opciones.alCederPorOom?.(err); }
+      if (esOomGpu(err)) avisarOom(opciones.coste ?? null, opciones.alCederPorOom ?? null, err);
       return { ok: false, error: err };
     }
     return { ok: true, dispositivo: new DispositivoGpu(r.indice, r.devId, r.vramLibre, opciones.coste ?? null, opciones.alCederPorOom ?? null) };
@@ -95,7 +101,7 @@ export class DispositivoGpu {
       return { ok: false, error: { ok: false, codigo: -3, nombre: 'EXCEPCION', mensaje: e instanceof Error ? e.message : String(e) } };
     }
     if (!r.ok) {
-      if (esOomGpu(r)) { this.#coste?.observarErrorGpu(`${r.nombre}: ${r.mensaje}`); this.#alCederPorOom?.(r); }
+      if (esOomGpu(r)) avisarOom(this.#coste, this.#alCederPorOom, r);
       return { ok: false, error: r };
     }
     this.#vram.add(r.vramId); return { ok: true, vramId: r.vramId, bytes: r.bytes };

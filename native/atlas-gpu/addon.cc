@@ -3,8 +3,13 @@
 // devuelve { ok: true, ... } o { ok: false, codigo, nombre, mensaje }.
 // Reglas: ownerEnv por recurso, validacion estricta sin overflow,
 // firma ABI en kernels, cero llamadas N-API bajo g_mutex, pinned SAB.
+// Brand check del SAB y propiedad del respaldo 100 % nativos (V8): el
+// registro pinned guarda un std::shared_ptr<v8::BackingStore>, de modo que
+// la memoria fisica sigue viva en C++ aunque el Isolate del Worker muera.
 #define NAPI_VERSION 9
 #include <node_api.h>
+#include <node.h>
+#include <v8.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -13,7 +18,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <atomic>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -23,15 +30,18 @@
 namespace {
 CudaApi g_api;
 std::mutex g_mutex;
-std::mutex g_sabMutex;
-std::map<napi_env, napi_ref> g_sabGetters;
+std::atomic<bool> g_puenteV8Roto{false};
 uint64_t g_fallosCleanup = 0;
 uint64_t g_nextId = 1;
 bool g_loadFailed = false;
 std::string g_loadError;
 enum class ArgTipo { Vram, U32, I32, F32, F64, I64 };
+// ownerEnv == nullptr marca un recurso HUERFANO: su Environment murio sin poder
+// liberarlo (el driver fallo). Se conserva (con su respaldo y su contexto) y se
+// reintenta en barridos posteriores; ningun entorno vivo puede alcanzarlo.
+using Sueltos = std::vector<std::shared_ptr<v8::BackingStore>>;
 struct DeviceCtx { int indice; CUdevice dev; CUcontext ctx; napi_env ownerEnv; int maxThreadsPerBlock; int maxGridX; };
-struct HostReg { void* ptr; size_t bytes; napi_ref ref; uint64_t devId; napi_env ownerEnv; };
+struct HostReg { void* ptr; size_t bytes; std::shared_ptr<v8::BackingStore> backing; uint64_t devId; napi_env ownerEnv; };
 struct VramBuf { uint64_t devId; CUdeviceptr ptr; size_t bytes; napi_env ownerEnv; };
 struct StreamRec { uint64_t devId; CUstream stream; napi_env ownerEnv; };
 struct EventRec { uint64_t devId; CUevent event; napi_env ownerEnv; };
@@ -100,32 +110,39 @@ bool getStr(napi_env env, napi_value v, std::string& out) {
   size_t len = 0; if (napi_get_value_string_utf8(env, v, nullptr, 0, &len) != napi_ok) return false;
   out.assign(len, '\0'); size_t got = 0; return napi_get_value_string_utf8(env, v, out.data(), len + 1, &got) == napi_ok;
 }
-bool capturarGetterSab(napi_env env) {
-  napi_value global = nullptr; if (napi_get_global(env, &global) != napi_ok || global == nullptr) return false;
-  napi_value objCtor = nullptr; if (napi_get_named_property(env, global, "Object", &objCtor) != napi_ok || objCtor == nullptr) return false;
-  napi_value gopd = nullptr; if (napi_get_named_property(env, objCtor, "getOwnPropertyDescriptor", &gopd) != napi_ok || gopd == nullptr) return false;
-  napi_value sabCtor = nullptr; if (napi_get_named_property(env, global, "SharedArrayBuffer", &sabCtor) != napi_ok || sabCtor == nullptr) return false;
-  napi_value proto = nullptr; if (napi_get_named_property(env, sabCtor, "prototype", &proto) != napi_ok || proto == nullptr) return false;
-  napi_value key = nullptr; if (napi_create_string_utf8(env, "byteLength", NAPI_AUTO_LENGTH, &key) != napi_ok) return false;
-  napi_value args[2] = {proto, key}; napi_value desc = nullptr;
-  if (napi_call_function(env, objCtor, gopd, 2, args, &desc) != napi_ok || desc == nullptr) { bool p = false; napi_is_exception_pending(env, &p); if (p) { napi_value e = nullptr; napi_get_and_clear_last_exception(env, &e); } return false; }
-  napi_value getter = nullptr; if (napi_get_named_property(env, desc, "get", &getter) != napi_ok || getter == nullptr) return false;
-  napi_valuetype gt = napi_undefined; if (napi_typeof(env, getter, &gt) != napi_ok || gt != napi_function) return false;
-  napi_ref ref = nullptr; if (napi_create_reference(env, getter, 1, &ref) != napi_ok || ref == nullptr) return false;
-  std::lock_guard<std::mutex> lk(g_sabMutex); g_sabGetters[env] = ref; return true;
+// Puente napi_value -> v8::Local<v8::Value>: misma representacion que usa Node
+// internamente (un napi_value ES un handle de v8::Local). Se verifica al cargar.
+v8::Local<v8::Value> aV8(napi_value v) {
+  static_assert(sizeof(v8::Local<v8::Value>) == sizeof(napi_value), "puente V8 incompatible");
+  v8::Local<v8::Value> l; std::memcpy(static_cast<void*>(&l), &v, sizeof(v)); return l;
 }
-bool esCompartido(napi_env env, napi_value v) {
-  bool isAB = false; if (napi_is_arraybuffer(env, v, &isAB) != napi_ok) return false;
-  napi_ref ref = nullptr; { std::lock_guard<std::mutex> lk(g_sabMutex); auto it = g_sabGetters.find(env); if (it != g_sabGetters.end()) ref = it->second; }
-  if (ref == nullptr) return false;
-  napi_value getter = nullptr; if (napi_get_reference_value(env, ref, &getter) != napi_ok || getter == nullptr) return false;
-  napi_value result = nullptr; napi_status st = napi_call_function(env, v, getter, 0, nullptr, &result);
-  bool pendiente = false; napi_is_exception_pending(env, &pendiente);
-  if (pendiente) { napi_value e = nullptr; napi_get_and_clear_last_exception(env, &e); return false; }
-  if (st != napi_ok) return false;
-  napi_valuetype rt = napi_undefined; if (napi_typeof(env, result, &rt) != napi_ok || rt != napi_number) return false;
-  return !isAB;
+bool verificarPuenteV8(napi_env env) {
+  napi_value s = nullptr; if (napi_create_string_utf8(env, "puente", NAPI_AUTO_LENGTH, &s) != napi_ok || s == nullptr) return false;
+  v8::Local<v8::Value> ls = aV8(s); if (ls.IsEmpty() || !ls->IsString() || ls->IsSharedArrayBuffer()) return false;
+  napi_value ab = nullptr; void* d = nullptr; if (napi_create_arraybuffer(env, 8, &d, &ab) != napi_ok || ab == nullptr) return false;
+  v8::Local<v8::Value> lab = aV8(ab); return !lab.IsEmpty() && lab->IsArrayBuffer() && !lab->IsSharedArrayBuffer();
 }
+// Respaldo de un SharedArrayBuffer o de una vista sobre uno, con brand check
+// 100 % nativo (IsSharedArrayBuffer): inmune a mutar globalThis.SharedArrayBuffer
+// antes o despues de cargar el addon, a Proxies y a prototipos falsos.
+struct RespaldoSab { void* data = nullptr; size_t bytes = 0; std::shared_ptr<v8::BackingStore> store; };
+bool respaldoCompartido(napi_value v, RespaldoSab& out) {
+  if (g_puenteV8Roto.load()) return false;
+  v8::Local<v8::Value> val = aV8(v); if (val.IsEmpty()) return false;
+  v8::Local<v8::SharedArrayBuffer> sab; size_t off = 0, len = 0; bool vista = false;
+  if (val->IsSharedArrayBuffer()) { sab = val.As<v8::SharedArrayBuffer>(); }
+  else if (val->IsArrayBufferView()) {
+    v8::Local<v8::ArrayBufferView> view = val.As<v8::ArrayBufferView>();
+    v8::Local<v8::Value> b = view->Buffer(); if (b.IsEmpty() || !b->IsSharedArrayBuffer()) return false;
+    sab = b.As<v8::SharedArrayBuffer>(); off = view->ByteOffset(); len = view->ByteLength(); vista = true;
+  } else return false;
+  std::shared_ptr<v8::BackingStore> bs = sab->GetBackingStore(); if (!bs) return false;
+  size_t cap = bs->ByteLength(); char* base = static_cast<char*>(bs->Data());
+  if (!vista) { out.data = base; out.bytes = cap; }
+  else { if (off > cap || len > cap - off) return false; out.data = base == nullptr ? nullptr : base + off; out.bytes = len; }
+  out.store = std::move(bs); return true;
+}
+bool esSabNativo(napi_value v) { RespaldoSab r; return respaldoCompartido(v, r); }
 bool bufferPtr(napi_env env, napi_value v, void** data, size_t* bytes) {
   bool isBuf = false; if (napi_is_buffer(env, v, &isBuf) == napi_ok && isBuf) return napi_get_buffer_info(env, v, data, bytes) == napi_ok;
   bool isTA = false;
@@ -140,22 +157,6 @@ bool bufferPtr(napi_env env, napi_value v, void** data, size_t* bytes) {
   bool isAB = false; if (napi_is_arraybuffer(env, v, &isAB) == napi_ok && isAB) return napi_get_arraybuffer_info(env, v, data, bytes) == napi_ok;
   void* p = nullptr; size_t n = 0; if (napi_get_arraybuffer_info(env, v, &p, &n) == napi_ok && p != nullptr) { *data = p; *bytes = n; return true; } return false;
 }
-// Respaldo compartido: devuelve puntero/capacidad del SAB subyacente.
-bool respaldoCompartido(napi_env env, napi_value v, void** data, size_t* bytes) {
-  bool isTA = false;
-  if (napi_is_typedarray(env, v, &isTA) == napi_ok && isTA) {
-    napi_typedarray_type ty; size_t len = 0; napi_value ab = nullptr; size_t off = 0; void* d = nullptr;
-    if (napi_get_typedarray_info(env, v, &ty, &len, &d, &ab, &off) != napi_ok || ab == nullptr) return false;
-    if (!esCompartido(env, ab)) return false; return bufferPtr(env, v, data, bytes);
-  }
-  bool isDV = false;
-  if (napi_is_dataview(env, v, &isDV) == napi_ok && isDV) {
-    size_t len = 0; napi_value ab = nullptr; size_t off = 0; void* d = nullptr;
-    if (napi_get_dataview_info(env, v, &len, &d, &ab, &off) != napi_ok || ab == nullptr) return false;
-    if (!esCompartido(env, ab)) return false; return bufferPtr(env, v, data, bytes);
-  }
-  if (!esCompartido(env, v)) return false; return bufferPtr(env, v, data, bytes);
-}
 CUresult setCurrentLocked(uint64_t devId) {
   auto it = g_devices.find(devId); if (it == g_devices.end()) return static_cast<CUresult>(-14);
   return g_api.cuCtxSetCurrent(it->second.ctx);
@@ -166,45 +167,102 @@ bool parseTipo(const std::string& s, ArgTipo& t) {
   if (s == "i32") { t = ArgTipo::I32; return true; } if (s == "f32") { t = ArgTipo::F32; return true; }
   if (s == "f64") { t = ArgTipo::F64; return true; } if (s == "i64") { t = ArgTipo::I64; return true; } return false;
 }
-std::string recortar(const std::string& s) { size_t a = 0; while (a < s.size() && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) a++; size_t b = s.size(); while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) b--; return s.substr(a, b - a); }
-bool tipoParamPtx(const std::string& tok, ArgTipo& out) {
-  if (tok.find(".u64") != std::string::npos || tok.find(".b64") != std::string::npos || tok.find(".ptr") != std::string::npos) { out = ArgTipo::Vram; return true; }
-  if (tok.find(".s64") != std::string::npos) { out = ArgTipo::I64; return true; }
-  if (tok.find(".f64") != std::string::npos) { out = ArgTipo::F64; return true; }
-  if (tok.find(".u32") != std::string::npos || tok.find(".b32") != std::string::npos) { out = ArgTipo::U32; return true; }
-  if (tok.find(".s32") != std::string::npos) { out = ArgTipo::I32; return true; }
-  if (tok.find(".f32") != std::string::npos) { out = ArgTipo::F32; return true; }
-  return false;
-}
-bool validarFirmaPtx(const std::string& ptx, const std::string& nombre, const std::vector<ArgTipo>& firma) {
-  size_t pos = 0;
-  while (true) {
-    size_t e = ptx.find(".entry", pos); if (e == std::string::npos) return false;
-    size_t p = e + 6;
-    while (p < ptx.size() && (ptx[p] == ' ' || ptx[p] == '\t' || ptx[p] == '\r' || ptx[p] == '\n')) p++;
-    size_t ini = p;
-    while (p < ptx.size() && ((ptx[p] >= 'A' && ptx[p] <= 'Z') || (ptx[p] >= 'a' && ptx[p] <= 'z') || (ptx[p] >= '0' && ptx[p] <= '9') || ptx[p] == '_' || ptx[p] == '$' || ptx[p] == '.')) p++;
-    std::string nom = ptx.substr(ini, p - ini);
-    if (nom != nombre) { pos = p; continue; }
-    size_t ap = ptx.find('(', p); if (ap == std::string::npos) return false;
-    size_t ci = ptx.find(')', ap); if (ci == std::string::npos) return false;
-    std::string dentro = recortar(ptx.substr(ap + 1, ci - ap - 1));
-    std::vector<ArgTipo> ptxTipos;
-    if (!dentro.empty()) {
-      size_t iniTok = 0;
-      while (iniTok <= dentro.size()) {
-        size_t coma = dentro.find(',', iniTok); if (coma == std::string::npos) coma = dentro.size();
-        std::string tok = recortar(dentro.substr(iniTok, coma - iniTok));
-        if (tok.find(".param") == std::string::npos) return false;
-        ArgTipo at; if (!tipoParamPtx(tok, at)) return false;
-        ptxTipos.push_back(at);
-        if (coma >= dentro.size()) break; iniTok = coma + 1;
-      }
+// Ancho en bytes que ocupa cada tipo de argumento en el espacio de parametros del kernel.
+size_t anchoArg(ArgTipo t) { switch (t) { case ArgTipo::Vram: case ArgTipo::F64: case ArgTipo::I64: return 8; default: return 4; } }
+// Elimina comentarios // y /* */ respetando literales "..." (un // dentro de una cadena no es comentario).
+// false si hay una cadena o un comentario de bloque sin cerrar.
+bool quitarComentariosPtx(const std::string& in, std::string& out) {
+  out.clear(); out.reserve(in.size()); size_t i = 0; const size_t n = in.size();
+  while (i < n) {
+    char c = in[i];
+    if (c == '"') {
+      out += c; i++; bool cerrada = false;
+      while (i < n) { char d = in[i]; out += d; i++; if (d == '\\' && i < n) { out += in[i]; i++; continue; } if (d == '"') { cerrada = true; break; } if (d == '\n') break; }
+      if (!cerrada) return false; continue;
     }
-    if (ptxTipos.size() != firma.size()) return false;
-    for (size_t i = 0; i < firma.size(); i++) if (ptxTipos[i] != firma[i]) return false;
-    return true;
+    if (c == '/' && i + 1 < n && in[i + 1] == '/') { while (i < n && in[i] != '\n') i++; continue; }
+    if (c == '/' && i + 1 < n && in[i + 1] == '*') { size_t f = in.find("*/", i + 2); if (f == std::string::npos) return false; out += ' '; i = f + 2; continue; }
+    out += c; i++;
   }
+  return true;
+}
+struct TokPtx { enum Clase { Id, Punt, Cadena } clase; std::string s; };
+bool esCharId(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '.' || c == '%'; }
+bool esBlanco(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f' || c == '\v'; }
+std::vector<TokPtx> tokenizarPtx(const std::string& t) {
+  std::vector<TokPtx> v; size_t i = 0; const size_t n = t.size();
+  while (i < n) {
+    char c = t[i];
+    if (esBlanco(c)) { i++; continue; }
+    if (c == '"') { size_t j = i + 1; while (j < n && t[j] != '"') { if (t[j] == '\\' && j + 1 < n) j++; j++; } v.push_back({TokPtx::Cadena, t.substr(i, (j < n ? j + 1 : n) - i)}); i = j < n ? j + 1 : n; continue; }
+    if (esCharId(c)) { size_t j = i; while (j < n && esCharId(t[j])) j++; v.push_back({TokPtx::Id, t.substr(i, j - i)}); i = j; continue; }
+    v.push_back({TokPtx::Punt, std::string(1, c)}); i++;
+  }
+  return v;
+}
+bool esPunt(const TokPtx& t, const char* p) { return t.clase == TokPtx::Punt && t.s == p; }
+bool esEnteroDecimal(const std::string& s) { if (s.empty()) return false; for (char c : s) if (c < '0' || c > '9') return false; return true; }
+bool esIdentificador(const std::string& s) {
+  if (s.empty()) return false; char c0 = s[0]; if (!((c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z') || c0 == '_' || c0 == '$')) return false;
+  for (char c : s) if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '$')) return false;
+  return true;
+}
+// Un parametro: .param [.align N] .tipo [.ptr [.espacio] [.align N]] nombre. Cualquier otra cosa
+// (arreglos [..], vectores .v2/.v4, tipos no soportados, restos tras el nombre) se rechaza.
+bool parsearParamPtx(const std::vector<TokPtx>& tk, size_t a, size_t b, ArgTipo& out) {
+  if (a >= b || tk[a].clase != TokPtx::Id || tk[a].s != ".param") return false;
+  bool ptr = false, espacio = false, tieneTipo = false, tieneNombre = false; ArgTipo tipo = ArgTipo::U32; std::string tipoTok;
+  for (size_t k = a + 1; k < b; k++) {
+    if (tk[k].clase != TokPtx::Id) return false;
+    const std::string& s = tk[k].s;
+    if (tieneNombre) return false;
+    if (s == ".align") { if (k + 1 >= b || tk[k + 1].clase != TokPtx::Id || !esEnteroDecimal(tk[k + 1].s)) return false; k++; continue; }
+    if (s == ".ptr") { if (ptr) return false; ptr = true; continue; }
+    if (s == ".global" || s == ".const" || s == ".local" || s == ".shared") { if (!ptr || espacio) return false; espacio = true; continue; }
+    if (!s.empty() && s[0] == '.') {
+      if (tieneTipo) return false;
+      if (s == ".u64" || s == ".b64") tipo = ArgTipo::Vram; else if (s == ".s64") tipo = ArgTipo::I64; else if (s == ".f64") tipo = ArgTipo::F64;
+      else if (s == ".u32" || s == ".b32") tipo = ArgTipo::U32; else if (s == ".s32") tipo = ArgTipo::I32; else if (s == ".f32") tipo = ArgTipo::F32; else return false;
+      tipoTok = s; tieneTipo = true; continue;
+    }
+    if (!tieneTipo || !esIdentificador(s)) return false; tieneNombre = true;
+  }
+  if (!tieneTipo || !tieneNombre) return false;
+  if (ptr && tipoTok != ".u64" && tipoTok != ".b64") return false;
+  out = ptr ? ArgTipo::Vram : tipo; return true;
+}
+// Autoridad cuando el driver no expone cuFuncGetParamInfo (y siempre aplicada ademas): exige UN solo
+// .entry <nombre> al nivel superior, sin contar comentarios, con cantidad y tipo exactos de .param.
+bool validarFirmaPtx(const std::string& ptx, const std::string& nombre, const std::vector<ArgTipo>& firma) {
+  if (ptx.find('\0') != std::string::npos) return false;
+  std::string limpio; if (!quitarComentariosPtx(ptx, limpio)) return false;
+  const std::vector<TokPtx> tk = tokenizarPtx(limpio);
+  int profundidad = 0, encontrados = 0; bool coincide = false;
+  for (size_t i = 0; i < tk.size(); i++) {
+    const TokPtx& t = tk[i];
+    if (t.clase == TokPtx::Punt) { if (t.s == "{") profundidad++; else if (t.s == "}") { if (--profundidad < 0) return false; } continue; }
+    if (t.clase != TokPtx::Id || profundidad != 0 || t.s != ".entry") continue;
+    if (i + 1 >= tk.size() || tk[i + 1].clase != TokPtx::Id) return false;
+    if (tk[i + 1].s != nombre) continue;
+    if (++encontrados > 1) return false;
+    size_t p = i + 2; std::vector<ArgTipo> tipos;
+    if (p < tk.size() && esPunt(tk[p], "(")) {
+      p++; bool cerrado = false;
+      if (p < tk.size() && esPunt(tk[p], ")")) { cerrado = true; }
+      else while (p < tk.size()) {
+        size_t ini = p;
+        while (p < tk.size() && tk[p].clase == TokPtx::Id) p++;
+        if (p >= tk.size() || tk[p].clase != TokPtx::Punt || (tk[p].s != "," && tk[p].s != ")")) return false;
+        ArgTipo at = ArgTipo::U32; if (!parsearParamPtx(tk, ini, p, at)) return false; tipos.push_back(at);
+        if (tk[p].s == ")") { cerrado = true; break; } p++;
+      }
+      if (!cerrado) return false;
+    }
+    if (tipos.size() != firma.size()) return false;
+    for (size_t k = 0; k < firma.size(); k++) if (tipos[k] != firma[k]) return false;
+    coincide = true;
+  }
+  return coincide && encontrados == 1 && profundidad == 0;
 }
 }  // namespace
 namespace {
@@ -212,73 +270,94 @@ CUresult prepararDesregistroLocked(uint64_t devId, napi_env owner) {
   auto dit = g_devices.find(devId); if (dit == g_devices.end()) return static_cast<CUresult>(-14);
   CUresult cr = g_api.cuCtxSetCurrent(dit->second.ctx); if (cr != CUDA_SUCCESS) return cr;
   CUresult r = g_api.cuStreamSynchronize(nullptr); if (r != CUDA_SUCCESS) return r;
-  for (auto& kv : g_streams) if (kv.second.devId == devId && kv.second.ownerEnv == owner) { r = g_api.cuStreamSynchronize(kv.second.stream); if (r != CUDA_SUCCESS) return r; }
+  for (auto& kv : g_streams) if (kv.second.devId == devId && (kv.second.ownerEnv == owner || kv.second.ownerEnv == nullptr)) { r = g_api.cuStreamSynchronize(kv.second.stream); if (r != CUDA_SUCCESS) return r; }
   return CUDA_SUCCESS;
 }
-// Limpieza de UN ownerEnv bajo g_mutex, sin asignar memoria: borra en sitio.
-void limpiarRecursosDeEnvLocked(napi_env env) noexcept {
+// Hay algun recurso vivo (registro host, modulo, stream, evento o VRAM) apuntando a este devId?
+bool hayRecursosDeDevLocked(uint64_t devId) {
+  for (auto& kv : g_hostRegs) if (kv.second.devId == devId) return true;
+  for (auto& kv : g_modules) if (kv.second.devId == devId) return true;
+  for (auto& kv : g_streams) if (kv.second.devId == devId) return true;
+  for (auto& kv : g_events) if (kv.second.devId == devId) return true;
+  for (auto& kv : g_vram) if (kv.second.devId == devId) return true;
+  return false;
+}
+void ctxDeLocked(uint64_t devId) { auto dit = g_devices.find(devId); if (dit != g_devices.end()) g_api.cuCtxSetCurrent(dit->second.ctx); }
+// Limpieza de UN ownerEnv (y de los huerfanos si env == nullptr) bajo g_mutex. Lo que el driver
+// se niega a liberar NO se pierde: queda marcado huerfano (ownerEnv = nullptr) con su respaldo
+// (shared_ptr<BackingStore>) y su contexto primario vivos, para reintentarlo en el siguiente barrido.
+// Los respaldos liberados se devuelven en `sueltos` para soltarlos FUERA de g_mutex.
+void limpiarRecursosDeEnvLocked(napi_env env, Sueltos& sueltos) noexcept {
   try {
+    auto mio = [&](napi_env e) { return e == env || e == nullptr; };
+    sueltos.reserve(sueltos.size() + g_hostRegs.size());
     if (g_api.lib == nullptr) {
-      for (auto it = g_hostRegs.begin(); it != g_hostRegs.end();) { if (it->second.ownerEnv == env) { napi_ref rf = it->second.ref; it = g_hostRegs.erase(it); if (rf) napi_delete_reference(env, rf); } else ++it; }
-      for (auto it = g_funcs.begin(); it != g_funcs.end();) { if (it->second.ownerEnv == env) it = g_funcs.erase(it); else ++it; }
-      for (auto it = g_modules.begin(); it != g_modules.end();) { if (it->second.ownerEnv == env) it = g_modules.erase(it); else ++it; }
-      for (auto it = g_streams.begin(); it != g_streams.end();) { if (it->second.ownerEnv == env) it = g_streams.erase(it); else ++it; }
-      for (auto it = g_events.begin(); it != g_events.end();) { if (it->second.ownerEnv == env) it = g_events.erase(it); else ++it; }
-      for (auto it = g_vram.begin(); it != g_vram.end();) { if (it->second.ownerEnv == env) it = g_vram.erase(it); else ++it; }
-      for (auto it = g_devices.begin(); it != g_devices.end();) { if (it->second.ownerEnv == env) it = g_devices.erase(it); else ++it; }
+      for (auto it = g_hostRegs.begin(); it != g_hostRegs.end();) { if (mio(it->second.ownerEnv)) { sueltos.push_back(std::move(it->second.backing)); it = g_hostRegs.erase(it); } else ++it; }
+      for (auto it = g_funcs.begin(); it != g_funcs.end();) { if (mio(it->second.ownerEnv)) it = g_funcs.erase(it); else ++it; }
+      for (auto it = g_modules.begin(); it != g_modules.end();) { if (mio(it->second.ownerEnv)) it = g_modules.erase(it); else ++it; }
+      for (auto it = g_streams.begin(); it != g_streams.end();) { if (mio(it->second.ownerEnv)) it = g_streams.erase(it); else ++it; }
+      for (auto it = g_events.begin(); it != g_events.end();) { if (mio(it->second.ownerEnv)) it = g_events.erase(it); else ++it; }
+      for (auto it = g_vram.begin(); it != g_vram.end();) { if (mio(it->second.ownerEnv)) it = g_vram.erase(it); else ++it; }
+      for (auto it = g_devices.begin(); it != g_devices.end();) { if (mio(it->second.ownerEnv)) it = g_devices.erase(it); else ++it; }
       return;
     }
     for (auto it = g_hostRegs.begin(); it != g_hostRegs.end();) {
-      if (it->second.ownerEnv != env) { ++it; continue; }
+      if (!mio(it->second.ownerEnv)) { ++it; continue; }
       CUresult prep = prepararDesregistroLocked(it->second.devId, env);
-      if (prep != CUDA_SUCCESS) { g_fallosCleanup++; std::fprintf(stderr, "atlas-gpu cleanup: sincronizacion previa al desregistro fallo (%d), se conserva el registro\n", static_cast<int>(prep)); ++it; continue; }
+      if (prep != CUDA_SUCCESS) { g_fallosCleanup++; it->second.ownerEnv = nullptr; std::fprintf(stderr, "atlas-gpu cleanup: sincronizacion previa al desregistro fallo (%d), registro huerfano conservado con su respaldo y su dispositivo\n", static_cast<int>(prep)); ++it; continue; }
       CUresult r = g_api.cuMemHostUnregister(it->second.ptr);
-      if (r != CUDA_SUCCESS) { g_fallosCleanup++; std::fprintf(stderr, "atlas-gpu cleanup: cuMemHostUnregister fallo (%d), se conserva el registro y su respaldo\n", static_cast<int>(r)); ++it; continue; }
-      napi_ref rf = it->second.ref; it = g_hostRegs.erase(it); if (rf) napi_delete_reference(env, rf);
+      if (r != CUDA_SUCCESS) { g_fallosCleanup++; it->second.ownerEnv = nullptr; std::fprintf(stderr, "atlas-gpu cleanup: cuMemHostUnregister fallo (%d), registro huerfano conservado con su respaldo y su dispositivo\n", static_cast<int>(r)); ++it; continue; }
+      sueltos.push_back(std::move(it->second.backing)); it = g_hostRegs.erase(it);
     }
-    for (auto it = g_funcs.begin(); it != g_funcs.end();) { if (it->second.ownerEnv == env) it = g_funcs.erase(it); else ++it; }
+    for (auto it = g_funcs.begin(); it != g_funcs.end();) { if (mio(it->second.ownerEnv)) it = g_funcs.erase(it); else ++it; }
     for (auto it = g_modules.begin(); it != g_modules.end();) {
-      if (it->second.ownerEnv != env) { ++it; continue; }
-      auto dit = g_devices.find(it->second.devId); if (dit != g_devices.end()) g_api.cuCtxSetCurrent(dit->second.ctx);
-      if (g_api.cuModuleUnload(it->second.module) == CUDA_SUCCESS) it = g_modules.erase(it); else { g_fallosCleanup++; ++it; }
+      if (!mio(it->second.ownerEnv)) { ++it; continue; }
+      ctxDeLocked(it->second.devId);
+      if (g_api.cuModuleUnload(it->second.module) == CUDA_SUCCESS) it = g_modules.erase(it); else { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; }
     }
     for (auto it = g_streams.begin(); it != g_streams.end();) {
-      if (it->second.ownerEnv != env) { ++it; continue; }
-      auto dit = g_devices.find(it->second.devId); if (dit != g_devices.end()) g_api.cuCtxSetCurrent(dit->second.ctx);
-      if (g_api.cuStreamDestroy_v2(it->second.stream) == CUDA_SUCCESS) it = g_streams.erase(it); else { g_fallosCleanup++; ++it; }
+      if (!mio(it->second.ownerEnv)) { ++it; continue; }
+      ctxDeLocked(it->second.devId);
+      if (g_api.cuStreamDestroy_v2(it->second.stream) == CUDA_SUCCESS) it = g_streams.erase(it); else { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; }
     }
     for (auto it = g_events.begin(); it != g_events.end();) {
-      if (it->second.ownerEnv != env) { ++it; continue; }
-      auto dit = g_devices.find(it->second.devId); if (dit != g_devices.end()) g_api.cuCtxSetCurrent(dit->second.ctx);
-      if (g_api.cuEventDestroy_v2(it->second.event) == CUDA_SUCCESS) it = g_events.erase(it); else { g_fallosCleanup++; ++it; }
+      if (!mio(it->second.ownerEnv)) { ++it; continue; }
+      ctxDeLocked(it->second.devId);
+      if (g_api.cuEventDestroy_v2(it->second.event) == CUDA_SUCCESS) it = g_events.erase(it); else { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; }
     }
     for (auto it = g_vram.begin(); it != g_vram.end();) {
-      if (it->second.ownerEnv != env) { ++it; continue; }
-      auto dit = g_devices.find(it->second.devId); if (dit != g_devices.end()) g_api.cuCtxSetCurrent(dit->second.ctx);
-      if (g_api.cuMemFree_v2(it->second.ptr) == CUDA_SUCCESS) it = g_vram.erase(it); else { g_fallosCleanup++; ++it; }
+      if (!mio(it->second.ownerEnv)) { ++it; continue; }
+      ctxDeLocked(it->second.devId);
+      if (g_api.cuMemFree_v2(it->second.ptr) == CUDA_SUCCESS) it = g_vram.erase(it); else { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; }
     }
-    for (auto it = g_devices.begin(); it != g_devices.end();) { if (it->second.ownerEnv == env) { g_api.cuDevicePrimaryCtxRelease_v2(it->second.dev); it = g_devices.erase(it); } else ++it; }
+    // El dispositivo propietario NO se libera mientras quede cualquier recurso vivo que apunte a su devId.
+    for (auto it = g_devices.begin(); it != g_devices.end();) {
+      if (!mio(it->second.ownerEnv)) { ++it; continue; }
+      if (hayRecursosDeDevLocked(it->first)) { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; continue; }
+      CUresult r = g_api.cuDevicePrimaryCtxRelease_v2(it->second.dev);
+      if (r != CUDA_SUCCESS) { g_fallosCleanup++; it->second.ownerEnv = nullptr; std::fprintf(stderr, "atlas-gpu cleanup: cuDevicePrimaryCtxRelease fallo (%d), dispositivo huerfano conservado\n", static_cast<int>(r)); ++it; continue; }
+      it = g_devices.erase(it);
+    }
   } catch (...) {}
 }
+// Hook de cierre del Environment (se registra con node::AddEnvironmentCleanupHook).
 void cleanupEnv(void* data) noexcept {
   try {
-    napi_env env = static_cast<napi_env>(data);
-    napi_ref sabRef = nullptr;
-    { std::lock_guard<std::mutex> lock(g_mutex); limpiarRecursosDeEnvLocked(env); }
-    { std::lock_guard<std::mutex> lk(g_sabMutex); auto it = g_sabGetters.find(env); if (it != g_sabGetters.end()) { sabRef = it->second; g_sabGetters.erase(it); } }
-    if (sabRef != nullptr) napi_delete_reference(env, sabRef);
+    napi_env env = static_cast<napi_env>(data); Sueltos sueltos;
+    { std::lock_guard<std::mutex> lock(g_mutex); if (g_api.lib != nullptr) limpiarRecursosDeEnvLocked(nullptr, sueltos); limpiarRecursosDeEnvLocked(env, sueltos); }
   } catch (...) {}
 }
 // Libera recursos de un dispositivo (bajo g_mutex). Host primero; false si algo falla y se conserva lo pendiente.
-bool releaseDeviceResourcesLocked(uint64_t devId, napi_env soloEnv, std::vector<std::pair<napi_env, napi_ref>>& refsFuera, ErrorCapturado& errOut) {
+bool releaseDeviceResourcesLocked(uint64_t devId, napi_env soloEnv, Sueltos& sueltos, ErrorCapturado& errOut) {
   auto dit = g_devices.find(devId); if (dit == g_devices.end()) { errOut = capNom(-11, "DISPOSITIVO_NO_ABIERTO", "devId desconocido"); return false; }
   CUresult cr = g_api.cuCtxSetCurrent(dit->second.ctx); if (cr != CUDA_SUCCESS) { errOut = capCuda(cr); return false; }
   CUresult sr = g_api.cuStreamSynchronize(nullptr); if (sr != CUDA_SUCCESS) { errOut = capCuda(sr); return false; }
   for (auto& kv : g_streams) if (kv.second.devId == devId && (soloEnv == nullptr || kv.second.ownerEnv == soloEnv)) { sr = g_api.cuStreamSynchronize(kv.second.stream); if (sr != CUDA_SUCCESS) { errOut = capCuda(sr); return false; } }
+  sueltos.reserve(sueltos.size() + g_hostRegs.size());
   for (auto it = g_hostRegs.begin(); it != g_hostRegs.end();) {
     if (it->second.devId == devId && (soloEnv == nullptr || it->second.ownerEnv == soloEnv)) {
       CUresult r = g_api.cuMemHostUnregister(it->second.ptr); if (r != CUDA_SUCCESS) { errOut = capCuda(r); return false; }
-      if (it->second.ref) refsFuera.push_back({it->second.ownerEnv, it->second.ref}); it = g_hostRegs.erase(it);
+      sueltos.push_back(std::move(it->second.backing)); it = g_hostRegs.erase(it);
     } else ++it;
   }
   for (auto it = g_modules.begin(); it != g_modules.end();) {
@@ -352,11 +431,12 @@ napi_value fnAbrir(napi_env env, napi_callback_info info) {
     int indice = static_cast<int>(indiceU); double pisoD = 0; bool tienePiso = false;
     if (argc >= 2 && argv[1] != nullptr) { napi_valuetype t = napi_undefined; napi_typeof(env, argv[1], &t); if (t != napi_undefined && t != napi_null) { if (!parseF64(env, argv[1], pisoD) || pisoD < 0) return errLit(env, -1, "ARGUMENTO_INVALIDO", "vramMinLibreBytes invalido"); tienePiso = true; } }
     (void)tienePiso;
-    ErrorCapturado err; uint64_t nuevoId = 0; size_t libre = 0, total = 0; bool insuficiente = false;
+    ErrorCapturado err; uint64_t nuevoId = 0; size_t libre = 0, total = 0; bool insuficiente = false; Sueltos sueltos;
     {
       std::lock_guard<std::mutex> lock(g_mutex);
       if (!ensureApiLocked(err)) {}
       else {
+        limpiarRecursosDeEnvLocked(nullptr, sueltos);  // reintenta los recursos huerfanos que el driver no solto antes
         CUdevice dev = 0; CUresult r = g_api.cuDeviceGet(&dev, indice);
         if (r != CUDA_SUCCESS) err = capCuda(r);
         else {
@@ -385,16 +465,23 @@ napi_value fnCerrar(napi_env env, napi_callback_info info) {
   try {
     size_t argc = 1; napi_value argv[1] = {nullptr}; napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     uint64_t id = 0; if (argc < 1 || !parseU64(env, argv[0], id)) return errLit(env, -1, "ARGUMENTO_INVALIDO", "devId requerido");
-    ErrorCapturado err; std::vector<std::pair<napi_env, napi_ref>> refs;
+    ErrorCapturado err; Sueltos sueltos;
     {
       std::lock_guard<std::mutex> lock(g_mutex);
       auto it = g_devices.find(id);
       if (it == g_devices.end()) err = capNom(-11, "DISPOSITIVO_NO_ABIERTO", "devId desconocido");
       else if (it->second.ownerEnv != env) err = capNom(-21, "HANDLE_AJENO", "devId pertenece a otro entorno");
-      else if (g_api.lib != nullptr) { CUdevice dev = it->second.dev; ErrorCapturado errRel; if (releaseDeviceResourcesLocked(id, env, refs, errRel)) { g_devices.erase(id); g_api.cuDevicePrimaryCtxRelease_v2(dev); } else err = errRel; }
+      else if (g_api.lib != nullptr) {
+        CUdevice dev = it->second.dev; ErrorCapturado errRel;
+        if (releaseDeviceResourcesLocked(id, env, sueltos, errRel)) {
+          // Solo se borra el dispositivo si el driver CONFIRMA la liberacion del contexto primario;
+          // si falla se conserva (reintentable) y se informa ok:false.
+          CUresult rr = g_api.cuDevicePrimaryCtxRelease_v2(dev);
+          if (rr != CUDA_SUCCESS) err = capCuda(rr); else g_devices.erase(id);
+        } else err = errRel;
+      }
       else g_devices.erase(it);
     }
-    for (auto& pr : refs) if (pr.second) napi_delete_reference(pr.first, pr.second);
     if (err.presente) return emitirError(env, err);
     return okObj(env);
   } catch (...) { return errLit(env, -3, "EXCEPCION_NATIVA", "excepcion en cerrarDispositivo"); }
@@ -403,7 +490,9 @@ napi_value fnAlineacionSab(napi_env env, napi_callback_info info) {
   try {
     size_t argc = 2; napi_value argv[2] = {nullptr, nullptr}; napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     if (argc < 2) return errLit(env, -1, "ARGUMENTO_INVALIDO", "se requiere (buffer, alineacion)");
-    void* data = nullptr; size_t bytes = 0; if (!bufferPtr(env, argv[0], &data, &bytes) || data == nullptr) { if (esCompartido(env, argv[0])) return errObj(env, -22, "RANGO_INVALIDO", "offset de alineacion fuera de la capacidad del buffer"); return errLit(env, -1, "ARGUMENTO_INVALIDO", "buffer no soportado para alineacionSab"); }
+    void* data = nullptr; size_t bytes = 0; RespaldoSab rs;
+    if (respaldoCompartido(argv[0], rs)) { data = rs.data; bytes = rs.bytes; if (data == nullptr || bytes == 0) return errObj(env, -22, "RANGO_INVALIDO", "offset de alineacion fuera de la capacidad del buffer"); }
+    else if (!bufferPtr(env, argv[0], &data, &bytes) || data == nullptr) return errLit(env, -1, "ARGUMENTO_INVALIDO", "buffer no soportado para alineacionSab");
     uint64_t alU = 0; if (!parseU64(env, argv[1], alU) || alU < 1) return errLit(env, -1, "ARGUMENTO_INVALIDO", "alineacion invalida");
     if ((alU & (alU - 1)) != 0) return errLit(env, -1, "ARGUMENTO_INVALIDO", "alineacion debe ser potencia de dos");
     uintptr_t al = static_cast<uintptr_t>(alU); uintptr_t addr = reinterpret_cast<uintptr_t>(data); uintptr_t off = (al - (addr % al)) % al;
@@ -412,53 +501,49 @@ napi_value fnAlineacionSab(napi_env env, napi_callback_info info) {
   } catch (...) { return errLit(env, -3, "EXCEPCION_NATIVA", "excepcion en alineacionSab"); }
 }
 napi_value fnRegistrarHost(napi_env env, napi_callback_info info) {
-  napi_ref refPre = nullptr; bool refCreado = false;
   try {
     size_t argc = 4; napi_value argv[4] = {nullptr, nullptr, nullptr, nullptr}; napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     if (argc < 4) return errLit(env, -1, "ARGUMENTO_INVALIDO", "se requiere (buffer, offsetBytes, longitudBytes, devId)");
-    void* base = nullptr; size_t total = 0;
-    if (!respaldoCompartido(env, argv[0], &base, &total)) return errLit(env, -1, "ARGUMENTO_INVALIDO", "registrarHost exige SharedArrayBuffer (o vista sobre SAB) no detachable");
+    RespaldoSab rs;
+    if (!respaldoCompartido(argv[0], rs) || rs.data == nullptr) return errLit(env, -1, "ARGUMENTO_INVALIDO", "registrarHost exige SharedArrayBuffer (o vista sobre SAB) no detachable");
+    void* base = rs.data; size_t total = rs.bytes;
     size_t off = 0, len = 0; if (!parseSize(env, argv[1], off) || !parseSize(env, argv[2], len) || len == 0) return errLit(env, -1, "ARGUMENTO_INVALIDO", "offsetBytes/longitudBytes invalidos");
     if (!dentroDeRango(off, len, total)) return errLit(env, -1, "ARGUMENTO_INVALIDO", "registrarHost fuera del buffer");
     char* ptr = static_cast<char*>(base) + off;
     if ((reinterpret_cast<uintptr_t>(base) + static_cast<uintptr_t>(off)) % 4096 != 0) return errObj(env, -12, "ALINEACION_HOST", "la direccion host no es multiplo de 4096");
     uint64_t devId = 0;
     { napi_valuetype t = napi_undefined; napi_typeof(env, argv[3], &t); if (t == napi_undefined || t == napi_null || !parseU64(env, argv[3], devId) || devId == 0) return errLit(env, -1, "ARGUMENTO_INVALIDO", "devId propietario explicito y valido requerido"); }
-    // create_reference ANTES de g_mutex; si luego falla, rollback.
-    if (napi_create_reference(env, argv[0], 1, &refPre) != napi_ok || refPre == nullptr) return errLit(env, -3, "EXCEPCION_NATIVA", "napi_create_reference fallo");
-    refCreado = true;
-    ErrorCapturado err; uint64_t nuevoId = 0; CUresult regRes = CUDA_SUCCESS; bool registrado = false;
+    // `rs.store` (shared_ptr<BackingStore>) es la PROPIEDAD nativa del respaldo: vive en el registro hasta que
+    // cuMemHostUnregister confirme, incluso si el Isolate/Environment del Worker desaparece.
+    ErrorCapturado err; uint64_t nuevoId = 0;
     {
       std::lock_guard<std::mutex> lock(g_mutex);
       if (!ensureApiLocked(err)) {}
       else {
-        uint64_t devEfectivo = devId;
         { auto dit = g_devices.find(devId); if (dit == g_devices.end()) err = capNom(-11, "DISPOSITIVO_NO_ABIERTO", "devId desconocido"); else if (dit->second.ownerEnv != env) err = capNom(-21, "HANDLE_AJENO", "devId pertenece a otro entorno"); }
         if (!err.presente) {
-          { CUresult cr = setCurrentLocked(devEfectivo); if (cr != CUDA_SUCCESS) err = capCuda(cr); }
+          { CUresult cr = setCurrentLocked(devId); if (cr != CUDA_SUCCESS) err = capCuda(cr); }
           if (!err.presente) {
-            regRes = g_api.cuMemHostRegister_v2(ptr, len, CU_MEMHOSTREGISTER_PORTABLE);
+            CUresult regRes = g_api.cuMemHostRegister_v2(ptr, len, CU_MEMHOSTREGISTER_PORTABLE);
             if (regRes != CUDA_SUCCESS) err = capCuda(regRes);
             else {
-              registrado = true; nuevoId = g_nextId++;
+              nuevoId = g_nextId++;
               auto guardReg = hacerGuard([&]() { g_api.cuMemHostUnregister(ptr); });
-              try { g_hostRegs[nuevoId] = HostReg{ptr, len, refPre, devEfectivo, env}; guardReg.cancelar(); refCreado = false; } catch (...) { err = capNom(-3, "EXCEPCION_NATIVA", "sin memoria"); }
+              try { g_hostRegs[nuevoId] = HostReg{ptr, len, rs.store, devId, env}; guardReg.cancelar(); } catch (...) { err = capNom(-3, "EXCEPCION_NATIVA", "sin memoria"); }
             }
           }
         }
       }
     }
-    (void)registrado;
-    if (refCreado && refPre) napi_delete_reference(env, refPre);
     if (err.presente) return emitirError(env, err);
     napi_value o = okObj(env); setNum(env, o, "regId", static_cast<double>(nuevoId)); return o;
-  } catch (...) { if (refCreado && refPre) napi_delete_reference(env, refPre); return errLit(env, -3, "EXCEPCION_NATIVA", "excepcion en registrarHost"); }
+  } catch (...) { return errLit(env, -3, "EXCEPCION_NATIVA", "excepcion en registrarHost"); }
 }
 napi_value fnDesregistrarHost(napi_env env, napi_callback_info info) {
   try {
     size_t argc = 1; napi_value argv[1] = {nullptr}; napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     uint64_t id = 0; if (argc < 1 || !parseU64(env, argv[0], id)) return errLit(env, -1, "ARGUMENTO_INVALIDO", "regId requerido");
-    ErrorCapturado err; napi_ref refBorrar = nullptr;
+    ErrorCapturado err; std::shared_ptr<v8::BackingStore> respaldoSuelto;
     {
       std::lock_guard<std::mutex> lock(g_mutex);
       auto it = g_hostRegs.find(id);
@@ -469,11 +554,10 @@ napi_value fnDesregistrarHost(napi_env env, napi_callback_info info) {
         if (prep != CUDA_SUCCESS) err = capCuda(prep);
         else {
           CUresult r = g_api.cuMemHostUnregister(it->second.ptr);
-          if (r != CUDA_SUCCESS) err = capCuda(r); else { refBorrar = it->second.ref; g_hostRegs.erase(it); }
+          if (r != CUDA_SUCCESS) err = capCuda(r); else { respaldoSuelto = std::move(it->second.backing); g_hostRegs.erase(it); }
         }
-      } else { refBorrar = it->second.ref; g_hostRegs.erase(it); }
+      } else { respaldoSuelto = std::move(it->second.backing); g_hostRegs.erase(it); }
     }
-    if (!err.presente && refBorrar) napi_delete_reference(env, refBorrar);
     if (err.presente) return emitirError(env, err);
     return okObj(env);
   } catch (...) { return errLit(env, -3, "EXCEPCION_NATIVA", "excepcion en desregistrarHost"); }
@@ -544,11 +628,21 @@ napi_value fnDestruirEvento(napi_env env, napi_callback_info info) {
 }  // namespace
 namespace {
 struct FnSpec { std::string nombre; std::vector<ArgTipo> firma; bool tieneFirma = false; };
+// Deshace (bajo g_mutex) un modulo ya registrado y todas sus funciones. Idempotente.
+void deshacerModuloLocked(uint64_t modId, const std::vector<uint64_t>& fnIds) noexcept {
+  try {
+    for (uint64_t id : fnIds) g_funcs.erase(id);
+    auto mit = g_modules.find(modId);
+    if (mit != g_modules.end()) { ctxDeLocked(mit->second.devId); g_api.cuModuleUnload(mit->second.module); g_modules.erase(mit); }
+  } catch (...) {}
+}
 napi_value fnCargarPtx(napi_env env, napi_callback_info info) {
+  uint64_t modConfirmado = 0; std::vector<uint64_t> fnsConfirmadas;  // para revertir si falla la respuesta
   try {
     size_t argc = 3; napi_value argv[3] = {nullptr, nullptr, nullptr}; napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     uint64_t devId = 0; std::string ptx;
     if (argc < 3 || !parseU64(env, argv[0], devId) || !getStr(env, argv[1], ptx) || ptx.empty()) return errLit(env, -1, "ARGUMENTO_INVALIDO", "se requiere (devId, ptxString, funciones[])");
+    if (ptx.find('\0') != std::string::npos) return errLit(env, -1, "ARGUMENTO_INVALIDO", "ptx contiene NUL: el driver veria un texto distinto del validado");
     bool isArr = false; napi_is_array(env, argv[2], &isArr); if (!isArr) return errLit(env, -1, "ARGUMENTO_INVALIDO", "funciones debe ser un arreglo");
     uint32_t nFn = 0; napi_get_array_length(env, argv[2], &nFn);
     std::vector<FnSpec> specs;
@@ -570,7 +664,7 @@ napi_value fnCargarPtx(napi_env env, napi_callback_info info) {
       } else return errLit(env, -1, "ARGUMENTO_INVALIDO", "funciones: elemento invalido");
     }
     for (auto& sp : specs) if (!sp.tieneFirma || !validarFirmaPtx(ptx, sp.nombre, sp.firma)) return errObj(env, -23, "ABI_KERNEL_INVALIDA", "la firma declarada no coincide con el .entry del PTX");
-    ErrorCapturado err; uint64_t modId = 0; std::vector<std::pair<std::string, uint64_t>> fnsOut;
+    ErrorCapturado err; uint64_t modId = 0; std::vector<uint64_t> fnIds; fnIds.reserve(specs.size()); bool abiDriver = false;
     {
       std::lock_guard<std::mutex> lock(g_mutex);
       auto dit = g_devices.find(devId);
@@ -579,20 +673,51 @@ napi_value fnCargarPtx(napi_env env, napi_callback_info info) {
       else { CUresult cr = setCurrentLocked(devId); if (cr != CUDA_SUCCESS) err = capCuda(cr); else {
         CUmodule mod = nullptr; CUresult r = g_api.cuModuleLoadData(&mod, ptx.c_str());
         if (r != CUDA_SUCCESS) err = capCuda(r);
-        else { auto guardMod = hacerGuard([&]() { g_api.cuModuleUnload(mod); }); modId = g_nextId++;
-          try { g_modules[modId] = ModuleRec{devId, mod, env}; } catch (...) { err = capNom(-3, "EXCEPCION_NATIVA", "sin memoria"); }
-          if (!err.presente) {
-            for (auto& sp : specs) { CUfunction fn = nullptr; r = g_api.cuModuleGetFunction(&fn, mod, sp.nombre.c_str()); if (r != CUDA_SUCCESS) { err = capCuda(r); break; } uint64_t fnId = g_nextId++; try { g_funcs[fnId] = FuncRec{devId, modId, fn, sp.nombre, sp.firma, sp.tieneFirma, env}; } catch (...) { err = capNom(-3, "EXCEPCION_NATIVA", "sin memoria"); break; } fnsOut.push_back({sp.nombre, fnId}); }
-            if (err.presente) { for (auto& pr : fnsOut) g_funcs.erase(pr.second); g_modules.erase(modId); fnsOut.clear(); } else guardMod.cancelar();
-          } else { g_modules.erase(modId); }
+        else {
+          // Un solo guard RAII revierte TODO (funciones, entrada de g_modules y cuModuleUnload) si cualquier
+          // paso posterior falla o lanza; solo cancelar() lo desactiva.
+          modId = g_nextId++;
+          auto rollback = hacerGuard([&]() { deshacerModuloLocked(modId, fnIds); });
+          bool moduloRegistrado = false;
+          try { g_modules[modId] = ModuleRec{devId, mod, env}; moduloRegistrado = true; } catch (...) { err = capNom(-3, "EXCEPCION_NATIVA", "sin memoria"); }
+          if (!moduloRegistrado) { g_api.cuModuleUnload(mod); rollback.cancelar(); }
+          else {
+            bool todasPorDriver = g_api.cuFuncGetParamInfo != nullptr;
+            for (auto& sp : specs) {
+              CUfunction fn = nullptr; r = g_api.cuModuleGetFunction(&fn, mod, sp.nombre.c_str()); if (r != CUDA_SUCCESS) { err = capCuda(r); break; }
+              if (g_api.cuFuncGetParamInfo != nullptr) {
+                // Metadatos REALES del driver: cada parametro con el ancho declarado y ni uno mas.
+                bool abiOk = true;
+                for (size_t i = 0; i < sp.firma.size() && abiOk; i++) { size_t off = 0, sz = 0; CUresult pr = g_api.cuFuncGetParamInfo(fn, i, &off, &sz); if (pr != CUDA_SUCCESS || sz != anchoArg(sp.firma[i])) abiOk = false; }
+                if (abiOk) { size_t off = 0, sz = 0; CUresult ex = g_api.cuFuncGetParamInfo(fn, sp.firma.size(), &off, &sz); if (ex != CUDA_ERROR_INVALID_VALUE) abiOk = false; }
+                if (!abiOk) { err = capNom(-23, "ABI_KERNEL_INVALIDA", "el driver reporta parametros del kernel distintos de la firma declarada"); break; }
+              }
+              uint64_t fnId = g_nextId++; fnIds.push_back(fnId);
+              try { g_funcs[fnId] = FuncRec{devId, modId, fn, sp.nombre, sp.firma, sp.tieneFirma, env}; } catch (...) { err = capNom(-3, "EXCEPCION_NATIVA", "sin memoria"); break; }
+            }
+            if (!err.presente) { fnsConfirmadas = fnIds; modConfirmado = modId; abiDriver = todasPorDriver && !specs.empty(); rollback.cancelar(); }
+          }
         }
       } }
     }
     if (err.presente) return emitirError(env, err);
-    napi_value fnArr = nullptr; napi_create_array_with_length(env, fnsOut.size(), &fnArr);
-    for (size_t i = 0; i < fnsOut.size(); i++) { napi_value item = makeObj(env); setStr(env, item, "nombre", fnsOut[i].first); setNum(env, item, "fnId", static_cast<double>(fnsOut[i].second)); napi_set_element(env, fnArr, static_cast<uint32_t>(i), item); }
-    napi_value o = okObj(env); setNum(env, o, "modId", static_cast<double>(modId)); napi_set_named_property(env, o, "funciones", fnArr); return o;
-  } catch (...) { return errLit(env, -3, "EXCEPCION_NATIVA", "excepcion en cargarPtx"); }
+    // Respuesta fuera de g_mutex. Si algo falla o lanza aqui, el modulo se revierte por completo.
+    napi_value resp = nullptr; bool respOk = false;
+    try {
+      napi_value fnArr = nullptr;
+      if (napi_create_array_with_length(env, specs.size(), &fnArr) == napi_ok && fnArr != nullptr) {
+        respOk = true;
+        for (size_t i = 0; i < specs.size() && respOk; i++) { napi_value item = makeObj(env); if (item == nullptr) { respOk = false; break; } setStr(env, item, "nombre", specs[i].nombre); setNum(env, item, "fnId", static_cast<double>(fnIds[i])); if (napi_set_element(env, fnArr, static_cast<uint32_t>(i), item) != napi_ok) respOk = false; }
+        if (respOk) { napi_value o = okObj(env); if (o == nullptr) respOk = false; else { setNum(env, o, "modId", static_cast<double>(modId)); setBool(env, o, "abiDriver", abiDriver); if (napi_set_named_property(env, o, "funciones", fnArr) != napi_ok) respOk = false; else resp = o; } }
+      }
+    } catch (...) { respOk = false; }
+    { bool pend = false; napi_is_exception_pending(env, &pend); if (pend) { napi_value ex = nullptr; napi_get_and_clear_last_exception(env, &ex); respOk = false; } }
+    if (!respOk || resp == nullptr) { { std::lock_guard<std::mutex> lock(g_mutex); deshacerModuloLocked(modConfirmado, fnsConfirmadas); } return errLit(env, -3, "EXCEPCION_NATIVA", "no se pudo construir la respuesta de cargarPtx; modulo revertido"); }
+    return resp;
+  } catch (...) {
+    if (modConfirmado != 0) { try { std::lock_guard<std::mutex> lock(g_mutex); deshacerModuloLocked(modConfirmado, fnsConfirmadas); } catch (...) {} }
+    return errLit(env, -3, "EXCEPCION_NATIVA", "excepcion en cargarPtx");
+  }
 }
 napi_value fnDescargarModulo(napi_env env, napi_callback_info info) {
   try {
@@ -819,8 +944,8 @@ napi_value fnAutoprueba(napi_env env, napi_callback_info info) {
 }  // namespace
 #define EXPORT_FN(name, fn) do { napi_value f = nullptr; napi_create_function(env, name, NAPI_AUTO_LENGTH, fn, nullptr, &f); napi_set_named_property(env, exports, name, f); } while (0)
 napi_value initAddon(napi_env env, napi_value exports) {
-  capturarGetterSab(env);
-  napi_add_env_cleanup_hook(env, cleanupEnv, static_cast<void*>(env));
+  if (!verificarPuenteV8(env)) g_puenteV8Roto.store(true);
+  node::AddEnvironmentCleanupHook(v8::Isolate::GetCurrent(), cleanupEnv, static_cast<void*>(env));
   EXPORT_FN("disponible", fnDisponible); EXPORT_FN("listarDispositivos", fnListar); EXPORT_FN("abrirDispositivo", fnAbrir); EXPORT_FN("cerrarDispositivo", fnCerrar);
   EXPORT_FN("alineacionSab", fnAlineacionSab); EXPORT_FN("registrarHost", fnRegistrarHost); EXPORT_FN("desregistrarHost", fnDesregistrarHost);
   EXPORT_FN("asignarVram", fnAsignarVram); EXPORT_FN("liberarVram", fnLiberarVram); EXPORT_FN("crearStream", fnCrearStream); EXPORT_FN("destruirStream", fnDestruirStream);

@@ -51,6 +51,8 @@ export interface AddonCrudo {
   destruirEvento(evId: number): Resultado;
   cargarPtx(devId: number, ptx: string, funciones: FuncionSpec[]): Resultado<{
     modId: number; funciones: { nombre: string; fnId: number }[];
+    /** true si el driver valido la ABI con cuFuncGetParamInfo (ademas del PTX). */
+    abiDriver: boolean;
   }>;
   descargarModulo(modId: number): Resultado;
   copiarHtoDAsync(devId: number, vramId: number, vramOffset: number, regId: number, hostOffset: number, bytes: number, streamId: number): Resultado;

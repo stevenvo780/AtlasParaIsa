@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CosteGpu, disponible, DispositivoGpu, listarDispositivos,
+  cargarAddon, CosteGpu, disponible, DispositivoGpu, listarDispositivos, type AddonCrudo,
 } from '../src/world/gpu-nativo/index.js';
 
 function avanzarDespachosCpu(coste: CosteGpu, n: number): void {
@@ -203,4 +203,102 @@ test('dispositivo: asignar VRAM imposible (OOM) devuelve estructurado sin lanzar
     // asignarVram clasico sigue lanzando de forma controlada (mensaje GPU)
     assert.throws(() => dev.asignarVram(1024 * 1024 * 1024 * 1024), /GPU/);
   } finally { dev.cerrar(); }
+});
+
+test('V32-cierre coste: el conteo de despachos CPU tiene una sola via y rearma exactamente a 64, 128 y 256 (nunca a 32)', () => {
+  const coste = new CosteGpu();
+  // No existe un segundo metodo que cuente el mismo contador (antes observarDespachoCpu duplicaba el conteo).
+  assert.equal((coste as unknown as Record<string, unknown>).observarDespachoCpu, undefined);
+  coste.observarCpu(3.0, 128);
+  assert.equal(coste.usarGpu(128), true);
+  coste.observarErrorGpu('cesion inicial');
+  for (let i = 1; i <= 63; i++) {
+    coste.observarCpu(3.0, 128);
+    assert.equal(coste.despachosDesdeCesion, i);
+    assert.equal(coste.cedido, true, `a ${i} despachos aun cedido (rearmar a 32 seria un error)`);
+    assert.equal(coste.sondeando, false);
+  }
+  coste.observarCpu(3.0, 128);
+  assert.equal(coste.sondeando, true); assert.equal(coste.cedido, false);
+  // Una medida invalida no entra en la EMA pero el despacho cuenta una vez.
+  const coste2 = new CosteGpu();
+  coste2.observarCpu(3.0, 128); coste2.usarGpu(128); coste2.observarErrorGpu('x');
+  const ema = coste2.emaCpuMs;
+  coste2.observarCpu(Number.NaN, 128);
+  assert.equal(coste2.despachosDesdeCesion, 1); assert.equal(coste2.emaCpuMs, ema);
+  // Sonda fallida: backoff 128; segunda fallida: 256.
+  assert.equal(coste.usarGpu(128), true);
+  coste.observarErrorGpu('sonda fallida 1');
+  for (let i = 1; i <= 127; i++) { coste.observarCpu(3.0, 128); assert.equal(coste.cedido, true, `128: a ${i}`); }
+  coste.observarCpu(3.0, 128);
+  assert.equal(coste.sondeando, true);
+  assert.equal(coste.usarGpu(128), true);
+  coste.observarErrorGpu('sonda fallida 2');
+  for (let i = 1; i <= 255; i++) { coste.observarCpu(3.0, 128); assert.equal(coste.cedido, true, `256: a ${i}`); }
+  coste.observarCpu(3.0, 128);
+  assert.equal(coste.sondeando, true);
+});
+
+test('V32-cierre coste: un resultado de GPU sin sonda en vuelo se ignora (ni rearma ni cede ni cambia el backoff)', () => {
+  const coste = new CosteGpu();
+  coste.observarCpu(3.0, 128); assert.equal(coste.usarGpu(128), true);
+  coste.observarErrorGpu('fallo');
+  // Cedido (sin sonda): observarGpu/observarEsperaGpu no deben reactivar nada.
+  coste.observarGpu(0.1); coste.observarEsperaGpu(0.1);
+  assert.equal(coste.cedido, true); assert.equal(coste.activo, false); assert.equal(coste.sondeando, false);
+  for (let i = 0; i < 64; i++) coste.observarCpu(3.0, 128);
+  // Sondeando, pero usarGpu() aun no concedio la sonda: sondaEnVuelo === false.
+  assert.equal(coste.sondeando, true); assert.equal(coste.sondaEnVuelo, false);
+  coste.observarGpu(0.1);
+  assert.equal(coste.sondeando, true, 'una sonda que nunca se lanzo no rearma');
+  assert.equal(coste.activo, false); assert.equal(coste.cedido, false);
+  coste.observarGpu(99);
+  assert.equal(coste.sondeando, true, 'ni cede por una espera de una sonda inexistente');
+  // Un error sin sonda en vuelo tampoco agranda el backoff: la proxima sonda sigue a 64.
+  coste.observarErrorGpu('error ajeno a cualquier sonda');
+  assert.equal(coste.cedido, true);
+  for (let i = 1; i <= 63; i++) { coste.observarCpu(3.0, 128); assert.equal(coste.cedido, true, `a ${i}`); }
+  coste.observarCpu(3.0, 128);
+  assert.equal(coste.sondeando, true);
+  // Con la sonda realmente lanzada, su resultado si cuenta.
+  assert.equal(coste.usarGpu(128), true); assert.equal(coste.sondaEnVuelo, true);
+  coste.observarGpu(0.2);
+  assert.equal(coste.activo, true); assert.equal(coste.sondeando, false); assert.equal(coste.cedido, false);
+});
+
+test('V32-cierre dispositivo: asignarVramSegura devuelve { ok:false } aunque el callback OOM o el coste lancen', (t) => {
+  const addon = cargarAddon();
+  if (addon === null) { t.skip('addon no compilado'); return; }
+  const crudo = addon as AddonCrudo & Record<string, unknown>;
+  const orig = { abrir: crudo.abrirDispositivo, asignar: crudo.asignarVram, cerrar: crudo.cerrarDispositivo };
+  // Addon parcheado: ni una sola llamada al driver real, cero VRAM.
+  crudo.abrirDispositivo = () => ({ ok: true, devId: 424242, indice: 0, vramLibre: 1 << 30, vramTotal: 1 << 30 });
+  crudo.asignarVram = () => ({ ok: false, codigo: 2, nombre: 'CUDA_ERROR_OUT_OF_MEMORY', mensaje: 'oom simulado' });
+  crudo.cerrarDispositivo = () => ({ ok: true });
+  try {
+    let invocaciones = 0;
+    const coste = new CosteGpu(); coste.observarCpu(3.0, 128); assert.equal(coste.usarGpu(128), true);
+    const ap1 = DispositivoGpu.abrir(0, { coste, alCederPorOom: () => { invocaciones++; throw new Error('callback roto'); } });
+    assert.ok(ap1.ok);
+    const r1 = ap1.dispositivo.asignarVramSegura(1024);
+    assert.equal(r1.ok, false); if (!r1.ok) assert.equal(r1.error.nombre, 'CUDA_ERROR_OUT_OF_MEMORY');
+    assert.equal(invocaciones, 1, 'el callback se invoco');
+    assert.equal(coste.cedido, true, 'y el coste cedio igualmente antes de que el callback lanzara');
+    assert.equal(ap1.dispositivo.cerrar(), true);
+    // El propio controlador de coste lanza: el callback sigue avisado y el resultado sigue estructurado.
+    let avisos = 0;
+    const costeRoto = { observarErrorGpu: () => { throw new Error('coste roto'); } } as unknown as CosteGpu;
+    const ap2 = DispositivoGpu.abrir(0, { coste: costeRoto, alCederPorOom: () => { avisos++; } });
+    assert.ok(ap2.ok);
+    const r2 = ap2.dispositivo.asignarVramSegura(1024);
+    assert.equal(r2.ok, false); assert.equal(avisos, 1);
+    assert.throws(() => ap2.dispositivo.asignarVram(1024), /GPU CUDA_ERROR_OUT_OF_MEMORY/);
+    assert.equal(ap2.dispositivo.cerrar(), true);
+    // Tambien en la apertura: un OOM al abrir con callbacks rotos no lanza.
+    crudo.abrirDispositivo = () => ({ ok: false, codigo: 2, nombre: 'CUDA_ERROR_OUT_OF_MEMORY', mensaje: 'oom al abrir' });
+    const ap3 = DispositivoGpu.abrir(0, { coste: costeRoto, alCederPorOom: () => { throw new Error('otro callback roto'); } });
+    assert.equal(ap3.ok, false);
+  } finally {
+    crudo.abrirDispositivo = orig.abrir; crudo.asignarVram = orig.asignar; crudo.cerrarDispositivo = orig.cerrar;
+  }
 });

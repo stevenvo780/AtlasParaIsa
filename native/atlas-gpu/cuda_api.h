@@ -23,6 +23,7 @@ using CUdeviceptr = unsigned long long;
 using CUdevice_attribute = int;
 
 inline constexpr CUresult CUDA_SUCCESS = 0;
+inline constexpr CUresult CUDA_ERROR_INVALID_VALUE = 1;
 inline constexpr CUresult CUDA_ERROR_OUT_OF_MEMORY = 2;
 inline constexpr CUresult CUDA_ERROR_NOT_READY = 600;
 inline constexpr unsigned int CU_MEMHOSTREGISTER_PORTABLE = 0x01u;
@@ -67,6 +68,8 @@ struct CudaApi {
   CUresult (*cuEventRecord)(CUevent, CUstream) = nullptr;
   CUresult (*cuEventSynchronize)(CUevent) = nullptr;
   CUresult (*cuEventQuery)(CUevent) = nullptr;
+  // Opcional (CUDA >= 12.4): metadatos reales de parametros del kernel.
+  CUresult (*cuFuncGetParamInfo)(CUfunction, size_t, size_t*, size_t*) = nullptr;
   CUresult (*cuGetErrorName)(CUresult, const char**) = nullptr;
   CUresult (*cuGetErrorString)(CUresult, const char**) = nullptr;
 
@@ -124,6 +127,8 @@ struct CudaApi {
     ok = sym(cuEventRecord, "cuEventRecord") && ok;
     ok = sym(cuEventSynchronize, "cuEventSynchronize") && ok;
     ok = sym(cuEventQuery, "cuEventQuery") && ok;
+    // Simbolo opcional: su ausencia NO invalida la carga (driver antiguo o simulado).
+    sym(cuFuncGetParamInfo, "cuFuncGetParamInfo");
     ok = sym(cuGetErrorName, "cuGetErrorName") && ok;
     ok = sym(cuGetErrorString, "cuGetErrorString") && ok;
     if (!ok) {

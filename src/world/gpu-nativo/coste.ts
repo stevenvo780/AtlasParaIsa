@@ -4,9 +4,11 @@
 // p99 de espera supera el umbral o si el dispositivo devuelve error.
 // Tras ceder, programa sonda automatica espaciada por despachos CPU
 // con backoff 64,128,256... sin depender de reprobar() manual.
-// Cada despacho CPU se cuenta una sola vez, solo en observarCpu();
-// usarGpu() solo decide y nunca cuenta. Al vencer el backoff se
-// admite una unica sonda en vuelo hasta observar su resultado.
+// Cada despacho CPU se cuenta UNA sola vez y por UNA sola via:
+// observarCpu() (no existe otro metodo que incremente ese contador);
+// usarGpu() solo decide y nunca cuenta. Al vencer el backoff (64, 128,
+// 256 despachos, nunca 32) se admite una unica sonda en vuelo, y el
+// resultado de una sonda que nunca se lanzo se ignora.
 
 export interface OpcionesCoste {
   umbralActivacionMs?: number;
@@ -61,14 +63,14 @@ export class CosteGpu {
   get despachosDesdeCesion(): number { return this.#despachosDesdeCesion; }
   get proximaSondaEn(): number { const b = this.#op.backoffDespachos[Math.min(this.#indiceBackoff, this.#op.backoffDespachos.length - 1)] ?? 256; return Math.max(0, b - this.#despachosDesdeCesion); }
 
+  /** Via UNICA de conteo: cada llamada es un despacho CPU. Una medida invalida no entra en la EMA pero el despacho cuenta. */
   observarCpu(msCpu: number, lote: number): void {
-    if (!Number.isFinite(msCpu) || msCpu < 0) return;
-    this.#emaCpuMs = this.#emaCpuMs === null ? msCpu : (1 - this.#op.alfaEma) * this.#emaCpuMs + this.#op.alfaEma * msCpu;
+    if (Number.isFinite(msCpu) && msCpu >= 0) {
+      this.#emaCpuMs = this.#emaCpuMs === null ? msCpu : (1 - this.#op.alfaEma) * this.#emaCpuMs + this.#op.alfaEma * msCpu;
+    }
     void lote;
     if (this.#cedido) this.#contarDespachoCpu();
   }
-  /** Alias explicito de observacion de despacho; observarCpu es la via canonica. */
-  observarDespachoCpu(): void { if (this.#cedido) this.#contarDespachoCpu(); }
   #contarDespachoCpu(): void {
     this.#despachosDesdeCesion++;
     const umbral = this.#op.backoffDespachos[Math.min(this.#indiceBackoff, this.#op.backoffDespachos.length - 1)] ?? 256;
@@ -105,6 +107,8 @@ export class CosteGpu {
   observarEsperaGpu(msEspera: number): void {
     if (!Number.isFinite(msEspera)) return;
     if (this.#sondeando) {
+      // Una sonda que nunca se lanzo (usarGpu no la concedio) no puede aportar resultado alguno.
+      if (!this.#sondaEnVuelo) return;
       if (msEspera > this.#op.umbralP99Ms) { this.#ceder(`sonda fallida: espera ${msEspera.toFixed(3)} ms`, true); return; }
       this.#sondeando = false; this.#sondaEnVuelo = false; this.#activo = true; this.#motivoCesion = null; this.#indiceBackoff = 0; this.#despachosDesdeCesion = 0; this.#esperas = []; this.#despachos = 0;
       return;
@@ -117,7 +121,7 @@ export class CosteGpu {
   }
   observarGpu(msEspera: number): void { this.observarEsperaGpu(msEspera); }
 
-  observarErrorGpu(mensaje: string): void { this.#ceder(`error del dispositivo: ${mensaje}`, this.#sondeando); }
+  observarErrorGpu(mensaje: string): void { this.#ceder(`error del dispositivo: ${mensaje}`, this.#sondeando && this.#sondaEnVuelo); }
   registrarFallo(mensaje: string): void { this.observarErrorGpu(mensaje); }
 
   #ceder(motivo: string, eraSonda: boolean): void {

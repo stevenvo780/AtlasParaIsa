@@ -145,11 +145,14 @@ else {
 }
 `;
 }
+// Instala SUS listeners al llamarla (no al await): se pueden crear varias antes de esperar ninguna.
 function esperarMensaje(worker: Worker, pred: (m: unknown) => boolean): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const onMsg = (m: any) => { if (pred(m)) { worker.off('message', onMsg); resolve(m); } };
-    worker.on('message', onMsg); worker.once('error', reject);
+    const limpiar = () => { worker.off('message', onMsg); worker.off('error', onErr); worker.off('exit', onExit); };
+    const onMsg = (m: unknown) => { if (pred(m)) { limpiar(); resolve(m); } };
+    const onErr = (e: unknown) => { limpiar(); reject(e); };
+    const onExit = (code: number) => { limpiar(); reject(new Error(`el worker salio (${code}) antes del mensaje esperado`)); };
+    worker.on('message', onMsg); worker.on('error', onErr); worker.on('exit', onExit);
   });
 }
 
@@ -158,20 +161,28 @@ test('2 Workers concurrentes: al salir uno, el otro y el principal quedan intact
   const addon = cargarAddon()!;
   const apertura = DispositivoGpu.abrir(0); assert.ok(apertura.ok);
   const devMain = apertura.dispositivo;
-  const streamMain = devMain.crearStream(); const evMain = devMain.crearEvento();
-  devMain.grabarEvento(evMain, streamMain);
-  const sabA = new SharedArrayBuffer(4096 + 8192); const sabB = new SharedArrayBuffer(4096 + 8192);
-  const wA = new Worker(codigoWorkerGpu(), { eval: true, workerData: { rutaAddon: RUTA_ADDON, sab: sabA } });
-  const wB = new Worker(codigoWorkerGpu(), { eval: true, workerData: { rutaAddon: RUTA_ADDON, sab: sabB } });
+  const workers: Worker[] = [];
+  const erroresWorker: unknown[] = [];
   try {
-    const infoA = await esperarMensaje(wA, (m) => (m as { listo?: boolean }).listo === true || 'error' in (m as object)) as { devId: number; streamId: number; evId: number; regId: number; offset: number; error?: string };
-    const infoB = await esperarMensaje(wB, (m) => (m as { listo?: boolean }).listo === true || 'error' in (m as object)) as typeof infoA;
+    const streamMain = devMain.crearStream(); const evMain = devMain.crearEvento();
+    devMain.grabarEvento(evMain, streamMain);
+    const sabA = new SharedArrayBuffer(4096 + 8192); const sabB = new SharedArrayBuffer(4096 + 8192);
+    const wA = new Worker(codigoWorkerGpu(), { eval: true, workerData: { rutaAddon: RUTA_ADDON, sab: sabA } });
+    workers.push(wA);
+    const wB = new Worker(codigoWorkerGpu(), { eval: true, workerData: { rutaAddon: RUTA_ADDON, sab: sabB } });
+    workers.push(wB);
+    for (const w of workers) w.on('error', (e) => { erroresWorker.push(e); });
+    type Info = { devId: number; streamId: number; evId: number; regId: number; offset: number; error?: string };
+    const listo = (m: unknown) => (m as { listo?: boolean }).listo === true || 'error' in (m as object);
+    // Los listeners de AMBOS workers quedan instalados antes de esperar cualquiera de los dos mensajes.
+    const promA = esperarMensaje(wA, listo); const promB = esperarMensaje(wB, listo);
+    const [infoA, infoB] = (await Promise.all([promA, promB])) as [Info, Info];
     assert.ok(!infoA.error, infoA.error); assert.ok(!infoB.error, infoB.error);
     // Desde el principal, handles ajenos (otro env) = HANDLE_AJENO
     const ajeno = addon.consultarEvento(infoA.devId, infoA.evId);
     assert.equal(ajeno.ok, false); if (!ajeno.ok) assert.equal(ajeno.nombre, 'HANDLE_AJENO');
+    // terminate() resuelve en 'exit', y los hooks de cierre del Environment corren ANTES: sin dormir.
     await wA.terminate();
-    await new Promise((r) => setTimeout(r, 300));
     // El Worker B sigue intacto en su propio env
     const promVerifica = esperarMensaje(wB, (m) => (m as { verifica?: boolean }).verifica === true);
     wB.postMessage('verifica');
@@ -185,93 +196,163 @@ test('2 Workers concurrentes: al salir uno, el otro y el principal quedan intact
     const reReg = addon.registrarHost(sabA, offA.offset, 4096, devMain.devId);
     assert.ok(reReg.ok, JSON.stringify(reReg));
     if (reReg.ok) assert.ok(addon.desregistrarHost(reReg.regId).ok);
-  } finally { await wB.terminate(); devMain.cerrar(); }
+    assert.deepEqual(erroresWorker, []);
+  } finally {
+    await Promise.allSettled(workers.map((w) => w.terminate()));
+    devMain.cerrar();
+  }
 });
 
-test('residencia: no confirma version antes de completar el evento y libera el bufer al confirmar', () => {
-  let eventoListo = false; let vramSeq = 100; const copias: number[] = [];
-  const fakeDisp = {
+// ---- Residencia: eventos reales del dispositivo, ticket privado y token congelado ----
+interface EventoFake { streamId: number | null; completo: boolean }
+function dispositivoFalso(opciones: { esperaCompleta?: boolean; esperaLanza?: boolean; grabarLanza?: boolean; sincLanza?: boolean } = {}) {
+  const eventos = new Map<number, EventoFake>(); const traza: string[] = [];
+  let vramSeq = 100; let evSeq = 500;
+  const disp = {
     asignarVramSegura: (b: number) => ({ ok: true as const, vramId: vramSeq++, bytes: b }),
-    copiarHtoD: (_v: number, _o: number, _r: number, _h: number, bytes: number) => { copias.push(bytes); },
-    consultarEvento: (_ev: number) => eventoListo,
+    copiarHtoD: (_v: number, _o: number, _r: number, _h: number, bytes: number, streamId: number) => { traza.push(`copiar:${bytes}@${streamId}`); },
+    crearEvento: () => { const id = evSeq++; eventos.set(id, { streamId: null, completo: false }); traza.push(`crear:${id}`); return id; },
+    grabarEvento: (evId: number, streamId = 0) => { if (opciones.grabarLanza) throw new Error('grabar fallo'); const e = eventos.get(evId)!; e.streamId = streamId; e.completo = false; traza.push(`grabar:${evId}@${streamId}`); },
+    consultarEvento: (evId: number) => { traza.push(`consultar:${evId}`); return eventos.get(evId)!.completo; },
+    esperarEvento: (evId: number) => { traza.push(`esperar:${evId}`); if (opciones.esperaLanza) throw new Error('esperar fallo'); if (opciones.esperaCompleta) eventos.get(evId)!.completo = true; },
+    sincronizarStream: (_s: number) => { traza.push('sincronizar'); if (opciones.sincLanza) throw new Error('sync fallo'); },
     liberarVram: (_id: number) => true,
-  } as unknown as TipoDispositivo;
-  const residencia = new ResidenciaVram(fakeDisp);
+  };
+  return { disp: disp as unknown as TipoDispositivo, eventos, traza };
+}
+const stagingFalso = () => ({
+  regId: 77, bytesPorBufer: 4096,
+  vista: (_b: 0 | 1) => new Uint8Array(new ArrayBuffer(4096)),
+  offsetEnRegistro: (b: 0 | 1, o = 0) => b * 4096 + o,
+}) as never;
+
+test('residencia: graba el evento en el MISMO stream de la copia y no publica hasta que CUDA lo completa', () => {
+  const { disp, eventos, traza } = dispositivoFalso();
+  const residencia = new ResidenciaVram(disp);
   residencia.definirTabla('t', 8);
-  const stagingFake = {
-    regId: 77, bytesPorBufer: 4096,
-    vista: (_b: 0 | 1) => new Uint8Array(new ArrayBuffer(4096)),
-    offsetEnRegistro: (b: 0 | 1, o = 0) => b * 4096 + o,
-  } as never;
   const datos = new Uint8Array(8).fill(7);
-  const r = residencia.subirSiSucia('t', 5, datos, stagingFake, 0, 0);
-  assert.equal(r.subida, true); assert.equal(r.pendiente, true);
+  const r = residencia.subirSiSucia('t', 5, datos, stagingFalso(), 0, 3);
+  assert.equal(r.subida, true); assert.equal(r.pendiente, true); assert.ok(r.ticket);
+  // Orden y stream: copia y luego evento grabado, ambos en el stream 3.
+  const iCopia = traza.indexOf('copiar:8@3'); const iGraba = traza.findIndex((x) => x.startsWith('grabar:'));
+  assert.ok(iCopia >= 0 && iGraba > iCopia, traza.join(','));
+  assert.match(traza[iGraba]!, /@3$/);
+  const info = residencia.inspeccionar(r.ticket!)!;
+  assert.equal(info.stagingSlot, 0); assert.equal(info.streamId, 3); assert.equal(info.tabla, 't');
+  assert.deepEqual(info.rango, { inicio: 0, fin: 8 });
+  assert.equal([...eventos.values()].filter((e) => e.streamId === 3).length, 1);
+  // El evento aun no completo: ni version ni slot cambian.
+  assert.equal(residencia.confirmar(r.ticket!), false);
   assert.equal(residencia.tabla('t').versionSubida, -1);
   assert.equal(residencia.estaSucia('t', 5), true);
   assert.equal(residencia.buferOcupado(0), true);
-  const segunda = residencia.subirSiSucia('t', 6, datos, stagingFake, 1, 0);
-  assert.equal(segunda.subida, false);
-  if ('ok' in segunda) { assert.equal(segunda.ok, false); assert.equal(segunda.nombre, 'SUBIDA_PENDIENTE'); }
-  assert.equal(residencia.confirmarConEvento(r.ticket!, 999), false);
-  assert.equal(residencia.tabla('t').versionSubida, -1);
-  eventoListo = true;
-  assert.equal(residencia.confirmarConEvento(r.ticket!, 999), true);
+  const segunda = residencia.subirSiSucia('t', 6, datos, stagingFalso(), 1, 3);
+  assert.equal(segunda.subida, false); assert.equal(segunda.ok, false); assert.equal(segunda.nombre, 'SUBIDA_PENDIENTE');
+  // CUDA completa el evento real: ahora si se publica y se libera el slot.
+  for (const e of eventos.values()) e.completo = true;
+  assert.equal(residencia.confirmar(r.ticket!), true);
   assert.equal(residencia.tabla('t').versionSubida, 5);
   assert.equal(residencia.estaSucia('t', 5), false);
   assert.equal(residencia.buferOcupado(0), false);
-  // subida limpia no copia
-  assert.deepEqual(residencia.subirSiSucia('t', 5, datos, stagingFake, 0, 0), { subida: false, bytes: 0 });
-  assert.equal(copias.length, 1);
+  assert.equal(residencia.confirmar(r.ticket!), false, 'un ticket confirmado no se reutiliza');
+  assert.deepEqual(residencia.subirSiSucia('t', 5, datos, stagingFalso(), 0, 3), { subida: false, bytes: 0 });
+  assert.equal(traza.filter((x) => x.startsWith('copiar:')).length, 1);
+});
+
+test('residencia: el token es opaco y congelado; ni mutarlo, clonarlo ni forjarlo publica la version', () => {
+  const { disp, eventos } = dispositivoFalso();
+  const residencia = new ResidenciaVram(disp);
+  residencia.definirTabla('m', 8);
+  const r = residencia.subirSiSucia('m', 7, new Uint8Array(8), stagingFalso(), 0, 0);
+  const token = r.ticket!;
+  assert.equal(Object.isFrozen(token), true);
+  assert.deepEqual(Object.keys(token), ['id']);
+  assert.equal(typeof token.id, 'symbol');
+  // Imposible mutar el token ni inyectarle un evento posterior.
+  assert.throws(() => { (token as unknown as Record<string, unknown>).evId = 999; }, TypeError);
+  assert.throws(() => { (token as unknown as Record<string, unknown>).id = Symbol('otro'); }, TypeError);
+  assert.throws(() => { delete (token as unknown as Record<string, unknown>).id; }, TypeError);
+  // El evento ligado completo; clones y falsificaciones siguen sin valer.
+  for (const e of eventos.values()) e.completo = true;
+  assert.equal(residencia.confirmar({ ...token }), false, 'un clon con el mismo symbol no es el token emitido');
+  assert.equal(residencia.confirmar({ id: Symbol('forjado') }), false);
+  assert.equal(residencia.confirmar(null as never), false);
+  assert.equal(residencia.confirmar('m' as never), false, 'ya no se confirma por nombre de tabla');
+  assert.equal(residencia.tabla('m').versionSubida, -1);
+  assert.equal(residencia.buferOcupado(0), true);
+  assert.ok(!('evId' in residencia.inspeccionar(token)!), 'la vista de diagnostico no expone el evento');
+  assert.equal(residencia.confirmar(token), true);
+  assert.equal(residencia.tabla('m').versionSubida, 7);
+  assert.equal(residencia.inspeccionar(token), null);
+  // Ya no existe API publica para ligar un evId ajeno.
+  for (const metodo of ['confirmarConEvento', 'confirmarSubida', 'confirmarEvento', 'registrarSubidaPendiente']) {
+    assert.equal((residencia as unknown as Record<string, unknown>)[metodo], undefined, metodo);
+  }
+});
+
+test('residencia: esperarYConfirmar solo publica si el evento ligado completo de verdad', () => {
+  // La espera "vuelve" pero CUDA sigue sin dar el evento por completado: no se publica.
+  const a = dispositivoFalso({ esperaCompleta: false });
+  const resA = new ResidenciaVram(a.disp); resA.definirTabla('e', 8);
+  const tA = resA.subirSiSucia('e', 3, new Uint8Array(8), stagingFalso(), 1, 0).ticket!;
+  assert.equal(resA.esperarYConfirmar(tA), false);
+  assert.equal(resA.tabla('e').versionSubida, -1); assert.equal(resA.buferOcupado(1), true);
+  // Una espera que lanza tampoco publica.
+  const b = dispositivoFalso({ esperaLanza: true });
+  const resB = new ResidenciaVram(b.disp); resB.definirTabla('e', 8);
+  const tB = resB.subirSiSucia('e', 3, new Uint8Array(8), stagingFalso(), 1, 0).ticket!;
+  assert.equal(resB.esperarYConfirmar(tB), false);
+  assert.equal(resB.tabla('e').versionSubida, -1);
+  // Con el evento completado tras esperar, publica y libera el slot.
+  const c = dispositivoFalso({ esperaCompleta: true });
+  const resC = new ResidenciaVram(c.disp); resC.definirTabla('e', 8);
+  const tC = resC.subirSiSucia('e', 3, new Uint8Array(8), stagingFalso(), 1, 0).ticket!;
+  assert.equal(resC.esperarYConfirmar(tC), true);
+  assert.equal(resC.tabla('e').versionSubida, 3); assert.equal(resC.buferOcupado(1), false);
+  // El evento se recicla (no se crea otro) en la siguiente subida de la misma residencia.
+  resC.subirSiSucia('e', 4, new Uint8Array(8), stagingFalso(), 0, 0);
+  assert.equal(c.traza.filter((x) => x.startsWith('crear:')).length, 1);
+});
+
+test('residencia: si no se puede grabar el evento tras encolar la copia, drena el stream o envenena el slot', () => {
+  const a = dispositivoFalso({ grabarLanza: true });
+  const resA = new ResidenciaVram(a.disp); resA.definirTabla('g', 8);
+  assert.throws(() => resA.subirSiSucia('g', 1, new Uint8Array(8), stagingFalso(), 0, 2), /grabar fallo/);
+  assert.ok(a.traza.includes('sincronizar'));
+  assert.equal(resA.buferOcupado(0), false); assert.equal(resA.ticketPendiente('g'), null);
+  assert.equal(resA.tabla('g').versionSubida, -1);
+  const b = dispositivoFalso({ grabarLanza: true, sincLanza: true });
+  const resB = new ResidenciaVram(b.disp); resB.definirTabla('g', 8);
+  assert.throws(() => resB.subirSiSucia('g', 1, new Uint8Array(8), stagingFalso(), 0, 2), /grabar fallo/);
+  assert.equal(resB.buferOcupado(0), true, 'sin poder acotar la copia el slot no se reutiliza');
+  assert.equal(resB.tabla('g').versionSubida, -1);
 });
 
 test('residencia: subida parcial nunca marca la version como vigente y registra rango sucio', () => {
-  const fakeDisp = {
-    asignarVramSegura: (b: number) => ({ ok: true as const, vramId: 55, bytes: b }),
-    copiarHtoD: () => undefined,
-    consultarEvento: () => true,
-    liberarVram: () => true,
-  } as unknown as TipoDispositivo;
-  const residencia = new ResidenciaVram(fakeDisp);
+  const { disp, eventos } = dispositivoFalso();
+  const residencia = new ResidenciaVram(disp);
   residencia.definirTabla('p', 16);
-  const stagingFake = { regId: 78, bytesPorBufer: 4096, vista: () => new Uint8Array(new ArrayBuffer(4096)), offsetEnRegistro: (b: 0 | 1, o = 0) => b * 4096 + o } as never;
-  const r = residencia.subirSiSucia('p', 9, new Uint8Array(4), stagingFake, 1, 0);
-  assert.ok(r.ticket); assert.equal(r.ticket!.completa, false);
-  assert.equal(residencia.confirmar(r.ticket!, true), true);
+  const r = residencia.subirSiSucia('p', 9, new Uint8Array(4), stagingFalso(), 1, 0);
+  assert.ok(r.ticket); assert.equal(residencia.inspeccionar(r.ticket!)!.completa, false);
+  for (const e of eventos.values()) e.completo = true;
+  assert.equal(residencia.confirmar(r.ticket!), true);
   assert.equal(residencia.tabla('p').versionSubida, -1);
   assert.deepEqual(residencia.tabla('p').rangosSuciosPendientes, [{ inicio: 4, fin: 16 }]);
 });
 
-test('V32-final residencia: segunda subida en la misma tabla se rechaza y confirmar exige ticket y evento exactos', () => {
-  const eventosListos = new Set<number>([41]);
-  const fakeDisp = {
-    asignarVramSegura: (b: number) => ({ ok: true as const, vramId: 900, bytes: b }),
-    copiarHtoD: () => undefined,
-    consultarEvento: (ev: number) => eventosListos.has(ev),
-    liberarVram: () => true,
-  } as unknown as TipoDispositivo;
-  const residencia = new ResidenciaVram(fakeDisp);
-  residencia.definirTabla('m', 8);
-  const stagingFake = { regId: 88, bytesPorBufer: 4096, vista: () => new Uint8Array(new ArrayBuffer(4096)), offsetEnRegistro: (b: 0 | 1, o = 0) => b * 4096 + o } as never;
-  const datos = new Uint8Array(8).fill(3);
-  const r1 = residencia.subirSiSucia('m', 7, datos, stagingFake, 0, 0, 41);
-  assert.equal(r1.subida, true); assert.ok(r1.ticket);
-  assert.equal(r1.ticket!.tabla, 'm'); assert.equal(r1.ticket!.stagingSlot, 0); assert.equal(r1.ticket!.evId, 41);
-  assert.deepEqual(r1.ticket!.rango, { inicio: 0, fin: 8 });
-  const r2 = residencia.subirSiSucia('m', 8, datos, stagingFake, 1, 0, 41);
-  assert.equal(r2.subida, false); assert.equal(r2.ok, false); assert.equal(r2.nombre, 'SUBIDA_PENDIENTE');
-  const ticketFalso = { ...r1.ticket!, id: 9999 };
-  assert.equal(residencia.confirmar(ticketFalso, true), false);
-  assert.equal(residencia.tabla('m').versionSubida, -1);
-  assert.equal(residencia.buferOcupado(0), true);
-  assert.equal(residencia.confirmarConEvento(r1.ticket!, 42), false);
-  assert.equal(residencia.tabla('m').versionSubida, -1);
-  assert.equal(residencia.confirmarSubida(r1.ticket!, 41), true);
-  assert.equal(residencia.tabla('m').versionSubida, 7);
-  assert.equal(residencia.buferOcupado(0), false);
-  const r3 = residencia.subirSiSucia('m', 8, datos, stagingFake, 1, 0, 41);
-  assert.equal(r3.subida, true);
-  assert.equal(residencia.confirmarConEvento(r3.ticket!, 41), true);
-  assert.equal(residencia.tabla('m').versionSubida, 8);
+test('residencia: liberar una tabla con subida pendiente espera su evento y conserva la tabla si falla', () => {
+  const a = dispositivoFalso({ esperaLanza: true });
+  const resA = new ResidenciaVram(a.disp); resA.definirTabla('l', 8);
+  resA.subirSiSucia('l', 1, new Uint8Array(8), stagingFalso(), 0, 0);
+  assert.equal(resA.liberarTabla('l'), false);
+  assert.deepEqual(resA.nombres(), ['l']);
+  const b = dispositivoFalso({ esperaCompleta: true });
+  const resB = new ResidenciaVram(b.disp); resB.definirTabla('l', 8);
+  const tk = resB.subirSiSucia('l', 1, new Uint8Array(8), stagingFalso(), 0, 0).ticket!;
+  assert.equal(resB.liberarTabla('l'), true);
+  assert.deepEqual(resB.nombres(), []);
+  assert.equal(resB.inspeccionar(tk), null);
+  assert.equal(resB.buferOcupado(0), false);
 });
 
 test('staging y residencia: el cierre conserva handles si el addon no confirma ok:true', () => {

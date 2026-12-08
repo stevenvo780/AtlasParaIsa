@@ -341,6 +341,9 @@ export const FRACCION_MASA_MORDISCO = 0.008;
 export const TASA_PASTOREO = 4.8e-4;
 /** El pastoreo se aproxima al área de la boca: los animales pequeños procesan más hoja por kg de cuerpo. */
 export const EXPONENTE_PASTOREO = 0.625;
+/** kg de agua por kg de materia seca en forraje turgente (2:1, 67 % de humedad).
+ * El lote Vida registra sólidos y el de Suelo registra el agua de la zona radicular. */
+export const AGUA_FORRAJE_POR_SECO = 2;
 /** kg/(tick·kg^0,75): lo que bebe por tick quien está junto al agua. */
 export const TASA_BEBER = 8e-4;
 /** kg de contenido del tubo por kg de cuerpo con el tubo lleno (rumiantes ≈ 0,15; carnívoros ≈ 0,06). */

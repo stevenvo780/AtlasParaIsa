@@ -38,7 +38,19 @@ test('la sed urgente hace buscar agua por una ruta transitable incluso con hambr
   assert.equal(d.accion, 'drink');
   assert.deepEqual([d.tx, d.ty], [0, 1], 'el primer paso rodea el obstáculo');
   const sinRuta = decidir(0, { sed: 0.8, hambre: 1 }, celdas.slice(0, 3));
-  assert.equal(sinRuta.accion, 'roam', 'el agua inaccesible no retiene al animal en el obstáculo');
+  assert.equal(sinRuta.accion, 'graze', 'el agua inaccesible no impide obtener alimento');
+});
+
+test('sin agua a la vista explora hacia un bebedero recordado por suelo transitable', () => {
+  const celdas = [celda(0, 0), celda(1, 0, { humedad: 0.9 }), celda(-1, 0, { humedad: 0.1 })];
+  const d = decidir(0, { sed: 1, aguaRecordada: { x: -8, y: 0 } }, celdas);
+  assert.equal(d.accion, 'roam');
+  assert.equal(d.tx, -1);
+});
+
+test('sin una fuente visible la sed tampoco bloquea cazar una presa accesible', () => {
+  const d = decidir(5, { sed: 1, hambre: 1 }, [celda(0, 0), celda(1, 0)], [liebre]);
+  assert.equal(d.accion, 'hunt');
 });
 
 test('la sed urgente permite beber fuera del contacto con una amenaza', () => {
@@ -90,6 +102,40 @@ test('un congénere carnívoro fértil puede acercarse sin confundir a su pareja
   assert.equal(decidir(4, { hambre: 0.1, sed: 0.05, fertil: true }, celdas, [pareja]).pareja, pareja.uid);
   assert.equal(decidir(4, { hambre: 0.1, sed: 0.05, fertil: false }, celdas, [pareja]).pareja, 0);
   assert.equal(decidir(4, { hambre: 0.1, sed: 0.95, fertil: true }, celdas, [pareja]).pareja, 0);
+});
+
+test('pastorear sin charca incorpora agua del suelo al tubo y la debita cuanto por cuanto', t => {
+  const mundo = createWorld(71001, paramsDeEncender({ regimen: 'abierto', hasta: 'fauna' }));
+  const animal = mundo.animals.find(a => a.species === 'hare')!;
+  const sitio = mundo.tiles.find(t => t.terrain === 'meadow' && t.moisture > 0.5 && t.vegetation > 0.25
+    && !mundo.tiles.some(v => Math.abs(v.x - t.x) + Math.abs(v.y - t.y) <= 1
+      && (v.terrain === 'water' || (v.drinkingWater ?? 0) > 0)));
+  assert.ok(sitio);
+  Object.assign(animal, { x: sitio.x, y: sitio.y, hunger: 1, thirst: 1 });
+  mundo.animals = [animal];
+  syncFauna(mundo.tiles, mundo.animals);
+  stepWorld(mundo);
+  assert.ok(animal.cuerpo);
+  const c = ctxMateriaDe(mundo), { H2O } = sustanciasDe(c);
+  const mover = c.materia.moverParte.bind(c.materia);
+  const digestivo = animal.cuerpo.digestivo;
+  let aguaDeSuelo = 0;
+  t.mock.method(c.materia, 'moverParte', (...args: Parameters<typeof mover>) => {
+    const [origen, destino, pedido] = args;
+    if (destino !== digestivo || pedido.parte !== Parte.Agua) return mover(...args);
+    const actual = c.terreno.celda(animal.x, animal.y);
+    const local = lotesDeCelda(c, actual, { suelo: -1, agua: -1, vida: -1, aire: -1 }).suelo;
+    if (origen !== local) return mover(...args);
+    const stock = c.materia.cuantos(origen, H2O), tubo = c.materia.cuantos(destino, H2O);
+    const movido = mover(...args);
+    assert.equal(stock - c.materia.cuantos(origen, H2O), movido);
+    assert.equal(c.materia.cuantos(destino, H2O) - tubo, movido);
+    aguaDeSuelo += movido;
+    return movido;
+  });
+  for (let paso = 0; paso < 12 && aguaDeSuelo === 0; paso++) stepWorld(mundo);
+  assert.ok(aguaDeSuelo > 0);
+  assert.equal(balanceConservacion(mundo)?.ok, true);
 });
 
 test('el agua del tubo cuenta para la sed y rehidrata tejido con los mismos cuantos', () => {

@@ -4,7 +4,7 @@ import {
   type Animal, type AnimalMemory, type AnimalWorld,
 } from '../animals.js';
 import { Clase, type Consulta, type ConsultaOrganismo, type Plan, type Ref } from '../motor/contratos.js';
-import { ALFA_HABITUACION, C_MOVER, VIDA_EXPONENTE, VIDA_L0 } from '../../shared/naturaleza.js';
+import { ALFA_HABITUACION, C_MOVER, EXPONENTE_PASTOREO, TASA_PASTOREO, VIDA_EXPONENTE, VIDA_L0 } from '../../shared/naturaleza.js';
 import { primero, primerosDos } from '../orden.js';
 
 interface Point { x: number; y: number; }
@@ -288,6 +288,7 @@ export interface AgenteVisto {
 export interface CeldaVista {
   celda: number; x: number; y: number; d: number;
   comida: number;     // campo `comida` (unidades de la vista heredada)
+  humedad?: number;   // humedad del suelo visible para orientarse cuando el agua no está a la vista
   carronaJ?: number;  // energía de la carroña inspeccionada en una celda propia
   agua: number;       // agua que se puede beber estando en esta celda (la suya o la de una vecina de agua)
   habitable: boolean; // terreno de su medio (tierra o agua)
@@ -318,6 +319,9 @@ export interface YoFauna {
   saciedad?: number;
   /** Hueco en el tubo en kg, después de lo que tragó antes de decidir. */
   huecoDigestivo?: number;
+  hambreVital?: number;
+  aguaRecordada?: Point;
+  rumbo?: Point;
 }
 /** La decisión de un tick. `accion` es la de la lista `ACTIONS` (columna `accion`, el cliente la pinta). */
 export interface DecisionFaunaV23 {
@@ -403,8 +407,10 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
   out.miedo = miedoDe(cautela, out.habituacion, amenaza, p.alarma, yo.sobresalto);
 
   const sedUrgente = yo.sed >= 1 - yo.sed;
+  const hambreVital = yo.hambreVital ?? yo.hambre;
+  const hambreUrgente = hambreVital > 1 - hambreVital;
   const aguaUrgente = sedUrgente && !contacto ? pasoHaciaAgua(yo, p, miHuella) : undefined;
-  if (out.miedo > yo.reservaRel && amenaza > 0 && !aguaUrgente) {
+  if (out.miedo > yo.reservaRel && amenaza > 0 && (contacto || !sedUrgente && !hambreUrgente)) {
     // Huye a la celda vecina habitable que más se aleja del centro de las amenazas.
     const ax = cx / amenaza, ay = cy / amenaza;
     let mejor = -1, lejos = -1;
@@ -435,10 +441,11 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
   }
   // Comer: pasto, carroña accesible o la presa de más rendimiento, descontando el movimiento.
   let pasto = -1, jPasto = 0;
+  const racionPasto = p.jPorKgPasto * TASA_PASTOREO * yo.masa ** EXPONENTE_PASTOREO * TRANSITO_TICKS;
   for (let i = 0; i < p.nCeldas; i++) {
     const cv = p.celdas[i]!;
     if (!cv.habitable || !(cv.comida > 0) || cv.d > 0 && cv.libre < miHuella) continue;
-    const j = cv.comida * p.jPorComida * (1 - carn) - C_MOVER * yo.masa * cv.d;
+    const j = Math.min(racionPasto, cv.comida * p.jPorComida) * (1 - carn) - C_MOVER * yo.masa * cv.d;
     if (j > jPasto || j === jPasto && pasto >= 0 && azar() < 0.5) { jPasto = j; pasto = i; }
   }
   // Solo quien digiere mejor la carne que el pasto caza o antepone la carroña al pasto que ve.
@@ -475,8 +482,8 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
 
   const vComer = pasto >= 0 || presa >= 0 || jCarrona > 0 ? hambre : -1;
   const vCriar = pareja >= 0 ? yo.reservaRel - Math.max(yo.hambre, yo.sed) : -1;
-  if (yo.sed > 1 - yo.sed && yo.sed >= vCriar) {
-    explorar(yo, p, miHuella, azar, out);
+  if (sedUrgente && (vComer <= 0 || yo.aguaRecordada && yo.sed > hambreVital)) {
+    explorar(yo, p, miHuella, azar, out, true);
     out.razon = 'La sed lo lleva a buscar agua fuera de lo que percibe.';
   } else if (vComer > 0 && vComer >= vCriar) {
     if (jCarrona >= jPasto && jCarrona >= Math.min(jPresa, racionCarneJ) && jCarrona > 0) {
@@ -497,19 +504,26 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
     out.pareja = a.uid; out.tx = a.x; out.ty = a.y;
     out.accion = a.d <= 1.5 ? 'rest' : 'roam';
     out.razon = RAZON_PAREJA;
-  } else if (yo.hambre <= 0 && yo.sed <= 0) {
+  } else if (hambre <= 0 && !sedUrgente) {
     out.accion = 'rest'; out.razon = 'Saciado, descansa.';
   } else explorar(yo, p, miHuella, azar, out);
   return out;
 }
 
-function explorar(yo: YoFauna, p: PercepcionFaunaV23, miHuella: number, azar: () => number, out: DecisionFaunaV23): void {
-  let n = 0;
+function explorar(yo: YoFauna, p: PercepcionFaunaV23, miHuella: number, azar: () => number, out: DecisionFaunaV23,
+  buscaAgua = false): void {
+  let n = 0, mejor = -Infinity;
+  const rastro = buscaAgua ? yo.aguaRecordada : undefined;
+  const lejania = rastro ? distancia(yo, rastro) : 0;
   for (let i = 0; i < p.nCeldas; i++) {
     const cv = p.celdas[i]!;
     if (cv.d !== 1 || !cv.habitable || cv.libre < miHuella) continue;
-    // Muestreo de reservorio: una vecina al azar con la misma probabilidad para todas.
-    if (azar() * ++n < 1) { out.tx = cv.x; out.ty = cv.y; }
+    const avanceAlRastro = rastro ? Math.max(0, lejania - distancia(cv, rastro)) : 0;
+    // Orientación persistente mientras camina, con deriva hacia suelo húmedo al buscar agua.
+    const rumbo = yo.rumbo && cv.x === yo.rumbo.x && cv.y === yo.rumbo.y ? 0.25 : 0;
+    const valor = buscaAgua ? avanceAlRastro + (cv.humedad ?? 0) + rumbo : rumbo;
+    if (valor > mejor) { mejor = valor; n = 0; }
+    if (valor === mejor && azar() * ++n < 1) { out.tx = cv.x; out.ty = cv.y; }
   }
   out.accion = 'roam';
   out.razon = 'Explora las celdas vecinas.';

@@ -215,8 +215,10 @@ export const FRACTURA = 1;
 export const G_SINTESIS = 1 / 1200;
 /** Crecimiento máximo de la fauna en múltiplos de la inversa de su escala de desgaste. */
 export const ESCALA_SINTESIS_FAUNA = 7;
-/** Fracción de la escala de desgaste que ocupa la síntesis completa del embrión de fauna. */
-export const FRACCION_VIDA_GESTACION_FAUNA = 0.42;
+/** La placenta puede depositar un 5 % de masa adulta en 0,30 escalas de desgaste.
+ * Su caudal de síntesis equivale al 2,4 % del crecimiento máximo de un adulto bien nutrido
+ * (0,05 / (0,30 · ESCALA_SINTESIS_FAUNA)); cada unidad exige los reactivos y J de la madre. */
+export const FRACCION_VIDA_GESTACION_FAUNA = 0.30;
 /** J por kg y celda: moverse cuesta C_MOVER·(masa + carga)·distancia, pagado con `quemar` (cargar no tiene tope). */
 export const C_MOVER = 50;
 

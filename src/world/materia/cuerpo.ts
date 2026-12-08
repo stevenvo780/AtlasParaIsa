@@ -485,6 +485,28 @@ export function funcionVitalFauna(c: CtxLeyMateria, cuerpo: Cuerpo): boolean {
   return capacidad >= marco && completas * d.masaMg * MG >= p.m0 * 0.5;
 }
 
+/** Sed de la fauna: cuenta el agua libre que ya tragó y la pérdida de agua estructural
+ * frente al tejido que aún conserva. Ambos déficits se miden con su reserva normal. */
+export function sedFauna(c: CtxLeyMateria, cuerpo: Cuerpo): number {
+  const a = c.materia, { H2O } = entorno.sustancias(c), p = plantillaDe(c, cuerpo);
+  const masa = masaLote(c, cuerpo.tejido);
+  if (!(masa > 0)) return 1;
+  const aguaTejido = a.cuantos(cuerpo.tejido, H2O);
+  const faltaTejido = Math.max(0, aguaObjetivoTejidoFauna(c, cuerpo, p, H2O) - aguaTejido);
+  const reserva = (a.cuantos(cuerpo.reserva, H2O) + a.cuantos(cuerpo.digestivo, H2O)) / (1 + REPARTO_AGUA_TUBO);
+  const objetivo = AGUA_OBJETIVO_KG_KG * masa / (c.quimica.sustancia(H2O).masa * MG);
+  return clamp01(1 + (faltaTejido - reserva) / objetivo);
+}
+
+function aguaObjetivoTejidoFauna(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, agua: SustanciaId): number {
+  let marco = 0, aguaPorUnidad = 0;
+  for (const { id, nu } of p.partes) {
+    if (id === agua) aguaPorUnidad = nu;
+    else marco = Math.max(marco, c.materia.cuantos(cuerpo.tejido, id) / nu);
+  }
+  return Math.floor(marco * aguaPorUnidad);
+}
+
 interface Oxidacion {
   reaccion: Reaccion;
   oxigeno: number;
@@ -567,6 +589,14 @@ export function metabolizar(c: CtxLeyMateria, cuerpo: Cuerpo, celda: number, dt:
     const lugar = ambienteDeFauna(c, celda, lotes, termica);
     ambienteFauna.set(cuerpo, lugar);
     const gasto = gastoFauna(c, cuerpo, masa, d, dt, senescencia, lugar);
+    // Rehidratar conserva los mismos cuantos de agua; la difusión desde el tubo y
+    // la reserva no necesita sintetizar proteína ni oxidar combustible.
+    const H2O = entorno.sustancias(c).H2O;
+    const aTejido = aguaObjetivoTejidoFauna(c, cuerpo, p, H2O) - a.cuantos(cuerpo.tejido, H2O);
+    if (aTejido > 0) {
+      const pedido = entero(aTejido * -Math.expm1(-ABSORCION_AGUA * dt), pasoDe(c).azar);
+      if (pedido > 0) a.moverParte(cuerpo.reserva, cuerpo.tejido, exacta(H2O, pedido));
+    }
     const { deuda, catabolismo } = oxidarBasal(c, cuerpo, p, d, aire, gasto.total, estado);
     // Una reacción que no pudo completarse representa la fracción que se acumuló en varios ticks.
     const deficitBasal = deuda > gasto.total && gasto.total > 0 ? deuda * gasto.mantenimiento / gasto.total
@@ -778,11 +808,14 @@ function regularCalorFauna(c: CtxLeyMateria, cuerpo: Cuerpo, lugar: AmbienteFaun
     const demanda = entero(q / vapor, azar);
     const n = Math.min(demanda, a.cuantos(cuerpo.reserva, H2O), Math.floor(a.calor(cuerpo.tejido) / vapor));
     const libre = n > 0 ? a.moverParte(cuerpo.reserva, lugar.aire, exacta(H2O, n)) : 0;
+    const disponibleTubo = Math.min(demanda - libre, a.cuantos(cuerpo.digestivo, H2O),
+      Math.floor((a.calor(cuerpo.tejido) - libre * vapor) / vapor));
+    const tubo = disponibleTubo > 0 ? a.moverParte(cuerpo.digestivo, lugar.aire, exacta(H2O, disponibleTubo)) : 0;
     const costeTisular = vapor + capacidadAgua * temperaturaLote(c, cuerpo.tejido);
-    const nTisular = Math.min(demanda - libre, a.cuantos(cuerpo.tejido, H2O),
-      Math.floor((a.calor(cuerpo.tejido) - libre * vapor) / costeTisular));
+    const nTisular = Math.min(demanda - libre - tubo, a.cuantos(cuerpo.tejido, H2O),
+      Math.floor((a.calor(cuerpo.tejido) - (libre + tubo) * vapor) / costeTisular));
     const tisular = nTisular > 0 ? a.moverParte(cuerpo.tejido, lugar.aire, exacta(H2O, nTisular)) : 0;
-    const salio = libre + tisular;
+    const salio = libre + tubo + tisular;
     if (salio <= 0) return;
     a.moverCalor(cuerpo.tejido, lugar.aire, Math.round(salio * vapor));
     aguaTisular += tisular;

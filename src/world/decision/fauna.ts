@@ -314,6 +314,10 @@ export interface YoFauna {
   fertil: boolean;
   /** J/kg digeribles de la carne para su κ (los de su propio tejido: todos los cuerpos son de la misma química). */
   jPorKgCarne: number;
+  /** Fracción de una comida de mantenimiento que aún está en tránsito. */
+  saciedad?: number;
+  /** Hueco en el tubo en kg, después de lo que tragó antes de decidir. */
+  huecoDigestivo?: number;
 }
 /** La decisión de un tick. `accion` es la de la lista `ACTIONS` (columna `accion`, el cliente la pinta). */
 export interface DecisionFaunaV23 {
@@ -340,25 +344,56 @@ export function rendimientoPresa(yo: YoFauna, p: AgenteVisto): number {
   const vYo = velocidadDe(yo.masa, yo.genoma[GEN.velocidad] ?? 0.5);
   const persecucion = C_MOVER * yo.masa * p.d * Math.max(1, p.velocidad / Math.max(vYo, 1e-9));
   const riesgo = sat01(p.defensa) * (p.masa / Math.max(yo.masa, 1e-9)) * yo.reservaJ;
-  return Math.min(p.masa, CAPACIDAD_DIGESTIVO * yo.masa) * yo.jPorKgCarne * carn - persecucion - riesgo;
+  return Math.min(p.masa, yo.huecoDigestivo ?? CAPACIDAD_DIGESTIVO * yo.masa) * yo.jPorKgCarne * carn - persecucion - riesgo;
 }
 
-/**
- * Decide qué hace el animal este tick. Orden: huir si el miedo supera la reserva relativa (el hambriento arriesga más);
- * si no, atender la necesidad mayor (beber, comer: pastar, carroñear o cazar, lo que más rinda en J) o, si es fértil y
- * ve pareja, acercarse; sin nada que hacer, descansar o explorar.
- */
+const CARDINALES = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+const LADO_VISTA = 2 * Math.ceil(RADIO_VISTA_MIN + RADIO_VISTA_GEN) + 1;
+const CENTRO_VISTA = Math.floor(LADO_VISTA ** 2 / 2);
+const rejillaAgua: (CeldaVista | undefined)[] = new Array(LADO_VISTA ** 2);
+const visitadasAgua = new Uint8Array(rejillaAgua.length);
+const colaAgua = new Int16Array(rejillaAgua.length);
+const primerPasoAgua = new Int16Array(rejillaAgua.length);
+
+/** La caminata hasta el agua solo se verifica cuando toca beber. El primer paso se elige por distancia
+ * recorrida dentro del disco visible, evitando obstáculos y celdas en las que el cuerpo no cabe. */
+function pasoHaciaAgua(yo: YoFauna, p: PercepcionFaunaV23, miHuella: number): CeldaVista | undefined {
+  rejillaAgua.fill(undefined);
+  visitadasAgua.fill(0);
+  for (let i = 0; i < p.nCeldas; i++) {
+    const cv = p.celdas[i]!;
+    if (cv.d === 0 && cv.agua > 0) return cv;
+    if (cv.habitable && cv.libre >= miHuella) rejillaAgua[CENTRO_VISTA + cv.x - yo.x + (cv.y - yo.y) * LADO_VISTA] = cv;
+  }
+  colaAgua[0] = CENTRO_VISTA;
+  visitadasAgua[CENTRO_VISTA] = 1;
+  for (let inicio = 0, fin = 1; inicio < fin; inicio++) {
+    const posicion = colaAgua[inicio]!, cv = rejillaAgua[posicion];
+    if (cv && cv.agua > 0) return rejillaAgua[primerPasoAgua[posicion]!];
+    const x = posicion % LADO_VISTA;
+    for (const [dx, dy] of CARDINALES) {
+      if (x + dx < 0 || x + dx >= LADO_VISTA) continue;
+      const v = posicion + dx + dy * LADO_VISTA;
+      if (!rejillaAgua[v] || visitadasAgua[v]) continue;
+      visitadasAgua[v] = 1;
+      primerPasoAgua[v] = posicion === CENTRO_VISTA ? v : primerPasoAgua[posicion]!;
+      colaAgua[fin++] = v;
+    }
+  }
+}
+
 export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => number, out: DecisionFaunaV23): DecisionFaunaV23 {
   const g = yo.genoma, cautela = g[GEN.cautela] ?? 0.5, carn = sat01(g[GEN.carnivoria] ?? 0);
   const miHuella = huella(yo.masa);
   out.presa = -1; out.presaUid = 0; out.pareja = 0; out.huyeDe = 0; out.tx = yo.x; out.ty = yo.y;
-  // Amenaza: Σ (masa del otro / masa propia)·cercanía, con el peso de lo que el otro come: un herbívoro grande no asusta,
-  // una persona sí (las personas entran solo como masa, igual que un depredador).
+  // Se conserva la cautela ante carnívoros; el cuadrado de su dieta reduce las falsas alarmas
+  // provocadas por herbívoros y omnívoros. Un cortejo no cuenta como amenaza.
   let amenaza = 0, mayor = 0, cx = 0, cy = 0, hayGrande = false;
   for (let i = 0; i < p.nAgentes; i++) {
     const a = p.agentes[i]!;
     if (a.masa > yo.masa) hayGrande = true;
-    const peso = (a.persona ? 1 : sat01(a.carnivoria)) * (a.masa / Math.max(yo.masa, 1e-9)) / (1 + a.d);
+    if (a.afin) continue;
+    const peso = (a.persona ? 1 : sat01(a.carnivoria) ** 2) * (a.masa / Math.max(yo.masa, 1e-9)) / (1 + a.d);
     if (!(peso > 0)) continue;
     amenaza += peso; cx += peso * a.x; cy += peso * a.y;
     if (peso > mayor) { mayor = peso; out.huyeDe = a.uid; }
@@ -369,27 +404,31 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
   if (out.miedo > yo.reservaRel && amenaza > 0) {
     // Huye a la celda vecina habitable que más se aleja del centro de las amenazas.
     const ax = cx / amenaza, ay = cy / amenaza;
-    let mejor = -1, lejos = Math.hypot(yo.x - ax, yo.y - ay);
+    let mejor = -1, lejos = -1;
     for (let i = 0; i < p.nCeldas; i++) {
       const cv = p.celdas[i]!;
       if (cv.d !== 1 || !cv.habitable || cv.libre < miHuella) continue;
       const l = Math.hypot(cv.x - ax, cv.y - ay);
       if (l > lejos) { lejos = l; mejor = i; }
     }
-    out.accion = 'flee';
-    if (mejor >= 0) { out.tx = p.celdas[mejor]!.x; out.ty = p.celdas[mejor]!.y; }
-    out.razon = 'Su miedo supera lo que tiene de reserva y se aleja de lo que lo amenaza.';
-    return out;
+    if (mejor >= 0) {
+      out.accion = 'flee'; out.tx = p.celdas[mejor]!.x; out.ty = p.celdas[mejor]!.y;
+      out.razon = 'Su miedo supera lo que tiene de reserva y busca salir del alcance de la amenaza.';
+      return out;
+    }
   }
   out.huyeDe = 0;
 
-  // Beber: la celda con agua más cercana (a igualdad, la de más agua).
-  let agua = -1;
-  for (let i = 0; i < p.nCeldas; i++) {
-    const cv = p.celdas[i]!;
-    if (!cv.habitable || !(cv.agua > 0) || cv.d > 0 && cv.libre < miHuella) continue;
-    const m = agua >= 0 ? p.celdas[agua]! : undefined;
-    if (!m || cv.d < m.d || cv.d === m.d && cv.agua > m.agua) agua = i;
+  const hambre = yo.hambre * (1 - sat01(yo.saciedad ?? 0));
+  // A igualdad de urgencia, beber evita consumir agua del tejido. Con agua a los pies
+  // no hace falta caminar ni renunciar a una comida para reponerla (F4).
+  const sedUrgente = yo.sed >= 1 - yo.sed;
+  const agua = yo.sed > 0 && (sedUrgente || yo.sed >= hambre && (!yo.fertil || yo.sed >= yo.reservaRel - yo.sed))
+    ? pasoHaciaAgua(yo, p, miHuella) : undefined;
+  if (agua) {
+    out.accion = 'drink'; out.tx = agua.x; out.ty = agua.y;
+    out.razon = 'La sed le hace seguir un paso transitable hacia el agua que percibe.';
+    return out;
   }
   // Comer: pasto, carroña accesible o la presa de más rendimiento, descontando el movimiento.
   let pasto = -1, jPasto = 0;
@@ -416,7 +455,7 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
     }
   }
   let presa = -1, jPresa = 0;
-  if (carnivoro) for (let i = 0; i < p.nAgentes; i++) {
+  if (carnivoro && hambre > 0 && (yo.huecoDigestivo ?? 1) > 0 && jCarrona < racionCarneJ) for (let i = 0; i < p.nAgentes; i++) {
     const a = p.agentes[i]!;
     // Quien podría ser su pareja (el mismo criterio genético con que se cruza) no es su presa.
     if (a.persona || a.afin) continue;
@@ -431,16 +470,11 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
     if (pareja < 0 || a.d < p.agentes[pareja]!.d || a.d === p.agentes[pareja]!.d && azar() < 0.5) pareja = i;
   }
 
-  const vBeber = agua >= 0 ? yo.sed : -1;
-  const vComer = pasto >= 0 || presa >= 0 || jCarrona > 0 ? yo.hambre : -1;
+  const vComer = pasto >= 0 || presa >= 0 || jCarrona > 0 ? hambre : -1;
   const vCriar = pareja >= 0 ? yo.reservaRel - Math.max(yo.hambre, yo.sed) : -1;
-  if (agua < 0 && yo.sed > Math.max(1 - yo.sed, yo.hambre) && yo.sed >= vCriar) {
+  if (yo.sed > 1 - yo.sed && yo.sed >= vCriar) {
     explorar(yo, p, miHuella, azar, out);
     out.razon = 'La sed lo lleva a buscar agua fuera de lo que percibe.';
-  } else if (vBeber > 0 && vBeber >= vComer && vBeber >= vCriar) {
-    const cv = p.celdas[agua]!;
-    out.accion = 'drink'; out.tx = cv.x; out.ty = cv.y;
-    out.razon = 'La sed lo lleva al agua que percibe.';
   } else if (vComer > 0 && vComer >= vCriar) {
     if (jCarrona >= jPasto && jCarrona >= Math.min(jPresa, racionCarneJ) && jCarrona > 0) {
       out.accion = 'graze';

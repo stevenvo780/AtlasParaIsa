@@ -25,7 +25,7 @@ import { aportarEscalar, extraerEscalar, lotesDeCelda, rocaDe, sustanciasDe } fr
 import {
   AREA_OBRA_M2, COBERTURA_COBIJO, DENSIDAD_AGUA_KG_M3, DENSIDAD_GRANO_KG_M3, FLUJO_CAPTACION_KG_M2_TICK, KG_POR_CUANTO_AGUA, MASA_PORTANTE_KG_M2,
   areaPortante, calidadEmpedrado, celdaObra, colocarPieza, depositarEnObra, esPiedraDeObra, estadoObra, loteDepositoObra, lotesEnObra,
-  prestacionesDePiezas, prestacionesObra, registrarEmpedrado, stockObra, trasladarLoteObra, type DepositoObra, type EstadoObra,
+  obraSinPieza, prestacionesDePiezas, prestacionesObra, registrarEmpedrado, stockObra, trasladarLoteObra, type DepositoObra, type EstadoObra,
 } from './materia/piezas.js';
 import { avanzarProceso, iniciarProceso } from './materia/proceso.js';
 import { Rol, type LoteRef, type Paso } from './materia/tipos.js';
@@ -47,6 +47,14 @@ export const REPAIR_WORK = 30;
 export const RESEARCH_COOLDOWN = 1200;
 export const BROKEN_CONDITION = 0.1;
 const REPAIR_CONDITION_LIMIT = 0.95;
+/**
+ * Margen de desgaste de una pieza nueva. La intemperie y el uso le arrancan masa a un ritmo que depende de su superficie, no
+ * de su masa, y la cobertura es `masa / MASA_PORTANTE_KG_M2` hasta el área de la pieza: una pieza con justo la masa mínima
+ * pierde servicio desde el primer día y cae bajo el cobijo con la mitad de su masa. Labrarla con el doble de roca cuesta el
+ * doble de arranque, acarreo y colocación (`COLOCACION_J_POR_KG`) y le da más vida antes de arruinarse; no la hace eterna.
+ */
+const MARGEN_DESGASTE_PIEZA = 2;
+const MASA_PIEZA_KG_M2 = MARGEN_DESGASTE_PIEZA * MASA_PORTANTE_KG_M2;
 export const REST_FATIGUE_RATE = 0.0018;
 export const REST_ENERGY_RATE = 0.0011;
 export const COMPONENTS: readonly StructureComponent[] = ['frame', 'roof', 'cistern', 'granary', 'garden', 'hearth'];
@@ -480,7 +488,7 @@ export function constructionCost(world: World, person: Person): BlueprintView['c
     const c = ctxMateriaDe(world);
     if (cargaDePieza(c, person) !== undefined) return { wood: 0, stone: 0, work: 1 };
     const forma = formaDeCodigo(planoSeleccionado(c, person).plano.forma);
-    return { wood: 0, stone: Math.ceil(MASA_PORTANTE_KG_M2 * forma.largo * forma.ancho / KG_POR_UNIDAD_MATERIAL), work: 1 };
+    return { wood: 0, stone: Math.ceil(MASA_PIEZA_KG_M2 * forma.largo * forma.ancho / KG_POR_UNIDAD_MATERIAL), work: 1 };
   }
   const modular = paramsOf(world).construccion.modular;
   const components = selectedBlueprint(world, person).components;
@@ -928,7 +936,7 @@ function candidatosObra(c: CtxLeyMateria, persona: Person): InventionCandidate[]
 }
 
 function costeEnsayoObraJ(): number {
-  return Math.ceil(AREA_OBRA_M2 * MASA_PORTANTE_KG_M2 * COLOCACION_J_POR_KG);
+  return Math.ceil(AREA_OBRA_M2 * MASA_PIEZA_KG_M2 * COLOCACION_J_POR_KG);
 }
 
 function inventarObra(c: CtxLeyMateria, persona: Person, emit: Emit): boolean {
@@ -1174,9 +1182,9 @@ function contribuirObraMaterial(c: CtxLeyMateria, persona: Person, s: StructureV
     const cantera = carga === undefined ? canteraCercana(c, p) : undefined;
     const origen = cantera?.celda ?? celda;
     // Arrastrar la roca hasta la obra cuesta C_MOVER·masa·distancia: sin con qué pagarlo no se arranca nada.
-    const acarreoJ = cantera ? Math.ceil(C_MOVER * MASA_PORTANTE_KG_M2 * area * cantera.d) : 0;
+    const acarreoJ = cantera ? Math.ceil(C_MOVER * MASA_PIEZA_KG_M2 * area * cantera.d) : 0;
     if (acarreoJ > 0 && reservaJ(c, cuerpo) < 4 * acarreoJ) return false;
-    const lote = carga === undefined ? rocaDe(c, origen, MASA_PORTANTE_KG_M2 * area) : carga;
+    const lote = carga === undefined ? rocaDe(c, origen, MASA_PIEZA_KG_M2 * area) : carga;
     if (lote < 0) return false;
     if (acarreoJ > 0) pagar(c, cuerpo, acarreoJ);
     const pieza = carga !== undefined || origen !== celda
@@ -1271,7 +1279,10 @@ function construirObraMaterial(c: CtxLeyMateria, persona: Person, tile: Tile, em
   };
   mundo.structureCounter = Math.max(mundo.structureCounter, serial);
   mundo.structures.push(s);
-  return contribuirObraMaterial(c, persona, s, emit) ? s : null;
+  if (contribuirObraMaterial(c, persona, s, emit)) return s;
+  // Si no llegó a preparar ni su primera pieza, la obra no existe: dejarla registrada la dejaba vacía para siempre.
+  if (obraSinPieza(s, c)) mundo.structures.splice(mundo.structures.lastIndexOf(s), 1);
+  return null;
 }
 
 export function completeConstruction(world: World, person: Person, tile: Tile, emit: Emit): StructureView | null {

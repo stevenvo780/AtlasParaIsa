@@ -433,6 +433,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
         void applying.catch(fail);
       } else if (message.type === 'paused') {
         simulationPaused = true;
+        events.emit('pausada', { tick: message.tick, motivo: message.motivo });
         if (mirror) transport.broadcast();
       } else if (message.type === 'cinta') {
         const previo = visoresWs();

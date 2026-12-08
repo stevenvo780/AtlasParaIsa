@@ -54,6 +54,19 @@ type Prestaciones = Propiedades & { cobertura: number; cobijo: number; volumen: 
 export const estadoObra = (s: StructureView): EstadoObra | undefined =>
   (s as StructureView & { obraMaterial?: EstadoObra }).obraMaterial;
 
+/**
+ * Una obra sin terminar que no tiene ninguna pieza asentada ni una en preparación no es nada que se pueda continuar: no
+ * hay materia que la sostenga. Solo ocupa la celda y bloquea que otros abran una obra en ese sitio. No lleva depósitos
+ * (agua y comida nacen con la primera pieza), así que retirarla no mueve ni un átomo. Con contexto, un depósito cuenta como
+ * presente solo si su lote sigue vivo y es propio: una referencia obsoleta (lote liberado o ajeno) no lo sostiene; sin
+ * contexto no se puede validar y basta con que el campo sea una referencia.
+ */
+export function obraSinPieza(s: StructureView, c?: CtxLeyMateria): boolean {
+  const obra = estadoObra(s);
+  if (!obra || obra.terminada || obra.ampliando || obra.pendiente || obra.piezas.length > 0) return false;
+  return c ? loteDepositoObra(c, s, 'agua') < 0 && loteDepositoObra(c, s, 'comida') < 0 : obra.agua < 0 && obra.comida < 0;
+}
+
 /** La cubierta que ya traía el escenario inicial se contabiliza al materializar su primera página. */
 export function materializarRefugioInicial(c: CtxLeyMateria, tile: Tile, silice: SustanciaId, T: number): void {
   const s: (StructureView & { obraMaterial?: EstadoObra }) | undefined = c.mundo.structures.find(
@@ -279,10 +292,13 @@ function derramar(c: CtxLeyMateria, obra: EstadoObra, suelo: LoteRef, volumen: n
 function pasoObra(c: CtxLeyMateria): void {
   if (c.tick % INTERVALO_ECOLOGIA_TICKS !== 0) return;
   const ocupadas = new Set<LoteRef>();
+  let huerfanas: StructureView[] | undefined;
   for (const s of c.mundo.structures) {
     const obra = estadoObra(s);
     const celda = celdaObra(c, s);
     if (!obra || celda < 0) continue;
+    // Una obra registrada sin pieza (el mundo V30.1 ya tiene decenas) se retira: no hay nada que continuar ni que pagar.
+    if (obraSinPieza(s, c)) { (huerfanas ??= []).push(s); continue; }
     const cargaDeUso = ABRASION_USO_J * (obra.usosPendientes ?? 0) / Math.max(1, obra.piezas.length);
     delete obra.usosPendientes;
     for (let i = obra.piezas.length - 1; i >= 0; i--) {
@@ -312,6 +328,7 @@ function pasoObra(c: CtxLeyMateria): void {
       }
     }
   }
+  if (huerfanas) for (const s of huerfanas) c.mundo.structures.splice(c.mundo.structures.indexOf(s), 1);
   for (const [chunk, celdas] of indiceCaminos(c)) for (const celda of celdas) {
     let queda = false;
     const punto = { x: c.terreno.paginaX[chunk]! * CHUNK_SIZE + (celda & 15),

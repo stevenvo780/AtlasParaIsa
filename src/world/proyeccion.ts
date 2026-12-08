@@ -18,7 +18,7 @@ import { ctxSi } from './motor/acceso.js';
 import { leyesActivas } from './motor/leyes.js';
 import { projectAnimal, type Animal } from './animals.js';
 import type { CtxLey, CtxLeyMateria } from './motor/acceso.js';
-import { Rol } from './materia/tipos.js';
+import { Rol, lotesDeRoles } from './materia/tipos.js';
 import { estadoObra } from './materia/piezas.js';
 import { deserialize } from 'node:v8';
 import { TipoIntento, type Intento } from './motor/contratos.js';
@@ -80,13 +80,16 @@ export function proyectarMundoV23(c: CtxLey, estructuras: WorldView['structures'
     const instaladas = new Set(world.structures.flatMap(s => estadoObra(s)?.piezas.map(p => p.lote) ?? []));
     const lotes = vista.lotes ??= [], sustancias = vista.sustancias ??= [];
     const conocidas = new Set(sustancias.map(s => s.id));
-    let refs = new Float64Array(32);
+    const roles = [Rol.Cadaver, Rol.Pieza] as const, bufers = [new Float64Array(32), new Float64Array(32)], cuentas = new Int32Array(2);
     for (const t of world.tiles) {
       const celda = c.terreno.celda(t.x, t.y);
       if (celda < 0 || c.terreno.duenoChunk[c.terreno.chunkDe(celda)] !== c.hilo) continue;
-      for (const rol of [Rol.Cadaver, Rol.Pieza]) {
-        let n = cm.materia.lotes(celda, rol, refs);
-        if (n > refs.length) { refs = new Float64Array(n); n = cm.materia.lotes(celda, rol, refs); }
+      // Una sola vuelta por la lista de lotes de la celda para ambos roles.
+      lotesDeRoles(cm.materia, celda, roles, bufers, cuentas);
+      for (let j = 0; j < roles.length; j++) {
+        const rol = roles[j]!, n = cuentas[j]!;
+        if (n > bufers[j]!.length) { bufers[j] = new Float64Array(n); cm.materia.lotes(celda, rol, bufers[j]!); }
+        const refs = bufers[j]!;
         for (let i = 0; i < n; i++) {
           if (rol === Rol.Pieza && instaladas.has(refs[i]!)) continue;
           const v = cm.materia.vista(refs[i]!);

@@ -420,7 +420,11 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
     if (slot === miSlot) return;
     const persona = fr.clase[slot] === Clase.Persona, gb = slot * GENOMA_ANCHO;
     const lejos = d2 > r * r;
-    if (lejos && (persona || fr.pareja[slot] !== 0)) return;
+    // La pareja lejana se detecta por olor o llamada a ≤ RADIO_PAREJA celdas Manhattan (animals.ts) y solo
+    // si también es fértil: `pareja` del frente es 0 únicamente en quien cumple la misma condición de
+    // fertilidad que `prepararYo` exige al propio animal (salud, madurez y reserva para la gestación).
+    const manhattan = Math.abs(fr.x[slot]! - a.x) + Math.abs(fr.y[slot]! - a.y);
+    if (lejos && (persona || fr.pareja[slot] !== 0 || manhattan > RADIO_PAREJA)) return;
     const afin = !persona && distanciaGeneticaCol(g, fr.genoma, gb) <= DISTANCIA_CRUCE;
     if (lejos && !afin) return;
     const ag = p.agentes[p.nAgentes] ?? (p.agentes[p.nAgentes] = agenteVacio());
@@ -576,14 +580,16 @@ function comer(c: CtxLeyMateria, e: Estado, f: Fila, celda: number, rol: Rol, to
     return kg + agua;
   }
   const n = Math.min(c.materia.lotes(celda, rol, e.buf), e.buf.length);
-  let comido = 0;
+  let comido = 0, carne = 0;
   for (let i = 0; i < n && libre > 0 && boca > 0; i++) {
     const lote = e.buf[i]!, kg = ingerirSelecto(c, cu, lote, Math.min(libre, boca), true);
     const agua = kg > 0 && f.yo.sed > 0 ? beber(c, cu, lote, Math.min(libre - kg, kg * AGUA_FORRAJE_POR_SECO)) : 0;
     c.mundo.animalDynamics.waterConsumed += agua;
-    libre -= kg + agua; boca -= kg; comido += kg + agua;
+    libre -= kg + agua; boca -= kg; comido += kg + agua; carne += kg;
   }
-  f.carneComida += comido;
+  // Solo el tejido sólido cuenta como carne comida: el agua bebida de la carroña no recorta la ración
+  // de carne que aún puede tragar en este tick (p. ej. al morder una presa en `aplicarGolpear`).
+  f.carneComida += carne;
   return comido;
 }
 
@@ -616,9 +622,10 @@ function beberAqui(c: CtxLeyMateria, e: Estado, f: Fila, celda: number, tope: nu
     if (ultima?.x === x && ultima.y === y) ultima.tick = c.tick;
     else {
       const anterior = memory.findIndex(m => m.x === x && m.y === y);
+      const comidaPrevia = anterior >= 0 ? memory[anterior]!.food : 0;
       if (anterior >= 0) memory.splice(anterior, 1);
       if (memory.length >= MAX_ANIMAL_MEMORY) memory.shift();
-      memory.push({ x, y, tick: c.tick, water: 1, food: 0, visited: true });
+      memory.push({ x, y, tick: c.tick, water: 1, food: comidaPrevia, visited: true });
     }
   }
 }

@@ -482,7 +482,7 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
 
   const vComer = pasto >= 0 || presa >= 0 || jCarrona > 0 ? hambre : -1;
   const vCriar = pareja >= 0 ? yo.reservaRel - Math.max(yo.hambre, yo.sed) : -1;
-  if (sedUrgente && (vComer <= 0 || yo.aguaRecordada && yo.sed > hambreVital)) {
+  if (sedUrgente && (vComer <= 0 || yo.sed > hambreVital)) {
     explorar(yo, p, miHuella, azar, out, true);
     out.razon = 'La sed lo lleva a buscar agua fuera de lo que percibe.';
   } else if (vComer > 0 && vComer >= vCriar) {

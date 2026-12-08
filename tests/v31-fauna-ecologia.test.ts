@@ -6,13 +6,14 @@ import {
   AREA_CELDA, decisionVacia, elegirFaunaV23, type AgenteVisto, type CeldaVista, type PercepcionFaunaV23, type YoFauna,
 } from '../src/world/decision/fauna.js';
 import { FUNDADORES, genomaFundador, leyFauna, morder } from '../src/world/ley-fauna.js';
-import { beber, concebir, gestar, ingerirSelecto, metabolizar, plantillaDe, reservaJ, sedFauna } from '../src/world/materia/cuerpo.js';
+import { basalJ, beber, concebir, costeGestacionJ, gestar, ingerirSelecto, masaDe, metabolizar, plantillaDe, reservaJ, sedFauna } from '../src/world/materia/cuerpo.js';
 import { aguaAbiertaDeCelda, lotesDeCelda, sustanciasDe } from '../src/world/materia/ley-mundo.js';
 import { Parte, Rol } from '../src/world/materia/tipos.js';
 import { ctxMateriaDe } from '../src/world/motor/acceso.js';
 import { syncFauna } from '../src/world/animals.js';
 import { duenoSi } from '../src/world/motor/contexto.js';
-import { TASA_BEBER, TASA_PASTOREO, EXPONENTE_PASTOREO } from '../src/shared/naturaleza.js';
+import { TASA_BEBER, TASA_INGESTA, TASA_PASTOREO, EXPONENTE_PASTOREO } from '../src/shared/naturaleza.js';
+import { slotDe } from '../src/world/motor/contratos.js';
 
 const celda = (x: number, y: number, opciones: Partial<CeldaVista> = {}): CeldaVista => ({
   celda: 0, x, y, d: Math.hypot(x, y), comida: 0, agua: 0, habitable: true, libre: AREA_CELDA, ...opciones,
@@ -39,6 +40,128 @@ test('la sed urgente hace buscar agua por una ruta transitable incluso con hambr
   assert.deepEqual([d.tx, d.ty], [0, 1], 'el primer paso rodea el obstáculo');
   const sinRuta = decidir(0, { sed: 0.8, hambre: 1 }, celdas.slice(0, 3));
   assert.equal(sinRuta.accion, 'graze', 'el agua inaccesible no impide obtener alimento');
+});
+
+test('con sed urgente sin bebedero recordado y más sed que hambre explora en vez de pastar en terreno seco', () => {
+  const celdas = [celda(0, 0, { comida: 1 }), celda(1, 0), celda(-1, 0), celda(0, 1)];
+  const d = decidir(0, { sed: 0.9, hambre: 0.1, hambreVital: 0.1 }, celdas);
+  assert.equal(d.accion, 'roam');
+});
+
+test('la percepción de pareja usa la distancia Manhattan de RADIO_PAREJA y exige congéneres fértiles', () => {
+  const escenario = (dx: number, dy: number, parejaFertil: boolean) => {
+    const mundo = createWorld(71001, paramsDeEncender({ regimen: 'abierto', hasta: 'fauna' }));
+    const [a, b] = mundo.animals.filter(x => x.species === 'hare');
+    assert.ok(a && b);
+    mundo.animals = [a, b];
+    syncFauna(mundo.tiles, mundo.animals);
+    stepWorld(mundo);
+    const c = ctxMateriaDe(mundo), { CH2 } = sustanciasDe(c);
+    const jPorCuanto = c.quimica.sustancia(CH2).prop.qOxidacion;
+    for (const an of [a, b]) {
+      const provision = costeGestacionJ(c, an.cuerpo!) + basalJ(c, an.cuerpo!, 2400, an.age);
+      const falta = provision + 1e6 - reservaJ(c, an.cuerpo!);
+      if (falta > 0) c.materia.fuente(an.cuerpo!.reserva, Float64Array.of(CH2, Math.ceil(falta / jPorCuanto)), c.libro);
+    }
+    stepWorld(mundo);
+    if (!parejaFertil) {
+      const apartado = c.materia.nuevo(Rol.Objeto, -1, 0);
+      c.materia.moverParte(b.cuerpo!.reserva, apartado,
+        { parte: Parte.Exacta, esp: CH2, cuantos: c.materia.cuantos(b.cuerpo!.reserva, CH2), kappa: null });
+      stepWorld(mundo);
+    }
+    const praderas = mundo.tiles.filter(t => t.terrain === 'meadow');
+    const origen = praderas.find(t => praderas.some(v => v.x === t.x + dx && v.y === t.y + dy));
+    assert.ok(origen);
+    Object.assign(a, { x: origen.x, y: origen.y });
+    Object.assign(b, { x: origen.x + dx, y: origen.y + dy });
+    syncFauna(mundo.tiles, mundo.animals);
+    stepWorld(mundo);
+    stepWorld(mundo);
+    return { pareja: a.fauna!.pareja, uidPareja: b.uid!, frentePareja: c.frente.pareja[slotDe(c.ref(b.uid!))],
+      conservacion: balanceConservacion(mundo)?.ok };
+  };
+  const lejos = escenario(8, 8, true);
+  assert.equal(lejos.pareja, 0, 'Manhattan 16 > RADIO_PAREJA aunque la euclídea (11,3) sea menor que 12');
+  assert.equal(lejos.conservacion, true);
+  const cerca = escenario(10, 2, true);
+  assert.equal(cerca.frentePareja, 0);
+  assert.equal(cerca.pareja, cerca.uidPareja, 'Manhattan 12 alcanza a la pareja fértil');
+  assert.equal(cerca.conservacion, true);
+  const infertil = escenario(10, 2, false);
+  assert.equal(infertil.frentePareja, -1);
+  assert.equal(infertil.pareja, 0, 'un congénere no fértil a distancia de pareja no cuenta como pareja');
+  assert.equal(infertil.conservacion, true);
+});
+
+test('hidratarse de una carroña no reduce la carne que aún puede tragar al morder en el mismo tick', () => {
+  const mundo = createWorld(71001, paramsDeEncender({ regimen: 'abierto', hasta: 'fauna' }));
+  const lobo = mundo.animals.find(a => a.species === 'wolf')!;
+  const [presa, donante] = mundo.animals.filter(a => a.species === 'hare');
+  assert.ok(presa && donante);
+  const sitio = mundo.tiles.find(t => t.terrain === 'meadow' && mundo.tiles.some(v =>
+    v.terrain === 'meadow' && v.x === t.x + 1 && v.y === t.y))!;
+  Object.assign(lobo, { x: sitio.x, y: sitio.y, hunger: 1, thirst: 1 });
+  Object.assign(presa, { x: sitio.x + 1, y: sitio.y, hunger: 0, thirst: 0 });
+  mundo.animals = [lobo, presa, donante];
+  syncFauna(mundo.tiles, mundo.animals);
+  stepWorld(mundo);
+  const c = ctxMateriaDe(mundo), { H2O, proteina } = sustanciasDe(c);
+  Object.assign(lobo, { x: sitio.x, y: sitio.y });
+  Object.assign(presa, { x: sitio.x + 1, y: sitio.y });
+  const celdaLobo = c.terreno.celda(lobo.x, lobo.y);
+  const carrona = c.materia.nuevo(Rol.Cadaver, celdaLobo, 0);
+  c.materia.moverParte(donante.cuerpo!.tejido, carrona, { parte: Parte.Exacta, esp: proteina, cuantos: 10, kappa: null });
+  c.materia.moverParte(donante.cuerpo!.tejido, carrona, { parte: Parte.Exacta, esp: H2O, cuantos: 5000, kappa: null });
+  const apartado = c.materia.nuevo(Rol.Objeto, -1, 0);
+  for (const desde of [lobo.cuerpo!.reserva, lobo.cuerpo!.digestivo])
+    c.materia.moverParte(desde, apartado, { parte: Parte.Exacta, esp: H2O, cuantos: c.materia.cuantos(desde, H2O), kappa: null });
+  assert.ok(sedFauna(c, lobo.cuerpo!) > 0.5);
+  const boca = TASA_INGESTA * masaDe(c, lobo.cuerpo!) ** 0.75;
+  const proteinaAntes = c.materia.cuantos(carrona, proteina), aguaAntes = c.materia.cuantos(carrona, H2O);
+  mundo.tick++;
+  leyFauna.F2!(c); leyFauna.F3!(c); leyFauna.F4!(c);
+  const kgPorCuanto = (id: number): number => c.quimica.sustancia(id).masa * 1e-6;
+  const kgSolido = (proteinaAntes - c.materia.cuantos(carrona, proteina)) * kgPorCuanto(proteina);
+  const kgAgua = (aguaAntes - c.materia.cuantos(carrona, H2O)) * kgPorCuanto(H2O);
+  assert.ok(kgSolido > 0 && kgAgua > 0, `la carroña aportó ${kgSolido} kg sólidos y ${kgAgua} kg de agua`);
+  Object.assign(presa, { x: lobo.x + 1, y: lobo.y });
+  const digestivoAntes = c.materia.vista(lobo.cuerpo!.digestivo).masa;
+  morder(c, lobo, masaDe(c, lobo.cuerpo!), c.ref(presa.uid!), true);
+  leyFauna.F5!(c);
+  const tragado = c.materia.vista(lobo.cuerpo!.digestivo).masa - digestivoAntes;
+  assert.ok(tragado > boca - kgSolido - kgAgua / 2,
+    `tragó ${tragado} kg al morder; si el agua de la carroña contara como carne tragaría como mucho ${boca - kgSolido - kgAgua} kg`);
+  assert.equal(balanceConservacion(mundo)?.ok, true);
+});
+
+test('beber en una celda ya recordada conserva la comida anotada para esa celda', () => {
+  const mundo = createWorld(71001, paramsDeEncender({ regimen: 'abierto', hasta: 'fauna' }));
+  const animal = mundo.animals.find(a => a.species === 'hare')!;
+  const x = 2, y = 2;
+  for (const t of mundo.tiles.filter(t => Math.abs(t.x - x) + Math.abs(t.y - y) <= 1)) {
+    const agua = t.x === x + 1;
+    t.terrain = agua ? 'water' : 'meadow'; t.biome = agua ? 'ocean' : 'grassland'; t.drinkingWater = 0; t.feature = undefined;
+  }
+  Object.assign(animal, { x, y, target: { x, y }, hunger: 0, thirst: 0.9 });
+  mundo.animals = [animal];
+  syncFauna(mundo.tiles, mundo.animals);
+  stepWorld(mundo);
+  const c = ctxMateriaDe(mundo), { H2O } = sustanciasDe(c);
+  const apartado = c.materia.nuevo(Rol.Objeto, -1, 0);
+  for (const desde of [animal.cuerpo!.digestivo, animal.cuerpo!.reserva])
+    c.materia.moverParte(desde, apartado, { parte: Parte.Exacta, esp: H2O, cuantos: c.materia.cuantos(desde, H2O), kappa: null });
+  animal.memory = [
+    { x, y, tick: mundo.tick - 10, water: 0, food: 0.7, visited: true },
+    { x: 50, y: 50, tick: mundo.tick - 5, water: 0, food: 0.2, visited: true },
+  ];
+  mundo.tick++;
+  leyFauna.F2!(c); leyFauna.F3!(c); leyFauna.F4!(c);
+  assert.equal(animal.action, 'drink');
+  const recuerdo = animal.memory.find(m => m.x === x && m.y === y);
+  assert.equal(recuerdo?.water, 1);
+  assert.equal(recuerdo?.food, 0.7, 'refrescar el bebedero no borra la comida recordada de la celda');
+  assert.equal(balanceConservacion(mundo)?.ok, true);
 });
 
 test('sin agua a la vista explora hacia un bebedero recordado por suelo transitable', () => {

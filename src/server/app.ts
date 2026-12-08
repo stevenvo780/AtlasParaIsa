@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { dirname, resolve, extname, sep } from 'node:path';
+import { anotarFalloGuardado } from './fallo-guardado.js';
 import { isIP, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
 import { gzip, gzipSync } from 'node:zlib';
@@ -1782,9 +1783,12 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       recuperarPaso(error, restaurado, tickObjetivo);
     }
   }
+  let motivoPausa: string | undefined;
   function pausarPorGuardado(error: unknown, tick: number, parcial: boolean): void {
     const motivo = error instanceof Error ? error.message : String(error);
     console.error(`El guardado del paso ${tick} falló: ${motivo}`);
+    motivoPausa = `guardado del paso ${tick}: ${motivo}`;
+    anotarFalloGuardado(store.path, tick, error);
     failed = true;
     aMedioPaso = parcial;
     lecturaMotor = undefined;
@@ -2272,6 +2276,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     /** Arranca el bucle de pasos cuando `createApp` se creó con `manual: true` (p. ej. tras la autoprueba GPU). */
     start() { if (!gateway && !stopped && !timer && !bucleTurbo) { bucleActivo = true; next = monotonicNow() + tickMs; citar(Math.max(0, next - monotonicNow())); } },
     get world() { return world; }, get failed() { return failed; },
+    /** Por qué el mundo quedó en pausa (guardado rechazado), con el mensaje completo del validador. */
+    get motivoPausa() { return motivoPausa; },
     /** Gestos aceptados que esperan su paso (bancos y pruebas: saber que un gesto ya está en el lote
      * del paso siguiente sin adivinarlo por tiempo). */
     get gestosPendientes() { return pending.size; },

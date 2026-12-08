@@ -479,6 +479,33 @@ export class ArenaLotes implements ArenaMateria {
     this.ajustarSaldoFrio(saldo, false);
   }
 
+  /**
+   * Igual que llamar a `lotes(celda, roles[j], destinos[j])` para cada rol, pero con una sola vuelta por la lista de la celda
+   * (que lleva todos sus lotes: suelo, agua, vida, objetos…). `cuentas[j]` recibe cuántos lotes tiene el rol `j`, aunque
+   * pasen de la capacidad de su destino (que solo recibe los que caben), y el orden dentro de cada rol es el de la lista.
+   * Solo vale para roles que viven en la propia celda: ni aire, ni mar, ni cielo.
+   */
+  lotesPorRol(celda: number, roles: readonly Rol[], destinos: readonly Float64Array[], cuentas: Int32Array): void {
+    const k = roles.length;
+    for (let j = 0; j < k; j++) cuentas[j] = 0;
+    if (!Number.isSafeInteger(celda) || celda < 0 || celda >= this.primero.length) return;
+    let restantes = this.op.lotes.slots;
+    for (let p = Atomics.load(this.primero, celda); p && restantes-- > 0; p = Atomics.load(this.siguiente, p - 1)) {
+      const s = p - 1;
+      const b = this.bloque(s), i = s & MASCARA_BLOQUE;
+      if (!this.activo(s)) continue;
+      const rol = b.marcas[i * MARCAS];
+      for (let j = 0; j < k; j++) {
+        if (roles[j] !== rol) continue;
+        const n = cuentas[j]!;
+        const destino = destinos[j]!;
+        if (n < destino.length) destino[n] = refDe(s, b.gen[i]);
+        cuentas[j] = n + 1;
+        break;
+      }
+    }
+  }
+
   lotes(celda: number, rol: Rol, destino: Float64Array): number {
     if (!Number.isSafeInteger(celda) || celda < 0 || celda >= this.primero.length) return 0;
     celda = this.celdaDe(celda, rol);

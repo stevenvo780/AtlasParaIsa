@@ -824,7 +824,7 @@ async function runSimulation(options: SimWorkerOptions) {
   function publish(forcePost = false) {
     const live = app!;
     if (live.failed) {
-      if (!previousPaused) { previousPaused = true; port.postMessage({ type: 'paused' }); }
+      if (!previousPaused) { previousPaused = true; port.postMessage({ type: 'paused', tick: live.world.tick, motivo: live.motivoPausa }); }
       return;
     }
     const now = performance.now();

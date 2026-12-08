@@ -4,6 +4,9 @@
 // p99 de espera supera el umbral o si el dispositivo devuelve error.
 // Tras ceder, programa sonda automatica espaciada por despachos CPU
 // con backoff 64,128,256... sin depender de reprobar() manual.
+// Cada despacho CPU se cuenta una sola vez, solo en observarCpu();
+// usarGpu() solo decide y nunca cuenta. Al vencer el backoff se
+// admite una unica sonda en vuelo hasta observar su resultado.
 
 export interface OpcionesCoste {
   umbralActivacionMs?: number;
@@ -42,6 +45,7 @@ export class CosteGpu {
   #despachosDesdeCesion = 0;
   #indiceBackoff = 0;
   #sondeando = false;
+  #sondaEnVuelo = false;
 
   constructor(opciones: OpcionesCoste = {}) {
     this.#op = { ...DEFECTO, ...opciones, backoffDespachos: opciones.backoffDespachos ?? [...DEFECTO.backoffDespachos] };
@@ -50,6 +54,7 @@ export class CosteGpu {
   get activo(): boolean { return this.#activo; }
   get cedido(): boolean { return this.#cedido; }
   get sondeando(): boolean { return this.#sondeando; }
+  get sondaEnVuelo(): boolean { return this.#sondaEnVuelo; }
   get motivoCesion(): string | null { return this.#motivoCesion; }
   get emaCpuMs(): number | null { return this.#emaCpuMs; }
   get despachos(): number { return this.#despachos; }
@@ -62,7 +67,7 @@ export class CosteGpu {
     void lote;
     if (this.#cedido) this.#contarDespachoCpu();
   }
-  /** Cuenta un despacho CPU mientras esta cedido (llamado por usarGpu/observarCpu). */
+  /** Alias explicito de observacion de despacho; observarCpu es la via canonica. */
   observarDespachoCpu(): void { if (this.#cedido) this.#contarDespachoCpu(); }
   #contarDespachoCpu(): void {
     this.#despachosDesdeCesion++;
@@ -70,7 +75,8 @@ export class CosteGpu {
     if (this.#despachosDesdeCesion >= umbral) {
       this.#cedido = false;
       this.#sondeando = true;
-      this.#activo = true;
+      this.#sondaEnVuelo = false;
+      this.#activo = false;
       this.#despachos = 0;
       this.#esperas = [];
       this.#despachosDesdeCesion = 0;
@@ -78,8 +84,13 @@ export class CosteGpu {
   }
 
   usarGpu(lote: number): boolean {
-    if (this.#sondeando) return lote >= this.#op.loteMinimo;
-    if (this.#cedido) { this.#contarDespachoCpu(); return this.#sondeando ? lote >= this.#op.loteMinimo : false; }
+    if (this.#sondeando) {
+      if (this.#sondaEnVuelo) return false;
+      if (lote < this.#op.loteMinimo) return false;
+      this.#sondaEnVuelo = true;
+      return true;
+    }
+    if (this.#cedido) return false;
     if (this.#emaCpuMs === null) return false;
     if (!this.#activo) {
       if (this.#emaCpuMs >= this.#op.umbralActivacionMs && lote >= this.#op.loteMinimo) {
@@ -94,9 +105,8 @@ export class CosteGpu {
   observarEsperaGpu(msEspera: number): void {
     if (!Number.isFinite(msEspera)) return;
     if (this.#sondeando) {
-      // Sonda: un exito dentro del umbral confirma recuperacion; un exceso re-cede.
       if (msEspera > this.#op.umbralP99Ms) { this.#ceder(`sonda fallida: espera ${msEspera.toFixed(3)} ms`, true); return; }
-      this.#sondeando = false; this.#activo = true; this.#motivoCesion = null; this.#indiceBackoff = 0; this.#despachosDesdeCesion = 0; this.#esperas = []; this.#despachos = 0;
+      this.#sondeando = false; this.#sondaEnVuelo = false; this.#activo = true; this.#motivoCesion = null; this.#indiceBackoff = 0; this.#despachosDesdeCesion = 0; this.#esperas = []; this.#despachos = 0;
       return;
     }
     if (!this.#activo) return;
@@ -105,17 +115,19 @@ export class CosteGpu {
     const valor = p99(this.#esperas); this.#esperas = [];
     if (valor > this.#op.umbralP99Ms) this.#ceder(`p99 de espera ${valor.toFixed(3)} ms > ${this.#op.umbralP99Ms} ms`, false);
   }
+  observarGpu(msEspera: number): void { this.observarEsperaGpu(msEspera); }
 
   observarErrorGpu(mensaje: string): void { this.#ceder(`error del dispositivo: ${mensaje}`, this.#sondeando); }
+  registrarFallo(mensaje: string): void { this.observarErrorGpu(mensaje); }
 
   #ceder(motivo: string, eraSonda: boolean): void {
     this.#activo = false; this.#cedido = true; this.#motivoCesion = motivo; this.#esperas = [];
-    this.#sondeando = false; this.#despachosDesdeCesion = 0;
+    this.#sondeando = false; this.#sondaEnVuelo = false; this.#despachosDesdeCesion = 0;
     if (eraSonda) this.#indiceBackoff = Math.min(this.#indiceBackoff + 1, this.#op.backoffDespachos.length - 1);
   }
 
   reprobar(): void {
     this.#cedido = false; this.#motivoCesion = null; this.#despachos = 0; this.#esperas = [];
-    this.#despachosDesdeCesion = 0; this.#indiceBackoff = 0; this.#sondeando = false;
+    this.#despachosDesdeCesion = 0; this.#indiceBackoff = 0; this.#sondeando = false; this.#sondaEnVuelo = false;
   }
 }

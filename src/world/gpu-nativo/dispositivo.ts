@@ -6,11 +6,18 @@ import {
   cargarAddon, listarDispositivos, type ArgKernel, type DispositivoInfo,
   type ErrorGpu, type FuncionSpec, type Resultado,
 } from './addon.js';
+import type { CosteGpu } from './coste.js';
 
 export const VRAM_MIN_LIBRE_DEFECTO = 512 * 1024 * 1024;
 
 export interface OpcionesDispositivo {
   vramMinLibreBytes?: number;
+  coste?: CosteGpu;
+  alCederPorOom?: (error: ErrorGpu) => void;
+}
+
+export function esOomGpu(error: ErrorGpu): boolean {
+  return error.nombre === 'CUDA_ERROR_OUT_OF_MEMORY' || error.nombre === 'VRAM_INSUFICIENTE' || error.codigo === 2;
 }
 
 export type AperturaDispositivo =
@@ -39,11 +46,15 @@ export class DispositivoGpu {
   readonly #eventos = new Set<number>();
   readonly #modulos = new Set<number>();
   readonly #hosts = new Set<number>();
+  #coste: CosteGpu | null;
+  #alCederPorOom: ((error: ErrorGpu) => void) | null;
 
-  private constructor(indice: number, devId: number, vramLibre: number) {
+  private constructor(indice: number, devId: number, vramLibre: number, coste: CosteGpu | null = null, alCederPorOom: ((error: ErrorGpu) => void) | null = null) {
     this.indice = indice;
     this.devId = devId;
     this.vramLibreAlAbrir = vramLibre;
+    this.#coste = coste;
+    this.#alCederPorOom = alCederPorOom;
   }
 
   get cerrado(): boolean { return this.#cerrado; }
@@ -58,8 +69,12 @@ export class DispositivoGpu {
     } catch (e) {
       return { ok: false, error: { ok: false, codigo: -3, nombre: 'EXCEPCION', mensaje: e instanceof Error ? e.message : String(e) } };
     }
-    if (!r.ok) return { ok: false, error: r as ErrorGpu & { vramLibre?: number } };
-    return { ok: true, dispositivo: new DispositivoGpu(r.indice, r.devId, r.vramLibre) };
+    if (!r.ok) {
+      const err = r as ErrorGpu & { vramLibre?: number };
+      if (esOomGpu(err)) { opciones.coste?.observarErrorGpu(`${err.nombre}: ${err.mensaje}`); opciones.alCederPorOom?.(err); }
+      return { ok: false, error: err };
+    }
+    return { ok: true, dispositivo: new DispositivoGpu(r.indice, r.devId, r.vramLibre, opciones.coste ?? null, opciones.alCederPorOom ?? null) };
   }
 
   #addon() {
@@ -79,8 +94,16 @@ export class DispositivoGpu {
     try { r = this.#addon().asignarVram(this.devId, bytes); } catch (e) {
       return { ok: false, error: { ok: false, codigo: -3, nombre: 'EXCEPCION', mensaje: e instanceof Error ? e.message : String(e) } };
     }
-    if (!r.ok) return { ok: false, error: r };
+    if (!r.ok) {
+      if (esOomGpu(r)) { this.#coste?.observarErrorGpu(`${r.nombre}: ${r.mensaje}`); this.#alCederPorOom?.(r); }
+      return { ok: false, error: r };
+    }
     this.#vram.add(r.vramId); return { ok: true, vramId: r.vramId, bytes: r.bytes };
+  }
+  /** Enlaza un controlador de coste para que un OOM posterior ceda a CPU. */
+  enlazarCoste(coste: CosteGpu, alCederPorOom?: (error: ErrorGpu) => void): void {
+    this.#coste = coste;
+    if (alCederPorOom !== undefined) this.#alCederPorOom = alCederPorOom;
   }
   liberarVram(vramId: number): boolean {
     if (this.#cerrado) return false;
@@ -175,11 +198,12 @@ export class DispositivoGpu {
     const addon = cargarAddon();
     if (addon === null) { this.#cerrado = true; return true; }
     let todoOk = true;
+    for (const id of [...this.#hosts]) { let r: Resultado; try { r = addon.desregistrarHost(id); } catch { todoOk = false; continue; } if (r.ok) this.#hosts.delete(id); else todoOk = false; }
+    if (!todoOk) return false;
     for (const id of [...this.#modulos]) { let r: Resultado; try { r = addon.descargarModulo(id); } catch { todoOk = false; continue; } if (r.ok) this.#modulos.delete(id); else todoOk = false; }
     for (const id of [...this.#streams]) { let r: Resultado; try { r = addon.destruirStream(id); } catch { todoOk = false; continue; } if (r.ok) this.#streams.delete(id); else todoOk = false; }
     for (const id of [...this.#eventos]) { let r: Resultado; try { r = addon.destruirEvento(id); } catch { todoOk = false; continue; } if (r.ok) this.#eventos.delete(id); else todoOk = false; }
     for (const id of [...this.#vram]) { let r: Resultado; try { r = addon.liberarVram(id); } catch { todoOk = false; continue; } if (r.ok) this.#vram.delete(id); else todoOk = false; }
-    for (const id of [...this.#hosts]) { let r: Resultado; try { r = addon.desregistrarHost(id); } catch { todoOk = false; continue; } if (r.ok) this.#hosts.delete(id); else todoOk = false; }
     if (!todoOk) return false;
     let rc: Resultado; try { rc = addon.cerrarDispositivo(this.devId); } catch { return false; }
     if (!rc.ok) return false;

@@ -31,7 +31,7 @@ export type ArgKernel =
   | { tipo: 'u32' | 'i32' | 'f32' | 'f64' | 'i64'; valor: number };
 
 export type TipoFirma = 'vram' | 'u32' | 'i32' | 'f32' | 'f64' | 'i64';
-export type FuncionSpec = string | { nombre: string; args: TipoFirma[] } | { nombre: string; firma: TipoFirma[] };
+export type FuncionSpec = { nombre: string; args: TipoFirma[] };
 
 export interface AddonCrudo {
   disponible(rutaLib?: string): Resultado<{ disponible: boolean }>;
@@ -41,7 +41,7 @@ export interface AddonCrudo {
   }>;
   cerrarDispositivo(devId: number): Resultado;
   alineacionSab(buffer: unknown, alineacion: number): Resultado<{ offset: number }>;
-  registrarHost(buffer: unknown, offsetBytes: number, longitudBytes: number, devId?: number): Resultado<{ regId: number }>;
+  registrarHost(buffer: unknown, offsetBytes: number, longitudBytes: number, devId: number): Resultado<{ regId: number }>;
   desregistrarHost(regId: number): Resultado;
   asignarVram(devId: number, bytes: number): Resultado<{ vramId: number; bytes: number }>;
   liberarVram(vramId: number): Resultado;

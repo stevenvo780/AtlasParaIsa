@@ -69,13 +69,7 @@ export class StagingDoble {
       this.#dispositivo = dispositivo;
       return this.#regId;
     }
-    const addon = cargarAddon();
-    if (addon === null) throw new Error('addon nativo no disponible para registrar staging');
-    const r = addon.registrarHost(this.sab, this.offsetAlineado, this.bytesPorBufer * 2);
-    if (!r.ok) throw new Error(`registrarHost ${r.nombre}: ${r.mensaje}`);
-    this.#regId = r.regId;
-    this.#dispositivo = null;
-    return this.#regId;
+    throw new Error('registrar staging exige un DispositivoGpu (devId propietario explicito)');
   }
 
   /** Offset dentro del registro pinned para (bufer, offset local). */

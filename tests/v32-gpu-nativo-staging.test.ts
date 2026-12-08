@@ -79,7 +79,7 @@ test('Worker escribe al SAB, GPU 0 calcula 2x+1 y el Worker lo lee exacto', asyn
     const evId = dev.crearEvento();
     const vramIn = dev.asignarVram(N * 4);
     const vramOut = dev.asignarVram(N * 4);
-    const { fnIdPorNombre } = dev.cargarPtx(PTX_AUTOPRUEBA, ['autoprueba']);
+    const { fnIdPorNombre } = dev.cargarPtx(PTX_AUTOPRUEBA, [{ nombre: 'autoprueba', args: ['vram', 'vram', 'u32'] }]);
     const fnId = fnIdPorNombre.get('autoprueba')!;
 
     await new Promise<void>((resolve, reject) => {
@@ -209,7 +209,9 @@ test('residencia: no confirma version antes de completar el evento y libera el b
   assert.equal(residencia.tabla('t').versionSubida, -1);
   assert.equal(residencia.estaSucia('t', 5), true);
   assert.equal(residencia.buferOcupado(0), true);
-  assert.throws(() => residencia.subirSiSucia('t', 6, datos, stagingFake, 0, 0), /ocupado/);
+  const segunda = residencia.subirSiSucia('t', 6, datos, stagingFake, 1, 0);
+  assert.equal(segunda.subida, false);
+  if ('ok' in segunda) { assert.equal(segunda.ok, false); assert.equal(segunda.nombre, 'SUBIDA_PENDIENTE'); }
   assert.equal(residencia.confirmarConEvento(r.ticket!, 999), false);
   assert.equal(residencia.tabla('t').versionSubida, -1);
   eventoListo = true;
@@ -237,6 +239,39 @@ test('residencia: subida parcial nunca marca la version como vigente y registra 
   assert.equal(residencia.confirmar(r.ticket!, true), true);
   assert.equal(residencia.tabla('p').versionSubida, -1);
   assert.deepEqual(residencia.tabla('p').rangosSuciosPendientes, [{ inicio: 4, fin: 16 }]);
+});
+
+test('V32-final residencia: segunda subida en la misma tabla se rechaza y confirmar exige ticket y evento exactos', () => {
+  const eventosListos = new Set<number>([41]);
+  const fakeDisp = {
+    asignarVramSegura: (b: number) => ({ ok: true as const, vramId: 900, bytes: b }),
+    copiarHtoD: () => undefined,
+    consultarEvento: (ev: number) => eventosListos.has(ev),
+    liberarVram: () => true,
+  } as unknown as TipoDispositivo;
+  const residencia = new ResidenciaVram(fakeDisp);
+  residencia.definirTabla('m', 8);
+  const stagingFake = { regId: 88, bytesPorBufer: 4096, vista: () => new Uint8Array(new ArrayBuffer(4096)), offsetEnRegistro: (b: 0 | 1, o = 0) => b * 4096 + o } as never;
+  const datos = new Uint8Array(8).fill(3);
+  const r1 = residencia.subirSiSucia('m', 7, datos, stagingFake, 0, 0, 41);
+  assert.equal(r1.subida, true); assert.ok(r1.ticket);
+  assert.equal(r1.ticket!.tabla, 'm'); assert.equal(r1.ticket!.stagingSlot, 0); assert.equal(r1.ticket!.evId, 41);
+  assert.deepEqual(r1.ticket!.rango, { inicio: 0, fin: 8 });
+  const r2 = residencia.subirSiSucia('m', 8, datos, stagingFake, 1, 0, 41);
+  assert.equal(r2.subida, false); assert.equal(r2.ok, false); assert.equal(r2.nombre, 'SUBIDA_PENDIENTE');
+  const ticketFalso = { ...r1.ticket!, id: 9999 };
+  assert.equal(residencia.confirmar(ticketFalso, true), false);
+  assert.equal(residencia.tabla('m').versionSubida, -1);
+  assert.equal(residencia.buferOcupado(0), true);
+  assert.equal(residencia.confirmarConEvento(r1.ticket!, 42), false);
+  assert.equal(residencia.tabla('m').versionSubida, -1);
+  assert.equal(residencia.confirmarSubida(r1.ticket!, 41), true);
+  assert.equal(residencia.tabla('m').versionSubida, 7);
+  assert.equal(residencia.buferOcupado(0), false);
+  const r3 = residencia.subirSiSucia('m', 8, datos, stagingFake, 1, 0, 41);
+  assert.equal(r3.subida, true);
+  assert.equal(residencia.confirmarConEvento(r3.ticket!, 41), true);
+  assert.equal(residencia.tabla('m').versionSubida, 8);
 });
 
 test('staging y residencia: el cierre conserva handles si el addon no confirma ok:true', () => {

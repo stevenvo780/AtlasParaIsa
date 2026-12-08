@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -22,6 +23,9 @@
 namespace {
 CudaApi g_api;
 std::mutex g_mutex;
+std::mutex g_sabMutex;
+std::map<napi_env, napi_ref> g_sabGetters;
+uint64_t g_fallosCleanup = 0;
 uint64_t g_nextId = 1;
 bool g_loadFailed = false;
 std::string g_loadError;
@@ -96,10 +100,31 @@ bool getStr(napi_env env, napi_value v, std::string& out) {
   size_t len = 0; if (napi_get_value_string_utf8(env, v, nullptr, 0, &len) != napi_ok) return false;
   out.assign(len, '\0'); size_t got = 0; return napi_get_value_string_utf8(env, v, out.data(), len + 1, &got) == napi_ok;
 }
+bool capturarGetterSab(napi_env env) {
+  napi_value global = nullptr; if (napi_get_global(env, &global) != napi_ok || global == nullptr) return false;
+  napi_value objCtor = nullptr; if (napi_get_named_property(env, global, "Object", &objCtor) != napi_ok || objCtor == nullptr) return false;
+  napi_value gopd = nullptr; if (napi_get_named_property(env, objCtor, "getOwnPropertyDescriptor", &gopd) != napi_ok || gopd == nullptr) return false;
+  napi_value sabCtor = nullptr; if (napi_get_named_property(env, global, "SharedArrayBuffer", &sabCtor) != napi_ok || sabCtor == nullptr) return false;
+  napi_value proto = nullptr; if (napi_get_named_property(env, sabCtor, "prototype", &proto) != napi_ok || proto == nullptr) return false;
+  napi_value key = nullptr; if (napi_create_string_utf8(env, "byteLength", NAPI_AUTO_LENGTH, &key) != napi_ok) return false;
+  napi_value args[2] = {proto, key}; napi_value desc = nullptr;
+  if (napi_call_function(env, objCtor, gopd, 2, args, &desc) != napi_ok || desc == nullptr) { bool p = false; napi_is_exception_pending(env, &p); if (p) { napi_value e = nullptr; napi_get_and_clear_last_exception(env, &e); } return false; }
+  napi_value getter = nullptr; if (napi_get_named_property(env, desc, "get", &getter) != napi_ok || getter == nullptr) return false;
+  napi_valuetype gt = napi_undefined; if (napi_typeof(env, getter, &gt) != napi_ok || gt != napi_function) return false;
+  napi_ref ref = nullptr; if (napi_create_reference(env, getter, 1, &ref) != napi_ok || ref == nullptr) return false;
+  std::lock_guard<std::mutex> lk(g_sabMutex); g_sabGetters[env] = ref; return true;
+}
 bool esCompartido(napi_env env, napi_value v) {
-  napi_value global = nullptr; if (napi_get_global(env, &global) != napi_ok) return false;
-  napi_value ctor = nullptr; if (napi_get_named_property(env, global, "SharedArrayBuffer", &ctor) != napi_ok || ctor == nullptr) return false;
-  bool inst = false; if (napi_instanceof(env, v, ctor, &inst) != napi_ok) return false; return inst;
+  bool isAB = false; if (napi_is_arraybuffer(env, v, &isAB) != napi_ok) return false;
+  napi_ref ref = nullptr; { std::lock_guard<std::mutex> lk(g_sabMutex); auto it = g_sabGetters.find(env); if (it != g_sabGetters.end()) ref = it->second; }
+  if (ref == nullptr) return false;
+  napi_value getter = nullptr; if (napi_get_reference_value(env, ref, &getter) != napi_ok || getter == nullptr) return false;
+  napi_value result = nullptr; napi_status st = napi_call_function(env, v, getter, 0, nullptr, &result);
+  bool pendiente = false; napi_is_exception_pending(env, &pendiente);
+  if (pendiente) { napi_value e = nullptr; napi_get_and_clear_last_exception(env, &e); return false; }
+  if (st != napi_ok) return false;
+  napi_valuetype rt = napi_undefined; if (napi_typeof(env, result, &rt) != napi_ok || rt != napi_number) return false;
+  return !isAB;
 }
 bool bufferPtr(napi_env env, napi_value v, void** data, size_t* bytes) {
   bool isBuf = false; if (napi_is_buffer(env, v, &isBuf) == napi_ok && isBuf) return napi_get_buffer_info(env, v, data, bytes) == napi_ok;
@@ -141,69 +166,143 @@ bool parseTipo(const std::string& s, ArgTipo& t) {
   if (s == "i32") { t = ArgTipo::I32; return true; } if (s == "f32") { t = ArgTipo::F32; return true; }
   if (s == "f64") { t = ArgTipo::F64; return true; } if (s == "i64") { t = ArgTipo::I64; return true; } return false;
 }
+std::string recortar(const std::string& s) { size_t a = 0; while (a < s.size() && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) a++; size_t b = s.size(); while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) b--; return s.substr(a, b - a); }
+bool tipoParamPtx(const std::string& tok, ArgTipo& out) {
+  if (tok.find(".u64") != std::string::npos || tok.find(".b64") != std::string::npos || tok.find(".ptr") != std::string::npos) { out = ArgTipo::Vram; return true; }
+  if (tok.find(".s64") != std::string::npos) { out = ArgTipo::I64; return true; }
+  if (tok.find(".f64") != std::string::npos) { out = ArgTipo::F64; return true; }
+  if (tok.find(".u32") != std::string::npos || tok.find(".b32") != std::string::npos) { out = ArgTipo::U32; return true; }
+  if (tok.find(".s32") != std::string::npos) { out = ArgTipo::I32; return true; }
+  if (tok.find(".f32") != std::string::npos) { out = ArgTipo::F32; return true; }
+  return false;
+}
+bool validarFirmaPtx(const std::string& ptx, const std::string& nombre, const std::vector<ArgTipo>& firma) {
+  size_t pos = 0;
+  while (true) {
+    size_t e = ptx.find(".entry", pos); if (e == std::string::npos) return false;
+    size_t p = e + 6;
+    while (p < ptx.size() && (ptx[p] == ' ' || ptx[p] == '\t' || ptx[p] == '\r' || ptx[p] == '\n')) p++;
+    size_t ini = p;
+    while (p < ptx.size() && ((ptx[p] >= 'A' && ptx[p] <= 'Z') || (ptx[p] >= 'a' && ptx[p] <= 'z') || (ptx[p] >= '0' && ptx[p] <= '9') || ptx[p] == '_' || ptx[p] == '$' || ptx[p] == '.')) p++;
+    std::string nom = ptx.substr(ini, p - ini);
+    if (nom != nombre) { pos = p; continue; }
+    size_t ap = ptx.find('(', p); if (ap == std::string::npos) return false;
+    size_t ci = ptx.find(')', ap); if (ci == std::string::npos) return false;
+    std::string dentro = recortar(ptx.substr(ap + 1, ci - ap - 1));
+    std::vector<ArgTipo> ptxTipos;
+    if (!dentro.empty()) {
+      size_t iniTok = 0;
+      while (iniTok <= dentro.size()) {
+        size_t coma = dentro.find(',', iniTok); if (coma == std::string::npos) coma = dentro.size();
+        std::string tok = recortar(dentro.substr(iniTok, coma - iniTok));
+        if (tok.find(".param") == std::string::npos) return false;
+        ArgTipo at; if (!tipoParamPtx(tok, at)) return false;
+        ptxTipos.push_back(at);
+        if (coma >= dentro.size()) break; iniTok = coma + 1;
+      }
+    }
+    if (ptxTipos.size() != firma.size()) return false;
+    for (size_t i = 0; i < firma.size(); i++) if (ptxTipos[i] != firma[i]) return false;
+    return true;
+  }
+}
 }  // namespace
 namespace {
-// Limpieza de recursos de UN ownerEnv (bajo g_mutex). Acumula refs para borrar fuera.
-void limpiarRecursosDeEnvLocked(napi_env env, std::vector<napi_ref>& refsFuera) {
-  if (g_api.lib == nullptr) {
-    for (auto it = g_hostRegs.begin(); it != g_hostRegs.end();) { if (it->second.ownerEnv == env) { if (it->second.ref) refsFuera.push_back(it->second.ref); it = g_hostRegs.erase(it); } else ++it; }
+CUresult prepararDesregistroLocked(uint64_t devId, napi_env owner) {
+  auto dit = g_devices.find(devId); if (dit == g_devices.end()) return static_cast<CUresult>(-14);
+  CUresult cr = g_api.cuCtxSetCurrent(dit->second.ctx); if (cr != CUDA_SUCCESS) return cr;
+  CUresult r = g_api.cuStreamSynchronize(nullptr); if (r != CUDA_SUCCESS) return r;
+  for (auto& kv : g_streams) if (kv.second.devId == devId && kv.second.ownerEnv == owner) { r = g_api.cuStreamSynchronize(kv.second.stream); if (r != CUDA_SUCCESS) return r; }
+  return CUDA_SUCCESS;
+}
+// Limpieza de UN ownerEnv bajo g_mutex, sin asignar memoria: borra en sitio.
+void limpiarRecursosDeEnvLocked(napi_env env) noexcept {
+  try {
+    if (g_api.lib == nullptr) {
+      for (auto it = g_hostRegs.begin(); it != g_hostRegs.end();) { if (it->second.ownerEnv == env) { napi_ref rf = it->second.ref; it = g_hostRegs.erase(it); if (rf) napi_delete_reference(env, rf); } else ++it; }
+      for (auto it = g_funcs.begin(); it != g_funcs.end();) { if (it->second.ownerEnv == env) it = g_funcs.erase(it); else ++it; }
+      for (auto it = g_modules.begin(); it != g_modules.end();) { if (it->second.ownerEnv == env) it = g_modules.erase(it); else ++it; }
+      for (auto it = g_streams.begin(); it != g_streams.end();) { if (it->second.ownerEnv == env) it = g_streams.erase(it); else ++it; }
+      for (auto it = g_events.begin(); it != g_events.end();) { if (it->second.ownerEnv == env) it = g_events.erase(it); else ++it; }
+      for (auto it = g_vram.begin(); it != g_vram.end();) { if (it->second.ownerEnv == env) it = g_vram.erase(it); else ++it; }
+      for (auto it = g_devices.begin(); it != g_devices.end();) { if (it->second.ownerEnv == env) it = g_devices.erase(it); else ++it; }
+      return;
+    }
+    for (auto it = g_hostRegs.begin(); it != g_hostRegs.end();) {
+      if (it->second.ownerEnv != env) { ++it; continue; }
+      CUresult prep = prepararDesregistroLocked(it->second.devId, env);
+      if (prep != CUDA_SUCCESS) { g_fallosCleanup++; std::fprintf(stderr, "atlas-gpu cleanup: sincronizacion previa al desregistro fallo (%d), se conserva el registro\n", static_cast<int>(prep)); ++it; continue; }
+      CUresult r = g_api.cuMemHostUnregister(it->second.ptr);
+      if (r != CUDA_SUCCESS) { g_fallosCleanup++; std::fprintf(stderr, "atlas-gpu cleanup: cuMemHostUnregister fallo (%d), se conserva el registro y su respaldo\n", static_cast<int>(r)); ++it; continue; }
+      napi_ref rf = it->second.ref; it = g_hostRegs.erase(it); if (rf) napi_delete_reference(env, rf);
+    }
     for (auto it = g_funcs.begin(); it != g_funcs.end();) { if (it->second.ownerEnv == env) it = g_funcs.erase(it); else ++it; }
-    for (auto it = g_modules.begin(); it != g_modules.end();) { if (it->second.ownerEnv == env) it = g_modules.erase(it); else ++it; }
-    for (auto it = g_streams.begin(); it != g_streams.end();) { if (it->second.ownerEnv == env) it = g_streams.erase(it); else ++it; }
-    for (auto it = g_events.begin(); it != g_events.end();) { if (it->second.ownerEnv == env) it = g_events.erase(it); else ++it; }
-    for (auto it = g_vram.begin(); it != g_vram.end();) { if (it->second.ownerEnv == env) it = g_vram.erase(it); else ++it; }
-    for (auto it = g_devices.begin(); it != g_devices.end();) { if (it->second.ownerEnv == env) it = g_devices.erase(it); else ++it; }
-    return;
-  }
-  // Dispositivos propios de este env.
-  std::vector<uint64_t> devsPropios;
-  for (auto& kv : g_devices) if (kv.second.ownerEnv == env) devsPropios.push_back(kv.first);
-  // Por cada dispositivo afectado: fijar contexto, sincronizar streams de este env, desregistrar hosts de este env.
-  std::vector<uint64_t> devsAfectados = devsPropios;
-  for (auto& kv : g_hostRegs) if (kv.second.ownerEnv == env) { bool ya = false; for (auto d : devsAfectados) if (d == kv.second.devId) ya = true; if (!ya) devsAfectados.push_back(kv.second.devId); }
-  for (uint64_t devId : devsAfectados) {
-    auto dit = g_devices.find(devId); if (dit == g_devices.end()) continue;
-    if (g_api.cuCtxSetCurrent(dit->second.ctx) != CUDA_SUCCESS) continue;
-    for (auto& kv : g_streams) if (kv.second.ownerEnv == env && kv.second.devId == devId) g_api.cuStreamSynchronize(kv.second.stream);
-  }
+    for (auto it = g_modules.begin(); it != g_modules.end();) {
+      if (it->second.ownerEnv != env) { ++it; continue; }
+      auto dit = g_devices.find(it->second.devId); if (dit != g_devices.end()) g_api.cuCtxSetCurrent(dit->second.ctx);
+      if (g_api.cuModuleUnload(it->second.module) == CUDA_SUCCESS) it = g_modules.erase(it); else { g_fallosCleanup++; ++it; }
+    }
+    for (auto it = g_streams.begin(); it != g_streams.end();) {
+      if (it->second.ownerEnv != env) { ++it; continue; }
+      auto dit = g_devices.find(it->second.devId); if (dit != g_devices.end()) g_api.cuCtxSetCurrent(dit->second.ctx);
+      if (g_api.cuStreamDestroy_v2(it->second.stream) == CUDA_SUCCESS) it = g_streams.erase(it); else { g_fallosCleanup++; ++it; }
+    }
+    for (auto it = g_events.begin(); it != g_events.end();) {
+      if (it->second.ownerEnv != env) { ++it; continue; }
+      auto dit = g_devices.find(it->second.devId); if (dit != g_devices.end()) g_api.cuCtxSetCurrent(dit->second.ctx);
+      if (g_api.cuEventDestroy_v2(it->second.event) == CUDA_SUCCESS) it = g_events.erase(it); else { g_fallosCleanup++; ++it; }
+    }
+    for (auto it = g_vram.begin(); it != g_vram.end();) {
+      if (it->second.ownerEnv != env) { ++it; continue; }
+      auto dit = g_devices.find(it->second.devId); if (dit != g_devices.end()) g_api.cuCtxSetCurrent(dit->second.ctx);
+      if (g_api.cuMemFree_v2(it->second.ptr) == CUDA_SUCCESS) it = g_vram.erase(it); else { g_fallosCleanup++; ++it; }
+    }
+    for (auto it = g_devices.begin(); it != g_devices.end();) { if (it->second.ownerEnv == env) { g_api.cuDevicePrimaryCtxRelease_v2(it->second.dev); it = g_devices.erase(it); } else ++it; }
+  } catch (...) {}
+}
+void cleanupEnv(void* data) noexcept {
+  try {
+    napi_env env = static_cast<napi_env>(data);
+    napi_ref sabRef = nullptr;
+    { std::lock_guard<std::mutex> lock(g_mutex); limpiarRecursosDeEnvLocked(env); }
+    { std::lock_guard<std::mutex> lk(g_sabMutex); auto it = g_sabGetters.find(env); if (it != g_sabGetters.end()) { sabRef = it->second; g_sabGetters.erase(it); } }
+    if (sabRef != nullptr) napi_delete_reference(env, sabRef);
+  } catch (...) {}
+}
+// Libera recursos de un dispositivo (bajo g_mutex). Host primero; false si algo falla y se conserva lo pendiente.
+bool releaseDeviceResourcesLocked(uint64_t devId, napi_env soloEnv, std::vector<std::pair<napi_env, napi_ref>>& refsFuera, ErrorCapturado& errOut) {
+  auto dit = g_devices.find(devId); if (dit == g_devices.end()) { errOut = capNom(-11, "DISPOSITIVO_NO_ABIERTO", "devId desconocido"); return false; }
+  CUresult cr = g_api.cuCtxSetCurrent(dit->second.ctx); if (cr != CUDA_SUCCESS) { errOut = capCuda(cr); return false; }
+  CUresult sr = g_api.cuStreamSynchronize(nullptr); if (sr != CUDA_SUCCESS) { errOut = capCuda(sr); return false; }
+  for (auto& kv : g_streams) if (kv.second.devId == devId && (soloEnv == nullptr || kv.second.ownerEnv == soloEnv)) { sr = g_api.cuStreamSynchronize(kv.second.stream); if (sr != CUDA_SUCCESS) { errOut = capCuda(sr); return false; } }
   for (auto it = g_hostRegs.begin(); it != g_hostRegs.end();) {
-    if (it->second.ownerEnv == env) {
-      auto dit = g_devices.find(it->second.devId);
-      if (dit != g_devices.end()) g_api.cuCtxSetCurrent(dit->second.ctx);
-      if (g_api.cuMemHostUnregister(it->second.ptr) == CUDA_SUCCESS || true) { if (it->second.ref) refsFuera.push_back(it->second.ref); it = g_hostRegs.erase(it); } else ++it;
+    if (it->second.devId == devId && (soloEnv == nullptr || it->second.ownerEnv == soloEnv)) {
+      CUresult r = g_api.cuMemHostUnregister(it->second.ptr); if (r != CUDA_SUCCESS) { errOut = capCuda(r); return false; }
+      if (it->second.ref) refsFuera.push_back({it->second.ownerEnv, it->second.ref}); it = g_hostRegs.erase(it);
     } else ++it;
   }
-  for (uint64_t devId : devsAfectados) { auto dit = g_devices.find(devId); if (dit != g_devices.end()) g_api.cuCtxSetCurrent(dit->second.ctx); 
-    for (auto it = g_funcs.begin(); it != g_funcs.end();) { if (it->second.ownerEnv == env && it->second.devId == devId) it = g_funcs.erase(it); else ++it; }
-    for (auto it = g_modules.begin(); it != g_modules.end();) { if (it->second.ownerEnv == env && it->second.devId == devId) { g_api.cuModuleUnload(it->second.module); it = g_modules.erase(it); } else ++it; }
-    for (auto it = g_streams.begin(); it != g_streams.end();) { if (it->second.ownerEnv == env && it->second.devId == devId) { g_api.cuStreamDestroy_v2(it->second.stream); it = g_streams.erase(it); } else ++it; }
-    for (auto it = g_events.begin(); it != g_events.end();) { if (it->second.ownerEnv == env && it->second.devId == devId) { g_api.cuEventDestroy_v2(it->second.event); it = g_events.erase(it); } else ++it; }
-    for (auto it = g_vram.begin(); it != g_vram.end();) { if (it->second.ownerEnv == env && it->second.devId == devId) { g_api.cuMemFree_v2(it->second.ptr); it = g_vram.erase(it); } else ++it; }
+  for (auto it = g_modules.begin(); it != g_modules.end();) {
+    if (it->second.devId == devId && (soloEnv == nullptr || it->second.ownerEnv == soloEnv)) {
+      uint64_t mid = it->first; CUresult r = g_api.cuModuleUnload(it->second.module); if (r != CUDA_SUCCESS) { errOut = capCuda(r); return false; }
+      for (auto f = g_funcs.begin(); f != g_funcs.end();) { if (f->second.modId == mid) f = g_funcs.erase(f); else ++f; } it = g_modules.erase(it);
+    } else ++it;
   }
-  // Recursos huerfanos de este env cuyo devId ya no esta (por seguridad).
-  for (auto it = g_funcs.begin(); it != g_funcs.end();) { if (it->second.ownerEnv == env) it = g_funcs.erase(it); else ++it; }
-  for (auto it = g_modules.begin(); it != g_modules.end();) { if (it->second.ownerEnv == env) { g_api.cuModuleUnload(it->second.module); it = g_modules.erase(it); } else ++it; }
-  for (auto it = g_streams.begin(); it != g_streams.end();) { if (it->second.ownerEnv == env) { g_api.cuStreamDestroy_v2(it->second.stream); it = g_streams.erase(it); } else ++it; }
-  for (auto it = g_events.begin(); it != g_events.end();) { if (it->second.ownerEnv == env) { g_api.cuEventDestroy_v2(it->second.event); it = g_events.erase(it); } else ++it; }
-  for (auto it = g_vram.begin(); it != g_vram.end();) { if (it->second.ownerEnv == env) { g_api.cuMemFree_v2(it->second.ptr); it = g_vram.erase(it); } else ++it; }
-  for (uint64_t devId : devsPropios) { auto dit = g_devices.find(devId); if (dit != g_devices.end()) { g_api.cuDevicePrimaryCtxRelease_v2(dit->second.dev); g_devices.erase(dit); } }
-}
-void cleanupEnv(void* data) {
-  napi_env env = static_cast<napi_env>(data);
-  std::vector<napi_ref> refs;
-  { std::lock_guard<std::mutex> lock(g_mutex); limpiarRecursosDeEnvLocked(env, refs); }
-  for (napi_ref r : refs) if (r != nullptr) napi_delete_reference(env, r);
-}
-// Libera recursos de un dispositivo (bajo g_mutex), solo de su owner si se pide.
-void releaseDeviceResourcesLocked(uint64_t devId, napi_env soloEnv, std::vector<std::pair<napi_env, napi_ref>>& refsFuera) {
-  auto dit = g_devices.find(devId); if (dit == g_devices.end()) return;
-  g_api.cuCtxSetCurrent(dit->second.ctx);
-  for (auto& kv : g_streams) if (kv.second.devId == devId && (soloEnv == nullptr || kv.second.ownerEnv == soloEnv)) g_api.cuStreamSynchronize(kv.second.stream);
-  for (auto it = g_modules.begin(); it != g_modules.end();) { if (it->second.devId == devId && (soloEnv == nullptr || it->second.ownerEnv == soloEnv)) { uint64_t mid = it->first; g_api.cuModuleUnload(it->second.module); for (auto f = g_funcs.begin(); f != g_funcs.end();) { if (f->second.modId == mid) f = g_funcs.erase(f); else ++f; } it = g_modules.erase(it); } else ++it; }
-  for (auto it = g_streams.begin(); it != g_streams.end();) { if (it->second.devId == devId && (soloEnv == nullptr || it->second.ownerEnv == soloEnv)) { g_api.cuStreamDestroy_v2(it->second.stream); it = g_streams.erase(it); } else ++it; }
-  for (auto it = g_events.begin(); it != g_events.end();) { if (it->second.devId == devId && (soloEnv == nullptr || it->second.ownerEnv == soloEnv)) { g_api.cuEventDestroy_v2(it->second.event); it = g_events.erase(it); } else ++it; }
-  for (auto it = g_vram.begin(); it != g_vram.end();) { if (it->second.devId == devId && (soloEnv == nullptr || it->second.ownerEnv == soloEnv)) { g_api.cuMemFree_v2(it->second.ptr); it = g_vram.erase(it); } else ++it; }
-  for (auto it = g_hostRegs.begin(); it != g_hostRegs.end();) { if (it->second.devId == devId && (soloEnv == nullptr || it->second.ownerEnv == soloEnv)) { g_api.cuMemHostUnregister(it->second.ptr); if (it->second.ref) refsFuera.push_back({it->second.ownerEnv, it->second.ref}); it = g_hostRegs.erase(it); } else ++it; }
+  for (auto it = g_streams.begin(); it != g_streams.end();) {
+    if (it->second.devId == devId && (soloEnv == nullptr || it->second.ownerEnv == soloEnv)) {
+      CUresult r = g_api.cuStreamDestroy_v2(it->second.stream); if (r != CUDA_SUCCESS) { errOut = capCuda(r); return false; } it = g_streams.erase(it);
+    } else ++it;
+  }
+  for (auto it = g_events.begin(); it != g_events.end();) {
+    if (it->second.devId == devId && (soloEnv == nullptr || it->second.ownerEnv == soloEnv)) {
+      CUresult r = g_api.cuEventDestroy_v2(it->second.event); if (r != CUDA_SUCCESS) { errOut = capCuda(r); return false; } it = g_events.erase(it);
+    } else ++it;
+  }
+  for (auto it = g_vram.begin(); it != g_vram.end();) {
+    if (it->second.devId == devId && (soloEnv == nullptr || it->second.ownerEnv == soloEnv)) {
+      CUresult r = g_api.cuMemFree_v2(it->second.ptr); if (r != CUDA_SUCCESS) { errOut = capCuda(r); return false; } it = g_vram.erase(it);
+    } else ++it;
+  }
+  return true;
 }
 }  // namespace
 namespace {
@@ -292,7 +391,7 @@ napi_value fnCerrar(napi_env env, napi_callback_info info) {
       auto it = g_devices.find(id);
       if (it == g_devices.end()) err = capNom(-11, "DISPOSITIVO_NO_ABIERTO", "devId desconocido");
       else if (it->second.ownerEnv != env) err = capNom(-21, "HANDLE_AJENO", "devId pertenece a otro entorno");
-      else if (g_api.lib != nullptr) { CUresult cr = setCurrentLocked(id); if (cr != CUDA_SUCCESS) err = capCuda(cr); else { CUdevice dev = it->second.dev; releaseDeviceResourcesLocked(id, env, refs); g_devices.erase(id); g_api.cuDevicePrimaryCtxRelease_v2(dev); } }
+      else if (g_api.lib != nullptr) { CUdevice dev = it->second.dev; ErrorCapturado errRel; if (releaseDeviceResourcesLocked(id, env, refs, errRel)) { g_devices.erase(id); g_api.cuDevicePrimaryCtxRelease_v2(dev); } else err = errRel; }
       else g_devices.erase(it);
     }
     for (auto& pr : refs) if (pr.second) napi_delete_reference(pr.first, pr.second);
@@ -304,10 +403,11 @@ napi_value fnAlineacionSab(napi_env env, napi_callback_info info) {
   try {
     size_t argc = 2; napi_value argv[2] = {nullptr, nullptr}; napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     if (argc < 2) return errLit(env, -1, "ARGUMENTO_INVALIDO", "se requiere (buffer, alineacion)");
-    void* data = nullptr; size_t bytes = 0; if (!bufferPtr(env, argv[0], &data, &bytes) || data == nullptr) return errLit(env, -1, "ARGUMENTO_INVALIDO", "buffer no soportado para alineacionSab");
+    void* data = nullptr; size_t bytes = 0; if (!bufferPtr(env, argv[0], &data, &bytes) || data == nullptr) { if (esCompartido(env, argv[0])) return errObj(env, -22, "RANGO_INVALIDO", "offset de alineacion fuera de la capacidad del buffer"); return errLit(env, -1, "ARGUMENTO_INVALIDO", "buffer no soportado para alineacionSab"); }
     uint64_t alU = 0; if (!parseU64(env, argv[1], alU) || alU < 1) return errLit(env, -1, "ARGUMENTO_INVALIDO", "alineacion invalida");
     if ((alU & (alU - 1)) != 0) return errLit(env, -1, "ARGUMENTO_INVALIDO", "alineacion debe ser potencia de dos");
     uintptr_t al = static_cast<uintptr_t>(alU); uintptr_t addr = reinterpret_cast<uintptr_t>(data); uintptr_t off = (al - (addr % al)) % al;
+    if (bytes == 0 || off >= static_cast<uintptr_t>(bytes)) return errObj(env, -22, "RANGO_INVALIDO", "offset de alineacion fuera de la capacidad del buffer");
     napi_value o = okObj(env); setNum(env, o, "offset", static_cast<double>(off)); return o;
   } catch (...) { return errLit(env, -3, "EXCEPCION_NATIVA", "excepcion en alineacionSab"); }
 }
@@ -315,15 +415,15 @@ napi_value fnRegistrarHost(napi_env env, napi_callback_info info) {
   napi_ref refPre = nullptr; bool refCreado = false;
   try {
     size_t argc = 4; napi_value argv[4] = {nullptr, nullptr, nullptr, nullptr}; napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
-    if (argc < 3) return errLit(env, -1, "ARGUMENTO_INVALIDO", "se requiere (buffer, offsetBytes, longitudBytes)");
+    if (argc < 4) return errLit(env, -1, "ARGUMENTO_INVALIDO", "se requiere (buffer, offsetBytes, longitudBytes, devId)");
     void* base = nullptr; size_t total = 0;
     if (!respaldoCompartido(env, argv[0], &base, &total)) return errLit(env, -1, "ARGUMENTO_INVALIDO", "registrarHost exige SharedArrayBuffer (o vista sobre SAB) no detachable");
     size_t off = 0, len = 0; if (!parseSize(env, argv[1], off) || !parseSize(env, argv[2], len) || len == 0) return errLit(env, -1, "ARGUMENTO_INVALIDO", "offsetBytes/longitudBytes invalidos");
     if (!dentroDeRango(off, len, total)) return errLit(env, -1, "ARGUMENTO_INVALIDO", "registrarHost fuera del buffer");
     char* ptr = static_cast<char*>(base) + off;
     if ((reinterpret_cast<uintptr_t>(base) + static_cast<uintptr_t>(off)) % 4096 != 0) return errObj(env, -12, "ALINEACION_HOST", "la direccion host no es multiplo de 4096");
-    uint64_t devId = 0; bool tieneDev = false;
-    if (argc >= 4 && argv[3] != nullptr) { napi_valuetype t = napi_undefined; napi_typeof(env, argv[3], &t); if (t != napi_undefined && t != napi_null) { if (!parseU64(env, argv[3], devId)) return errLit(env, -1, "ARGUMENTO_INVALIDO", "devId invalido"); tieneDev = true; } }
+    uint64_t devId = 0;
+    { napi_valuetype t = napi_undefined; napi_typeof(env, argv[3], &t); if (t == napi_undefined || t == napi_null || !parseU64(env, argv[3], devId) || devId == 0) return errLit(env, -1, "ARGUMENTO_INVALIDO", "devId propietario explicito y valido requerido"); }
     // create_reference ANTES de g_mutex; si luego falla, rollback.
     if (napi_create_reference(env, argv[0], 1, &refPre) != napi_ok || refPre == nullptr) return errLit(env, -3, "EXCEPCION_NATIVA", "napi_create_reference fallo");
     refCreado = true;
@@ -333,10 +433,9 @@ napi_value fnRegistrarHost(napi_env env, napi_callback_info info) {
       if (!ensureApiLocked(err)) {}
       else {
         uint64_t devEfectivo = devId;
-        if (tieneDev) { auto dit = g_devices.find(devId); if (dit == g_devices.end()) err = capNom(-11, "DISPOSITIVO_NO_ABIERTO", "devId desconocido"); else if (dit->second.ownerEnv != env) err = capNom(-21, "HANDLE_AJENO", "devId pertenece a otro entorno"); }
-        else if (!g_devices.empty()) { bool encontrado = false; for (auto& kv : g_devices) if (kv.second.ownerEnv == env) { devEfectivo = kv.first; tieneDev = true; encontrado = true; break; } if (!encontrado) devEfectivo = 0; }
+        { auto dit = g_devices.find(devId); if (dit == g_devices.end()) err = capNom(-11, "DISPOSITIVO_NO_ABIERTO", "devId desconocido"); else if (dit->second.ownerEnv != env) err = capNom(-21, "HANDLE_AJENO", "devId pertenece a otro entorno"); }
         if (!err.presente) {
-          if (tieneDev) { CUresult cr = setCurrentLocked(devEfectivo); if (cr != CUDA_SUCCESS) err = capCuda(cr); }
+          { CUresult cr = setCurrentLocked(devEfectivo); if (cr != CUDA_SUCCESS) err = capCuda(cr); }
           if (!err.presente) {
             regRes = g_api.cuMemHostRegister_v2(ptr, len, CU_MEMHOSTREGISTER_PORTABLE);
             if (regRes != CUDA_SUCCESS) err = capCuda(regRes);
@@ -366,10 +465,9 @@ napi_value fnDesregistrarHost(napi_env env, napi_callback_info info) {
       if (it == g_hostRegs.end()) err = capNom(-13, "REGISTRO_NO_EXISTE", "regId desconocido");
       else if (it->second.ownerEnv != env) err = capNom(-21, "HANDLE_AJENO", "regId pertenece a otro entorno");
       else if (g_api.lib != nullptr) {
-        auto dit = g_devices.find(it->second.devId);
-        if (dit != g_devices.end()) { CUresult cr = g_api.cuCtxSetCurrent(dit->second.ctx); if (cr != CUDA_SUCCESS) err = capCuda(cr); }
-        if (!err.presente) {
-          for (auto& kv : g_streams) if (kv.second.devId == it->second.devId && kv.second.ownerEnv == env) { CUresult sr = g_api.cuStreamSynchronize(kv.second.stream); if (sr != CUDA_SUCCESS && err.presente == false) { /* sincronizar es previo; si falla se intenta igual? abortar */ } }
+        CUresult prep = prepararDesregistroLocked(it->second.devId, env);
+        if (prep != CUDA_SUCCESS) err = capCuda(prep);
+        else {
           CUresult r = g_api.cuMemHostUnregister(it->second.ptr);
           if (r != CUDA_SUCCESS) err = capCuda(r); else { refBorrar = it->second.ref; g_hostRegs.erase(it); }
         }
@@ -457,21 +555,21 @@ napi_value fnCargarPtx(napi_env env, napi_callback_info info) {
     for (uint32_t i = 0; i < nFn; i++) {
       napi_value el = nullptr; napi_get_element(env, argv[2], i, &el);
       napi_valuetype t = napi_undefined; napi_typeof(env, el, &t);
-      if (t == napi_string) { std::string s; if (!getStr(env, el, s) || s.empty()) return errLit(env, -1, "ARGUMENTO_INVALIDO", "nombre de funcion invalido"); specs.push_back(FnSpec{s, {}, false}); }
+      if (t == napi_string) { return errObj(env, -23, "ABI_KERNEL_INVALIDA", "cargarPtx exige firma explicita { nombre, args: [...] }"); }
       else if (t == napi_object) {
         napi_value nomV = nullptr; if (napi_get_named_property(env, el, "nombre", &nomV) != napi_ok) return errLit(env, -1, "ARGUMENTO_INVALIDO", "funcion sin nombre");
         std::string s; if (!getStr(env, nomV, s) || s.empty()) return errLit(env, -1, "ARGUMENTO_INVALIDO", "nombre de funcion invalido");
         FnSpec sp; sp.nombre = s; sp.tieneFirma = true;
         napi_value argsV = nullptr; bool hasArgs = false; napi_has_named_property(env, el, "args", &hasArgs);
-        if (!hasArgs) { // mapa alternativo { nombre, firma }
-          napi_has_named_property(env, el, "firma", &hasArgs); if (hasArgs) napi_get_named_property(env, el, "firma", &argsV); else { sp.firma = {}; specs.push_back(sp); continue; }
-        } else napi_get_named_property(env, el, "args", &argsV);
-        bool esArr2 = false; napi_is_array(env, argsV, &esArr2); if (!esArr2) return errLit(env, -1, "ARGUMENTO_INVALIDO", "args de funcion debe ser arreglo");
+        if (!hasArgs) { napi_has_named_property(env, el, "firma", &hasArgs); if (hasArgs) napi_get_named_property(env, el, "firma", &argsV); else return errObj(env, -23, "ABI_KERNEL_INVALIDA", "cargarPtx exige firma explicita { nombre, args: [...] }"); }
+        else napi_get_named_property(env, el, "args", &argsV);
+        bool esArr2 = false; napi_is_array(env, argsV, &esArr2); if (!esArr2) return errObj(env, -23, "ABI_KERNEL_INVALIDA", "args de funcion debe ser arreglo");
         uint32_t nA = 0; napi_get_array_length(env, argsV, &nA);
         for (uint32_t j = 0; j < nA; j++) { napi_value av = nullptr; napi_get_element(env, argsV, j, &av); std::string ts; if (!getStr(env, av, ts)) return errLit(env, -1, "ARGUMENTO_INVALIDO", "tipo de firma invalido"); ArgTipo at; if (!parseTipo(ts, at)) return errLit(env, -1, "ARGUMENTO_INVALIDO", "tipo de firma no soportado"); sp.firma.push_back(at); }
         specs.push_back(sp);
       } else return errLit(env, -1, "ARGUMENTO_INVALIDO", "funciones: elemento invalido");
     }
+    for (auto& sp : specs) if (!sp.tieneFirma || !validarFirmaPtx(ptx, sp.nombre, sp.firma)) return errObj(env, -23, "ABI_KERNEL_INVALIDA", "la firma declarada no coincide con el .entry del PTX");
     ErrorCapturado err; uint64_t modId = 0; std::vector<std::pair<std::string, uint64_t>> fnsOut;
     {
       std::lock_guard<std::mutex> lock(g_mutex);
@@ -483,10 +581,10 @@ napi_value fnCargarPtx(napi_env env, napi_callback_info info) {
         if (r != CUDA_SUCCESS) err = capCuda(r);
         else { auto guardMod = hacerGuard([&]() { g_api.cuModuleUnload(mod); }); modId = g_nextId++;
           try { g_modules[modId] = ModuleRec{devId, mod, env}; } catch (...) { err = capNom(-3, "EXCEPCION_NATIVA", "sin memoria"); }
-          if (!err.presente) { guardMod.cancelar();
+          if (!err.presente) {
             for (auto& sp : specs) { CUfunction fn = nullptr; r = g_api.cuModuleGetFunction(&fn, mod, sp.nombre.c_str()); if (r != CUDA_SUCCESS) { err = capCuda(r); break; } uint64_t fnId = g_nextId++; try { g_funcs[fnId] = FuncRec{devId, modId, fn, sp.nombre, sp.firma, sp.tieneFirma, env}; } catch (...) { err = capNom(-3, "EXCEPCION_NATIVA", "sin memoria"); break; } fnsOut.push_back({sp.nombre, fnId}); }
-            if (err.presente) { for (auto& pr : fnsOut) g_funcs.erase(pr.second); g_modules.erase(modId); g_api.cuModuleUnload(mod); fnsOut.clear(); }
-          }
+            if (err.presente) { for (auto& pr : fnsOut) g_funcs.erase(pr.second); g_modules.erase(modId); fnsOut.clear(); } else guardMod.cancelar();
+          } else { g_modules.erase(modId); }
         }
       } }
     }
@@ -525,7 +623,7 @@ napi_value fnCopiarHtoD(napi_env env, napi_callback_info info) {
         if (v == g_vram.end()) err = capNom(-15, "VRAM_NO_EXISTE", "vramId desconocido");
         else if (v->second.ownerEnv != env || v->second.devId != devId) err = capNom(-21, "HANDLE_AJENO", "vramId no pertenece a este devId/entorno");
         else if (h == g_hostRegs.end()) err = capNom(-13, "REGISTRO_NO_EXISTE", "regId desconocido");
-        else if (h->second.ownerEnv != env || (h->second.devId != 0 && h->second.devId != devId)) err = capNom(-21, "HANDLE_AJENO", "regId no pertenece a este devId/entorno");
+        else if (h->second.ownerEnv != env || h->second.devId != devId) err = capNom(-21, "HANDLE_AJENO", "regId no pertenece a este devId/entorno");
         else if (!dentroDeRango(vOff, bytes, v->second.bytes) || !dentroDeRango(hOff, bytes, h->second.bytes)) err = capArg("copiarHtoDAsync fuera de rango");
         else { CUstream s = nullptr; if (resolverStreamLocked(env, devId, streamId, s, err)) { CUresult cr = setCurrentLocked(devId); if (cr != CUDA_SUCCESS) err = capCuda(cr); else { const char* src = static_cast<const char*>(h->second.ptr) + hOff; CUresult r = g_api.cuMemcpyHtoDAsync_v2(v->second.ptr + static_cast<CUdeviceptr>(vOff), src, bytes, s); if (r != CUDA_SUCCESS) err = capCuda(r); } } }
       }
@@ -544,7 +642,7 @@ napi_value fnCopiarDtoH(napi_env env, napi_callback_info info) {
       else if (dit->second.ownerEnv != env) err = capNom(-21, "HANDLE_AJENO", "devId pertenece a otro entorno");
       else { auto h = g_hostRegs.find(regId); auto v = g_vram.find(vramId);
         if (h == g_hostRegs.end()) err = capNom(-13, "REGISTRO_NO_EXISTE", "regId desconocido");
-        else if (h->second.ownerEnv != env || (h->second.devId != 0 && h->second.devId != devId)) err = capNom(-21, "HANDLE_AJENO", "regId no pertenece a este devId/entorno");
+        else if (h->second.ownerEnv != env || h->second.devId != devId) err = capNom(-21, "HANDLE_AJENO", "regId no pertenece a este devId/entorno");
         else if (v == g_vram.end()) err = capNom(-15, "VRAM_NO_EXISTE", "vramId desconocido");
         else if (v->second.ownerEnv != env || v->second.devId != devId) err = capNom(-21, "HANDLE_AJENO", "vramId no pertenece a este devId/entorno");
         else if (!dentroDeRango(hOff, bytes, h->second.bytes) || !dentroDeRango(vOff, bytes, v->second.bytes)) err = capArg("copiarDtoHAsync fuera de rango");
@@ -721,6 +819,7 @@ napi_value fnAutoprueba(napi_env env, napi_callback_info info) {
 }  // namespace
 #define EXPORT_FN(name, fn) do { napi_value f = nullptr; napi_create_function(env, name, NAPI_AUTO_LENGTH, fn, nullptr, &f); napi_set_named_property(env, exports, name, f); } while (0)
 napi_value initAddon(napi_env env, napi_value exports) {
+  capturarGetterSab(env);
   napi_add_env_cleanup_hook(env, cleanupEnv, static_cast<void*>(env));
   EXPORT_FN("disponible", fnDisponible); EXPORT_FN("listarDispositivos", fnListar); EXPORT_FN("abrirDispositivo", fnAbrir); EXPORT_FN("cerrarDispositivo", fnCerrar);
   EXPORT_FN("alineacionSab", fnAlineacionSab); EXPORT_FN("registrarHost", fnRegistrarHost); EXPORT_FN("desregistrarHost", fnDesregistrarHost);

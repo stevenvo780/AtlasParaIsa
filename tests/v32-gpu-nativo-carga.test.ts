@@ -143,3 +143,103 @@ test('disponible con ruta mala tras cargar el driver real sigue devolviendo fals
   assert.equal(disponible('/no/existe.so'), false);
   assert.equal(disponible(), true);
 });
+
+test('V32-final ABI: cargarPtx rechaza firma omitida y firma que no coincide con el .entry del PTX', (t) => {
+  if (!disponible()) { t.skip('sin CUDA'); return; }
+  const addon = cargarAddon()!;
+  const apertura = DispositivoGpu.abrir(0); assert.ok(apertura.ok);
+  const dev = apertura.dispositivo;
+  try {
+    const comoCadena = addon.cargarPtx(dev.devId, PTX_AUTOPRUEBA, ['autoprueba'] as never);
+    assert.equal(comoCadena.ok, false); if (!comoCadena.ok) assert.equal(comoCadena.nombre, 'ABI_KERNEL_INVALIDA');
+    const sinArgs = addon.cargarPtx(dev.devId, PTX_AUTOPRUEBA, [{ nombre: 'autoprueba' } as never]);
+    assert.equal(sinArgs.ok, false); if (!sinArgs.ok) assert.equal(sinArgs.nombre, 'ABI_KERNEL_INVALIDA');
+    const cantidad = addon.cargarPtx(dev.devId, PTX_AUTOPRUEBA, [{ nombre: 'autoprueba', args: ['vram', 'vram'] }]);
+    assert.equal(cantidad.ok, false); if (!cantidad.ok) assert.equal(cantidad.nombre, 'ABI_KERNEL_INVALIDA');
+    const ancho = addon.cargarPtx(dev.devId, PTX_AUTOPRUEBA, [{ nombre: 'autoprueba', args: ['vram', 'vram', 'f32'] }]);
+    assert.equal(ancho.ok, false); if (!ancho.ok) assert.equal(ancho.nombre, 'ABI_KERNEL_INVALIDA');
+    const sinEntry = addon.cargarPtx(dev.devId, PTX_AUTOPRUEBA, [{ nombre: 'no_existe', args: [] }]);
+    assert.equal(sinEntry.ok, false); if (!sinEntry.ok) assert.equal(sinEntry.nombre, 'ABI_KERNEL_INVALIDA');
+    const buena = addon.cargarPtx(dev.devId, PTX_AUTOPRUEBA, [{ nombre: 'autoprueba', args: ['vram', 'vram', 'u32'] }]);
+    assert.ok(buena.ok, JSON.stringify(buena));
+    if (buena.ok) assert.ok(addon.descargarModulo(buena.modId).ok);
+  } finally { dev.cerrar(); }
+});
+
+test('V32-final brand SAB: rechaza ArrayBuffer aun mutando globalThis.SharedArrayBuffer y exige devId propietario', (t) => {
+  if (!disponible()) { t.skip('sin CUDA'); return; }
+  const addon = cargarAddon()!;
+  const apertura = DispositivoGpu.abrir(0); assert.ok(apertura.ok);
+  const otra = DispositivoGpu.abrir(0); assert.ok(otra.ok);
+  const dev = apertura.dispositivo; const dev2 = otra.dispositivo;
+  const SAB = globalThis.SharedArrayBuffer;
+  const sab = new SAB(16384);
+  const offR = addon.alineacionSab(sab, 4096); assert.ok(offR.ok);
+  const off = (offR as { offset: number }).offset;
+  try {
+    assert.equal(addon.registrarHost(sab, off, 4096, 0).ok, false);
+    assert.equal(addon.registrarHost(sab, off, 4096, 999999).ok, false);
+    assert.equal(addon.registrarHost(new ArrayBuffer(16384), 0, 4096, dev.devId).ok, false);
+    const original = globalThis.SharedArrayBuffer;
+    globalThis.SharedArrayBuffer = ArrayBuffer as never;
+    try {
+      assert.equal(addon.registrarHost(new ArrayBuffer(16384), 0, 4096, dev.devId).ok, false);
+      const sabReal = new SAB(16384);
+      const offReal = addon.alineacionSab(sabReal, 4096); assert.ok(offReal.ok);
+      const regReal = addon.registrarHost(sabReal, (offReal as { offset: number }).offset, 4096, dev.devId);
+      assert.ok(regReal.ok, JSON.stringify(regReal));
+      if (regReal.ok) assert.ok(addon.desregistrarHost(regReal.regId).ok);
+      const proxy = new Proxy(sabReal, {});
+      assert.equal(addon.registrarHost(proxy as never, 0, 4096, dev.devId).ok, false);
+    } finally { globalThis.SharedArrayBuffer = original; }
+    const regR = addon.registrarHost(sab, off, 4096, dev.devId); assert.ok(regR.ok, JSON.stringify(regR));
+    const regId = (regR as { regId: number }).regId;
+    const vram2 = dev2.asignarVram(4096);
+    const cruzada = addon.copiarHtoDAsync(dev2.devId, vram2, 0, regId, 0, 16, 0);
+    assert.equal(cruzada.ok, false); if (!cruzada.ok) assert.equal(cruzada.nombre, 'HANDLE_AJENO');
+    const cruzadaDtoH = addon.copiarDtoHAsync(dev2.devId, regId, 0, vram2, 0, 16, 0);
+    assert.equal(cruzadaDtoH.ok, false); if (!cruzadaDtoH.ok) assert.equal(cruzadaDtoH.nombre, 'HANDLE_AJENO');
+    assert.ok(addon.desregistrarHost(regId).ok);
+  } finally { dev.cerrar(); dev2.cerrar(); }
+});
+
+test('V32-final alineacionSab: offset fuera de capacidad devuelve RANGO_INVALIDO', (t) => {
+  if (!disponible()) { t.skip('sin CUDA'); return; }
+  const addon = cargarAddon()!;
+  const SAB = globalThis.SharedArrayBuffer;
+  const vistaPequena = new Uint8Array(new SAB(8192), 8184, 8);
+  const r = addon.alineacionSab(vistaPequena, 4096);
+  assert.equal(r.ok, false); if (!r.ok) assert.equal(r.nombre, 'RANGO_INVALIDO');
+  const cero = addon.alineacionSab(new SAB(0), 4096);
+  assert.equal(cero.ok, false); if (!cero.ok) assert.equal(cero.nombre, 'RANGO_INVALIDO');
+});
+
+test('V32-final cerrar: desregistra host antes de destruir streams y conserva handles si el desregistro falla', (t) => {
+  if (!disponible()) { t.skip('sin CUDA'); return; }
+  const addon = cargarAddon()!;
+  const apertura = DispositivoGpu.abrir(0); assert.ok(apertura.ok);
+  const dev = apertura.dispositivo;
+  const orden: string[] = [];
+  const origDesreg = addon.desregistrarHost.bind(addon);
+  const origDestruir = addon.destruirStream.bind(addon);
+  let fallarDesreg = true;
+  (addon as { desregistrarHost: unknown }).desregistrarHost = (regId: number) => { orden.push('host'); if (fallarDesreg) return { ok: false, codigo: -99, nombre: 'FALLO_INYECTADO', mensaje: 'fallo inyectado de desregistro' }; return origDesreg(regId); };
+  (addon as { destruirStream: unknown }).destruirStream = (streamId: number) => { orden.push('stream'); return origDestruir(streamId); };
+  try {
+    const stagingSab = new SharedArrayBuffer(3 * 4096 + 8192);
+    const off = addon.alineacionSab(stagingSab, 4096); assert.ok(off.ok);
+    dev.registrarHost(stagingSab, (off as { offset: number }).offset, 4096);
+    dev.crearStream();
+    assert.equal(dev.cerrar(), false);
+    assert.equal(dev.cerrado, false);
+    assert.deepEqual(orden, ['host']);
+    fallarDesreg = false; orden.length = 0;
+    assert.equal(dev.cerrar(), true);
+    assert.equal(dev.cerrado, true);
+    assert.deepEqual(orden, ['host', 'stream']);
+  } finally {
+    (addon as { desregistrarHost: unknown }).desregistrarHost = origDesreg;
+    (addon as { destruirStream: unknown }).destruirStream = origDestruir;
+    if (!dev.cerrado) { fallarDesreg = false; dev.cerrar(); }
+  }
+});

@@ -522,3 +522,25 @@ test('residencia: una copia parcial invalida la version completa previa (al enco
   assert.equal(residencia.tabla('c').versionSubida, 7);
   assert.deepEqual(residencia.tabla('c').rangosSuciosPendientes, []);
 });
+
+test('residencia: una copia COMPLETA encolada invalida la version anterior hasta confirmar su evento', () => {
+  const { disp, eventos } = dispositivoFalso();
+  const residencia = new ResidenciaVram(disp);
+  residencia.definirTabla('f', 16);
+  const v5 = residencia.subirSiSucia('f', 5, new Uint8Array(16), stagingFalso(), 0, 0).ticket!;
+  for (const e of eventos.values()) e.completo = true;
+  assert.equal(residencia.confirmar(v5), true);
+  assert.equal(residencia.estaSucia('f', 5), false);
+  for (const e of eventos.values()) e.completo = false;
+  const v6 = residencia.subirSiSucia('f', 6, new Uint8Array(16), stagingFalso(), 1, 0).ticket!;
+  assert.equal(residencia.tabla('f').versionSubida, -1, 'la copia completa en vuelo invalida la v5 de inmediato');
+  assert.equal(residencia.estaSucia('f', 5), true, 'mientras el evento esta pendiente la v5 ya no figura vigente');
+  assert.equal(residencia.estaSucia('f', 6), true, 'la v6 aun no esta confirmada');
+  assert.equal(residencia.confirmar(v6), false);
+  assert.equal(residencia.estaSucia('f', 6), true);
+  for (const e of eventos.values()) e.completo = true;
+  assert.equal(residencia.confirmar(v6), true);
+  assert.equal(residencia.tabla('f').versionSubida, 6);
+  assert.equal(residencia.estaSucia('f', 6), false, 'solo tras confirmar el evento la v6 es vigente');
+  assert.equal(residencia.estaSucia('f', 5), true);
+});

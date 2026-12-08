@@ -25,6 +25,21 @@
 #include <string>
 #include <utility>
 #include <vector>
+#ifndef ATLAS_NODE_VERSION
+#define ATLAS_NODE_VERSION ""
+#endif
+#ifndef ATLAS_V8_VERSION
+#define ATLAS_V8_VERSION ""
+#endif
+#ifndef ATLAS_NODE_ARCH
+#define ATLAS_NODE_ARCH ""
+#endif
+#ifndef ATLAS_V8_PTR_COMP
+#define ATLAS_V8_PTR_COMP 0
+#endif
+#ifndef ATLAS_V8_SANDBOX
+#define ATLAS_V8_SANDBOX 0
+#endif
 #include "cuda_api.h"
 #include "kernels/autoprueba_ptx.h"
 namespace {
@@ -301,7 +316,7 @@ bool hayRecursosDeDevLocked(uint64_t devId) {
   for (auto& kv : g_vram) if (kv.second.devId == devId) return true;
   return false;
 }
-void ctxDeLocked(uint64_t devId) { auto dit = g_devices.find(devId); if (dit != g_devices.end()) g_api.cuCtxSetCurrent(dit->second.ctx); }
+bool ctxOkLocked(uint64_t devId) { auto dit = g_devices.find(devId); return dit != g_devices.end() && g_api.cuCtxSetCurrent(dit->second.ctx) == CUDA_SUCCESS; }
 // Limpieza de UN ownerEnv (y de los huerfanos: ownerEnv == nullptr) bajo g_mutex, SIN asignar memoria dinamica:
 // recorre las tablas en sitio y no usa std::vector ni reserve(), de modo que no puede lanzar std::bad_alloc.
 // Lo que el driver se niega a liberar NO se pierde: queda marcado huerfano (ownerEnv = nullptr) con su respaldo
@@ -345,25 +360,25 @@ void barrerRestoLocked(napi_env env) noexcept {
     for (auto it = g_modules.begin(); it != g_modules.end();) {
       if (!mio(it->second.ownerEnv)) { ++it; continue; }
       if (it->second.ownerEnv == nullptr || it->second.pendiente) g_reintentosHuerfanos++;
-      ctxDeLocked(it->second.devId);
+      if (!ctxOkLocked(it->second.devId)) { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; continue; }
       if (g_api.cuModuleUnload(it->second.module) == CUDA_SUCCESS) it = g_modules.erase(it); else { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; }
     }
     for (auto it = g_streams.begin(); it != g_streams.end();) {
       if (!mio(it->second.ownerEnv)) { ++it; continue; }
       if (it->second.ownerEnv == nullptr) g_reintentosHuerfanos++;
-      ctxDeLocked(it->second.devId);
+      if (!ctxOkLocked(it->second.devId)) { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; continue; }
       if (g_api.cuStreamDestroy_v2(it->second.stream) == CUDA_SUCCESS) it = g_streams.erase(it); else { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; }
     }
     for (auto it = g_events.begin(); it != g_events.end();) {
       if (!mio(it->second.ownerEnv)) { ++it; continue; }
       if (it->second.ownerEnv == nullptr) g_reintentosHuerfanos++;
-      ctxDeLocked(it->second.devId);
+      if (!ctxOkLocked(it->second.devId)) { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; continue; }
       if (g_api.cuEventDestroy_v2(it->second.event) == CUDA_SUCCESS) it = g_events.erase(it); else { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; }
     }
     for (auto it = g_vram.begin(); it != g_vram.end();) {
       if (!mio(it->second.ownerEnv)) { ++it; continue; }
       if (it->second.ownerEnv == nullptr) g_reintentosHuerfanos++;
-      ctxDeLocked(it->second.devId);
+      if (!ctxOkLocked(it->second.devId)) { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; continue; }
       if (g_api.cuMemFree_v2(it->second.ptr) == CUDA_SUCCESS) it = g_vram.erase(it); else { g_fallosCleanup++; it->second.ownerEnv = nullptr; ++it; }
     }
     // El dispositivo propietario NO se libera mientras quede cualquier recurso vivo que apunte a su devId.
@@ -1025,17 +1040,36 @@ napi_value fnDiagnostico(napi_env env, napi_callback_info) {
 // (NODE_MODULE_VERSION o version de V8 distintas) el puente V8 queda cerrado: ningun handle se reinterpreta jamas.
 bool abiV8Coincide(napi_env env) {
   const napi_node_version* ver = nullptr;
-  if (napi_get_node_version(env, &ver) != napi_ok || ver == nullptr || ver->major != static_cast<uint32_t>(NODE_MAJOR_VERSION)) return false;
-  napi_value global = nullptr, process = nullptr, versions = nullptr, modV = nullptr, v8V = nullptr;
+  if (napi_get_node_version(env, &ver) != napi_ok || ver == nullptr) return false;
+  const std::string nodeExacto = std::to_string(static_cast<unsigned>(ver->major)) + "." + std::to_string(static_cast<unsigned>(ver->minor)) + "." + std::to_string(static_cast<unsigned>(ver->patch));
+  if (nodeExacto != ATLAS_NODE_VERSION) return false;
+  napi_value global = nullptr, process = nullptr, versions = nullptr, modV = nullptr, v8V = nullptr, archV = nullptr, config = nullptr, vars = nullptr, ptrV = nullptr, sandV = nullptr;
   if (napi_get_global(env, &global) != napi_ok || global == nullptr) return false;
   if (napi_get_named_property(env, global, "process", &process) != napi_ok || process == nullptr) return false;
   if (napi_get_named_property(env, process, "versions", &versions) != napi_ok || versions == nullptr) return false;
   if (napi_get_named_property(env, versions, "modules", &modV) != napi_ok || napi_get_named_property(env, versions, "v8", &v8V) != napi_ok) return false;
-  std::string modulos, v8s;
-  if (!getStr(env, modV, modulos) || !getStr(env, v8V, v8s)) return false;
+  if (napi_get_named_property(env, process, "arch", &archV) != napi_ok) return false;
+  if (napi_get_named_property(env, process, "config", &config) != napi_ok || config == nullptr) return false;
+  if (napi_get_named_property(env, config, "variables", &vars) != napi_ok || vars == nullptr) return false;
+  if (napi_get_named_property(env, vars, "v8_enable_pointer_compression", &ptrV) != napi_ok) return false;
+  if (napi_get_named_property(env, vars, "v8_enable_sandbox", &sandV) != napi_ok) return false;
+  std::string modulos, v8s, arch;
+  if (!getStr(env, modV, modulos) || !getStr(env, v8V, v8s) || !getStr(env, archV, arch)) return false;
   if (modulos != std::to_string(static_cast<int>(NODE_MODULE_VERSION))) return false;
-  const std::string prefijoV8 = std::to_string(static_cast<int>(V8_MAJOR_VERSION)) + "." + std::to_string(static_cast<int>(V8_MINOR_VERSION)) + ".";
-  return v8s.compare(0, prefijoV8.size(), prefijoV8) == 0;
+  if (v8s != ATLAS_V8_VERSION) return false;
+  if (arch != ATLAS_NODE_ARCH) return false;
+  auto flag = [&](napi_value v, bool& out) {
+    napi_valuetype t = napi_undefined; if (napi_typeof(env, v, &t) != napi_ok) return false;
+    if (t == napi_boolean) return napi_get_value_bool(env, v, &out) == napi_ok;
+    if (t == napi_number) { double d = 0; if (napi_get_value_double(env, v, &d) != napi_ok) return false; out = d != 0; return true; }
+    if (t == napi_undefined || t == napi_null) { out = false; return true; }
+    return false;
+  };
+  bool ptr = false, sand = false;
+  if (!flag(ptrV, ptr) || !flag(sandV, sand)) return false;
+  if (ptr != (ATLAS_V8_PTR_COMP != 0)) return false;
+  if (sand != (ATLAS_V8_SANDBOX != 0)) return false;
+  return true;
 }
 #define EXPORT_FN(name, fn) do { napi_value f = nullptr; napi_create_function(env, name, NAPI_AUTO_LENGTH, fn, nullptr, &f); napi_set_named_property(env, exports, name, f); } while (0)
 napi_value initAddon(napi_env env, napi_value exports) {

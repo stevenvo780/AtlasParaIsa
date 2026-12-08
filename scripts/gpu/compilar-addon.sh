@@ -30,7 +30,23 @@ if [[ -z "$MODULOS_HEADERS" || "$MODULOS_HEADERS" != "$MODULOS_NODE" ]]; then
   exit 1
 fi
 
+NODE_BIN_RESUELTO="$(command -v node || true)"
+[[ -n "$NODE_BIN_RESUELTO" ]] || { echo "ERROR: no se encontro el binario node" >&2; exit 1; }
+# El node que compila debe ser el dueno de los headers: su NODE_MODULE_VERSION ya se cotejo arriba;
+# ademas su version exacta queda vinculada al addon con los macros ATLAS_* de abajo.
+ATLAS_NODE_VERSION="$("$NODE_BIN_RESUELTO" -p 'process.versions.node')"
+ATLAS_V8_VERSION="$("$NODE_BIN_RESUELTO" -p 'process.versions.v8')"
+ATLAS_NODE_ARCH="$("$NODE_BIN_RESUELTO" -p 'process.arch')"
+ATLAS_V8_PTR_COMP="$("$NODE_BIN_RESUELTO" -p 'Number(Boolean(process.config?.variables?.v8_enable_pointer_compression))')"
+ATLAS_V8_SANDBOX="$("$NODE_BIN_RESUELTO" -p 'Number(Boolean(process.config?.variables?.v8_enable_sandbox))')"
+[[ "$ATLAS_V8_PTR_COMP" == "0" || "$ATLAS_V8_PTR_COMP" == "1" ]] || { echo "ERROR: v8_enable_pointer_compression no legible del node objetivo" >&2; exit 1; }
+[[ "$ATLAS_V8_SANDBOX" == "0" || "$ATLAS_V8_SANDBOX" == "1" ]] || { echo "ERROR: v8_enable_sandbox no legible del node objetivo" >&2; exit 1; }
 g++ -shared -fPIC -O2 -std=c++17 -DNODE_GYP_MODULE_NAME=atlas_gpu \
+  -DATLAS_NODE_VERSION="\"$ATLAS_NODE_VERSION\"" \
+  -DATLAS_V8_VERSION="\"$ATLAS_V8_VERSION\"" \
+  -DATLAS_NODE_ARCH="\"$ATLAS_NODE_ARCH\"" \
+  -DATLAS_V8_PTR_COMP="$ATLAS_V8_PTR_COMP" \
+  -DATLAS_V8_SANDBOX="$ATLAS_V8_SANDBOX" \
   -I"$INCLUDE_NODE" \
   "$RAIZ/native/atlas-gpu/addon.cc" -o "$SALIDA" -ldl
-echo "addon compilado: $SALIDA (ABI node $MODULOS_NODE, headers $INCLUDE_NODE)"
+echo "addon compilado: $SALIDA (ABI node $MODULOS_NODE, headers $INCLUDE_NODE, node $ATLAS_NODE_VERSION, v8 $ATLAS_V8_VERSION, arch $ATLAS_NODE_ARCH, ptrComp $ATLAS_V8_PTR_COMP, sandbox $ATLAS_V8_SANDBOX)"

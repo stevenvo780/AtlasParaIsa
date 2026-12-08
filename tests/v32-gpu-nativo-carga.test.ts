@@ -490,6 +490,8 @@ const SCRIPT_ABI_V8 = `
 const spoof = process.env.SPOOF;
 if (spoof === 'modules') Object.defineProperty(process.versions, 'modules', { value: '1', configurable: true });
 if (spoof === 'v8') Object.defineProperty(process.versions, 'v8', { value: '1.0.0-node.1', configurable: true });
+if (spoof === 'v8patch') { const partes = process.versions.v8.split('.'); Object.defineProperty(process.versions, 'v8', { value: partes[0] + '.' + partes[1] + '.999.99-node.99', configurable: true }); }
+if (spoof === 'ptrcomp') { const actual = process.config.variables.v8_enable_pointer_compression; Object.defineProperty(process, 'config', { value: { ...process.config, variables: { ...process.config.variables, v8_enable_pointer_compression: actual ? 0 : 1 } }, configurable: true }); }
 const addon = require(process.env.ADDON);
 const r = { tras_init: addon.diagnostico() };
 const dev = addon.abrirDispositivo(0, 0);
@@ -512,7 +514,7 @@ test('V32-cierre barrera de ABI V8: con ABI coincidente el puente funciona; con 
   assert.equal(sano.resultado.tras_init.puenteV8Ok, true);
   assert.ok(sano.resultado.tras_init.accesosV8 >= 2, 'el puente se verifica tras pasar la barrera');
   assert.equal(sano.resultado.registrar, 'ok');
-  for (const spoof of ['modules', 'v8']) {
+  for (const spoof of ['modules', 'v8', 'v8patch', 'ptrcomp']) {
     const roto = correrConDriverFalso<SalidaAbi>(SCRIPT_ABI_V8, { env: { SPOOF: spoof } });
     assert.equal(roto.status, 0, spoof);
     assert.equal(roto.resultado.tras_init.puenteV8Ok, false, `${spoof}: el puente V8 queda cerrado en Init`);
@@ -666,4 +668,48 @@ test('V32-cierre rollback de cargarPtx con cuCtxSetCurrent fallando: el modulo n
   assert.equal(resultado.diag2.modulos, 0);
   assert.equal(cuenta(log, 'moduleUnload'), 1);
   assert.ok(log.indexOf('ctxSetCurrent FAIL') < log.indexOf('moduleUnload'));
+});
+
+const SCRIPT_WORKER_SETCURRENT = `
+const { Worker } = require('node:worker_threads');
+const fs = require('node:fs');
+const addon = require(process.env.ADDON);
+const leer = () => fs.readFileSync(process.env.FAKE_CUDA_LOG, 'utf8').split('\\n').filter(Boolean);
+const codigo = \`
+const { parentPort, workerData } = require('node:worker_threads');
+const addon = require(workerData.addon);
+const dev = addon.abrirDispositivo(0, 0);
+const ptx = Buffer.from(workerData.ptxB64, 'base64').toString('utf8');
+const carga = addon.cargarPtx(dev.devId, ptx, JSON.parse(workerData.fns));
+parentPort.postMessage({ devOk: dev.ok, cargaOk: carga.ok });
+\`;
+const w = new Worker(codigo, { eval: true, workerData: { addon: process.env.ADDON, ptxB64: process.env.PTX_B64, fns: process.env.FNS } });
+let msg = null; w.once('message', (m) => { msg = m; });
+w.once('exit', () => {
+  const trasSalir = leer(); const diagTrasSalir = addon.diagnostico();
+  const nuevo = addon.abrirDispositivo(0, 0);
+  const diagReintento = addon.diagnostico();
+  const cierre = addon.cerrarDispositivo(nuevo.devId);
+  console.log('RESULTADO:' + JSON.stringify({ msg, trasSalir, diagTrasSalir, nuevoOk: nuevo.ok, diagReintento, cierreOk: cierre.ok, logFinal: leer() }));
+});
+`;
+
+test('V32-cierre hook de cierre con cuCtxSetCurrent fallando: no descarga ni libera el contexto y conserva modulo/dispositivo para reintento', () => {
+  // cuCtxSetCurrent: 1=abrir del Worker, 2=cargarPtx, 3=barrido del hook al salir el Worker.
+  type D = { modulos: number; modulosHuerfanos: number; dispositivos: number; dispositivosHuerfanos: number };
+  const { resultado, status } = correrConDriverFalso<{ msg: { devOk: boolean; cargaOk: boolean }; trasSalir: string[]; diagTrasSalir: D; nuevoOk: boolean; diagReintento: D; cierreOk: boolean; logFinal: string[] }>(SCRIPT_WORKER_SETCURRENT, {
+    env: { PTX_B64: b64(PTX_DOS), FNS: FNS_DOS, FAKE_PARAMS: 'k1:8,4;k2:8', FAKE_FAIL_SETCURRENT_AT: '3' },
+  });
+  assert.equal(status, 0);
+  assert.deepEqual(resultado.msg, { devOk: true, cargaOk: true });
+  assert.ok(resultado.trasSalir.includes('ctxSetCurrent FAIL'), resultado.trasSalir.join('|'));
+  assert.equal(resultado.trasSalir.filter((l) => l === 'moduleUnload').length, 0, 'sin cuCtxSetCurrent no se llama cuModuleUnload');
+  assert.equal(resultado.trasSalir.filter((l) => l.startsWith('ctxRelease')).length, 0, 'sin descargar no se llama cuDevicePrimaryCtxRelease');
+  assert.equal(resultado.diagTrasSalir.modulos, 1); assert.equal(resultado.diagTrasSalir.modulosHuerfanos, 1);
+  assert.equal(resultado.diagTrasSalir.dispositivos, 1); assert.equal(resultado.diagTrasSalir.dispositivosHuerfanos, 1);
+  assert.equal(resultado.nuevoOk, true);
+  assert.equal(resultado.diagReintento.modulos, 0, 'el reintento con el contexto correcto descarga el modulo');
+  assert.equal(resultado.cierreOk, true);
+  assert.equal(resultado.diagReintento.dispositivos, 1, 'solo queda el dispositivo recien abierto');
+  assert.ok(resultado.logFinal.filter((l) => l === 'moduleUnload').length >= 1);
 });

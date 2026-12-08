@@ -207,7 +207,7 @@ export class ResidenciaVram {
     }
     // Desde que una copia PARCIAL esta encolada, los bytes de la tabla pueden ser una mezcla: la version completa
     // previa ya no se puede dar por vigente (ni mientras la copia vuela, ni si luego falla grabar su evento).
-    if (datos.byteLength < t.bytes) t.versionSubida = -1;
+    t.versionSubida = -1; // cualquier copia encolada (completa o parcial) sobrescribe VRAM: la version anterior deja de ser vigente hasta confirmar su evento
     try {
       this.#dispositivo.grabarEvento(evId, streamId);
     } catch (e) {

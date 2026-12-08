@@ -24,7 +24,7 @@ import { DEMOGRAPHY_TICKS_PER_DAY } from '../../shared/demography.js';
 import type { SustanciaId } from '../../shared/materia.js';
 import {
   ABSORCION_AGUA, AGUA_OBJETIVO_KG_KG, BASAL_J_KG_TICK, CAPACIDAD_ATOMO, CAPACIDAD_GAS_KG, CONDUCTANCIA_PIEL_MAX,
-  CONDUCTANCIA_PIEL_MIN, ELEMENTOS, ESCALA_SINTESIS_FAUNA, ETA, FRACCION_EVAPORATIVA, FRACCION_O2_REFERENCIA, FRACCION_VIDA_GESTACION_FAUNA, G_SINTESIS, KAPPA0, KAPPA_HUMANA,
+  CONDUCTANCIA_AIRE_FAUNA, CONDUCTANCIA_PIEL_MIN, ELEMENTOS, ESCALA_SINTESIS_FAUNA, ETA, FRACCION_EVAPORATIVA, FRACCION_O2_REFERENCIA, FRACCION_VIDA_GESTACION_FAUNA, G_SINTESIS, KAPPA0, KAPPA_HUMANA,
   LINAJE_HUMANO, M0, MASA_ADULTA_HUMANA, NE, NU, R, REPARTO_AGUA_TUBO, RESERVA_OBJETIVO_J_KG, TRANSITO_TICKS, TROUTON_J,
   T_CUERPO, UNIDAD_HUMANA, VENTILACION, VIDA_EXPONENTE, VIDA_L0,
 } from '../../shared/naturaleza.js';
@@ -409,8 +409,8 @@ function kappaAsimilacion(p: Plantilla): Kappa {
 export type CausaDesgasteFauna = 'inanición' | 'deshidratación' | 'exposición' | 'senescencia';
 /** Fracciones de integración pendientes. Los átomos y J se mueven únicamente al completar el cuanto o la reacción. */
 export interface OxidacionFauna { respiracion: number; basal: number }
-export interface TermicaFauna { pelaje: number; acuatico: boolean; oxidacion?: OxidacionFauna }
-interface AmbienteFauna { aire: LoteRef; contacto: LoteRef; T: number; sumergido: boolean; pelaje: number }
+export interface TermicaFauna { pelaje: number; acuatico: boolean; eficienciaAgua?: number; oxidacion?: OxidacionFauna }
+interface AmbienteFauna { aire: LoteRef; contacto: LoteRef; T: number; sumergido: boolean; pelaje: number; eficienciaAgua: number }
 
 const TERMICA_FAUNA: TermicaFauna = { pelaje: 0, acuatico: false };
 const oxidacionesPrueba = new WeakMap<Cuerpo, OxidacionFauna>();
@@ -427,13 +427,14 @@ function ambienteDeFauna(c: CtxLeyMateria, celda: number, lotes: LotesCelda, per
   const sumergido = agua >= 0 && c.materia.cuantos(agua, entorno.sustancias(c).H2O) > 0;
   const contacto = sumergido ? agua : lotes.aire;
   const T = sumergido ? temperaturaLote(c, agua) : lotes.aire >= 0 ? entorno.temperatura(c, celda) : T_CUERPO;
-  return { aire: lotes.aire, contacto, T, sumergido, pelaje: clamp01(perfil.pelaje) };
+  return { aire: lotes.aire, contacto, T, sumergido,
+    pelaje: clamp01(perfil.pelaje), eficienciaAgua: clamp01(perfil.eficienciaAgua ?? 0) };
 }
 
 /** Las resistencias térmicas de la capa exterior y del tejido se suman en serie. El agua evacua calor con
  * más facilidad que el aire inmóvil y apenas deja la capa de aire que aísla en el pelaje seco. */
 function pielFauna(masa: number, grasa: number, lugar: AmbienteFauna, abierta: boolean): number {
-  const medio = 1 / (lugar.sumergido ? CONDUCTANCIA_PIEL_MAX : CONDUCTANCIA_PIEL_MIN);
+  const medio = 1 / (lugar.sumergido ? CONDUCTANCIA_PIEL_MAX : CONDUCTANCIA_AIRE_FAUNA);
   const pelaje = lugar.pelaje * (lugar.sumergido ? 0.1 : 1) / CONDUCTANCIA_PIEL_MIN;
   // Las branquias perfundidas del cuerpo sumergido intercambian calor por la capa vascular abierta.
   const tejido = grasa / CONDUCTANCIA_PIEL_MIN + 1 / (abierta || lugar.sumergido ? CONDUCTANCIA_PIEL_MAX : CONDUCTANCIA_PIEL_MIN);
@@ -447,7 +448,9 @@ function gastoFauna(c: CtxLeyMateria, cuerpo: Cuerpo, masa: number, d: Datos, dt
   // El linaje acuático de la plantilla actual es ectotermo. En el agua su cuerpo intercambia calor con el medio
   // y su metabolismo no intenta sostener los 310 K de una piel terrestre.
   if (!lugar || lugar.contacto < 0 || lugar.sumergido) return { mantenimiento, total: mantenimiento, evaporacion: 0 };
-  const evaporacion = FRACCION_EVAPORATIVA * mantenimiento;
+  // La recuperación respiratoria retiene parte del vapor; si la conducción no basta,
+  // el termostato aún debe disipar el sobrante con evaporación real.
+  const evaporacion = FRACCION_EVAPORATIVA * mantenimiento * (1 - lugar.eficienciaAgua);
   const conductancia = pielFauna(masa, d.grasa, lugar, false);
   const salida = conductancia * (T_CUERPO - lugar.T) * dt + evaporacion;
   // La oxidación basal ya genera calor. Cubre primero ese coste y solo tirita por la diferencia que falta,
@@ -483,6 +486,28 @@ export function funcionVitalFauna(c: CtxLeyMateria, cuerpo: Cuerpo): boolean {
     capacidad = Math.min(capacidad, u / constituyenteVital(agua, t.id));
   }
   return capacidad >= marco && completas * d.masaMg * MG >= p.m0 * 0.5;
+}
+
+/** Sed de la fauna: cuenta el agua libre que ya tragó y la pérdida de agua estructural
+ * frente al tejido que aún conserva. Ambos déficits se miden con su reserva normal. */
+export function sedFauna(c: CtxLeyMateria, cuerpo: Cuerpo): number {
+  const a = c.materia, { H2O } = entorno.sustancias(c), p = plantillaDe(c, cuerpo);
+  const masa = masaLote(c, cuerpo.tejido);
+  if (!(masa > 0)) return 1;
+  const aguaTejido = a.cuantos(cuerpo.tejido, H2O);
+  const faltaTejido = Math.max(0, aguaObjetivoTejidoFauna(c, cuerpo, p, H2O) - aguaTejido);
+  const reserva = (a.cuantos(cuerpo.reserva, H2O) + a.cuantos(cuerpo.digestivo, H2O)) / (1 + REPARTO_AGUA_TUBO);
+  const objetivo = AGUA_OBJETIVO_KG_KG * masa / (c.quimica.sustancia(H2O).masa * MG);
+  return clamp01(1 + (faltaTejido - reserva) / objetivo);
+}
+
+function aguaObjetivoTejidoFauna(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, agua: SustanciaId): number {
+  let marco = 0, aguaPorUnidad = 0;
+  for (const { id, nu } of p.partes) {
+    if (id === agua) aguaPorUnidad = nu;
+    else marco = Math.max(marco, c.materia.cuantos(cuerpo.tejido, id) / nu);
+  }
+  return Math.floor(marco * aguaPorUnidad);
 }
 
 interface Oxidacion {
@@ -567,6 +592,14 @@ export function metabolizar(c: CtxLeyMateria, cuerpo: Cuerpo, celda: number, dt:
     const lugar = ambienteDeFauna(c, celda, lotes, termica);
     ambienteFauna.set(cuerpo, lugar);
     const gasto = gastoFauna(c, cuerpo, masa, d, dt, senescencia, lugar);
+    // Rehidratar conserva los mismos cuantos de agua; la difusión desde el tubo y
+    // la reserva no necesita sintetizar proteína ni oxidar combustible.
+    const H2O = entorno.sustancias(c).H2O;
+    const aTejido = aguaObjetivoTejidoFauna(c, cuerpo, p, H2O) - a.cuantos(cuerpo.tejido, H2O);
+    if (aTejido > 0) {
+      const pedido = entero(aTejido * -Math.expm1(-ABSORCION_AGUA * dt), pasoDe(c).azar);
+      if (pedido > 0) a.moverParte(cuerpo.reserva, cuerpo.tejido, exacta(H2O, pedido));
+    }
     const { deuda, catabolismo } = oxidarBasal(c, cuerpo, p, d, aire, gasto.total, estado);
     // Una reacción que no pudo completarse representa la fracción que se acumuló en varios ticks.
     const deficitBasal = deuda > gasto.total && gasto.total > 0 ? deuda * gasto.mantenimiento / gasto.total
@@ -778,11 +811,14 @@ function regularCalorFauna(c: CtxLeyMateria, cuerpo: Cuerpo, lugar: AmbienteFaun
     const demanda = entero(q / vapor, azar);
     const n = Math.min(demanda, a.cuantos(cuerpo.reserva, H2O), Math.floor(a.calor(cuerpo.tejido) / vapor));
     const libre = n > 0 ? a.moverParte(cuerpo.reserva, lugar.aire, exacta(H2O, n)) : 0;
+    const disponibleTubo = Math.min(demanda - libre, a.cuantos(cuerpo.digestivo, H2O),
+      Math.floor((a.calor(cuerpo.tejido) - libre * vapor) / vapor));
+    const tubo = disponibleTubo > 0 ? a.moverParte(cuerpo.digestivo, lugar.aire, exacta(H2O, disponibleTubo)) : 0;
     const costeTisular = vapor + capacidadAgua * temperaturaLote(c, cuerpo.tejido);
-    const nTisular = Math.min(demanda - libre, a.cuantos(cuerpo.tejido, H2O),
-      Math.floor((a.calor(cuerpo.tejido) - libre * vapor) / costeTisular));
+    const nTisular = Math.min(demanda - libre - tubo, a.cuantos(cuerpo.tejido, H2O),
+      Math.floor((a.calor(cuerpo.tejido) - (libre + tubo) * vapor) / costeTisular));
     const tisular = nTisular > 0 ? a.moverParte(cuerpo.tejido, lugar.aire, exacta(H2O, nTisular)) : 0;
-    const salio = libre + tisular;
+    const salio = libre + tubo + tisular;
     if (salio <= 0) return;
     a.moverCalor(cuerpo.tejido, lugar.aire, Math.round(salio * vapor));
     aguaTisular += tisular;

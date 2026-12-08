@@ -215,8 +215,13 @@ export const FRACTURA = 1;
 export const G_SINTESIS = 1 / 1200;
 /** Crecimiento máximo de la fauna en múltiplos de la inversa de su escala de desgaste. */
 export const ESCALA_SINTESIS_FAUNA = 7;
-/** Fracción de la escala de desgaste que ocupa la síntesis completa del embrión de fauna. */
-export const FRACCION_VIDA_GESTACION_FAUNA = 0.42;
+/** La placenta puede depositar un 5 % de masa adulta en 0,30 escalas de desgaste.
+ * Su caudal de síntesis equivale al 2,4 % del crecimiento máximo de un adulto bien nutrido
+ * (0,05 / (0,30 · ESCALA_SINTESIS_FAUNA)); cada unidad exige los reactivos y J de la madre.
+ * El 0,30 tiene base biológica sin regulador artificial: en un mamífero la gestación ocupa una fracción
+ * acotada de la vida fértil, de modo que caben unos 2–3 ciclos reproductivos efectivos (gestación,
+ * recuperación y nueva concepción) dentro de esa vida fértil antes de la senescencia. */
+export const FRACCION_VIDA_GESTACION_FAUNA = 0.30;
 /** J por kg y celda: moverse cuesta C_MOVER·(masa + carga)·distancia, pagado con `quemar` (cargar no tiene tope). */
 export const C_MOVER = 50;
 
@@ -278,6 +283,9 @@ export const VENTILACION = 1;
  * entre las dos; por debajo de la mínima el cuerpo tirita (quema reserva) y por encima de la máxima suda. */
 export const CONDUCTANCIA_PIEL_MIN = 6;
 export const CONDUCTANCIA_PIEL_MAX = 40;
+/** Conductancia exterior seca del mamífero: ≈ 0,83 W por K y kg^(2/3), equivalente
+ * a ≈ 8 W/(m²·K) con 0,1 m²/kg^(2/3). El pelaje y la piel aportan resistencias propias. */
+export const CONDUCTANCIA_AIRE_FAUNA = 30;
 /** Fracción del gasto de mantenimiento que sale evaporando agua por la respiración y la piel (en reposo, ~0,25). */
 export const FRACCION_EVAPORATIVA = 0.25;
 /** J/(cuanto·K): regla de Trouton, ΔH_vap = TROUTON_J·T_eb (la misma que usa W para el vapor). */
@@ -336,6 +344,9 @@ export const FRACCION_MASA_MORDISCO = 0.008;
 export const TASA_PASTOREO = 4.8e-4;
 /** El pastoreo se aproxima al área de la boca: los animales pequeños procesan más hoja por kg de cuerpo. */
 export const EXPONENTE_PASTOREO = 0.625;
+/** kg de agua por kg de materia seca en forraje turgente (2:1, 67 % de humedad).
+ * El lote Vida registra sólidos y el de Suelo registra el agua de la zona radicular. */
+export const AGUA_FORRAJE_POR_SECO = 2;
 /** kg/(tick·kg^0,75): lo que bebe por tick quien está junto al agua. */
 export const TASA_BEBER = 8e-4;
 /** kg de contenido del tubo por kg de cuerpo con el tubo lleno (rumiantes ≈ 0,15; carnívoros ≈ 0,06). */

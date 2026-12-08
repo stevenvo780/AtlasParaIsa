@@ -41,6 +41,17 @@ ATLAS_V8_PTR_COMP="$("$NODE_BIN_RESUELTO" -p 'Number(Boolean(process.config?.var
 ATLAS_V8_SANDBOX="$("$NODE_BIN_RESUELTO" -p 'Number(Boolean(process.config?.variables?.v8_enable_sandbox))')"
 [[ "$ATLAS_V8_PTR_COMP" == "0" || "$ATLAS_V8_PTR_COMP" == "1" ]] || { echo "ERROR: v8_enable_pointer_compression no legible del node objetivo" >&2; exit 1; }
 [[ "$ATLAS_V8_SANDBOX" == "0" || "$ATLAS_V8_SANDBOX" == "1" ]] || { echo "ERROR: v8_enable_sandbox no legible del node objetivo" >&2; exit 1; }
+# Este compilador directo (g++ sin node-gyp) no define V8_COMPRESS_POINTERS ni V8_ENABLE_SANDBOX:
+# si el node objetivo usa alguna opcion ABI de V8 distinta de 0, los headers compilados aqui no
+# reproducirian su ABI real y las etiquetas ATLAS_* mentirian. Se rechaza en vez de compilar mal.
+if [[ "$ATLAS_V8_PTR_COMP" != "0" ]]; then
+  echo "ERROR: ABI de V8 no soportada por este compilador directo: el node objetivo declara v8_enable_pointer_compression=$ATLAS_V8_PTR_COMP (distinto de 0) y aqui no se define V8_COMPRESS_POINTERS; compilacion rechazada" >&2
+  exit 1
+fi
+if [[ "$ATLAS_V8_SANDBOX" != "0" ]]; then
+  echo "ERROR: ABI de V8 no soportada por este compilador directo: el node objetivo declara v8_enable_sandbox=$ATLAS_V8_SANDBOX (distinto de 0) y aqui no se define V8_ENABLE_SANDBOX; compilacion rechazada" >&2
+  exit 1
+fi
 g++ -shared -fPIC -O2 -std=c++17 -DNODE_GYP_MODULE_NAME=atlas_gpu \
   -DATLAS_NODE_VERSION="\"$ATLAS_NODE_VERSION\"" \
   -DATLAS_V8_VERSION="\"$ATLAS_V8_VERSION\"" \

@@ -40,6 +40,18 @@
 #ifndef ATLAS_V8_SANDBOX
 #define ATLAS_V8_SANDBOX 0
 #endif
+#ifdef V8_COMPRESS_POINTERS
+constexpr int kEfectivoV8PtrComp = 1;
+#else
+constexpr int kEfectivoV8PtrComp = 0;
+#endif
+#ifdef V8_ENABLE_SANDBOX
+constexpr int kEfectivoV8Sandbox = 1;
+#else
+constexpr int kEfectivoV8Sandbox = 0;
+#endif
+static_assert(kEfectivoV8PtrComp == ATLAS_V8_PTR_COMP, "ATLAS_V8_PTR_COMP no coincide con V8_COMPRESS_POINTERS efectivo");
+static_assert(kEfectivoV8Sandbox == ATLAS_V8_SANDBOX, "ATLAS_V8_SANDBOX no coincide con V8_ENABLE_SANDBOX efectivo");
 #include "cuda_api.h"
 #include "kernels/autoprueba_ptx.h"
 namespace {
@@ -1067,8 +1079,8 @@ bool abiV8Coincide(napi_env env) {
   };
   bool ptr = false, sand = false;
   if (!flag(ptrV, ptr) || !flag(sandV, sand)) return false;
-  if (ptr != (ATLAS_V8_PTR_COMP != 0)) return false;
-  if (sand != (ATLAS_V8_SANDBOX != 0)) return false;
+  if (ptr != (kEfectivoV8PtrComp != 0)) return false;
+  if (sand != (kEfectivoV8Sandbox != 0)) return false;
   return true;
 }
 #define EXPORT_FN(name, fn) do { napi_value f = nullptr; napi_create_function(env, name, NAPI_AUTO_LENGTH, fn, nullptr, &f); napi_set_named_property(env, exports, name, f); } while (0)

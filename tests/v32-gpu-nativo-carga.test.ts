@@ -593,6 +593,21 @@ test('V32-cierre hook de cierre sin asignaciones: 70 respaldos se liberan por ta
   assert.equal(resultado.total, 140, '70 del caso A + 70 reintentados del caso C; los 70 intentos fallidos de B no cuentan como exito');
 });
 
+test('V32-cierre etiquetas ATLAS_V8 divergentes de los headers V8 efectivos fallan en compilacion por static_assert', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'atlas-v8-static-'));
+  try {
+    const prefijo = join(dirname(process.execPath), '..');
+    const includeNode = existsSync(join(prefijo, 'include/node/node_version.h')) ? join(prefijo, 'include/node') : '/usr/include/node';
+    for (const [macro, mensaje] of [['ATLAS_V8_PTR_COMP', 'ATLAS_V8_PTR_COMP no coincide'], ['ATLAS_V8_SANDBOX', 'ATLAS_V8_SANDBOX no coincide']] as const) {
+      const salida = join(dir, 'no-debe-existir.o');
+      const r = spawnSync('g++', ['-fsyntax-only', '-std=c++17', '-DNODE_GYP_MODULE_NAME=atlas_gpu', `-D${macro}=1`, '-I', includeNode, join(RAIZ, 'native/atlas-gpu/addon.cc'), '-o', salida], { cwd: RAIZ, encoding: 'utf8' });
+      assert.notEqual(r.status, 0, `${macro}=1 sin el macro V8 efectivo debe fallar`);
+      assert.match(r.stderr, new RegExp(mensaje));
+      assert.equal(existsSync(salida), false);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); assert.equal(existsSync(dir), false); }
+});
+
 test('V32-cierre el hook de cierre no usa reserve ni std::vector (la asignacion dinamica no puede lanzar bad_alloc)', () => {
   const fuente = readFileSync(join(RAIZ, 'native/atlas-gpu/addon.cc'), 'utf8');
   const ini = fuente.indexOf('bool barrerHostLocked'); const fin = fuente.indexOf('// Libera recursos de un dispositivo');

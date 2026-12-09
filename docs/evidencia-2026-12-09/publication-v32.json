@@ -1,0 +1,151 @@
+{
+  "release": "V32",
+  "commit": "4abc79625af2acecf226606927243617c9128475",
+  "codeCommit": "86e118c9",
+  "publishedAt": "2026-12-09T18:26:14-05:00",
+  "publishedAtUtc": "2026-12-09T23:26:14Z",
+  "releaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v32-4abc7962",
+  "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v32-20261209-1826",
+  "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v32-20261209-1826-cinta",
+  "seed": 714544687,
+  "worldInstanceId": "d3506ff9-5012-4ab8-8609-be5f65799832",
+  "rulesVersion": 14,
+  "protocolVersion": 10,
+  "sqliteUserVersion": 5,
+  "snapshotFormat": "snapshot-parts-v5",
+  "tapeFormat": "CNT2 n0–n4",
+  "tapeByteLimit": 50000000000,
+  "assetJs": "/assets/index-BONNvzxZ.js",
+  "assetJsSha256": "d66bc27ce1684032d3b4fbc8c7c3f432d0cc7733d85496b1b9e61f77725f8443",
+  "assetCss": "/assets/index-CsGrSbXD.css",
+  "nativeAddon": {
+    "path": "native/atlas-gpu/build/atlas_gpu.node",
+    "nodeVersion": "v22.23.3",
+    "nodeModuleVersion": 127,
+    "v8Version": "12.4.254.21-node.57",
+    "puenteV8Ok": true,
+    "bibliotecaFijada": true,
+    "gpu0SelfTestOk": true,
+    "gpu0SelfTestTotalUs": 61.571,
+    "loteMinimo": 256
+  },
+  "fronts": {
+    "profileDesign": {
+      "branch": "sprint/v32-perfil",
+      "commit": "a8c5ff0e",
+      "authors": ["Claude Opus 5.5"],
+      "evidence": "docs/DISENO-V32-GPU-VRAM-2026-12-08.md"
+    },
+    "nativeCudaAddon": {
+      "branch": "sprint/v32-gpu-nativo",
+      "commit": "c6d63106",
+      "authors": ["Muse Wonder 1.0", "Claude Sonnet 5.5"],
+      "reviewer": "Codex Sol (gpt-6.2-sol)",
+      "verdict": "APROBADO"
+    },
+    "gpuResidentPerception": {
+      "branch": "sprint/v32-percepcion-gpu",
+      "commit": "8bcb0e7a",
+      "authors": ["Codex Sol (gpt-6.2-sol)", "Muse Wonder 1.0"],
+      "reviewer": "Claude Opus 5.5",
+      "verdict": "APROBADO"
+    },
+    "ecoLptAndDenseMatter": {
+      "branch": "sprint/v32-materia-acelerada",
+      "commit": "c5683e24",
+      "authors": ["Claude Sonnet 5.5", "Muse Wonder 1.0"],
+      "reviewer": "Muse Wonder 1.0",
+      "verdict": "APROBADO"
+    },
+    "ecoBalanceVariantD": {
+      "branch": "sprint/v32-eco-balance",
+      "commit": "0b91cea0",
+      "authors": ["Claude Opus 5.5"],
+      "reviewer": "Muse Wonder 1.0",
+      "verdict": "APROBADO",
+      "evidence": "docs/evidencia-2026-12-08/v32-eco-balance-5x60d.json"
+    },
+    "integrationClosure": {
+      "branch": "sprint/v32",
+      "commit": "86e118c9",
+      "authors": ["Muse Wonder 1.0"],
+      "reviewer": "Claude Sonnet 5.5",
+      "verdict": "APROBADO",
+      "evidence": "docs/evidencia-2026-12-09/v32-puertas-finales.json"
+    }
+  },
+  "profile": {
+    "name": "v32",
+    "cpuList": "8-15,24-31",
+    "ccdL3MiB": 32,
+    "logicalCpus": 16,
+    "owners": 16,
+    "percepcionV32": true,
+    "loteMinimo": 256,
+    "pythonGpuChildren": 0,
+    "observerOnly": true
+  },
+  "authorization": {
+    "approvedBy": "Steven",
+    "instruction": "Q4: A + cuando puedas despliega la versión actual colapsó la población"
+  },
+  "previousRelease": {
+    "release": "V31",
+    "commit": "f671bbf3efe2763108e7e7ab9ccc4ce37a155320",
+    "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v31-20261208-1713",
+    "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v31-20261208-1713-cinta",
+    "worktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v31-f671bbf3",
+    "stopStatus": "0/SUCCESS",
+    "worldQuickCheck": "ok",
+    "finalWorldBackup": "/mnt/Data2/respaldos-atlas-v31-20261208-1713/world-20261209-1825.sqlite.gz",
+    "finalWorldBackupSize": "104M",
+    "finalWorldBackupGzipOk": true,
+    "finalTapeBackup": "/mnt/Data2/respaldos-atlas-v31-20261208-1713/cinta/cinta-20261209T232609Z-BxL2VyWx",
+    "finalTapeBackupSize": "5.1G",
+    "finalTapeQuickCheck": "ok",
+    "finalTapeForeignKeyErrors": 0,
+    "rollbackEnv": "/home/stev/.config/atlas-para-isa/publicacion-v31-antes-de-v32.env"
+  },
+  "entrypoints": {
+    "domain": { "url": "https://atlas.humanizar.tech", "http": 200, "assetJsMatch": true },
+    "vpn": { "url": "https://100.64.0.1:3443", "http": 200, "assetJsMatch": true },
+    "lan": { "url": "https://192.168.78.211:3443", "http": 200, "assetJsMatch": true },
+    "cintaMetaUnauthHttp": 401,
+    "cintaChunkUnauthHttp": 401,
+    "foreignLoginHttp": 403
+  },
+  "firstObservation": {
+    "t0Tick": 242,
+    "t0SavedTick": 200,
+    "t1Tick": 5016,
+    "t1SavedTick": 5000,
+    "instantTicksPerSecond": 129.01,
+    "estado": "ok",
+    "gpu": [],
+    "recargas": 0,
+    "duras24h": 0,
+    "peopleAtTick2600": 24,
+    "mortalsAtTick2600": 22,
+    "animalsAtTick2600": 88,
+    "structuresAtTick2600": 46
+  },
+  "backups": {
+    "dest": "/mnt/Data2/respaldos-atlas-v32-20261209-1826",
+    "tape": "/mnt/Data2/respaldos-atlas-v32-20261209-1826/cinta",
+    "firstWorld": "/mnt/Data2/respaldos-atlas-v32-20261209-1826/world-20261209-1826.sqlite.gz",
+    "firstWorldSize": "2.1M",
+    "firstWorldGzipOk": true,
+    "firstTape": "/mnt/Data2/respaldos-atlas-v32-20261209-1826/cinta/cinta-20261209T232646Z-Pdq9ZAaE",
+    "firstTapeSize": "6.3M",
+    "firstTapeQuickCheck": "ok",
+    "firstTapeForeignKeyErrors": 0,
+    "timersActive": ["atlas-respaldo-publico.timer", "atlas-respaldo-cinta.timer"]
+  },
+  "deployCheck": {
+    "revision": "4abc79625af2acecf226606927243617c9128475",
+    "status": "passed",
+    "exitCode": 0,
+    "buildExitCode": 0,
+    "smokeExitCode": 0
+  }
+}

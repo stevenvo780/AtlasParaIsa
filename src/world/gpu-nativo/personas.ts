@@ -11,6 +11,7 @@ const generaciones = new WeakMap<PendientePercepcion, Float64Array>();
 
 export function lanzarPersonas(gpu: PercepcionGpu, vista: VistaMundo, lote: LotePercepcion, planes: readonly Plan[]): PendientePercepcion {
   const { terreno, frente } = vista, n = lote.slots.length;
+  if (terreno.valores.length !== 7) throw new Error('R_TER exige exactamente 7 columnas de terreno');
   const tierra = gpu.tabla('personas', 'R_TER', terreno.paginas * 256 * 7);
   const cerebro = gpu.tabla('personas', 'R_CER', frente.alta * ANCHO_POLITICA);
   const configuracion = gpu.tabla('personas', 'configuración', 7 + CELDAS_VENTANA);
@@ -37,10 +38,13 @@ export function lanzarPersonas(gpu: PercepcionGpu, vista: VistaMundo, lote: Lote
     const o = s * COLUMNAS_CEREBRO.observacion, b = s * COLUMNAS_CEREBRO.sesgo;
     d.set(obs.subarray(o, o + 12), offset + 7);
     d.set(ses.subarray(b, b + 12), offset + 19);
-    if (cerebro.marcas.get(s) !== rev[s]) {
+    // La marca es el par (generación, revisión): un slot reciclado con la
+    // misma revisión pero otra generación debe re-subir sus pesos.
+    const marcaCerebro = frente.gen[s]! * 4294967296 + (rev[s]! >>> 0);
+    if (cerebro.marcas.get(s) !== marcaCerebro) {
       const w = s * ANCHO_POLITICA;
       paquete.parche(cerebro.id, w, pol.subarray(w, w + ANCHO_POLITICA));
-      cerebro.marcas.set(s, rev[s]!);
+      cerebro.marcas.set(s, marcaCerebro);
     }
   }
   parchearTerreno(terreno, terreno.paginasCapturadas, tierra, paquete);

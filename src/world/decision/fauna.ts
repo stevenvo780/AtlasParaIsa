@@ -413,12 +413,13 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
   if (out.miedo > yo.reservaRel && amenaza > 0 && (contacto || !sedUrgente && !hambreUrgente)) {
     // Huye a la celda vecina habitable que más se aleja del centro de las amenazas.
     const ax = cx / amenaza, ay = cy / amenaza;
-    let mejor = -1, lejos = -1;
+    let mejor = -1, lejos2 = -1;
     for (let i = 0; i < p.nCeldas; i++) {
       const cv = p.celdas[i]!;
       if (cv.d !== 1 || !cv.habitable || cv.libre < miHuella) continue;
-      const l = Math.hypot(cv.x - ax, cv.y - ay);
-      if (l > lejos) { lejos = l; mejor = i; }
+      // Distancia al cuadrado: mismo orden que hypot, sin diferencias de ulp con la GPU.
+      const dxh = cv.x - ax, dyh = cv.y - ay, l2 = dxh * dxh + dyh * dyh;
+      if (l2 > lejos2) { lejos2 = l2; mejor = i; }
     }
     if (mejor >= 0) {
       out.accion = 'flee'; out.tx = p.celdas[mejor]!.x; out.ty = p.celdas[mejor]!.y;

@@ -577,6 +577,11 @@ export class PercepcionDelPaso {
       try {
         const pendiente = lanzarPersonas(gpu, this.vista, lote, this.planes);
         const salida = this.#ventanas = reservarPercepcion(n, this.planes, this.#ventanas);
+        // Medido (T03-opt, GPU 0): ventanasLote cuesta 2,14 ms/313 personas y
+        // 10,9 ms/1500 en un hilo (0,13 y 0,68 ms por dueno con 16 duenos).
+        // Bajar ventana+ventanaCelda del kernel sumaria ~1,35 KiB/persona de
+        // bajada frente a 64 B actuales; no compensa en 1x ni en 5x. El kernel
+        // queda conectado solo para candidatas y utilidades, que si gana.
         ventanasLote(this.vista, lote, this.planes, salida);
         recibirPersonas(gpu, pendiente, this.vista, lote, salida);
         if (!coherente(this.vista, lote, this.planes, salida)) throw new Error('Salida de personas incoherente');

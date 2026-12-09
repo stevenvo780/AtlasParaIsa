@@ -19,35 +19,37 @@ static constexpr char aplicar_parches_ptx[] = R"ptx(
 	.param .u64 aplicar_parches_param_0,
 	.param .u64 aplicar_parches_param_1,
 	.param .u32 aplicar_parches_param_2,
-	.param .u32 aplicar_parches_param_3
+	.param .u32 aplicar_parches_param_3,
+	.param .u32 aplicar_parches_param_4
 )
 {
-	.reg .pred 	%p<4>;
-	.reg .b32 	%r<16>;
+	.reg .pred 	%p<5>;
+	.reg .b32 	%r<17>;
 	.reg .f64 	%fd<5>;
 	.reg .b64 	%rd<15>;
 
 
 	ld.param.u64 	%rd5, [aplicar_parches_param_0];
 	ld.param.u64 	%rd4, [aplicar_parches_param_1];
-	ld.param.u32 	%r10, [aplicar_parches_param_2];
-	ld.param.u32 	%r11, [aplicar_parches_param_3];
+	ld.param.u32 	%r11, [aplicar_parches_param_2];
+	ld.param.u32 	%r13, [aplicar_parches_param_3];
+	ld.param.u32 	%r12, [aplicar_parches_param_4];
 	cvta.to.global.u64 	%rd1, %rd5;
 	mov.u32 	%r1, %ctaid.x;
-	setp.ge.u32 	%p1, %r1, %r11;
-	@%p1 bra 	$L__BB0_4;
+	setp.ge.u32 	%p1, %r1, %r13;
+	@%p1 bra 	$L__BB0_6;
 
-	cvt.u64.u32 	%rd6, %r10;
-	shl.b32 	%r12, %r1, 2;
-	cvt.u64.u32 	%rd7, %r12;
+	cvt.u64.u32 	%rd6, %r11;
+	shl.b32 	%r14, %r1, 2;
+	cvt.u64.u32 	%rd7, %r14;
 	add.s64 	%rd8, %rd6, %rd7;
 	shl.b64 	%rd9, %rd8, 3;
 	add.s64 	%rd2, %rd1, %rd9;
 	ld.global.f64 	%fd1, [%rd2+16];
 	cvt.rzi.u32.f64 	%r2, %fd1;
-	mov.u32 	%r15, %tid.x;
-	setp.ge.u32 	%p2, %r15, %r2;
-	@%p2 bra 	$L__BB0_4;
+	mov.u32 	%r16, %tid.x;
+	setp.ge.u32 	%p2, %r16, %r2;
+	@%p2 bra 	$L__BB0_6;
 
 	ld.global.f64 	%fd2, [%rd2];
 	ld.global.f64 	%fd3, [%rd2+8];
@@ -59,19 +61,24 @@ static constexpr char aplicar_parches_ptx[] = R"ptx(
 	cvt.rzi.u32.f64 	%r7, %fd2;
 
 $L__BB0_3:
-	add.s32 	%r13, %r15, %r6;
-	mul.wide.u32 	%rd10, %r13, 8;
+	mad.lo.s32 	%r9, %r16, %r5, %r7;
+	setp.ge.u32 	%p3, %r9, %r12;
+	@%p3 bra 	$L__BB0_5;
+
+	add.s32 	%r15, %r16, %r6;
+	mul.wide.u32 	%rd10, %r15, 8;
 	add.s64 	%rd11, %rd1, %rd10;
 	ld.global.u64 	%rd12, [%rd11];
-	mad.lo.s32 	%r14, %r15, %r5, %r7;
-	mul.wide.u32 	%rd13, %r14, 8;
+	mul.wide.u32 	%rd13, %r9, 8;
 	add.s64 	%rd14, %rd3, %rd13;
 	st.global.u64 	[%rd14], %rd12;
-	add.s32 	%r15, %r15, %r4;
-	setp.lt.u32 	%p3, %r15, %r2;
-	@%p3 bra 	$L__BB0_3;
 
-$L__BB0_4:
+$L__BB0_5:
+	add.s32 	%r16, %r16, %r4;
+	setp.lt.u32 	%p4, %r16, %r2;
+	@%p4 bra 	$L__BB0_3;
+
+$L__BB0_6:
 	ret;
 
 }

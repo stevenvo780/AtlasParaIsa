@@ -153,12 +153,12 @@ extern "C" __global__ void percibir_fauna(
   out.miedo = sat(a.cautela) * (1 - out.habituacion) * fmax(0.0, amenaza) + fmax(0.0, a.alarma) + fmax(0.0, a.sobresalto);
   bool sedUrgente = a.sed >= 1 - a.sed, hambreUrgente = a.hambreVital > 1 - a.hambreVital;
   if (out.miedo > a.reservaRel && amenaza > 0 && (contacto || (!sedUrgente && !hambreUrgente))) {
-    double ax = cx / amenaza, ay = cy / amenaza, lejos = -1;
+    double ax = cx / amenaza, ay = cy / amenaza, lejos2 = -1;
     int mejor = -1;
     for (int k : {CENTRO - L, CENTRO - 1, CENTRO + 1, CENTRO + L}) {
       if (!celdas[k].habitable || celdas[k].libre < a.huella) continue;
-      double l = hypot(a.x + dx(k) - ax, a.y + dy(k) - ay);
-      if (l > lejos) { lejos = l; mejor = k; }
+      double ex = a.x + dx(k) - ax, ey = a.y + dy(k) - ay, l2 = ex * ex + ey * ey;
+      if (l2 > lejos2) { lejos2 = l2; mejor = k; }
     }
     if (mejor >= 0) { mover(out, a, mejor); out.accion = Huida; out.razon = Amenaza; return; }
   }

@@ -1050,6 +1050,31 @@ function loteFaunaGpu(c: CtxLeyMateria, e: Estado, gpu: PercepcionGpu): LoteFaun
   if (!derivados) { derivados = new CamposDerivados(); camposGpu.set(e, derivados); }
   const lectura: LecturaFauna = {
     tick: c.tick, semilla: c.mundo.seed, frente: fr, terreno, dueno: c.hilo, jComida: e.jPorComida, jPasto: e.jPorKgPasto, campos: derivados,
+    ocupacion: e.ocupacion,
+    carronaDe(paginas) {
+      const mapa = new Map<number, number>();
+      for (const pagina of paginas) for (let o = 0; o < 256; o++) {
+        const celda = (pagina << 8) | o, energia = energiaCarrona(c, e, celda);
+        if (energia > 0) mapa.set(celda, energia);
+      }
+      return mapa;
+    },
+    aguaDe(celdas) {
+      const potable = new Map<number, number>(), abierta = new Map<number, number>();
+      for (const celda of celdas) {
+        const t = cols.terreno?.[celda] ?? 0;
+        if (!t) continue;
+        potable.set(celda, aguaPotable(c, e, cols, celda));
+        if (t === T_AGUA) abierta.set(celda, aguaAbierta(c, e, celda));
+      }
+      return { potable, abierta };
+    },
+    leerEstaticas(celda, out) {
+      out[0] = cols.terreno?.[celda] ?? 0;
+      out[1] = cols.humedad?.[celda] ?? 0;
+      out[3] = terreno.duenoChunk[celda >> 8]!;
+      out[6] = pastoEn(cols, e, celda);
+    },
     leer(celda, out) {
       const p = celda >> 8;
       const t = cols.terreno?.[celda] ?? 0;
@@ -1094,7 +1119,7 @@ function elegirLoteGpu(c: CtxLeyMateria, e: Estado, lote: LoteFaunaGpu): void {
   if (!decisiones) gpu.medidas.respaldos += filas.length;
   const incluidas = new Set(filas);
   for (const f of e.filas.values()) {
-    if (!incluidas.has(f)) elegirFaunaV23(f.yo, f.percepcion, () => c.azar(), f.decision);
+    if (!incluidas.has(f)) elegirFaunaV23(f.yo, f.percepcion, azarPhilox(c.mundo.seed, c.tick, f.yo.uid), f.decision);
   }
   for (let i = 0; i < filas.length; i++) {
     const f = filas[i]!;
@@ -1161,7 +1186,11 @@ export const leyFauna: Ley = {
     const lote = lotesGpu.get(e);
     if (lote) { elegirLoteGpu(c, e, lote); return; }
     const gpu = gpuPercepcionDe(c.mundo), inicio = gpu?.iniciarMedicion() ?? 0;
-    for (const f of e.filas.values()) elegirFaunaV23(f.yo, f.percepcion, azar, f.decision);
+    // Con percepcionV32 activa (objeto ligado, hilos > 1) la CPU usa el mismo
+    // Philox por actor que la GPU: el regulador nunca cambia la trayectoria.
+    // En h=1 no hay objeto ligado y el azar compartido queda intacto.
+    if (gpu) for (const f of e.filas.values()) elegirFaunaV23(f.yo, f.percepcion, azarPhilox(c.mundo.seed, c.tick, f.yo.uid), f.decision);
+    else for (const f of e.filas.values()) elegirFaunaV23(f.yo, f.percepcion, azar, f.decision);
     gpu?.observarCpu('fauna', e.filas.size, (cpuPercibirMs.get(e) ?? 0) + gpu.transcurrido(inicio));
   },
   F4(cl) {

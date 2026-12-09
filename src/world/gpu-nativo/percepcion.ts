@@ -9,7 +9,7 @@ import { StagingDoble } from './staging.js';
 
 export type LadoPercepcion = 'fauna' | 'personas';
 export const FIRMA_PERCEPCION: FuncionSpec[] = [
-  { nombre: 'aplicar_parches', args: ['vram', 'vram', 'u32', 'u32'] },
+  { nombre: 'aplicar_parches', args: ['vram', 'vram', 'u32', 'u32', 'u32'] },
   { nombre: 'percibir_fauna', args: ['vram', 'vram', 'vram', 'u32', 'u32', 'u32', 'u32', 'u32', 'vram'] },
   { nombre: 'percibir_personas', args: ['vram', 'vram', 'vram', 'u32', 'u32', 'u32', 'u32', 'vram', 'vram'] },
 ];
@@ -85,6 +85,8 @@ export interface PendientePercepcion {
   readonly ticket: TokenSubida;
   readonly canal: Canal;
   readonly sesion: Sesion;
+  /** Ms de espera atribuidos a ESTE lado (0 si su recibir no espero). */
+  esperaMs?: number;
 }
 export interface MedidasPercepcion {
   aperturas: number;
@@ -133,7 +135,8 @@ export class PercepcionGpu {
   #pendientes = new Set<PendientePercepcion>();
   #esperado = -1;
   #ultimaEspera = 0;
-  #inactivo = false;
+  #fallosApertura = 0;
+  #bloqueadoHasta = 0;
   #cierre = false;
   #sondeos = { fauna: { n: 0, ms: 0 }, personas: { n: 0, ms: 0 } };
 
@@ -145,8 +148,14 @@ export class PercepcionGpu {
   observarCpu(lado: LadoPercepcion, n: number, ms: number): void {
     this.coste[lado].observarCpu(ms, n);
   }
+  /** Un fallo transitorio no inactiva la epoca: bloquea con backoff creciente. */
+  #registrarFalloApertura(): void {
+    this.#fallosApertura++;
+    this.#bloqueadoHasta = performance.now() + Math.min(250 * 2 ** (this.#fallosApertura - 1), 5000);
+  }
   usar(lado: LadoPercepcion, tick: number, filas: number): boolean {
-    if (!this.habilitada || this.hilos === 1 || tick < TICKS_PER_DAY || this.#inactivo || this.#cierre) return false;
+    if (!this.habilitada || this.hilos === 1 || tick < TICKS_PER_DAY || this.#cierre) return false;
+    if (performance.now() < this.#bloqueadoHasta) return false;
     if (this.#esperado === tick) return false;
     if (this.#sesion) return this.coste[lado].usarGpu(filas);
     if (!this.#calentando) {
@@ -154,13 +163,13 @@ export class PercepcionGpu {
       return false;
     }
     const listo = Atomics.load(this.#calentando.estado, 0);
-    if (listo < 0) { this.#inactivo = true; return false; }
+    if (listo < 0) { this.#registrarFalloApertura(); this.#soltarPrecalentamiento(); return false; }
     if (listo !== 1 || !this.coste[lado].puedeUsar(filas)) return false;
     return this.abrir() && this.coste[lado].usarGpu(filas);
   }
   #precalentar(): void {
     const ruta = rutaAddonCargado();
-    if (!ruta) { this.#inactivo = true; return; }
+    if (!ruta) { this.#registrarFalloApertura(); return; }
     try {
       const estado = new Int32Array(new SharedArrayBuffer(4));
       const worker = new Worker(CALENTAR, { eval: true, execArgv: [],
@@ -171,7 +180,7 @@ export class PercepcionGpu {
       worker.unref();
       this.#calentando = { worker, estado };
       this.medidas.aperturas++;
-    } catch (error) { this.ultimoError = String(error); this.#inactivo = true; }
+    } catch (error) { this.ultimoError = String(error); this.#registrarFalloApertura(); }
   }
 
   ultimoError: string | undefined;
@@ -183,7 +192,7 @@ export class PercepcionGpu {
     const a = DispositivoGpu.abrir(0);
     if (!a.ok) {
       this.ultimoError = a.error.mensaje;
-      this.#inactivo = true;
+      this.#registrarFalloApertura();
       this.#soltarPrecalentamiento();
       return false;
     }
@@ -198,10 +207,12 @@ export class PercepcionGpu {
       this.#sesion = { dispositivo, kernels, stream: dispositivo.crearStream(),
         eventos: [dispositivo.crearEvento(), dispositivo.crearEvento()], canales: new Map() };
       if (!this.#calentando) this.medidas.aperturas++;
+      this.#fallosApertura = 0;
+      this.#bloqueadoHasta = 0;
       this.#soltarPrecalentamiento();
       return true;
     } catch (error) {
-      this.#inactivo = true;
+      this.#registrarFalloApertura();
       this.ultimoError = String(error);
       if (!dispositivo.cerrar()) this.#retiradas.push(dispositivo);
       this.#soltarPrecalentamiento();
@@ -264,7 +275,9 @@ export class PercepcionGpu {
     }
     const subida = c.residencia.subirSiSucia('paquete', despacho!, bytes, c.entrada, b, stream);
     if (!subida.ticket) throw new Error('El paquete no tiene ticket CUDA');
-    for (const r of rangos) d.lanzarKernel1D(sesion.kernels[0], r.n, 64, stream, [carga, vd(r.tabla), gpuU32(r.inicio), gpuU32(r.n)]);
+    const capacidadDe = new Map([...c.tablas.values()].map(t => [t.id, t.capacidad]));
+    for (const r of rangos) d.lanzarKernel1D(sesion.kernels[0], r.n, 64, stream,
+      [carga, vd(r.tabla), gpuU32(r.inicio), gpuU32(r.n), gpuU32(capacidadDe.get(r.tabla) ?? 0)]);
     d.lanzarKernel1D(sesion.kernels[lado === 'fauna' ? 1 : 2], Math.ceil(filas / 32), 32, stream, lote.args(carga, vd(out.id)));
     d.copiarDtoH(c.salida.regId!, c.salida.offsetEnRegistro(b), out.id, 0, bajada, stream);
     if (c.cronometro) d.grabarEvento(c.cronometro[1], stream);
@@ -280,11 +293,14 @@ export class PercepcionGpu {
     if (p.tick !== tick || p.epoca !== this.epoca || !this.#pendientes.has(p) || this.#sesion !== p.sesion) {
       throw new Error('Resultado nativo de otro tick o época');
     }
+    p.esperaMs = 0;
     if (this.#esperado !== tick) {
       const inicio = performance.now();
       p.sesion.dispositivo.esperarEvento(p.sesion.eventos[tick & 1]!);
       this.medidas.esperas++;
       this.#ultimaEspera = performance.now() - inicio;
+      // Solo el lado cuyo recibir espero carga con la espera; el otro, 0.
+      p.esperaMs = this.#ultimaEspera;
       this.medidas.esperaMs += this.#ultimaEspera;
       this.#esperado = tick;
       for (const otro of this.#pendientes) {
@@ -302,11 +318,12 @@ export class PercepcionGpu {
     this.medidas.aceptadas += p.filas;
     this.medidas.paredMs += ms;
     const coste = this.coste[p.lote.lado], sonda = this.#sondeos[p.lote.lado];
-    coste.observarGpu(this.#ultimaEspera);
+    coste.observarGpu(p.esperaMs ?? 0);
     sonda.n++;
     sonda.ms += ms;
     if (sonda.n === 64) {
-      if (sonda.ms / sonda.n > 0.5 * (coste.emaCpuMs ?? Infinity)) coste.observarErrorGpu('La sonda CUDA supera la mitad de la EMA CPU');
+      // Criterio estable: solo cede si la pared GPU supera a la EMA CPU.
+      if (sonda.ms / sonda.n > (coste.emaCpuMs ?? Infinity)) coste.observarErrorGpu('La sonda CUDA supera la EMA CPU');
       sonda.n = 0; sonda.ms = 0;
     }
   }
@@ -336,7 +353,9 @@ const porMundo = new WeakMap<World, PercepcionGpu>();
 export function gpuPercepcionDe(mundo: World): PercepcionGpu | undefined { return porMundo.get(mundo); }
 export function ligarGpuPercepcion(mundo: World, hilos: number, epoca: number, habilitada: boolean): void {
   cerrarGpuPercepcion(mundo);
-  if (hilos > 1 && habilitada) porMundo.set(mundo, new PercepcionGpu(hilos, epoca, habilitada));
+  // CARTA_PERCEPCION_V32_SOLO_CPU=1: V32 activa (Philox en CPU) sin lanzar GPU; para el banco A/B.
+  const soloCpu = process.env.CARTA_PERCEPCION_V32_SOLO_CPU === '1';
+  if (hilos > 1 && habilitada) porMundo.set(mundo, new PercepcionGpu(hilos, epoca, !soloCpu));
 }
 export function cerrarGpuPercepcion(mundo: World): void {
   porMundo.get(mundo)?.cerrar();

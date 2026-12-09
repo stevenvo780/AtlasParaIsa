@@ -1,7 +1,7 @@
 // Controlador adaptativo de coste (diseno 5.7): activa la ruta GPU
-// con EMA de CPU >= 2,0 ms y lote minimo, desactiva por debajo de
-// 1,0 ms (histeresis), sondea cada 64 despachos y cede a CPU si el
-// p99 de espera supera el umbral o si el dispositivo devuelve error.
+// con EMA de CPU >= 2,0 ms y lote minimo (32 filas), desactiva por debajo de
+// 1,0 ms (histeresis), sondea cada 64 despachos y cede a CPU solo si el
+// p99 de espera supera 5 ms (contencion real) o si el dispositivo devuelve error.
 // Tras ceder, programa sonda automatica espaciada por despachos CPU
 // con backoff 64,128,256... sin depender de reprobar() manual.
 // Cada despacho CPU se cuenta UNA sola vez y por UNA sola via:
@@ -23,9 +23,9 @@ export interface OpcionesCoste {
 const DEFECTO: Required<OpcionesCoste> = {
   umbralActivacionMs: 2.0,
   umbralDesactivacionMs: 1.0,
-  loteMinimo: 64,
+  loteMinimo: 32,
   sondeoCada: 64,
-  umbralP99Ms: 1.5,
+  umbralP99Ms: 5,
   alfaEma: 0.25,
   backoffDespachos: [64, 128, 256],
 };

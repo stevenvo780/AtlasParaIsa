@@ -26,7 +26,7 @@ import { olvidarPercepcion } from '../decision/percepcion.js';
 import { TerrenoPercepcion } from '../decision/terreno-percepcion.js';
 import { BrokerPercepcionGpu, resolverDuenosPercepcionGpu,
   type DuenosBroker, type EpocaBrokerPercepcion, type PercibidorBroker } from '../gpu/broker-percepcion.js';
-import { cerrarMateriaGpu } from '../materia/ley-mundo.js';
+import { cerrarMateriaGpu, faseDePagina } from '../materia/ley-mundo.js';
 import { requiereReservaDormida } from '../materia/continuidad-dormida.js';
 import { cargarSustancias, crearServicioQuimico } from '../materia/servicio.js';
 import type { MateriaCheckpoint } from '../materia/tipos.js';
@@ -63,7 +63,7 @@ import {
 } from './fotograma-dueno.js';
 import { leyesActivas } from './leyes.js';
 import { CanalesCorte } from './mensajes-corte.js';
-import { desequilibrio, duenoPaginaNueva, mediaMovil, pesoPagina, repartirPonderado, tocaRebalancear } from './rebalanceo.js';
+import { costeEcoPagina, desequilibrio, duenoPaginaNueva, mediaMovil, pesoPagina, repartirPonderado, tocaRebalancear } from './rebalanceo.js';
 import { RegistroContenido } from './registro.js';
 import { cabeceraDe, fundir, sinCheckpointTecnologia, type ParteMundo } from './reunir.js';
 import { crearArenasMateria, validarReservaLotesMateria } from './reserva-materia.js';
@@ -851,12 +851,14 @@ class MotorDuenos implements Motor {
     if (!paramsOf(m).v23.rebalanceo || m.tick % VENTANA_REPARTO_TICKS !== 0) return;
     const activas = [...this.#paginas.values()].filter(p => p.estado === 'activo' && p.activadaEn < m.tick);
     if (!activas.length) return;
+    const periodo = Math.max(1, Math.floor(paramsOf(m).v23.cadenciaMateria));
     const filas = activas.map(p => cargaChunk(p.chunk, p.px, p.py, terreno.duenoChunk[p.chunk]!));
     cargaDelFrente(this.#d.frente, this.#epoca, filas, null);
-    const cargaPorDueno = new Float64Array(hilos);
+    const cargaPorDueno = new Float64Array(hilos), costeEco = new Float64Array(activas.length);
     for (const [i, carga] of filas.entries()) {
-      const p = activas[i]!;
-      const peso = pesoPagina(carga.personas, carga.fauna, this.#d.contarLotesPagina(p.chunk));
+      const p = activas[i]!, lotes = this.#d.contarLotesPagina(p.chunk);
+      costeEco[i] = costeEcoPagina(lotes);
+      const peso = pesoPagina(carga.personas, carga.fauna, lotes);
       p.peso = mediaMovil(p.peso, peso);
       cargaPorDueno[carga.dueno]! += p.peso;
     }
@@ -868,6 +870,8 @@ class MotorDuenos implements Motor {
     const medida = {
       px: Int32Array.from(activas, p => p.px), py: Int32Array.from(activas, p => p.py),
       pesos: Float64Array.from(activas, p => p.peso), dueno: Int16Array.from(filas, p => p.dueno),
+      // La fase de eco de cada página sale de sus coordenadas (no depende del dueño): el reparto puede separar las que coinciden.
+      eco: this.#d.materia ? { periodo, fase: Int32Array.from(activas, p => faseDePagina(p.px, p.py, periodo)), coste: costeEco } : undefined,
     };
     const nuevo = repartirPonderado(medida, hilos);
     if (nuevo === medida.dueno) return;

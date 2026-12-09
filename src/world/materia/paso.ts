@@ -481,7 +481,7 @@ export function pasoLote(c: CtxPaso, l: LoteRef, dt: number, kappa: Kappa): numb
     producidos = cuantosPrevios; idsProducidos = idsPrevios; nProducidos = nPrevio;
     vaciarProducidos();
     // Lo nuevo entra con lo que se produjo (nunca más de lo que hay); lo viejo, con lo que hay.
-    const n = presentes = leerEspecies(c.arena, l);
+    const n = presentes = leerEspecies(c.arena, l, c.arena instanceof ArenaLotes ? calorLeido : undefined);
     let vol = 0;
     for (let i = 0; i < n; i++) {
       const id = ids[i]!;
@@ -676,7 +676,8 @@ function pase(c: CtxPaso, l: LoteRef, dt: number, kappa: Kappa, T: number, V: nu
     }
   }
   // Calor: primero las exotérmicas; las endotérmicas se reparten lo que haya después, en proporción y luego en orden de id.
-  let total = 0, calor = arena.calor(l), pide = 0;
+  // `calorLeido` lo dejó `medir` (o la lectura del pase encadenado) en este mismo paso: es el calor vigente del lote.
+  let total = 0, calor = arena instanceof ArenaLotes ? calorLeido[0]! : arena.calor(l), pide = 0;
   for (let k = 0; k < m; k++) {
     const r = canales[k]!;
     if (r.dH > 0) pide += veces[k]! * r.dH;

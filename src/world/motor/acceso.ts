@@ -89,8 +89,11 @@ export interface Ley {
    * crea lo que falte (lotes de sus teselas, cuerpos de quien no los tenga). Idempotente: no repite lo ya hecho. */
   iniciar?(c: CtxLey): void;
   /** Un chunk pasa a ser residente de este dueño (F1) o deja de serlo (F6): materializar o guardar lo suyo. */
-  alActivar?(c: CtxLey, chunk: ChunkId, cedido?: boolean): void;
+  alActivar?(c: CtxLey, chunk: ChunkId, cedido?: boolean, equipaje?: unknown): void;
   alRetirar?(c: CtxLey, chunk: ChunkId): void;
+  /** Solo en una cesión: lo que esta ley quiere que viaje con el chunk hasta su nuevo dueño (serializable). Se llama antes de
+   * `alRetirar`; el destino lo recibe como cuarto argumento de `alActivar`. `undefined` = nada que mandar. */
+  alCeder?(c: CtxLey, chunk: ChunkId): unknown;
   /** Un organismo llega a este dueño por migración (F1): adoptar sus lotes ligados (`ArenaMateria.adoptar`). */
   alAdoptar?(c: CtxLey, organismo: Person | Animal): void;
   /** F0, serie y corto: solo el coordinador. */

@@ -13,6 +13,19 @@ import {
 
 export type MemoriaMateria = Pick<PageArena, 'field' | 'reserve' | 'release' | 'slots'>;
 export const LOTES_POR_BLOQUE = 256;
+
+/**
+ * Vista densa contigua del contenido físico (puente para T04b): las mismas columnas del SAB, sin copia ni espejo.
+ * Para la ranura física `f` y la especie `k` (0 ≤ k < 8): `esp[baseEsp + (f>>>8)·paso + (f&255)·8 + k]` y
+ * `cant[baseCant + (f>>>8)·pasoF64 + (f&255)·8 + k]`; el calor es `calor[baseCalor + (f>>>8)·pasoF64 + (f&255)]`
+ * y el puntero de desborde `exceso[baseExceso + (f>>>8)·paso + (f&255)]`. Los cuantos son enteros exactos (< 2⁵³)
+ * guardados en f64; las vistas siguen el crecimiento del SAB porque se crearon sin longitud fija.
+ */
+export interface VistaDensaMateria {
+  readonly esp: Uint32Array; readonly cant: Float64Array; readonly calor: Float64Array; readonly exceso: Uint32Array;
+  readonly baseEsp: number; readonly baseCant: number; readonly baseCalor: number; readonly baseExceso: number;
+  readonly paso: number; readonly pasoF64: number;
+}
 const MASCARA_BLOQUE = LOTES_POR_BLOQUE - 1;
 interface OpcionesArena {
   lotes: MemoriaMateria;
@@ -142,18 +155,6 @@ export function desbordeDeEspecies(especies: number): number {
 /** Entradas y salidas de una ecuación agrupadas por sustancia (id, ν, id, ν…), ya comprobado su balance. */
 interface Grupos { entradas: Float64Array; salidas: Float64Array }
 
-function columnasContenido(bytes: Uint8Array, bloque: number, ancho: number) {
-  const n = LOTES_POR_BLOQUE;
-  const base = bytes.byteOffset + bloque * n * ancho;
-  const memoria = bytes.buffer;
-  return {
-    esp: new Uint32Array(memoria, base, n * RANURAS),
-    cant: new Float64Array(memoria, base + 32 * n, n * RANURAS),
-    calor: new Float64Array(memoria, base + 96 * n, n),
-    exceso: new Uint32Array(memoria, base + 104 * n, n),
-  };
-}
-
 function columnasIdentidad(bytes: Uint8Array, bloque: number, ancho: number) {
   const n = LOTES_POR_BLOQUE;
   const base = bytes.byteOffset + ((bloque + 1) * ancho - BYTES_IDENTIDAD) * n;
@@ -175,7 +176,22 @@ export class ArenaLotes implements ArenaMateria {
   /** Saldo de los lotes aparcados, que permanecen bajo el dueño 0. */
   private readonly saldoFrio: bigint[] | null;
   private readonly bloques: ReturnType<typeof columnasIdentidad>[] = [];
-  private readonly contenidos: ReturnType<typeof columnasContenido>[] = [];
+  // Capa densa: vistas planas sobre el contenido físico completo (ver VistaDensaMateria). Se crean sin longitud
+  // fija sobre el SAB crecible, así que crecen con él en F0 sin refresco ni copia.
+  private readonly dEsp: Uint32Array;
+  private readonly dCant: Float64Array;
+  private readonly dCalor: Float64Array;
+  private readonly dExceso: Uint32Array;
+  private readonly dBaseEsp: number;
+  private readonly dBaseCant: number;
+  private readonly dBaseCalor: number;
+  private readonly dBaseExceso: number;
+  private readonly dPaso: number;
+  private readonly dPasoF64: number;
+  private readonly densa: VistaDensaMateria;
+  // Forma (ids en orden) de un lote antes de mutar su Lista, para la escritura en sitio si la forma no cambia.
+  private readonly formaA = new Float64Array(16);
+  private readonly formaB = new Float64Array(16);
   // PageArena.slots es una cota creciente. Liberar reutiliza la ranura y cambia su generación al reasignarla.
   private finRanurasConocidas = 0;
   private readonly celda: Float64Array;
@@ -220,6 +236,22 @@ export class ArenaLotes implements ArenaMateria {
     this.datosContenido = contenido?.field('materia.contenido', Uint8Array, this.anchoContenido) ?? this.datos;
     this.fisicas = contenido ? lotes.field('materia.fisica', Uint32Array, 1) : null;
     this.saldoFrio = leerFrio ? Array<bigint>(NE + 1).fill(0n) : null;
+    const memoriaContenido = this.datosContenido.buffer as SharedArrayBuffer, desfase = this.datosContenido.byteOffset;
+    this.dPaso = LOTES_POR_BLOQUE * this.anchoContenido / 4;
+    this.dPasoF64 = LOTES_POR_BLOQUE * this.anchoContenido / 8;
+    this.dBaseEsp = desfase / 4;
+    this.dBaseCant = desfase / 8 + 32 * LOTES_POR_BLOQUE / 8;
+    this.dBaseCalor = desfase / 8 + 96 * LOTES_POR_BLOQUE / 8;
+    this.dBaseExceso = desfase / 4 + 104 * LOTES_POR_BLOQUE / 4;
+    this.dEsp = new Uint32Array(memoriaContenido, desfase);
+    this.dCant = new Float64Array(memoriaContenido, desfase);
+    this.dCalor = new Float64Array(memoriaContenido, desfase);
+    this.dExceso = new Uint32Array(memoriaContenido, desfase);
+    this.densa = {
+      esp: this.dEsp, cant: this.dCant, calor: this.dCalor, exceso: this.dExceso,
+      baseEsp: this.dBaseEsp, baseCant: this.dBaseCant, baseCalor: this.dBaseCalor, baseExceso: this.dBaseExceso,
+      paso: this.dPaso, pasoF64: this.dPasoF64,
+    };
     this.celda = lotes.field('materia.celda', Float64Array, 1);
     this.dueno = lotes.field('materia.dueno', Uint32Array, 1);
     this.siguiente = lotes.field('materia.siguiente', Uint32Array, 1);
@@ -266,16 +298,53 @@ export class ArenaLotes implements ArenaMateria {
     return this.bloques[i] = columnasIdentidad(this.datos, i, this.anchoIdentidad);
   }
 
-  private bloqueContenido(fisica: number) {
-    const i = fisica >>> 8, b = this.contenidos[i];
-    if (b !== undefined) return b;
+  /** Bloques físicos ya comprobados contra el tamaño del SAB (la guarda que antes hacía `bloqueContenido`). */
+  private dBloques = 0;
+  private asegurarBloque(fisica: number): void {
+    const i = fisica >>> 8;
+    if (i < this.dBloques) return;
     if (this.datosContenido.byteLength < (i + 1) * LOTES_POR_BLOQUE * this.anchoContenido) {
       throw new Error(`Falta el bloque físico ${i} de materia que debe reservarse en F0.`);
     }
-    return this.contenidos[i] = columnasContenido(this.datosContenido, i, this.anchoContenido);
+    this.dBloques = i + 1;
   }
 
   private fisica(s: number): number { return this.fisicas ? Atomics.load(this.fisicas, s) - 1 : s; }
+
+  /** La vista densa del contenido físico (las mismas columnas, sin copia): puente directo para T04b. */
+  vistaDensa(): VistaDensaMateria { return this.densa; }
+
+  private iEsp(fisica: number): number {
+    return this.dBaseEsp + (fisica >>> 8) * this.dPaso + (fisica & MASCARA_BLOQUE) * RANURAS;
+  }
+  private iCant(fisica: number): number {
+    return this.dBaseCant + (fisica >>> 8) * this.dPasoF64 + (fisica & MASCARA_BLOQUE) * RANURAS;
+  }
+  private iCalor(fisica: number): number {
+    return this.dBaseCalor + (fisica >>> 8) * this.dPasoF64 + (fisica & MASCARA_BLOQUE);
+  }
+  private iExceso(fisica: number): number {
+    return this.dBaseExceso + (fisica >>> 8) * this.dPaso + (fisica & MASCARA_BLOQUE);
+  }
+
+  /** Copia los ids de `m` en `forma` y devuelve su n si el lote puede escribirse en sitio (sin desborde); si no, −1. */
+  private capturarForma(fisica: number, m: Lista, forma: Float64Array): number {
+    if (this.dExceso[this.iExceso(fisica)] !== 0 || m.n > forma.length) return -1;
+    for (let k = 0; k < m.n; k++) forma[k] = m.id[k]!;
+    return m.n;
+  }
+  private mismaForma(m: Lista, n0: number, forma: Float64Array): boolean {
+    if (m.n !== n0) return false;
+    for (let k = 0; k < n0; k++) if (m.id[k] !== forma[k]) return false;
+    return true;
+  }
+  /** Escribe solo los cuantos y el calor: la forma (ids y su orden) ya es la de las ranuras y no hay desborde. */
+  private escribirEnSitio(fisica: number, m: Lista): void {
+    const cant = this.dCant, i = this.iCant(fisica), { q, n, indiceCalor } = m;
+    for (let k = 0; k < n; k++) if (m.id[k] !== 0) cant[i + k] = q[k]!;
+    this.dCalor[this.iCalor(fisica)] = indiceCalor < 0 ? 0 : q[indiceCalor]!;
+    if (this.op.verificar) this.verificarCompacidad(fisica);
+  }
 
   private celdaDe(celda: number, rol: Rol): number {
     if (celda === -1) return celda;
@@ -336,8 +405,7 @@ export class ArenaLotes implements ArenaMateria {
     const s = this.propioLogico(l), fisica = this.exigirFisica(s, l);
     if (this.op.verificar) this.verificarCompacidad(fisica, s);
     const b = this.bloque(s), i = s & MASCARA_BLOQUE;
-    const carga = this.bloqueContenido(fisica), local = fisica & MASCARA_BLOQUE;
-    if (carga.calor[local] !== 0 || carga.esp[local * RANURAS] || carga.exceso[local]) {
+    if (this.dCalor[this.iCalor(fisica)] !== 0 || this.dEsp[this.iEsp(fisica)] || this.dExceso[this.iExceso(fisica)]) {
       throw new Error(`No se puede liberar un lote con materia o calor: ${l}`);
     }
     Atomics.store(b.marcas, i * MARCAS + ACTIVO, 0);
@@ -568,8 +636,8 @@ export class ArenaLotes implements ArenaMateria {
   }
 
   private contenidoFisico(fisica: number, m: Lista): Lista {
-    const { esp, cant, calor: calorLote, exceso } = this.bloqueContenido(fisica);
-    const i = fisica & MASCARA_BLOQUE, inicio = i * RANURAS;
+    this.asegurarBloque(fisica);
+    const esp = this.dEsp, cant = this.dCant, inicio = this.iEsp(fisica), cInicio = this.iCant(fisica);
     // Lista nace con 16 pares y solo crece: caben las ocho ranuras y el calor sin ampliar capacidad.
     const { id: ids, q } = m;
     let n = 0;
@@ -577,13 +645,13 @@ export class ArenaLotes implements ArenaMateria {
       const id = esp[inicio + n]!;
       if (id === 0) break;
       ids[n] = id;
-      q[n] = cant[inicio + n]!;
+      q[n] = cant[cInicio + n]!;
     }
     m.n = n;
     m.indiceCalor = -1;
     // escribirFisico empaqueta las especies en orden. Solo una línea llena puede tener desborde.
     if (n === RANURAS) {
-      let p = Atomics.load(exceso, i);
+      let p = this.dExceso[this.iExceso(fisica)]!;
       if (p !== 0) {
         for (let restantes = this.op.desborde.slots; p && restantes-- > 0; p = Atomics.load(this.extraSig, p - 1)) {
           const id = this.extraEsp[p - 1]!;
@@ -591,7 +659,7 @@ export class ArenaLotes implements ArenaMateria {
         }
       }
     }
-    const calor = calorLote[i]!;
+    const calor = this.dCalor[this.iCalor(fisica)]!;
     if (calor !== 0) m.poner(0, calor);
     return m;
   }
@@ -615,18 +683,18 @@ export class ArenaLotes implements ArenaMateria {
       return n;
     }
     if (this.op.verificar && this.duenoDe(s) === this.op.hilo) this.verificarCompacidad(fisica, s);
-    const { esp, cant, calor: calorLote, exceso } = this.bloqueContenido(fisica);
-    const i = fisica & MASCARA_BLOQUE, inicio = i * RANURAS;
-    if (calor) calor[0] = calorLote[i]!;
+    this.asegurarBloque(fisica);
+    const esp = this.dEsp, cant = this.dCant, inicio = this.iEsp(fisica), cInicio = this.iCant(fisica);
+    if (calor) calor[0] = this.dCalor[this.iCalor(fisica)]!;
     const copiar = Math.min(limite, RANURAS);
     for (; n < copiar; n++) {
       const id = esp[inicio + n]!;
       if (id === 0) return n;
       ids[n] = id;
-      if (cantidades) cantidades[n] = cant[inicio + n]!;
+      if (cantidades) cantidades[n] = cant[cInicio + n]!;
     }
     for (; n < RANURAS; n++) if (esp[inicio + n] === 0) return n;
-    let p = Atomics.load(exceso, i);
+    let p = this.dExceso[this.iExceso(fisica)]!;
     if (!p) return n;
     for (let restantes = this.op.desborde.slots; p && restantes-- > 0; p = Atomics.load(this.extraSig, p - 1)) {
       const id = this.extraEsp[p - 1]!;
@@ -645,14 +713,14 @@ export class ArenaLotes implements ArenaMateria {
     const fisica = this.fisica(s);
     if (fisica < 0) return leerPares(this.paresFrios(s), this.la).get(id);
     if (this.op.verificar && this.duenoDe(s) === this.op.hilo) this.verificarCompacidad(fisica, s);
-    const { esp, cant, exceso } = this.bloqueContenido(fisica);
-    const i = fisica & MASCARA_BLOQUE, inicio = i * RANURAS, fin = inicio + RANURAS;
+    this.asegurarBloque(fisica);
+    const esp = this.dEsp, inicio = this.iEsp(fisica), fin = inicio + RANURAS, cInicio = this.iCant(fisica);
     for (let j = inicio; j < fin; j++) {
       const especie = esp[j]!;
       if (especie === 0) return 0;
-      if (especie === id) return cant[j]!;
+      if (especie === id) return this.dCant[cInicio + (j - inicio)]!;
     }
-    let p = Atomics.load(exceso, i);
+    let p = this.dExceso[this.iExceso(fisica)]!;
     if (p === 0) return 0;
     for (let restantes = this.op.desborde.slots; p && restantes-- > 0; p = Atomics.load(this.extraSig, p - 1)) {
       if (this.extraEsp[p - 1] === id) return this.extraCant[p - 1]!;
@@ -663,15 +731,17 @@ export class ArenaLotes implements ArenaMateria {
     const s = this.vivoSlot(l), fisica = this.fisica(s);
     if (fisica < 0) return leerPares(this.paresFrios(s), this.la).get(0);
     if (this.op.verificar && this.duenoDe(s) === this.op.hilo) this.verificarCompacidad(fisica, s);
-    return this.bloqueContenido(fisica).calor[fisica & MASCARA_BLOQUE];
+    this.asegurarBloque(fisica);
+    return this.dCalor[this.iCalor(fisica)]!;
   }
 
   /** Solo el dueño o una lectura en barrera pueden distinguir un hueco de una escritura en curso. */
   private verificarCompacidad(fisica: number, s?: number): void {
-    const b = this.bloqueContenido(fisica), local = fisica & MASCARA_BLOQUE, inicio = local * RANURAS;
+    this.asegurarBloque(fisica);
+    const esp = this.dEsp, cant = this.dCant, inicio = this.iEsp(fisica), cInicio = this.iCant(fisica);
     let vacia = -1;
     for (let i = 0; i < RANURAS; i++) {
-      const id = b.esp[inicio + i]!, cuantos = b.cant[inicio + i]!;
+      const id = esp[inicio + i]!, cuantos = cant[cInicio + i]!;
       if (id === 0) {
         if (cuantos !== 0) this.errorCompacidad(fisica, s, `ranura ${i}: id 0 con ${cuantos} cuantos`);
         if (vacia < 0) vacia = i;
@@ -681,7 +751,7 @@ export class ArenaLotes implements ArenaMateria {
         this.errorCompacidad(fisica, s, `ranura ${i}: sustancia ${id} con cantidad no positiva (${cuantos})`);
       }
     }
-    let p = b.exceso[local]!;
+    let p = this.dExceso[this.iExceso(fisica)]!;
     if (p === 0) return;
     if (vacia >= 0) this.errorCompacidad(fisica, s, `desborde ${p} con ranura ${vacia} vacía`);
     // El segundo cursor avanza a la mitad de la velocidad para detectar ciclos sin asignar memoria.
@@ -718,7 +788,8 @@ export class ArenaLotes implements ArenaMateria {
   private reservarEn(fisica: number, m: Lista, nuevas: number[]): void {
     let faltan = m.especies() - RANURAS;
     if (faltan <= 0) return;
-    for (let p = this.bloqueContenido(fisica).exceso[fisica & MASCARA_BLOQUE]; p && faltan > 0; p = this.extraSig[p - 1]) faltan--;
+    this.asegurarBloque(fisica);
+    for (let p = this.dExceso[this.iExceso(fisica)]!; p && faltan > 0; p = this.extraSig[p - 1]) faltan--;
     while (nuevas.length < faltan) {
       nuevas.push(this.op.desborde.reserve());
       puntero(nuevas[nuevas.length - 1]);
@@ -731,19 +802,20 @@ export class ArenaLotes implements ArenaMateria {
   }
 
   private escribirFisico(fisica: number, m: Lista, nuevas: number[]): void {
-    const { esp, cant, calor, exceso } = this.bloqueContenido(fisica);
+    this.asegurarBloque(fisica);
+    const esp = this.dEsp, cant = this.dCant, exceso = this.dExceso;
     const { id: ids, q, n, indiceCalor } = m;
-    const local = fisica & MASCARA_BLOQUE;
-    let i = local * RANURAS;
+    let i = this.iEsp(fisica), c = this.iCant(fisica);
     const fin = i + RANURAS;
     let k = 0;
     for (; k < n && i < fin; k++) {
       const id = ids[k]!;
       if (id === 0) continue;
       esp[i] = id;
-      cant[i++] = q[k]!;
+      cant[c++] = q[k]!;
+      i++;
     }
-    let p = exceso[local];
+    let p = exceso[this.iExceso(fisica)];
     let anterior = -1;
     for (; k < n; k++) {
       const id = ids[k]!;
@@ -756,10 +828,10 @@ export class ArenaLotes implements ArenaMateria {
       }
       this.extraEsp[extra] = id;
       this.extraCant[extra] = q[k]!;
-      this.enlazarExtra(exceso, local, anterior, puntero(extra));
+      this.enlazarExtra(exceso, this.iExceso(fisica), anterior, puntero(extra));
       anterior = extra;
     }
-    if (anterior !== -1 || p !== 0) this.enlazarExtra(exceso, local, anterior, 0);
+    if (anterior !== -1 || p !== 0) this.enlazarExtra(exceso, this.iExceso(fisica), anterior, 0);
     while (p !== 0) {
       const extra = p - 1;
       p = this.extraSig[extra];
@@ -768,11 +840,11 @@ export class ArenaLotes implements ArenaMateria {
       this.retirarExtra.push(extra);
     }
     // El dueño es el único escritor. Las lecturas ajenas concurrentes siguen siendo aproximadas.
-    for (; i < fin && esp[i] !== 0; i++) {
+    for (; i < fin && esp[i] !== 0; i++, c++) {
       esp[i] = 0;
-      cant[i] = 0;
+      cant[c] = 0;
     }
-    calor[local] = indiceCalor < 0 ? 0 : q[indiceCalor]!;
+    this.dCalor[this.iCalor(fisica)] = indiceCalor < 0 ? 0 : q[indiceCalor]!;
     if (this.op.verificar) this.verificarCompacidad(fisica);
   }
 
@@ -793,14 +865,33 @@ export class ArenaLotes implements ArenaMateria {
     if (de === a || parte.n === 0) return;
     if (this.transferirSinReordenar(de, a, origen, parte, indiceOrigen)) return;
     const destino = this.contenidoFisico(a, this.lb);
+    const formaDe = this.capturarForma(de, origen, this.formaA), formaA = this.capturarForma(a, destino, this.formaB);
     for (let k = 0; k < parte.n; k++) {
       const id = parte.id[k]!, q = parte.q[k]!;
       origen.sumar(id, -q);
       destino.sumar(id, q);
     }
-    this.reservar(de, origen, a, destino);
-    this.escribirFisico(de, origen, this.nuevasA);
-    this.escribirFisico(a, destino, this.nuevasB);
+    const enSitioDe = formaDe >= 0 && this.mismaForma(origen, formaDe, this.formaA);
+    const enSitioA = formaA >= 0 && this.mismaForma(destino, formaA, this.formaB);
+    if (enSitioDe && enSitioA) {
+      this.escribirEnSitio(de, origen);
+      this.escribirEnSitio(a, destino);
+      return;
+    }
+    // Reservar antes de escribir (como `reservar`): si falta desborde, ningún lote cambia.
+    this.nuevasA.length = 0;
+    this.nuevasB.length = 0;
+    try {
+      if (!enSitioDe) this.reservarEn(de, origen, this.nuevasA);
+      if (!enSitioA) this.reservarEn(a, destino, this.nuevasB);
+    } catch (error) {
+      this.retirarExtra.push(...this.nuevasA, ...this.nuevasB);
+      throw error;
+    }
+    if (enSitioDe) this.escribirEnSitio(de, origen);
+    else this.escribirFisico(de, origen, this.nuevasA);
+    if (enSitioA) this.escribirEnSitio(a, destino);
+    else this.escribirFisico(a, destino, this.nuevasB);
   }
 
   /** Los llamadores ya resolvieron ambas ranuras físicas y validaron su dueño.
@@ -811,33 +902,30 @@ export class ArenaLotes implements ArenaMateria {
     const cuantos = parte.q[0]!;
     const cantidadOrigen = origen.q[indiceOrigen]! - cuantos;
     if (!(cantidadOrigen > 0)) return false;
-
-    const bOrigen = this.bloqueContenido(de), bDestino = this.bloqueContenido(a);
-    const localOrigen = de & MASCARA_BLOQUE, localDestino = a & MASCARA_BLOQUE;
-    if (bOrigen.exceso[localOrigen] || bDestino.exceso[localDestino]) return false;
-    const ranuraOrigen = localOrigen * RANURAS + indiceOrigen;
-    const inicioDestino = localDestino * RANURAS, finDestino = inicioDestino + RANURAS;
-    let ranuraDestino = inicioDestino;
-    while (ranuraDestino < finDestino) {
-      const especie = bDestino.esp[ranuraDestino]!;
+    this.asegurarBloque(de);
+    this.asegurarBloque(a);
+    if (this.dExceso[this.iExceso(de)] !== 0 || this.dExceso[this.iExceso(a)] !== 0) return false;
+    const eDestino = this.iEsp(a), cDestino = this.iCant(a);
+    let kDestino = 0;
+    for (; kDestino < RANURAS; kDestino++) {
+      const especie = this.dEsp[eDestino + kDestino]!;
       if (especie === 0) return false;
       if (especie === id) break;
-      ranuraDestino++;
     }
-    if (ranuraDestino === finDestino) return false;
+    if (kDestino === RANURAS) return false;
 
     // Las ranuras en línea son compactas y el calor va al final de origen. Validar todo antes de tocar columnas.
     const nuevaCantidadOrigen = natural(cantidadOrigen, 'Cantidad');
-    const nuevaCantidadDestino = natural(bDestino.cant[ranuraDestino]! + cuantos, 'Cantidad');
+    const nuevaCantidadDestino = natural(this.dCant[cDestino + kDestino]! + cuantos, 'Cantidad');
     if (parte.n === 2) {
       const calor = parte.q[1]!;
-      const nuevoCalorOrigen = natural(bOrigen.calor[localOrigen]! - calor, 'Calor');
-      const nuevoCalorDestino = natural(bDestino.calor[localDestino]! + calor, 'Calor');
-      bOrigen.calor[localOrigen] = nuevoCalorOrigen;
-      bDestino.calor[localDestino] = nuevoCalorDestino;
+      const nuevoCalorOrigen = natural(this.dCalor[this.iCalor(de)]! - calor, 'Calor');
+      const nuevoCalorDestino = natural(this.dCalor[this.iCalor(a)]! + calor, 'Calor');
+      this.dCalor[this.iCalor(de)] = nuevoCalorOrigen;
+      this.dCalor[this.iCalor(a)] = nuevoCalorDestino;
     }
-    bOrigen.cant[ranuraOrigen] = nuevaCantidadOrigen;
-    bDestino.cant[ranuraDestino] = nuevaCantidadDestino;
+    this.dCant[this.iCant(de) + indiceOrigen] = nuevaCantidadOrigen;
+    this.dCant[cDestino + kDestino] = nuevaCantidadDestino;
     return true;
   }
 
@@ -858,13 +946,14 @@ export class ArenaLotes implements ArenaMateria {
 
   moverCalor(de: LoteRef, a: LoteRef, j: number): number {
     const origenFisico = this.fisicaPropia(de), destinoFisico = this.fisicaPropia(a);
-    const origen = this.bloqueContenido(origenFisico).calor, destino = this.bloqueContenido(destinoFisico).calor;
-    const i = origenFisico & MASCARA_BLOQUE, k = destinoFisico & MASCARA_BLOQUE;
-    const usar = Math.min(natural(j, 'Calor'), origen[i]);
+    this.asegurarBloque(origenFisico);
+    this.asegurarBloque(destinoFisico);
+    const i = this.iCalor(origenFisico), k = this.iCalor(destinoFisico);
+    const usar = Math.min(natural(j, 'Calor'), this.dCalor[i]!);
     if (origenFisico === destinoFisico || !usar) return 0;
-    const calor = natural(destino[k] + usar, 'Calor');
-    origen[i] -= usar;
-    destino[k] = calor;
+    const calor = natural(this.dCalor[k]! + usar, 'Calor');
+    this.dCalor[i] = this.dCalor[i]! - usar;
+    this.dCalor[k] = calor;
     return usar;
   }
 
@@ -931,10 +1020,12 @@ export class ArenaLotes implements ArenaMateria {
     for (let k = 0; k < entradas.length; k += 2) veces = Math.min(veces, cociente(m.get(entradas[k]!), entradas[k + 1]!));
     if (e.dH > 0) veces = Math.min(veces, cociente(calor, e.dH));
     if (!veces) return 0;
+    const forma = this.capturarForma(fisica, m, this.formaA);
     for (let k = 0; k < entradas.length; k += 2) m.sumar(entradas[k]!, -veces * entradas[k + 1]!);
     for (let k = 0; k < salidas.length; k += 2) m.sumar(salidas[k]!, natural(veces * salidas[k + 1]!, 'Producción'));
     m.sumar(0, -veces * e.dH);
-    this.escribirUno(fisica, m);
+    if (forma >= 0 && this.mismaForma(m, forma, this.formaA)) this.escribirEnSitio(fisica, m);
+    else this.escribirUno(fisica, m);
     return veces;
   }
 
@@ -959,11 +1050,15 @@ export class ArenaLotes implements ArenaMateria {
   }
 
   private asentar(fisica: number, m: Lista, pares: Lista, cuenta: Float64Array, signo: 1 | -1, cambio: 1 | -1): void {
+    const forma = this.capturarForma(fisica, m, this.formaA);
     for (let k = 0; k < pares.n; k++) m.sumar(pares.id[k]!, cambio * pares.q[k]!);
     const asiento = balanceDoble(pares.id, pares.q, pares.n, this.sustancia, this.balance)
       ? prepararAsientoDoble(cuenta, this.balance, signo, this.asiento)
       : prepararAsiento(cuenta, balancePares(pares, this.sustancia), signo);
-    if (pares.n) this.escribirUno(fisica, m);
+    if (pares.n) {
+      if (forma >= 0 && this.mismaForma(m, forma, this.formaA)) this.escribirEnSitio(fisica, m);
+      else this.escribirUno(fisica, m);
+    }
     cuenta.set(asiento);
   }
 

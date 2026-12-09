@@ -669,6 +669,7 @@ export class MundoMaterial {
   private readonly gasesLibres: SustanciaId[];
   private readonly humos: SustanciaId[];
   private ids = new Uint32Array(64);
+  private cantidades = new Float64Array(64);
   private indicesLab = new Int32Array(0);
   /** Las páginas que empiezan en la celda 0 y no tienen huecos se indexan directamente. */
   private readonly indicesActivos = new Map<number, Int32Array>();
@@ -1110,6 +1111,18 @@ export class MundoMaterial {
     return n;
   }
 
+  /** Como `leerEspecies`, y además los cuantos de cada especie en `cantidades` (misma vuelta por la arena). */
+  private leerEspeciesCant(l: LoteRef): number {
+    let n = this.arena.especies(l, this.ids, this.cantidades);
+    if (n > this.ids.length || n > this.cantidades.length) {
+      const t = 2 * n;
+      this.ids = new Uint32Array(t);
+      this.cantidades = new Float64Array(t);
+      n = this.arena.especies(l, this.ids, this.cantidades);
+    }
+    return n;
+  }
+
   private pide(esp: SustanciaId, cuantos: number): Pedido { this.pedido.esp = esp; this.pedido.cuantos = cuantos; return this.pedido; }
 
   /** Vista del aire de la página p (para dibujar nubes, lluvia y ríos): su humedad relativa a T, y lo que llovió y lo que
@@ -1451,8 +1464,12 @@ export class MundoMaterial {
   }
 
   private gasesSecos(a: LoteRef, T: number): number {
+    const n = this.leerEspeciesCant(a);
     let gases = 0;
-    for (const id of this.especies(a)) if (id !== this.S.H2O && this.esGas(id, T)) gases += this.arena.cuantos(a, id);
+    for (let i = 0; i < n; i++) {
+      const id = this.ids[i]!;
+      if (id !== this.S.H2O && this.esGas(id, T)) gases += this.cantidades[i]!;
+    }
     return gases;
   }
 
@@ -1657,8 +1674,10 @@ export class MundoMaterial {
   /** Lo que no es gas en el aire (salvo el vapor) se posa en el suelo de la primera tesela de la página. */
   private posar(p: number, T: number): void {
     const a = this.aire[p]!, suelo = this.suelo[this.inicio[p]!]!;
-    for (const id of [...this.especies(a)]) if (id !== this.S.H2O && !this.esGas(id, T)) {
-      this.arena.moverParte(a, suelo, this.pide(id, this.arena.cuantos(a, id)));
+    const n = this.leerEspeciesCant(a);
+    for (let i = 0; i < n; i++) {
+      const id = this.ids[i]!;
+      if (id !== this.S.H2O && !this.esGas(id, T)) this.arena.moverParte(a, suelo, this.pide(id, this.cantidades[i]!));
     }
   }
 
@@ -1679,8 +1698,9 @@ export class MundoMaterial {
         const l = this.cadaveres[k]!;
         if (!A.propio(l)) continue;
         let queda = 0;
-        for (const id of [...this.especies(l)]) {
-          const hay = A.cuantos(l, id), va = binomial(hay, pasa, this.ctx.azar);
+        const nEsp = this.leerEspeciesCant(l);
+        for (let k = 0; k < nEsp; k++) {
+          const id = this.ids[k]!, hay = this.cantidades[k]!, va = binomial(hay, pasa, this.ctx.azar);
           if (va > 0) A.moverParte(l, suelo, this.pide(id, va));
           queda += hay - va;
         }

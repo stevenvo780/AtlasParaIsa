@@ -6,17 +6,21 @@ import { CPU_PERFIL_PERCEPCION } from '../../src/world/motor/dueno-worker.js';
 import { balancePercepcionV32, crearMotor, perfilPercepcionV32 } from '../../src/world/motor/coordinador.js';
 import { parseParams, paramsOf, setParams } from '../../src/world/params.js';
 import { comprobarInvariantes } from '../../src/world/invariantes.js';
+import { digestoCanonico } from '../../src/world/digesto.js';
 
 const [ruta, modo, salida, pasosArg = '200'] = process.argv.slice(2);
-assert.ok(ruta?.startsWith('/tmp/v32-t03-bench/') && salida && (modo === 'cpu' || modo === 'gpu'));
+assert.ok(ruta?.startsWith('/tmp/v32-t03') && salida && (modo === 'cpu' || modo === 'gpu'));
 const pasos = Number(pasosArg), hilos = 16;
+// Ambos brazos con percepcionV32 activa (mismo Philox); el brazo cpu no lanza GPU.
+if (modo === 'cpu') process.env.CARTA_PERCEPCION_V32_SOLO_CPU = '1';
+else delete process.env.CARTA_PERCEPCION_V32_SOLO_CPU;
 const store = new Store(ruta);
 const carga = store.cargarInstantanea();
 assert.ok(carga, 'No hay instantánea completa');
 const { instantanea, epoca } = carga, { world } = instantanea;
 const desde = world.tick;
 assert.equal(desde, 140400);
-setParams(world, parseParams({ motor: { hilos, gpu: [], percepcionV32: modo === 'gpu' },
+setParams(world, parseParams({ motor: { hilos, gpu: [], percepcionV32: true },
   v23: { rebalanceo: true, materiaGpu: false } }, paramsOf(world)));
 const motor = crearMotor(world, { hilos, gpu: [], decisionGpu: 'siempre', verificar: false,
   semilla: world.seed, medirPaso: true });
@@ -50,6 +54,7 @@ try {
   const media = tiempos.reduce((a, b) => a + b, 0) / pasos;
   const orden = tiempos.slice().sort((a, b) => a - b);
   const resultado = { modo, desde, hasta: mundo.tick, pasos, hilos, duras, durasIds: violaciones.map(v => v.id),
+    digesto: digestoCanonico(mundo),
     conservacion, fasesMs: fases.map(x => x / pasos), sumaFasesMs: fases.reduce((a, b) => a + b, 0) / pasos,
     criticoParedMs: critico / pasos, criticoCpuMs: criticoCpu / pasos, mediaPasoMs: media, p95PasoMs: orden[Math.ceil(0.95 * pasos) - 1],
     hz: 1000 / media, aceptadas: totales[5], rechazadas: totales[6], respaldos: totales[7], esperas: totales[8],

@@ -27,11 +27,11 @@ test('lote maduro abre GPU 0 después de superar tamaño y EMA', async () => {
   const gpu = new PercepcionGpu(2, 1, true);
   try {
     const tick = TICKS_PER_DAY;
-    gpu.observarCpu('fauna', 63, 1);
-    assert.equal(gpu.usar('fauna', tick, 63), false);
+    gpu.observarCpu('fauna', 31, 1);
+    assert.equal(gpu.usar('fauna', tick, 31), false);
     assert.equal(gpu.usar('fauna', tick, 90), false);
     gpu.observarCpu('fauna', 90, 10);
-    assert.equal(gpu.usar('fauna', tick, 63), false);
+    assert.equal(gpu.usar('fauna', tick, 31), false, 'loteMinimo de fauna es 32');
     assert.equal(gpu.medidas.aperturas, 0);
     assert.equal(gpu.usar('fauna', tick, 90), false, 'la apertura vive en segundo plano');
     const limite = performance.now() + 12000;

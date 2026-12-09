@@ -420,3 +420,32 @@ test('mundo integrado: dos levantamientos dan el mismo saldo y la conservación 
   assert.deepEqual(await correr(), await correr());
 });
 
+
+test('las vistas densas son de longitud fija y se refrescan cuando el SAB crece en F0', () => {
+  const { arena, lotes, desborde } = crearArena();
+  const libro = libroVacio();
+  const v0 = arena.vistaDensa();
+  assert.equal(v0.esp.length, 4 * v0.paso, 'cubre los bloques reservados');
+  const ultimo = 4 * LOTES_POR_BLOQUE - 1;
+  // Ocupa todos los lotes del primer tramo y sigue: los nuevos exigen crecer en F0.
+  const refs: LoteRef[] = [];
+  for (let i = 0; i <= ultimo; i++) refs.push(arena.nuevo(Rol.Tejido, -1, 0));
+  lotes.prepararF0(4 * LOTES_POR_BLOQUE, LOTES_POR_BLOQUE);
+  desborde.prepararF0(1024, 1);
+  const cola = arena.nuevo(Rol.Tejido, -1, 0);
+  assert.ok(slotDe(cola) >= 4 * LOTES_POR_BLOQUE);
+  arena.fuente(cola, pares([[1, 77], [0, 5]]), libro);
+  // Sin contenido separado la capa densa vive en la misma memoria que las identidades.
+  assert.equal(arena.cuantos(cola, 1), 77);
+  assert.equal(arena.calor(cola), 5);
+  const v1 = arena.vistaDensa();
+  assert.ok(v1.esp.length > v0.esp.length, 'las vistas se recrearon con más longitud');
+  assert.equal(v1.esp.length % v1.paso, 0);
+  const f = slotDe(cola);
+  assert.equal(v1.esp[v1.baseEsp + (f >>> 8) * v1.paso + (f & 255) * 8], 1);
+  assert.equal(v1.cant[v1.baseCant + (f >>> 8) * v1.pasoF64 + (f & 255) * 8], 77);
+  // Y las operaciones sobre lotes de bloques antiguos y nuevos siguen conservando.
+  assert.equal(arena.moverParte(cola, refs[0]!, { parte: Parte.Exacta, esp: 1 as never, cuantos: 7, kappa: null }), 7);
+  assert.equal(arena.cuantos(refs[0]!, 1), 7);
+  assert.equal(arena.cuantos(cola, 1), 70);
+});

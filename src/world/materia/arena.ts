@@ -19,7 +19,9 @@ export const LOTES_POR_BLOQUE = 256;
  * Para la ranura física `f` y la especie `k` (0 ≤ k < 8): `esp[baseEsp + (f>>>8)·paso + (f&255)·8 + k]` y
  * `cant[baseCant + (f>>>8)·pasoF64 + (f&255)·8 + k]`; el calor es `calor[baseCalor + (f>>>8)·pasoF64 + (f&255)]`
  * y el puntero de desborde `exceso[baseExceso + (f>>>8)·paso + (f&255)]`. Los cuantos son enteros exactos (< 2⁵³)
- * guardados en f64; las vistas siguen el crecimiento del SAB porque se crearon sin longitud fija.
+ * guardados en f64. Las vistas son de longitud FIJA (una vista sin longitud sobre un SAB crecible sigue su tamaño y
+ * V8 compila cada `[i]` con una lectura de `byteLength`: 3-5× más lento). Al crecer el SAB en F0, `vistaDensa()` y
+ * `asegurarBloque` las recrean; quien guarde las vistas debe pedir `vistaDensa()` de nuevo tras cada F0.
  */
 export interface VistaDensaMateria {
   readonly esp: Uint32Array; readonly cant: Float64Array; readonly calor: Float64Array; readonly exceso: Uint32Array;
@@ -176,19 +178,19 @@ export class ArenaLotes implements ArenaMateria {
   /** Saldo de los lotes aparcados, que permanecen bajo el dueño 0. */
   private readonly saldoFrio: bigint[] | null;
   private readonly bloques: ReturnType<typeof columnasIdentidad>[] = [];
-  // Capa densa: vistas planas sobre el contenido físico completo (ver VistaDensaMateria). Se crean sin longitud
-  // fija sobre el SAB crecible, así que crecen con él en F0 sin refresco ni copia.
-  private readonly dEsp: Uint32Array;
-  private readonly dCant: Float64Array;
-  private readonly dCalor: Float64Array;
-  private readonly dExceso: Uint32Array;
+  // Capa densa: vistas planas de longitud fija sobre los bloques físicos ya reservados (ver VistaDensaMateria).
+  // Se recrean (refrescarVistas) solo cuando el SAB creció en F0; en el camino caliente no cuestan nada.
+  private dEsp!: Uint32Array;
+  private dCant!: Float64Array;
+  private dCalor!: Float64Array;
+  private dExceso!: Uint32Array;
   private readonly dBaseEsp: number;
   private readonly dBaseCant: number;
   private readonly dBaseCalor: number;
   private readonly dBaseExceso: number;
   private readonly dPaso: number;
   private readonly dPasoF64: number;
-  private readonly densa: VistaDensaMateria;
+  private densa!: VistaDensaMateria;
   // Forma (ids en orden) de un lote antes de mutar su Lista, para la escritura en sitio si la forma no cambia.
   private readonly formaA = new Float64Array(16);
   private readonly formaB = new Float64Array(16);
@@ -236,22 +238,14 @@ export class ArenaLotes implements ArenaMateria {
     this.datosContenido = contenido?.field('materia.contenido', Uint8Array, this.anchoContenido) ?? this.datos;
     this.fisicas = contenido ? lotes.field('materia.fisica', Uint32Array, 1) : null;
     this.saldoFrio = leerFrio ? Array<bigint>(NE + 1).fill(0n) : null;
-    const memoriaContenido = this.datosContenido.buffer as SharedArrayBuffer, desfase = this.datosContenido.byteOffset;
+    const desfase = this.datosContenido.byteOffset;
     this.dPaso = LOTES_POR_BLOQUE * this.anchoContenido / 4;
     this.dPasoF64 = LOTES_POR_BLOQUE * this.anchoContenido / 8;
     this.dBaseEsp = desfase / 4;
     this.dBaseCant = desfase / 8 + 32 * LOTES_POR_BLOQUE / 8;
     this.dBaseCalor = desfase / 8 + 96 * LOTES_POR_BLOQUE / 8;
     this.dBaseExceso = desfase / 4 + 104 * LOTES_POR_BLOQUE / 4;
-    this.dEsp = new Uint32Array(memoriaContenido, desfase);
-    this.dCant = new Float64Array(memoriaContenido, desfase);
-    this.dCalor = new Float64Array(memoriaContenido, desfase);
-    this.dExceso = new Uint32Array(memoriaContenido, desfase);
-    this.densa = {
-      esp: this.dEsp, cant: this.dCant, calor: this.dCalor, exceso: this.dExceso,
-      baseEsp: this.dBaseEsp, baseCant: this.dBaseCant, baseCalor: this.dBaseCalor, baseExceso: this.dBaseExceso,
-      paso: this.dPaso, pasoF64: this.dPasoF64,
-    };
+    this.crearVistas(this.bloquesEnSab());
     this.celda = lotes.field('materia.celda', Float64Array, 1);
     this.dueno = lotes.field('materia.dueno', Uint32Array, 1);
     this.siguiente = lotes.field('materia.siguiente', Uint32Array, 1);
@@ -298,21 +292,48 @@ export class ArenaLotes implements ArenaMateria {
     return this.bloques[i] = columnasIdentidad(this.datos, i, this.anchoIdentidad);
   }
 
-  /** Bloques físicos ya comprobados contra el tamaño del SAB (la guarda que antes hacía `bloqueContenido`). */
+  /** Bloques físicos que cubren las vistas densas (de longitud fija) y que ya están dentro del SAB. */
   private dBloques = 0;
+
+  /** Recrea las vistas planas para cubrir `bloques` bloques físicos completos, sin longitud variable. */
+  private crearVistas(bloques: number): VistaDensaMateria {
+    const memoria = this.datosContenido.buffer as SharedArrayBuffer, desfase = this.datosContenido.byteOffset;
+    this.dEsp = new Uint32Array(memoria, desfase, bloques * this.dPaso);
+    this.dCant = new Float64Array(memoria, desfase, bloques * this.dPasoF64);
+    this.dCalor = new Float64Array(memoria, desfase, bloques * this.dPasoF64);
+    this.dExceso = new Uint32Array(memoria, desfase, bloques * this.dPaso);
+    this.dBloques = bloques;
+    return this.densa = {
+      esp: this.dEsp, cant: this.dCant, calor: this.dCalor, exceso: this.dExceso,
+      baseEsp: this.dBaseEsp, baseCant: this.dBaseCant, baseCalor: this.dBaseCalor, baseExceso: this.dBaseExceso,
+      paso: this.dPaso, pasoF64: this.dPasoF64,
+    };
+  }
+
+  private bloquesEnSab(): number {
+    return Math.floor((this.datosContenido.byteLength - this.datosContenido.byteOffset) / (LOTES_POR_BLOQUE * this.anchoContenido));
+  }
+
+  /**
+   * Garantiza que las vistas cubren el bloque de `fisica`. Una vista de longitud fija devuelve `undefined` (y descarta
+   * la escritura) tras su final, que sería materia destruida: se recrean al detectar que el SAB creció en F0. Camino
+   * caliente: una comparación.
+   */
   private asegurarBloque(fisica: number): void {
     const i = fisica >>> 8;
     if (i < this.dBloques) return;
-    if (this.datosContenido.byteLength < (i + 1) * LOTES_POR_BLOQUE * this.anchoContenido) {
-      throw new Error(`Falta el bloque físico ${i} de materia que debe reservarse en F0.`);
-    }
-    this.dBloques = i + 1;
+    const bloques = this.bloquesEnSab();
+    if (i >= bloques) throw new Error(`Falta el bloque físico ${i} de materia que debe reservarse en F0.`);
+    this.crearVistas(bloques);
   }
 
   private fisica(s: number): number { return this.fisicas ? Atomics.load(this.fisicas, s) - 1 : s; }
 
-  /** La vista densa del contenido físico (las mismas columnas, sin copia): puente directo para T04b. */
-  vistaDensa(): VistaDensaMateria { return this.densa; }
+  /** La vista densa del contenido físico (las mismas columnas, sin copia): puente directo para T04b. Siempre de longitud fija y al día. */
+  vistaDensa(): VistaDensaMateria {
+    if (this.bloquesEnSab() > this.dBloques) this.crearVistas(this.bloquesEnSab());
+    return this.densa;
+  }
 
   private iEsp(fisica: number): number {
     return this.dBaseEsp + (fisica >>> 8) * this.dPaso + (fisica & MASCARA_BLOQUE) * RANURAS;
@@ -329,6 +350,7 @@ export class ArenaLotes implements ArenaMateria {
 
   /** Copia los ids de `m` en `forma` y devuelve su n si el lote puede escribirse en sitio (sin desborde); si no, −1. */
   private capturarForma(fisica: number, m: Lista, forma: Float64Array): number {
+    this.asegurarBloque(fisica);
     if (this.dExceso[this.iExceso(fisica)] !== 0 || m.n > forma.length) return -1;
     for (let k = 0; k < m.n; k++) forma[k] = m.id[k]!;
     return m.n;
@@ -405,6 +427,7 @@ export class ArenaLotes implements ArenaMateria {
     const s = this.propioLogico(l), fisica = this.exigirFisica(s, l);
     if (this.op.verificar) this.verificarCompacidad(fisica, s);
     const b = this.bloque(s), i = s & MASCARA_BLOQUE;
+    this.asegurarBloque(fisica);
     if (this.dCalor[this.iCalor(fisica)] !== 0 || this.dEsp[this.iEsp(fisica)] || this.dExceso[this.iExceso(fisica)]) {
       throw new Error(`No se puede liberar un lote con materia o calor: ${l}`);
     }

@@ -6,6 +6,8 @@ import { createWorld, stepWorld, TICKS_PER_DAY } from '../src/world/index.js';
 import { crearMotor, perfilPercepcionV32 } from '../src/world/motor/coordinador.js';
 import { digestoCanonico } from '../src/world/digesto.js';
 import { parseParams } from '../src/world/params.js';
+import { cargarAddon } from '../src/world/gpu-nativo/addon.js';
+import { DispositivoGpu } from '../src/world/gpu-nativo/dispositivo.js';
 import { PercepcionGpu } from '../src/world/gpu-nativo/percepcion.js';
 
 const params = paramsDeEncender({ regimen: 'abierto', hasta: 'duenos' });
@@ -46,4 +48,31 @@ test('h=1 con V32 habilitado produce el mismo digesto canónico que CPU', () => 
     createWorld(7, parseParams({ motor: { hilos: 1, gpu: [], percepcionV32 } }, params)));
   for (const mundo of mundos) for (let i = 0; i < 4; i++) stepWorld(mundo);
   assert.equal(digestoCanonico(mundos[0]!), digestoCanonico(mundos[1]!));
+});
+
+test('un rechazo al abrir el asa del dueño libera el contexto de precalentamiento', async t => {
+  const diagnosticados = () => {
+    const d = cargarAddon()!.diagnostico!();
+    assert.ok(d.ok);
+    return d.dispositivos;
+  };
+  const iniciales = diagnosticados();
+  const gpu = new PercepcionGpu(2, 1, true);
+  t.after(() => gpu.cerrar());
+  t.mock.method(DispositivoGpu, 'abrir', () => ({
+    ok: false, error: { ok: false, codigo: 2, nombre: 'CUDA_ERROR_OUT_OF_MEMORY', mensaje: 'rechazo de apertura inyectado' },
+  }));
+  gpu.observarCpu('fauna', 100, 10);
+  const limite = performance.now() + 12000;
+  while (!gpu.ultimoError) {
+    assert.equal(gpu.usar('fauna', TICKS_PER_DAY, 100), false);
+    assert.ok(performance.now() < limite);
+    await pausa(25);
+  }
+  assert.equal(gpu.ultimoError, 'rechazo de apertura inyectado');
+  const liberacion = performance.now() + 12000;
+  while (diagnosticados() !== iniciales) {
+    assert.ok(performance.now() < liberacion, 'el Worker de precalentamiento retuvo el contexto');
+    await pausa(25);
+  }
 });

@@ -181,7 +181,12 @@ export class PercepcionGpu {
     if (!this.habilitada || this.hilos === 1 || this.#cierre) return false;
     if (this.#sesion) return true;
     const a = DispositivoGpu.abrir(0);
-    if (!a.ok) { this.ultimoError = a.error.mensaje; this.#inactivo = true; return false; }
+    if (!a.ok) {
+      this.ultimoError = a.error.mensaje;
+      this.#inactivo = true;
+      this.#soltarPrecalentamiento();
+      return false;
+    }
     const dispositivo = a.dispositivo;
     try {
       const addon = cargarAddon()!;

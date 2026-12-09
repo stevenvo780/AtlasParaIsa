@@ -144,13 +144,16 @@ const CALENTAR = `
   }
 `;
 
-/** Umbral natural de activacion por dueno: a 1x (~86 animales/dueno en
- * T140400) la pared GPU no gana a la CPU, asi que por debajo de 160 actores
- * el mundo corre 100 % en CPU; por encima (2x-5x) la GPU toma el relevo.
- * Configurable con CARTA_PERCEPCION_V32_LOTE_MINIMO o por constructor. */
+/** Umbral natural de activacion por dueno: a 1x (1.382 animales / 16 duenos
+ * en T140400, ~86 actores por dueno) ningun dueno alcanza 256, asi que no se
+ * precalienta ni se abre ningun contexto CUDA, no se reserva VRAM y esa
+ * corrida va entera en CPU. Solo cuando un dueno cruza 256 actores se
+ * precalienta y se abre GPU 0 para ese dueno (a 5x, ~375 actores por dueno,
+ * la GPU va 2,95x mas rapida). Configurable con
+ * CARTA_PERCEPCION_V32_LOTE_MINIMO o por constructor. */
 export function loteMinimoV32(opcion?: number): number {
-  const crudo = opcion ?? Number(process.env.CARTA_PERCEPCION_V32_LOTE_MINIMO ?? 160);
-  return Number.isSafeInteger(crudo) && crudo > 0 ? crudo : 160;
+  const crudo = opcion ?? Number(process.env.CARTA_PERCEPCION_V32_LOTE_MINIMO ?? 256);
+  return Number.isSafeInteger(crudo) && crudo > 0 ? crudo : 256;
 }
 
 /** La GPU solo posee copias. Dos lotes del mismo dueño comparten stream y se
@@ -170,9 +173,11 @@ export class PercepcionGpu {
   #bloqueadoHasta = 0;
   #cierre = false;
 
+  readonly loteMinimo: number;
   constructor(readonly hilos: number, readonly epoca: number, readonly habilitada: boolean,
     opcionesCoste: { loteMinimo?: number } = {}) {
-    const loteMinimo = loteMinimoV32(opcionesCoste.loteMinimo);
+    this.loteMinimo = loteMinimoV32(opcionesCoste.loteMinimo);
+    const loteMinimo = this.loteMinimo;
     this.coste = { fauna: new ControladorCosteGpu({ loteMinimo }),
       personas: new ControladorCosteGpu({ loteMinimo }) };
   }
@@ -193,6 +198,9 @@ export class PercepcionGpu {
     if (performance.now() < this.#bloqueadoHasta) return false;
     if (this.#esperado === tick) return false;
     if (this.#sesion) return this.coste[lado].usarGpu(filas);
+    // Apertura perezosa real: sin sesion y bajo el umbral no se precalienta
+    // ni se abre ningun contexto CUDA, sea cual sea el controlador de coste.
+    if (filas < this.loteMinimo) return false;
     if (!this.#calentando) {
       if (this.coste[lado].puedeUsar(filas)) this.#precalentar();
       return false;
@@ -308,10 +316,11 @@ export class PercepcionGpu {
       c.cronometro ??= [d.crearEvento(), d.crearEvento()];
       d.grabarEvento(c.cronometro[0], stream);
     }
-    const subida = c.residencia.subirSiSucia('paquete', despacho!, bytes, c.entrada, b, stream);
-    if (!subida.ticket) throw new Error('El paquete no tiene ticket CUDA');
+    // Validar antes de subir: un parche invalido nunca encola una copia HtoD.
     const capacidadDe = new Map([...c.tablas.values()].map(t => [t.id, t.capacidad]));
     validarIndicesParches(paquete.datos, rangos, capacidadDe);
+    const subida = c.residencia.subirSiSucia('paquete', despacho!, bytes, c.entrada, b, stream);
+    if (!subida.ticket) throw new Error('El paquete no tiene ticket CUDA');
     for (const r of rangos) d.lanzarKernel1D(sesion.kernels[0], r.n, 64, stream,
       [carga, vd(r.tabla), gpuU32(r.inicio), gpuU32(r.n), gpuU32(capacidadDe.get(r.tabla) ?? 0)]);
     d.lanzarKernel1D(sesion.kernels[lado === 'fauna' ? 1 : 2], Math.ceil(filas / 32), 32, stream, lote.args(carga, vd(out.id)));

@@ -33,6 +33,8 @@ Lo mínimo que cumple. Se borra lo que se sustituye: sin código muerto ni bande
 ## Restricciones técnicas
 TypeScript estricto, Node 22, Vite, `ws`, SQLite nativo de Node (`node:sqlite`). Sin frameworks nuevos ni servicios externos. Sin LLM en el bucle de simulación. Cada versión publicada empieza en un mundo nuevo. El esquema se versiona, y un mundo de otra versión no se convierte en silencio. Origen único con `CARTA_ORIGIN`; nunca desactivar la comprobación de Host/Origin.
 
+Addon nativo opcional de V32: `native/atlas-gpu/` en C++17 N-API, sin dependencias externas, compilable con `g++` y los headers de Node. Carga `libcuda.so.1` de forma perezosa con `dlopen`. Ante ausencia, error u OOM degrada automáticamente a CPU. Está prohibido en el modo reproducible (`h=1`). No tiene autoridad sobre la materia: solo posee copias.
+
 ## Flujo de trabajo y puertas de calidad
 1. `npm run typecheck` y las pruebas del cambio (invariantes y propiedades, en un solo hilo con semilla) verdes antes de cada commit. `npm run build` verde antes de publicar.
 2. Antes de publicar, el panel corto: 4 semillas × 3 réplicas × 30 días. Después de publicar, el panel largo: 8 semillas × 60 días. Umbrales y diagnóstico, en la guía de validación.
@@ -42,4 +44,4 @@ TypeScript estricto, Node 22, Vite, `ws`, SQLite nativo de Node (`node:sqlite`).
 ## Gobernanza
 Esta constitución manda sobre planes y tareas. Una excepción se justifica en el plan de la tarea, con la alternativa simple rechazada y por qué. Steven es la única autoridad sobre la carta (texto, recuerdos, S e I).
 
-**Version**: 2.0.0 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-11-24
+**Version**: 2.1.0 | **Ratified**: 2026-09-19 | **Last Amended**: 2026-12-09

@@ -126,8 +126,15 @@ test('mundo maduro: GPU 0 y CPU+Philox coinciden con carnivoros, fertiles, agua 
     const mundo = createWorld(42, paramsDeEncender({ regimen: 'abierto', hasta: 'duenos' }));
     for (let i = 0; i < 30; i++) stepWorld(mundo);
     const c = ctxMateriaDe(mundo);
-    leyFauna.F2!(c);
-    const f = capturaFaunaV32(c, gpu);
+    // La fertilidad depende de la reserva que cada fundador acumula comiendo; el escenario avanza hasta que
+    // haya al menos un fértil (como mucho medio día) para que el kernel compare también la rama de pareja.
+    let f: ReturnType<typeof capturaFaunaV32>;
+    for (let i = 30; ; i++) {
+      leyFauna.F2!(c);
+      f = capturaFaunaV32(c, gpu);
+      if (f.actores.some(a => a.yo.fertil) || i >= 1200) break;
+      stepWorld(mundo);
+    }
     assert.ok(f.actores.length >= 10, `actores=${f.actores.length}`);
     const carnivoros = f.actores.filter(a => (a.yo.genoma[GEN.carnivoria] ?? 0) >= 0.5).length;
     const fertiles = f.actores.filter(a => a.yo.fertil).length;

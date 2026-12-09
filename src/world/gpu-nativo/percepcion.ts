@@ -1,0 +1,339 @@
+import { Worker } from 'node:worker_threads';
+import type { World } from '../mundo/tipos.js';
+import { TICKS_PER_DAY } from '../mundo/tipos.js';
+import { cargarAddon, rutaAddonCargado, type ArgKernel, type FuncionSpec } from './addon.js';
+import { CosteGpu as ControladorCosteGpu } from './coste.js';
+import { DispositivoGpu } from './dispositivo.js';
+import { ResidenciaVram, type TokenSubida } from './residencia.js';
+import { StagingDoble } from './staging.js';
+
+export type LadoPercepcion = 'fauna' | 'personas';
+export const FIRMA_PERCEPCION: FuncionSpec[] = [
+  { nombre: 'aplicar_parches', args: ['vram', 'vram', 'u32', 'u32'] },
+  { nombre: 'percibir_fauna', args: ['vram', 'vram', 'vram', 'u32', 'u32', 'u32', 'u32', 'u32', 'vram'] },
+  { nombre: 'percibir_personas', args: ['vram', 'vram', 'vram', 'u32', 'u32', 'u32', 'u32', 'vram', 'vram'] },
+];
+export const gpuU32 = (valor: number): ArgKernel => ({ tipo: 'u32', valor });
+const capacidad = (n: number) => 2 ** Math.ceil(Math.log2(Math.max(n, 1)));
+const CABECERA = 4;
+
+/** El paquete maneja offsets en palabras f64. Sus descriptores se escriben al final. */
+export class PaquetePercepcion {
+  #datos: Float64Array;
+  #fin: number;
+  #parches = new Map<number, number[]>();
+
+  constructor(tick: number, despacho: number, epoca: number, readonly filas: number, ancho: number) {
+    this.#fin = CABECERA + filas * ancho;
+    this.#datos = new Float64Array(capacidad(this.#fin));
+    this.#datos.set([tick, despacho, epoca, filas]);
+  }
+  get datos(): Float64Array { return this.#datos; }
+  get entradas(): number { return CABECERA; }
+  anexar(valores: ArrayLike<number>): number {
+    const desde = this.#fin, fin = desde + valores.length;
+    if (fin > this.#datos.length) {
+      const mayor = new Float64Array(capacidad(fin));
+      mayor.set(this.#datos);
+      this.#datos = mayor;
+    }
+    this.#datos.set(valores, desde);
+    this.#fin = fin;
+    return desde;
+  }
+  parche(tabla: number, destino: number, valores: ArrayLike<number>, paso = 1): void {
+    let rangos = this.#parches.get(tabla);
+    if (!rangos) { rangos = []; this.#parches.set(tabla, rangos); }
+    rangos.push(destino, this.anexar(valores), valores.length, paso);
+  }
+  cerrar(): { bytes: Uint8Array; rangos: { tabla: number; inicio: number; n: number }[] } {
+    const rangos = Array.from(this.#parches, ([tabla, datos]) => ({ tabla, inicio: this.anexar(datos), n: datos.length / 4 }));
+    return { bytes: new Uint8Array(this.#datos.buffer, 0, this.#fin * 8), rangos };
+  }
+}
+
+interface Tabla { id: number; capacidad: number; marcas: Map<number, number> }
+interface Canal {
+  readonly residencia: ResidenciaVram;
+  readonly tablas: Map<string, Tabla>;
+  entrada?: StagingDoble;
+  salida?: StagingDoble;
+  carga?: number;
+  bytesCarga?: number;
+  cronometro?: [number, number];
+}
+interface Sesion {
+  dispositivo: DispositivoGpu;
+  stream: number;
+  eventos: [number, number];
+  kernels: [number, number, number];
+  canales: Map<LadoPercepcion, Canal>;
+}
+interface Trabajo {
+  lado: LadoPercepcion;
+  paquete: PaquetePercepcion;
+  stride: number;
+  args: (entrada: ArgKernel, salida: ArgKernel) => ArgKernel[];
+}
+export interface PendientePercepcion {
+  readonly tick: number;
+  readonly despacho: number;
+  readonly epoca: number;
+  readonly filas: number;
+  readonly lote: Trabajo;
+  readonly salida: DataView;
+  readonly ticket: TokenSubida;
+  readonly canal: Canal;
+  readonly sesion: Sesion;
+}
+export interface MedidasPercepcion {
+  aperturas: number;
+  aceptadas: number;
+  rechazadas: number;
+  respaldos: number;
+  esperas: number;
+  subidaBytes: number;
+  bajadaBytes: number;
+  vramBytes: number;
+  esperaMs: number;
+  paredMs: number;
+  cudaMs: number;
+}
+
+const CALENTAR = `
+  const { workerData: d, parentPort } = require('node:worker_threads');
+  const estado = new Int32Array(d.estado);
+  try {
+    const addon = require(d.ruta);
+    const apertura = addon.abrirDispositivo(0, d.minimo);
+    if (!apertura.ok) throw new Error(apertura.nombre + ': ' + apertura.mensaje);
+    parentPort.once('message', () => addon.cerrarDispositivo(apertura.devId));
+    for (const [i, spec] of d.firmas.entries()) {
+      const m = addon.cargarPtx(apertura.devId, addon.ptxPercepcion(i), [spec]);
+      if (!m.ok || !m.abiDriver) throw new Error(m.nombre || 'cuFuncGetParamInfo ausente');
+    }
+    Atomics.store(estado, 0, 1);
+  } catch (error) {
+    Atomics.store(estado, 0, -1);
+    parentPort.postMessage(String(error));
+    parentPort.close();
+  }
+`;
+
+/** La GPU solo posee copias. Dos lotes del mismo dueño comparten stream y se
+ * completan con el evento del último despacho, antes de que F4 use sus datos. */
+export class PercepcionGpu {
+  readonly coste = { fauna: new ControladorCosteGpu(), personas: new ControladorCosteGpu({ loteMinimo: 32 }) };
+  readonly medidas: MedidasPercepcion = { aperturas: 0, aceptadas: 0, rechazadas: 0, respaldos: 0, esperas: 0,
+    subidaBytes: 0, bajadaBytes: 0, vramBytes: 0, esperaMs: 0, paredMs: 0, cudaMs: 0 };
+  medirCuda = false;
+  #calentando?: { worker: Worker; estado: Int32Array };
+  #sesion?: Sesion;
+  #retiradas: DispositivoGpu[] = [];
+  #pendientes = new Set<PendientePercepcion>();
+  #esperado = -1;
+  #ultimaEspera = 0;
+  #inactivo = false;
+  #cierre = false;
+  #sondeos = { fauna: { n: 0, ms: 0 }, personas: { n: 0, ms: 0 } };
+
+  constructor(readonly hilos: number, readonly epoca: number, readonly habilitada: boolean) {}
+
+  iniciarMedicion(): number { return performance.now(); }
+  transcurrido(inicio: number): number { return performance.now() - inicio; }
+
+  observarCpu(lado: LadoPercepcion, n: number, ms: number): void {
+    this.coste[lado].observarCpu(ms, n);
+  }
+  usar(lado: LadoPercepcion, tick: number, filas: number): boolean {
+    if (!this.habilitada || this.hilos === 1 || tick < TICKS_PER_DAY || this.#inactivo || this.#cierre) return false;
+    if (this.#esperado === tick) return false;
+    if (this.#sesion) return this.coste[lado].usarGpu(filas);
+    if (!this.#calentando) {
+      if (this.coste[lado].puedeUsar(filas)) this.#precalentar();
+      return false;
+    }
+    const listo = Atomics.load(this.#calentando.estado, 0);
+    if (listo < 0) { this.#inactivo = true; return false; }
+    if (listo !== 1 || !this.coste[lado].puedeUsar(filas)) return false;
+    return this.abrir() && this.coste[lado].usarGpu(filas);
+  }
+  #precalentar(): void {
+    const ruta = rutaAddonCargado();
+    if (!ruta) { this.#inactivo = true; return; }
+    try {
+      const estado = new Int32Array(new SharedArrayBuffer(4));
+      const worker = new Worker(CALENTAR, { eval: true, execArgv: [],
+        workerData: { estado: estado.buffer, ruta, minimo: 512 * 1024 * 1024, firmas: FIRMA_PERCEPCION } });
+      worker.on('message', error => { this.ultimoError = String(error); });
+      worker.on('error', error => { this.ultimoError = error.message; Atomics.store(estado, 0, -1); });
+      worker.on('exit', () => { if (Atomics.load(estado, 0) === 0) Atomics.store(estado, 0, -1); });
+      worker.unref();
+      this.#calentando = { worker, estado };
+      this.medidas.aperturas++;
+    } catch (error) { this.ultimoError = String(error); this.#inactivo = true; }
+  }
+
+  ultimoError: string | undefined;
+
+  /** El banco y las pruebas abren explícitamente. El motor llega aquí tras precalentar. */
+  abrir(): boolean {
+    if (!this.habilitada || this.hilos === 1 || this.#cierre) return false;
+    if (this.#sesion) return true;
+    const a = DispositivoGpu.abrir(0);
+    if (!a.ok) { this.ultimoError = a.error.mensaje; this.#inactivo = true; return false; }
+    const dispositivo = a.dispositivo;
+    try {
+      const addon = cargarAddon()!;
+      const kernels = FIRMA_PERCEPCION.map((spec, i) => {
+        const r = dispositivo.cargarPtx(addon.ptxPercepcion!(i), [spec]);
+        if (!r.abiDriver) throw new Error('cuFuncGetParamInfo no disponible');
+        return r.fnIdPorNombre.get(spec.nombre)!;
+      }) as Sesion['kernels'];
+      this.#sesion = { dispositivo, kernels, stream: dispositivo.crearStream(),
+        eventos: [dispositivo.crearEvento(), dispositivo.crearEvento()], canales: new Map() };
+      if (!this.#calentando) this.medidas.aperturas++;
+      this.#soltarPrecalentamiento();
+      return true;
+    } catch (error) {
+      this.#inactivo = true;
+      this.ultimoError = String(error);
+      if (!dispositivo.cerrar()) this.#retiradas.push(dispositivo);
+      this.#soltarPrecalentamiento();
+      return false;
+    }
+  }
+  #soltarPrecalentamiento(): void {
+    this.#calentando?.worker.postMessage('cerrar');
+    this.#calentando = undefined;
+  }
+
+  tabla(lado: LadoPercepcion, nombre: string, palabras: number): Tabla {
+    const canal = this.#canal(lado), previa = canal.tablas.get(nombre);
+    if (previa && previa.capacidad >= palabras) return previa;
+    const cap = capacidad(palabras);
+    if (previa && !canal.residencia.liberarTabla(nombre)) throw new Error(`No se pudo ampliar ${nombre}`);
+    const id = canal.residencia.definirTabla(nombre, cap * 8).vramId;
+    const tabla = { id, capacidad: cap, marcas: new Map<number, number>() };
+    this.medidas.vramBytes += (cap - (previa?.capacidad ?? 0)) * 8;
+    canal.tablas.set(nombre, tabla);
+    return tabla;
+  }
+  #canal(lado: LadoPercepcion): Canal {
+    const sesion = this.#sesion!;
+    let canal = sesion.canales.get(lado);
+    if (!canal) {
+      canal = { residencia: new ResidenciaVram(sesion.dispositivo), tablas: new Map() };
+      sesion.canales.set(lado, canal);
+    }
+    return canal;
+  }
+  lanzar(lote: Trabajo): PendientePercepcion {
+    const { lado, paquete, stride } = lote;
+    const sesion = this.#sesion!, { dispositivo: d, stream } = sesion;
+    const c = this.#canal(lado), { bytes, rangos } = paquete.cerrar();
+    const [tick, despacho, epoca, filas] = paquete.datos;
+    if (!filas || epoca !== this.epoca ||
+        Array.from(this.#pendientes).some(p => p.tick !== tick || p.lote.lado === lado)) throw new Error('Despacho nativo fuera de fase');
+    const b = (tick! & 1) as 0 | 1, bajada = CABECERA * 8 + filas * stride;
+    if (!c.entrada || c.entrada.bytesPorBufer < bytes.length) {
+      if (c.entrada && !c.entrada.desregistrar()) throw new Error('Staging de entrada ocupado');
+      if (c.carga !== undefined && !c.residencia.liberarTabla('paquete')) throw new Error('Paquete GPU ocupado');
+      c.entrada = new StagingDoble(capacidad(bytes.length));
+      c.entrada.registrar(d);
+      c.carga = c.residencia.definirTabla('paquete', c.entrada.bytesPorBufer).vramId;
+      this.medidas.vramBytes += c.entrada.bytesPorBufer - (c.bytesCarga ?? 0);
+      c.bytesCarga = c.entrada.bytesPorBufer;
+    }
+    if (!c.salida || c.salida.bytesPorBufer < bajada) {
+      if (c.salida && !c.salida.desregistrar()) throw new Error('Staging de salida ocupado');
+      c.salida = new StagingDoble(capacidad(bajada));
+      c.salida.registrar(d);
+    }
+    const out = this.tabla(lado, 'resultado', bajada / 8);
+    const vd = (vramId: number): ArgKernel => ({ vramId });
+    const carga = vd(c.carga!);
+    if (this.medirCuda) {
+      c.cronometro ??= [d.crearEvento(), d.crearEvento()];
+      d.grabarEvento(c.cronometro[0], stream);
+    }
+    const subida = c.residencia.subirSiSucia('paquete', despacho!, bytes, c.entrada, b, stream);
+    if (!subida.ticket) throw new Error('El paquete no tiene ticket CUDA');
+    for (const r of rangos) d.lanzarKernel1D(sesion.kernels[0], r.n, 64, stream, [carga, vd(r.tabla), gpuU32(r.inicio), gpuU32(r.n)]);
+    d.lanzarKernel1D(sesion.kernels[lado === 'fauna' ? 1 : 2], Math.ceil(filas / 32), 32, stream, lote.args(carga, vd(out.id)));
+    d.copiarDtoH(c.salida.regId!, c.salida.offsetEnRegistro(b), out.id, 0, bajada, stream);
+    if (c.cronometro) d.grabarEvento(c.cronometro[1], stream);
+    d.grabarEvento(sesion.eventos[b], stream);
+    const salida = new DataView(c.salida.sab, c.salida.offsetAlineado + c.salida.offsetEnRegistro(b), bajada);
+    const p = { tick: tick!, despacho: despacho!, epoca, filas, lote, ticket: subida.ticket, salida, canal: c, sesion };
+    this.#pendientes.add(p);
+    this.medidas.subidaBytes += bytes.length;
+    this.medidas.bajadaBytes += bajada;
+    return p;
+  }
+  recibir(p: PendientePercepcion, tick: number): DataView {
+    if (p.tick !== tick || p.epoca !== this.epoca || !this.#pendientes.has(p) || this.#sesion !== p.sesion) {
+      throw new Error('Resultado nativo de otro tick o época');
+    }
+    if (this.#esperado !== tick) {
+      const inicio = performance.now();
+      p.sesion.dispositivo.esperarEvento(p.sesion.eventos[tick & 1]!);
+      this.medidas.esperas++;
+      this.#ultimaEspera = performance.now() - inicio;
+      this.medidas.esperaMs += this.#ultimaEspera;
+      this.#esperado = tick;
+      for (const otro of this.#pendientes) {
+        if (!otro.canal.residencia.confirmar(otro.ticket)) throw new Error('El ticket CUDA no está confirmado');
+      }
+    }
+    const r = p.salida;
+    if (r.getFloat64(0, true) !== p.tick || r.getFloat64(8, true) !== p.despacho ||
+        r.getFloat64(16, true) !== p.epoca || r.getFloat64(24, true) !== p.filas) throw new Error('Eco CUDA inválido');
+    return r;
+  }
+  aceptar(p: PendientePercepcion, ms: number): void {
+    if (!this.#pendientes.delete(p)) throw new Error('Resultado CUDA consumido previamente');
+    if (p.canal.cronometro) this.medidas.cudaMs += p.sesion.dispositivo.tiempoEventos(...p.canal.cronometro) ?? 0;
+    this.medidas.aceptadas += p.filas;
+    this.medidas.paredMs += ms;
+    const coste = this.coste[p.lote.lado], sonda = this.#sondeos[p.lote.lado];
+    coste.observarGpu(this.#ultimaEspera);
+    sonda.n++;
+    sonda.ms += ms;
+    if (sonda.n === 64) {
+      if (sonda.ms / sonda.n > 0.5 * (coste.emaCpuMs ?? Infinity)) coste.observarErrorGpu('La sonda CUDA supera la mitad de la EMA CPU');
+      sonda.n = 0; sonda.ms = 0;
+    }
+  }
+  fallar(lado: LadoPercepcion, error: unknown, filas: number): void {
+    this.ultimoError = String(error);
+    this.medidas.rechazadas += filas;
+    this.coste[lado].observarErrorGpu(this.ultimoError);
+    this.#retirarSesion();
+    console.warn(`V32 GPU 0 (${lado}, época ${this.epoca}): ${this.ultimoError}`);
+  }
+  #retirarSesion(): void {
+    const s = this.#sesion;
+    this.#sesion = undefined;
+    this.#pendientes.clear();
+    this.medidas.vramBytes = 0;
+    if (s && !s.dispositivo.cerrar()) this.#retiradas.push(s.dispositivo);
+  }
+  cerrar(): void {
+    this.#cierre = true;
+    this.#soltarPrecalentamiento();
+    this.#retirarSesion();
+    this.#retiradas = this.#retiradas.filter(d => !d.cerrar());
+  }
+}
+
+const porMundo = new WeakMap<World, PercepcionGpu>();
+export function gpuPercepcionDe(mundo: World): PercepcionGpu | undefined { return porMundo.get(mundo); }
+export function ligarGpuPercepcion(mundo: World, hilos: number, epoca: number, habilitada: boolean): void {
+  cerrarGpuPercepcion(mundo);
+  if (hilos > 1 && habilitada) porMundo.set(mundo, new PercepcionGpu(hilos, epoca, habilitada));
+}
+export function cerrarGpuPercepcion(mundo: World): void {
+  porMundo.get(mundo)?.cerrar();
+  porMundo.delete(mundo);
+}

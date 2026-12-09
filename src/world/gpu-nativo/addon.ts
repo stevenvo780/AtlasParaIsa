@@ -49,6 +49,7 @@ export interface AddonCrudo {
   destruirStream(streamId: number): Resultado;
   crearEvento(devId: number): Resultado<{ evId: number }>;
   destruirEvento(evId: number): Resultado;
+  ptxPercepcion?(kernel: number): string;
   cargarPtx(devId: number, ptx: string, funciones: FuncionSpec[]): Resultado<{
     modId: number; funciones: { nombre: string; fnId: number }[];
     /** true si el driver valido la ABI con cuFuncGetParamInfo (ademas del PTX). */
@@ -60,6 +61,7 @@ export interface AddonCrudo {
   lanzarKernel1D(devId: number, fnId: number, gridX: number, blockX: number, streamId: number, args: ArgKernel[]): Resultado;
   grabarEvento(devId: number, evId: number, streamId: number): Resultado;
   esperarEvento(devId: number, evId: number): Resultado;
+  tiempoEventos?(devId: number, desde: number, hasta: number): Resultado<{ ms: number }>;
   consultarEvento(devId: number, evId: number): Resultado<{ listo: boolean }>;
   esperarEventoEnStream(devId: number, streamId: number, evId: number): Resultado;
   sincronizarStream(devId: number, streamId: number): Resultado;
@@ -76,6 +78,7 @@ export interface AddonCrudo {
 }
 
 let cache: AddonCrudo | null | undefined;
+let rutaCargada: string | undefined;
 let errorCarga: string | null = null;
 
 function candidatos(): string[] {
@@ -97,6 +100,7 @@ export function cargarAddon(): AddonCrudo | null {
     if (!existsSync(ruta)) continue;
     try {
       cache = req(ruta) as AddonCrudo;
+      rutaCargada = ruta;
       errorCarga = null;
       return cache;
     } catch (e) {
@@ -162,3 +166,5 @@ export function alineacionSab(buffer: SharedArrayBuffer | ArrayBuffer | ArrayBuf
 export function esError(r: Resultado): r is ErrorGpu {
   return !r.ok;
 }
+
+export function rutaAddonCargado(): string | undefined { cargarAddon(); return rutaCargada; }

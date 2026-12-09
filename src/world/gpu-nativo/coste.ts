@@ -85,6 +85,14 @@ export class CosteGpu {
     }
   }
 
+  /** Consulta sin reservar la sonda. El contexto CUDA puede seguir arrancando. */
+  puedeUsar(lote: number): boolean {
+    if (lote < this.#op.loteMinimo) return false;
+    if (this.#sondeando) return !this.#sondaEnVuelo;
+    if (this.#cedido || this.#emaCpuMs === null) return false;
+    return this.#emaCpuMs >= (this.#activo ? this.#op.umbralDesactivacionMs : this.#op.umbralActivacionMs);
+  }
+
   usarGpu(lote: number): boolean {
     if (this.#sondeando) {
       if (this.#sondaEnVuelo) return false;

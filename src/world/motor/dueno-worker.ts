@@ -10,6 +10,8 @@
  *   publicar = F6 (cruces admitidos, filas, Ley.F6, páginas, fotograma, emigrar, parte del tick)
  * Con dueños están encendidas todas las leyes. La demografía base sigue evaluando edad, daño y muerte en cada heap.
  */
+import { cerrarGpuPercepcion, gpuPercepcionDe } from '../gpu-nativo/percepcion.js';
+import { comprobarInvariantes } from '../invariantes.js';
 import { deserialize } from 'node:v8';
 import { isDeepStrictEqual } from 'node:util';
 import type { MessagePort } from 'node:worker_threads';
@@ -171,15 +173,29 @@ export function faseDueno(d: Dueno, tramo: number, control: Float64Array, conMat
   conRejilla(d.mundo, () => tramoDueno(d, tramo, control, conMateriaCargada, destinatariosGarantias, perfilActuar, publicarCorte));
 }
 
+// Primer segmento: F3 total existente. Después una fila por dueño con
+// cuatro subfases, y los acumulados del dispositivo para el banco.
+export const CPU_PERFIL_PERCEPCION = { percibir: 14, actuar: 15, aplicar: 16, publicar: 17, f0: 18, cierre: 19 } as const;
+export const ANCHO_PERFIL_PERCEPCION = 20;
+
 function tramoDueno(d: Dueno, tramo: number, control: Float64Array, conMateriaCargada: boolean, destinatariosGarantias?: ReadonlySet<number>,
   perfilActuar?: Float64Array<SharedArrayBuffer>, publicarCorte?: () => void): void {
   const m = d.mundo, celda = (campo: number): number => celdaDueno(d.hilo, campo), inicio = performance.now();
+  const inicioPerfil = d.hilos + d.hilo * ANCHO_PERFIL_PERCEPCION;
+  const perfil = perfilActuar?.subarray(inicioPerfil, inicioPerfil + ANCHO_PERFIL_PERCEPCION);
+  const cpuInicio = perfil && process.threadCpuUsage();
+  const medirCpu = (columna: number) => {
+    if (!cpuInicio) return;
+    const cpu = process.threadCpuUsage(cpuInicio);
+    perfil![columna] = (cpu.user + cpu.system) / 1000;
+  };
   switch (tramo) {
     case TRAMO.cargar:
       // Abrir la época: leyes y materia, los chunks propios (reparto inicial), los lotes de los organismos propios si se
       // viene de un guardado, `Ley.iniciar` y las filas del primer frente (lo publica el coordinador tras la barrera).
       m.tick = control[CTL.tick]!;
       d.prepararEpoca();
+      d.ligarPercepcionV32();
       d.adoptarMigrantes();
       if (conMateriaCargada) d.adoptarPropios();
       d.iniciarLeyes();
@@ -200,23 +216,26 @@ function tramoDueno(d: Dueno, tramo: number, control: Float64Array, conMateriaCa
       const eco = performance.now();
       d.gancho('eco');
       const f2 = performance.now();
-      d.gancho('F2');
+      if (perfil) perfil.fill(0, 0, 4);
+      d.gancho('F2', perfil);
       const fin = performance.now();
       control[celda(CTL_DUENO.msEco)] = f2 - eco;
       control[celda(CTL_DUENO.msF1)] = eco - inicio;
       control[celda(CTL_DUENO.msPercibir)] = fin - f2;
       control[celda(CTL_DUENO.msTick)] = fin - inicio;
+      medirCpu(CPU_PERFIL_PERCEPCION.percibir);
       break;
     }
     case TRAMO.actuar: {
       // En F3 la fauna aún no se ha movido. F4 escribe sus coordenadas directamente.
-      conRejillaFauna(m, () => d.gancho('F3'));
+      conRejillaFauna(m, () => d.gancho('F3', perfil));
       if (perfilActuar) perfilActuar[d.hilo] = performance.now() - inicio;
       d.gancho('F4');
       resolverCruces(m, p => d.terrenoPercibido.duenoAlAdoptar(p.x, p.y) >= 0);
       const ms = performance.now() - inicio;
       control[celda(CTL_DUENO.msActuar)] = ms;
       control[celda(CTL_DUENO.msTick)]! += ms;
+      medirCpu(CPU_PERFIL_PERCEPCION.actuar);
       break;
     }
     case TRAMO.aplicar: {
@@ -230,12 +249,19 @@ function tramoDueno(d: Dueno, tramo: number, control: Float64Array, conMateriaCa
       const ms = performance.now() - inicio;
       control[celda(CTL_DUENO.msAplicar)] = ms;
       control[celda(CTL_DUENO.msTick)]! += ms;
+      medirCpu(CPU_PERFIL_PERCEPCION.aplicar);
       break;
     }
     case TRAMO.publicar: {
       d.aplicar('C');
       d.publicarFilas();
       d.gancho('F6');
+      if (perfil) {
+        const g = gpuPercepcionDe(m)?.medidas;
+        if (g) perfil.set([g.aperturas, g.aceptadas, g.rechazadas, g.respaldos, g.esperas,
+          g.subidaBytes, g.bajadaBytes, g.vramBytes, g.esperaMs], 4);
+        if (comprobarInvariantes(m, { ids: ['m3.percepcion'] }).length) perfil[13]!++;
+      }
       d.publicarTerreno();
       d.escribirFoto();
       d.emigrar();
@@ -243,6 +269,7 @@ function tramoDueno(d: Dueno, tramo: number, control: Float64Array, conMateriaCa
       const ms = performance.now() - inicio;
       control[celda(CTL_DUENO.msAplicar)]! += ms;
       control[celda(CTL_DUENO.msTick)]! += ms;
+      medirCpu(CPU_PERFIL_PERCEPCION.publicar);
       break;
     }
     case TRAMO.reunir:
@@ -264,6 +291,7 @@ function tramoDueno(d: Dueno, tramo: number, control: Float64Array, conMateriaCa
       // Los remotos lo resuelven en su propio heap. El coordinador adopta después de la barrera.
       break;
     case TRAMO.cerrar:
+      cerrarGpuPercepcion(m);
       cerrarMateriaGpu(m);
       break;
     default: throw new Error(`Tramo de dueño desconocido: ${tramo}.`);

@@ -547,3 +547,27 @@ export function planFaunaV23(campos: readonly string[], id: number, acuatico: bo
   return { id, transitable: terreno < 0 ? new Float32Array(0) : medio,
     celdas: comida < 0 || agua < 0 ? [] : [celda(comida), celda(agua)], organismos: [organismo], acciones: 0, w: null };
 }
+
+const ACCIONES_GPU = ['rest', 'flee', 'drink', 'graze', 'hunt', 'roam'] as const;
+const RAZONES_GPU = [
+  'Saciado, descansa.',
+  'Su miedo supera lo que tiene de reserva y busca salir del alcance de la amenaza.',
+  'La sed le hace seguir un paso transitable hacia el agua que percibe.',
+  'Va a comer la carroña que percibe cerca.',
+  'Come la carne que hay donde está.',
+  'Persigue a la presa que más energía le rinde, descontado lo que cuesta alcanzarla y el riesgo.',
+  'El hambre lo lleva a la vegetación que más le rinde.',
+  null,
+  'La sed lo lleva a buscar agua fuera de lo que percibe.',
+  'Explora las celdas vecinas.',
+] as const;
+
+const MASCARAS_RAZON_GPU = [1, 2, 4, 8, 8, 16, 8, 33, 32, 32];
+
+export function accionFaunaGpu(accion: number, razon: number): { accion: AnimalAction; razon: string } {
+  const a = ACCIONES_GPU[accion], r = razon === 7 ? RAZON_PAREJA : RAZONES_GPU[razon];
+  if (a === undefined || r == null || !(MASCARAS_RAZON_GPU[razon]! & (1 << accion))) {
+    throw new Error('Acción de fauna CUDA inválida');
+  }
+  return { accion: a, razon: r };
+}

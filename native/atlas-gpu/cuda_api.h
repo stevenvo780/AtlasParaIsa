@@ -32,6 +32,8 @@ inline constexpr CUdevice_attribute CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR
 inline constexpr CUdevice_attribute CU_DEVICE_ATTRIBUTE_MAX_THREADS_PER_BLOCK = 1;
 inline constexpr CUdevice_attribute CU_DEVICE_ATTRIBUTE_MAX_GRID_DIM_X = 5;
 
+constexpr unsigned CU_STREAM_NON_BLOCKING = 1;
+
 struct CudaApi {
   void* lib = nullptr;
   bool initialized = false;
@@ -66,6 +68,7 @@ struct CudaApi {
   CUresult (*cuEventCreate)(CUevent*, unsigned int) = nullptr;
   CUresult (*cuEventDestroy_v2)(CUevent) = nullptr;
   CUresult (*cuEventRecord)(CUevent, CUstream) = nullptr;
+  CUresult (*cuEventElapsedTime)(float*, CUevent, CUevent) = nullptr;
   CUresult (*cuEventSynchronize)(CUevent) = nullptr;
   CUresult (*cuEventQuery)(CUevent) = nullptr;
   // Opcional (CUDA >= 12.4): metadatos reales de parametros del kernel.
@@ -125,6 +128,7 @@ struct CudaApi {
     ok = sym(cuEventCreate, "cuEventCreate") && ok;
     ok = sym(cuEventDestroy_v2, "cuEventDestroy_v2") && ok;
     ok = sym(cuEventRecord, "cuEventRecord") && ok;
+    sym(cuEventElapsedTime, "cuEventElapsedTime");
     ok = sym(cuEventSynchronize, "cuEventSynchronize") && ok;
     ok = sym(cuEventQuery, "cuEventQuery") && ok;
     // Simbolo opcional: su ausencia NO invalida la carga (driver antiguo o simulado).

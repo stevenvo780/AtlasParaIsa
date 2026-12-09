@@ -140,10 +140,10 @@ export class DispositivoGpu {
     if (!r.ok) return false;
     this.#eventos.delete(evId); return true;
   }
-  cargarPtx(ptx: string, funciones: FuncionSpec[]): { modId: number; fnIdPorNombre: Map<string, number> } {
+  cargarPtx(ptx: string, funciones: FuncionSpec[]): { modId: number; fnIdPorNombre: Map<string, number>; abiDriver: boolean } {
     const r = this.#addon().cargarPtx(this.devId, ptx, funciones); exigir(r);
     this.#modulos.add(r.modId);
-    return { modId: r.modId, fnIdPorNombre: new Map(r.funciones.map((f) => [f.nombre, f.fnId])) };
+    return { modId: r.modId, abiDriver: r.abiDriver, fnIdPorNombre: new Map(r.funciones.map((f) => [f.nombre, f.fnId])) };
   }
   descargarModulo(modId: number): boolean {
     if (this.#cerrado) return false;
@@ -177,6 +177,10 @@ export class DispositivoGpu {
   }
   esperarEvento(evId: number): void {
     exigir(this.#addon().esperarEvento(this.devId, evId));
+  }
+  tiempoEventos(desde: number, hasta: number): number | undefined {
+    const r = this.#addon().tiempoEventos?.(this.devId, desde, hasta);
+    return r?.ok ? r.ms : undefined;
   }
   consultarEvento(evId: number): boolean {
     const r = this.#addon().consultarEvento(this.devId, evId); exigir(r);

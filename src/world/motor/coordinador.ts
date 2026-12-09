@@ -21,6 +21,7 @@ import { applyGesture } from '../actuar/gestos.js';
 import { syncFauna } from '../animals.js';
 import { digestCronicaHasta, type ChronicleJournal } from '../chronicle-journal.js';
 import { compartirCulturaLotes, culturaLotesDe, type ParteCulturaLotes } from '../cultura-lotes.js';
+import { cerrarGpuPercepcion } from '../gpu-nativo/percepcion.js';
 import { olvidarPercepcion } from '../decision/percepcion.js';
 import { TerrenoPercepcion } from '../decision/terreno-percepcion.js';
 import { BrokerPercepcionGpu, resolverDuenosPercepcionGpu,
@@ -55,7 +56,7 @@ import { crearCorteGuardado, type CorteGuardadoSellado } from './corte-sellado.j
 import { estadoAdmiteSolape, migrantesDelCorte, prepararCorteTransferido, reunirCorte, type AcuseCorteTransferido, type CapturaCorteTransferido,
   type IdentidadCorteTransferido, type OpcionesReunionCorte } from './corte-transferido.js';
 import { CapaLegadoCorte, CustodiaLegado, indexarLegadoCorte, type TokenLegadoCorte } from './custodia-legado.js';
-import { TRAMO, azarDeHilo, crearDueno, faseDueno, ligarCompartido, type DatosDueno } from './dueno-worker.js';
+import { ANCHO_PERFIL_PERCEPCION, CPU_PERFIL_PERCEPCION, TRAMO, azarDeHilo, crearDueno, faseDueno, ligarCompartido, type DatosDueno } from './dueno-worker.js';
 import {
   LIMITE_BYTES_FOTO_TOTAL_DEFECTO, trazaFotogramaDuenosVacia,
   type LoteFotoDuenos, type ParteFotoDueno, type TrazaFotogramaDuenos,
@@ -140,6 +141,19 @@ function cargaDelFrente(frente: FrentePublico, epoca: number, chunks: CargaChunk
     }
   }
   return { fuente: 'frenteConfirmado', tick, epoca, chunks, ranurasVivas, fueraDeChunkActivo, conOtroDueno, claseDesconocida, fasesPorDuenoMs };
+}
+
+const balancesV32 = new WeakMap<Motor, () => ReturnType<Dueno["balanceMateria"]>>();
+export const balancePercepcionV32 = (motor: Motor) => balancesV32.get(motor)?.();
+
+const perfilesV32 = new WeakMap<Motor, Float64Array<SharedArrayBuffer>>();
+/** Lectura desde la barrera del motor, para el banco de subfases. */
+export function perfilPercepcionV32(motor: Motor): number[][] {
+  const perfil = perfilesV32.get(motor);
+  if (!perfil) return [];
+  const hilos = perfil.length / (1 + ANCHO_PERFIL_PERCEPCION);
+  return Array.from({ length: hilos }, (_, h) => Array.from(
+    perfil.subarray(hilos + h * ANCHO_PERFIL_PERCEPCION, hilos + (h + 1) * ANCHO_PERFIL_PERCEPCION)));
 }
 
 /** Arma el motor sobre un mundo ya creado o cargado. Con `config.hilos === 1` no lanza workers: el hilo que llama es el
@@ -431,7 +445,7 @@ class MotorDuenos implements Motor {
 
   constructor(mundo: World, config: MotorConfig, hilos: number, duenosGpu?: DuenosBroker[]) {
     this.#mundo = mundo; this.#config = config; this.#hilos = hilos;
-    this.#duenosBrokerGpu = process.env.CARTA_PERCEPCION_DUENOS === '1' && process.env.COMPUTE_NVRTC ? duenosGpu : undefined;
+    this.#duenosBrokerGpu = !paramsOf(mundo).motor.percepcionV32 && process.env.CARTA_PERCEPCION_DUENOS === '1' && process.env.COMPUTE_NVRTC ? duenosGpu : undefined;
     this.#t = telemetriaVacia(hilos);
   }
 
@@ -498,7 +512,8 @@ class MotorDuenos implements Motor {
     const culturaLotes = params.v23.tecnica ? compartirCulturaLotes() : undefined;
     const control = this.#control = new Float64Array(new SharedArrayBuffer((CTL.porDueno + hilos * CTL_DUENO.celdas) * Float64Array.BYTES_PER_ELEMENT));
     const perfilActuar = this.#perfilActuar = this.#config.medirPaso
-      ? new Float64Array(new SharedArrayBuffer(hilos * Float64Array.BYTES_PER_ELEMENT)) : undefined;
+      ? new Float64Array(new SharedArrayBuffer(hilos * (1 + ANCHO_PERFIL_PERCEPCION) * Float64Array.BYTES_PER_ELEMENT)) : undefined;
+    if (perfilActuar) perfilesV32.set(this, perfilActuar);
     control[CTL.tick] = m.tick; control[CTL.epoca] = this.#epoca; control[CTL.fotoRanura] = -1;
     control[CTL.fotoCaras] = 0; control[CTL.fotoDuenosEntregado] = 0; control[CTL.fotoDuenosResync] = 0;
     const azar = azarDeHilo(this.#config.semilla, 0);
@@ -544,6 +559,7 @@ class MotorDuenos implements Motor {
       ? sinCheckpointTecnologia(structuredClone(this.#cabecera.technology)) : undefined;
     const limiteBytesFotoDueno = this.#limiteDuenoFoto(hilos);
     if (this.#config.emisionFotogramaDuenos) d.activarEmisionFoto(this.#cabecera, limiteBytesFotoDueno);
+    if (perfilActuar) balancesV32.set(this, () => d.balanceMateria());
     d.repartirChunksIniciales(chunks, duenos);
     const tileIn = tileLookup(m.tiles), fast = residentFastAccess(m.tiles);
     for (let i = 0; i < claves.length; i++) if (duenos[i] === 0) terreno.sincronizarPagina(chunks[i]!, tileIn, fast);
@@ -594,7 +610,7 @@ class MotorDuenos implements Motor {
     if (!this.#piscina) this.#arrancar(null);
     const m = this.#mundo, d = this.#d, buzones = this.#buzones, control = this.#control, piscina = this.#piscina!;
     const perfilActuar = this.#perfilActuar, tramos: PerfilTramoMotor[] | undefined = perfilActuar && [];
-    const inicio = performance.now();
+    const inicio = performance.now(), cpuF0 = perfilActuar && process.threadCpuUsage();
     try {
       this.#ultimaInstantanea = null;
       if (!this.#ultimoCorteTransferido?.prefijoCronica) this.#ultimoCorteTransferido = null;
@@ -635,6 +651,10 @@ class MotorDuenos implements Motor {
       d.prepararMateriaAntesDeF1();
       control[CTL.lluvia] = Number(m.weather === 'rain');
       const f0 = performance.now();
+      if (cpuF0) {
+        const cpu = process.threadCpuUsage(cpuF0);
+        perfilActuar![this.#hilos + CPU_PERFIL_PERCEPCION.f0] = (cpu.user + cpu.system) / 1000;
+      }
       buzones.fijarFase(1); piscina.ejecutar(TRAMO.percibir);
       tramos?.push(medirTramo(piscina, 'percibir'));
       this.#activacionesPendientes = 0;
@@ -646,7 +666,7 @@ class MotorDuenos implements Motor {
       const f5 = tramos && Array.from({ length: this.#hilos }, (_, h) => control[celdaDueno(h, CTL_DUENO.msAplicar)]!);
       buzones.fijarFase(6); piscina.ejecutar(TRAMO.publicar);
       tramos?.push(medirTramo(piscina, 'publicar'));
-      const desdeCierre = tramos && performance.now();
+      const desdeCierre = tramos && performance.now(), cpuCierre = perfilActuar && process.threadCpuUsage();
       this.#tabla.publicar(m.tick);
       // Cierre en serie: lo que los dueños mandaron al coordinador en el tick (la crónica en orden, altas, resultados).
       this.#recoger();
@@ -668,6 +688,10 @@ class MotorDuenos implements Motor {
       resultados.push(...this.#resultados.splice(0));
       resultados.sort((a, b) => a.order - b.order);
       const fin = performance.now();
+      if (cpuCierre) {
+        const cpu = process.threadCpuUsage(cpuCierre);
+        perfilActuar![this.#hilos + CPU_PERFIL_PERCEPCION.cierre] = (cpu.user + cpu.system) / 1000;
+      }
       this.#medir(fin - inicio, f0 - inicio);
       if (tramos && perfilActuar && f5 && desdeCierre !== undefined) this.#perfilPaso = {
         tick: m.tick, epoca: this.#epoca, paredMs: fin - inicio, F0Ms: f0 - inicio, cierreMs: fin - desdeCierre, tramos,
@@ -1296,6 +1320,8 @@ class MotorDuenos implements Motor {
   }
 
   async #cerrarPiscina(): Promise<void> {
+    perfilesV32.delete(this);
+    balancesV32.delete(this);
     this.#capaLegado?.capa.revocar();
     this.#capaLegado = undefined;
     this.#custodiaLegado = undefined;
@@ -1316,7 +1342,8 @@ class MotorDuenos implements Motor {
 
   async #retirarPiscina(piscina: Piscina<DatosDueno>): Promise<void> {
     try {
-      if (this.#fatal || !paramsOf(this.#d.mundo).v23.materiaGpu) cerrarMateriaGpu(this.#d.mundo);
+      cerrarGpuPercepcion(this.#d.mundo);
+      if (this.#fatal || (!paramsOf(this.#d.mundo).v23.materiaGpu && !paramsOf(this.#d.mundo).motor.percepcionV32)) cerrarMateriaGpu(this.#d.mundo);
       else piscina.ejecutar(TRAMO.cerrar);
     } finally { await piscina.cerrar(); }
   }

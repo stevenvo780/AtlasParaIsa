@@ -18,6 +18,12 @@ import {
   AREA_CELDA, DISTANCIA_CRUCE, GEN, GENES_FAUNA, HUELLA_FORMA, decisionVacia, elegirFaunaV23, huella, prefiereCarne, radioVista, velocidadDe,
   type AgenteVisto, type CeldaVista, type DecisionFaunaV23, type PercepcionFaunaV23, type YoFauna,
 } from './decision/fauna.js';
+import { CamposDerivados } from './gpu-nativo/campos-derivados.js';
+import { lanzarFauna, recibirFauna, type ActorFauna, type LecturaFauna } from './gpu-nativo/fauna.js';
+import { gpuPercepcionDe, type PendientePercepcion, type PercepcionGpu } from './gpu-nativo/percepcion.js';
+import { observarFaunaGpu } from './gpu/invariantes.js';
+import { azarPhilox } from './gpu-nativo/philox.js';
+import { percepcionDe } from './decision/percepcion.js';
 import type { Violacion } from './invariantes.js';
 import { crearPlantilla } from './materia/copiar.js';
 import { reparto } from './materia/romper.js';
@@ -1019,6 +1025,87 @@ function barajar<T>(c: CtxLey, v: T[]): void {
   }
 }
 
+interface LoteFaunaGpu {
+  gpu: PercepcionGpu; actores: ActorFauna[]; filas: Fila[]; lectura: LecturaFauna;
+  pendiente?: PendientePercepcion; preparacionMs: number;
+}
+const camposGpu = new WeakMap<Estado, CamposDerivados>();
+const lotesGpu = new WeakMap<Estado, LoteFaunaGpu>();
+const cpuPercibirMs = new WeakMap<Estado, number>();
+
+function loteFaunaGpu(c: CtxLeyMateria, e: Estado, gpu: PercepcionGpu): LoteFaunaGpu {
+  const cols = campos(c, e), terreno = percepcionDe(c.mundo).vista.terreno, fr = c.frente;
+  const actores: ActorFauna[] = [], filas: Fila[] = [];
+  for (const f of e.filas.values()) {
+    const s = slotDe(f.ref);
+    if (fr.vivo[s] !== 1 || fr.gen[s] !== genDe(f.ref) || fr.uid[s] !== f.yo.uid ||
+        !Number.isInteger(f.yo.x) || !Number.isInteger(f.yo.y)) {
+      percibir(c, e, f);
+      continue;
+    }
+    actores.push({ ref: f.ref, yo: f.yo, alarma: alarmaEn(c, terreno.celda(f.yo.x, f.yo.y)) });
+    filas.push(f);
+  }
+  let derivados = camposGpu.get(e);
+  if (!derivados) { derivados = new CamposDerivados(); camposGpu.set(e, derivados); }
+  const lectura: LecturaFauna = {
+    tick: c.tick, semilla: c.mundo.seed, frente: fr, terreno, dueno: c.hilo, jComida: e.jPorComida, jPasto: e.jPorKgPasto, campos: derivados,
+    leer(celda, out) {
+      const p = celda >> 8;
+      const t = cols.terreno?.[celda] ?? 0;
+      out[0] = t; out[1] = cols.humedad?.[celda] ?? 0;
+      out[2] = t ? aguaPotable(c, e, cols, celda) : 0;
+      out[3] = terreno.duenoChunk[p]!;
+      out[4] = t === T_AGUA ? aguaAbierta(c, e, celda) : 0;
+      out[5] = t ? energiaCarrona(c, e, celda) : 0;
+      out[6] = pastoEn(cols, e, celda);
+      out[7] = e.ocupacion.get(celda) ?? 0;
+    },
+  };
+  return { gpu, actores, filas, lectura, preparacionMs: 0 };
+}
+
+/** Captura de F2 para contrastar el kernel con la misma ley y el mismo Philox. */
+export function capturaFaunaV32(c: CtxLeyMateria, gpu: PercepcionGpu) {
+  const e = estado(c), lote = loteFaunaGpu(c, e, gpu);
+  return {
+    actores: lote.actores, lectura: lote.lectura,
+    cpu(n = lote.filas.length): DecisionFaunaV23[] {
+      return Array.from({ length: n }, (_, i) => {
+        const f = lote.filas[i % lote.filas.length]!;
+        percibir(c, e, f);
+        return elegirFaunaV23(f.yo, f.percepcion, azarPhilox(c.mundo.seed, lote.lectura.tick, f.yo.uid), decisionVacia());
+      });
+    },
+  };
+}
+
+function elegirLoteGpu(c: CtxLeyMateria, e: Estado, lote: LoteFaunaGpu): void {
+  const { gpu, pendiente, actores, filas, lectura } = lote, inicio = gpu.iniciarMedicion();
+  lotesGpu.delete(e);
+  let decisiones: DecisionFaunaV23[] | undefined;
+  if (pendiente) {
+    try {
+      decisiones = recibirFauna(gpu, pendiente, actores, lectura);
+      gpu.aceptar(pendiente, lote.preparacionMs + gpu.transcurrido(inicio));
+      observarFaunaGpu(c.mundo, decisiones);
+    } catch (error) { decisiones = undefined; gpu.fallar('fauna', error, filas.length); }
+  }
+  if (!decisiones) gpu.medidas.respaldos += filas.length;
+  const incluidas = new Set(filas);
+  for (const f of e.filas.values()) {
+    if (!incluidas.has(f)) elegirFaunaV23(f.yo, f.percepcion, () => c.azar(), f.decision);
+  }
+  for (let i = 0; i < filas.length; i++) {
+    const f = filas[i]!;
+    if (decisiones) Object.assign(f.decision, decisiones[i]);
+    else {
+      percibir(c, e, f);
+      elegirFaunaV23(f.yo, f.percepcion, azarPhilox(lectura.semilla, c.tick, f.yo.uid), f.decision);
+    }
+  }
+}
+
 export const leyFauna: Ley = {
   id: 'f', interruptor: 'fauna', sustituye: ['fauna'],
   columnas: [[COLUMNA_FAUNA, 'f32', FAUNA_ANCHO]],
@@ -1054,11 +1141,28 @@ export const leyFauna: Ley = {
       if (celda >= 0) e.ocupacion.set(celda, (e.ocupacion.get(celda) ?? 0) + huella(masaDe(c, a.cuerpo)));
     }
     medirPasto(c, e);
-    for (const f of e.filas.values()) { prepararYo(c, f); percibir(c, e, f); }
+    const gpu = gpuPercepcionDe(c.mundo), inicio = gpu?.iniciarMedicion() ?? 0;
+    if (gpu?.usar('fauna', c.tick, e.filas.size)) {
+      for (const f of e.filas.values()) prepararYo(c, f);
+      const lote = loteFaunaGpu(c, e, gpu);
+      if (lote.filas.length) {
+        try { lote.pendiente = lanzarFauna(gpu, c.tick, lote.actores, lote.lectura); }
+        catch (error) { gpu.fallar('fauna', error, lote.filas.length); }
+      }
+      lote.preparacionMs = gpu.transcurrido(inicio);
+      lotesGpu.set(e, lote);
+    } else {
+      for (const f of e.filas.values()) { prepararYo(c, f); percibir(c, e, f); }
+      if (gpu) cpuPercibirMs.set(e, gpu.transcurrido(inicio));
+    }
   },
   F3(cl) {
     const c = ctxMateriaDe(cl.mundo), e = estado(c), azar = (): number => c.azar();
+    const lote = lotesGpu.get(e);
+    if (lote) { elegirLoteGpu(c, e, lote); return; }
+    const gpu = gpuPercepcionDe(c.mundo), inicio = gpu?.iniciarMedicion() ?? 0;
     for (const f of e.filas.values()) elegirFaunaV23(f.yo, f.percepcion, azar, f.decision);
+    gpu?.observarCpu('fauna', e.filas.size, (cpuPercibirMs.get(e) ?? 0) + gpu.transcurrido(inicio));
   },
   F4(cl) {
     const c = ctxMateriaDe(cl.mundo), e = estado(c), orden = e.orden;

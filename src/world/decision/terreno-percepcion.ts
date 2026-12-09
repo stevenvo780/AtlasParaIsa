@@ -92,6 +92,15 @@ export class TerrenoPercepcion extends ArenaTerreno implements DestinoBarrera {
     return this.valores[0]![c]! > 0 ? c : -1;
   }
 
+  /** Las cuatro páginas posibles de una ventana de diámetro menor que 16. */
+  paginasDeVentana(x: number, y: number, radio: number, destino: Float64Array, desde: number): void {
+    const px = (x - radio) >> 4, py = (y - radio) >> 4;
+    destino[desde] = this.#paginaDe(px, py);
+    destino[desde + 1] = this.#paginaDe(px + 1, py);
+    destino[desde + 2] = this.#paginaDe(px, py + 1);
+    destino[desde + 3] = this.#paginaDe(px + 1, py + 1);
+  }
+
   /** Dueño que tendrá la celda cuando se adopten los migrantes en F1; −1 si no los puede recibir. */
   duenoAlAdoptar(x: number, y: number): number {
     const celda = this.celda(x, y);

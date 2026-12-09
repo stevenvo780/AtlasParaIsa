@@ -54,6 +54,9 @@ static_assert(kEfectivoV8PtrComp == ATLAS_V8_PTR_COMP, "ATLAS_V8_PTR_COMP no coi
 static_assert(kEfectivoV8Sandbox == ATLAS_V8_SANDBOX, "ATLAS_V8_SANDBOX no coincide con V8_ENABLE_SANDBOX efectivo");
 #include "cuda_api.h"
 #include "kernels/autoprueba_ptx.h"
+#include "kernels/aplicar_parches_ptx.h"
+#include "kernels/percibir_fauna_ptx.h"
+#include "kernels/percibir_personas_ptx.h"
 namespace {
 CudaApi g_api;
 std::mutex g_mutex;
@@ -668,7 +671,7 @@ napi_value fnCrearStream(napi_env env, napi_callback_info info) {
     size_t argc = 1; napi_value argv[1] = {nullptr}; napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
     uint64_t devId = 0; if (argc < 1 || !parseU64(env, argv[0], devId)) return errLit(env, -1, "ARGUMENTO_INVALIDO", "devId requerido");
     ErrorCapturado err; uint64_t nuevoId = 0;
-    { std::lock_guard<std::mutex> lock(g_mutex); auto dit = g_devices.find(devId); if (dit == g_devices.end()) err = capNom(-11, "DISPOSITIVO_NO_ABIERTO", "devId desconocido"); else if (dit->second.ownerEnv != env) err = capNom(-21, "HANDLE_AJENO", "devId pertenece a otro entorno"); else { CUresult cr = setCurrentLocked(devId); if (cr != CUDA_SUCCESS) err = capCuda(cr); else { CUstream s = nullptr; CUresult r = g_api.cuStreamCreate(&s, 0); if (r != CUDA_SUCCESS) err = capCuda(r); else { auto g = hacerGuard([&]() { g_api.cuStreamDestroy_v2(s); }); nuevoId = g_nextId++; try { g_streams[nuevoId] = StreamRec{devId, s, env}; g.cancelar(); } catch (...) { err = capNom(-3, "EXCEPCION_NATIVA", "sin memoria"); } } } } }
+    { std::lock_guard<std::mutex> lock(g_mutex); auto dit = g_devices.find(devId); if (dit == g_devices.end()) err = capNom(-11, "DISPOSITIVO_NO_ABIERTO", "devId desconocido"); else if (dit->second.ownerEnv != env) err = capNom(-21, "HANDLE_AJENO", "devId pertenece a otro entorno"); else { CUresult cr = setCurrentLocked(devId); if (cr != CUDA_SUCCESS) err = capCuda(cr); else { CUstream s = nullptr; CUresult r = g_api.cuStreamCreate(&s, CU_STREAM_NON_BLOCKING); if (r != CUDA_SUCCESS) err = capCuda(r); else { auto g = hacerGuard([&]() { g_api.cuStreamDestroy_v2(s); }); nuevoId = g_nextId++; try { g_streams[nuevoId] = StreamRec{devId, s, env}; g.cancelar(); } catch (...) { err = capNom(-3, "EXCEPCION_NATIVA", "sin memoria"); } } } } }
     if (err.presente) return emitirError(env, err); napi_value o = okObj(env); setNum(env, o, "streamId", static_cast<double>(nuevoId)); return o;
   } catch (...) { return errLit(env, -3, "EXCEPCION_NATIVA", "excepcion en crearStream"); }
 }
@@ -719,6 +722,18 @@ void deshacerModuloLocked(uint64_t modId, const std::vector<uint64_t>& fnIds) no
     mit->second.pendiente = true; g_fallosCleanup++;
     std::fprintf(stderr, "atlas-gpu rollback: no se pudo descargar el modulo %llu (%d), se conserva pendiente de descarga\n", static_cast<unsigned long long>(modId), static_cast<int>(u));
   } catch (...) {}
+}
+napi_value fnPtxPercepcion(napi_env env, napi_callback_info info) {
+  size_t argc = 1; napi_value argv[1] = {nullptr}; napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+  uint64_t kernel = 0;
+  if (argc != 1 || !parseU64(env, argv[0], kernel) || kernel > 2) {
+    return errLit(env, -1, "ARGUMENTO_INVALIDO", "kernel de percepción desconocido");
+  }
+  const char* disponibles[] = {aplicar_parches_ptx, percibir_fauna_ptx, percibir_personas_ptx};
+  napi_value ptx = nullptr;
+  if (napi_create_string_utf8(env, disponibles[kernel], NAPI_AUTO_LENGTH, &ptx) != napi_ok)
+    return errLit(env, -3, "EXCEPCION_NATIVA", "no se pudo leer el PTX embebido");
+  return ptx;
 }
 napi_value fnCargarPtx(napi_env env, napi_callback_info info) {
   uint64_t modConfirmado = 0; std::vector<uint64_t> fnsConfirmadas;  // para revertir si falla la respuesta
@@ -945,10 +960,43 @@ napi_value fnEsperarEvento(napi_env env, napi_callback_info info) {
     // Copiar handle bajo lock, sincronizar FUERA de g_mutex para no bloquear a otros Workers.
     ErrorCapturado err; CUevent ev = nullptr; bool tiene = false;
     { std::lock_guard<std::mutex> lock(g_mutex); auto dit = g_devices.find(devId); if (dit == g_devices.end()) err = capNom(-11, "DISPOSITIVO_NO_ABIERTO", "devId desconocido"); else if (dit->second.ownerEnv != env) err = capNom(-21, "HANDLE_AJENO", "devId pertenece a otro entorno"); else { auto e = g_events.find(evId); if (e == g_events.end()) err = capNom(-17, "EVENTO_NO_EXISTE", "evId desconocido"); else if (e->second.ownerEnv != env || e->second.devId != devId) err = capNom(-21, "HANDLE_AJENO", "evId no pertenece a este devId/entorno"); else { CUresult cr = setCurrentLocked(devId); if (cr != CUDA_SUCCESS) err = capCuda(cr); else { ev = e->second.event; tiene = true; } } } }
-    if (!err.presente && tiene) { CUresult r = CUDA_SUCCESS; { std::lock_guard<std::mutex> lock(g_mutex); r = (g_api.lib ? g_api.cuEventSynchronize(ev) : CUDA_SUCCESS); if (r != CUDA_SUCCESS) err = capCuda(r); } }
+    if (!err.presente && tiene) {
+      // El evento pertenece a este env, que no puede cerrarlo mientras ejecuta esta llamada.
+      CUresult r = g_api.cuEventSynchronize(ev);
+      if (r != CUDA_SUCCESS) { std::lock_guard<std::mutex> lock(g_mutex); err = capCuda(r); }
+    }
     if (err.presente) return emitirError(env, err); return okObj(env);
   } catch (...) { return errLit(env, -3, "EXCEPCION_NATIVA", "excepcion en esperarEvento"); }
 }
+napi_value fnTiempoEventos(napi_env env, napi_callback_info info) {
+  try {
+    size_t argc = 3; napi_value argv[3] = {nullptr, nullptr, nullptr}; napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
+    uint64_t devId = 0, desde = 0, hasta = 0;
+    if (argc != 3 || !parseU64(env, argv[0], devId) || !parseU64(env, argv[1], desde) || !parseU64(env, argv[2], hasta))
+      return errLit(env, -1, "ARGUMENTO_INVALIDO", "se requiere (devId, eventoInicial, eventoFinal)");
+    ErrorCapturado err;
+    float ms = 0;
+    {
+      std::lock_guard<std::mutex> lock(g_mutex);
+      auto a = g_events.find(desde), b = g_events.find(hasta);
+      if (a == g_events.end() || b == g_events.end() || a->second.ownerEnv != env || b->second.ownerEnv != env ||
+          a->second.devId != devId || b->second.devId != devId) err = capNom(-21, "HANDLE_AJENO", "eventos de tiempo ajenos");
+      else if (!g_api.cuEventElapsedTime) err = capNom(-2, "CUDA_NO_DISPONIBLE", "cuEventElapsedTime ausente");
+      else {
+        CUresult r = setCurrentLocked(devId);
+        if (r == CUDA_SUCCESS) r = g_api.cuEventElapsedTime(&ms, a->second.event, b->second.event);
+        if (r != CUDA_SUCCESS) err = capCuda(r);
+      }
+    }
+    if (err.presente) return emitirError(env, err);
+    napi_value out = nullptr;
+    if (napi_create_object(env, &out) != napi_ok)
+      return errLit(env, -3, "EXCEPCION_NATIVA", "no se pudo devolver el tiempo de CUDA");
+    setBool(env, out, "ok", true); setNum(env, out, "ms", ms);
+    return out;
+  } catch (...) { return errLit(env, -3, "EXCEPCION_NATIVA", "excepcion en tiempoEventos"); }
+}
+
 napi_value fnConsultarEvento(napi_env env, napi_callback_info info) {
   try {
     size_t argc = 2; napi_value argv[2] = {}; napi_get_cb_info(env, info, &argc, argv, nullptr, nullptr);
@@ -1095,9 +1143,9 @@ napi_value initAddon(napi_env env, napi_value exports) {
   EXPORT_FN("disponible", fnDisponible); EXPORT_FN("listarDispositivos", fnListar); EXPORT_FN("abrirDispositivo", fnAbrir); EXPORT_FN("cerrarDispositivo", fnCerrar);
   EXPORT_FN("alineacionSab", fnAlineacionSab); EXPORT_FN("registrarHost", fnRegistrarHost); EXPORT_FN("desregistrarHost", fnDesregistrarHost);
   EXPORT_FN("asignarVram", fnAsignarVram); EXPORT_FN("liberarVram", fnLiberarVram); EXPORT_FN("crearStream", fnCrearStream); EXPORT_FN("destruirStream", fnDestruirStream);
-  EXPORT_FN("crearEvento", fnCrearEvento); EXPORT_FN("destruirEvento", fnDestruirEvento); EXPORT_FN("cargarPtx", fnCargarPtx); EXPORT_FN("descargarModulo", fnDescargarModulo);
+  EXPORT_FN("ptxPercepcion", fnPtxPercepcion); EXPORT_FN("crearEvento", fnCrearEvento); EXPORT_FN("destruirEvento", fnDestruirEvento); EXPORT_FN("cargarPtx", fnCargarPtx); EXPORT_FN("descargarModulo", fnDescargarModulo);
   EXPORT_FN("copiarHtoDAsync", fnCopiarHtoD); EXPORT_FN("copiarDtoHAsync", fnCopiarDtoH); EXPORT_FN("lanzarKernel1D", fnLanzarKernel);
-  EXPORT_FN("grabarEvento", fnGrabarEvento); EXPORT_FN("esperarEvento", fnEsperarEvento); EXPORT_FN("consultarEvento", fnConsultarEvento);
+  EXPORT_FN("tiempoEventos", fnTiempoEventos); EXPORT_FN("grabarEvento", fnGrabarEvento); EXPORT_FN("esperarEvento", fnEsperarEvento); EXPORT_FN("consultarEvento", fnConsultarEvento);
   EXPORT_FN("esperarEventoEnStream", fnEsperarEventoEnStream); EXPORT_FN("sincronizarStream", fnSincronizarStream); EXPORT_FN("autoprueba", fnAutoprueba); EXPORT_FN("diagnostico", fnDiagnostico);
   return exports;
 }

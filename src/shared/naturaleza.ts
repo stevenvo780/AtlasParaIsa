@@ -215,13 +215,14 @@ export const FRACTURA = 1;
 export const G_SINTESIS = 1 / 1200;
 /** Crecimiento máximo de la fauna en múltiplos de la inversa de su escala de desgaste. */
 export const ESCALA_SINTESIS_FAUNA = 7;
-/** La placenta puede depositar un 5 % de masa adulta en 0,30 escalas de desgaste.
- * Su caudal de síntesis equivale al 2,4 % del crecimiento máximo de un adulto bien nutrido
- * (0,05 / (0,30 · ESCALA_SINTESIS_FAUNA)); cada unidad exige los reactivos y J de la madre.
- * El 0,30 tiene base biológica sin regulador artificial: en un mamífero la gestación ocupa una fracción
- * acotada de la vida fértil, de modo que caben unos 2–3 ciclos reproductivos efectivos (gestación,
- * recuperación y nueva concepción) dentro de esa vida fértil antes de la senescencia. */
-export const FRACCION_VIDA_GESTACION_FAUNA = 0.30;
+/** La placenta puede depositar un 5 % de masa adulta en 0,42 escalas de desgaste.
+ * Su caudal de síntesis equivale al 1,7 % del crecimiento máximo de un adulto bien nutrido
+ * (0,05 / (0,42 · ESCALA_SINTESIS_FAUNA)); cada unidad exige los reactivos y J de la madre.
+ * Es el caudal placentario medido de V30.1. El 0,30 de V31 se introdujo sin medirlo por separado y,
+ * junto con la caza que perdía a la presa herida, multiplicó por 2,8 los partos de fauna y agotó la
+ * vegetación (V31 público, semilla 1857068238). Ablación V32-eco-balance: el 0,42 reduce los partos de
+ * herbívoros a la mitad, sin ningún tope ni cuota; el ritmo lo fija la síntesis que paga la madre. */
+export const FRACCION_VIDA_GESTACION_FAUNA = 0.42;
 /** J por kg y celda: moverse cuesta C_MOVER·(masa + carga)·distancia, pagado con `quemar` (cargar no tiene tope). */
 export const C_MOVER = 50;
 
@@ -344,6 +345,10 @@ export const FRACCION_MASA_MORDISCO = 0.008;
 export const TASA_PASTOREO = 4.8e-4;
 /** El pastoreo se aproxima al área de la boca: los animales pequeños procesan más hoja por kg de cuerpo. */
 export const EXPONENTE_PASTOREO = 0.625;
+/** kg/m² de biomasa aérea seca con la que el bocado cosecha la mitad de su caudal máximo (respuesta funcional de
+ * tipo II, Holling 1959; Spalinger y Hobbs 1992): ≈ 200 kg MS/ha. El bocado es el área de la boca por la densidad
+ * de la hierba; en un pasto ralo cada bocado arranca menos masa y el tiempo de búsqueda domina. */
+export const DENSIDAD_MEDIA_PASTO = 0.02;
 /** kg de agua por kg de materia seca en forraje turgente (2:1, 67 % de humedad).
  * El lote Vida registra sólidos y el de Suelo registra el agua de la zona radicular. */
 export const AGUA_FORRAJE_POR_SECO = 2;

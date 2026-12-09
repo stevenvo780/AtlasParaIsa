@@ -48,7 +48,7 @@ import { count } from './statistics.js';
 import { CHUNK_SIZE } from './terrain.js';
 
 // ── Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí ─────────────────────
-import { TASA_INGESTA, TASA_PASTOREO, EXPONENTE_PASTOREO, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL, TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA } from '../shared/naturaleza.js';
+import { DENSIDAD_MEDIA_PASTO, TASA_INGESTA, TASA_PASTOREO, EXPONENTE_PASTOREO, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL, TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA } from '../shared/naturaleza.js';
 export { TASA_INGESTA, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL, TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA };
 
 /** Las seis plantillas fundadoras: genes de partida y masa adulta en kg. El índice es el linaje (`Plantilla.linaje`), en
@@ -520,10 +520,12 @@ function prepararYo(c: CtxLeyMateria, f: Fila): void {
   yo.jPorKgCarne = vt.masa > 0 ? vt.energia / vt.masa : 0;
   const tubo = c.materia.vista(cu.digestivo);
   yo.huecoDigestivo = Math.max(0, CAPACIDAD_DIGESTIVO * v.masa - tubo.masa);
-  // La comida que ya tragó se asimila a lo largo del tránsito. Una cría o gestante
+  // La saciedad del carnívoro es la distensión del tubo: la señal la dan los receptores de estiramiento según la
+  // fracción llena, no los julios que lleva. Un mordisco con la energía de un tránsito de mantenimiento no llena el
+  // estómago de quien come por atracones; sigue con la presa herida mientras quepa carne. Una cría o gestante
   // puede volver a buscar proteína antes, si aún hay hueco para incorporarla.
   yo.saciedad = prefiereCarne(fa.genoma[GEN.carnivoria] ?? 0, yo.jPorKgCarne, estado(c).jPorKgPasto)
-    ? sat01(tubo.energia / Math.max(1, basalJ(c, cu, TRANSITO_TICKS, a.age))) * (1 - apetitoTejido) : 0;
+    ? sat01(tubo.masa / Math.max(1e-9, CAPACIDAD_DIGESTIVO * v.masa)) * (1 - apetitoTejido) : 0;
   const pl = plantillaDe(c, cu), g = cu.gestacion;
   f.fertil = false;
   if (g || (v.salud >= SALUD_FERTIL && vt.masa >= MADUREZ_MASA * pl.masaAdulta)) {
@@ -577,6 +579,9 @@ function comer(c: CtxLeyMateria, e: Estado, f: Fila, celda: number, rol: Rol, to
   if (rol === Rol.Vida) {
     const { vida, suelo } = lotesDeCelda(c, celda, e.lotes);
     if (vida === REF_NULA) return 0;
+    // Respuesta funcional: el bocado abarca un área fija y arranca la biomasa que hay en ella.
+    const densidad = c.materia.vista(vida).masa / AREA_CELDA;
+    boca *= densidad / (densidad + DENSIDAD_MEDIA_PASTO);
     // La humedad del forraje sale de la misma zona radicular que sostiene la biomasa seca.
     const humedad = suelo !== REF_NULA ? AGUA_FORRAJE_POR_SECO * sat01(campos(c, e).humedad?.[celda] ?? 0) : 0;
     const kg = ingerirSelecto(c, cu, vida, Math.min(libre / (1 + humedad), boca), true);

@@ -226,6 +226,15 @@ for (const [nombre, linaje] of [['liebre', 0], ['ciervo', 1]] as const) {
     const ritmo = Math.min(G_SINTESIS, ESCALA_SINTESIS_FAUNA / escalaVida);
     // La longevidad de referencia integra el desgaste cuadrático hasta perder la mitad de la proteína, sin reparación.
     const vida = Math.log(p.masaAdulta / p.m0) / ritmo + Math.cbrt(3 * Math.log(2)) * escalaVida;
+    // La síntesis añade unidades enteras de tejido con redondeo estocástico: el crecimiento a ritmo máximo es un
+    // proceso de nacimiento puro (Yule) de N0 = m0/unidad a N = MADUREZ·adulto/unidad. Su tiempo medio es
+    // ln(N/N0)/ritmo con desviación √(1/N0 − 1/N)/ritmo. La cota inferior es ese mínimo físico menos 3 σ: ni la
+    // cría más rápida puede sintetizar tejido por encima del ritmo de la plantilla. Con N0 ≈ 85 en la liebre la σ
+    // relativa es ≈ 4 %; en el ciervo (N0 ≈ 2.700) es < 1 %.
+    let unidadKg = 0;
+    for (const { id, nu } of p.partes) unidadKg += nu * c.quimica.sustancia(id).masa * 1e-6;
+    const n0 = p.m0 / unidadKg, nMadura = MADUREZ_MASA * p.masaAdulta / unidadKg;
+    const minimaFisica = (Math.log(nMadura / n0) - 3 * Math.sqrt(1 / n0 - 1 / nMadura)) / ritmo / vida;
     const vista = { hambre: 0, sed: 0, energia: 0, salud: 0, masa: 0, carga: 0, T: 0 };
     let edad = 0, pastura = 0, comido = 0;
     while (edad < vida * 0.35) {
@@ -246,7 +255,8 @@ for (const [nombre, linaje] of [['liebre', 0], ['ciervo', 1]] as const) {
     }
     assert.ok(funcionVitalFauna(c, cria));
     assert.ok(c.materia.vista(cria.tejido).masa >= MADUREZ_MASA * p.masaAdulta);
-    assert.ok(edad / vida >= 0.2 && edad / vida <= 0.35, `madurez al ${(100 * edad / vida).toFixed(1)} % de la vida`);
+    assert.ok(edad / vida >= minimaFisica && edad / vida <= 0.35,
+      `madurez al ${(100 * edad / vida).toFixed(1)} % de la vida (mínimo físico ${(100 * minimaFisica).toFixed(1)} %)`);
     assert.ok(comido > 0 && c.materia.cuantos(agua, H2O) < aguaInicial);
     assert.equal(balanceConservacion(mundo)?.ok, true);
   });

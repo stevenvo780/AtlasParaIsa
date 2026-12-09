@@ -1,0 +1,685 @@
+{
+ "tarea": "V32 T06 · puertas de integración y banco head-to-head V31 vs V32",
+ "fecha": "2026-12-09",
+ "arbol": "/workspace/AtlasParaIsa-anexo/worktrees/v32-integracion",
+ "rama": "sprint/v32",
+ "head": "89860456",
+ "base_v31": "f752f9a1",
+ "veredicto": "NO VERDE: 6 fallos en npm test (2 regresiones reales de test, 4 sensibles a carga que pasan aislados) y digesto h=1 distinto de V31 (cambio deliberado de T04a-1). No se escribieron docs ni se hizo commit.",
+ "compilacion": {
+  "addon": "ok (ABI node 127, node 22.22.3)",
+  "typecheck": "exit 0",
+  "build": "exit 0 (index-BONNvzxZ.js 559,87 kB)"
+ },
+ "npmTest": {
+  "comando": "timeout 1200 npm test",
+  "exit": 1,
+  "duracionS": 419.87,
+  "total": 3798,
+  "pasan": 3708,
+  "fallan": 6,
+  "omitidas": "84: ≈70 por COMPUTE_NVRTC ausente (backend CUDA/NVRTC heredado y puentes M3/V24/T122), el resto por CARTA_TEST_ESCALA/CARTA_PANEL_REAL/falta de instantánea externa o skip incondicional; ninguna omitida pertenece a las suites v32-*",
+  "canceladas": 0,
+  "fallos": [
+   {
+    "test": "fauna-cerrada: una cría de liebre alcanza la madurez con pasto y agua debitados",
+    "clase": "REAL (reproduce aislado; V31 pasa 11/11)",
+    "detalle": "madurez al 19,9 % de la vida (límite inferior 20 %)",
+    "commitCausante": "2d482cbc (T04a-1); dd87bd42 (T02) pasa, 2d482cbc/f62ddc92/7efc4a04/c5683e24 fallan"
+   },
+   {
+    "test": "materia-arena: transferencia en línea y general coinciden en composición, orden y calor",
+    "clase": "REAL (reproduce aislado; V31 pasa 20/20)",
+    "detalle": "la igualdad de composición/orden/calor pasa; falla la expectativa del mock transferirSinReordenar: esperaba [true,true,false,false] y recibe [false,false] porque T04b (c5683e24, moverDirecto) resuelve los dos primeros traslados sin llamar a esa ruta",
+    "commitCausante": "c5683e24 (T04b)"
+   },
+   {
+    "test": "server: el planificador cita cada paso con compensación de deriva…",
+    "clase": "carga (pasa aislado 36/36)",
+    "detalle": "el mundo avanzó 5 pasos en 300 ms a 15 ms de cadencia"
+   },
+   {
+    "test": "v22-tape-worker: el hilo por puerto devuelve créditos…",
+    "clase": "carga (pasa aislado 1/1)",
+    "detalle": "el reloj de 1 s cierra L0: 0 !== 1"
+   },
+   {
+    "test": "v24-gpu-duenos: el motor distribuye los grupos CUDA… (servidor GPU simulado con stub python)",
+    "clase": "carga (pasa aislado 15/15, 2 omitidas)",
+    "detalle": "assert.ok(gpu0.aceptadas[0] > 0) con timeout de 20 s"
+   },
+   {
+    "test": "v26-continuidad-multiescala: 30 días se integran en menos de 50 ms por página (h=1)",
+    "clase": "carga (pasa aislado 8/8)",
+    "detalle": "102,18 y 65,21 ms bajo carga de torre 50-75"
+   }
+  ],
+  "suitesV32": "v32-* sin fallos ni omitidas"
+ },
+ "paridadH1": {
+  "metodo": "createWorld(51926, paramsDeEncender abierto/duenos) + crearMotor(hilos=1), 7.200 ticks (3 días × 2.400), digesto al cierre de cada día",
+  "v31": {
+   "digestoFinal": "4d53bcb8cf6b608d5f4fdc073c0cb34984df7134d6d0522dacaeec58424216ec",
+   "digestosPorDia": [
+    "c95c62833e1e399f4fd7916c0323023b573ba4eed4c1d4d71a94fc55a14cdedc",
+    "4e6f0d65926ff1755a087c510fea8207746d4621960ee7d7b703ca0ed1750cae",
+    "4d53bcb8cf6b608d5f4fdc073c0cb34984df7134d6d0522dacaeec58424216ec"
+   ],
+   "duras": 0,
+   "conservacionTodosLosDias": true,
+   "libCudaOAddonMapeado": false,
+   "contextosCudaEnNvidiaSmi": 0,
+   "segundos": 186.17756670699998,
+   "ticks": 7200
+  },
+  "v32_corrida1": {
+   "digestoFinal": "34261252402650734757c818a09aa3320ab34c40e5d10d5995a7ea312e1578a6",
+   "digestosPorDia": [
+    "fb342163bff70a4feee7ce6efc38316183cb4dc5880405e402867388e0338d88",
+    "ccee7764783e7e43a81e9519695261899346255ffc1a73c4968d0d09190a4ee4",
+    "34261252402650734757c818a09aa3320ab34c40e5d10d5995a7ea312e1578a6"
+   ],
+   "duras": 0,
+   "conservacionTodosLosDias": true,
+   "libCudaOAddonMapeado": false,
+   "contextosCudaEnNvidiaSmi": 0,
+   "segundos": 178.454069337,
+   "ticks": 7200
+  },
+  "v32_corrida2": {
+   "digestoFinal": "34261252402650734757c818a09aa3320ab34c40e5d10d5995a7ea312e1578a6",
+   "digestosPorDia": [
+    "fb342163bff70a4feee7ce6efc38316183cb4dc5880405e402867388e0338d88",
+    "ccee7764783e7e43a81e9519695261899346255ffc1a73c4968d0d09190a4ee4",
+    "34261252402650734757c818a09aa3320ab34c40e5d10d5995a7ea312e1578a6"
+   ],
+   "duras": 0,
+   "conservacionTodosLosDias": true,
+   "libCudaOAddonMapeado": false,
+   "contextosCudaEnNvidiaSmi": 0,
+   "segundos": 177.31402229199998,
+   "ticks": 7200
+  },
+  "digestoIdenticoV31VsV32": false,
+  "v32ReproducibleEntreCorridas": true,
+  "biseccion": {
+   "dd87bd42 (T02) día 1": "c95c6283… (= V31)",
+   "2d482cbc (T04a-1) día 1": "fb342163… (difiere de V31)",
+   "f62ddc92 (T04a-2) día 1": "fb342163… (= T04a-1)",
+   "c5683e24 (T04b) día 1": "fb342163… (= T04a-1)"
+  },
+  "causa": "T04a-1 cambia deliberadamente la fase del paso material de cada página (hash → retícula faseDePagina) y conserva el último paso previsto en las cesiones; T04a-2 y T04b conservan paridad bit a bit con T04a-1."
+ },
+ "puertaVisualV30": {
+  "servidor": "dist del worktree, CARTA_TAPE=1 NODE_ENV=production, puerto 3492, CARTA_DATA_DIR temporal",
+  "pasa": true,
+  "fallos": [],
+  "erroresConsolaPagina": [],
+  "lienzoMovilLibrePct": 79.15,
+  "apagadoLimpio": true
+ },
+ "banco1x": {
+  "mundo": "T140400 (313 personas, 1.382 animales, 196 chunks) copia de respaldo world-20261208-1712 (sha256 gz 4ddd9518…, sqlite a993c89e…)",
+  "metodo": "motor en proceso, 16 dueños CPU, taskset 8-15,24-31, chrt -i 0, nice 19; 60 ticks de calentamiento + 200 medidos; 5 rondas con rotación de brazos; carga de torre ≈ 8-17",
+  "nota": "las sub-fases f:F4/b:F4/f:F2 de T01 salían de instrumentación parcheada en una copia: NO las medí; se reportan eco, F2 (percibir), F3+F4 (actuar) por dueño (máx = camino crítico, suma = trabajo total)",
+  "resumen": {
+   "v31": {
+    "hzPorRonda": [
+     13.907,
+     12.345,
+     12.87,
+     13.516,
+     14.063
+    ],
+    "hzMediana": 13.515706547400862,
+    "hzMedia": 13.340190992106454,
+    "p95PasoMs": 110.60358599999745,
+    "paredMediaMs": 73.70450832999994,
+    "criticoParedMs": 73.58737651499992,
+    "criticoCpuMs": null,
+    "cpuProcesoMsPorTick": 589.304115,
+    "ecoMaxMs": 37.74624841000004,
+    "ecoSumaMs": 101.40409161000044,
+    "percibirF2MaxMs": 10.764110055000138,
+    "percibirF2SumaMs": 108.72401535000023,
+    "actuarF3F4MaxMs": 19.852435820000075,
+    "actuarF3F4SumaMs": 240.8154158600003,
+    "F3MaxMs": 9.391818725000013,
+    "F4MaxMs": 16.609219055000167,
+    "F6MaxMs": 4.226593705000132,
+    "rssPicoGiB": 2.0860328674316406,
+    "duras": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "conservacion": true,
+    "contextosCuda": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "cargaTorreMedia": 13.731,
+    "gpu": null
+   },
+   "v32off": {
+    "hzPorRonda": [
+     15.452,
+     15.179,
+     14.798,
+     14.264,
+     15.339
+    ],
+    "hzMediana": 15.179459712324888,
+    "hzMedia": 15.006621423522386,
+    "p95PasoMs": 93.68109800000093,
+    "paredMediaMs": 65.5447445549999,
+    "criticoParedMs": 65.43237966999975,
+    "criticoCpuMs": 54.72393,
+    "cpuProcesoMsPorTick": 523.092765,
+    "ecoMaxMs": 31.463193585000017,
+    "ecoSumaMs": 83.09199175000037,
+    "percibirF2MaxMs": 10.991353429999945,
+    "percibirF2SumaMs": 108.0635928800002,
+    "actuarF3F4MaxMs": 16.5427978300001,
+    "actuarF3F4SumaMs": 185.33139810999992,
+    "F3MaxMs": 9.167843365000017,
+    "F4MaxMs": 12.763130449999972,
+    "F6MaxMs": 4.273306730000013,
+    "rssPicoGiB": 2.0746841430664062,
+    "duras": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "conservacion": true,
+    "contextosCuda": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "cargaTorreMedia": 14.849,
+    "gpu": {
+     "aceptadasMediana": 0,
+     "aceptadasPorRonda": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "respaldosMediana": 0,
+     "rechazadasMediana": 0,
+     "esperasMediana": 0,
+     "subidaKiBPorTick": 0,
+     "bajadaKiBPorTick": 0,
+     "vramMiB": 0,
+     "durasGpu": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   },
+   "v32on": {
+    "hzPorRonda": [
+     14.317,
+     14.714,
+     14.475,
+     14.406,
+     14.532
+    ],
+    "hzMediana": 14.474965370760504,
+    "hzMedia": 14.488984420062014,
+    "p95PasoMs": 95.97369199999957,
+    "paredMediaMs": 68.79918248499996,
+    "criticoParedMs": 68.67410063000005,
+    "criticoCpuMs": 57.836669999999984,
+    "cpuProcesoMsPorTick": 535.8975800000001,
+    "ecoMaxMs": 34.1107234349999,
+    "ecoSumaMs": 93.0954708099997,
+    "percibirF2MaxMs": 10.912907899999954,
+    "percibirF2SumaMs": 108.95256254999984,
+    "actuarF3F4MaxMs": 16.61505624499996,
+    "actuarF3F4SumaMs": 189.36091852999948,
+    "F3MaxMs": 9.316683565000103,
+    "F4MaxMs": 13.348757550000018,
+    "F6MaxMs": 4.258978234999886,
+    "rssPicoGiB": 2.2924842834472656,
+    "duras": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "conservacion": true,
+    "contextosCuda": [
+     1,
+     1,
+     1,
+     1,
+     1
+    ],
+    "cargaTorreMedia": 14.934999999999999,
+    "gpu": {
+     "aceptadasMediana": 22759,
+     "aceptadasPorRonda": [
+      25640,
+      12363,
+      38799,
+      22759,
+      13453
+     ],
+     "respaldosMediana": 0,
+     "rechazadasMediana": 0,
+     "esperasMediana": 106,
+     "subidaKiBPorTick": 116.0925,
+     "bajadaKiBPorTick": 6.2397265625,
+     "vramMiB": 53.046875,
+     "durasGpu": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   },
+   "v32solocpu": {
+    "hzPorRonda": [
+     14.691,
+     14.848,
+     14.727,
+     14.641,
+     15.441
+    ],
+    "hzMediana": 14.72683646577503,
+    "hzMedia": 14.869487368710603,
+    "p95PasoMs": 91.66573300000164,
+    "paredMediaMs": 67.55421283000001,
+    "criticoParedMs": 67.4356260799999,
+    "criticoCpuMs": 55.81582499999997,
+    "cpuProcesoMsPorTick": 530.6173200000001,
+    "ecoMaxMs": 32.051839445,
+    "ecoSumaMs": 83.88298160499984,
+    "percibirF2MaxMs": 11.08368996999995,
+    "percibirF2SumaMs": 108.3819209149994,
+    "actuarF3F4MaxMs": 16.51111215500001,
+    "actuarF3F4SumaMs": 186.91154919500025,
+    "F3MaxMs": 9.414699249999957,
+    "F4MaxMs": 12.70472186,
+    "F6MaxMs": 4.259142165000058,
+    "rssPicoGiB": 2.104145050048828,
+    "duras": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "conservacion": true,
+    "contextosCuda": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "cargaTorreMedia": 14.99,
+    "gpu": {
+     "aceptadasMediana": 0,
+     "aceptadasPorRonda": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ],
+     "respaldosMediana": 0,
+     "rechazadasMediana": 0,
+     "esperasMediana": 0,
+     "subidaKiBPorTick": 0,
+     "bajadaKiBPorTick": 0,
+     "vramMiB": 0,
+     "durasGpu": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   }
+  },
+  "pares": {
+   "v32off_vs_v31": {
+    "ratioPorRonda": [
+     1.111,
+     1.23,
+     1.15,
+     1.055,
+     1.091
+    ],
+    "ratioMedianoDePares": 1.111123006447693,
+    "ratioDeMedianas": 1.1230977573454326
+   },
+   "v32on_vs_v31": {
+    "ratioPorRonda": [
+     1.03,
+     1.192,
+     1.125,
+     1.066,
+     1.033
+    ],
+    "ratioMedianoDePares": 1.0659077649914641,
+    "ratioDeMedianas": 1.0709736350071992
+   },
+   "v32solocpu_vs_v31": {
+    "ratioPorRonda": [
+     1.056,
+     1.203,
+     1.144,
+     1.083,
+     1.098
+    ],
+    "ratioMedianoDePares": 1.098012252632791,
+    "ratioDeMedianas": 1.0896090717955897
+   },
+   "v32on_vs_v32off": {
+    "ratioPorRonda": [
+     0.927,
+     0.969,
+     0.978,
+     1.01,
+     0.947
+    ],
+    "ratioMedianoDePares": 0.9693482034829181
+   },
+   "v32on_vs_v32solocpu": {
+    "ratioPorRonda": [
+     0.975,
+     0.991,
+     0.983,
+     0.984,
+     0.941
+    ],
+    "ratioMedianoDePares": 0.9828971350636051
+   }
+  },
+  "digestosFinalesPorRonda": {
+   "v31": [
+    "ee2c10c10d6e",
+    "c35d73d61874",
+    "a8bbf298695d",
+    "6eefab090684",
+    "b15145883c23"
+   ],
+   "v32off": [
+    "ec87670155fc",
+    "34eaee4b271e",
+    "330d85f0eaa5",
+    "846aefc11d54",
+    "bcd1d1a51fdd"
+   ],
+   "v32on": [
+    "4ffae6044d92",
+    "d7cde4a8fe02",
+    "ef6f6a8fdefe",
+    "bc7d17691d9a",
+    "debcc30441e2"
+   ],
+   "v32solocpu": [
+    "a4136bdbfe9d",
+    "e33087a2cf6c",
+    "3230c7a7ac37",
+    "d5d2d7ae5333",
+    "5302d90be42d"
+   ]
+  },
+  "lecturaDigestos": "cambian entre corridas del mismo brazo: con 16 dueños la dinámica no es reproducible bit a bit; la paridad exacta GPU↔CPU se acredita en el banco 5× y en tests/v32-percepcion-gpu-paridad"
+ },
+ "banco5xReal": {
+  "cabecera": {
+   "mundo": {
+    "chunks": 729,
+    "teselas": 186624,
+    "teselasPorChunk": 256,
+    "animalesEnMundo": 7576,
+    "personasReales": 1500,
+    "construccionMs": 12633.23985,
+    "chunksActivadosParaLlegar": 723
+   },
+   "actores": {
+    "faunaDistintaPorUid": 6000,
+    "faunaMedida": 6000,
+    "personasRealesDistintas": 1500,
+    "posicionesDistintas": 1495,
+    "nota": "fauna: filas reales del mundo sin repetir; personas: miembros reales de mundo.people (clones profundos de los fundadores con id distinto, repartidos por el territorio)"
+   },
+   "paridad": {
+    "fauna": 6000,
+    "personas": 1500,
+    "faunaIguales": true,
+    "personasIguales": true,
+    "detalle": "deepEqual de decisiones de fauna y de celda/pasos/valor/utilidad de personas"
+   },
+   "rondas": 5,
+   "repsPorRonda": 6,
+   "cpu": {
+    "medianaMs": 201.10636800000066,
+    "mediaMs": 205.0316168333333,
+    "medianaDeMedianasPorRondaMs": 209.56680300000153,
+    "porRondaMs": [
+     205.96575400000074,
+     209.56680300000153,
+     198.9193239999986,
+     224.36287599999923,
+     216.64484100000118
+    ]
+   },
+   "gpu": {
+    "medianaMs": 68.09655500000008,
+    "mediaMs": 68.5549364666663,
+    "medianaDeMedianasPorRondaMs": 67.27205499999764,
+    "porRondaMs": [
+     71.8122059999987,
+     67.27205499999764,
+     65.51463599999988,
+     64.44456400000126,
+     71.83886599999823
+    ]
+   },
+   "aceleracionMediana": 2.953253185862345,
+   "aceleracionMedia": 2.990763720319783,
+   "transferencia": {
+    "subidaKiB": 3072.6640625,
+    "bajadaKiB": 421.9375,
+    "kernelUs": 1575.131733218829,
+    "vramMiB": 98.626953125
+   },
+   "duras": 0,
+   "durasDetalle": [],
+   "conservacionAntes": true,
+   "conservacionDespues": true,
+   "respaldosGpu": 0,
+   "rechazadasGpu": 0,
+   "aceptadasGpu": 255000,
+   "cargaTorreInicio": 8.72,
+   "cargaTorreFin": 9.04
+  },
+  "variantes": {
+   "disco600_683chunks": {
+    "mundo": {
+     "chunks": 683,
+     "teselas": 174848,
+     "teselasPorChunk": 256,
+     "animalesEnMundo": 7374,
+     "personasReales": 1500,
+     "construccionMs": 12251.09327,
+     "chunksActivadosParaLlegar": 677
+    },
+    "actores": {
+     "faunaDistintaPorUid": 6000,
+     "faunaMedida": 6000,
+     "personasRealesDistintas": 1500,
+     "posicionesDistintas": 1495,
+     "nota": "fauna: filas reales del mundo sin repetir; personas: miembros reales de mundo.people (clones profundos de los fundadores con id distinto, repartidos por el territorio)"
+    },
+    "paridad": {
+     "fauna": 6000,
+     "personas": 1500,
+     "faunaIguales": true,
+     "personasIguales": true,
+     "detalle": "deepEqual de decisiones de fauna y de celda/pasos/valor/utilidad de personas"
+    },
+    "rondas": 5,
+    "repsPorRonda": 6,
+    "cpu": {
+     "medianaMs": 201.0478550000007,
+     "mediaMs": 198.27836376666704,
+     "medianaDeMedianasPorRondaMs": 197.87840900000083,
+     "porRondaMs": [
+      205.54510499999924,
+      194.66089400000055,
+      205.52461499999845,
+      197.0976010000013,
+      197.87840900000083
+     ]
+    },
+    "gpu": {
+     "medianaMs": 62.360633999996935,
+     "mediaMs": 64.33720863333298,
+     "medianaDeMedianasPorRondaMs": 60.157468999997946,
+     "porRondaMs": [
+      70.62910600000032,
+      62.360633999996935,
+      60.157468999997946,
+      59.8096149999983,
+      59.982796000000235
+     ]
+    },
+    "aceleracionMediana": 3.2239546345858283,
+    "aceleracionMedia": 3.0818614605536276,
+    "transferencia": {
+     "subidaKiB": 3074.6015625,
+     "bajadaKiB": 421.9375,
+     "kernelUs": 1552.2368023792903,
+     "vramMiB": 98.626953125
+    },
+    "duras": 2,
+    "durasDetalle": [
+     {
+      "id": "referencias.validas",
+      "gravedad": "dura",
+      "detalle": "Referencia inexistente."
+     },
+     {
+      "id": "referencias.validas",
+      "gravedad": "dura",
+      "detalle": "Referencia inexistente."
+     }
+    ],
+    "conservacionAntes": true,
+    "conservacionDespues": true,
+    "respaldosGpu": 0,
+    "rechazadasGpu": 0,
+    "aceptadasGpu": 255000,
+    "cargaTorreInicio": 9.04,
+    "cargaTorreFin": 8.96
+   },
+   "disco900_970chunks": {
+    "mundo": {
+     "chunks": 970,
+     "teselas": 248320,
+     "teselasPorChunk": 256,
+     "animalesEnMundo": 9295,
+     "personasReales": 1500,
+     "construccionMs": 16019.597466000001,
+     "chunksActivadosParaLlegar": 964
+    },
+    "actores": {
+     "faunaDistintaPorUid": 6000,
+     "faunaMedida": 6000,
+     "personasRealesDistintas": 1500,
+     "posicionesDistintas": 1494,
+     "nota": "fauna: filas reales del mundo sin repetir; personas: miembros reales de mundo.people (clones profundos de los fundadores con id distinto, repartidos por el territorio)"
+    },
+    "paridad": {
+     "fauna": 6000,
+     "personas": 1500,
+     "faunaIguales": true,
+     "personasIguales": true,
+     "detalle": "deepEqual de decisiones de fauna y de celda/pasos/valor/utilidad de personas"
+    },
+    "rondas": 5,
+    "repsPorRonda": 6,
+    "cpu": {
+     "medianaMs": 178.07268499999918,
+     "mediaMs": 175.85826273333345,
+     "medianaDeMedianasPorRondaMs": 178.07268499999918,
+     "porRondaMs": [
+      180.68110499999966,
+      187.41445999999996,
+      170.12197699999888,
+      167.86494100000345,
+      178.07268499999918
+     ]
+    },
+    "gpu": {
+     "medianaMs": 62.568648000000394,
+     "mediaMs": 63.43049126666677,
+     "medianaDeMedianasPorRondaMs": 62.568648000000394,
+     "porRondaMs": [
+      62.568648000000394,
+      69.16060100000323,
+      55.45767899999919,
+      59.448802999999316,
+      63.543798000002425
+     ]
+    },
+    "aceleracionMediana": 2.8460369640718155,
+    "aceleracionMedia": 2.7724562623046936,
+    "transferencia": {
+     "subidaKiB": 3066.7109375,
+     "bajadaKiB": 421.9375,
+     "kernelUs": 1551.614938179652,
+     "vramMiB": 130.626953125
+    },
+    "duras": 1,
+    "conservacionAntes": true,
+    "conservacionDespues": true,
+    "respaldosGpu": 0,
+    "rechazadasGpu": 0,
+    "aceptadasGpu": 255000,
+    "cargaTorreInicio": 10.08,
+    "cargaTorreFin": 8.99
+   }
+  },
+  "nota": "cifra de mundo real sembrado; NO es la del arnés banco-percepcion-v32-lotes.mts (53 actores de fuente repetidos); personas = clones profundos de los fundadores con id distinto repartidos sobre el territorio (el mundo solo tiene fundadores)"
+ },
+ "fallback": {
+  "degradacion": "v32-gpu-nativo-degradacion 17/17",
+  "respaldo": "v32-percepcion-gpu-respaldo 4/4",
+  "paridad": "v32-percepcion-gpu-paridad 8/8",
+  "umbral": "v32-percepcion-gpu-umbral 6/6",
+  "carga": "v32-gpu-nativo-carga 26/26",
+  "staging": "v32-gpu-nativo-staging 16/16"
+ },
+ "noProbado": [
+  "sub-fases f:F4 / b:F4 / f:F2 (instrumentación T01)",
+  "GPU 1 (RTX 2060, sin VRAM libre)",
+  "banco servidor completo (banco-motor-servicio.mjs) con guardado y cinta: se midió el motor en proceso",
+  "origen de las violaciones referencias.validas en las variantes de 683 y 970 chunks del 5× (hipótesis: siembra por clonación)"
+ ]
+}

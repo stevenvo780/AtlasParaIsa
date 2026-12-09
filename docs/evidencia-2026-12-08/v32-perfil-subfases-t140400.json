@@ -1,0 +1,1895 @@
+{
+ "informe": "V32 T01 — perfil por sub-fase del paso en T140400 y dimensiones para el diseño CPU/GPU",
+ "fecha": "2026-12-08",
+ "rama": "sprint/v32-perfil",
+ "base": "f752f9a1",
+ "mundo": {
+  "copia": "/tmp/v32-perfil/world.sqlite (copia de AtlasParaIsa-anexo/mundos/v30-1-20261207-1747/world.sqlite)",
+  "sha256": "bf8cbcdd8db6dab16516a20a61713e95ec141c9ec7dc2d0ecf5f46a6bff83ac3",
+  "tick": 140400,
+  "habitantes": 313,
+  "fauna": 1382,
+  "teselas": 50176,
+  "chunksResidentes": 196,
+  "chunksDescubiertos": 437,
+  "obras": 737
+ },
+ "metodo": {
+  "release": "dist/ de f752f9a1 construido en el worktree y copiado a /tmp; instrumentación parcheada en el JS de la copia (src/ intacto)",
+  "banco": "scripts/perf/banco-motor-servicio.mjs copiado a /tmp con CPUs 6-15,22-31, chrt -i 0, ionice -c3, nice 19; BANCO_CPU_SOLO=1, perfil V30 (16 dueños, CPU)",
+  "instrumentacion": "por dueño y tick: pared (performance.now) y CPU propia del hilo (/proc/thread-self/schedstat) de cada ley×gancho, cola y tramo",
+  "limites": [
+   "torre compartida (carga 32–40) y SCHED_IDLE: los ms absolutos salen ~1,5× los de V31-F3 (nice 16); comparar proporciones",
+   "una réplica por corrida; mundo irrepetible en paralelo libre",
+   "el muestreo de SAB detiene el coordinador entre ticks (E2 a 4,46 Hz): sus Hz no cuentan"
+  ]
+ },
+ "corridas": {
+  "A_pared_perfilPrincipal": {
+   "pasos": 406,
+   "segundos": 81.5,
+   "hzNetos": 4.98,
+   "cargaTorreMediana": 37.5,
+   "pasoP95MedianaMs": 286.1,
+   "faseMsMedianaEma": {
+    "F0": 1.6,
+    "eco": 61.8,
+    "percibir": 32.7,
+    "actuar": 34.6,
+    "aplicar": 31.8
+   },
+   "esperaBarreraMsMedianaEma": 36.8,
+   "ocupacionMedia": 0.459,
+   "rssMedianaMiB": 4051,
+   "guardadoMs": 765
+  },
+  "BC_cpuPorHilo": {
+   "pasos": 405,
+   "segundos": 81.5,
+   "hzNetos": 4.97,
+   "cargaTorreMediana": 31.92,
+   "pasoP95MedianaMs": 296.5,
+   "faseMsMedianaEma": {
+    "F0": 1.4,
+    "eco": 68.2,
+    "percibir": 29.9,
+    "actuar": 39.1,
+    "aplicar": 28.5
+   },
+   "esperaBarreraMsMedianaEma": 34.5,
+   "ocupacionMedia": 0.449,
+   "rssMedianaMiB": 4065,
+   "guardadoMs": 703
+  },
+  "D_perfilV8_16duenos": {
+   "pasos": 408,
+   "segundos": 77.3,
+   "hzNetos": 5.281,
+   "cargaTorreMediana": 34.22,
+   "pasoP95MedianaMs": 263.9,
+   "faseMsMedianaEma": {
+    "F0": 1.5,
+    "eco": 58.3,
+    "percibir": 30.5,
+    "actuar": 34.3,
+    "aplicar": 28.0
+   },
+   "esperaBarreraMsMedianaEma": 35.2,
+   "ocupacionMedia": 0.461,
+   "rssMedianaMiB": 4194,
+   "guardadoMs": 634
+  },
+  "E2_muestreoSAB": {
+   "pasos": 401,
+   "segundos": 89.9,
+   "hzNetos": 4.461,
+   "cargaTorreMediana": 43.48,
+   "pasoP95MedianaMs": 376.6,
+   "faseMsMedianaEma": {
+    "F0": 1.5,
+    "eco": 70.6,
+    "percibir": 31.9,
+    "actuar": 39.9,
+    "aplicar": 28.5
+   },
+   "esperaBarreraMsMedianaEma": 35.7,
+   "ocupacionMedia": 0.458,
+   "rssMedianaMiB": 3965,
+   "guardadoMs": 764
+  }
+ },
+ "pasoCpu": {
+  "caminoCriticoMs": 122.0,
+  "maxDuenoMs": 109.1,
+  "mediaDuenoMs": 58.6,
+  "caminoCriticoConEcoAlisadoMs": 85.4,
+  "tramos": {
+   "percibir (F1+eco+F2)": {
+    "maxMs": 69.3,
+    "mediaMs": 22.4,
+    "sumaDuenosMs": 359.0
+   },
+   "actuar (F3+F4)": {
+    "maxMs": 28.7,
+    "mediaMs": 21.1,
+    "sumaDuenosMs": 338.1
+   },
+   "aplicar (cola A+F5)": {
+    "maxMs": 1.9,
+    "mediaMs": 0.9,
+    "sumaDuenosMs": 14.8
+   },
+   "reunir (corte)": {
+    "maxMs": 3.2,
+    "mediaMs": 2.0,
+    "sumaDuenosMs": 32.3
+   },
+   "publicar (cola C+F6+terreno+fotograma)": {
+    "maxMs": 18.9,
+    "mediaMs": 12.1,
+    "sumaDuenosMs": 193.9
+   }
+  },
+  "cpuSumaDuenosMsPorTick": 938.1,
+  "grupos": {
+   "fauna (f:*)": 377.4,
+   "materia eco (w:eco)": 183.4,
+   "cinta y publicación (escribirFoto, publicarTerreno, publicarFilas, emigrar, enviarParte, T:5 reunir)": 203.7,
+   "personas (act:*)": 80.6,
+   "cuerpos (b:*)": 48.2,
+   "resto": 44.8
+  },
+  "ecoPicos": {
+   "fraccionDuenoTicksActivos": 0.188,
+   "mediaActivoMs": 60.9,
+   "p50ActivoMs": 53.4,
+   "maxMs": 213.5,
+   "cadenciaMateria": 60
+  },
+  "faseDelExcesoDelDuenoMasLento": {
+   "eco": 347,
+   "apl": 24,
+   "act": 24,
+   "F1": 7,
+   "F2": 6
+  },
+  "duenoMasLentoVeces": {
+   "14": 54,
+   "7": 49,
+   "15": 44,
+   "9": 32,
+   "0": 30,
+   "10": 29,
+   "13": 28,
+   "4": 25,
+   "3": 24,
+   "6": 21,
+   "1": 15,
+   "5": 15,
+   "8": 13,
+   "12": 12,
+   "2": 10,
+   "11": 7
+  },
+  "colaEsperaRunqueueMsPorTick": {
+   "T:3": 113.624,
+   "T:2": 71.688,
+   "f:F4": 69.836,
+   "T:7": 62.762,
+   "escribirFoto": 52.432,
+   "f:F2": 37.041,
+   "b:F4": 20.43,
+   "w:eco": 18.287,
+   "act:F3": 13.484,
+   "T:5": 9.237,
+   "act:F4": 4.823,
+   "publicarTerreno": 3.366
+  }
+ },
+ "pasoPared_A": {
+  "caminoCriticoMs_media": 134.83139368948693,
+  "maxDuenoMs_media": 117.14508636430335,
+  "mediaDuenoMs_media": 69.8301373404646,
+  "fases": {
+   "F1": {
+    "maxMedia": 9.482307217603697,
+    "mediaMedia": 2.1999605001527085,
+    "p95max": 25.412678000007872
+   },
+   "eco": {
+    "maxMedia": 60.74189994865479,
+    "mediaMedia": 10.442143790189522,
+    "p95max": 118.9961159999948
+   },
+   "F2": {
+    "maxMedia": 23.4091324938878,
+    "mediaMedia": 13.603728685666283,
+    "p95max": 33.155680000003485
+   },
+   "act": {
+    "maxMedia": 34.299239014669865,
+    "mediaMedia": 24.326501169162658,
+    "p95max": 46.108486999997695
+   },
+   "apl": {
+    "maxMedia": 29.856353246944376,
+    "mediaMedia": 19.25780319529344,
+    "p95max": 97.8986530000002
+   }
+  },
+  "faseDelExcesoDelMasLento": {
+   "eco": 343,
+   "apl": 30,
+   "act": 19,
+   "F1": 9,
+   "F2": 8
+  }
+ },
+ "leyes": {
+  "f:F4": {
+   "cpuSumaDuenosMsPorTick": 210.896,
+   "cpuMaxDuenoMsPorTick": 23.244,
+   "paredSumaDuenosMsPorTick": 283.573,
+   "paredMaxDuenoMsPorTick": 31.429
+  },
+  "w:eco": {
+   "cpuSumaDuenosMsPorTick": 183.442,
+   "cpuMaxDuenoMsPorTick": 61.366,
+   "paredSumaDuenosMsPorTick": 204.212,
+   "paredMaxDuenoMsPorTick": 68.235
+  },
+  "f:F2": {
+   "cpuSumaDuenosMsPorTick": 145.34,
+   "cpuMaxDuenoMsPorTick": 14.943,
+   "paredSumaDuenosMsPorTick": 185.524,
+   "paredMaxDuenoMsPorTick": 20.546
+  },
+  "escribirFoto": {
+   "cpuSumaDuenosMsPorTick": 123.959,
+   "cpuMaxDuenoMsPorTick": 12.58,
+   "paredSumaDuenosMsPorTick": 178.944,
+   "paredMaxDuenoMsPorTick": 16.979
+  },
+  "b:F4": {
+   "cpuSumaDuenosMsPorTick": 46.948,
+   "cpuMaxDuenoMsPorTick": 6.323,
+   "paredSumaDuenosMsPorTick": 68.647,
+   "paredMaxDuenoMsPorTick": 12.962
+  },
+  "act:F3": {
+   "cpuSumaDuenosMsPorTick": 45.299,
+   "cpuMaxDuenoMsPorTick": 7.879,
+   "paredSumaDuenosMsPorTick": 62.819,
+   "paredMaxDuenoMsPorTick": 13.578
+  },
+  "publicarTerreno": {
+   "cpuSumaDuenosMsPorTick": 42.246,
+   "cpuMaxDuenoMsPorTick": 4.601,
+   "paredSumaDuenosMsPorTick": 46.175,
+   "paredMaxDuenoMsPorTick": 5.968
+  },
+  "act:F4": {
+   "cpuSumaDuenosMsPorTick": 20.779,
+   "cpuMaxDuenoMsPorTick": 3.135,
+   "paredSumaDuenosMsPorTick": 26.443,
+   "paredMaxDuenoMsPorTick": 5.587
+  },
+  "act:F2": {
+   "cpuSumaDuenosMsPorTick": 13.726,
+   "cpuMaxDuenoMsPorTick": 2.126,
+   "paredSumaDuenosMsPorTick": 17.444,
+   "paredMaxDuenoMsPorTick": 3.983
+  },
+  "f:F6": {
+   "cpuSumaDuenosMsPorTick": 10.679,
+   "cpuMaxDuenoMsPorTick": 1.495,
+   "paredSumaDuenosMsPorTick": 15.167,
+   "paredMaxDuenoMsPorTick": 3.073
+  },
+  "adoptarMigrantes": {
+   "cpuSumaDuenosMsPorTick": 8.051,
+   "cpuMaxDuenoMsPorTick": 4.32,
+   "paredSumaDuenosMsPorTick": 12.336,
+   "paredMaxDuenoMsPorTick": 5.427
+  },
+  "f:F3": {
+   "cpuSumaDuenosMsPorTick": 7.243,
+   "cpuMaxDuenoMsPorTick": 1.293,
+   "paredSumaDuenosMsPorTick": 15.945,
+   "paredMaxDuenoMsPorTick": 3.333
+  },
+  "s:F5": {
+   "cpuSumaDuenosMsPorTick": 4.295,
+   "cpuMaxDuenoMsPorTick": 1.047,
+   "paredSumaDuenosMsPorTick": 4.867,
+   "paredMaxDuenoMsPorTick": 0.696
+  },
+  "emigrar": {
+   "cpuSumaDuenosMsPorTick": 3.687,
+   "cpuMaxDuenoMsPorTick": 1.163,
+   "paredSumaDuenosMsPorTick": 4.353,
+   "paredMaxDuenoMsPorTick": 0.979
+  },
+  "n:F5": {
+   "cpuSumaDuenosMsPorTick": 3.498,
+   "cpuMaxDuenoMsPorTick": 0.954,
+   "paredSumaDuenosMsPorTick": 4.034,
+   "paredMaxDuenoMsPorTick": 0.677
+  },
+  "t2:F4": {
+   "cpuSumaDuenosMsPorTick": 3.297,
+   "cpuMaxDuenoMsPorTick": 0.87,
+   "paredSumaDuenosMsPorTick": 4.13,
+   "paredMaxDuenoMsPorTick": 1.036
+  },
+  "f:F5": {
+   "cpuSumaDuenosMsPorTick": 2.45,
+   "cpuMaxDuenoMsPorTick": 0.829,
+   "paredSumaDuenosMsPorTick": 3.813,
+   "paredMaxDuenoMsPorTick": 0.684
+  },
+  "advancePopulation": {
+   "cpuSumaDuenosMsPorTick": 2.433,
+   "cpuMaxDuenoMsPorTick": 0.779,
+   "paredSumaDuenosMsPorTick": 5.97,
+   "paredMaxDuenoMsPorTick": 1.175
+  },
+  "trueque:F6": {
+   "cpuSumaDuenosMsPorTick": 1.991,
+   "cpuMaxDuenoMsPorTick": 0.9,
+   "paredSumaDuenosMsPorTick": 2.625,
+   "paredMaxDuenoMsPorTick": 0.681
+  },
+  "n:F6": {
+   "cpuSumaDuenosMsPorTick": 1.243,
+   "cpuMaxDuenoMsPorTick": 0.726,
+   "paredSumaDuenosMsPorTick": 1.653,
+   "paredMaxDuenoMsPorTick": 0.381
+  },
+  "t1:F6": {
+   "cpuSumaDuenosMsPorTick": 1.225,
+   "cpuMaxDuenoMsPorTick": 0.728,
+   "paredSumaDuenosMsPorTick": 1.75,
+   "paredMaxDuenoMsPorTick": 0.518
+  },
+  "b:F6": {
+   "cpuSumaDuenosMsPorTick": 1.207,
+   "cpuMaxDuenoMsPorTick": 0.457,
+   "paredSumaDuenosMsPorTick": 3.466,
+   "paredMaxDuenoMsPorTick": 0.841
+  },
+  "cola:B": {
+   "cpuSumaDuenosMsPorTick": 0.841,
+   "cpuMaxDuenoMsPorTick": 0.474,
+   "paredSumaDuenosMsPorTick": 2.407,
+   "paredMaxDuenoMsPorTick": 0.92
+  },
+  "enviarParte": {
+   "cpuSumaDuenosMsPorTick": 0.82,
+   "cpuMaxDuenoMsPorTick": 0.582,
+   "paredSumaDuenosMsPorTick": 1.057,
+   "paredMaxDuenoMsPorTick": 0.241
+  },
+  "act:F6": {
+   "cpuSumaDuenosMsPorTick": 0.757,
+   "cpuMaxDuenoMsPorTick": 0.523,
+   "paredSumaDuenosMsPorTick": 1.051,
+   "paredMaxDuenoMsPorTick": 0.242
+  },
+  "f:F1": {
+   "cpuSumaDuenosMsPorTick": 0.748,
+   "cpuMaxDuenoMsPorTick": 0.503,
+   "paredSumaDuenosMsPorTick": 1.725,
+   "paredMaxDuenoMsPorTick": 0.548
+  },
+  "publicarFilas": {
+   "cpuSumaDuenosMsPorTick": 0.681,
+   "cpuMaxDuenoMsPorTick": 0.341,
+   "paredSumaDuenosMsPorTick": 2.881,
+   "paredMaxDuenoMsPorTick": 0.926
+  },
+  "cola:A": {
+   "cpuSumaDuenosMsPorTick": 0.473,
+   "cpuMaxDuenoMsPorTick": 0.237,
+   "paredSumaDuenosMsPorTick": 2.53,
+   "paredMaxDuenoMsPorTick": 0.571
+  },
+  "cola:C": {
+   "cpuSumaDuenosMsPorTick": 0.388,
+   "cpuMaxDuenoMsPorTick": 0.191,
+   "paredSumaDuenosMsPorTick": 2.787,
+   "paredMaxDuenoMsPorTick": 0.87
+  },
+  "m5:F4": {
+   "cpuSumaDuenosMsPorTick": 0.36,
+   "cpuMaxDuenoMsPorTick": 0.303,
+   "paredSumaDuenosMsPorTick": 0.607,
+   "paredMaxDuenoMsPorTick": 0.21
+  },
+  "s:F1": {
+   "cpuSumaDuenosMsPorTick": 0.333,
+   "cpuMaxDuenoMsPorTick": 0.265,
+   "paredSumaDuenosMsPorTick": 0.829,
+   "paredMaxDuenoMsPorTick": 0.225
+  }
+ },
+ "funciones": {
+  "nota": "Perfil V8 de los 16 dueños (corrida D, --cpu-prof 2 ms). Nombres con fichero:línea del JS compilado en dist/, no del .ts. Porcentajes sobre el tiempo de muestras de cada sub-fase.",
+  "gancho:eco@ley-mundo.js": {
+   "muestrasMs": 64524,
+   "inclusivaPct": [
+    [
+     "eco@world/materia/ley-mundo.js:427",
+     100.0
+    ],
+    [
+     "vivir@world/materia/mundo.js:1237",
+     54.2
+    ],
+    [
+     "moverParte@world/materia/arena.js:969",
+     48.1
+    ],
+    [
+     "crecer@world/materia/mundo.js:1269",
+     37.7
+    ],
+    [
+     "pasarAntes@world/materia/mundo.js:1172",
+     34.6
+    ],
+    [
+     "pasarDespues@world/materia/mundo.js:1192",
+     33.5
+    ],
+    [
+     "transferir@world/materia/arena.js:839",
+     31.3
+    ],
+    [
+     "pasoLote@world/materia/paso.js:584",
+     29.4
+    ],
+    [
+     "quimicaSuelos@world/materia/ley-mundo.js:549",
+     28.7
+    ],
+    [
+     "quimicaSuelos@world/materia/mundo.js:1178",
+     28.7
+    ],
+    [
+     "copiar@world/materia/copiar.js:89",
+     27.8
+    ],
+    [
+     "pase@world/materia/paso.js:654",
+     26.2
+    ],
+    [
+     "escribirFisico@world/materia/arena.js:774",
+     20.9
+    ],
+    [
+     "contenidoFisico@world/materia/arena.js:580",
+     20.4
+    ]
+   ],
+   "propiaPct": [
+    [
+     "contenidoFisico@world/materia/arena.js:580",
+     20.0
+    ],
+    [
+     "escribirFisico@world/materia/arena.js:774",
+     16.2
+    ],
+    [
+     "cuantos@world/materia/arena.js:667",
+     7.5
+    ],
+    [
+     "enlazarExtra@world/materia/arena.js:826",
+     4.7
+    ],
+    [
+     "pase@world/materia/paso.js:654",
+     4.6
+    ],
+    [
+     "reservarEn@world/materia/arena.js:759",
+     4.0
+    ],
+    [
+     "duenoDe@world/materia/arena.js:267",
+     3.9
+    ],
+    [
+     "especies@world/materia/arena.js:612",
+     3.4
+    ],
+    [
+     "reaccion@world/materia/servicio.js:183",
+     2.4
+    ],
+    [
+     "reservar@world/materia/arena.js:746",
+     2.1
+    ]
+   ]
+  },
+  "gancho:F2@ley-fauna.js": {
+   "muestrasMs": 77166,
+   "inclusivaPct": [
+    [
+     "F2@world/ley-fauna.js:1080",
+     100.0
+    ],
+    [
+     "percibir@world/ley-fauna.js:346",
+     82.7
+    ],
+    [
+     "aguaVecina@world/ley-fauna.js:289",
+     25.6
+    ],
+    [
+     "cercanos@world/motor/vecinos.js:152",
+     16.1
+    ],
+    [
+     "consultar@world/motor/vecinos.js:93",
+     15.7
+    ],
+    [
+     "propia@world/ley-fauna.js:78",
+     13.7
+    ],
+    [
+     "aguaPotable@world/ley-fauna.js:278",
+     11.1
+    ],
+    [
+     "celda@world/decision/terreno-percepcion.js:75",
+     10.9
+    ],
+    [
+     "prepararYo@world/ley-fauna.js:447",
+     9.9
+    ],
+    [
+     "(anon)@world/ley-fauna.js:354",
+     8.5
+    ],
+    [
+     "energiaCarrona@world/ley-fauna.js:317",
+     7.0
+    ],
+    [
+     "(anon)@world/motor/coordinador.js:573",
+     5.9
+    ],
+    [
+     "pastoEn@world/ley-fauna.js:316",
+     5.6
+    ],
+    [
+     "vista@world/materia/arena.js:1081",
+     4.8
+    ]
+   ],
+   "propiaPct": [
+    [
+     "percibir@world/ley-fauna.js:346",
+     14.8
+    ],
+    [
+     "propia@world/ley-fauna.js:78",
+     12.1
+    ],
+    [
+     "aguaVecina@world/ley-fauna.js:289",
+     11.2
+    ],
+    [
+     "celda@world/decision/terreno-percepcion.js:75",
+     7.2
+    ],
+    [
+     "(anon)@world/ley-fauna.js:354",
+     6.3
+    ],
+    [
+     "pastoEn@world/ley-fauna.js:316",
+     5.6
+    ],
+    [
+     "consultar@world/motor/vecinos.js:93",
+     5.1
+    ],
+    [
+     "paginaIndexada@world/soa/terreno.js:114",
+     2.7
+    ],
+    [
+     "lotes@world/materia/arena.js:526",
+     2.6
+    ],
+    [
+     "leerVista@world/materia/arena.js:1093",
+     2.5
+    ]
+   ]
+  },
+  "gancho:F4@ley-fauna.js": {
+   "muestrasMs": 86708,
+   "inclusivaPct": [
+    [
+     "F4@world/ley-fauna.js:1116",
+     100.0
+    ],
+    [
+     "actuar@world/ley-fauna.js:703",
+     87.3
+    ],
+    [
+     "metabolizar@world/materia/cuerpo.js:509",
+     74.5
+    ],
+    [
+     "moverParte@world/materia/arena.js:969",
+     39.0
+    ],
+    [
+     "transferir@world/materia/arena.js:839",
+     31.2
+    ],
+    [
+     "excretar@world/materia/cuerpo.js:829",
+     30.3
+    ],
+    [
+     "contenidoFisico@world/materia/arena.js:580",
+     14.7
+    ],
+    [
+     "pasoLote@world/materia/paso.js:584",
+     13.8
+    ],
+    [
+     "escribirFisico@world/materia/arena.js:774",
+     13.6
+    ],
+    [
+     "pase@world/materia/paso.js:654",
+     12.6
+    ],
+    [
+     "alimentarse@world/ley-fauna.js:767",
+     8.2
+    ],
+    [
+     "especies@world/materia/arena.js:612",
+     8.1
+    ],
+    [
+     "leer@world/materia/cuerpo.js:81",
+     7.4
+    ],
+    [
+     "regularCalorFauna@world/materia/cuerpo.js:778",
+     6.3
+    ]
+   ],
+   "propiaPct": [
+    [
+     "contenidoFisico@world/materia/arena.js:580",
+     14.6
+    ],
+    [
+     "escribirFisico@world/materia/arena.js:774",
+     10.2
+    ],
+    [
+     "especies@world/materia/arena.js:612",
+     6.7
+    ],
+    [
+     "enlazarExtra@world/materia/arena.js:826",
+     3.3
+    ],
+    [
+     "pase@world/materia/paso.js:654",
+     3.1
+    ],
+    [
+     "duenoDe@world/materia/arena.js:267",
+     3.1
+    ],
+    [
+     "reservarEn@world/materia/arena.js:759",
+     3.0
+    ],
+    [
+     "cuantos@world/materia/arena.js:667",
+     2.6
+    ],
+    [
+     "actuar@world/ley-fauna.js:703",
+     2.3
+    ],
+    [
+     "extensiones@world/materia/paso.js:233",
+     2.3
+    ]
+   ]
+  },
+  "tramo:escribirFoto@contexto.js": {
+   "muestrasMs": 71287,
+   "inclusivaPct": [
+    [
+     "escribirFoto@world/motor/contexto.js:858",
+     100.0
+    ],
+    [
+     "emitir@world/motor/fotograma-dueno.js:357",
+     80.8
+    ],
+    [
+     "#resumenDueno@world/motor/fotograma-dueno.js:673",
+     38.1
+    ],
+    [
+     "proyectarMundoV23@world/proyeccion.js:45",
+     34.6
+    ],
+    [
+     "mundo@world/materia/proceso.js:297",
+     22.2
+    ],
+    [
+     "proyectarLotes@world/materia/proceso.js:508",
+     21.7
+    ],
+    [
+     "escribirFotograma@world/motor/fotograma.js:77",
+     15.6
+    ],
+    [
+     "lotes@world/materia/arena.js:526",
+     13.7
+    ],
+    [
+     "vista@world/materia/arena.js:1081",
+     11.4
+    ],
+    [
+     "leerVista@world/materia/arena.js:1093",
+     11.0
+    ],
+    [
+     "serialize@node:v8:420",
+     10.8
+    ],
+    [
+     "objetosDeCelda@world/materia/proceso.js:213",
+     10.8
+    ],
+    [
+     "(anon)@world/motor/coordinador.js:573",
+     7.6
+    ],
+    [
+     "lotesDeRoles@world/materia/tipos.js:78",
+     6.2
+    ]
+   ],
+   "propiaPct": [
+    [
+     "lotes@world/materia/arena.js:526",
+     10.8
+    ],
+    [
+     "serialize@node:v8:420",
+     10.2
+    ],
+    [
+     "emitir@world/motor/fotograma-dueno.js:357",
+     9.5
+    ],
+    [
+     "escribirFotograma@world/motor/fotograma.js:77",
+     5.3
+    ],
+    [
+     "lotesPorRol@world/materia/arena.js:487",
+     4.7
+    ],
+    [
+     "n@shared/tecnica-visible.js:2",
+     4.3
+    ],
+    [
+     "leerVista@world/materia/arena.js:1093",
+     3.9
+    ],
+    [
+     "activo@world/materia/arena.js:271",
+     3.3
+    ],
+    [
+     "objetosDeCelda@world/materia/proceso.js:213",
+     3.1
+    ],
+    [
+     "contenidoFisico@world/materia/arena.js:580",
+     3.0
+    ]
+   ]
+  },
+  "gancho:F3@ley-actuar.js": {
+   "muestrasMs": 26927,
+   "inclusivaPct": [
+    [
+     "F3@world/actuar/ley-actuar.js:64",
+     100.0
+    ],
+    [
+     "(anon)@world/actuar/ley-actuar.js:69",
+     99.2
+    ],
+    [
+     "conResumenTruequeF3@world/actuar/recursos.js:631",
+     98.9
+    ],
+    [
+     "elegirPersona@world/actuar/cuerpo.js:44",
+     94.8
+    ],
+    [
+     "choose@world/decision/personas.js:73",
+     81.9
+    ],
+    [
+     "comidaEnCelda@world/actuar/recursos.js:177",
+     14.5
+    ],
+    [
+     "filtrarCerca@world/indice-puntos.js:220",
+     8.7
+    ],
+    [
+     "lotes@world/materia/arena.js:526",
+     7.8
+    ],
+    [
+     "listarCadaveres@world/actuar/recursos.js:170",
+     7.7
+    ],
+    [
+     "obraCercana@world/inventions.js:1140",
+     7.0
+    ],
+    [
+     "(anon)@world/motor/coordinador.js:573",
+     7.0
+    ],
+    [
+     "aguaLibre@world/decision/personas.js:175",
+     6.6
+    ],
+    [
+     "aguaMaterialDisponible@world/inventions.js:1786",
+     6.3
+    ],
+    [
+     "cooperationOpportunity@world/society.js:790",
+     6.2
+    ]
+   ],
+   "propiaPct": [
+    [
+     "choose@world/decision/personas.js:73",
+     11.4
+    ],
+    [
+     "elegirPersona@world/actuar/cuerpo.js:44",
+     8.5
+    ],
+    [
+     "lotes@world/materia/arena.js:526",
+     5.1
+    ],
+    [
+     "especies@world/materia/arena.js:612",
+     3.6
+    ],
+    [
+     "filtrarCerca@world/indice-puntos.js:220",
+     3.5
+    ],
+    [
+     "refPublicada@world/soa/organismos.js:182",
+     3.4
+    ],
+    [
+     "activo@world/materia/arena.js:271",
+     2.2
+    ],
+    [
+     "(anon)@world/actuar/ley-actuar.js:69",
+     2.1
+    ],
+    [
+     "teselaAjena@world/actuar/frontera.js:38",
+     2.1
+    ],
+    [
+     "(anon)@world/inventions.js:1142",
+     1.8
+    ]
+   ]
+  },
+  "gancho:F4@cuerpo.js": {
+   "muestrasMs": 21935,
+   "inclusivaPct": [
+    [
+     "F4@world/materia/cuerpo.js:1451",
+     100.0
+    ],
+    [
+     "metabolizar@world/materia/cuerpo.js:509",
+     88.3
+    ],
+    [
+     "moverParte@world/materia/arena.js:969",
+     38.7
+    ],
+    [
+     "excretar@world/materia/cuerpo.js:829",
+     32.7
+    ],
+    [
+     "transferir@world/materia/arena.js:839",
+     28.9
+    ],
+    [
+     "pasoLote@world/materia/paso.js:584",
+     23.8
+    ],
+    [
+     "pase@world/materia/paso.js:654",
+     21.2
+    ],
+    [
+     "contenidoFisico@world/materia/arena.js:580",
+     15.7
+    ],
+    [
+     "escribirFisico@world/materia/arena.js:774",
+     13.4
+    ],
+    [
+     "absorber@world/materia/cuerpo.js:622",
+     10.0
+    ],
+    [
+     "termorregular@world/materia/cuerpo.js:739",
+     8.4
+    ],
+    [
+     "reaccion@world/materia/servicio.js:183",
+     8.3
+    ],
+    [
+     "especies@world/materia/arena.js:612",
+     7.2
+    ],
+    [
+     "(anon)@world/motor/coordinador.js:573",
+     6.8
+    ]
+   ],
+   "propiaPct": [
+    [
+     "contenidoFisico@world/materia/arena.js:580",
+     15.4
+    ],
+    [
+     "escribirFisico@world/materia/arena.js:774",
+     10.3
+    ],
+    [
+     "especies@world/materia/arena.js:612",
+     6.6
+    ],
+    [
+     "pase@world/materia/paso.js:654",
+     5.0
+    ],
+    [
+     "cuantos@world/materia/arena.js:667",
+     3.3
+    ],
+    [
+     "reservarEn@world/materia/arena.js:759",
+     3.2
+    ],
+    [
+     "enlazarExtra@world/materia/arena.js:826",
+     3.1
+    ],
+    [
+     "duenoDe@world/materia/arena.js:267",
+     2.6
+    ],
+    [
+     "reaccion@world/materia/servicio.js:183",
+     2.2
+    ],
+    [
+     "metabolizar@world/materia/cuerpo.js:509",
+     1.8
+    ]
+   ]
+  },
+  "tramo:publicarTerreno@contexto.js": {
+   "muestrasMs": 19356,
+   "inclusivaPct": [
+    [
+     "publicarTerreno@world/motor/contexto.js:852",
+     100.0
+    ],
+    [
+     "sincronizarPagina@world/decision/terreno-percepcion.js:244",
+     99.6
+    ],
+    [
+     "#sincronizar@world/decision/terreno-percepcion.js:283",
+     91.6
+    ],
+    [
+     "(anon)@world/motor/coordinador.js:573",
+     10.0
+    ],
+    [
+     "#leer@world/decision/terreno-percepcion.js:318",
+     2.3
+    ],
+    [
+     "blocks@world/tile-index.js:326",
+     2.0
+    ],
+    [
+     "tileLookup@world/tile-index.js:316",
+     0.1
+    ],
+    [
+     "distinto@world/decision/terreno-percepcion.js:10",
+     0.1
+    ],
+    [
+     "marcar@world/soa/terreno.js:143",
+     0.1
+    ],
+    [
+     "#reservar@world/decision/terreno-percepcion.js:263",
+     0.0
+    ],
+    [
+     "marcar@world/soa/terreno.js:169",
+     0.0
+    ],
+    [
+     "comprobarDueno@world/soa/terreno.js:175",
+     0.0
+    ],
+    [
+     "residentFastAccess@world/soa/terreno.js:445",
+     0.0
+    ],
+    [
+     "get terrenoPercibido@world/motor/contexto.js:199",
+     0.0
+    ]
+   ],
+   "propiaPct": [
+    [
+     "#sincronizar@world/decision/terreno-percepcion.js:283",
+     87.3
+    ],
+    [
+     "sincronizarPagina@world/decision/terreno-percepcion.js:244",
+     8.0
+    ],
+    [
+     "#leer@world/decision/terreno-percepcion.js:318",
+     2.3
+    ],
+    [
+     "blocks@world/tile-index.js:326",
+     2.0
+    ],
+    [
+     "publicarTerreno@world/motor/contexto.js:852",
+     0.2
+    ],
+    [
+     "tileLookup@world/tile-index.js:316",
+     0.1
+    ],
+    [
+     "distinto@world/decision/terreno-percepcion.js:10",
+     0.1
+    ],
+    [
+     "#reservar@world/decision/terreno-percepcion.js:263",
+     0.0
+    ],
+    [
+     "comprobarDueno@world/soa/terreno.js:175",
+     0.0
+    ],
+    [
+     "residentFastAccess@world/soa/terreno.js:445",
+     0.0
+    ]
+   ]
+  },
+  "tramo:publicarCorte@dueno-worker.js": {
+   "muestrasMs": 27609,
+   "inclusivaPct": [
+    [
+     "publicarCorte@world/motor/dueno-worker.js:110",
+     100.0
+    ],
+    [
+     "enviarParteCorte@world/motor/mensajes-corte.js:129",
+     100.0
+    ],
+    [
+     "parteCorteDeConVistas@world/motor/reunir.js:21",
+     70.5
+    ],
+    [
+     "capturarVistasV23@world/proyeccion.js:101",
+     70.4
+    ],
+    [
+     "proyectarMundoV23@world/proyeccion.js:45",
+     43.2
+    ],
+    [
+     "(anon)@world/proyeccion.js:132",
+     20.1
+    ],
+    [
+     "serialize@node:v8:420",
+     16.8
+    ],
+    [
+     "mundo@world/materia/proceso.js:297",
+     16.7
+    ],
+    [
+     "proyectarLotes@world/materia/proceso.js:508",
+     16.5
+    ],
+    [
+     "proyectarMundo@world/materia/ley-mundo.js:734",
+     15.3
+    ],
+    [
+     "panel@world/materia/ley-mundo.js:1155",
+     15.1
+    ],
+    [
+     "lotes@world/materia/arena.js:526",
+     10.9
+    ],
+    [
+     "balance@world/materia/ley-mundo.js:1112",
+     10.7
+    ],
+    [
+     "saldoDe@world/materia/ley-mundo.js:1111",
+     10.7
+    ]
+   ],
+   "propiaPct": [
+    [
+     "serialize@node:v8:420",
+     16.8
+    ],
+    [
+     "lotes@world/materia/arena.js:526",
+     8.2
+    ],
+    [
+     "duenoDe@world/materia/arena.js:267",
+     5.5
+    ],
+    [
+     "lotesPorRol@world/materia/arena.js:487",
+     4.5
+    ],
+    [
+     "visitar@world/motor/personas-corte.js:84",
+     4.5
+    ],
+    [
+     "activo@world/materia/arena.js:271",
+     3.3
+    ],
+    [
+     "(anon)@world/proyeccion.js:132",
+     3.3
+    ],
+    [
+     "lotesEnObra@world/materia/piezas.js:68",
+     2.6
+    ],
+    [
+     "projectTile@world/proyeccion.js:215",
+     2.6
+    ],
+    [
+     "leerVista@world/materia/arena.js:1093",
+     2.3
+    ]
+   ]
+  },
+  "gancho:F2@ley-actuar.js": {
+   "muestrasMs": 7176,
+   "inclusivaPct": [
+    [
+     "F2@world/actuar/ley-actuar.js:51",
+     100.0
+    ],
+    [
+     "percibir@world/decision/percepcion.js:504",
+     95.1
+    ],
+    [
+     "#percibir@world/decision/percepcion.js:516",
+     93.6
+    ],
+    [
+     "capturar@world/decision/percepcion.js:396",
+     51.9
+    ],
+    [
+     "capturarDisco@world/decision/terreno-percepcion.js:119",
+     48.3
+    ],
+    [
+     "#sincronizar@world/decision/terreno-percepcion.js:283",
+     43.4
+    ],
+    [
+     "lanzar@world/decision/percepcion.js:354",
+     24.3
+    ],
+    [
+     "percibirLote@world/decision/percepcion.js:248",
+     23.3
+    ],
+    [
+     "percibirActor@world/decision/percepcion.js:203",
+     18.4
+    ],
+    [
+     "(anon)@world/actuar/ley-actuar.js:56",
+     15.3
+    ],
+    [
+     "prepararCerebros@world/decision/politica-persona.js:40",
+     15.1
+    ],
+    [
+     "cumple@world/decision/percepcion.js:40",
+     9.9
+    ],
+    [
+     "localPolicyObservation@world/decision/politica-persona.js:27",
+     9.8
+    ],
+    [
+     "(anon)@world/motor/coordinador.js:573",
+     4.4
+    ]
+   ],
+   "propiaPct": [
+    [
+     "#sincronizar@world/decision/terreno-percepcion.js:283",
+     39.3
+    ],
+    [
+     "cumple@world/decision/percepcion.js:40",
+     9.9
+    ],
+    [
+     "capturarDisco@world/decision/terreno-percepcion.js:119",
+     4.6
+    ],
+    [
+     "percibirActor@world/decision/percepcion.js:203",
+     4.1
+    ],
+    [
+     "computeLocalPolicyObservation@world/politica-obs.js:148",
+     2.8
+    ],
+    [
+     "F2@world/actuar/ley-actuar.js:51",
+     2.8
+    ],
+    [
+     "#leer@world/decision/terreno-percepcion.js:318",
+     2.6
+    ],
+    [
+     "actualizarPesos@world/decision/percepcion.js:421",
+     2.2
+    ],
+    [
+     "(anon)@world/decision/percepcion.js:181",
+     2.0
+    ],
+    [
+     "localPolicyObservation@world/decision/politica-persona.js:27",
+     1.8
+    ]
+   ]
+  },
+  "gancho:F4@ley-actuar.js": {
+   "muestrasMs": 10023,
+   "inclusivaPct": [
+    [
+     "F4@world/actuar/ley-actuar.js:82",
+     100.0
+    ],
+    [
+     "(anon)@world/actuar/ley-actuar.js:87",
+     88.1
+    ],
+    [
+     "actuarPersona@world/actuar/cuerpo.js:86",
+     84.3
+    ],
+    [
+     "eat@world/actuar/recursos.js:31",
+     30.4
+    ],
+    [
+     "comerConCuerpo@world/actuar/recursos.js:249",
+     29.2
+    ],
+    [
+     "trabajarTecnica@world/technology.js:1666",
+     19.1
+    ],
+    [
+     "craftTechnology@world/technology.js:1101",
+     19.1
+    ],
+    [
+     "avanzarProcesoCon@world/materia/proceso.js:326",
+     14.4
+    ],
+    [
+     "ingerirSelecto@world/materia/cuerpo.js:1088",
+     12.0
+    ],
+    [
+     "trasladarAlimento@world/materia/cuerpo.js:1094",
+     12.0
+    ],
+    [
+     "unirPaso@world/materia/proceso.js:388",
+     11.8
+    ],
+    [
+     "move@world/actuar/mover.js:165",
+     10.6
+    ],
+    [
+     "especies@world/materia/arena.js:612",
+     8.6
+    ],
+    [
+     "comerEnCelda@world/materia/cuerpo.js:1153",
+     8.5
+    ]
+   ],
+   "propiaPct": [
+    [
+     "especies@world/materia/arena.js:612",
+     7.4
+    ],
+    [
+     "actuarPersona@world/actuar/cuerpo.js:86",
+     5.4
+    ],
+    [
+     "contenidoFisico@world/materia/arena.js:580",
+     4.5
+    ],
+    [
+     "(anon)@world/actuar/ley-actuar.js:87",
+     3.4
+    ],
+    [
+     "lotes@world/materia/arena.js:526",
+     3.2
+    ],
+    [
+     "escribirFisico@world/materia/arena.js:774",
+     2.9
+    ],
+    [
+     "refPublicada@world/soa/organismos.js:182",
+     2.2
+    ],
+    [
+     "activo@world/materia/arena.js:271",
+     2.1
+    ],
+    [
+     "leerVista@world/materia/arena.js:1093",
+     2.1
+    ],
+    [
+     "comerConCuerpo@world/actuar/recursos.js:249",
+     1.8
+    ]
+   ]
+  }
+ },
+ "memoriaCompartida": {
+  "muestras": 16,
+  "cadaTicks": 25,
+  "totalSabMiB_ultima": 295.6,
+  "nSab": 261,
+  "inventarioMiB": [
+   [
+    "campo:materia.lotes",
+    119.21,
+    1
+   ],
+   [
+    "server/sim-worker.js:495:85 < Function.from (<anonymous>",
+    63.05,
+    16
+   ],
+   [
+    "crearSAB world/soa/arena.js:9:12 < crearCola world/motor/buzon.js:29:16",
+    35.65,
+    65
+   ],
+   [
+    "campo:materia.cant",
+    17.87,
+    1
+   ],
+   [
+    "crearSAB world/soa/arena.js:9:12 < new PageArena world/soa/arena.js:45:44",
+    12.91,
+    3
+   ],
+   [
+    "campo:materia.siguiente",
+    12.91,
+    2
+   ],
+   [
+    "campo:materia.esp",
+    8.93,
+    1
+   ],
+   [
+    "campo:materia.celda",
+    7.95,
+    1
+   ],
+   [
+    "crearSAB world/soa/arena.js:9:12 < crearCola world/motor/buzon.js:30:32",
+    4.46,
+    65
+   ],
+   [
+    "campo:materia.dueno",
+    3.97,
+    1
+   ],
+   [
+    "campo:terreno",
+    1.11,
+    1
+   ],
+   [
+    "campo:comida",
+    1.11,
+    1
+   ],
+   [
+    "campo:aguaPotable",
+    1.11,
+    1
+   ],
+   [
+    "campo:madera",
+    1.11,
+    1
+   ],
+   [
+    "campo:piedra",
+    1.11,
+    1
+   ],
+   [
+    "campo:humedad",
+    1.11,
+    1
+   ],
+   [
+    "campo:vegetacion",
+    1.11,
+    1
+   ],
+   [
+    "campo:materia.primero",
+    0.55,
+    1
+   ],
+   [
+    "createBarrier world/paralelo/barrera.js:42:33 < new HilosPersistentes world/paralelo/piscina.js:177:25",
+    0.25,
+    1
+   ],
+   [
+    "crearSAB world/soa/arena.js:9:12 < new RegistroContenido world/motor/registro.js:39:35",
+    0.07,
+    2
+   ]
+  ],
+  "sucioPorTick": {
+   "pag4KiB_media": 4524,
+   "KiB_en_paginas4KiB_media": 18096,
+   "KiB_en_lineas64B_media": 2082,
+   "KiB_en_lineas64B_p95": 3482,
+   "porCampo_KiB64B": [
+    [
+     "campo:materia.lotes",
+     723.1,
+     2494
+    ],
+    [
+     "campo:materia.cant",
+     489.5,
+     813
+    ],
+    [
+     "server/sim-worker.js:495:85 < Function.from (<anonymous>",
+     232.4,
+     59
+    ],
+    [
+     "campo:materia.esp",
+     170.1,
+     320
+    ],
+    [
+     "crearSAB world/soa/arena.js:9:12 < crearCola world/motor/buzon.js:29:16",
+     154.7,
+     77
+    ],
+    [
+     "campo:materia.siguiente",
+     152.5,
+     332
+    ],
+    [
+     "crearSAB world/soa/arena.js:9:12 < new PageArena world/soa/arena.js:45:44",
+     100.1,
+     264
+    ],
+    [
+     "campo:materia.dueno",
+     13.0,
+     69
+    ],
+    [
+     "campo:humedad",
+     9.9,
+     11
+    ],
+    [
+     "campo:madera",
+     8.2,
+     9
+    ],
+    [
+     "campo:comida",
+     7.8,
+     9
+    ],
+    [
+     "campo:vegetacion",
+     7.0,
+     10
+    ],
+    [
+     "crearSAB world/soa/arena.js:9:12 < crearCola world/motor/buzon.js:30:32",
+     3.6,
+     22
+    ],
+    [
+     "campo:aguaPotable",
+     2.4,
+     7
+    ],
+    [
+     "#arrancar world/motor/coordinador.js:498:58 < MotorDuenos.cargar world/motor/coordinador.js:1262:23",
+     2.1,
+     1
+    ],
+    [
+     "crearLibros world/motor/contadores.js:73:64 < #arrancar world/motor/coordinador.js:496:70",
+     1.5,
+     1
+    ],
+    [
+     "campo:versionVisible",
+     0.8,
+     1
+    ],
+    [
+     "crearCola world/motor/buzon.js:28:38 < world/motor/buzon.js:197:63",
+     0.8,
+     12
+    ],
+    [
+     "campo:terreno",
+     0.6,
+     0
+    ],
+    [
+     "campo:piedra",
+     0.5,
+     0
+    ],
+    [
+     "descriptorCinta server/sim-worker.js:499:20 < GrabadorCinta.iniciar server/sim-worker.js:537:32",
+     0.5,
+     0
+    ],
+    [
+     "createBarrier world/paralelo/barrera.js:40:33 < new HilosPersistentes world/paralelo/piscina.js:177:25",
+     0.3,
+     1
+    ],
+    [
+     "campo:materia.celda",
+     0.3,
+     3
+    ],
+    [
+     "campo:versionPagina",
+     0.3,
+     1
+    ]
+   ]
+  },
+  "nota": "Pares de fin de tick k→k+1 cada 25 ticks; compara bytes de todos los SharedArrayBuffer creados en el worker de simulación tras cargar coordinador.js. No incluye las columnas de TablaOrganismosSoA (capturan el constructor antes del muestreador): estimadas aparte.",
+  "dimensiones": {
+   "paginasActivas": {
+    "activo": 192,
+    "retirando": 0
+   },
+   "lotesActivosEnPaginasActivas": 179488,
+   "paginasMateria": {
+    "usadas": 520,
+    "capacidad": 568,
+    "bytes": 8738136
+   }
+  }
+ },
+ "frenteOrganismosEstimado": {
+  "bytesFilaFija": 175,
+  "bytesFilaFauna": 16,
+  "bytesCerebroPersona": 1888,
+  "filasVivas": 1695,
+  "calientesPorFilaB": 57,
+  "subidaCalienteKiBPorTick1x": 94.4,
+  "nota": "de COLUMNAS_FIJAS (motor/contratos.ts:65) y COLUMNAS_CEREBRO; no medido por el muestreador"
+ },
+ "cuda": {
+  "gpu0": {
+   "nombre": "RTX 5070 Ti sm_120 (PCIe gen5 x16)",
+   "cuInitMs": 30.3,
+   "cuCtxCreateMs": 177.6,
+   "nvrtcPtxMs": 20.2,
+   "lanzarSoloEncolarUs": {
+    "mediana": 1.19,
+    "p99": 2.62
+   },
+   "lanzarMasSyncUs": {
+    "mediana": 5.19,
+    "p99": 1287.6,
+    "media": 65.9
+   },
+   "registroPinnedMs": {
+    "16384": 0.059,
+    "262144": 0.054,
+    "4194304": 0.115,
+    "67108864": 1.269
+   },
+   "transferencias": {
+    "paginable": {
+     "16384": {
+      "H2D": {
+       "medianaUs": 7.6,
+       "p99Us": 1661.5,
+       "GBs": 2.2
+      },
+      "D2H": {
+       "medianaUs": 8.8,
+       "p99Us": 16.9,
+       "GBs": 1.9
+      }
+     },
+     "262144": {
+      "H2D": {
+       "medianaUs": 26.5,
+       "p99Us": 49.1,
+       "GBs": 9.9
+      },
+      "D2H": {
+       "medianaUs": 40.2,
+       "p99Us": 66.1,
+       "GBs": 6.5
+      }
+     },
+     "4194304": {
+      "H2D": {
+       "medianaUs": 292.9,
+       "p99Us": 351.8,
+       "GBs": 14.3
+      },
+      "D2H": {
+       "medianaUs": 536.8,
+       "p99Us": 793.7,
+       "GBs": 7.8
+      }
+     },
+     "67108864": {
+      "H2D": {
+       "medianaUs": 7531.1,
+       "p99Us": 9956.8,
+       "GBs": 8.9
+      },
+      "D2H": {
+       "medianaUs": 6931.2,
+       "p99Us": 10198.9,
+       "GBs": 9.7
+      }
+     }
+    },
+    "pinnedSobreSAB": {
+     "16384": {
+      "H2D": {
+       "medianaUs": 15.4,
+       "p99Us": 1558.1,
+       "GBs": 1.1
+      },
+      "D2H": {
+       "medianaUs": 5.3,
+       "p99Us": 12.7,
+       "GBs": 3.1
+      }
+     },
+     "262144": {
+      "H2D": {
+       "medianaUs": 12.0,
+       "p99Us": 24.2,
+       "GBs": 21.8
+      },
+      "D2H": {
+       "medianaUs": 12.1,
+       "p99Us": 20.4,
+       "GBs": 21.7
+      }
+     },
+     "4194304": {
+      "H2D": {
+       "medianaUs": 148.0,
+       "p99Us": 278.4,
+       "GBs": 28.3
+      },
+      "D2H": {
+       "medianaUs": 146.9,
+       "p99Us": 172.3,
+       "GBs": 28.6
+      }
+     },
+     "67108864": {
+      "H2D": {
+       "medianaUs": 2058.4,
+       "p99Us": 3025.1,
+       "GBs": 32.6
+      },
+      "D2H": {
+       "medianaUs": 2057.9,
+       "p99Us": 2289.6,
+       "GBs": 32.6
+      }
+     }
+    }
+   },
+   "cicloPaso64KiB_Us": {
+    "pinned": {
+     "mediana": 13.19,
+     "p99": 1523.6,
+     "media": 393.6
+    },
+    "paginable": {
+     "mediana": 1181.3,
+     "p99": 2121.3
+    }
+   },
+   "sabAlineacion": {
+    "naturalAddr": "0x7fa7c3ffd010",
+    "naturalMod4096": 16,
+    "alignOffsetUsed": 4080,
+    "alignedMod4096": 0,
+    "bytes": 67117056
+   },
+   "workerLeeSabRegistrado": true,
+   "smiAntes": "index, utilization.gpu [%], memory.used [MiB], memory.free [MiB], pcie.link.gen.current, pcie.link.width.current\n0, 99 %, 11071 MiB, 4855 MiB, 5, 16\n1, 0 %, 5745 MiB, 9 MiB, 2, 4\n"
+  },
+  "gpu1": {
+   "nombre": "RTX 2060 sm_75 (PCIe gen2 x4 actual, máx gen3 x16)",
+   "resultado": "cuCtxCreate → CUDA_ERROR_OUT_OF_MEMORY (code 2); 9 MiB libres de 6144 MiB, 5745 MiB ocupados por un proceso no visible desde este contenedor"
+  },
+  "contaminacion": "GPU 0 al 90–99 % de uso y ~11 GB ocupados por un trabajo ajeno durante todas las corridas: las colas p99 de ~1,3–1,7 ms son time-slicing; las medianas en µs son la mejor cota disponible."
+ },
+ "proyeccion5x": {
+  "supuestos": {
+   "habitantes": "313→1500 (×4.79)",
+   "fauna": "1382→6000 (×4.34)",
+   "chunks": "196→2000 (×10.20)",
+   "regla": "coste lineal en su impulsor (fauna→animales, personas→habitantes, eco→páginas, cuerpos/cinta→organismos); densidad de vecinos constante; sin términos cuadráticos. Es una cota de orden, no una medición."
+  },
+  "cpuSumaDuenosMsPorTick": {
+   "1x": 938.1,
+   "5x": 5396.3
+  },
+  "mediaPorDuenoMs_16duenos": {
+   "1x": 58.6,
+   "5x": 337.3
+  },
+  "aptoGpuSinTocarMateria_percepcionYEleccion": {
+   "claves": [
+    "f:F2",
+    "f:F3",
+    "act:F2",
+    "act:F3"
+   ],
+   "1xMs": 211.6,
+   "1xPct": 22.6,
+   "5xMs": 945.3,
+   "5xPct": 17.5
+  },
+  "materiaArenaBound_ecoMasMetabolismo": {
+   "1xMs": 387.5,
+   "1xPct": 41.3,
+   "5xMs": 2761.7,
+   "5xPct": 51.2
+  },
+  "ecoPaginasPorTickPorDueno": {
+   "1x": 0.204,
+   "5x": 2.08
+  }
+ }
+}

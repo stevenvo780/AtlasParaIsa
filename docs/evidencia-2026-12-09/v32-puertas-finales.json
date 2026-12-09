@@ -1,0 +1,75 @@
+{
+  "tarea": "V32 · puertas finales sobre el árbol de cierre",
+  "fecha": "2026-12-09",
+  "rama": "sprint/v32",
+  "arbolCodigo": "a1d7aae7",
+  "headDocumentado": "88d4de15",
+  "notaArbol": "Corridas finales ejecutadas sobre a1d7aae7; 88d4de15 es el cierre documental y de medición de tests posterior, sin cambios en src/ ni native/.",
+  "compilarAddon": {
+    "comando": "bash scripts/gpu/compilar-addon.sh",
+    "resultado": "verde",
+    "abiNode": 127,
+    "node": "22.22.3"
+  },
+  "typecheck": {
+    "comando": "npm run typecheck",
+    "resultado": "verde",
+    "exit": 0
+  },
+  "build": {
+    "comando": "npm run build",
+    "resultado": "verde"
+  },
+  "npmTest": {
+    "comando": "timeout 1200 npm test",
+    "total": 3799,
+    "pasan": 3711,
+    "fallan": 4,
+    "omitidas": 84,
+    "duracionS": 314,
+    "fallos": [
+      {
+        "suite": "v22-tape-worker",
+        "clase": "contención (pasa aislado)",
+        "aislado": "1/1"
+      },
+      {
+        "suite": "v24-gpu-duenos",
+        "clase": "contención (pasa aislado)",
+        "aislado": "15/15"
+      },
+      {
+        "suite": "v26-continuidad-multiescala",
+        "clase": "contención (pasa aislado)",
+        "aislado": "8/8"
+      },
+      {
+        "suite": "v21-turbo-server",
+        "clase": "preexistente, ajeno a V32",
+        "aislado": "9/10"
+      }
+    ],
+    "fallosAtribuiblesAV32": 0
+  },
+  "suitesNombradas": {
+    "v30-1-crecimiento-crias": "5/5",
+    "materia-arena": "20/20",
+    "fauna-cerrada": "11/11"
+  },
+  "paridadH1": {
+    "arbol": "a1d7aae7",
+    "digesto": "56575ee9c88fc7539e2c2618a68173f641eadb5fd24ce784e2fdaf50b6fade33",
+    "corridas": 2,
+    "ticksPorCorrida": 7200,
+    "reproducibleBitABit": true,
+    "duras": 0,
+    "libcudaEnMaps": 0,
+    "atlasGpuEnMaps": 0,
+    "evidenciaMaps": "/proc/<pid>/maps sin libcuda ni atlas_gpu"
+  },
+  "puertaVisualV30": {
+    "pasa": true,
+    "lienzoMovilLibrePct": 79.15,
+    "fallos": 0
+  }
+}

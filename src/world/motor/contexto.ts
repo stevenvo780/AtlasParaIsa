@@ -18,6 +18,7 @@ import type { ChronicleEvent, CommunityView, Gesture, PlaceView, Tile } from '..
 import type { StructureView } from '../../shared/life.js';
 import { applyGesture } from '../actuar/gestos.js';
 import { faunaCacheAppended, faunaCacheFiltered, type Animal } from '../animals.js';
+import { cerrarGpuPercepcion, ligarGpuPercepcion } from '../gpu-nativo/percepcion.js';
 import { percepcionDe, olvidarPercepcion } from '../decision/percepcion.js';
 import { PAGINA_EN_RETIRADA, type TerrenoPercepcion } from '../decision/terreno-percepcion.js';
 import { ArenaLotes, desbordeDeEspecies, LOTES_POR_BLOQUE } from '../materia/arena.js';
@@ -98,6 +99,8 @@ export interface MigranteChunk {
   /** Reparto al abrir la época: no es una activación (lo cubre `Ley.iniciar`). */
   inicial: boolean;
   cedido?: boolean;
+  /** Solo en una cesión: lo que cada ley manda con el chunk (`Ley.alCeder`), por id de ley. */
+  equipaje?: Record<string, unknown>;
   /** Solo con `emisionFotogramaDuenos`: firmas confirmado/tentativo transferidas en una cesión (`destino >= 0`). */
   estadoCinta?: EstadoCintaChunk;
 }
@@ -583,6 +586,7 @@ export class Dueno implements CtxF0 {
     // Las columnas y vistas siguen apuntando a una arena que contenía referencias al directorio privado.
     observarRegiones(this.mundo, undefined);
     olvidarEstadoMateria(this.mundo);
+    cerrarGpuPercepcion(this.mundo);
     olvidarPercepcion(this.mundo);
     olvidarOrganismos(this.mundo);
     desenlazarCtx(this.mundo, this);
@@ -771,7 +775,24 @@ export class Dueno implements CtxF0 {
   /** Fija la fase de los buzones (el coordinador, o el único dueño). */
   fase(f: FaseMotor): void { this.#piezas.buzones?.fijarFase(f); }
 
-  gancho(fase: GanchoFase): void { for (const ley of this.leyes) ley[fase]?.(this); }
+  ligarPercepcionV32(): void {
+    ligarGpuPercepcion(this.mundo, this.hilos, this.epoca, this.params.motor.percepcionV32 === true);
+  }
+
+  gancho(fase: GanchoFase, perfil?: Float64Array): void {
+    for (const ley of this.leyes) {
+      const gancho = ley[fase];
+      if (!gancho) continue;
+      const indice = perfil && (fase === 'F2' || fase === 'F3') ? (ley.id === 'f' ? 0 : ley.id === 'act' ? 2 : -1) : -1;
+      if (indice < 0) gancho.call(ley, this);
+      else {
+        const inicio = process.threadCpuUsage();
+        gancho.call(ley, this);
+        const cpu = process.threadCpuUsage(inicio);
+        perfil![indice + (fase === 'F3' ? 1 : 0)] = (cpu.user + cpu.system) / 1000;
+      }
+    }
+  }
 
   /** Vacía una cola con el aplicador de m5 (solo con `v23.intentos`). */
   aplicar(cola: 'M' | 'A' | 'B' | 'C'): void {
@@ -1029,7 +1050,7 @@ export class Dueno implements CtxF0 {
     }
     // El reparto al abrir la época no es una activación: lo cubren `Ley.iniciar` y, tras una carga, `adoptarPropios`.
     if (mig.inicial) return;
-    for (const ley of this.leyes) ley.alActivar?.(this, mig.chunk, mig.cedido);
+    for (const ley of this.leyes) ley.alActivar?.(this, mig.chunk, mig.cedido, mig.equipaje?.[ley.id]);
     for (const ley of this.leyes) if (ley.alAdoptar) {
       for (const p of mig.personas) ley.alAdoptar(this, p.persona);
       for (const a of mig.animals) ley.alAdoptar(this, a);
@@ -1066,9 +1087,17 @@ export class Dueno implements CtxF0 {
     const m = this.mundo, organismos = this.organismos, tabla = organismos.tabla, terreno = this.terrenoPercibido;
     for (const [chunk, destino] of this.cesiones.splice(0)) {
       if (!this.#activos.has(chunk)) continue;
+      let equipaje: Record<string, unknown> | undefined;
+      if (destino >= 0) {
+        for (const ley of this.leyes) {
+          const carga = ley.alCeder?.(this, chunk);
+          if (carga !== undefined) (equipaje ??= {})[ley.id] = carga;
+        }
+      }
       for (const ley of this.leyes) ley.alRetirar?.(this, chunk);
       const mig = this.#desprender(chunk, false);
       if (!mig) continue;
+      if (equipaje) mig.equipaje = equipaje;
       // Un chunk se archiva sin gente: quien estuviera en él sigue con este dueño (su halo lo volverá a pedir).
       if (destino < 0) { for (const p of mig.personas) m.people.push(p.persona); mig.personas = []; }
       for (const p of mig.personas) if (p.ref !== REF_NULA) { organismos.personas.soltar(p.persona); tabla.ceder(this.hilo, p.ref, destino); }

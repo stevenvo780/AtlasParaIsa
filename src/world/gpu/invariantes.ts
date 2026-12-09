@@ -1,6 +1,13 @@
-import { registrar } from '../invariantes.js';
+import { registrar } from '../registro-invariantes.js';
 import { REF_NULA, type LotePercepcion, type Percepcion } from '../motor/contratos.js';
 import type { World } from '../mundo/tipos.js';
+
+import type { DecisionFaunaV23 } from '../decision/fauna.js';
+
+const muestrasFauna = new WeakMap<World, { tick: number; decisiones: readonly DecisionFaunaV23[] }>();
+export function observarFaunaGpu(mundo: World, decisiones: readonly DecisionFaunaV23[]): void {
+  muestrasFauna.set(mundo, { tick: mundo.tick, decisiones });
+}
 
 const muestras = new WeakMap<World, { tick: number; actores: number; percepcion: Percepcion }>();
 
@@ -12,6 +19,13 @@ export function observarPercepcionGpu(mundo: World, lote: LotePercepcion, percep
 registrar({
   id: 'm3.percepcion', carril: 'M3', gravedad: 'dura', alcance: 'global', cadaTicks: 60,
   comprobar(mundo) {
+    const fauna = muestrasFauna.get(mundo);
+    if (fauna?.tick === mundo.tick) for (const [indice, d] of fauna.decisiones.entries()) {
+      if (!Number.isInteger(d.tx) || !Number.isInteger(d.ty) || !Number.isFinite(d.miedo) || d.miedo < 0 ||
+        !(d.habituacion >= 0 && d.habituacion <= 1) || !Number.isSafeInteger(d.presa) || d.presa < REF_NULA) {
+        return [{ id: 'm3.percepcion', tick: mundo.tick, gravedad: 'dura', detalle: 'Decisión de fauna inválida.', contexto: { indice } }];
+      }
+    }
     const muestra = muestras.get(mundo);
     if (!muestra || muestra.tick !== mundo.tick) return [];
     const { actores, percepcion: p } = muestra;

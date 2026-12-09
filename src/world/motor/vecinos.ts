@@ -173,3 +173,24 @@ export function masCercano(c: CtxLectura, x: number, y: number, radio: number, c
 export function cuantosCerca(c: CtxLectura, x: number, y: number, radio: number, clase: 0 | Clase): number {
   return consultar(c.frente, x, y, radio, clase);
 }
+
+/** Páginas candidatas en el orden de cercanos. La GPU prueba las distancias
+ * de las filas dentro de cada página; no necesita copiar objetos del dueño. */
+export function paginasCercanas(frente: FrentePublico, x: number, y: number, radio: number): readonly (readonly Slot[])[] {
+  const indice = indiceDe(frente);
+  const x0 = Math.max(indice.minX, Math.floor((x - radio) / LADO_PAGINA_CELDAS));
+  const x1 = Math.min(indice.maxX, Math.floor((x + radio) / LADO_PAGINA_CELDAS));
+  const y0 = Math.max(indice.minY, Math.floor((y - radio) / LADO_PAGINA_CELDAS));
+  const y1 = Math.min(indice.maxY, Math.floor((y + radio) / LADO_PAGINA_CELDAS));
+  const salida: (readonly Slot[])[] = [];
+  if (x0 > x1 || y0 > y1) return salida;
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > indice.ocupadas.length) {
+    for (const p of indice.ocupadas) if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) salida.push(p.slots);
+  } else {
+    for (let py = y0; py <= y1; py++) for (let px = x0; px <= x1; px++) {
+      const p = indice.porClave.get(clave(px, py));
+      if (p) salida.push(p.slots);
+    }
+  }
+  return salida;
+}

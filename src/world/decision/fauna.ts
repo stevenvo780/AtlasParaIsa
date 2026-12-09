@@ -386,7 +386,8 @@ function pasoHaciaAgua(yo: YoFauna, p: PercepcionFaunaV23, miHuella: number): Ce
   }
 }
 
-export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => number, out: DecisionFaunaV23): DecisionFaunaV23 {
+export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => number, out: DecisionFaunaV23,
+  viaV32 = false): DecisionFaunaV23 {
   const g = yo.genoma, cautela = g[GEN.cautela] ?? 0.5, carn = sat01(g[GEN.carnivoria] ?? 0);
   const miHuella = huella(yo.masa);
   out.presa = -1; out.presaUid = 0; out.pareja = 0; out.huyeDe = 0; out.tx = yo.x; out.ty = yo.y;
@@ -417,7 +418,10 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
     for (let i = 0; i < p.nCeldas; i++) {
       const cv = p.celdas[i]!;
       if (cv.d !== 1 || !cv.habitable || cv.libre < miHuella) continue;
-      const l = Math.hypot(cv.x - ax, cv.y - ay);
+      // Solo la via V32 (paridad con el kernel) usa la distancia al cuadrado;
+      // la clasica h=1/CPU sin V32 conserva Math.hypot intacto.
+      const dxh = cv.x - ax, dyh = cv.y - ay;
+      const l = viaV32 ? dxh * dxh + dyh * dyh : Math.hypot(dxh, dyh);
       if (l > lejos) { lejos = l; mejor = i; }
     }
     if (mejor >= 0) {
@@ -546,4 +550,28 @@ export function planFaunaV23(campos: readonly string[], id: number, acuatico: bo
     criterio: 0, columna: 0, componente: 0 };
   return { id, transitable: terreno < 0 ? new Float32Array(0) : medio,
     celdas: comida < 0 || agua < 0 ? [] : [celda(comida), celda(agua)], organismos: [organismo], acciones: 0, w: null };
+}
+
+const ACCIONES_GPU = ['rest', 'flee', 'drink', 'graze', 'hunt', 'roam'] as const;
+const RAZONES_GPU = [
+  'Saciado, descansa.',
+  'Su miedo supera lo que tiene de reserva y busca salir del alcance de la amenaza.',
+  'La sed le hace seguir un paso transitable hacia el agua que percibe.',
+  'Va a comer la carroña que percibe cerca.',
+  'Come la carne que hay donde está.',
+  'Persigue a la presa que más energía le rinde, descontado lo que cuesta alcanzarla y el riesgo.',
+  'El hambre lo lleva a la vegetación que más le rinde.',
+  null,
+  'La sed lo lleva a buscar agua fuera de lo que percibe.',
+  'Explora las celdas vecinas.',
+] as const;
+
+const MASCARAS_RAZON_GPU = [1, 2, 4, 8, 8, 16, 8, 33, 32, 32];
+
+export function accionFaunaGpu(accion: number, razon: number): { accion: AnimalAction; razon: string } {
+  const a = ACCIONES_GPU[accion], r = razon === 7 ? RAZON_PAREJA : RAZONES_GPU[razon];
+  if (a === undefined || r == null || !(MASCARAS_RAZON_GPU[razon]! & (1 << accion))) {
+    throw new Error('Acción de fauna CUDA inválida');
+  }
+  return { accion: a, razon: r };
 }

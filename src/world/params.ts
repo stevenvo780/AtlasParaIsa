@@ -65,7 +65,7 @@ export interface WorldParams {
    * publicado). Es diagnóstico: no cambia la dinámica y no entra en el digesto canónico. `particionarPersonas` no tiene
    * efecto desde V23 (el motor de personas por particiones se retiró): se conserva porque está en el digesto canónico
    * de los mundos guardados y de los digestos dorados, con su valor (true en los mundos abiertos). */
-  motor: { clonPorPaso: boolean; hilos: number; soaTerreno: boolean; particionarPersonas: boolean; gpu: number[]; orden: 'natural' | 'inverso' | 'adversarial'; depuracion: boolean };
+  motor: { clonPorPaso: boolean; hilos: number; soaTerreno: boolean; particionarPersonas: boolean; percepcionV32?: boolean; gpu: number[]; orden: 'natural' | 'inverso' | 'adversarial'; depuracion: boolean };
   red: { deltas: boolean };
   /** T100: admisión de colecciones; no son una política silenciosa de natalidad. */
   limites: { teselasActivas: number; chunks: number; comunidades: number; fauna: number; aplicacion: 'historicos' | 'parametros' };
@@ -454,6 +454,7 @@ export const PARAM_DESCRIPTORS: Readonly<Record<string, ParamDescriptor>> = deep
   'poblacion.exigeComunidad': { kind: 'boolean' },
   'poblacion.comprobacionContinua': { kind: 'boolean' },
   'poblacion.natalidadVecindad': { kind: 'boolean' },
+  'motor.percepcionV32': { kind: 'boolean' },
   'motor.clonPorPaso': { kind: 'boolean' },
   'motor.soaTerreno': { kind: 'boolean' },
   'motor.particionarPersonas': { kind: 'boolean' },

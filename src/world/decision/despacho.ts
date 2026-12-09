@@ -288,7 +288,7 @@ export function cpuDelProceso(hilos: number): CpuDelProceso {
 
 /** El percibidor del proceso para `motor`: tarjetas si las hay y hay NVRTC, si no la piscina, si no el hilo que simula. */
 export function percibidorDelProceso(motor: WorldParams['motor']): Percibidor | PercibidorCompartido | undefined {
-  if (motor.gpu.length > 0 && gpuNvrtcAvailable()) {
+  if (!motor.percepcionV32 && motor.gpu.length > 0 && gpuNvrtcAvailable()) {
     const porCoste = process.env.CARTA_PERCEPCION_COSTE === '1';
     const ventanasGpu = porCoste || process.env.CARTA_PERCEPCION_RESIDENTE === '1';
     const clave = `${motor.gpu.join(',')}/${motor.hilos}/${ventanasGpu}/${porCoste}`;

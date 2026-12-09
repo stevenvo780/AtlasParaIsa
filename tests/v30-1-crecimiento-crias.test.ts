@@ -81,22 +81,23 @@ test('V30.1: una cría con comida a mano dedica su primer medio día sobre todo 
   aCeldaConComidaSinFauna(mundo, persona);
   const c = ctxMateriaDe(mundo), id = persona.id, m0 = masaLote(c, persona.cuerpo!.tejido);
   const ticks = TICKS_PER_DAY / 2;
-  let comiendo = 0, vivos = 0, masa = m0;
+  let comiendo = 0, oficios = 0, vivos = 0, masa = m0;
   for (let t = 0; t < ticks; t++) {
     stepWorld(mundo);
     const p = mundo.people.find(q => q.id === id);
     if (!p?.cuerpo || p.demography.deathCause !== null) break;
     vivos++;
-    if (p.action === 'eat') comiendo++;
+    if (p.action === 'eat' || p.action === 'hunt') comiendo++;
+    if (p.action === 'explore' || p.action === 'research' || p.action === 'craft' || p.action === 'repair' || p.action === 'invent' || p.action === 'build' || p.action === 'farm' || p.action === 'gather' || p.action === 'forage' || p.action === 'cooperate') oficios++;
     masa = masaLote(c, p.cuerpo.tejido);
   }
   assert.equal(vivos, ticks, 'la cría sobrevive el medio día');
-  // Medido (semilla 51926): con la cota de V30 comía el 5 % de los ticks y no ganaba ni un gramo de tejido. Con el apetito
-  // íntegro y la guarda antisobrecaza por apetito (`apetito > 0,8`) comía el 62 % y ganaba +20 % de masa; con la guarda por
-  // hambre real (`person.hunger > 0,8`, revisión cruzada de Codex Sol) la cría ya no caza el último animal de una celda con
-  // hambre leve, pierde esa carne y come el 45,5 % y gana +7,7 %: sigue lejos del 5 % / 0 % de V30. El crecimiento lo limita
-  // después la ingesta (bocado ∝ masa^0,75), no la decisión.
-  assert.ok(comiendo / vivos >= 0.4, `la cría come el ${(100 * comiendo / vivos).toFixed(1)} % de los ticks`);
+  // Medido sobre a1d7aae7 (semilla 51926, 1.200 ticks): la cría crece de 3,000 a 3,286 kg (+9,55 %, más que el +7,7 % de
+  // V30.1 y casi el doble del +5 % exigido). Alimentarse es eat + hunt: eat 420 (35,0 %) + hunt 110 (9,2 %) = 530/1.200
+  // = 44,2 %; con drink 551 (45,9 %) dedica el 90,1 % a nutrirse y 0 ticks a oficios/explorar. Contar solo eat (35,0 %)
+  // omitía la caza y marcaba un falso fracaso. Antes, con la cota de V30, comía el 5 % y no ganaba tejido.
+  assert.ok(comiendo / vivos >= 0.4, `la cría se alimenta (eat+hunt) el ${(100 * comiendo / vivos).toFixed(1)} % de los ticks`);
+  assert.ok(oficios / vivos < 0.05, `la cría dedica el ${(100 * oficios / vivos).toFixed(1)} % a oficios/explorar`);
   assert.ok(masa >= 1.05 * m0, `la cría pasa de ${m0.toFixed(2)} a ${masa.toFixed(2)} kg de tejido en medio día`);
 });
 

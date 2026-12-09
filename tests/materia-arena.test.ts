@@ -485,9 +485,17 @@ if (isMainThread) test('desborde y moverParte conservan composición y calor par
 
 if (isMainThread) test('transferencia en línea y general coinciden en composición, orden y calor', t => {
   const rapida = arenaDe(memoriaDe(2, 8), 1), general = arenaDe(memoriaDe(2, 8), 1);
-  type Ruta = { transferirSinReordenar(): boolean };
-  const rutaRapida = t.mock.method(rapida as unknown as Ruta, 'transferirSinReordenar');
-  t.mock.method(general as unknown as Ruta, 'transferirSinReordenar', () => false);
+  type Ruta = {
+    transferirSinReordenar(...args: unknown[]): boolean;
+    moverDirecto(...args: unknown[]): number;
+  };
+  // Ruta rápida real: desde T04b los 2 primeros traslados los resuelve
+  // moverDirecto antes de transferir; los 2 últimos caen a la general.
+  const directoRapida = t.mock.method(rapida as unknown as Ruta, 'moverDirecto');
+  const sinReordenarRapida = t.mock.method(rapida as unknown as Ruta, 'transferirSinReordenar');
+  // Ruta general forzada: ambos atajos desactivados, sin escribir nada.
+  const directoGeneral = t.mock.method(general as unknown as Ruta, 'moverDirecto', () => -1);
+  const sinReordenarGeneral = t.mock.method(general as unknown as Ruta, 'transferirSinReordenar', () => false);
 
   function realizar(arena: ArenaLotes) {
     const libro = libroVacio();
@@ -508,7 +516,13 @@ if (isMainThread) test('transferencia en línea y general coinciden en composici
   }
 
   assert.deepEqual(realizar(rapida), realizar(general));
-  assert.deepEqual(rutaRapida.mock.calls.map(({ result }) => result), [true, true, false, false]);
+  // En rapida se ejercita la ruta rápida real (moverDirecto resuelve 6 y 4;
+  // luego cede -1 dos veces) y transferirSinReordenar solo ve los 2 últimos.
+  assert.deepEqual(directoRapida.mock.calls.map(({ result }) => result), [6, 4, -1, -1]);
+  assert.deepEqual(sinReordenarRapida.mock.calls.map(({ result }) => result), [false, false]);
+  // En general ambos atajos están desactivados en los 4 traslados.
+  assert.deepEqual(directoGeneral.mock.calls.map(({ result }) => result), [-1, -1, -1, -1]);
+  assert.deepEqual(sinReordenarGeneral.mock.calls.map(({ result }) => result), [false, false, false, false]);
 });
 
 if (isMainThread) test('transferencia en línea valida desbordes de cantidad y calor antes de modificar ambos lotes', () => {

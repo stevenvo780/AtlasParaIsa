@@ -449,3 +449,86 @@ test('las vistas densas son de longitud fija y se refrescan cuando el SAB crece 
   assert.equal(arena.cuantos(refs[0]!, 1), 7);
   assert.equal(arena.cuantos(cola, 1), 70);
 });
+
+// ── Crecimiento real entre instancias (simula 2 Workers sobre la misma memoria) ──
+function dosInstancias() {
+  const lotes = new PageArena(8192), desborde = new PageArena(4096), paginas = new PageArena(16), contenido = new PageArena(8192);
+  const duenoChunk = new Int16Array(new SharedArrayBuffer(16 * Int16Array.BYTES_PER_ELEMENT));
+  lotes.prepararF0(4 * LOTES_POR_BLOQUE, LOTES_POR_BLOQUE);
+  contenido.prepararF0(4 * LOTES_POR_BLOQUE, LOTES_POR_BLOQUE);
+  desborde.prepararF0(1024, 1);
+  paginas.prepararF0(4, 1);
+  for (let p = 0; p < 4; p++) paginas.reserve();
+  const crear = () => new ArenaLotes({
+    lotes, desborde, paginas, contenido, hilo: 0, quimica, terreno: { chunkDe: c => Math.floor(c / 256), duenoChunk },
+    agua: 1 as never, digerible: s => s.id === 2 ? 5 : 0, verificar: false,
+  });
+  return { lotes, desborde, contenido, A: crear(), B: crear() };
+}
+
+test('crecimiento multi-instancia: la vista guardada por B deja de ser vigente al instante y B se refresca con desborde en el bloque 4', () => {
+  const { lotes, contenido, A, B } = dosInstancias();
+  const libro = libroVacio();
+  const v1 = B.vistaDensa();
+  assert.equal(v1.bloques, 4);
+  assert.equal(v1.esp.length, 4 * v1.paso);
+  assert.equal(v1.vigente(), true);
+  assert.ok(Object.isFrozen(v1));
+  assert.equal(B.vistaDensa(), v1, 'sin crecimiento devuelve la misma vista');
+
+  // A ocupa el primer tramo y crece a 8 bloques en F0.
+  for (let i = 0; i < 4 * LOTES_POR_BLOQUE; i++) A.nuevo(Rol.Tejido, -1, 0);
+  lotes.prepararF0(4 * LOTES_POR_BLOQUE, LOTES_POR_BLOQUE);
+  contenido.prepararF0(4 * LOTES_POR_BLOQUE, LOTES_POR_BLOQUE);
+  const grande = A.nuevo(Rol.Tejido, -1, 0);
+  assert.ok(slotDe(grande) >= 4 * LOTES_POR_BLOQUE, 'el lote cae en el bloque físico 4');
+  const diez: [number, number][] = [];
+  for (let id = 1; id <= 10; id++) diez.push([id, 10 * id]);
+  A.fuente(grande, pares([...diez, [0, 7]]), libro);
+
+  // Obsoleta de inmediato, sin que B llame a nada ni recree sus vistas.
+  assert.equal(v1.vigente(), false);
+  assert.equal(B.generacionVistaDensa(), v1.generacion, 'B aún no ha recreado');
+
+  // B lee, escribe y libera el lote con desborde: se refresca sola, sin perder materia ni lanzar.
+  for (let id = 1; id <= 10; id++) assert.equal(B.cuantos(grande, id), 10 * id);
+  assert.equal(B.calor(grande), 7);
+  const destino = A.nuevo(Rol.Tejido, -1, 0);
+  assert.equal(B.moverParte(grande, destino, { parte: Parte.Exacta, esp: 9 as never, cuantos: 40, kappa: null }), 40);
+  assert.equal(B.cuantos(grande, 9), 50);
+  assert.equal(B.cuantos(destino, 9), 40);
+  B.fuente(grande, pares([[10, 1]]), libro);
+  assert.equal(A.cuantos(grande, 10), 101);
+  assert.equal(B.moverParte(destino, grande, { parte: Parte.Exacta, esp: 9 as never, cuantos: 40, kappa: null }), 40);
+  B.liberar(destino);
+  assert.equal(A.cuantos(grande, 9), 90, 'la materia sigue íntegra');
+
+  const v2 = B.vistaDensa();
+  assert.ok(v2.generacion > v1.generacion);
+  assert.ok(v2.bloques >= 8);
+  assert.equal(v2.vigente(), true);
+  assert.equal(v1.vigente(), false, 'la vieja sigue obsoleta');
+  assert.equal(v2.esp.length, v2.bloques * v2.paso);
+  const f = slotDe(grande);
+  assert.ok(v2.cant[v2.baseCant + (f >>> 8) * v2.pasoF64 + (f & 255) * 8]! > 0);
+});
+
+test('la capa densa rechaza un contenido con byteOffset distinto de 0', () => {
+  const lotes = new PageArena(4096), desborde = new PageArena(4096), paginas = new PageArena(16);
+  const contenido = new PageArena(4096);
+  lotes.prepararF0(LOTES_POR_BLOQUE, LOTES_POR_BLOQUE);
+  contenido.prepararF0(LOTES_POR_BLOQUE, LOTES_POR_BLOQUE);
+  const fieldOriginal = contenido.field.bind(contenido);
+  const falso = {
+    field: ((nombre: string, tipo: never, ancho: number) => {
+      const real = fieldOriginal(nombre as never, tipo, ancho) as Uint8Array;
+      return nombre === 'materia.contenido' ? new Uint8Array(real.buffer, 8) : real;
+    }) as PageArena['field'],
+    reserve: () => contenido.reserve(), release: (s: number) => contenido.release(s), get slots() { return contenido.slots; },
+  };
+  assert.throws(() => new ArenaLotes({
+    lotes, desborde, paginas, contenido: falso as never, hilo: 0, quimica,
+    terreno: { chunkDe: c => c, duenoChunk: new Int16Array(new SharedArrayBuffer(32)) },
+    agua: 1 as never, digerible: () => 0,
+  }), /byteOffset 0/);
+});

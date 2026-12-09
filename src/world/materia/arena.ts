@@ -22,11 +22,22 @@ export const LOTES_POR_BLOQUE = 256;
  * guardados en f64. Las vistas son de longitud FIJA (una vista sin longitud sobre un SAB crecible sigue su tamaño y
  * V8 compila cada `[i]` con una lectura de `byteLength`: 3-5× más lento). Al crecer el SAB en F0, `vistaDensa()` y
  * `asegurarBloque` las recrean; quien guarde las vistas debe pedir `vistaDensa()` de nuevo tras cada F0.
+ *
+ * Contrato de vigencia: la vista guardada queda OBSOLETA en cuanto el SAB crece (aunque otra instancia o Worker lo haya
+ * hecho y esta instancia aún no haya recreado las suyas): sus arrays solo cubren `bloques` bloques y leer o escribir
+ * más allá da `undefined` o descarta la escritura. Un consumidor externo DEBE comprobar `vista.vigente()` antes de
+ * usarla (o pedir `vistaDensa()` de nuevo tras cada F0). `generacion` crece de forma monótona con cada recreación.
  */
 export interface VistaDensaMateria {
   readonly esp: Uint32Array; readonly cant: Float64Array; readonly calor: Float64Array; readonly exceso: Uint32Array;
   readonly baseEsp: number; readonly baseCant: number; readonly baseCalor: number; readonly baseExceso: number;
   readonly paso: number; readonly pasoF64: number;
+  /** Bloques físicos (de `LOTES_POR_BLOQUE` ranuras) que cubren los arrays de esta vista. */
+  readonly bloques: number;
+  /** Generación monótona de las vistas de la instancia que la creó: crece en cada recreación. */
+  readonly generacion: number;
+  /** `true` solo si ni la instancia ni el SAB crecieron desde que se creó esta vista; consultarla antes de cada uso. */
+  readonly vigente: () => boolean;
 }
 const MASCARA_BLOQUE = LOTES_POR_BLOQUE - 1;
 interface OpcionesArena {
@@ -239,6 +250,9 @@ export class ArenaLotes implements ArenaMateria {
     this.fisicas = contenido ? lotes.field('materia.fisica', Uint32Array, 1) : null;
     this.saldoFrio = leerFrio ? Array<bigint>(NE + 1).fill(0n) : null;
     const desfase = this.datosContenido.byteOffset;
+    // Las bases dBase* ya incorporan el desfase y las vistas se crean sobre `byteOffset` 0: con un desfase se contaría dos
+    // veces. Falla cerrado si PageArena cambia algún día.
+    if (desfase !== 0) throw new Error(`La capa densa de materia exige contenido con byteOffset 0 (desfase ${desfase}).`);
     this.dPaso = LOTES_POR_BLOQUE * this.anchoContenido / 4;
     this.dPasoF64 = LOTES_POR_BLOQUE * this.anchoContenido / 8;
     this.dBaseEsp = desfase / 4;
@@ -294,6 +308,8 @@ export class ArenaLotes implements ArenaMateria {
 
   /** Bloques físicos que cubren las vistas densas (de longitud fija) y que ya están dentro del SAB. */
   private dBloques = 0;
+  /** Contador monótono de recreaciones de las vistas densas. */
+  private generacionVistas = 0;
 
   /** Recrea las vistas planas para cubrir `bloques` bloques físicos completos, sin longitud variable. */
   private crearVistas(bloques: number): VistaDensaMateria {
@@ -303,11 +319,13 @@ export class ArenaLotes implements ArenaMateria {
     this.dCalor = new Float64Array(memoria, desfase, bloques * this.dPasoF64);
     this.dExceso = new Uint32Array(memoria, desfase, bloques * this.dPaso);
     this.dBloques = bloques;
-    return this.densa = {
+    const generacion = ++this.generacionVistas;
+    return this.densa = Object.freeze({
       esp: this.dEsp, cant: this.dCant, calor: this.dCalor, exceso: this.dExceso,
       baseEsp: this.dBaseEsp, baseCant: this.dBaseCant, baseCalor: this.dBaseCalor, baseExceso: this.dBaseExceso,
-      paso: this.dPaso, pasoF64: this.dPasoF64,
-    };
+      paso: this.dPaso, pasoF64: this.dPasoF64, bloques, generacion,
+      vigente: () => this.dBloques === bloques && this.generacionVistas === generacion && this.bloquesEnSab() === bloques,
+    });
   }
 
   private bloquesEnSab(): number {
@@ -329,11 +347,19 @@ export class ArenaLotes implements ArenaMateria {
 
   private fisica(s: number): number { return this.fisicas ? Atomics.load(this.fisicas, s) - 1 : s; }
 
-  /** La vista densa del contenido físico (las mismas columnas, sin copia): puente directo para T04b. Siempre de longitud fija y al día. */
+  /**
+   * La vista densa del contenido físico (las mismas columnas, sin copia): puente directo para T04b. De longitud fija y
+   * al día en el momento de la llamada (recrea las vistas si el SAB creció, también por otra instancia); el consumidor
+   * debe comprobar `vigente()` o volver a pedirla tras cada F0.
+   */
   vistaDensa(): VistaDensaMateria {
-    if (this.bloquesEnSab() > this.dBloques) this.crearVistas(this.bloquesEnSab());
+    const bloques = this.bloquesEnSab();
+    if (bloques > this.dBloques) this.crearVistas(bloques);
     return this.densa;
   }
+
+  /** Generación actual de las vistas densas (monótona); permite a un consumidor detectar una recreación. */
+  generacionVistaDensa(): number { return this.generacionVistas; }
 
   private iEsp(fisica: number): number {
     return this.dBaseEsp + (fisica >>> 8) * this.dPaso + (fisica & MASCARA_BLOQUE) * RANURAS;

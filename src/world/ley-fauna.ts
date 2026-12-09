@@ -1099,7 +1099,7 @@ export function capturaFaunaV32(c: CtxLeyMateria, gpu: PercepcionGpu) {
       return Array.from({ length: n }, (_, i) => {
         const f = lote.filas[i % lote.filas.length]!;
         percibir(c, e, f);
-        return elegirFaunaV23(f.yo, f.percepcion, azarPhilox(c.mundo.seed, lote.lectura.tick, f.yo.uid), decisionVacia());
+        return elegirFaunaV23(f.yo, f.percepcion, azarPhilox(c.mundo.seed, lote.lectura.tick, f.yo.uid), decisionVacia(), true);
       });
     },
   };
@@ -1119,14 +1119,14 @@ function elegirLoteGpu(c: CtxLeyMateria, e: Estado, lote: LoteFaunaGpu): void {
   if (!decisiones) gpu.medidas.respaldos += filas.length;
   const incluidas = new Set(filas);
   for (const f of e.filas.values()) {
-    if (!incluidas.has(f)) elegirFaunaV23(f.yo, f.percepcion, azarPhilox(c.mundo.seed, c.tick, f.yo.uid), f.decision);
+    if (!incluidas.has(f)) elegirFaunaV23(f.yo, f.percepcion, azarPhilox(c.mundo.seed, c.tick, f.yo.uid), f.decision, true);
   }
   for (let i = 0; i < filas.length; i++) {
     const f = filas[i]!;
     if (decisiones) Object.assign(f.decision, decisiones[i]);
     else {
       percibir(c, e, f);
-      elegirFaunaV23(f.yo, f.percepcion, azarPhilox(lectura.semilla, c.tick, f.yo.uid), f.decision);
+      elegirFaunaV23(f.yo, f.percepcion, azarPhilox(lectura.semilla, c.tick, f.yo.uid), f.decision, true);
     }
   }
 }
@@ -1189,7 +1189,7 @@ export const leyFauna: Ley = {
     // Con percepcionV32 activa (objeto ligado, hilos > 1) la CPU usa el mismo
     // Philox por actor que la GPU: el regulador nunca cambia la trayectoria.
     // En h=1 no hay objeto ligado y el azar compartido queda intacto.
-    if (gpu) for (const f of e.filas.values()) elegirFaunaV23(f.yo, f.percepcion, azarPhilox(c.mundo.seed, c.tick, f.yo.uid), f.decision);
+    if (gpu) for (const f of e.filas.values()) elegirFaunaV23(f.yo, f.percepcion, azarPhilox(c.mundo.seed, c.tick, f.yo.uid), f.decision, true);
     else for (const f of e.filas.values()) elegirFaunaV23(f.yo, f.percepcion, azar, f.decision);
     gpu?.observarCpu('fauna', e.filas.size, (cpuPercibirMs.get(e) ?? 0) + gpu.transcurrido(inicio));
   },

@@ -12,6 +12,8 @@ for (const fallo of ['CUDA', 'OOM', 'eco'] as const) {
     const mundo = createWorld(7, paramsDeEncender({ regimen: 'abierto', hasta: 'duenos' }));
     stepWorld(mundo);
     mundo.tick = TICKS_PER_DAY + 3;
+    process.env.CARTA_PERCEPCION_V32_LOTE_MINIMO = '32';
+    t.after(() => delete process.env.CARTA_PERCEPCION_V32_LOTE_MINIMO);
     ligarGpuPercepcion(mundo, 2, 3, true);
     t.after(() => cerrarGpuPercepcion(mundo));
     const gpu = gpuPercepcionDe(mundo)!;

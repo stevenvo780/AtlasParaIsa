@@ -102,6 +102,28 @@ export interface MedidasPercepcion {
   cudaMs: number;
 }
 
+/** Validacion en host de cada indice destino de aplicar_parches: todo destino
+ * (con su paso) debe caer en [0, capacidad) de su tabla antes de encolar el
+ * kernel. La guarda dentro de aplicar_parches.cu queda como defensa en profundidad. */
+export function validarIndicesParches(datos: Float64Array, rangos: readonly { tabla: number; inicio: number; n: number }[],
+  capacidades: ReadonlyMap<number, number>): void {
+  for (const r of rangos) {
+    const cap = capacidades.get(r.tabla);
+    if (cap === undefined) throw new Error(`Parche a tabla desconocida ${r.tabla}`);
+    for (let k = 0; k < r.n; k++) {
+      const o = r.inicio + k * 4;
+      const destino = datos[o]!, origen = datos[o + 1]!, ancho = datos[o + 2]!, paso = datos[o + 3]!;
+      if (!Number.isSafeInteger(destino) || !Number.isSafeInteger(origen) || !Number.isSafeInteger(ancho)
+        || !Number.isSafeInteger(paso) || destino < 0 || origen < 0 || ancho < 0 || paso < 1) {
+        throw new Error(`Descriptor de parche invalido en tabla ${r.tabla}: destino=${destino} origen=${origen} ancho=${ancho} paso=${paso}`);
+      }
+      if (ancho > 0 && (destino >= cap || destino + (ancho - 1) * paso >= cap || origen + ancho > datos.length)) {
+        throw new Error(`Indice de parche fuera de [0, ${cap}) en tabla ${r.tabla}: destino=${destino} ancho=${ancho} paso=${paso}`);
+      }
+    }
+  }
+}
+
 const CALENTAR = `
   const { workerData: d, parentPort } = require('node:worker_threads');
   const estado = new Int32Array(d.estado);
@@ -122,10 +144,19 @@ const CALENTAR = `
   }
 `;
 
+/** Umbral natural de activacion por dueno: a 1x (~86 animales/dueno en
+ * T140400) la pared GPU no gana a la CPU, asi que por debajo de 160 actores
+ * el mundo corre 100 % en CPU; por encima (2x-5x) la GPU toma el relevo.
+ * Configurable con CARTA_PERCEPCION_V32_LOTE_MINIMO o por constructor. */
+export function loteMinimoV32(opcion?: number): number {
+  const crudo = opcion ?? Number(process.env.CARTA_PERCEPCION_V32_LOTE_MINIMO ?? 160);
+  return Number.isSafeInteger(crudo) && crudo > 0 ? crudo : 160;
+}
+
 /** La GPU solo posee copias. Dos lotes del mismo dueño comparten stream y se
  * completan con el evento del último despacho, antes de que F4 use sus datos. */
 export class PercepcionGpu {
-  readonly coste = { fauna: new ControladorCosteGpu(), personas: new ControladorCosteGpu({ loteMinimo: 32 }) };
+  readonly coste: { fauna: ControladorCosteGpu; personas: ControladorCosteGpu };
   readonly medidas: MedidasPercepcion = { aperturas: 0, aceptadas: 0, rechazadas: 0, respaldos: 0, esperas: 0,
     subidaBytes: 0, bajadaBytes: 0, vramBytes: 0, esperaMs: 0, paredMs: 0, cudaMs: 0 };
   medirCuda = false;
@@ -138,9 +169,13 @@ export class PercepcionGpu {
   #fallosApertura = 0;
   #bloqueadoHasta = 0;
   #cierre = false;
-  #sondeos = { fauna: { n: 0, ms: 0 }, personas: { n: 0, ms: 0 } };
 
-  constructor(readonly hilos: number, readonly epoca: number, readonly habilitada: boolean) {}
+  constructor(readonly hilos: number, readonly epoca: number, readonly habilitada: boolean,
+    opcionesCoste: { loteMinimo?: number } = {}) {
+    const loteMinimo = loteMinimoV32(opcionesCoste.loteMinimo);
+    this.coste = { fauna: new ControladorCosteGpu({ loteMinimo }),
+      personas: new ControladorCosteGpu({ loteMinimo }) };
+  }
 
   iniciarMedicion(): number { return performance.now(); }
   transcurrido(inicio: number): number { return performance.now() - inicio; }
@@ -276,6 +311,7 @@ export class PercepcionGpu {
     const subida = c.residencia.subirSiSucia('paquete', despacho!, bytes, c.entrada, b, stream);
     if (!subida.ticket) throw new Error('El paquete no tiene ticket CUDA');
     const capacidadDe = new Map([...c.tablas.values()].map(t => [t.id, t.capacidad]));
+    validarIndicesParches(paquete.datos, rangos, capacidadDe);
     for (const r of rangos) d.lanzarKernel1D(sesion.kernels[0], r.n, 64, stream,
       [carga, vd(r.tabla), gpuU32(r.inicio), gpuU32(r.n), gpuU32(capacidadDe.get(r.tabla) ?? 0)]);
     d.lanzarKernel1D(sesion.kernels[lado === 'fauna' ? 1 : 2], Math.ceil(filas / 32), 32, stream, lote.args(carga, vd(out.id)));
@@ -317,15 +353,9 @@ export class PercepcionGpu {
     if (p.canal.cronometro) this.medidas.cudaMs += p.sesion.dispositivo.tiempoEventos(...p.canal.cronometro) ?? 0;
     this.medidas.aceptadas += p.filas;
     this.medidas.paredMs += ms;
-    const coste = this.coste[p.lote.lado], sonda = this.#sondeos[p.lote.lado];
+    const coste = this.coste[p.lote.lado];
+    coste.observarParedGpu(ms);
     coste.observarGpu(p.esperaMs ?? 0);
-    sonda.n++;
-    sonda.ms += ms;
-    if (sonda.n === 64) {
-      // Criterio estable: solo cede si la pared GPU supera a la EMA CPU.
-      if (sonda.ms / sonda.n > (coste.emaCpuMs ?? Infinity)) coste.observarErrorGpu('La sonda CUDA supera la EMA CPU');
-      sonda.n = 0; sonda.ms = 0;
-    }
   }
   fallar(lado: LadoPercepcion, error: unknown, filas: number): void {
     this.ultimoError = String(error);

@@ -9,7 +9,7 @@ export const COLUMNAS_DERIVADAS = 8;
 const ESTATICAS = [0, 1, 3, 6] as const;
 const COL_OCUPACION = 7, COL_CARRONA = 5, COL_AGUA = 2, COL_AGUA_ABIERTA = 4;
 
-interface TablaParches { id: number; marcas: Map<number, number> }
+interface TablaParches { id: number; marcas: Map<number, number>; capacidad?: number }
 
 /** Terreno publicado, en SoA por pagina. Las paginas ajenas se consumen
  * como las publico su dueno. Una publicacion durante la copia invalida el lote. */
@@ -53,6 +53,24 @@ export class CamposDerivados {
   readonly #residente = new Map<number, Float64Array>();
   #ocupadasAntes = new Set<number>();
   #carronaAntes = new Set<number>();
+  // Identidad de la tabla VRAM R_DER a la que pertenece la copia residente:
+  // objeto tabla, su vramId y su capacidad. Si cambia cualquiera (reapertura
+  // tras fallar() o crecimiento a la siguiente potencia de 2), la VRAM nueva
+  // es memoria sin inicializar y la copia residente deja de valer.
+  #tablaResidente?: TablaParches;
+  #idResidente?: number;
+  #capacidadResidente?: number;
+
+  #ligarTabla(tabla: TablaParches): void {
+    if (this.#tablaResidente === tabla && this.#idResidente === tabla.id
+      && this.#capacidadResidente === tabla.capacidad) return;
+    this.#tablaResidente = tabla;
+    this.#idResidente = tabla.id;
+    this.#capacidadResidente = tabla.capacidad;
+    this.#residente.clear();
+    this.#ocupadasAntes = new Set();
+    this.#carronaAntes = new Set();
+  }
   readonly #siguiente = new Float64Array(COLUMNAS_DERIVADAS);
   readonly #uno = new Float64Array(1);
 
@@ -71,6 +89,7 @@ export class CamposDerivados {
     leer: (celda: number, salida: Float64Array) => void, dinamicos: DinamicosDerivados,
     leerEstaticas?: (celda: number, salida: Float64Array) => void): void {
     void paginas; void terreno;
+    this.#ligarTabla(tabla);
     // Las fuentes SoA de las estaticas se escriben a veces sin marcar la version
     // de la pagina (humedad, pasto): la garantia 0-drift manda re-leerlas con la
     // lectura ligera (solo arrays SoA, sin materia) y parchear solo diferencias.

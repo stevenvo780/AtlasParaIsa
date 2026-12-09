@@ -129,11 +129,41 @@ export class CosteGpu {
   }
   observarGpu(msEspera: number): void { this.observarEsperaGpu(msEspera); }
 
+  #paredes: number[] = [];
+  #despachosPared = 0;
+  /** Pared GPU por despacho: cada sondeoCada despachos, si la media supera la
+   * EMA de CPU, cede limpiamente a CPU (la pared manda, no solo la espera). */
+  observarParedGpu(msPared: number): void {
+    if (!Number.isFinite(msPared) || msPared < 0) return;
+    if (this.#sondeando) {
+      // La sonda tambien se juzga por pared: si supera la EMA CPU cede con
+      // backoff creciente en vez de reactivar la GPU en ciclos.
+      if (!this.#sondaEnVuelo) return;
+      if (this.#emaCpuMs !== null && msPared > this.#emaCpuMs) {
+        this.#ceder(`sonda por pared ${msPared.toFixed(3)} ms > EMA CPU ${this.#emaCpuMs.toFixed(3)} ms`, true);
+        return;
+      }
+      this.#sondeando = false; this.#sondaEnVuelo = false; this.#activo = true; this.#motivoCesion = null;
+      this.#indiceBackoff = 0; this.#despachosDesdeCesion = 0; this.#esperas = []; this.#despachos = 0;
+      this.#paredes = []; this.#despachosPared = 0;
+      return;
+    }
+    if (!this.#activo) return;
+    this.#paredes.push(msPared); this.#despachosPared++;
+    if (this.#despachosPared % this.#op.sondeoCada !== 0) return;
+    const media = this.#paredes.reduce((a, b) => a + b, 0) / this.#paredes.length;
+    this.#paredes = [];
+    if (this.#emaCpuMs !== null && media > this.#emaCpuMs) {
+      this.#ceder(`pared GPU ${media.toFixed(3)} ms > EMA CPU ${this.#emaCpuMs.toFixed(3)} ms`, false);
+    }
+  }
+
   observarErrorGpu(mensaje: string): void { this.#ceder(`error del dispositivo: ${mensaje}`, this.#sondeando && this.#sondaEnVuelo); }
   registrarFallo(mensaje: string): void { this.observarErrorGpu(mensaje); }
 
   #ceder(motivo: string, eraSonda: boolean): void {
     this.#activo = false; this.#cedido = true; this.#motivoCesion = motivo; this.#esperas = [];
+    this.#paredes = []; this.#despachosPared = 0;
     this.#sondeando = false; this.#sondaEnVuelo = false; this.#despachosDesdeCesion = 0;
     if (eraSonda) this.#indiceBackoff = Math.min(this.#indiceBackoff + 1, this.#op.backoffDespachos.length - 1);
   }

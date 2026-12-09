@@ -386,7 +386,8 @@ function pasoHaciaAgua(yo: YoFauna, p: PercepcionFaunaV23, miHuella: number): Ce
   }
 }
 
-export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => number, out: DecisionFaunaV23): DecisionFaunaV23 {
+export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => number, out: DecisionFaunaV23,
+  viaV32 = false): DecisionFaunaV23 {
   const g = yo.genoma, cautela = g[GEN.cautela] ?? 0.5, carn = sat01(g[GEN.carnivoria] ?? 0);
   const miHuella = huella(yo.masa);
   out.presa = -1; out.presaUid = 0; out.pareja = 0; out.huyeDe = 0; out.tx = yo.x; out.ty = yo.y;
@@ -413,13 +414,15 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
   if (out.miedo > yo.reservaRel && amenaza > 0 && (contacto || !sedUrgente && !hambreUrgente)) {
     // Huye a la celda vecina habitable que más se aleja del centro de las amenazas.
     const ax = cx / amenaza, ay = cy / amenaza;
-    let mejor = -1, lejos2 = -1;
+    let mejor = -1, lejos = -1;
     for (let i = 0; i < p.nCeldas; i++) {
       const cv = p.celdas[i]!;
       if (cv.d !== 1 || !cv.habitable || cv.libre < miHuella) continue;
-      // Distancia al cuadrado: mismo orden que hypot, sin diferencias de ulp con la GPU.
-      const dxh = cv.x - ax, dyh = cv.y - ay, l2 = dxh * dxh + dyh * dyh;
-      if (l2 > lejos2) { lejos2 = l2; mejor = i; }
+      // Solo la via V32 (paridad con el kernel) usa la distancia al cuadrado;
+      // la clasica h=1/CPU sin V32 conserva Math.hypot intacto.
+      const dxh = cv.x - ax, dyh = cv.y - ay;
+      const l = viaV32 ? dxh * dxh + dyh * dyh : Math.hypot(dxh, dyh);
+      if (l > lejos) { lejos = l; mejor = i; }
     }
     if (mejor >= 0) {
       out.accion = 'flee'; out.tx = p.celdas[mejor]!.x; out.ty = p.celdas[mejor]!.y;

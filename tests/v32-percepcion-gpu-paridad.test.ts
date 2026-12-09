@@ -6,7 +6,7 @@ import { ctxMateriaDe } from '../src/world/motor/acceso.js';
 import { capturaFaunaV32, leyFauna } from '../src/world/ley-fauna.js';
 import { lanzarFauna, recibirFauna } from '../src/world/gpu-nativo/fauna.js';
 import { lanzarPersonas, recibirPersonas } from '../src/world/gpu-nativo/personas.js';
-import { PaquetePercepcion, PercepcionGpu } from '../src/world/gpu-nativo/percepcion.js';
+import { PaquetePercepcion, PercepcionGpu, validarIndicesParches } from '../src/world/gpu-nativo/percepcion.js';
 import { CamposDerivados } from '../src/world/gpu-nativo/campos-derivados.js';
 import { GEN } from '../src/world/decision/fauna.js';
 import { philox4x32 } from '../src/world/gpu-nativo/philox.js';
@@ -141,6 +141,72 @@ test('mundo maduro: GPU 0 y CPU+Philox coinciden con carnivoros, fertiles, agua 
     } finally { delete process.env.CARTA_GPU_VERIFICAR_DERIVADOS; }
     console.log(JSON.stringify({ maduro: { actores: f.actores.length, carnivoros, fertiles } }));
   } finally { gpu.cerrar(); }
+});
+
+test('fallar() + abrir(): la sesion nueva re-sube R_DER desde cero y da 0 divergencias', () => {
+  const gpu = new PercepcionGpu(2, 42, true);
+  assert.ok(gpu.abrir(), gpu.ultimoError);
+  try {
+    const mundo = createWorld(42, paramsDeEncender({ regimen: 'abierto', hasta: 'duenos' }));
+    for (let i = 0; i < 10; i++) stepWorld(mundo);
+    const c = ctxMateriaDe(mundo);
+    leyFauna.F2!(c);
+    const f = capturaFaunaV32(c, gpu);
+    assert.ok(f.actores.length >= 10, `actores=${f.actores.length}`);
+    const esperado1 = f.cpu();
+    const p1 = lanzarFauna(gpu, 42401, f.actores, f.lectura);
+    assert.deepEqual(recibirFauna(gpu, p1, f.actores, f.lectura), esperado1);
+    gpu.aceptar(p1, 0);
+    // Reapertura: la nueva tabla R_DER es VRAM sin inicializar; la copia
+    // residente de CamposDerivados no puede omitir ningun parche.
+    gpu.fallar('fauna', new Error('fallo inyectado para reapertura'), f.actores.length);
+    assert.ok(gpu.abrir(), gpu.ultimoError);
+    f.lectura.tick += 1;
+    const esperado2 = f.cpu();
+    const p2 = lanzarFauna(gpu, 42402, f.actores, f.lectura);
+    assert.deepEqual(recibirFauna(gpu, p2, f.actores, f.lectura), esperado2);
+    gpu.aceptar(p2, 0);
+    console.log(JSON.stringify({ reapertura: { actores: f.actores.length, divergencias: 0 } }));
+  } finally { gpu.cerrar(); }
+});
+
+test('crecimiento de R_DER a la siguiente potencia de 2 entre ticks da 0 divergencias', () => {
+  const gpu = new PercepcionGpu(2, 42, true);
+  assert.ok(gpu.abrir(), gpu.ultimoError);
+  try {
+    const mundo = createWorld(42, paramsDeEncender({ regimen: 'abierto', hasta: 'duenos' }));
+    for (let i = 0; i < 10; i++) stepWorld(mundo);
+    const c = ctxMateriaDe(mundo);
+    leyFauna.F2!(c);
+    const f = capturaFaunaV32(c, gpu);
+    assert.ok(f.actores.length >= 10, `actores=${f.actores.length}`);
+    const esperado1 = f.cpu();
+    const p1 = lanzarFauna(gpu, 42411, f.actores, f.lectura);
+    assert.deepEqual(recibirFauna(gpu, p1, f.actores, f.lectura), esperado1);
+    gpu.aceptar(p1, 0);
+    const antes = gpu.tabla('fauna', 'R_DER', 1);
+    const crecida = gpu.tabla('fauna', 'R_DER', antes.capacidad + 1);
+    assert.equal(crecida.capacidad, antes.capacidad * 2);
+    assert.notEqual(crecida.id, antes.id);
+    f.lectura.tick += 1;
+    const esperado2 = f.cpu();
+    const p2 = lanzarFauna(gpu, 42412, f.actores, f.lectura);
+    assert.deepEqual(recibirFauna(gpu, p2, f.actores, f.lectura), esperado2);
+    gpu.aceptar(p2, 0);
+    console.log(JSON.stringify({ crecimientoRDER: { de: antes.capacidad, a: crecida.capacidad, divergencias: 0 } }));
+  } finally { gpu.cerrar(); }
+});
+
+test('validarIndicesParches rechaza en host destinos fuera de [0, capacidad)', () => {
+  const datos = new Float64Array([10, 0, 4, 1, 0, 0, 0, 0]);
+  const capacidades = new Map([[7, 16]]);
+  assert.doesNotThrow(() => validarIndicesParches(datos, [{ tabla: 7, inicio: 0, n: 1 }], capacidades));
+  datos[0] = 13; // 13 + (4-1)*1 = 16, fuera
+  assert.throws(() => validarIndicesParches(datos, [{ tabla: 7, inicio: 0, n: 1 }], capacidades), /fuera de \[0, 16\)/);
+  datos[0] = 15; datos[2] = 2; datos[3] = 256; // destino valido pero el paso se sale
+  assert.throws(() => validarIndicesParches(datos, [{ tabla: 7, inicio: 0, n: 1 }], capacidades), /fuera de \[0, 16\)/);
+  datos[3] = 0;
+  assert.throws(() => validarIndicesParches(datos, [{ tabla: 7, inicio: 0, n: 1 }], capacidades), /invalido/);
 });
 
 test('CamposDerivados incremental equivale al clasico: bordes, movimiento, cadaveres y pasto/agua', () => {

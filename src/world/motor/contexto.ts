@@ -18,6 +18,7 @@ import type { ChronicleEvent, CommunityView, Gesture, PlaceView, Tile } from '..
 import type { StructureView } from '../../shared/life.js';
 import { applyGesture } from '../actuar/gestos.js';
 import { faunaCacheAppended, faunaCacheFiltered, type Animal } from '../animals.js';
+import { cerrarGpuPercepcion, ligarGpuPercepcion } from '../gpu-nativo/percepcion.js';
 import { percepcionDe, olvidarPercepcion } from '../decision/percepcion.js';
 import { PAGINA_EN_RETIRADA, type TerrenoPercepcion } from '../decision/terreno-percepcion.js';
 import { ArenaLotes, desbordeDeEspecies, LOTES_POR_BLOQUE } from '../materia/arena.js';
@@ -583,6 +584,7 @@ export class Dueno implements CtxF0 {
     // Las columnas y vistas siguen apuntando a una arena que contenía referencias al directorio privado.
     observarRegiones(this.mundo, undefined);
     olvidarEstadoMateria(this.mundo);
+    cerrarGpuPercepcion(this.mundo);
     olvidarPercepcion(this.mundo);
     olvidarOrganismos(this.mundo);
     desenlazarCtx(this.mundo, this);
@@ -771,7 +773,24 @@ export class Dueno implements CtxF0 {
   /** Fija la fase de los buzones (el coordinador, o el único dueño). */
   fase(f: FaseMotor): void { this.#piezas.buzones?.fijarFase(f); }
 
-  gancho(fase: GanchoFase): void { for (const ley of this.leyes) ley[fase]?.(this); }
+  ligarPercepcionV32(): void {
+    ligarGpuPercepcion(this.mundo, this.hilos, this.epoca, this.params.motor.percepcionV32 === true);
+  }
+
+  gancho(fase: GanchoFase, perfil?: Float64Array): void {
+    for (const ley of this.leyes) {
+      const gancho = ley[fase];
+      if (!gancho) continue;
+      const indice = perfil && (fase === 'F2' || fase === 'F3') ? (ley.id === 'f' ? 0 : ley.id === 'act' ? 2 : -1) : -1;
+      if (indice < 0) gancho.call(ley, this);
+      else {
+        const inicio = process.threadCpuUsage();
+        gancho.call(ley, this);
+        const cpu = process.threadCpuUsage(inicio);
+        perfil![indice + (fase === 'F3' ? 1 : 0)] = (cpu.user + cpu.system) / 1000;
+      }
+    }
+  }
 
   /** Vacía una cola con el aplicador de m5 (solo con `v23.intentos`). */
   aplicar(cola: 'M' | 'A' | 'B' | 'C'): void {

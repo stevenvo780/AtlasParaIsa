@@ -55,7 +55,7 @@ function sinUidsDelMotor(world: World): World {
  * históricos previos y las incluye en el hash en cuanto cualquier ley V16 se activa. */
 function paramsParaDigesto(world: World, gobernador: GobernadorLegado = GOBERNADOR_DIGESTO_HISTORICO): object {
   const params = paramsOf(world);
-  const { depuracion: _depuracion, ...motor } = params.motor;
+  const { depuracion: _depuracion, percepcionV32: _percepcionV32, ...motor } = params.motor;
   const out: Record<string, unknown> = { ...params, motor, gobernador };
   // V23: con todos los interruptores apagados el grupo no mueve el mundo y se omite (digestos anteriores intactos).
   if (todosApagados(params.v23)) delete out.v23;
@@ -359,8 +359,9 @@ export class IncrementalRegionHasher {
     }
     const { tiles: _tiles, ...globals } = world;
     const params = paramsOf(world);
-    const effectiveParams = this.options.normalizeExecution ? { ...params,
-      motor: { ...params.motor, hilos: 1, orden: 'natural', gpu: [], soaTerreno: false } } : params;
+    const { percepcionV32: _percepcionV32, ...motor } = params.motor;
+    const effectiveParams = { ...params, motor: this.options.normalizeExecution
+      ? { ...motor, hilos: 1, orden: 'natural', gpu: [], soaTerreno: false } : motor };
     return { regionHashes: this.regionHashes, pageHashes: this.pageHashes,
       globalHash: regionValueHash({ world: globals, params: effectiveParams }), updatedPages, rebuiltTopology,
       topologyScannedTiles, changedPages, changedRegions };

@@ -8,10 +8,13 @@
  * entera (`PercepcionCpu.ventana`): la elección necesita los pasos hasta objetivos que no salen de ninguna consulta
  * (pareja, hogar, lugar, refugio, caza, exploración).
  */
+import { gpuPercepcionDe, type PercepcionGpu } from '../gpu-nativo/percepcion.js';
+import { lanzarPersonas, recibirPersonas } from '../gpu-nativo/personas.js';
+import { observarPercepcionGpu } from '../gpu/invariantes.js';
 import { COLUMNAS_CEREBRO, COLUMNAS_FIJAS, CEREBRO, ErrorDispositivo, REF_NULA, RASGOS_ANCHO, genDe, refDe, slotDe, type Col, type CtxLectura,
   type FrentePublico, type LotePercepcion, type Percepcion, type Percibidor, type Plan, type Terreno } from '../motor/contratos.js';
 import { distance, type TileLookup } from '../mundo/geometria.js';
-import { RADIUS, type Person } from '../mundo/tipos.js';
+import { RADIUS, type Person, type World } from '../mundo/tipos.js';
 import { paramsOf, type WorldParams } from '../params.js';
 import { softSign } from '../politica.js';
 import { abrirBarrera, cerrarBarrera, type DestinoBarrera } from '../soa/barrera-percepcion.js';
@@ -487,6 +490,7 @@ export class PercepcionDelPaso {
   readonly tiempos = { despachos: 0, filas: 0, capturaMs: 0, cerebroMs: 0, despachoMs: 0 };
   medida = medidaVacia();
   readonly #cpu: PercibidorCpu;
+  readonly #mundo: MundoOrganismos;
   readonly #depuracion: boolean;
   #salida: PercepcionCpu | undefined;
   #ventanas: PercepcionCpu | undefined;
@@ -502,6 +506,7 @@ export class PercepcionDelPaso {
 
   /** `terreno`: el del dueño cuando el motor reparte el mundo (la copia de la arena compartida con su hilo). */
   constructor(mundo: MundoOrganismos, terreno?: TerrenoPercepcion) {
+    this.#mundo = mundo;
     const { motor } = paramsOf(mundo as never);
     this.#motor = () => paramsOf(mundo as never).motor;
     this.#depuracion = motor.depuracion;
@@ -540,16 +545,20 @@ export class PercepcionDelPaso {
     let salida: PercepcionCpu;
     const percibidor = this.percibidor;
     try {
-      if ('fuentes' in percibidor) percibidor.fuentes(vista);
-      percibidor.lanzar(despacho, this.planes);
-      const p = percibidor.esperar(PLAZO_PERCEPCION_MS);
-      salida = 'ventana' in p ? p as PercepcionCpu : this.#ventanas = conVentanas(vista, despacho, this.planes, p, this.#ventanas);
-      if (salida.tick !== despacho.tick || salida.despacho !== despacho.despacho)
-        throw new ErrorDispositivo(percibidor.dispositivo, `salida del despacho ${salida.despacho} (tick ${salida.tick}) en el ${despacho.despacho} (tick ${tick})`);
-      // Lo que viene de una tarjeta se comprueba contra las ventanas; los hilos de la piscina ejecutan este mismo código.
-      if ((!('ventana' in p) || percibidor.dispositivo !== 'cpu') && !coherente(vista, despacho, this.planes, salida))
-        throw new ErrorDispositivo(percibidor.dispositivo, 'salida que no casa con el lote');
-      percibidor.confirmar?.(true);
+      const gpu = gpuPercepcionDe(this.#mundo as World);
+      if (gpu) salida = this.#percibirNativo(gpu, despacho);
+      else {
+        if ('fuentes' in percibidor) percibidor.fuentes(vista);
+        percibidor.lanzar(despacho, this.planes);
+        const p = percibidor.esperar(PLAZO_PERCEPCION_MS);
+        salida = 'ventana' in p ? p as PercepcionCpu : this.#ventanas = conVentanas(vista, despacho, this.planes, p, this.#ventanas);
+        if (salida.tick !== despacho.tick || salida.despacho !== despacho.despacho)
+          throw new ErrorDispositivo(percibidor.dispositivo, `salida del despacho ${salida.despacho} (tick ${salida.tick}) en el ${despacho.despacho} (tick ${tick})`);
+        // Lo que viene de una tarjeta se comprueba contra las ventanas; los hilos de la piscina ejecutan este mismo código.
+        if ((!('ventana' in p) || percibidor.dispositivo !== 'cpu') && !coherente(vista, despacho, this.planes, salida))
+          throw new ErrorDispositivo(percibidor.dispositivo, 'salida que no casa con el lote');
+        percibidor.confirmar?.(true);
+      }
     } catch (error) {
       salida = this.#respaldar(percibidor, error, despacho, this.planes);
     }
@@ -562,6 +571,40 @@ export class PercepcionDelPaso {
     this.#tick = tick;
     return salida;
   }
+  #percibirNativo(gpu: PercepcionGpu, lote: LotePercepcion): PercepcionCpu {
+    const inicio = performance.now(), n = lote.slots.length;
+    if (gpu.usar('personas', lote.tick, n)) {
+      try {
+        const pendiente = lanzarPersonas(gpu, this.vista, lote, this.planes);
+        const salida = this.#ventanas = reservarPercepcion(n, this.planes, this.#ventanas);
+        // Medido (T03-opt, GPU 0): ventanasLote cuesta 2,14 ms/313 personas y
+        // 10,9 ms/1500 en un hilo (0,13 y 0,68 ms por dueno con 16 duenos).
+        // Bajar ventana+ventanaCelda del kernel sumaria ~1,35 KiB/persona de
+        // bajada frente a 64 B actuales; no compensa en 1x ni en 5x. El kernel
+        // queda conectado solo para candidatas y utilidades, que si gana.
+        ventanasLote(this.vista, lote, this.planes, salida);
+        recibirPersonas(gpu, pendiente, this.vista, lote, salida);
+        if (!coherente(this.vista, lote, this.planes, salida)) throw new Error('Salida de personas incoherente');
+        observarPercepcionGpu(this.#mundo as World, lote, {
+          ...salida, celda: salida.celda.subarray(0, n * salida.q), pasos: salida.pasos.subarray(0, n * salida.q),
+          valor: salida.valor.subarray(0, n * salida.q), organismo: salida.organismo.subarray(0, n * salida.v),
+          utilidad: salida.utilidad.subarray(0, n * salida.a),
+        });
+        gpu.aceptar(pendiente, performance.now() - inicio);
+        return salida;
+      } catch (error) {
+        gpu.fallar('personas', error, n);
+        gpu.medidas.respaldos += n;
+        this.#respaldos++;
+      }
+    }
+    const cpu = performance.now();
+    this.#cpu.lanzar(lote, this.planes);
+    const salida = this.#cpu.esperar();
+    gpu.observarCpu('personas', n, performance.now() - cpu);
+    return salida;
+  }
+
   #despachosAjenos = 0;
   #salidaAjena: PercepcionCpu | undefined;
   /**

@@ -81,7 +81,7 @@ test('T171 lente 1: las leyes no leen hardware, relojes ni azar del proceso', ()
   // terreno (`soa/`) sí es ley a estos efectos: guarda el estado del que salen las
   // decisiones, así que tampoco puede mirar la máquina ni el reloj.
   const despacho = `${WORLD_DIR}paralelo/`;
-  const gpu = `${WORLD_DIR}gpu/`;
+  const gpu = `${WORLD_DIR}gpu/`, gpuNativo = `${WORLD_DIR}gpu-nativo/`;
   // Del motor V23 (despacho de la percepción, coordinador y dueños de página) solo se admiten, por fichero, los relojes de
   // espera y de medida y la cuenta de hilos del `auto`: ninguno entra en una decisión ni en el resultado de una ley.
   //  · decision/despacho.ts — plazo de los mensajes a la piscina y tiempo de pared de cada lote.
@@ -100,7 +100,7 @@ test('T171 lente 1: las leyes no leen hardware, relojes ni azar del proceso', ()
     'motor/perfil-materia.ts': ['performance.now'],
   };
   const permitidosDe = (ruta: string): readonly string[] => permitidos[ruta.slice(WORLD_DIR.length)] ?? [];
-  const leyes = ficherosTs(WORLD_DIR).filter(ruta => !ruta.startsWith(despacho) && !ruta.startsWith(gpu));
+  const leyes = ficherosTs(WORLD_DIR).filter(ruta => !ruta.startsWith(despacho) && !ruta.startsWith(gpu) && !ruta.startsWith(gpuNativo));
   assert.ok(leyes.length > 20, 'el escaneo debe cubrir el motor');
   const encontradas = leyes.flatMap(ruta => violaciones(ruta, PROHIBIDOS_EN_LEY.filter(token => !permitidosDe(ruta).includes(token))));
   assert.deepEqual(encontradas, []);
@@ -111,7 +111,7 @@ test('T171 lente 1: las leyes no leen hardware, relojes ni azar del proceso', ()
 });
 
 test('T171 lente 1: en el despacho solo hay relojes de espera/diagnóstico, jamás CPU ni azar', () => {
-  const despacho = ficherosTs(join(WORLD_DIR, 'paralelo')).concat(ficherosTs(join(WORLD_DIR, 'gpu')));
+  const despacho = ficherosTs(join(WORLD_DIR, 'paralelo')).concat(ficherosTs(join(WORLD_DIR, 'gpu')), ficherosTs(join(WORLD_DIR, 'gpu-nativo')));
   assert.ok(despacho.length >= 5, 'el escaneo debe cubrir el despacho');
   const encontradas = despacho.flatMap(ruta => violaciones(ruta, ['availableParallelism', 'os.cpus', 'Math.random']));
   assert.deepEqual(encontradas, []);
@@ -140,6 +140,7 @@ test('T171 lente 1: en el despacho solo hay relojes de espera/diagnóstico, jam�
     'gpu/broker-percepcion.ts': ['performance.now', 'hrtime'],
     'gpu/materia-gpu.ts': ['performance.now'],
     'gpu/autoprueba.ts': ['hrtime'],
+    'gpu-nativo/percepcion.ts': ['performance.now'], // Coste de despacho, respaldo y tiempo de espera.
   };
   const relojes = despacho.flatMap(ruta => violaciones(ruta,
     ['Date.now', 'performance.now', 'hrtime'].filter(token => !blanca[ruta.slice(WORLD_DIR.length)]?.includes(token))));

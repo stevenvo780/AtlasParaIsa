@@ -32,6 +32,10 @@ if [[ "$HOST" == 100.64.0.1 ]]; then
       fi
       afinidad=(taskset --cpu-list "$perfil_v30_cpus")
       ;;
+    v32)
+      source scripts/systemd/torre/perfil-presentacion-v32.sh
+      afinidad=(taskset --cpu-list "$perfil_v32_cpus")
+      ;;
     *) printf 'Perfil de presentación desconocido.\n' >&2; exit 1 ;;
   esac
   ln -sf -- "$(command -v node)" dist/carta-isa

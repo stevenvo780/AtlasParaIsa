@@ -763,7 +763,7 @@ test('createApp directo: rutas de la cinta, alias, validación y sesión', { tim
   const alias = JSON.parse((await http.pedir(`/api/tape/chunk?fromTick=${tick0}&count=10&encoding=delta&x=10&y=6&width=24&height=16`)).texto) as TapeChunkResponse;
   assert.equal(alias.fromTick, tick0); assert.equal(alias.baseFrame!.originX, 10); assert.ok(alias.deltas!.length > 0);
   for (const malo of ['/api/cinta/chunk?n=10', '/api/cinta/chunk?t=0&n=0', '/api/cinta/chunk?t=0&n=121', '/api/cinta/chunk?t=0&n=1&nivel=5',
-    '/api/cinta/chunk?t=0&n=1&x=0&y=0&w=200&h=10', '/api/cinta/chunk?t=0&n=1&x=0', '/api/cinta/meta?t0=-1',
+    '/api/cinta/chunk?t=0&n=1&x=0&y=0&w=321&h=10', '/api/cinta/chunk?t=0&n=1&x=0', '/api/cinta/meta?t0=-1',
     '/api/tape/chunk?count=241', '/api/tape/chunk?encoding=DELTA', '/api/tape/chunk?x=1&y=2']) {
     assert.equal((await http.pedir(malo)).status, 400, malo);
   }

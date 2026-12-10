@@ -211,7 +211,7 @@ test('enlace de escena de archivo: vuelve a t0 si el foco no se puede reconstrui
     const h = harness({ ...config, escenaArchivo });
     assert.equal(await h.player.start(), true);
     assert.deepEqual(h.requests.map(r => r.t), pedidos);
-    assert.equal(h.requests.at(-1)!.x, undefined);
+    assert.equal(h.requests.at(-1)!.x, -48, 'V33: sin escena la cámara es la de respaldo, nunca el mundo entero');
     assert.deepEqual(h.emitted.map(e => e.tick), [80]);
     assert.equal(h.player.escenaInicial, undefined);
     assert.equal(h.player.playing, false);
@@ -224,7 +224,7 @@ test('enlace de escena de archivo: vuelve a t0 si el foco no se puede reconstrui
   conHueco.player.stop();
   const vivo = harness({ ...config, abrirEnInicio: false, escenaArchivo });
   await vivo.player.start();
-  assert.equal(vivo.requests[0]?.x, undefined);
+  assert.equal(vivo.requests[0]?.x, -48, 'V33: ninguna petición va sin cámara');
   assert.equal(vivo.requests[0]?.t, tickDeHistoria(80, 480));
   assert.equal(vivo.player.currentTick, 416);
   assert.equal(vivo.player.modoReloj, 'paseo');
@@ -257,7 +257,7 @@ test('enlace de escena de archivo: el último salto conserva su ventana al reemp
     assert.equal(await inicio, true);
     assert.deepEqual(h.emitted.map(frame => frame.tick), [96]);
     assert.equal(h.requests[0]?.x, -43);
-    assert.equal(h.requests[1]?.x, undefined);
+    assert.equal(h.requests[1]?.x, -48, 'V33: el salto al borde sin escena usa la cámara de respaldo');
     assert.equal(h.player.escenaInicial, undefined);
   } finally { h.release(); h.player.stop(); }
 });
@@ -745,7 +745,7 @@ test('la cámara nueva pinta sin esperar una precarga de la ventana anterior', a
     metaPollMs: 0, fetchMeta: async () => cinta.meta(),
     fetchChunk: async req => {
       pedidos.push(req);
-      if (req.n > 1 && req.x === undefined) await new Promise<void>(resolve => { liberarPrecarga = resolve; });
+      if (req.n > 1 && req.x !== 200) await new Promise<void>(resolve => { liberarPrecarga = resolve; });
       const chunk = cinta.chunk(req);
       if (chunk.baseFrame) chunk.baseFrame = { ...chunk.baseFrame, originX: req.x };
       return chunk;
@@ -1008,7 +1008,10 @@ test('setViewport antes de start: el primer trozo ya sale con esa cámara y no s
 });
 
 test('normalizeViewport: enteros, tamaño acotado y rechazo de NaN', () => {
-  assert.deepEqual(normalizeViewport({ x: 1.9, y: -2.1, width: 200.2, height: 0 }), { x: 1, y: -3, width: DVR_LIMITS.camaraMaxAncho, height: 1 });
+  assert.deepEqual(normalizeViewport({ x: 1.9, y: -2.1, width: 400.2, height: 0 }), { x: 1, y: -3, width: DVR_LIMITS.camaraMaxAncho, height: 1 });
+  // V33: la ventana de cinta admite hasta 320×240 y 65 536 teselas.
+  assert.deepEqual(normalizeViewport({ x: 0, y: 0, width: 320, height: 240 }), { x: 0, y: 0, width: 320, height: 204 });
+  assert.deepEqual(normalizeViewport({ x: 0, y: 0, width: 256, height: 240 }), { x: 0, y: 0, width: 256, height: 240 });
   assert.equal(normalizeViewport({ x: NaN, y: 0, width: 1, height: 1 }), null);
 });
 

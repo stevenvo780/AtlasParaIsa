@@ -15,6 +15,8 @@ interface Callbacks {
   recipe?: (id: string, recipe: TechnologyRecipe | null) => void;
   /** T036(h): a null persona means that identity is not in the served world, never that it lived nothing. */
   persona?: (id: string, persona: PersonDetail | null) => void;
+  /** V33: la cabeza de la cinta avanzó (el servidor la anuncia cuando cambia; sustituye al sondeo de `/api/cinta/meta`). */
+  cintaCabeza?: (cabeza: Extract<ServerMessage, { type: 'cintaCabeza' }>) => void;
 }
 
 /** The server owns the world. This class retries an input with its original ID. */
@@ -344,6 +346,7 @@ export class Connection {
           else if (message.type === 'result') this.result(message.result);
           else if (message.type === 'recipe') { this.askedRecipes.delete(message.id); this.callbacks.recipe?.(message.id, message.recipe); }
           else if (message.type === 'persona') { this.askedPeople.delete(message.id); this.callbacks.persona?.(message.id, message.persona); }
+          else if (message.type === 'cintaCabeza') this.callbacks.cintaCabeza?.(message);
           else if (message.type === 'error') this.callbacks.error(message.message);
         } catch { this.callbacks.error('No pudimos leer una actualización. Esperamos la siguiente.'); }
       };

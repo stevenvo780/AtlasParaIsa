@@ -147,7 +147,7 @@ test('gateway: private endpoints, strict Host/Origin pairs, immediate sessions, 
   const setCookie = login.headers['set-cookie']![0]!;
   assert.match(setCookie, /HttpOnly/); assert.match(setCookie, /SameSite=Strict/); assert.match(setCookie, /Secure/);
   assert.equal((await f.http('/api/session')).json().authenticated, true);
-  const asset = await f.http('/'); assert.equal(asset.status, 200); assert.equal(asset.headers['cache-control'], 'no-store');
+  const asset = await f.http('/'); assert.equal(asset.status, 200); assert.equal(asset.headers['cache-control'], 'private, no-store'); // V33
   assert.equal((await f.http('/api/regiones')).status, 200);
   assert.equal((await f.http('/api/logout', {})).status, 200);
   assert.equal((await f.http('/api/session')).json().authenticated, false);

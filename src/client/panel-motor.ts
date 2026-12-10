@@ -223,7 +223,7 @@ function trafico(v: VistaMotor): string {
     + dato(fuente && v.rechazados !== null, `<span data-fuente="motor.rechazados" data-vivo="true"${cero(v.rechazados)}>Rechazados<strong>${cifra(v.rechazados)}${rechazo}</strong></span>`)
     + dato(fuente && v.migraciones !== null, `<span data-fuente="motor.migraciones" data-vivo="true"${cero(v.migraciones)}>Migraciones<strong>${cifra(v.migraciones)}</strong></span>`)
     + dato(fuente && v.saltados !== null, `<span data-motor-saltados data-fuente="motor.fotogramasSaltados" data-vivo="true"${cero(v.saltados)}>Fotogramas saltados<strong>${cifra(v.saltados)}</strong></span>`)
-    + dato(v.tarjetas.length > 0, `<span data-fuente="health.gpu"${cero(enCpu)}>Tarjetas en respaldo de CPU<strong>${esc(number(enCpu))}</strong></span>`)
+    + dato(v.tarjetas.length > 0, `<span data-fuente="${fuente ? 'motor.gpuEstado' : 'health.gpu'}"${cero(enCpu)}>Tarjetas en respaldo de CPU<strong>${esc(number(enCpu))}</strong></span>`)
     + '</div>' + (lecturaReparto(v) ? `<p class="stats-note" data-motor-lectura>${esc(lecturaReparto(v)!)}</p>` : '') + '<p class="stats-note">Un fallo de tarjeta se recalcula en CPU en el mismo paso; un fallo del paso recarga el último guardado y el mundo sigue.</p></div>';
 }
 

@@ -149,6 +149,10 @@ let focusedRecipe: string | null = null;
 let focusedCommunity: string | null = null;
 /** Steps requested one by one: the snapshot only carries each procedure's identity and capacities. */
 const recipeDetails = new Map<string, TechnologyRecipe | null>();
+/** Recetas cuya consulta SÍ salió por el socket y aún no tiene respuesta (id → hora del envío). Una consulta que no salió no está pendiente. */
+const recetasPendientes = new Map<string, number>();
+const RECETA_ESPERA_MS = 8000;
+let recetaVencimiento: ReturnType<typeof setTimeout> | null = null;
 /** T036(h): biografías pedidas de una en una; el `state` sólo trae la identidad y el estado de ahora.
  * M3: cada ficha recuerda el paso en que llegó y se vuelve a pedir como mucho cada `PERSONA_REFRESCO`
  * pasos (antes se borraba en cada paso y la ficha abierta se pedía ~10 veces por segundo). */
@@ -187,6 +191,8 @@ const directorioVisible = (): WorldDirectoryResponse | null => esHistoria() ? nu
 let directoryState: 'loading' | 'ready' | 'failed' = 'loading';
 let recentWhispers: DivineWhisper[] = [];
 let whispersCargados = false, whispersRev = 0, whispersIntentoEn = 0;
+/** Un `201` del formulario llegó con un GET en vuelo (anterior al POST): al terminar ese GET se lee `/api/whispers` entero otra vez. */
+let whispersRelectura = false;
 /** Paso de la última lectura válida de `/api/whispers` (su marca de lectura) y si el último intento falló. */
 let whispersTick: number | null = null, whispersFallo = false;
 let directoryBusy = false, mapBusy = false, whispersBusy = false, saludBusy = false, motorBusy = false;
@@ -197,6 +203,9 @@ let metaCintaEn = 0;
 let menuCintaAbierto = false, rendimientoObservado = false, menuObservado = false, firmaCintaVista = '';
 /** V34: `projectionMs` de una lectura actual de `/api/world` (Borde vivo con la cinta activa; el fotograma de la cinta trae la de su momento). */
 let proyeccionViva: { ms: number; en: number } | null = null, proyeccionIntentoEn = 0, proyeccionBusy = false;
+/** Repinta Rendimiento cuando la lectura viva vence (sin una lectura nueva que lo haga), para que no cuelgue una tarjeta vencida. */
+let proyeccionVencimiento: ReturnType<typeof setTimeout> | null = null;
+const PROYECCION_VIGENCIA_MS = 15_000;
 let ultimaSalud: SaludVisible | null = null, motorTelemetria: TelemetriaRecibida | null = null, motorRuta: 'pendiente' | 'si' | 'no' = 'pendiente';
 let saltadosAntes: number | null = null, motorFirma = '', motorVersion = 0, dvrEstado: DvrState | null = null;
 /** Grafo de comunidades ya dibujado y su firma: solo se rehace cuando cambian las personas, los vínculos o la selección. */
@@ -287,11 +296,11 @@ function enterWorld(flags: SessionFlags = {}): void {
   observerOnly = !!((flags.observerOnly && !agencyEnabled) || flags.archiveMode);
   root.innerHTML = worldShell({ observerOnly });
   inspectorTab = 'now';
-  focusedRecipe = null; focusedCommunity = null; statsSignature = ''; recipeDetails.clear(); personaDetails.clear(); personaVivo.clear(); olvidarVistos(); buscando = null;
+  focusedRecipe = null; focusedCommunity = null; statsSignature = ''; recipeDetails.clear(); recetasPendientes.clear(); personaDetails.clear(); personaVivo.clear(); olvidarVistos(); buscando = null;
   // El perfil de Ajustes decide el modo de dibujo (Ligero = observador); ya no hay otro conmutador que lo deje atrapado.
   graphicsSettings = startupSettings();
   const modo = modoDeAjustes(graphicsSettings); modoActual = modo;
-  if (!flags.archiveMode) connection = new Connection({ world: receiveWorld, status: value => { status = value; renderStatus(); }, pending: value => { pending = value; if (!value) landscape?.setPendingTarget(null); renderControls(); }, result: result => message(result.message, result.accepted), error: text => message(text, false), expired: () => loginScreen('La sesión terminó. Vuelve a entrar para ver la carta.'), cintaCabeza: cabeza => { dvr?.actualizarCabeza(cabeza); }, recipe: (id, recipe) => { recipeDetails.set(id, recipe); statsSignature = ''; if (statsTab === 'technology' && !el('stats-drawer').hidden) renderStats(); }, persona: (id, persona) => { if (vistaGrabada()) return; personaDetails.set(id, { detail: persona, tick: world?.tick ?? 0 }); personaVivo.set(id, persona !== null); if (persona) recordarPersona(persona, world?.tick ?? 0); llegoPersona(id, persona); if (statsTab === 'communities') renderStats(); if (selected?.kind === 'person' && selected.id === id) { inspectorSignature = ''; renderInspector(); } } });
+  if (!flags.archiveMode) connection = new Connection({ world: receiveWorld, status: value => { status = value; if (value !== 'live') soltarRecetasPendientes(); else retomarRecetaEnfocada(); renderStatus(); }, pending: value => { pending = value; if (!value) landscape?.setPendingTarget(null); renderControls(); }, result: result => message(result.message, result.accepted), error: text => message(text, false), expired: () => loginScreen('La sesión terminó. Vuelve a entrar para ver la carta.'), cintaCabeza: cabeza => { dvr?.actualizarCabeza(cabeza); }, recipe: (id, recipe) => { recipeDetails.set(id, recipe); recetasPendientes.delete(id); statsSignature = ''; if (statsTab === 'technology' && !el('stats-drawer').hidden) renderStats(); }, persona: (id, persona) => { if (vistaGrabada()) return; personaDetails.set(id, { detail: persona, tick: world?.tick ?? 0 }); personaVivo.set(id, persona !== null); if (persona) recordarPersona(persona, world?.tick ?? 0); llegoPersona(id, persona); if (statsTab === 'communities') renderStats(); if (selected?.kind === 'person' && selected.id === id) { inspectorSignature = ''; renderInspector(); } } });
   landscape = new Landscape(el<HTMLCanvasElement>('landscape'), pick, viewport => {
     tapeViewport = viewport;
     connection?.setViewport(viewport);
@@ -442,8 +451,8 @@ function startTape(retryOnFailure = false): void {
   const player: DvrPlayer = new DvrPlayer({
     ...(inicio?.meta ? { metaInicial: inicio.meta } : {}),
     viewportInicial,
-    fetchMeta: async () => {
-      const meta = await red.fetchMeta();
+    fetchMeta: async signal => {
+      const meta = await red.fetchMeta(signal);
       if (dvr !== player) throw new Error('La vista de la cinta se cerró.');
       return meta;
     },
@@ -972,7 +981,7 @@ function navigateEntity(event: MouseEvent): void {
   } else if (link.dataset.recipe) {
     focusedRecipe = link.dataset.recipe; statsSignature = '';
     // Opening a procedure is what asks the server for its steps; the snapshot never carries them.
-    if (!esHistoria() && !recipeDetails.has(focusedRecipe)) connection?.requestRecipe(focusedRecipe);
+    pedirReceta(focusedRecipe);
     selectStatsTab('technology'); drawer('stats', true);
     const detail = [...el('stats-content').querySelectorAll<HTMLDetailsElement>('details')].find(detail=>detail.dataset.detail===`recipe-${focusedRecipe}`);
     if (detail) { detail.open = true; detail.scrollIntoView({ block: 'start' }); detail.querySelector('summary')?.focus({ preventScroll: true }); }
@@ -1084,11 +1093,11 @@ function stopClientUi(): void {
   if (panelQuery && panelSync) panelQuery.removeEventListener('change', panelSync);
   panelQuery = null; panelSync = null;
   for (const page of Object.keys(panels) as NotebookPage[]) { panels[page]?.destroy(); delete panels[page]; }
-  directory = null; focoTrasDirectorio = null; directoryState = 'loading'; recentWhispers = []; whispersCargados = false; whispersTick = null; whispersFallo = false; whispersRev = 0; whispersIntentoEn = 0; pickingWhisper = false; whisperTile = { x: 0, y: 0 }; whisperPicked = false;
+  directory = null; focoTrasDirectorio = null; directoryState = 'loading'; recentWhispers = []; whispersCargados = false; whispersTick = null; whispersFallo = false; whispersRev = 0; whispersIntentoEn = 0; whispersRelectura = false; pickingWhisper = false; whisperTile = { x: 0, y: 0 }; whisperPicked = false;
   consolaPrevia = null;
   directoryBusy = mapBusy = whispersBusy = saludBusy = motorBusy = false; mapFailures = 0; mapRetryAt = 0; minimapLectura = null; notebook = null;
   ultimaSalud = null; motorTelemetria = null; motorRuta = 'pendiente'; saltadosAntes = null; motorFirma = ''; dvrEstado = null; grafo = null;
-  proyeccionViva = null; proyeccionBusy = false; proyeccionIntentoEn = 0; menuCintaAbierto = false; rendimientoObservado = menuObservado = false; firmaCintaVista = '';
+  proyeccionViva = null; proyeccionBusy = false; proyeccionIntentoEn = 0; if (proyeccionVencimiento) { clearTimeout(proyeccionVencimiento); proyeccionVencimiento = null; } menuCintaAbierto = false; rendimientoObservado = menuObservado = false; firmaCintaVista = '';
 }
 const uiJson = <T>(url: string, session: AbortController, valid: (data: unknown) => data is T): Promise<T> => fetchJson(url, session.signal, valid);
 function rotularMinimapa(): void {
@@ -1163,9 +1172,53 @@ async function leerProyeccionViva(): Promise<void> {
     if (session !== uiSession || !proyeccionDeLecturaViva() || !motorAbierto()) return; // se salió de Borde vivo o se cerró Rendimiento mientras tanto
     const ms = lectura.performance.projectionMs;
     proyeccionViva = Number.isFinite(ms) && ms > 0 ? { ms, en: Date.now() } : null;
+    armarVencimientoProyeccion();
     if (motorAbierto()) renderStats();
-  } catch { /* sin una lectura nueva no se muestra la vieja como actual */ if (session === uiSession) proyeccionViva = null; }
+  } catch {
+    // Sin una lectura nueva (503, red, sesión) no se muestra la vieja como actual: se invalida Y se repinta, aunque nada más haya cambiado.
+    if (session === uiSession) { const habia = proyeccionViva !== null; proyeccionViva = null; if (habia && motorAbierto()) renderStats(); }
+  }
   finally { if (session === uiSession) proyeccionBusy = false; }
+}
+/** Pide los pasos de una receta; queda «pendiente» SOLO si la petición salió de verdad por un socket abierto. */
+function pedirReceta(id: string): void {
+  if (esHistoria() || recipeDetails.has(id) || recetasPendientes.has(id)) return;
+  if (!connection?.requestRecipe(id)) return;
+  recetasPendientes.set(id, Date.now());
+  armarVencimientoReceta();
+}
+function armarVencimientoReceta(): void {
+  if (recetaVencimiento || !recetasPendientes.size) return;
+  const primera = Math.min(...recetasPendientes.values());
+  recetaVencimiento = setTimeout(() => {
+    recetaVencimiento = null;
+    let vencio = false;
+    for (const [id, en] of recetasPendientes) if (Date.now() - en >= RECETA_ESPERA_MS) { recetasPendientes.delete(id); connection?.releaseRecipe(id); vencio = true; }
+    armarVencimientoReceta();
+    if (vencio) { statsSignature = ''; if (statsTab === 'technology' && !el('stats-drawer').hidden) renderStats(); }
+  }, Math.max(50, RECETA_ESPERA_MS - (Date.now() - primera)));
+}
+/** El socket se cayó: ninguna consulta en vuelo tendrá respuesta; «Pedir los pasos» vuelve a estar disponible. */
+function soltarRecetasPendientes(): void {
+  if (!recetasPendientes.size) return;
+  recetasPendientes.clear();
+  if (recetaVencimiento) { clearTimeout(recetaVencimiento); recetaVencimiento = null; }
+  statsSignature = ''; if (statsTab === 'technology' && !el('stats-drawer').hidden) renderStats();
+}
+/** El socket volvió: la receta enfocada que se quedó sin sus pasos se vuelve a consultar. */
+function retomarRecetaEnfocada(): void {
+  if (focusedRecipe === null || recipeDetails.has(focusedRecipe)) return;
+  pedirReceta(focusedRecipe);
+  statsSignature = ''; if (statsTab === 'technology' && !el('stats-drawer').hidden) renderStats();
+}
+function armarVencimientoProyeccion(): void {
+  if (proyeccionVencimiento) { clearTimeout(proyeccionVencimiento); proyeccionVencimiento = null; }
+  const viva = proyeccionViva; if (!viva) return;
+  const sesion = uiSession;
+  proyeccionVencimiento = setTimeout(() => {
+    proyeccionVencimiento = null;
+    if (sesion === uiSession && proyeccionViva === viva && motorAbierto()) renderStats(); // `proyeccionVigente()` ya la da por vencida
+  }, PROYECCION_VIGENCIA_MS - (Date.now() - viva.en) + 20);
 }
 function vistaMotorActual() {
   const retraso = dvrEstado?.enabled ? Math.max(0, dvrEstado.maxTick - dvrEstado.playTick) : null;
@@ -1211,11 +1264,13 @@ async function refreshDirectory(): Promise<void> {
   }
 }
 async function refreshWhispers(): Promise<void> {
-  const session = uiSession; if (!session || whispersBusy || document.hidden || esHistoria()) return; whispersBusy = true;
+  const session = uiSession; if (!session || document.hidden || esHistoria()) return;
+  if (whispersBusy) { whispersRelectura = true; return; } // una lectura en vuelo puede ser anterior al último envío: se repite al terminar
+  whispersBusy = true; whispersRelectura = false;
   whispersIntentoEn = Date.now();
   try { const data = await uiJson('/api/whispers', session, validWhispers); if (session !== uiSession) return; recentWhispers = data.whispers; whispersTick = Number.isFinite(data.tick) ? data.tick : null; whispersFallo = false; whispersCargados = true; whispersRev++; }
   catch { if (session === uiSession) { whispersFallo = true; whispersRev++; } /* la última lectura válida (si la hay) se conserva entera, con su marca */ }
-  finally { if (session === uiSession) { whispersBusy = false; renderWhispers(); if (!el('stats-drawer').hidden && statsTab === 'life') renderStats(); } }
+  finally { if (session === uiSession) { whispersBusy = false; renderWhispers(); if (!el('stats-drawer').hidden && statsTab === 'life') renderStats(); if (whispersRelectura) { whispersRelectura = false; void refreshWhispers(); } } }
 }
 function renderWhisperPeople(): void {
   const select = el<HTMLSelectElement>('whisper-person'), previous = select.value || activePersonId;
@@ -1366,7 +1421,9 @@ function wireClientUi(): void {
       const result: unknown = await response.json();
       if (session !== uiSession) return;
       if (!validWhisperResult(result)) { el('whisper-status').textContent = 'El mundo recibió el susurro, pero su confirmación llegó ilegible; míralo en la lista.'; void refreshWhispers(); return; }
-      recentWhispers = [...recentWhispers.filter(w => w.id !== result.whisper.id), result.whisper]; renderWhispers();
+      // El conjunto de la última lectura GET y su paso (`whispersTick`) no se tocan: inyectar aquí el susurro del POST lo mostraría bajo una marca «leído en el paso X» que no lo incluye.
+      // Se pide una lectura completa y array + paso se reemplazan juntos cuando llegue.
+      void refreshWhispers();
       el('whisper-status').textContent = 'Susurro recibido por el mundo; escucharlo y actuar dependen de cada vida.';
     } catch (error) { if (session === uiSession) el('whisper-status').textContent = error instanceof Error && error.message.startsWith('El mundo') ? error.message : 'No se pudo confirmar el envío. Revisa los susurros antes de reintentar.'; }
     finally { if (session === uiSession) button.disabled = false; }
@@ -1780,11 +1837,11 @@ function recibidoPorNavegador(): string {
 const STATS_TICK_MS = 1000;
 let statsRenderedAt = -Infinity, statsTrailing: ReturnType<typeof setTimeout> | null = null;
 /** La lectura viva de `projectionMs`, si sigue valiendo (Borde vivo con la cinta y no más vieja que dos sondeos). */
-const proyeccionVigente = (): { ms: number; en: number } | null => proyeccionDeLecturaViva() && proyeccionViva && Date.now() - proyeccionViva.en < 15_000 ? proyeccionViva : null;
+const proyeccionVigente = (): { ms: number; en: number } | null => proyeccionDeLecturaViva() && proyeccionViva && Date.now() - proyeccionViva.en < PROYECCION_VIGENCIA_MS ? proyeccionViva : null;
 function renderStats(): void {
   const panel = document.getElementById('stats-content'); if (!panel || el('stats-drawer').hidden) return;
   const oficios = statsTab === 'technology' ? `${tapeStartup}|${world?.originX ?? 0}:${world?.originY ?? 0}:${world?.width ?? 0}:${world?.height ?? 0}` : '';
-  const structure = `${statsTab}|${directorioVisible()?.tick ?? -1}|${esHistoria()}|${status}|${world?.paused ? 1 : 0}|${focusedRecipe ?? ''}|${focusedCommunity ?? ''}|${recipeDetails.size}|${dvr?.nivel ?? ''}|${oficios}`;
+  const structure = `${statsTab}|${directorioVisible()?.tick ?? -1}|${esHistoria()}|${status}|${world?.paused ? 1 : 0}|${focusedRecipe ?? ''}|${focusedCommunity ?? ''}|${recipeDetails.size}|${focusedRecipe !== null && recetasPendientes.has(focusedRecipe) ? 1 : 0}|${dvr?.nivel ?? ''}|${oficios}`;
   // Lo que cambia sin un paso nuevo (telemetría del motor, fichas y selección del grafo) entra en la parte que se refresca a 1 Hz.
   const vivo = statsTab === 'performance' ? `${motorVersion}|${firmaCinta(dvr?.almacen, dvr?.estado)}|${proyeccionVigente()?.ms.toFixed(2) ?? ''}` : statsTab === 'life' ? `${whispersRev}|${whispersCargados}` : statsTab === 'communities' ? `${personaDetails.size}|${activePersonId}|${selected.kind}` : '';
   const sig = `${structure}#${world?.tick ?? -1}|${world?.sequence ?? -1}|${vistaRevision}|${vivo}`;
@@ -1853,7 +1910,7 @@ function renderStatsContent(tecnica: string | null): void {
     const targeted = (focusedRecipe ? recipeDetails.get(focusedRecipe) : null) ?? world.technology?.recipes.find(recipe=>recipe.id===focusedRecipe);
     const sinPasos = focusedRecipe !== null && recipeDetails.get(focusedRecipe) === null;
     // «Pedir los pasos» solo se ofrece si pulsarlo puede hacer algo: en Historia no se consulta, tras un `null` no hay nada que pedir y una consulta en vuelo no se repite.
-    const consulta: ConsultaPasos = esHistoria() ? 'historia' : sinPasos ? 'no-disponible' : focusedRecipe !== null && targeted && !('program' in targeted) ? 'pendiente' : 'disponible';
+    const consulta: ConsultaPasos = esHistoria() ? 'historia' : sinPasos ? 'no-disponible' : focusedRecipe !== null && targeted && !('program' in targeted) && recetasPendientes.has(focusedRecipe) ? 'pendiente' : 'disponible';
     const missing = sinPasos && !targeted ? `<p class="stats-note">Los pasos de ${esc(focusedRecipe!)} no están disponibles en este mundo ahora.</p>` : '';
     // V34: Oficios se construye solo con lo que V23 mide (`tecnicaMundo`, fichas de cámara, reacciones, actividad). El catálogo
     // `technology.dynamics`, la química algebraica y la organización heredadas ya no existen en el mundo y salieron de aquí.

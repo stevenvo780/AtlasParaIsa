@@ -85,6 +85,7 @@ test('catalogue metadata and personal learning refresh independently without com
     // desde la ficha sigue apareciendo como tarjeta y «Pedir los pasos» sigue viva.
     await expect(page.locator('.technology-recipe')).toHaveCount(1);
     // El enlace de la ficha abre la tarjeta enfocada (aquí el estado ya trae sus pasos, así que no hace falta pedirlos).
+    await expect(page.locator('[data-detail="recipe-recipe-cold"] .process-steps li')).toBeVisible(); // el <details> está realmente abierto: la fila se ve
     await expect(page.locator('[data-detail="recipe-recipe-cold"] .process-steps li')).toContainText('Intensidad 1/4');
     await expect(page.locator('[data-oficios-alcance="mundo"]')).toBeVisible();
     // V34 (cobertura restaurada): un RESUMEN con id admitido por el servidor se abre desde la ficha del Inspector, la entrada pide los pasos por el
@@ -109,6 +110,7 @@ test('catalogue metadata and personal learning refresh independently without com
     await expect(tarjeta31).toContainText('Pidiendo los pasos');
     await expect(tarjeta31.getByRole('button', { name: 'Pedir los pasos' })).toHaveCount(0); // ya se pidieron: otro clic no haría nada
     socket!.send(JSON.stringify({ type: 'recipe', id: 'recipe-31', recipe: definicion('recipe-31', 2) }));
+    await expect(tarjeta31.locator('.process-steps li')).toBeVisible();
     await expect(tarjeta31.locator('.process-steps li')).toContainText('Intensidad 2/4');
     await expect(tarjeta31).not.toContainText('Pidiendo los pasos');
     // Respuesta `null` (el servidor no tiene esos pasos): estado claro, sin botón muerto y sin una segunda petición.
@@ -120,6 +122,30 @@ test('catalogue metadata and personal learning refresh independently without com
     await expect(tarjeta32).toContainText('Pasos no disponibles');
     await expect(tarjeta32.getByRole('button', { name: 'Pedir los pasos' })).toHaveCount(0);
     assert.equal(peticiones('recipe-32'), 1); assert.equal(peticiones('recipe-31'), 1);
+    // V34 (socket caído): una consulta que NO salió por un socket abierto no queda «pendiente» (no hay «Pidiendo los pasos…» eterno ni botón muerto);
+    // el botón sigue vivo y, al volver el socket, la receta enfocada se consulta sola y recién entonces queda pendiente.
+    current.technology!.knowledge = [{ actorId: 's', recipeIds: ['recipe-cold', 'recipe-31', 'recipe-32', 'recipe-33'] }];
+    current.technology!.recipes = ['recipe-31', 'recipe-32', 'recipe-33'].map(id => ({ id, name: `Lámina ${id}`, generation: 1, capacities: capacidades })) as unknown as TechnologyRecipe[];
+    publish();
+    await fichaDeS();
+    const enlace33 = procedures.locator('[data-recipe="recipe-33"]');
+    await expect(enlace33).toBeVisible();
+    await socket!.close();
+    await expect(page.locator('#connection-label')).not.toHaveText('En vivo');
+    await enlace33.click();
+    const tarjeta33 = page.locator('[data-detail="recipe-recipe-33"]');
+    await expect(tarjeta33).toBeVisible();
+    await expect(tarjeta33.getByRole('button', { name: 'Pedir los pasos' })).toBeVisible();
+    await expect(tarjeta33).not.toContainText('Pidiendo los pasos');
+    assert.equal(peticiones('recipe-33'), 0, 'con el socket caído no salió ninguna petición');
+    await expect(page.locator('#connection-label')).toHaveText('En vivo', { timeout: 15_000 });
+    await expect.poll(() => peticiones('recipe-33'), { timeout: 15_000 }).toBe(1); // al volver el socket se retoma la consulta
+    publish(); // el mundo de la reconexión es el de la fixture inicial: se vuelve a emitir el estado con las recetas de esta prueba
+    await expect(tarjeta33).toContainText('Pidiendo los pasos');
+    if (await tarjeta33.getAttribute('open') === null) await tarjeta33.locator('summary').click(); // la reconexión recreó la tarjeta (su catálogo de la fixture inicial no la traía)
+    socket!.send(JSON.stringify({ type: 'recipe', id: 'recipe-33', recipe: definicion('recipe-33', 3) }));
+    await expect(tarjeta33.locator('.process-steps li')).toBeVisible();
+    await expect(tarjeta33.locator('.process-steps li')).toContainText('Intensidad 3/4');
     current.technology!.knowledge = [{ actorId: 's', recipeIds: ['recipe-cold'] }];
     current.technology!.recipes = []; publish(); // el catálogo deja de traer los nombres: la ficha vuelve a decir «Procedimiento recipe-cold»
     mkdirSync('artifacts', { recursive: true }); await page.screenshot({ path: 'artifacts/catalog-ui-partial.png' });

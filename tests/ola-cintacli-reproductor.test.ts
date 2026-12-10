@@ -1130,3 +1130,39 @@ test('V34 DvrPlayer: stop() aborta la meta en vuelo (fetchMeta recibe la señal)
   await enVuelo; // se resuelve sin lanzar: el aborto no es un error de la cinta
   assert.equal(player.error, null, 'un aborto por stop() no queda como error');
 });
+
+test('V34 DvrPlayer: la lectura diferida del arranque espera a que la página se vea y una meta pendiente no se pierde si había un GET anterior en vuelo', async () => {
+  const cinta = cintaSintetica({ coberturas: [{ nivel: 0, t0: 0, t1: 400 }], bloque: 100 });
+  // (a) Arranque con la meta del HTML (serie diferida) y la página oculta: no hay GET hasta que se vea; entonces, uno.
+  let metas = 0;
+  const diferida = new DvrPlayer({ metaPollMs: 0, metaInicial: cinta.meta(), fetchMeta: async () => { metas++; return cinta.meta(); }, fetchChunk: async req => cinta.chunk(req), onFrame: () => undefined });
+  diferida.setPaginaVisible(false);
+  await diferida.start();
+  await flush();
+  assert.equal(metas, 0, 'con la página oculta la serie diferida del arranque no pide la meta');
+  diferida.setPaginaVisible(true);
+  await flush(); await flush();
+  assert.equal(metas, 1, 'al verse la página se pide la meta que había quedado pendiente');
+  diferida.stop();
+
+  // (b) Un GET de una época anterior sigue en vuelo cuando llega la cabeza de otra época: esa lectura NO se pierde, se dispara al terminar el GET anterior.
+  const respuestas: Array<() => void> = []; let lecturas = 0;
+  const player = new DvrPlayer({ metaPollMs: 0, fetchMeta: () => {
+    lecturas++;
+    if (lecturas === 1) return Promise.resolve(cinta.meta());
+    return new Promise(resolve => { respuestas.push(() => resolve(cinta.meta())); });
+  }, fetchChunk: async req => cinta.chunk(req), onFrame: () => undefined });
+  await player.start();
+  const base = lecturas;
+  const anterior = player.pollMeta();                       // GET en vuelo (época actual)
+  await flush();
+  assert.equal(lecturas, base + 1);
+  player.actualizarCabeza({ epoca: player.epoca + 1, t0: 0, t1: 400, hz: 20, estado: 'ok' }); // cambio de cinta mientras ese GET sigue en vuelo
+  await flush();
+  assert.equal(lecturas, base + 1, 'no se duplica la petición mientras la anterior sigue en vuelo');
+  respuestas.shift()!(); await anterior; await flush(); await flush();
+  assert.equal(lecturas, base + 2, 'al terminar el GET anterior se dispara la lectura pendiente (no se pierde)');
+  respuestas.shift()!(); await flush(); await flush();
+  assert.equal(lecturas, base + 2, 'y se consume una sola vez');
+  player.stop();
+});

@@ -31,8 +31,10 @@ function conOpcionalesValidos(data: SaludVisible): SaludVisible {
   const bruto = data as unknown as Record<string, unknown>;
   const salida: Record<string, unknown> = { estado: data.estado, tick: data.tick, ticksPorSegundo: data.ticksPorSegundo, gpu: data.gpu, recargas: data.recargas };
   if (noNegativo(bruto.segundosDesdeUltimoPaso)) salida.segundosDesdeUltimoPaso = bruto.segundosDesdeUltimoPaso;
-  if (bruto.ultimoGuardado === null || noNegativo(bruto.ultimoGuardado)) salida.ultimoGuardado = bruto.ultimoGuardado;
-  if (entero(bruto.ultimoTickGuardado)) salida.ultimoTickGuardado = bruto.ultimoTickGuardado;
+  // Un sello de tiempo finito <= 0 (0, -1) no es una fecha: se normaliza a `null` («sin guardado»). Un paso 0 solo se conserva si lo confirma una fecha > 0.
+  const fecha = typeof bruto.ultimoGuardado === 'number' && Number.isFinite(bruto.ultimoGuardado) ? (bruto.ultimoGuardado > 0 ? bruto.ultimoGuardado : null) : bruto.ultimoGuardado;
+  if (fecha === null || (typeof fecha === 'number' && fecha > 0)) salida.ultimoGuardado = fecha;
+  if (entero(bruto.ultimoTickGuardado) && (bruto.ultimoTickGuardado > 0 || (typeof fecha === 'number' && fecha > 0))) salida.ultimoTickGuardado = bruto.ultimoTickGuardado;
   if (noNegativo(bruto.ultimoGuardadoMs)) salida.ultimoGuardadoMs = bruto.ultimoGuardadoMs;
   if (entero(bruto.epoca)) salida.epoca = bruto.epoca;
   if (diagnosticoValido(bruto.diagnostico)) salida.diagnostico = bruto.diagnostico;

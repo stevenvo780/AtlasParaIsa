@@ -282,11 +282,12 @@ test('Rendimiento: Salud + contenido en un solo scroll; Motor y Navegador alcanz
       const fuera = hechos.flatMap(h => [h, ...h.querySelectorAll<HTMLElement>('strong')]).filter(e => e.scrollWidth > e.clientWidth + 1 || caja(e).right > caja(salud).right + 1 || caja(e).left < caja(salud).left - 1).map(e => e.textContent);
       const solapes: string[] = [];
       hechos.forEach((a, i) => hechos.slice(i + 1).forEach(b => { const x = caja(a), y = caja(b); if (x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1) solapes.push(`${a.textContent} × ${b.textContent}`); }));
-      return { scrolleables, alturaScroll: scroll.clientHeight, desbordaScroll: scroll.scrollHeight - scroll.clientHeight, saludOverflowX: salud.scrollWidth - salud.clientWidth, saludOverflowY: salud.scrollHeight - salud.clientHeight,
+      return { scrolleables, scrollX: scroll.scrollWidth - scroll.clientWidth, alturaScroll: scroll.clientHeight, desbordaScroll: scroll.scrollHeight - scroll.clientHeight, saludOverflowX: salud.scrollWidth - salud.clientWidth, saludOverflowY: salud.scrollHeight - salud.clientHeight,
         saludDentro: caja(salud).bottom <= caja(scroll).bottom + 1 || scroll.scrollHeight > scroll.clientHeight, fuera, solapes, hechos: hechos.length, docX: document.documentElement.scrollWidth - innerWidth };
     });
     t.diagnostic(`${nombre}: ${JSON.stringify(medidas)}`);
     assert.deepEqual(medidas.scrolleables, ['stats-scroll'], `${nombre}: un único scroll en Rendimiento`);
+    assert.equal(medidas.scrollX, 0, `${nombre}: 0 px de recorrido horizontal en #stats-scroll`);
     assert.ok(medidas.alturaScroll >= 150, `${nombre}: el área desplazable tiene altura útil (${medidas.alturaScroll} px)`);
     assert.ok(medidas.hechos >= 8, `${nombre}: Salud con todos sus hechos`);
     assert.equal(medidas.saludOverflowX, 0, `${nombre}: Salud sin desborde horizontal`);

@@ -313,6 +313,8 @@ export class DvrPlayer {
   private recuperaTimer: ReturnType<typeof setTimeout> | undefined;
   private metaTimer: ReturnType<typeof setInterval> | undefined;
   private generacion = 0;
+  /** Cuántas veces se llamó a `stop()`: a diferencia de `generacion` (que también sube con cada salto) solo cambia al desmontar. */
+  private paradas = 0;
   private peticion: { aborter: AbortController; viewport: Viewport | null; fija: boolean } | null = null;
   private metaPedida = 0;
   private metaLeida = 0;
@@ -403,7 +405,7 @@ export class DvrPlayer {
    */
   async start(): Promise<boolean> {
     this.stopTimers();
-    const gen = this.generacion;
+    const gen = this.generacion, parada = this.paradas;
     try {
       const inicial = this.metaInicial; this.metaInicial = undefined;
       if (inicial && this.usarMetaInicial(inicial)) this.serieDiferida = true;
@@ -418,7 +420,7 @@ export class DvrPlayer {
       await this.arrancar();
     } else this.notify();
     // La serie de 400 puntos (11 KB) no frena el primer fotograma: se trae cuando ya hay algo que ver.
-    if (this.serieDiferida) { this.serieDiferida = false; if (gen === this.generacion) void this.pollMeta(); }
+    if (this.serieDiferida) { this.serieDiferida = false; if (parada === this.paradas) this.pedirMeta(); } // `generacion` ya subió con el salto de arranque: solo `stop()` cancela
     return true;
   }
 
@@ -426,7 +428,7 @@ export class DvrPlayer {
     this.guardarMarcador(true);
     this.stopTimers();
     this.metaAborter?.abort(); this.metaAborter = null; this.metaPendiente = false;
-    this.generacion++; this.secuenciaPasos++; this.cancelarTrozo(); this.jumping = false; this.refreshPending = false;
+    this.paradas++; this.generacion++; this.secuenciaPasos++; this.cancelarTrozo(); this.jumping = false; this.refreshPending = false;
     this.metaLeida = this.metaPedida;
     this.frames = [];
     this.cameraViews = [];
@@ -463,11 +465,22 @@ export class DvrPlayer {
     this.latestDay = Math.floor(this.maxTick / TICKS_POR_DIA) + 1;
     if (cambioDeCinta) {
       // V34: con la pestaña oculta no se pide nada; la cabeza del socket ya movió el borde y la meta entera se pide al volver.
-      if (this.paginaEsVisible()) void this.pollMeta(); else this.metaPendiente = true;
+      this.pedirMeta();
       return;
     }
     this.prefetch();
     this.notify();
+  }
+
+  /**
+   * Pide una lectura de la meta respetando la visibilidad (V34). `metaPendiente` solo se consume cuando arranca una lectura nueva:
+   * con la página oculta, o con un GET de una época anterior todavía en vuelo (cuya respuesta ya no describe la cabeza actual),
+   * queda marcada y `pollMeta` la dispara al terminar esa consulta, en vez de perderla.
+   */
+  private pedirMeta(): void {
+    if (!this.paginaEsVisible() || this.polling) { this.metaPendiente = true; return; }
+    this.metaPendiente = false;
+    void this.pollMeta();
   }
 
   /** Vuelve a leer `/api/cinta/meta`: refresca límites, serie, bifurcaciones y lagunas, y rellena el búfer si hace falta. */
@@ -487,7 +500,11 @@ export class DvrPlayer {
       } catch (error) { this.error = describe(error); }
       this.notify();
     })();
-    this.polling = run.finally(() => { this.polling = null; });
+    this.polling = run.finally(() => {
+      this.polling = null;
+      // Una lectura que se pidió con otra en vuelo (o con la página oculta) se reprograma ahora, no se pierde.
+      if (this.metaPendiente && this.enabled && this.paginaEsVisible()) this.pedirMeta();
+    });
     return this.polling;
   }
 
@@ -669,7 +686,7 @@ export class DvrPlayer {
     if (this.paginaVisible === visible) return;
     this.paginaVisible = visible;
     this.lastNow = null;
-    if (visible && this.metaPendiente && this.enabled) { this.metaPendiente = false; void this.pollMeta(); }
+    if (visible && this.metaPendiente && this.enabled) this.pedirMeta();
   }
 
   /** ¿Se puede pedir algo por la red? Ni la pestaña oculta ni el reproductor avisado de que la página se va. */

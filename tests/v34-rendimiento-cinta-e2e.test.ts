@@ -29,19 +29,25 @@ const meta = (bytes: number, t1 = 4800): CintaMeta => ({ version: 3, estado: 'ok
   niveles: [{ nivel: 0, paso: 1, t0: 0, t1, bytes: Math.floor(bytes * .8), fotogramas: t1 + 1 }], bifurcaciones: [], lagunas: [], serie: [],
   paginasDormidas: 3, formatoColumnar: false, bloqueL0: 16, cuantizada: true });
 
-interface Cinta { page: Page; errores: string[]; metas: number[]; world: { proyeccion: number; lecturas: number }; fotograma: { proyeccion: number }; bytes: { actual: number }; whispers: { respuesta: DivineWhisper[] | 'fallo'; lecturas: number } }
+interface Cinta { page: Page; errores: string[]; metas: number[]; world: { proyeccion: number; lecturas: number; fallo: boolean }; metaRetenida: { activa: boolean }; fotograma: { proyeccion: number }; bytes: { actual: number }; whispers: { respuesta: DivineWhisper[] | 'fallo'; lecturas: number; retener: Promise<void> | null } }
 async function abrirConCinta(b: Browser, ancho = 1440, alto = 900): Promise<Cinta> {
   const page = await (await b.newContext({ viewport: { width: ancho, height: alto }, reducedMotion: 'reduce' })).newPage();
   const base = projectWorld(createWorld(51926));
-  const c: Cinta = { page, errores: [], metas: [], world: { proyeccion: 1.68, lecturas: 0 }, fotograma: { proyeccion: 21.06 }, bytes: { actual: 64.2 * MiB }, whispers: { respuesta: 'fallo', lecturas: 0 } };
+  const c: Cinta = { page, errores: [], metas: [], world: { proyeccion: 1.68, lecturas: 0, fallo: false }, metaRetenida: { activa: false }, fotograma: { proyeccion: 21.06 }, bytes: { actual: 64.2 * MiB }, whispers: { respuesta: 'fallo', lecturas: 0, retener: null } };
   const vista = (tick: number, projectionMs: number): WorldView => ({ ...structuredClone(base), tick, sequence: tick,
     performance: { stepMs: 2.1, p95StepMs: 3.4, projectionMs, snapshotBytes: 4096, activeTiles: 1200, processRssMiB: 300, tickHz: 20, tickHzObjetivo: 20, fases: {} as never, fraccionSerial: .2 } });
   await page.addInitScript('window.__name = f => f'); // tsx envuelve las flechas con nombre en `__name`, que no existe en la página
+  // Registra cada `fetch` de la meta con su señal: así se ve si el desmontaje la aborta DE VERDAD (la señal que recibe `fetch`, no un flag interno).
+  await page.addInitScript(`window.__metaFetch = []; const f0 = window.fetch.bind(window); window.fetch = (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes('/api/cinta/meta') && init && init.signal) { const e = { abortada: false }; init.signal.addEventListener('abort', () => { e.abortada = true; }); window.__metaFetch.push(e); }
+    return f0(input, init);
+  };`);
   page.on('pageerror', e => c.errores.push(e.message));
   await page.route('**/api/session', r => r.fulfill({ json: { authenticated: true, tapeEnabled: true } }));
   // `/api/world` = la lectura ACTUAL de la pasarela; el fotograma de la cinta trae la proyección de cuando se grabó (21,06 ms).
-  await page.route('**/api/world**', r => { c.world.lecturas++; return r.fulfill({ json: vista(4800, c.world.proyeccion) }); });
-  await page.route('**/api/cinta/meta**', r => { c.metas.push(Date.now()); return r.fulfill({ json: meta(c.bytes.actual) }); });
+  await page.route('**/api/world**', r => { c.world.lecturas++; return c.world.fallo ? r.fulfill({ status: 503, body: 'no' }) : r.fulfill({ json: vista(4800, c.world.proyeccion) }); });
+  await page.route('**/api/cinta/meta**', r => { c.metas.push(Date.now()); return c.metaRetenida.activa ? undefined : r.fulfill({ json: meta(c.bytes.actual) }); }); // retenida: la petición queda en vuelo
   await page.route('**/api/cinta/chunk**', r => {
     const t = Number(new URL(r.request().url()).searchParams.get('t') ?? 4800);
     const resp: ChunkResp = { nivel: 0, paso: 1, epoca: 0, t0: 0, t1: 4800, hayMas: false, baseFrame: { ...vista(Math.min(t, 4800), c.fotograma.proyeccion), whispers: [susurro('viejo', 'latent')] }, deltas: [] };
@@ -49,7 +55,8 @@ async function abrirConCinta(b: Browser, ancho = 1440, alto = 900): Promise<Cint
   });
   await page.route('**/api/cinta/marcador**', r => r.fulfill({ status: 404, body: 'no' }));
   await page.route('**/api/directory', r => r.fulfill({ json: { tick: 4800, day: 3, totalPeople: 0, totalAnimals: 0, totalTameAnimals: 0, totalStructures: 0, totalPolyominoes: 0, people: [], communities: [], structures: [], herds: [] } }));
-  await page.route('**/api/whispers', r => { c.whispers.lecturas++; return c.whispers.respuesta === 'fallo' ? r.fulfill({ status: 500, body: 'no' }) : r.fulfill({ json: { tick: 4800 + c.whispers.lecturas, whispers: c.whispers.respuesta } }); });
+  await page.route('**/api/whispers', async r => { c.whispers.lecturas++; if (c.whispers.retener) await c.whispers.retener; return c.whispers.respuesta === 'fallo' ? r.fulfill({ status: 500, body: 'no' }) : r.fulfill({ json: { tick: 4800 + c.whispers.lecturas, whispers: c.whispers.respuesta } }); });
+  await page.route('**/api/logout', r => r.fulfill({ json: { ok: true } }));
   await page.route('**/api/motor', r => r.fulfill({ status: 404, body: 'no' }));
   await page.route('**/health', r => r.fulfill({ json: { estado: 'ok', tick: 4800, ticksPorSegundo: 20, gpu: [], recargas: 0, segundosDesdeUltimoPaso: .1, ultimoGuardado: Date.now() - 5000, ultimoTickGuardado: 4759, ultimoGuardadoMs: 12.5 } }));
   // Como en producción, la cabeza de la cinta llega por el socket cada segundo: el respaldo HTTP de la meta (15 s) no se dispara.
@@ -187,5 +194,68 @@ test('Vida: Mensajes Divinos muestra la última lectura completa de /api/whisper
   c.whispers.respuesta = 'fallo';
   await expect(bloque).toContainText('La última lectura falló: se muestra la anterior', { timeout: 10_000 });
   await expect(bloque.locator('[data-fuente="whispers.fulfilled"] strong')).toHaveText('1');
+  assert.deepEqual(c.errores, []); await page.context().close();
+});
+
+test('Proyección: un 503 de /api/world invalida y repinta Rendimiento (sin tarjeta vencida colgada) y una medida sub-resolución dice «<0,1 ms», nunca «0 ms»', { timeout: 120_000 }, async t => {
+  if (!browser) { t.skip('Chromium ausente'); return; }
+  const c = await abrirConCinta(browser), { page } = c;
+  const proyeccion = page.locator('[data-metrica="proyeccion"]');
+  await abrirRendimiento(page);
+  await expect(proyeccion.locator('strong')).toHaveText('1,68 ms', { timeout: 8000 });
+  // Sub-resolución: 0,001 ms es una medida real (> 0) que dos decimales redondearían a «0 ms».
+  c.world.proyeccion = 0.001;
+  await expect(proyeccion.locator('strong')).toHaveText('<0,1 ms', { timeout: 9000 });
+  await expect(proyeccion.locator('strong')).not.toHaveText(/^0 ms$/);
+  // El servidor devuelve 503: la tarjeta se retira (se invalida Y se repinta) aunque ninguna otra fuente haya cambiado.
+  c.world.proyeccion = 1.68; c.world.fallo = true;
+  await expect(proyeccion).toHaveCount(0, { timeout: 12_000 });
+  // Vuelve el servidor: la tarjeta vuelve con la lectura nueva.
+  c.world.fallo = false;
+  await expect(proyeccion.locator('strong')).toHaveText('1,68 ms', { timeout: 12_000 });
+  assert.deepEqual(c.errores, []); await page.context().close();
+});
+
+test('Cinta: cerrar la sesión (desmontaje) aborta de verdad el GET /api/cinta/meta que está en vuelo', { timeout: 120_000 }, async t => {
+  if (!browser) { t.skip('Chromium ausente'); return; }
+  const c = await abrirConCinta(browser), { page } = c;
+  const leidas = (): Promise<{ abortada: boolean }[]> => page.evaluate(() => (window as unknown as { __metaFetch: { abortada: boolean }[] }).__metaFetch.map(e => ({ abortada: e.abortada })));
+  // Desde aquí la meta queda retenida: la lectura que abre Rendimiento no termina.
+  c.metaRetenida.activa = true;
+  const antes = (await leidas()).length;
+  await abrirRendimiento(page);
+  await hasta(async () => (await leidas()).length > antes, 10_000, 'abrir Rendimiento no pidió la meta');
+  const enVuelo = (await leidas()).slice(antes);
+  assert.ok(enVuelo.length >= 1 && enVuelo.every(e => !e.abortada), 'la meta está en vuelo y todavía sin abortar');
+  await page.locator('#logout-button').click();
+  await hasta(async () => (await leidas()).slice(antes).every(e => e.abortada), 8000, 'el desmontaje no abortó el GET de la meta en vuelo');
+  assert.deepEqual(c.errores, []); await page.context().close();
+});
+
+test('Vida: el 201 del formulario de susurro no muta la última lectura GET (array y paso); lo nuevo llega junto, con su paso, en la lectura completa', { timeout: 120_000 }, async t => {
+  if (!browser) { t.skip('Chromium ausente'); return; }
+  const c = await abrirConCinta(browser), { page } = c;
+  c.whispers.respuesta = [susurro('a', 'latent')];
+  await page.route('**/api/whisper', r => r.fulfill({ status: 201, json: { ok: true, whisper: susurro('nuevo', 'latent') } }));
+  await page.locator('#stats-toggle').click(); await page.locator('#stats-tab-life').click();
+  const bloque = page.locator('#stats-content');
+  await expect(bloque).toContainText('Registro recibido: 1 mensaje (leído en el paso', { timeout: 10_000 });
+  const marca = (await bloque.textContent())!.match(/leído en el paso ([\d.\s]+)/)![1]!.trim();
+  // A partir de aquí la lectura completa se retiene: lo único visible es lo que el POST dejó en pantalla.
+  let soltar!: () => void; c.whispers.retener = new Promise<void>(resolve => { soltar = resolve; });
+  const lecturasAntes = c.whispers.lecturas;
+  await page.evaluate(() => {
+    (document.getElementById('whisper-mode') as HTMLSelectElement).value = 'place';
+    (document.getElementById('whisper-note') as HTMLInputElement).value = 'hola';
+    (document.getElementById('whisper-form') as HTMLFormElement).requestSubmit();
+  });
+  await expect(page.locator('#whisper-status')).toContainText('Susurro recibido por el mundo', { timeout: 8000 });
+  await hasta(() => c.whispers.lecturas > lecturasAntes, 8000, 'tras el 201 no se pidió la lectura completa de /api/whispers');
+  await expect(bloque).toContainText('Registro recibido: 1 mensaje (leído en el paso', { timeout: 3000 });
+  await expect(bloque).toContainText(marca);
+  await expect(bloque.locator('[data-whisper="nuevo"]')).toHaveCount(0); // el susurro del POST NO se inyecta bajo la marca del GET anterior
+  c.whispers.respuesta = [susurro('a', 'latent'), susurro('nuevo', 'latent')]; c.whispers.retener = null; soltar();
+  await expect(bloque).toContainText('Registro recibido: 2 mensajes (leído en el paso', { timeout: 10_000 });
+  await expect(bloque.locator('[data-whisper="nuevo"]')).toHaveCount(1);
   assert.deepEqual(c.errores, []); await page.context().close();
 });

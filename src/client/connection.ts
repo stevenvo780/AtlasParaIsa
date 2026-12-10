@@ -177,6 +177,9 @@ export class Connection {
     return true;
   }
 
+  /** La consulta de una receta venció sin respuesta: se permite volver a pedirla. */
+  releaseRecipe(id: string): void { this.askedRecipes.delete(id); }
+
   /** T036(h): experiences, trust and remembered procedures are not part of the snapshot;
    * the inspector asks for one inhabitant at a time. */
   requestPersona(id: string): boolean {

@@ -518,3 +518,48 @@ test('Navegador y Recepción: ninguna tarjeta con ceros de arranque ni «—» (
   assert.doesNotMatch(pantalla, /Recargas/);
   assert.match(renderPanelSalud(salud({ recargas: 2 })), /data-metrica="recargas"[^>]*>Recargas<strong>2<\/strong>/);
 });
+
+/* ----------------------- Cierre de la re-verificación de Codex Sol (9 puntos) ----------------------- */
+
+test('Proyección: una medida sub-resolución dice «<0,1 ms» (nunca «0 ms»), viva o de un fotograma; 0,57 y 18,25 conservan sus dos decimales', () => {
+  const r = runtimeMotor();
+  assert.match(seccionServidor(r, false, { ms: 0.001, origen: 'vivo' }), /Proyección<\/span><strong>&lt;0,1 ms</);
+  assert.match(seccionServidor(r, true, { ms: 0.001, origen: 'fotograma' }), /Proyección \(fotograma histórico\)<\/span><strong>&lt;0,1 ms</);
+  assert.doesNotMatch(seccionServidor(r, false, { ms: 0.001, origen: 'vivo' }), /Proyección<\/span><strong>0 ms/);
+  assert.match(seccionServidor(r, false, { ms: 0.57, origen: 'vivo' }), /Proyección<\/span><strong>0,57 ms</);
+  assert.match(seccionServidor(runtimeMotor({ projectionMs: 18.25 })), /Proyección<\/span><strong>18,25 ms</);
+});
+
+test('Salud: cualquier sello finito <= 0 (incluido -1) se normaliza a null; el paso 0 solo vive con una fecha positiva', async () => {
+  const original = globalThis.fetch;
+  const leer = async (extra: Record<string, unknown>): Promise<SaludVisible> => {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ estado: 'ok', tick: 5200, ticksPorSegundo: 10, gpu: [], recargas: 0, ...extra }), { status: 200 })) as typeof fetch;
+    return pedirSalud(new AbortController().signal);
+  };
+  try {
+    for (const invalido of [0, -1, -1e9]) {
+      const s = await leer({ ultimoGuardado: invalido, ultimoTickGuardado: 0, ultimoGuardadoMs: 12 });
+      assert.equal(s.ultimoGuardado, null, `ultimoGuardado ${invalido} → null`);
+      assert.equal(s.ultimoTickGuardado, undefined, 'un paso 0 sin fecha positiva no se conserva');
+      assert.match(renderPanelSalud(s, { ahora: 1_012_000 }), /Último guardado<strong>Sin guardado todavía<\/strong>/);
+    }
+    const real = await leer({ ultimoGuardado: 1_000_000, ultimoTickGuardado: 0 });
+    assert.equal(real.ultimoGuardado, 1_000_000);
+    assert.equal(real.ultimoTickGuardado, 0, 'el paso 0 se conserva cuando lo confirma una fecha > 0');
+    assert.equal((await leer({ ultimoGuardado: null })).ultimoGuardado, null);
+    assert.equal('ultimoGuardado' in await leer({ ultimoGuardado: 'ayer' }), false, 'un valor que no es un número se descarta como siempre');
+  } finally { globalThis.fetch = original; }
+});
+
+test('Procedencia: «Tarjetas en respaldo de CPU» dice de qué DTO sale y la cinta en 0 bytes es un cero legítimo', () => {
+  const conMotor = panelMotor(vistaMotor(telemetria({ gpuMs: [1], gpuBytes: [1048576], gpuEstado: ['cpu'] }), salud({ gpu: [{ dispositivo: 1, estado: 'cpu' }] }), runtimeMotor()));
+  assert.match(conMotor, /data-fuente="motor\.gpuEstado"[^>]*>Tarjetas en respaldo de CPU/);
+  assert.doesNotMatch(conMotor, /data-fuente="health\.gpu"[^>]*>Tarjetas en respaldo de CPU/);
+  const soloSalud = renderPanelMotor(vistaMotor(null, salud({ gpu: [{ dispositivo: 1, estado: 'cpu' }] }), runtimeMotor({ motorActivo: false })), luzMotor(vistaMotor(null, salud(), runtimeMotor())));
+  // Sin telemetría del motor las tarjetas salen de /health: la fuente es `health.gpu`, nunca la del DTO que no se usó.
+  assert.match(soloSalud, /data-fuente="health\.gpu"[^>]*>Tarjetas en respaldo de CPU/);
+  assert.doesNotMatch(soloSalud, /data-fuente="motor\.gpuEstado"/);
+  const vacia = renderCintaTelemetria(leerAlmacenCinta(metaCinta({ bytes: 0 })));
+  assert.match(vacia, /data-fuente="cinta\.bytes" data-vivo="true" data-cinta-tamano data-cero-legitimo="true"/);
+  assert.doesNotMatch(renderCintaTelemetria(leerAlmacenCinta(metaCinta({ bytes: 1024 }))), /data-cero-legitimo="true"[^>]*>En disco|data-cinta-tamano data-cero-legitimo/);
+});

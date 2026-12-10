@@ -50,7 +50,7 @@ export function renderCintaTelemetria(almacen: AlmacenCinta | null | undefined, 
   const dato = (etiqueta: string, ruta: string, valor: string, extra = ''): string =>
     `<span data-fuente="${ruta}"${extra}>${esc(etiqueta)}<strong>${esc(valor)}</strong></span>`;
   const hechos = [
-    dato('En disco', 'cinta.bytes', `${bytesLegibles(almacen.bytes)} / ${bytesLegibles(almacen.topeBytes)}${uso === null ? '' : ` · ${cifraConResolucion(uso * 100, uso < .1 ? 1 : 0, '%')}`}`, ' data-vivo="true" data-cinta-tamano'),
+    dato('En disco', 'cinta.bytes', `${bytesLegibles(almacen.bytes)} / ${bytesLegibles(almacen.topeBytes)}${uso === null ? '' : ` · ${cifraConResolucion(uso * 100, uso < .1 ? 1 : 0, '%')}`}`, ` data-vivo="true" data-cinta-tamano${almacen.bytes === 0 ? ' data-cero-legitimo="true"' : ''}`),
     ...(almacen.paginasDormidas !== undefined ? [dato('Páginas dormidas', 'cinta.paginasDormidas', number(almacen.paginasDormidas), almacen.paginasDormidas === 0 ? ' data-cero-legitimo="true"' : ' data-vivo="true"')] : []),
     ...(almacen.formatoColumnar !== undefined ? [dato('Formato columnar', 'cinta.formatoColumnar', almacen.formatoColumnar ? 'Sí (fmt=col)' : 'No')] : []),
     ...(almacen.bloqueL0 !== undefined ? [dato('Bloque L0', 'cinta.bloqueL0', `${number(almacen.bloqueL0)} ${almacen.bloqueL0 === 1 ? 'fotograma' : 'fotogramas'}`)] : []),

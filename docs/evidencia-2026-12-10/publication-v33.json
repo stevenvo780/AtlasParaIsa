@@ -1,0 +1,200 @@
+{
+  "release": "V33",
+  "commit": "69f9faafce157dd09b202fb627ff09b3adc87797",
+  "codeCommit": "d2008e9e",
+  "publishedAt": "2026-12-09T23:02:05-05:00",
+  "publishedAtUtc": "2026-12-10T04:02:05Z",
+  "releaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v33-69f9faaf",
+  "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v33-20261209-2302",
+  "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v33-20261209-2302-cinta",
+  "seed": 4200673908,
+  "worldInstanceId": "d9a57d2c-629a-4c42-9ae2-8aa8a91ec67f",
+  "rulesVersion": 14,
+  "protocolVersion": 10,
+  "sqliteUserVersion": 5,
+  "snapshotFormat": "snapshot-parts-v5",
+  "tapeFormat": "CNT2 n0–n4 + paginas_dormidas (cinta.idx.sqlite) + fmt=col + bloques L0=16 + cuantización visual",
+  "tapeByteLimit": 50000000000,
+  "physicsChanged": false,
+  "assetJs": "/assets/index-DFR8D1KF.js",
+  "assetJsSha256": "cdfcbf07fd79c6ecb59d0613091356376fd00551c8bd206382f4fe51ee3aba59",
+  "assetCss": "/assets/index-CsGrSbXD.css",
+  "nativeAddon": {
+    "path": "native/atlas-gpu/build/atlas_gpu.node",
+    "nodeVersion": "v22.23.3",
+    "nodeModuleVersion": 127,
+    "v8Version": "12.4.254.21-node.57",
+    "puenteV8Ok": true,
+    "bibliotecaFijada": true,
+    "gpu0SelfTestOk": true,
+    "gpu0SelfTestTotalUs": 79.041,
+    "loteMinimo": 256
+  },
+  "fronts": {
+    "rootCauseForensics": {
+      "author": "Claude Opus 5.5",
+      "summary": "Reprodujo 7/7 islas verdes 16×16 del día 47 (contrato roto Store 1-versión vs lector historial) y la cascada de carga a 440 ms RTT (5,4 s visible / 11,5 s completo, 6 viajes en serie, 899 KB sin cámara, no-store en assets)."
+    },
+    "tapeSelfContainedAndColumnar": {
+      "branch": "sprint/v33-cinta",
+      "commit": "07627741",
+      "author": "Claude Opus 5.5",
+      "reviewer": "Muse Wonder 1.0",
+      "verdict": "APROBADO (costuras HTTP/cliente cerradas en sprint/v33)"
+    },
+    "clientCoherenceAndViewport": {
+      "branch": "sprint/v33-cliente-coherencia",
+      "commit": "fe66e385",
+      "author": "Muse Wonder 1.0",
+      "reviewer": "Claude Sonnet 5.5",
+      "verdict": "APROBADO"
+    },
+    "fastStartupAndImmutableAssets": {
+      "branch": "sprint/v33-carga-rapida",
+      "commit": "cd5f6056",
+      "author": "Claude Sonnet 5.5",
+      "reviewer": "Muse Wonder 1.0",
+      "verdict": "APROBADO"
+    },
+    "integrationE2e": {
+      "branch": "sprint/v33",
+      "commit": "d2008e9e",
+      "authors": ["Claude Opus 5.5", "Claude Sonnet 5.5"],
+      "reviewer": "Codex Sol (gpt-6.2-sol)",
+      "verdict": "APROBADO"
+    }
+  },
+  "profile": {
+    "name": "v32",
+    "cpuList": "8-15,24-31",
+    "ccdL3MiB": 32,
+    "owners": 16,
+    "pythonChildren": 0
+  },
+  "entrypoints": {
+    "localhost": {
+      "url": "https://localhost:3443",
+      "httpStatus": 200,
+      "rootTtfbMs": 3.4,
+      "jsTtfbMs": 7.9,
+      "rootCacheControl": "private, no-store",
+      "jsCacheControl": "public, max-age=31536000, immutable",
+      "jsSha256Match": true
+    },
+    "loopbackIpv4": {
+      "url": "https://127.0.0.1:3443",
+      "httpStatus": 200,
+      "rootTtfbMs": 2.5,
+      "jsTtfbMs": 2.3,
+      "rootCacheControl": "private, no-store",
+      "jsCacheControl": "public, max-age=31536000, immutable",
+      "jsSha256Match": true
+    },
+    "vpn": {
+      "url": "https://100.64.0.1:3443",
+      "httpStatus": 200,
+      "rootTtfbMs": 2.5,
+      "jsTtfbMs": 2.5,
+      "rootCacheControl": "private, no-store",
+      "jsCacheControl": "public, max-age=31536000, immutable",
+      "jsSha256Match": true
+    },
+    "lan": {
+      "url": "https://192.168.78.211:3443",
+      "httpStatus": 200,
+      "rootTtfbMs": 2.8,
+      "jsTtfbMs": 2.3,
+      "rootCacheControl": "private, no-store",
+      "jsCacheControl": "public, max-age=31536000, immutable",
+      "jsSha256Match": true
+    },
+    "public": {
+      "url": "https://atlas.humanizar.tech",
+      "httpStatus": 200,
+      "rootTtfbMs": 431.9,
+      "jsTtfbMs": 405.2,
+      "rootCacheControl": "private, no-store",
+      "jsCacheControl": "public, max-age=31536000, immutable",
+      "jsSha256Match": true
+    }
+  },
+  "securityChecks": {
+    "unauthMetaStatus": 401,
+    "unauthChunkStatus": 401,
+    "foreignOriginLoginLocalhostStatus": 403,
+    "foreignOriginLoginPublicStatus": 403,
+    "bootstrapUnauthKeysOnlySession": true,
+    "cspScriptSrcSelfIntact": true
+  },
+  "gates": {
+    "deployCheckExit": 0,
+    "typecheckExit": 0,
+    "buildExit": 0,
+    "npmTestTotal": 3831,
+    "npmTestPass": 3739,
+    "npmTestSkipped": 84,
+    "npmTestV33Regressions": 0,
+    "npmTestIsolatedContentionReruns": {
+      "v22-client-60fps": "3/3",
+      "v22-tape-worker": "3/3",
+      "v24-gpu-duenos": "15/15 (2 skipped)",
+      "v26-continuidad-multiescala": "8/8",
+      "v27-continuidad-visual": "2/2"
+    },
+    "puertaVisualV30": {
+      "pasa": true,
+      "movilLibrePct": 79.15,
+      "solapes": 0,
+      "cortadas": 0
+    },
+    "v4LoadBench440msRtt450KBs": {
+      "coldFirstChunkMs": 1439,
+      "coldVisibleMs": 2683,
+      "coldStableMs": 4173,
+      "repeatFirstChunkMs": 519,
+      "repeatVisibleMs": 1740,
+      "repeatStableMs": 3251,
+      "repeatAssetsKb": 0,
+      "cameraLessChunks": 0
+    }
+  },
+  "firstObservation": {
+    "tick": 2633,
+    "savedTick": 2600,
+    "hz": 83.49,
+    "people": 27,
+    "mortals": 25,
+    "animals": 191,
+    "structures": 29,
+    "foodGt01Pct": 99.7,
+    "duras24h": 0,
+    "recargas": 0,
+    "paginasDormidasTablePresent": true
+  },
+  "firstBackup": {
+    "worldBackup": "/mnt/Data2/respaldos-atlas-v33-20261209-2302/world-20261209-2302.sqlite.gz",
+    "worldBackupSize": "2.9M",
+    "worldGzipOk": true,
+    "tapeBackup": "/mnt/Data2/respaldos-atlas-v33-20261209-2302/cinta/cinta-20261210T040244Z-1Nf7yjyb",
+    "tapeBackupSize": "3.0M",
+    "tapeQuickCheck": "ok",
+    "tapeFkErrors": 0
+  },
+  "previousRelease": {
+    "release": "V32",
+    "commit": "4abc7962",
+    "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v32-20261209-1826",
+    "finalTick": 270200,
+    "finalDay": 112.58,
+    "finalPeople": 143,
+    "finalMortals": 141,
+    "finalAnimals": 1601,
+    "finalStructures": 1893,
+    "finalFoodGt01Pct": 32.7,
+    "stopResult": "success (status=0)",
+    "worldQuickCheck": "ok",
+    "finalWorldBackup": "/mnt/Data2/respaldos-atlas-v32-20261209-1826/world-20261209-2301.sqlite.gz",
+    "finalTapeBackup": "/mnt/Data2/respaldos-atlas-v32-20261209-1826/cinta/cinta-20261210T040122Z-3t3zUivF",
+    "rollbackEnv": "/home/stev/.config/atlas-para-isa/publicacion-v32-antes-de-v33.env"
+  }
+}

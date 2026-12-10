@@ -21,14 +21,16 @@ function medida(metrica: string, fuente: string, label: string, value: string, n
 
 /** Dos decimales (18,25 ms; 0,57 ms); bajo 0,1 ms, uno: 0,001 ms se dice «<0,1 ms», jamás «0 ms». */
 const resolucionMs = (ms: number): number => ms < .1 ? 1 : 2;
+/** El texto exacto de la Proyección (`<0,1 ms`, `0,57 ms`): la firma de Rendimiento usa este mismo, para que cualquier cambio visible repinte. */
+export const proyeccionTexto = (ms: number): string => cifraConResolucion(ms, resolucionMs(ms), 'ms');
 
 function proyeccionVisible(runtime: RuntimeStats, grabada: boolean, proyeccion: ProyeccionMedida | null | undefined): string {
   // Un 0 es el valor inicial del contador del servidor, no una medida: no se dibuja.
   const medida_ = proyeccion === undefined ? (finito(runtime.projectionMs) ? { ms: runtime.projectionMs, origen: grabada ? 'fotograma' as const : 'vivo' as const } : null) : proyeccion;
   if (!medida_ || !finito(medida_.ms) || medida_.ms <= 0) return '';
   return medida_.origen === 'fotograma'
-    ? medida('proyeccion', 'world.performance.projectionMs', 'Proyección (fotograma histórico)', cifraConResolucion(medida_.ms, resolucionMs(medida_.ms), 'ms'), 'Medida en el momento del fotograma grabado, no ahora')
-    : medida('proyeccion', proyeccion ? 'api.world.performance.projectionMs' : 'world.performance.projectionMs', 'Proyección', cifraConResolucion(medida_.ms, resolucionMs(medida_.ms), 'ms'), 'Preparación de una vista');
+    ? medida('proyeccion', 'world.performance.projectionMs', 'Proyección (fotograma histórico)', proyeccionTexto(medida_.ms), 'Medida en el momento del fotograma grabado, no ahora')
+    : medida('proyeccion', proyeccion ? 'api.world.performance.projectionMs' : 'world.performance.projectionMs', 'Proyección', proyeccionTexto(medida_.ms), 'Preparación de una vista');
 }
 
 /** Rendimiento del estado recibido: cada medida una sola vez y ninguna que el servidor no midiera. Los pasos por segundo y las fases

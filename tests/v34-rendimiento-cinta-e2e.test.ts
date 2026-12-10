@@ -259,3 +259,35 @@ test('Vida: el 201 del formulario de susurro no muta la última lectura GET (arr
   await expect(bloque.locator('[data-whisper="nuevo"]')).toHaveCount(1);
   assert.deepEqual(c.errores, []); await page.context().close();
 });
+
+test('Vida: un pulso ordinario de 2,5 s durante una lectura lenta NO encola otra lectura de /api/whispers; solo el 201 de un envío la pide (1 GET extra)', { timeout: 120_000 }, async t => {
+  if (!browser) { t.skip('Chromium ausente'); return; }
+  const c = await abrirConCinta(browser), { page } = c;
+  c.whispers.respuesta = [susurro('a', 'latent')];
+  await page.route('**/api/whisper', r => r.fulfill({ status: 201, json: { ok: true, whisper: susurro('nuevo', 'latent') } }));
+  // (a) La primera lectura (al abrir Vida) queda en vuelo más de un pulso (2,5 s); sin ningún envío, al soltarla no hay segunda lectura.
+  let soltar!: () => void; c.whispers.retener = new Promise<void>(resolve => { soltar = resolve; });
+  await page.locator('#stats-toggle').click(); await page.locator('#stats-tab-life').click();
+  await hasta(() => c.whispers.lecturas === 1, 8000, 'abrir Vida no pidió /api/whispers');
+  await page.waitForTimeout(3500); // al menos un pulso ordinario con la lectura aún en vuelo
+  await page.locator('#stats-toggle').click(); // cierra Vida
+  c.whispers.retener = null; soltar();
+  await page.waitForTimeout(3500);
+  assert.equal(c.whispers.lecturas, 1, 'un pulso ordinario con la lectura en vuelo no debe provocar un 2.º GET');
+  // (b) Con el 201 de un envío mientras otra lectura sigue en vuelo, sí: exactamente 1 GET extra al terminar.
+  c.whispers.retener = new Promise<void>(resolve => { soltar = resolve; });
+  await page.locator('#stats-toggle').click(); await page.locator('#stats-tab-life').click();
+  await hasta(() => c.whispers.lecturas === 2, 8000, 'reabrir Vida no pidió una lectura nueva');
+  await page.evaluate(() => {
+    (document.getElementById('whisper-mode') as HTMLSelectElement).value = 'place';
+    (document.getElementById('whisper-note') as HTMLInputElement).value = 'hola';
+    (document.getElementById('whisper-form') as HTMLFormElement).requestSubmit();
+  });
+  await expect(page.locator('#whisper-status')).toContainText('Susurro recibido por el mundo', { timeout: 8000 });
+  await page.locator('#stats-toggle').click(); // cierra Vida: sin pulsos ordinarios, lo único que puede leer es la relectura del 201
+  c.whispers.retener = null; soltar();
+  await hasta(() => c.whispers.lecturas === 3, 8000, 'el 201 no encoló la relectura tras la lectura en vuelo');
+  await page.waitForTimeout(3500);
+  assert.equal(c.whispers.lecturas, 3, 'la relectura del 201 se consume una sola vez');
+  assert.deepEqual(c.errores, []); await page.context().close();
+});

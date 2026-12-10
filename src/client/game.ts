@@ -36,7 +36,7 @@ import { CronicaBuffer, clasificar, contadoresDe, esHito, filtrar, momento, quie
 import { decidirModo, type Modo } from './modo.js';
 import { ausenteEstado, comunidadesOrdenadas, demographicSummary, ejeDominante, ejesCultura, miembrosNombrados, resumenCultural, rotuloRecuento, ventanaLista } from './censo-view.js';
 import { ritmo } from './rendimiento-view.js';
-import { renderRendimiento, seccionCinta } from './rendimiento-columnas.js';
+import { proyeccionTexto, renderRendimiento, seccionCinta } from './rendimiento-columnas.js';
 import { firmaCinta } from './cinta-telemetria.js';
 import { etiquetaSalud, pedirSalud, renderPanelSalud, type SaludVisible } from './salud-view.js';
 import { distribution, sparkline, statCard } from './charts.js';
@@ -1036,7 +1036,7 @@ function startClientUi(): void {
     uiTimers.push(setInterval(() => {
       if (document.hidden) return;
       if (!el('population-drawer').hidden || !el('whisper-drawer').hidden || (!el('stats-drawer').hidden && statsTab === 'communities')) void refreshDirectory();
-      if (!el('whisper-drawer').hidden || (!el('stats-drawer').hidden && statsTab === 'life')) void refreshWhispers();
+      if (!el('whisper-drawer').hidden || (!el('stats-drawer').hidden && statsTab === 'life') || whispersRelectura) void refreshWhispers();
     }, 2500));
   }
   let previous = '';
@@ -1263,14 +1263,18 @@ async function refreshDirectory(): Promise<void> {
     }
   }
 }
-async function refreshWhispers(): Promise<void> {
-  const session = uiSession; if (!session || document.hidden || esHistoria()) return;
-  if (whispersBusy) { whispersRelectura = true; return; } // una lectura en vuelo puede ser anterior al último envío: se repite al terminar
+/** `trasEnvio`: la llama el `201` del formulario. Solo esa llamada deja una relectura pendiente (un pulso ordinario no): si hay una lectura en vuelo
+ * (puede ser anterior al envío) se repite al terminar, y si la pestaña está oculta o en Historia la intención se conserva hasta que una lectura
+ * pueda arrancar (pulso de 2,5 s con Susurros o Vida abiertos, o al volver a verse la pestaña). */
+async function refreshWhispers(trasEnvio = false): Promise<void> {
+  const session = uiSession; if (!session) return;
+  if (trasEnvio) whispersRelectura = true;
+  if (document.hidden || esHistoria() || whispersBusy) return;
   whispersBusy = true; whispersRelectura = false;
   whispersIntentoEn = Date.now();
   try { const data = await uiJson('/api/whispers', session, validWhispers); if (session !== uiSession) return; recentWhispers = data.whispers; whispersTick = Number.isFinite(data.tick) ? data.tick : null; whispersFallo = false; whispersCargados = true; whispersRev++; }
   catch { if (session === uiSession) { whispersFallo = true; whispersRev++; } /* la última lectura válida (si la hay) se conserva entera, con su marca */ }
-  finally { if (session === uiSession) { whispersBusy = false; renderWhispers(); if (!el('stats-drawer').hidden && statsTab === 'life') renderStats(); if (whispersRelectura) { whispersRelectura = false; void refreshWhispers(); } } }
+  finally { if (session === uiSession) { whispersBusy = false; renderWhispers(); if (!el('stats-drawer').hidden && statsTab === 'life') renderStats(); if (whispersRelectura) void refreshWhispers(); } }
 }
 function renderWhisperPeople(): void {
   const select = el<HTMLSelectElement>('whisper-person'), previous = select.value || activePersonId;
@@ -1420,10 +1424,10 @@ function wireClientUi(): void {
       if (response.status !== 201) throw new Error(response.status === 401 || response.status === 403 ? 'La sesión no permite enviar el susurro.' : 'El mundo no aceptó el susurro.');
       const result: unknown = await response.json();
       if (session !== uiSession) return;
-      if (!validWhisperResult(result)) { el('whisper-status').textContent = 'El mundo recibió el susurro, pero su confirmación llegó ilegible; míralo en la lista.'; void refreshWhispers(); return; }
+      if (!validWhisperResult(result)) { el('whisper-status').textContent = 'El mundo recibió el susurro, pero su confirmación llegó ilegible; míralo en la lista.'; void refreshWhispers(true); return; }
       // El conjunto de la última lectura GET y su paso (`whispersTick`) no se tocan: inyectar aquí el susurro del POST lo mostraría bajo una marca «leído en el paso X» que no lo incluye.
       // Se pide una lectura completa y array + paso se reemplazan juntos cuando llegue.
-      void refreshWhispers();
+      void refreshWhispers(true);
       el('whisper-status').textContent = 'Susurro recibido por el mundo; escucharlo y actuar dependen de cada vida.';
     } catch (error) { if (session === uiSession) el('whisper-status').textContent = error instanceof Error && error.message.startsWith('El mundo') ? error.message : 'No se pudo confirmar el envío. Revisa los susurros antes de reintentar.'; }
     finally { if (session === uiSession) button.disabled = false; }
@@ -1838,12 +1842,14 @@ const STATS_TICK_MS = 1000;
 let statsRenderedAt = -Infinity, statsTrailing: ReturnType<typeof setTimeout> | null = null;
 /** La lectura viva de `projectionMs`, si sigue valiendo (Borde vivo con la cinta y no más vieja que dos sondeos). */
 const proyeccionVigente = (): { ms: number; en: number } | null => proyeccionDeLecturaViva() && proyeccionViva && Date.now() - proyeccionViva.en < PROYECCION_VIGENCIA_MS ? proyeccionViva : null;
+/** La Proyección tal como se dibuja (`<0,1 ms`, `0,57 ms`): la firma de Rendimiento cambia exactamente cuando cambia el texto. */
+const proyeccionFirma = (): string => { const v = proyeccionVigente(); return v ? proyeccionTexto(v.ms) : ''; };
 function renderStats(): void {
   const panel = document.getElementById('stats-content'); if (!panel || el('stats-drawer').hidden) return;
   const oficios = statsTab === 'technology' ? `${tapeStartup}|${world?.originX ?? 0}:${world?.originY ?? 0}:${world?.width ?? 0}:${world?.height ?? 0}` : '';
   const structure = `${statsTab}|${directorioVisible()?.tick ?? -1}|${esHistoria()}|${status}|${world?.paused ? 1 : 0}|${focusedRecipe ?? ''}|${focusedCommunity ?? ''}|${recipeDetails.size}|${focusedRecipe !== null && recetasPendientes.has(focusedRecipe) ? 1 : 0}|${dvr?.nivel ?? ''}|${oficios}`;
   // Lo que cambia sin un paso nuevo (telemetría del motor, fichas y selección del grafo) entra en la parte que se refresca a 1 Hz.
-  const vivo = statsTab === 'performance' ? `${motorVersion}|${firmaCinta(dvr?.almacen, dvr?.estado)}|${proyeccionVigente()?.ms.toFixed(2) ?? ''}` : statsTab === 'life' ? `${whispersRev}|${whispersCargados}` : statsTab === 'communities' ? `${personaDetails.size}|${activePersonId}|${selected.kind}` : '';
+  const vivo = statsTab === 'performance' ? `${motorVersion}|${firmaCinta(dvr?.almacen, dvr?.estado)}|${proyeccionFirma()}` : statsTab === 'life' ? `${whispersRev}|${whispersCargados}` : statsTab === 'communities' ? `${personaDetails.size}|${activePersonId}|${selected.kind}` : '';
   const sig = `${structure}#${world?.tick ?? -1}|${world?.sequence ?? -1}|${vistaRevision}|${vivo}`;
   if (sig === statsSignature) return;
   const now = performance.now();
@@ -1995,7 +2001,7 @@ document.addEventListener('visibilitychange', () => {
     void refreshMap();
     void refreshSalud();
     if (!el('population-drawer').hidden) void refreshDirectory();
-    if (!el('whisper-drawer').hidden) void refreshWhispers();
+    if (!el('whisper-drawer').hidden || whispersRelectura) void refreshWhispers();
   }
 });
 async function boot(): Promise<void> {

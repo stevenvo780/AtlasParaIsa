@@ -11,7 +11,7 @@ import type { DivineWhisper } from '../src/shared/worldmap.js';
 import type { CintaMeta } from '../src/shared/cinta.js';
 import { firmaMotor, leerTelemetria, luzMotor, renderPanelMotor, textoGpuPercepcion, vistaMotor, type TelemetriaRecibida, type VistaMotor } from '../src/client/panel-motor.js';
 import { fasesLegadasAplican, fasesMedidas, seccionFases } from '../src/client/rendimiento-view.js';
-import { renderRendimiento, seccionCinta, seccionServidor } from '../src/client/rendimiento-columnas.js';
+import { proyeccionTexto, renderRendimiento, seccionCinta, seccionServidor } from '../src/client/rendimiento-columnas.js';
 import { recipeCard } from '../src/client/technology-art.js';
 import { pedirSalud, renderPanelSalud, textoComputo, type SaludVisible } from '../src/client/salud-view.js';
 import { bytesLegibles, firmaCinta, leerAlmacenCinta, renderCintaTelemetria } from '../src/client/cinta-telemetria.js';
@@ -528,6 +528,14 @@ test('Proyección: una medida sub-resolución dice «<0,1 ms» (nunca «0 ms»),
   assert.doesNotMatch(seccionServidor(r, false, { ms: 0.001, origen: 'vivo' }), /Proyección<\/span><strong>0 ms/);
   assert.match(seccionServidor(r, false, { ms: 0.57, origen: 'vivo' }), /Proyección<\/span><strong>0,57 ms</);
   assert.match(seccionServidor(runtimeMotor({ projectionMs: 18.25 })), /Proyección<\/span><strong>18,25 ms</);
+});
+
+test('Proyección: la firma de Rendimiento usa el texto exacto que se dibuja (0,049 y 0,051 no comparten firma; 0,571 y 0,574 sí)', () => {
+  const dibujado = (ms: number): string => seccionServidor(runtimeMotor(), false, { ms, origen: 'vivo' }).match(/Proyección<\/span><strong>([^<]+)</)![1]!.replace('&lt;', '<');
+  for (const ms of [0.001, 0.049, 0.051, 0.57, 0.571, 0.574, 18.25]) assert.equal(proyeccionTexto(ms), dibujado(ms), `la firma de ${ms} es el texto dibujado`);
+  assert.equal(proyeccionTexto(0.049), '<0,1 ms'); assert.equal(proyeccionTexto(0.051), '0,1 ms');
+  assert.notEqual(proyeccionTexto(0.049), proyeccionTexto(0.051), 'un cambio visible (<0,1 ms → 0,1 ms) invalida la firma');
+  assert.equal(proyeccionTexto(0.571), proyeccionTexto(0.574), 'sin cambio visible no hay repintado');
 });
 
 test('Salud: cualquier sello finito <= 0 (incluido -1) se normaliza a null; el paso 0 solo vive con una fecha positiva', async () => {

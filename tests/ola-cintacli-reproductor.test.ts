@@ -1166,3 +1166,25 @@ test('V34 DvrPlayer: la lectura diferida del arranque espera a que la página se
   assert.equal(lecturas, base + 2, 'y se consume una sola vez');
   player.stop();
 });
+
+test('V34 DvrPlayer: abrir Rendimiento durante el arranque (primer trozo retenido) y la serie diferida comparten UN solo GET de la meta de la misma época', async () => {
+  const cinta = cintaSintetica({ coberturas: [{ nivel: 0, t0: 0, t1: 400 }], bloque: 100 });
+  const metas: number[] = []; const respuestasMeta: Array<() => void> = []; const trozos: Array<() => void> = [];
+  const player = new DvrPlayer({ metaPollMs: 0, metaInicial: cinta.meta(),
+    fetchMeta: () => { const m = cinta.meta(); metas.push(m.epoca); return new Promise(resolve => { respuestasMeta.push(() => resolve(m)); }); },
+    fetchChunk: req => new Promise(resolve => { trozos.push(() => resolve(cinta.chunk(req))); }), onFrame: () => undefined });
+  const arranque = player.start();
+  await flush();
+  assert.equal(trozos.length >= 1, true, 'el primer trozo está retenido: el arranque sigue en curso');
+  const rendimiento = player.pollMeta(); // lo que hace `leerMetaCinta` al abrir Rendimiento durante el arranque
+  await flush();
+  assert.equal(metas.length, 1, 'Rendimiento abrió la lectura de la meta');
+  trozos.splice(0).forEach(soltar => soltar()); // el primer trozo llega: start() llega a la serie diferida con ese GET aún en vuelo
+  await arranque; await flush();
+  assert.equal(metas.length, 1, 'la serie diferida comparte el GET en vuelo, no encola otro');
+  respuestasMeta.shift()!(); await rendimiento; await flush(); await flush();
+  assert.equal(metas.length, 1, 'al terminar ese GET no hay un 2.º para la misma época');
+  assert.deepEqual(new Set(metas).size, 1);
+  assert.equal(respuestasMeta.length, 0);
+  player.stop();
+});

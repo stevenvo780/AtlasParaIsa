@@ -420,7 +420,8 @@ export class DvrPlayer {
       await this.arrancar();
     } else this.notify();
     // La serie de 400 puntos (11 KB) no frena el primer fotograma: se trae cuando ya hay algo que ver.
-    if (this.serieDiferida) { this.serieDiferida = false; if (parada === this.paradas) this.pedirMeta(); } // `generacion` ya subió con el salto de arranque: solo `stop()` cancela
+    // Una lectura completa ya en vuelo (p. ej. Rendimiento se abrió durante el arranque) trae la misma serie: se comparte, no se encola otra.
+    if (this.serieDiferida) { this.serieDiferida = false; if (parada === this.paradas && !this.polling) this.pedirMeta(); } // `generacion` ya subió con el salto de arranque: solo `stop()` cancela
     return true;
   }
 

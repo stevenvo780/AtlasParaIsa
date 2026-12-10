@@ -16,14 +16,14 @@ import { ClientTileCache } from './tile-cache.js';
 import { actions, phases, terrains, biomes, deathCauses, icon, esc, number, percentage } from './ui-catalog.js';
 import { aPaleta, rgbDeEntero } from './terrain-field.js';
 import { meter, deathHistory, animalSilhouette, blueprintCard, personBlueprint, structureCard, structureName, resourceQuantity, inheritedAndLearned, destinationLink, faunaFicha, materiaTeselaFicha, lotesFicha, lotesDeCelda, fichaMateriales, necesidadesPersona, necesidadesAnimal, lineaNivel, formulaDe, datoAusente } from './inspector-view.js';
-import { applyObserverOnly, OBSERVER_NOTE, worldShell } from './world-shell.js';
+import { applyObserverOnly, OBSERVER_NOTE, rotuloMaximizar, worldShell } from './world-shell.js';
 import { DvrPlayer, PerfilCinta, crearRedCinta, guardarCamara, leerCamaraGuardada, leerEscenaArchivo, type CamaraGuardada, type DvrFrameInfo, type DvrState } from './dvr-player.js';
 import { DetalleCinta, personaDeDetalleExactoParaContexto, personaYaCompleta, sePuedePedir, type ContextoDetalle } from './detalle-cinta.js';
 import { mountDvrBar, type DvrBarController } from './dvr-bar.js';
 import { telemetryKpis, viewportCensusText, renderLifeTelemetry, renderLandTelemetry, renderCommunityTelemetry, renderPersonTelemetry, renderAnimalTelemetry, renderTileTelemetry, renderChemistryTelemetry, luzMundo, datosGrafo, grafoComunidades, histogramaTamanos, type GrafoDibujado, type HudNav } from './telemetry-hud.js';
 import { anotarCiclo, cicloVacio, leerMateria, renderPanelMateria } from './panel-materia.js';
 import { firmaMotor, luzMotor, pedirTelemetria, renderPanelMotor, vistaMotor, type LuzSalud, type TelemetriaRecibida } from './panel-motor.js';
-import { Notebook, wireTabs, type NotebookPage } from './notebook.js';
+import { ANCLAS_MUNDO, Notebook, desplazamientoCentroLibre, enCampoDeTexto, esAtajoDeLetra, inspectorSeccionOculta, resolverEsc, textoBandaModo, wireTabs, type AnclaDef, type CapasEsc, type NotebookMode, type NotebookPage } from './notebook.js';
 import { EvidenceTimeline, evidenceAtTick, personLink, recentEvidence } from './world-evidence.js';
 import { retainViewState } from './view-state.js';
 import { animalActions, animalColors, componentNames, speciesNames, speciesPlural } from './life-art.js';
@@ -272,7 +272,10 @@ function enterWorld(flags: SessionFlags = {}): void {
   personaInspeccionada = null;
   sessionFlags = flags;
   visita = null; status = 'connecting'; cronica.clear(); evidenceDirty = true; hitosGuardados = []; journalFilter = 'todo';
-  root.innerHTML = worldShell();
+  // V34: con el servidor en observación pura el shell nace sin controles de órdenes (nada que ocultar después).
+  agencyEnabled = !!flags.agencyEnabled && !flags.archiveMode;
+  observerOnly = !!((flags.observerOnly && !agencyEnabled) || flags.archiveMode);
+  root.innerHTML = worldShell({ observerOnly });
   inspectorTab = 'now';
   focusedRecipe = null; focusedCommunity = null; statsSignature = ''; recipeDetails.clear(); personaDetails.clear(); personaVivo.clear(); olvidarVistos(); buscando = null;
   // El perfil de Ajustes decide el modo de dibujo (Ligero = observador); ya no hay otro conmutador que lo deje atrapado.
@@ -290,11 +293,11 @@ function enterWorld(flags: SessionFlags = {}): void {
   // dibuja en Canvas 2D: ni WebGL2 ni una cadencia que un móvil lento no puede sostener.
   if (modo === 'observador') connection?.suscribir(5000);
   startClientUi(); wire(); wireClientUi();
-  agencyEnabled = !!flags.agencyEnabled && !flags.archiveMode;
-  observerOnly = !!((flags.observerOnly && !agencyEnabled) || flags.archiveMode); applyObserverOnly(document, observerOnly);
+  applyObserverOnly(document, observerOnly);
   if (flags.archiveMode) {
     for (const control of ['logout-button', 'world-minimap', 'whisper-toggle', 'salud-chip', 'salud-indicador']) el(control).hidden = true;
   }
+  actualizarBandaModo();
   if (flags.tapeEnabled || flags.archiveMode) startTape(!flags.archiveMode);
   connection?.start();
 }
@@ -307,6 +310,7 @@ function refrescarAmbitoTemporal(): void {
   const historia = esHistoria();
   if (historia === ambitoHistorico) return;
   ambitoHistorico = historia;
+  actualizarBandaModo();
   if (!world) return;
   if (historia) {
     focoTrasDirectorio = null;
@@ -494,7 +498,7 @@ function stopTape(): void {
 
 /** Atajos de la cinta (Espacio, «,», «.», «0»): nunca mientras se escribe ni con modificadores. */
 function tapeShortcut(event: KeyboardEvent): void {
-  if (root.querySelector('dialog[open]')) return;
+  if (root.querySelector('dialog[open]:not(.is-consola)')) return;
   if (!dvr?.enabled || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
   const focus = event.target as HTMLElement | null, tag = focus?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || focus?.isContentEditable) return;
@@ -509,7 +513,12 @@ function tapeShortcut(event: KeyboardEvent): void {
 
 type Drawer = NotebookPage;
 function drawer(name: Drawer, open?: boolean): void {
-  const next = notebook?.show(name, open) ?? false;
+  // V34: dentro de la consola maximizada abrir otra ventana la sustituye (sin apilarlas ni salir del modo).
+  const abrir = open ?? !(notebook?.isOpen(name) ?? false);
+  if (name === 'chronicle' && abrir && !notebook?.isMaximized()) { renderJournal(); el<HTMLDialogElement>('chronicle-dialog').showModal(); return; }
+  let next: boolean;
+  if (abrir && notebook?.isMaximized()) { notebook.switchTo(name); next = true; }
+  else next = notebook?.show(name, open) ?? false;
   if (name === 'inspector') {
     if (next) { renderInspector(); refrescarDetalleCinta(); }
     else detalleCinta.olvidarVista();
@@ -520,6 +529,199 @@ function drawer(name: Drawer, open?: boolean): void {
   if (name === 'population' && next) { renderPopulation(); void refreshDirectory(); el('population-search').focus(); }
   if (name === 'whisper' && next) { if (!whisperPicked) followWhisperTile(); renderWhisperPeople(); renderWhispers(); void refreshDirectory(); void refreshWhispers(); }
   if (name === 'stats' && next) { renderStats(); void refreshDirectory(); el(`stats-tab-${statsTab}`).focus(); }
+  if (name === 'chronicle' && next) renderJournal();
+  actualizarBandaModo();
+}
+/* ------------------------------------------------------------------ */
+/* V34 — Modo Consola entre barras, navegación ≤ 2 clics y Esc por capas */
+/* ------------------------------------------------------------------ */
+/** Scroll de cada consola al cambiar de modo o de pestaña: lo que está oculto (display: none) lo pierde, así que se recuerda aparte. */
+const scrollGuardado = new WeakMap<HTMLElement, number>();
+const desplazables = (): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('.game-drawer, #stats-content, #inhabitant-card, #population-list, #settings-body, #journal-events, #chronicle-dialog')];
+const dibujado = (nodo: HTMLElement): boolean => nodo.getClientRects().length > 0;
+/** Ejecuta un cambio de consola conservando el scroll de las que se ven antes y después (las pestañas ya viven en `statsTab`/`inspectorTab`). */
+function conservarScroll<T>(cambiar: () => T): T {
+  const nodos = desplazables();
+  for (const nodo of nodos) if (dibujado(nodo)) scrollGuardado.set(nodo, nodo.scrollTop);
+  const resultado = cambiar();
+  for (const nodo of nodos) { const arriba = scrollGuardado.get(nodo); if (arriba !== undefined && dibujado(nodo) && nodo.scrollTop !== arriba) nodo.scrollTop = arriba; }
+  return resultado;
+}
+/** La Crónica como consola es un `<dialog>` no modal dentro de `#game`; fuera de la consola maximizada vuelve a ser el modal. */
+function cronicaAConsola(): void {
+  if (!notebook || mobile()) return;
+  el<HTMLDialogElement>('chronicle-dialog').close();
+  conservarScroll(() => { notebook!.show('chronicle', true); notebook!.setMode('max'); });
+  renderJournal();
+}
+/** `F` y el botón Maximizar / Restaurar: conmutan `dock ↔ max` de la consola abierta (o pasan la Crónica modal a consola). */
+function alternarConsola(): void {
+  const crono = el<HTMLDialogElement>('chronicle-dialog');
+  if (crono.open && !crono.classList.contains('is-consola')) { cronicaAConsola(); return; }
+  if (!notebook?.top() || mobile()) return;
+  conservarScroll(() => notebook!.toggleMode());
+}
+/** Una pestaña de la cabecera maximizada: salta a otra consola en 1 clic sin salir del modo. */
+function irAConsola(page: NotebookPage): void { conservarScroll(() => drawer(page, true)); }
+
+let consolaPrevia: NotebookPage | null = null;
+/** El cuaderno cambió de modo o de ventana maximizada: botones, ficha del Inspector, anclas y banda siguen al estado. */
+function onConsolaCambio(mode: NotebookMode, page: NotebookPage | null): void {
+  const previa = consolaPrevia; consolaPrevia = page;
+  const max = mode === 'max';
+  // La Crónica solo es consola mientras está maximizada: al contraer vuelve a ser el diálogo modal de siempre.
+  if (!max && previa === 'chronicle' && notebook?.isOpen('chronicle')) {
+    notebook.show('chronicle', false); renderJournal(); el<HTMLDialogElement>('chronicle-dialog').showModal();
+  }
+  const rotulo = rotuloMaximizar(max);
+  for (const boton of root.querySelectorAll<HTMLButtonElement>('[data-consola-toggle]')) {
+    boton.setAttribute('aria-pressed', String(max)); boton.setAttribute('aria-label', rotulo.etiqueta); boton.title = rotulo.titulo;
+    boton.innerHTML = `${rotulo.icono}<span class="consola-max-label">${rotulo.etiqueta}</span>`;
+  }
+  selectInspectorTab(inspectorTab, false); // Inspector: 3 columnas en max, la pestaña activa en dock
+  if (max && page === 'inspector') abrirLinaje(false);
+  actualizarAnclas(); actualizarBandaModo();
+}
+
+/** Banda «En vivo · Presente» / «Viendo Historia · cinta»: la misma lectura (`esHistoria`) que usan las listas. */
+function actualizarBandaModo(): void {
+  const { modo, texto } = textoBandaModo(esHistoria());
+  for (const banda of root.querySelectorAll<HTMLElement>('[data-modo-banda]')) {
+    if (banda.dataset.modo !== modo) banda.dataset.modo = modo;
+    if (banda.textContent !== texto) banda.textContent = texto;
+  }
+}
+
+/* ── Saltar al mapa: contrae la consola y centra la cámara en el área que dejan libre los cajones ── */
+function offsetDelAreaVisible(): number {
+  const lienzo = el('landscape').getBoundingClientRect();
+  const ocupados = [...root.querySelectorAll<HTMLElement>('.hud-dock > .game-drawer:not([hidden])')]
+    .map(cajon => cajon.getBoundingClientRect()).filter(caja => caja.width > 0 && caja.height > 0)
+    .map(caja => ({ izq: caja.left - lienzo.left, der: caja.right - lienzo.left }));
+  return desplazamientoCentroLibre(lienzo.width, ocupados);
+}
+/** Contrae la consola maximizada a `dock` (conservando pestaña y scroll). La Crónica en `dock` sería un modal que tapa el mapa: se cierra. */
+function contraerParaSaltar(): boolean {
+  if (!notebook?.isMaximized()) return false;
+  conservarScroll(() => { if (notebook!.top() === 'chronicle') notebook!.show('chronicle', false); notebook!.setMode('dock'); });
+  return true;
+}
+function saltarAlMapa(x: number, y: number): void {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const desdeConsola = contraerParaSaltar();
+  control = 'inspect'; following = false; landscape?.follow(null);
+  if (pickingWhisper) setPickingWhisper(false);
+  pick({ kind: 'tile', x: Math.floor(x), y: Math.floor(y) }); renderControls(); drawer('inspector', true);
+  // El Inspector ya está abierto: el hueco libre se mide con las ventanas de verdad, no con las de antes.
+  landscape?.focus(x, y, desdeConsola ? offsetDelAreaVisible() : 0);
+}
+/** «Ver en el mapa» de la cabecera: la selección actual (habitante, animal o casilla) al centro del área visible. */
+function verSeleccionEnElMapa(): void {
+  const sel = selected;
+  const lugar = sel.kind === 'tile' ? sel
+    : sel.kind === 'animal' ? world?.animals?.find(a => a.id === sel.id)
+    : world?.people.find(p => p.id === sel.id) ?? visto(sel.id) ?? directorioVisible()?.people.find(p => p.id === sel.id);
+  if (!lugar || lugar.x === undefined || lugar.y === undefined) { message('Esta selección todavía no tiene un lugar conocido en el mapa.'); return; }
+  const desdeConsola = contraerParaSaltar();
+  following = false; landscape?.follow(null);
+  landscape?.focus(lugar.x, lugar.y, desdeConsola ? offsetDelAreaVisible() : 0);
+  renderControls();
+}
+
+/* ── Chips de ancla: saltos suaves dentro de las pestañas largas de Mundo ── */
+function buscarAncla(def: AnclaDef): HTMLElement | null {
+  const cajon = document.getElementById('stats-drawer'); if (!cajon) return null;
+  const directo = cajon.querySelector<HTMLElement>(def.selector);
+  if (directo) return directo;
+  if (!def.titulo) return null;
+  const titulo = [...cajon.querySelectorAll<HTMLElement>('h3, h4')].find(h => def.titulo!.test(h.textContent ?? ''));
+  return titulo?.closest<HTMLElement>('section') ?? titulo ?? null;
+}
+function actualizarAnclas(): void {
+  const nav = document.getElementById('stats-anclas'); if (!nav) return;
+  const vistas = (ANCLAS_MUNDO[statsTab] ?? []).filter(def => buscarAncla(def));
+  const firma = `${statsTab}|${vistas.map(def => def.id).join(',')}`;
+  if (nav.dataset.firma !== firma) { nav.dataset.firma = firma; nav.innerHTML = vistas.map(def => `<button type="button" data-ancla="${def.id}">${esc(def.etiqueta)}</button>`).join(''); }
+  nav.hidden = vistas.length === 0;
+}
+function irAAncla(id: string): void {
+  const def = (ANCLAS_MUNDO[statsTab] ?? []).find(item => item.id === id), destino = def ? buscarAncla(def) : null;
+  if (!destino) return;
+  const suave = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  destino.scrollIntoView({ behavior: suave ? 'smooth' : 'auto', block: id === 'salud' ? 'nearest' : 'start' });
+  destino.setAttribute('data-ancla-destacada', '');
+  setTimeout(() => destino.removeAttribute('data-ancla-destacada'), 1600);
+}
+/** Salud del motor y del servidor viven en Mundo › Rendimiento: un solo destino, a la altura del bloque Salud. */
+function abrirRendimiento(): void {
+  selectStatsTab('performance'); drawer('stats', true);
+  el('stats-content').scrollTop = 0;
+  irAAncla('salud');
+}
+/** Inspector › Historia: el linaje (`Herencia y genealogía`) a un clic, desplegado y a la vista. */
+function abrirLinaje(llevar = true): void {
+  const detalle = el('inhabitant-card').querySelector<HTMLDetailsElement>('details[data-detail="genome"]');
+  if (!detalle) return;
+  detalle.open = true;
+  if (!llevar) return;
+  const pestana = detalle.closest<HTMLElement>('[role="tabpanel"]')?.id.replace('inspector-section-', '') as typeof inspectorTab | undefined;
+  if (pestana && pestana !== inspectorTab) selectInspectorTab(pestana, false);
+  detalle.scrollIntoView({ block: 'start' }); detalle.querySelector('summary')?.focus({ preventScroll: true });
+}
+
+/* ── Esc por capas y atajos F / ? ── */
+function capasDeEsc(event: KeyboardEvent): CapasEsc {
+  return {
+    popoverDvr: event.defaultPrevented,
+    dialogo: !!document.querySelector('dialog[open]:not(.is-consola)'),
+    menuMovil: !!document.querySelector('.game-top.is-menu-open'),
+    consolaMaximizada: !!notebook?.isMaximized(),
+    capas: !el('layers-popover').hidden,
+    seleccion: pickingWhisper ? 'casilla' : !el('inspector-drawer').hidden && !el('task-palette').hidden ? 'tareas' : control === 'direct' ? 'dirigir' : null,
+    panel: (notebook?.stack().length ?? 0) > 0,
+  };
+}
+/** Una capa por pulsación, siempre en el mismo orden (`resolverEsc`): DVR · diálogo · menú ≡ · consola maximizada · Capas · selección · ventana de arriba · mapa. */
+function manejarEsc(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return;
+  switch (resolverEsc(capasDeEsc(event))) {
+    case 'dvr': case 'dialogo': return; // su propio manejador (o el modal nativo) ya cierra lo suyo
+    case 'menu-movil': setMenuMovil(false); el('hud-menu-toggle').focus(); return;
+    case 'consola-a-dock':
+      // La Crónica maximizada vuelve a ser modal dentro de este mismo keydown (`onConsolaCambio` → `showModal()`): sin esto, la acción nativa de Esc dispara `cancel` y cierra el diálogo recién abierto.
+      event.preventDefault();
+      conservarScroll(() => notebook?.setMode('dock')); return;
+    case 'capas': toggleLayers(); el('layers-toggle').focus(); return;
+    case 'casilla': if (pickingWhisper) { setPickingWhisper(false); return; } return;
+    case 'tareas': toggleTasks(false); document.getElementById('task-toggle')?.focus(); return;
+    case 'dirigir': control = 'inspect'; renderControls(); (document.getElementById('direct-toggle') && !el('inspector-drawer').hidden ? el('direct-toggle') : el('landscape')).focus(); return;
+    case 'panel': notebook?.closeTop(); return;
+    case 'mapa': if (document.activeElement === document.body || !document.activeElement) el('landscape').focus({ preventScroll: true }); // sin nada más que cerrar; no le quita el foco al menú móvil ni a un botón
+  }
+}
+function wireConsola(): void {
+  const { signal } = hudChrome!;
+  // En document, no en #game: con el foco en <body> (o fuera de #game) Esc también cierra la capa que toque. El menú ≡ es una capa más de la pila (`menu-movil`), no un segundo manejador.
+  document.addEventListener('keydown', manejarEsc, { signal });
+  document.addEventListener('keydown', event => {
+    if (esAtajoDeLetra(event, 'f')) {
+      if (document.querySelector('dialog[open]:not(.is-consola):not(#chronicle-dialog)')) return;
+      event.preventDefault(); alternarConsola(); return;
+    }
+    if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey && !enCampoDeTexto(event.target) && !document.querySelector('dialog[open]')) {
+      event.preventDefault(); el<HTMLDialogElement>('atajos-dialog').showModal();
+    }
+  }, { signal });
+  el('game').addEventListener('click', event => {
+    const objetivo = event.target as HTMLElement;
+    if (objetivo.closest('[data-consola-toggle]')) { alternarConsola(); return; }
+    const pestana = objetivo.closest<HTMLElement>('[data-consola-tab]')?.dataset.consolaTab as NotebookPage | undefined;
+    if (pestana) { irAConsola(pestana); return; }
+    if (objetivo.closest('[data-consola-ver-mapa]')) { verSeleccionEnElMapa(); return; }
+    const ancla = objetivo.closest<HTMLElement>('[data-ancla]')?.dataset.ancla;
+    if (ancla) { irAAncla(ancla); return; }
+    if (objetivo.closest('[data-inspector-ancla="linaje"]')) abrirLinaje(true);
+  }, { signal });
 }
 function setWhisperTile(x: number, y: number, picked: boolean): void {
   whisperTile = { x: Math.floor(x), y: Math.floor(y) }; whisperPicked = picked;
@@ -610,7 +812,7 @@ function wire(): void {
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-close]')) button.addEventListener('click', () => drawer(button.dataset.close as Drawer, false));
   el('selection-back').addEventListener('click', () => drawer('population', true));
   wireTabs(el('inspector-tabs'), 'data-inspector-tab', value => selectInspectorTab(value as typeof inspectorTab));
-  el('task-toggle').addEventListener('click', () => toggleTasks(!!el('task-palette').hidden));
+  document.getElementById('task-toggle')?.addEventListener('click', () => toggleTasks(!!el('task-palette').hidden));
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-task-group]')) button.addEventListener('click', () => {
     for (const group of root.querySelectorAll<HTMLButtonElement>('[data-task-group]')) group.setAttribute('aria-pressed', String(group === button));
     for (const task of root.querySelectorAll<HTMLButtonElement>('[data-order-group]')) task.hidden = task.dataset.orderGroup !== button.dataset.taskGroup;
@@ -630,8 +832,10 @@ function wire(): void {
       const animal = world?.animals?.find(a => a.species === row.dataset.directorySpecies && Math.hypot(a.x - x, a.y - y) < 2);
       if (animal) { chooseAnimal(animal.id); return; }
     }
+    const lugar = row.dataset.directoryKind === 'place' || row.dataset.directoryKind === 'herd';
+    if (lugar && notebook?.isMaximized()) { saltarAlMapa(x, y); return; }
     focusTile(x, y);
-    if (row.dataset.directoryKind === 'place' || row.dataset.directoryKind === 'herd') {
+    if (lugar) {
       if (pickingWhisper) setPickingWhisper(false);
       pick({ kind: 'tile', x: Math.floor(x), y: Math.floor(y) });
     }
@@ -662,24 +866,29 @@ function wire(): void {
     }
   });
   el('letter-button').addEventListener('click', () => el<HTMLDialogElement>('letter-dialog').showModal());
-  el('chronicle-button').addEventListener('click', () => { renderJournal(); el<HTMLDialogElement>('chronicle-dialog').showModal(); });
+  el('chronicle-button').addEventListener('click', () => {
+    // En consola maximizada la Crónica es una pestaña más (el botón la abre o la cierra); fuera de ella, el modal de siempre.
+    if (notebook?.isMaximized()) conservarScroll(() => drawer('chronicle', notebook!.top() !== 'chronicle'));
+    else { renderJournal(); el<HTMLDialogElement>('chronicle-dialog').showModal(); }
+  });
+  el('shortcuts-button').addEventListener('click', () => el<HTMLDialogElement>('atajos-dialog').showModal());
   for (const chip of root.querySelectorAll<HTMLButtonElement>('[data-journal-filter]')) chip.addEventListener('click', () => { journalFilter = chip.dataset.journalFilter as typeof journalFilter; renderJournal(); });
   el('enter-landscape').addEventListener('click', () => { el<HTMLDialogElement>('letter-dialog').close(); el('landscape').focus(); });
-  for (const dialog of root.querySelectorAll<HTMLDialogElement>('dialog')) dialog.querySelector('.dialog-close')!.addEventListener('click', () => dialog.close());
+  for (const dialog of root.querySelectorAll<HTMLDialogElement>('dialog')) dialog.querySelector('.dialog-close')!.addEventListener('click', () => { if (dialog.classList.contains('is-consola')) drawer('chronicle', false); else dialog.close(); });
   el('logout-button').addEventListener('click', async () => { try { const response = await fetch('/api/logout', { method: 'POST', credentials: 'same-origin', signal: AbortSignal.timeout(10_000) }); if (!response.ok) throw new Error(); loginScreen(); } catch { loginScreen('Ocultamos la carta, pero no pudimos revocar la sesión. Vuelve a conectar para cerrar la sesión.'); } });
   el('zoom-in').addEventListener('click', () => landscape?.zoom(1)); el('zoom-out').addEventListener('click', () => landscape?.zoom(-1)); el('map-reset').addEventListener('click', () => { following = false; landscape?.follow(null); const s = world?.people.find(p => p.role === 'S'); if (s) { landscape?.fit(); renderControls(); return; } irAPersona(idDeRol('S', world)); });
   // M3: S e I se encuentran aunque estén fuera de la cámara (la ficha a demanda trae su posición).
   for (const role of ['S', 'I'] as const) el(`focus-${role.toLowerCase()}`).addEventListener('click', () => choosePerson(idDeRol(role, world)));
   el('follow-toggle').addEventListener('click', () => { if (selected.kind === 'tile') return; following = !following; landscape?.follow(following ? selected.id : null, selected.kind); renderControls(); if (mobile()) drawer('inspector', false); });
-  el('direct-toggle').addEventListener('click', () => { if (observerOnly) return; control = control === 'direct' ? 'inspect' : 'direct'; renderControls(); if (control === 'direct' && mobile()) drawer('inspector', false); });
+  document.getElementById('direct-toggle')?.addEventListener('click', () => { if (observerOnly) return; control = control === 'direct' ? 'inspect' : 'direct'; renderControls(); if (control === 'direct' && mobile()) drawer('inspector', false); });
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-order]')) button.addEventListener('click', () => sendCommand(button.dataset.order as Order));
   el('observe-tool').addEventListener('click', () => { control = 'inspect'; if (pickingWhisper) setPickingWhisper(false); notebook?.close(); el('observe-tool').setAttribute('aria-pressed', 'true'); if (mobile()) el('game').classList.toggle('show-minimap'); sincronizarMapa(); renderControls(); });
-  wireHudChrome();
+  wireHudChrome(); wireConsola();
   el<HTMLFormElement>('tile-form').addEventListener('submit', event => { event.preventDefault(); const x = Number(el<HTMLInputElement>('tile-x').value), y = Number(el<HTMLInputElement>('tile-y').value); if (!Number.isInteger(x) || !Number.isInteger(y)) return; selected = { kind: 'tile', x, y }; focusTile(x, y); landscape?.select(selected); inspectorSignature = ''; renderInspector(); if (!el('layers-popover').hidden) toggleLayers(); drawer('inspector', true); });
   el('landscape').addEventListener('keydown', event => { const keyboard = event as KeyboardEvent; if (control !== 'direct' || keyboard.ctrlKey || keyboard.metaKey || keyboard.altKey || keyboard.repeat) return; const key = keyboard.key.toLowerCase(); const offsets: Record<string, [number, number]> = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] }; const offset = offsets[key], p = person(); if (!offset || !p) return; event.preventDefault(); sendCommand('move', { x: p.x + offset[0], y: p.y + offset[1] }); });
-  el('game').addEventListener('keydown', event => { if ((event as KeyboardEvent).key === 'Escape') { if (pickingWhisper) { setPickingWhisper(false); return; } if (!el('layers-popover').hidden) { toggleLayers(); el('layers-toggle').focus(); return; } if (!el('inspector-drawer').hidden && !el('task-palette').hidden) { toggleTasks(false); el('task-toggle').focus(); return; } if (control === 'direct') { control = 'inspect'; renderControls(); if (!el('inspector-drawer').hidden) el('direct-toggle').focus(); else el('landscape').focus(); return; } notebook?.close(); } });
-  el('salud-chip').addEventListener('click', () => { selectStatsTab('performance'); drawer('stats', true); });
-  el('salud-motor').addEventListener('click', () => { selectStatsTab('performance'); drawer('stats', true); void refreshMotor(); });
+  // V34: un solo destino para la salud del motor y del servidor (Mundo › Rendimiento, a la altura de Salud); la luz Mundo abre Vida.
+  el('salud-chip').addEventListener('click', () => abrirRendimiento());
+  el('salud-motor').addEventListener('click', () => { abrirRendimiento(); void refreshMotor(); });
   el('salud-mundo').addEventListener('click', () => { selectStatsTab('life'); drawer('stats', true); });
   el('stats-content').addEventListener('click', event => {
     if ((event.target as Element).closest('[data-reintentar-cinta]')) {
@@ -735,7 +944,8 @@ function navigateEntity(event: MouseEvent): void {
   if (!link || !world) return;
   // A link changes the camera or notebook selection, never submits a gesture.
   if (link.dataset.personLink) {
-    link.closest<HTMLDialogElement>('dialog[open]')?.close();
+    const dialogo = link.closest<HTMLDialogElement>('dialog[open]');
+    if (dialogo && !dialogo.classList.contains('is-consola')) dialogo.close();
     choosePerson(link.dataset.personLink);
   }
   else if (link.dataset.community) {
@@ -753,6 +963,7 @@ function navigateEntity(event: MouseEvent): void {
   } else if (link.dataset.placeX !== undefined && link.dataset.placeY !== undefined) {
     const x = Number(link.dataset.placeX), y = Number(link.dataset.placeY);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (notebook?.isMaximized()) { saltarAlMapa(x, y); return; }
     control = 'inspect'; following = false; landscape?.follow(null); landscape?.focus(x,y);
     pick({ kind: 'tile', x, y }); renderControls(); drawer('inspector', true);
   }
@@ -772,7 +983,7 @@ function startClientUi(): void {
   };
   syncPanels();
   panelQuery = matchMedia('(max-width: 760px)'); panelQuery.addEventListener('change', syncPanels); panelSync = syncPanels;
-  notebook = new Notebook(el('game'), panels);
+  notebook = new Notebook(el('game'), panels); consolaPrevia = null; notebook.onModeChange = onConsolaCambio;
   soundscape = new SpatialSoundscape();
   el('settings-body').innerHTML = renderGraphicsSettingsHtml(graphicsSettings);
   landscape?.setGraphicsSettings(graphicsSettings); soundscape.setVolume(graphicsSettings.soundVolume);
@@ -836,6 +1047,7 @@ function stopClientUi(): void {
   panelQuery = null; panelSync = null;
   for (const page of Object.keys(panels) as NotebookPage[]) { panels[page]?.destroy(); delete panels[page]; }
   directory = null; focoTrasDirectorio = null; directoryState = 'loading'; recentWhispers = []; pickingWhisper = false; whisperTile = { x: 0, y: 0 }; whisperPicked = false;
+  consolaPrevia = null;
   directoryBusy = mapBusy = whispersBusy = saludBusy = motorBusy = false; mapFailures = 0; mapRetryAt = 0; minimapLectura = null; notebook = null;
   ultimaSalud = null; motorTelemetria = null; motorRuta = 'pendiente'; saltadosAntes = null; motorFirma = ''; dvrEstado = null; grafo = null;
 }
@@ -1006,16 +1218,20 @@ function sincronizarMapa(): void {
 let leyendaAbierta: boolean | null = null;
 /** Escuchas del HUD fuera del shell (documento, `matchMedia`): viven lo que la sesión y se retiran en `stopClientUi`. */
 let hudChrome: AbortController | null = null;
+/** Abre o cierra el menú ≡ de la barra (móvil) y mantiene `aria-expanded` de su botón. */
+function setMenuMovil(open: boolean): void {
+  document.querySelector<HTMLElement>('.game-top')?.classList.toggle('is-menu-open', open);
+  el('hud-menu-toggle').setAttribute('aria-expanded', String(open));
+}
 /** V30: menú ≡ de la barra (móvil) y `aria-expanded` de Mapa. Nada de esto cambia qué se mide. */
 function wireHudChrome(): void {
   hudChrome?.abort(); hudChrome = new AbortController();
   const { signal } = hudChrome;
   const top = document.querySelector<HTMLElement>('.game-top'), toggle = el('hud-menu-toggle');
-  const setMenu = (open: boolean): void => { top?.classList.toggle('is-menu-open', open); toggle.setAttribute('aria-expanded', String(open)); };
-  toggle.addEventListener('click', () => setMenu(!top?.classList.contains('is-menu-open')));
-  el('game-actions').addEventListener('click', event => { if ((event.target as HTMLElement).closest('button')) setMenu(false); });
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && top?.classList.contains('is-menu-open')) { setMenu(false); toggle.focus(); } }, { signal });
-  el('landscape').addEventListener('pointerdown', () => setMenu(false));
+  toggle.addEventListener('click', () => setMenuMovil(!top?.classList.contains('is-menu-open')));
+  el('game-actions').addEventListener('click', event => { if ((event.target as HTMLElement).closest('button')) setMenuMovil(false); });
+  // Esc del menú ≡: lo resuelve `manejarEsc` (una sola pila, una capa por pulsación).
+  el('landscape').addEventListener('pointerdown', () => setMenuMovil(false));
   sincronizarMapa(); matchMedia('(max-width: 760px)').addEventListener('change', sincronizarMapa, { signal });
 }
 function toggleLayers(): void {
@@ -1255,15 +1471,21 @@ function selectInspectorTab(tab: typeof inspectorTab, resetScroll = true): void 
     const active = button.dataset.inspectorTab === tab;
     button.setAttribute('aria-selected', String(active)); button.tabIndex = active ? 0 : -1;
   }
-  for (const section of el('inhabitant-card').querySelectorAll<HTMLElement>('[role="tabpanel"]')) section.hidden = section.id !== `inspector-section-${tab}`;
+  // V34: con el Inspector maximizado las tres secciones (Ahora | Equipo | Historia) se ven a la vez, en 3 columnas;
+  // al contraer a `dock` vuelve la pestaña activa única.
+  const tresColumnas = !!notebook?.isMaximized() && notebook.top() === 'inspector';
+  el('inhabitant-card').dataset.columnas = tresColumnas ? '3' : '1';
+  for (const section of el('inhabitant-card').querySelectorAll<HTMLElement>('[role="tabpanel"]')) section.hidden = inspectorSeccionOculta(section.id.replace('inspector-section-', ''), tab, tresColumnas);
+  const anclas = document.getElementById('inspector-anclas'); if (anclas) anclas.hidden = !tresColumnas && tab !== 'story';
   if (resetScroll) el('inhabitant-card').scrollTop = 0;
   if (cambia && tab !== 'kit') detalleCinta.olvidarVista(); // Equipo conserva el PersonView exacto si tick e id coinciden
 }
 function toggleTasks(open: boolean): void {
-  el('task-palette').hidden = !open;
-  el('task-toggle').setAttribute('aria-expanded', String(open));
+  el('task-palette').hidden = !open || observerOnly;
+  const toggle = document.getElementById('task-toggle'); if (!toggle) return; // observación pura: no hay paleta de tareas
+  toggle.setAttribute('aria-expanded', String(open));
   el('task-label').textContent = open ? 'Cerrar tareas' : 'Dar una tarea';
-  el('task-toggle').classList.toggle('is-open', open);
+  toggle.classList.toggle('is-open', open);
 }
 /** Aristas de confianza para el mapa, con el color de la comunidad de cada otra persona (gris si no tiene). */
 function vinculosEnMapa(trust: PersonDetail['trust']): VinculoMapa[] {
@@ -1281,7 +1503,7 @@ function renderInspector(): void {
     ...world, sustancias: detalleCelda.sustancias ?? world.sustancias, blueprints: detalleCelda.blueprints ?? world.blueprints,
   } : world;
   if (selected.kind !== 'person') landscape?.setVinculos(null);
-  el('direct-toggle').hidden = selected.kind !== 'person';
+  const dirigir = document.getElementById('direct-toggle'); if (dirigir) dirigir.hidden = selected.kind !== 'person';
   el('inspector-tabs').hidden = selected.kind === 'tile';
   el('inspector-tab-kit').hidden = selected.kind !== 'person';
   if (selected.kind === 'animal') {
@@ -1318,7 +1540,7 @@ function renderInspector(): void {
       const estado = ausenteEstado(world, id, vistaGrabada() ? undefined : personaVivo.get(id));
       const cachedAbsent = personaDetails.get(id);
       if (!vistaGrabada() && (estado === 'comprobando' || (estado === 'fuera' && (!cachedAbsent || world.tick - cachedAbsent.tick >= PERSONA_REFRESCO)))) connection?.requestPersona(id);
-      el('person-controls').hidden = true; el('person-primary').hidden = true; el('direct-toggle').hidden = true;
+      el('person-controls').hidden = true; el('person-primary').hidden = true; { const dirigir = document.getElementById('direct-toggle'); if (dirigir) dirigir.hidden = true; }
       el('inspector-tabs').hidden = true;
       // S e I se llaman así en el mundo (createWorld); su botón ya lo dice aunque aún no se les haya visto.
       const name = legacy?.name ?? nombreConocido(id, world) ?? directorioVisible()?.people.find(entry => entry.id === id)?.name ?? (id === idDeRol('S', world) ? 'S' : id === idDeRol('I', world) ? 'I' : undefined);
@@ -1380,10 +1602,12 @@ function renderInspector(): void {
 function renderControls(): void {
   syncPickingMode();
   const selection = selected;
-  if (!document.getElementById('direct-toggle')) return; const blocked = direccionBloqueada();
+  if (!document.getElementById('follow-toggle')) return; const blocked = direccionBloqueada();
   if (blocked && esHistoria()) { control = 'inspect'; syncPickingMode(); }
-  el<HTMLButtonElement>('direct-toggle').disabled = blocked; el('direct-toggle').setAttribute('aria-pressed', String(control === 'direct')); el('follow-toggle').setAttribute('aria-pressed', String(following));
-  el<HTMLButtonElement>('task-toggle').disabled = blocked;
+  const dirigir = document.getElementById('direct-toggle') as HTMLButtonElement | null, tareas = document.getElementById('task-toggle') as HTMLButtonElement | null;
+  if (dirigir) { dirigir.disabled = blocked; dirigir.setAttribute('aria-pressed', String(control === 'direct')); }
+  el('follow-toggle').setAttribute('aria-pressed', String(following));
+  if (tareas) tareas.disabled = blocked;
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-order], [data-agency]')) button.disabled = blocked;
   el('mode-indicator').hidden = control !== 'direct' && !following; el('mode-indicator').textContent = control === 'direct' ? `Dirigir a ${person()?.name ?? ''}: toca un destino · WASD mueve una casilla · Esc sale` : `Siguiendo a ${selected.kind === 'animal' ? (world?.animals?.find(a=>a.id===(selection.kind==='animal'?selection.id:'')) ? speciesNames[world.animals.find(a=>a.id===(selection.kind==='animal'?selection.id:''))!.species] : 'un animal') : person()?.name ?? ''} · arrastra para liberar la cámara`;
   el('control-help').textContent = observerOnly ? OBSERVER_NOTE : esHistoria() ? 'Estás viendo un fotograma guardado.' : pending ? 'Esperando confirmación del mundo.' : world?.paused ? 'Mundo en pausa · las tareas esperan.' : status !== 'live' ? 'Sin conexión para dar tareas.' : control === 'direct' ? 'Toca un destino · WASD camina · Esc sale.' : 'Una tarea cambia su actividad. Sus necesidades siguen contando.';
@@ -1439,7 +1663,7 @@ function renderJournal(): void {
 
 function selectStatsTab(tab: typeof statsTab): void {
   if (tab !== statsTab) el('stats-content').scrollTop = 0;
-  statsTab = tab;
+  statsTab = tab; el('stats-content').dataset.statsTab = tab; // contrato de maquetación del modo consola (hud.css)
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-stats]')) { const active = button.dataset.stats === tab; button.setAttribute('aria-selected', String(active)); button.tabIndex = active ? 0 : -1; }
   el('stats-content').setAttribute('aria-labelledby', `stats-tab-${tab}`); renderStats();
 }
@@ -1516,6 +1740,7 @@ function renderStats(): void {
   try { deepStats.innerHTML = world ? renderMundoDeepStats(world, statsTab, directorioVisible(), dvr?.nivel ?? null) : ''; } catch { deepStats.innerHTML = '<p class="stats-note">Las estadísticas ampliadas no están disponibles ahora.</p>'; }
   el('stats-content').append(deepStats);
   restore();
+  panel.dataset.statsTab = statsTab; actualizarAnclas();
 }
 /** Fichas recibidas con su confianza: las aristas que este navegador conoce. */
 function fichasConConfianza(): { id: string; trust: PersonDetail['trust'] }[] {

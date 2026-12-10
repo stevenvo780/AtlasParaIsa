@@ -989,6 +989,7 @@ export class DvrPlayer {
     if (pedido <= this.metaLeida || gen !== undefined && gen !== this.generacion || this.enabled && meta.epoca < this.epoca) return false;
     this.metaLeida = pedido;
     this.applyMeta(meta);
+    this.serieDiferida = false; // una meta completa aceptada ya trae la serie: la lectura diferida del arranque sobra (`metaPendiente` se conserva para cabeza/época)
     return true;
   }
 

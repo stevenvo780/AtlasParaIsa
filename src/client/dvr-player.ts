@@ -21,8 +21,8 @@
  *  - Lo grabado solo se sirve sin lagunas ni huecos: el reproductor las salta y lo avisa (`onMarca`).
  */
 import { DEMOGRAPHY_TICKS_PER_DAY } from '../shared/demography.js';
-import { CINTA, type Bifurcacion, type ChunkReq, type ChunkResp, type CintaMeta, type Laguna, type Marcador, type Nivel, type SeriePunto } from '../shared/cinta.js';
-import { applyClientTapeDelta, indexTiles, type TapeClientDelta } from '../shared/tape-delta.js';
+import { CAMARA_CINTA_MAX, CINTA, type Bifurcacion, type ChunkReq, type ChunkResp, type CintaMeta, type Laguna, type Marcador, type Nivel, type SeriePunto } from '../shared/cinta.js';
+import { applyClientTapeDelta, decodificarTeselasBase, indexTiles, type TapeClientDelta, type TilesColumnar } from '../shared/tape-delta.js';
 import type { Tile, Viewport, WorldView } from '../shared/types.js';
 
 /** Ticks de mundo por día (unidad: tick). */
@@ -51,16 +51,22 @@ export const DVR_LIMITS = {
   metaPollMs: 15_000, viewportCoalesceMs: 200,
   /** Cada cuánto de reproducción se guarda el marcador (ms). */
   marcadorCadaMs: 5000,
-  /** Tamaño máximo de la ventana de cámara que se pide a la cinta, en teselas (`/api/cinta/chunk` admite hasta esto; el mundo en vivo sigue en 96×64). */
-  camaraMaxAncho: 320, camaraMaxAlto: 240, camaraMaxArea: 65_536,
+  /** Tamaño máximo de la ventana de cámara que se pide a la cinta, en teselas: `CAMARA_CINTA_MAX`, lo que admite `/api/cinta/chunk`
+   * (el mundo en vivo sigue en 96×64). */
+  camaraMaxAncho: CAMARA_CINTA_MAX.ancho, camaraMaxAlto: CAMARA_CINTA_MAX.alto, camaraMaxArea: CAMARA_CINTA_MAX.area,
   /** Ventana de la escena de un enlace del archivo y ventana de respaldo si aún no hay cámara: la del mundo en vivo. */
   escenaAncho: 96, escenaAlto: 64,
   /** Teselas de margen por lado de la cámara de arranque (se alinea luego a múltiplos de 16). */
   margenInicial: 16,
   /** A partir de este tamaño la ventana es ancha y el trozo se acota para no chocar con el tope de respuesta (8 MB). */
   ventanaAnchaAncho: 128, ventanaAnchaAlto: 96,
-  /** Fotogramas por trozo con una ventana ancha: 45 hasta `anchaMinArea`, 30 desde `anchaMaxArea`, lineal entre medias. */
-  anchaChunkMax: 45, anchaChunkMin: 30, anchaMinArea: 24_576, anchaMaxArea: 49_152,
+  /** Fotogramas por trozo con una ventana ancha: 48 hasta `anchaMinArea`, 32 desde `anchaMaxArea`, lineal entre medias. */
+  anchaChunkMax: 48, anchaChunkMin: 32, anchaMinArea: 24_576, anchaMaxArea: 49_152,
+  /** V33: `n` cuenta desde la clave del bloque L0 (16 fotogramas); un trozo de reproducción nunca pide menos de 2 bloques,
+   * así un salto a mitad de bloque (hasta 15 fotogramas antes de `t`) siempre deja fotogramas útiles tras `t`. */
+  bloqueL0: 16, minChunkCount: 32,
+  /** Teselas del trozo en columnas (`fmt=col`): el mismo contenido en ≈ la mitad de bytes gzip. */
+  formatoTrozo: 'col',
 } as const;
 
 /**
@@ -91,6 +97,8 @@ export interface DvrFrameInfo {
   cambioDeNivel: boolean;
   /** Teselas que cambiaron respecto al fotograma emitido antes; ausente = fotograma completo (`frame.tiles`). */
   changedTiles?: Tile[];
+  /** V33: época de la cinta de este fotograma: sella `(epoca, tick)` en la caché de teselas y en el paisaje. */
+  epoca: number;
 }
 
 /** Lo que el cabezal cruza y merece una línea en la crónica o un aviso. */
@@ -217,6 +225,22 @@ export function ventanaInicialCinta(pantalla: { ancho: number; alto: number }, f
   let y = eje(centro.y, visible(pantalla.alto, DVR_LIMITS.escenaAlto), DVR_LIMITS.camaraMaxAlto);
   while (x.largo * y.largo > DVR_LIMITS.camaraMaxArea) { if (x.largo >= y.largo) x = { ...x, largo: x.largo - 16 }; else y = { ...y, largo: y.largo - 16 }; }
   return normalizeViewport({ x: x.origen, y: y.origen, width: x.largo, height: y.largo }) ?? { x: -48, y: -32, width: DVR_LIMITS.escenaAncho, height: DVR_LIMITS.escenaAlto };
+}
+
+/**
+ * V33: cámara de arranque que ya cubre la primera ventana que pedirá el paisaje (`computeTapeRequestWindow` al zoom
+ * inicial y centrada en el foco), para que ese primer informe caiga dentro (`setViewport` no repide) y no cueste otro
+ * viaje. Si `inicial` ya la contiene, queda igual; si no, la envolvente alineada a 16 cuando cabe en `CAMARA_CINTA_MAX`;
+ * si tampoco cabe, exactamente la del paisaje (misma ventana = ningún refresco).
+ */
+export function ventanaArranqueQueCubre(inicial: Viewport, paisaje: Viewport): Viewport {
+  if (contiene(inicial, paisaje)) return inicial;
+  const x0 = Math.floor(Math.min(inicial.x, paisaje.x) / 16) * 16, y0 = Math.floor(Math.min(inicial.y, paisaje.y) / 16) * 16;
+  const x1 = Math.ceil(Math.max(inicial.x + inicial.width, paisaje.x + paisaje.width) / 16) * 16;
+  const y1 = Math.ceil(Math.max(inicial.y + inicial.height, paisaje.y + paisaje.height) / 16) * 16;
+  const w = x1 - x0, h = y1 - y0;
+  if (w <= DVR_LIMITS.camaraMaxAncho && h <= DVR_LIMITS.camaraMaxAlto && w * h <= DVR_LIMITS.camaraMaxArea) return { x: x0, y: y0, width: w, height: h };
+  return normalizeViewport(paisaje) ?? inicial;
 }
 
 function mismaVentana(a: Viewport | null, b: Viewport | null): boolean {
@@ -895,14 +919,15 @@ export class DvrPlayer {
 
   private hasFrames(): boolean { return this.niveles.length > 0 && this.maxTick >= this.minTick; }
   private liveTick(): number { return this.options.abrirEnInicio ? this.maxTick : Math.max(this.minTick, this.maxTick - DVR_LIMITS.liveMargin); }
-  /** Fotogramas por trozo. Con una ventana ancha (> 128×96) cada fotograma pesa más: 45 a 30 según el área, para no rozar el tope de 8 MB. */
+  /** Fotogramas por trozo. Con una ventana ancha (> 128×96) cada fotograma pesa más: 48 a 32 según el área, para no rozar el tope de 8 MB;
+   * nunca menos de `minChunkCount` (2 bloques L0 de 16). */
   private chunkCount(): number {
     const base = this.modoReloj === 'ritmo' && this.speed >= DVR_LIMITS.fastSpeed ? DVR_LIMITS.fastChunkCount : DVR_LIMITS.chunkCount;
     const v = this.viewport;
-    if (!v || v.width <= DVR_LIMITS.ventanaAnchaAncho && v.height <= DVR_LIMITS.ventanaAnchaAlto) return base;
-    const { anchaChunkMax, anchaChunkMin, anchaMinArea, anchaMaxArea } = DVR_LIMITS;
+    if (!v || v.width <= DVR_LIMITS.ventanaAnchaAncho && v.height <= DVR_LIMITS.ventanaAnchaAlto) return Math.max(DVR_LIMITS.minChunkCount, base);
+    const { anchaChunkMax, anchaChunkMin, anchaMinArea, anchaMaxArea, minChunkCount } = DVR_LIMITS;
     const t = clamp((v.width * v.height - anchaMinArea) / (anchaMaxArea - anchaMinArea), 0, 1);
-    return Math.min(base, Math.round(anchaChunkMax - t * (anchaChunkMax - anchaChunkMin)));
+    return Math.max(minChunkCount, Math.min(base, Math.round(anchaChunkMax - t * (anchaChunkMax - anchaChunkMin))));
   }
   /** Colchón mínimo por delante antes de pedir más: ≥ 45 fotogramas y, a velocidad alta, ≈ 1,5 s de reproducción. */
   private prefetchThreshold(): number { return Math.max(DVR_LIMITS.prefetchBelow, Math.ceil(CINTA.fpsNormal * this.speed * 1.5)); }
@@ -1012,7 +1037,7 @@ export class DvrPlayer {
     }
     const chain = entry.chain, delta = entry.delta;
     if (!chain?.frame || !delta) throw new Error('Delta de la cinta sin fotograma base.');
-    if ((delta.tilesPatch?.length || delta.removedTiles?.length) && !chain.tileIndex) chain.tileIndex = indexTiles(chain.frame.tiles);
+    if ((delta.tilesPatch?.length || delta.tilesPatchCol?.n || delta.removedTiles?.length) && !chain.tileIndex) chain.tileIndex = indexTiles(chain.frame.tiles);
     const { frame, changedTiles } = applyClientTapeDelta(chain.frame, delta, chain.tileIndex ?? undefined);
     chain.frame = frame; this.decodedDeltas++;
     return delta.removedTiles?.length ? { frame } : { frame, changedTiles };
@@ -1042,7 +1067,7 @@ export class DvrPlayer {
     this.cameraViews = [{ frame, position: { tick, nivel, paso, epoca, viewport } },
       ...this.cameraViews.filter(view => !mismaVentana(view.position.viewport, viewport))].slice(0, MAX_CAMERA_VIEWS);
     const presente = !this.options.abrirEnInicio && this.epocaVista === null && entry.epoca === this.epoca && this.atLiveEdge;
-    this.options.onFrame(frame, { reason, presente, tickIntervalMs: this.tickIntervalMs, skipped, discontinuity, nivel: entry.nivel, paso: entry.paso, cambioDeNivel: cambio, ...(changedTiles ? { changedTiles } : {}) });
+    this.options.onFrame(frame, { reason, presente, tickIntervalMs: this.tickIntervalMs, skipped, discontinuity, nivel: entry.nivel, paso: entry.paso, cambioDeNivel: cambio, epoca: entry.epoca, ...(changedTiles ? { changedTiles } : {}) });
     this.notify();
   }
 
@@ -1090,7 +1115,7 @@ export class DvrPlayer {
     try {
       const chunk = await Promise.race([cancelada, this.options.fetchChunk({
         t, n, nivel: this.nivelPedido, ...(this.epocaVista !== null ? { epoca: this.epocaVista } : {}),
-        ...this.camaraDePeticion(v), signal: aborter.signal,
+        ...this.camaraDePeticion(v), formato: DVR_LIMITS.formatoTrozo, signal: aborter.signal,
       })]);
       return chunk && vigente() && this.epocaValida(chunk.epoca, chunk.t1) ? chunk : null;
     } catch (error) {
@@ -1113,7 +1138,11 @@ export class DvrPlayer {
     const chain: DeltaChain = { frame: null, tileIndex: null };
     const meta = { nivel: chunk.nivel, paso: chunk.paso, epoca: chunk.epoca, viewport };
     const entries: QueuedFrame[] = [];
-    if (chunk.baseFrame) entries.push({ tick: chunk.baseFrame.tick, full: chunk.baseFrame, chain, ...meta });
+    // V33: con `fmt=col` la base trae `tilesCol`; se decodifica aquí, una vez (las deltas `tilesPatchCol` las decodifica `applyClientTapeDelta`).
+    if (chunk.baseFrame) {
+      const full = decodificarTeselasBase(chunk.baseFrame as WorldView & { tilesCol?: TilesColumnar });
+      entries.push({ tick: full.tick, full, chain, ...meta });
+    }
     for (const delta of [...(chunk.deltas ?? [])].sort((a, b) => a.tick - b.tick)) entries.push({ tick: delta.tick, delta, chain, ...meta });
     for (const entry of entries) {
       if (!Number.isFinite(entry.tick) || (out.length && out[out.length - 1]!.tick === entry.tick)) continue;
@@ -1428,6 +1457,8 @@ export function consultaChunk(req: ChunkReq): string {
   const q = new URLSearchParams({ t: String(Math.floor(req.t)), n: String(Math.floor(req.n)), nivel: String(req.nivel ?? 'auto') });
   if (req.epoca !== undefined) q.set('epoca', String(req.epoca));
   for (const clave of ['x', 'y', 'w', 'h'] as const) { const v = req[clave]; if (v !== undefined) q.set(clave, String(v)); }
+  // Solo `col` viaja: sin `formato` (o con `json`) la consulta es la de siempre.
+  if (req.formato === 'col') q.set('fmt', 'col');
   return q.toString();
 }
 

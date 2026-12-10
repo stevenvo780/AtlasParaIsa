@@ -13,6 +13,7 @@
 import { sanitizeGraphicsSettings, PRESET_SETTINGS, type GraphicsSettings } from './graphics-settings.js';
 import { CAPAS_V23, MAP_LAYER_CATALOG, colorDeDueno, isMapLayerId, type MapLayerId } from './layers-control.js';
 import { valorCrudo, posicionEnRampa, type Capa as LegacyCapa } from './calor.js';
+import { CAMARA_CINTA_MAX } from '../shared/cinta.js';
 import { geologyAt } from '../shared/chemistry.js';
 import { PROTOCOL_VERSION } from '../shared/types.js';
 import type { AnimalView, PersonView, PlaceView, StructureView, Terrain, Tile, Viewport, WorldView } from '../shared/types.js';
@@ -202,8 +203,9 @@ const PERSON_SPRITE = { w: 32, h: 32, ox: 16, oy: 22 } as const;
 export const LIVE_REQUEST_WINDOW = { w: 96, h: 64 } as const;
 /** V24: alias histórico del tamaño vivo. */
 const REQUEST_WINDOW = LIVE_REQUEST_WINDOW;
-/** V33: límites de la ventana pedida a la cinta (modo DVR): cubre la vista real más un trozo de margen. */
-export const TAPE_REQUEST_LIMITS = { maxW: 320, maxH: 240, maxArea: 65536, marginTiles: 16, snap: 16 } as const;
+/** V33: límites de la ventana pedida a la cinta (modo DVR): cubre la vista real más un trozo de margen. La cota es
+ * `CAMARA_CINTA_MAX`, la misma que validan el servidor y el lector. */
+export const TAPE_REQUEST_LIMITS = { maxW: CAMARA_CINTA_MAX.ancho, maxH: CAMARA_CINTA_MAX.alto, maxArea: CAMARA_CINTA_MAX.area, marginTiles: 16, snap: 16 } as const;
 
 /** V33: ventana de cinta que cubre el 100 % de la vista (`viewportWidthPx × viewportHeightPx` a `tileSizePx` px/tesela) más `marginTiles` por lado, alineada a bloques de `snap` y acotada a `maxW × maxH` / `maxArea`. Pura. */
 export function computeTapeRequestWindow(centerX: number, centerY: number, viewportWidthPx: number, viewportHeightPx: number, tileSizePx: number): Viewport {

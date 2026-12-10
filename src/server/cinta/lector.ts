@@ -1,7 +1,7 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { CINTA, type Bifurcacion, type ChunkReq, type ChunkResp, type CintaMeta, type Laguna, type Nivel, type SeriePunto } from '../../shared/cinta.js';
+import { CAMARA_CINTA_MAX, CINTA, type Bifurcacion, type ChunkReq, type ChunkResp, type CintaMeta, type Laguna, type Nivel, type SeriePunto } from '../../shared/cinta.js';
 import { applyClientTapeDelta, type TapeChunkEncoding, type TapeClientDelta, type TapeEntityPatch } from '../../shared/tape-delta.js';
 import type { TapeChunkResponse, TapeMetaResponse, TapeTimelinePoint } from '../../shared/tape.js';
 import { encodeTilesCol } from '../../shared/tape-tiles-col.js';
@@ -170,6 +170,16 @@ function ultimoHasta<T>(lista: readonly T[], t: number, valor: (v: T) => number)
     if (valor(lista[m]!) <= t) { r = m; lo = m + 1; } else hi = m - 1;
   }
   return r;
+}
+
+/** V33: la cámara de un tramo, si viene, dentro de `CAMARA_CINTA_MAX` (la misma cota que valida `app.ts`). */
+function validarCamaraCinta(req: ChunkReq): void {
+  if (req.x === undefined && req.y === undefined && req.w === undefined && req.h === undefined) return;
+  const { x, y, w, h } = req, { ancho, alto, area } = CAMARA_CINTA_MAX;
+  if (![x, y, w, h].every(v => Number.isSafeInteger(v))) throw new Error('Cámara de la cinta incompleta: x, y, w y h van juntas y enteras.');
+  if (w! < 1 || h! < 1 || w! > ancho || h! > alto || w! * h! > area) {
+    throw new Error(`Cámara de la cinta de ${w}×${h} fuera del máximo (${ancho}×${alto} y ${area} teselas).`);
+  }
 }
 
 /**
@@ -823,6 +833,7 @@ export class LectorCinta {
    * nivel más fino o donde el servido se acaba y otro sigue (`cambioDeNivelEn`).
    */
   chunk(req: ChunkReq, fondo?: Fondo, instancia?: string, cancelado?: () => boolean): string {
+    validarCamaraCinta(req);
     const col = req.formato === 'col';
     return this.reintentar(() => {
       const n = Math.min(CINTA.maxFotogramas, Math.max(1, req.n));

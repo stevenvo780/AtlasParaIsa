@@ -10,14 +10,14 @@ import type { WorldMapResponse, WorldDirectoryResponse, DivineWhisper, DivineWhi
 import type { AnimalView, ChronicleEvent, Gesture, Order, PersonDetail, PersonView, TechnologyRecipe, Tile, Viewport, WorldView } from '../shared/types.js';
 import { validWorldInstanceId } from '../shared/world-instance.js';
 import { Connection, type ConnectionStatus } from './connection.js';
-import { Landscape, type Selection, type VinculoMapa } from './landscape.js';
+import { Landscape, computeTapeRequestWindow, type Selection, type VinculoMapa } from './landscape.js';
 import { footprintCells } from './structure-art.js';
 import { ClientTileCache } from './tile-cache.js';
 import { actions, phases, terrains, biomes, deathCauses, icon, esc, number, percentage } from './ui-catalog.js';
 import { aPaleta, rgbDeEntero } from './terrain-field.js';
 import { meter, deathHistory, animalSilhouette, blueprintCard, personBlueprint, structureCard, structureName, resourceQuantity, inheritedAndLearned, destinationLink, faunaFicha, materiaTeselaFicha, lotesFicha, lotesDeCelda, fichaMateriales, necesidadesPersona, necesidadesAnimal, lineaNivel, formulaDe, datoAusente } from './inspector-view.js';
 import { applyObserverOnly, OBSERVER_NOTE, worldShell } from './world-shell.js';
-import { DvrPlayer, PerfilCinta, crearRedCinta, leerEscenaArchivo, ventanaInicialCinta, type DvrFrameInfo, type DvrState } from './dvr-player.js';
+import { DvrPlayer, PerfilCinta, crearRedCinta, leerEscenaArchivo, ventanaArranqueQueCubre, ventanaInicialCinta, type DvrFrameInfo, type DvrState } from './dvr-player.js';
 import { DetalleCinta, personaDeDetalleExactoParaContexto, personaYaCompleta, sePuedePedir, type ContextoDetalle } from './detalle-cinta.js';
 import { mountDvrBar, type DvrBarController } from './dvr-bar.js';
 import { telemetryKpis, viewportCensusText, renderLifeTelemetry, renderLandTelemetry, renderCommunityTelemetry, renderPersonTelemetry, renderAnimalTelemetry, renderTileTelemetry, renderChemistryTelemetry, luzMundo, datosGrafo, grafoComunidades, histogramaTamanos, type GrafoDibujado, type HudNav } from './telemetry-hud.js';
@@ -319,12 +319,16 @@ function receiveTapeFrame(frame: WorldView, info: DvrFrameInfo): void {
   // V24: el paisaje también recibe `changedTiles`: solo rehornea los trozos de 8×8 que tocan esas teselas.
   const desplazamiento = info.reason === 'seek' || info.reason === 'step';
   if (info.reason === 'refresh') vistaRevision++;
+  // V33: el sello `(epoca, tick)` es el del fotograma del reproductor: el paisaje lo fija antes de ingerir (un cambio de
+  // época invalida lo horneado) y la caché de teselas lo recibe igual en bases y deltas.
+  const epoca = info.epoca;
+  landscape?.setDvrEpoch(epoca);
   if (world === null || corte || desplazamiento || info.reason === 'refresh' || now - lastTapeHudAt >= 160) {
     lastTapeHudAt = now;
-    receiveWorld(frame, tiles, info.changedTiles, corte);
+    receiveWorld(frame, tiles, info.changedTiles, corte, epoca);
   } else {
     recordarVistos(frame);
-    tileCache.ingest(tiles, frame.tick);
+    tileCache.ingest(tiles, frame.tick, epoca);
     world = frame;
     landscape?.update(frame, info.changedTiles);
     acumularCronica(frame.events);
@@ -363,9 +367,16 @@ function startTape(retryOnFailure = false): void {
     if (inicio?.marcadores) perfil.fijarIniciales(inicio.marcadores);
     else if (perfil.esNuevo) perfil.fijarIniciales([]); // perfil estrenado: el servidor no puede tener nada suyo
   }
+  // V33: la cámara de arranque cubre la ventana que el paisaje pedirá al hidratarse (mismo cálculo, zoom inicial y foco
+  // en el centro de la tesela, como `fitWorld`): su primer informe cae dentro y no provoca un refresco inmediato.
+  const pantalla = { ancho: window.innerWidth, alto: window.innerHeight };
+  const zoomInicial = Math.max(graphicsSettings.minZoom, pantalla.ancho < 600 ? 24 : 32);
+  const focoInicial = inicio?.foco ?? null;
+  const viewportInicial = ventanaArranqueQueCubre(ventanaInicialCinta(pantalla, focoInicial, zoomInicial),
+    computeTapeRequestWindow((focoInicial?.x ?? 0) + 0.5, (focoInicial?.y ?? 0) + 0.5, pantalla.ancho, pantalla.alto, zoomInicial));
   const player: DvrPlayer = new DvrPlayer({
     ...(inicio?.meta ? { metaInicial: inicio.meta } : {}),
-    viewportInicial: ventanaInicialCinta({ ancho: window.innerWidth, alto: window.innerHeight }, inicio?.foco),
+    viewportInicial,
     fetchMeta: async () => {
       const meta = await red.fetchMeta();
       if (dvr !== player) throw new Error('La vista de la cinta se cerró.');
@@ -425,6 +436,7 @@ function stopTape(): void {
   dvrResize?.disconnect(); dvrResize = null;
   dvr?.stop(); dvr = null; dvrBar?.destroy(); dvrBar = null;
   landscape?.setDvrMode(false);
+  landscape?.setDvrEpoch(0); // en vivo la caché sella con época 0
   document.getElementById('game')?.classList.remove('has-dvr');
   refrescarDetalleCinta();
 }
@@ -1021,7 +1033,8 @@ function wireClientUi(): void {
 }
 
 
-function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.tiles, changedTiles?: readonly Tile[], corte = false): void {
+/** `epoca`: la del fotograma de la cinta (`DvrFrameInfo.epoca`); el mundo en vivo sella con 0. */
+function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.tiles, changedTiles?: readonly Tile[], corte = false, epoca = 0): void {
   if (!world || corte || next.tick < world.tick) cicloMateria = cicloVacio();
   if (corte || next.tick !== world?.tick || next.materia !== world.materia) anotarMateria(next);
   // T036(g): un procedimiento puede reformularse mientras el mundo avanza. La caché describe un
@@ -1029,7 +1042,7 @@ function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.til
   // M3: la ficha a demanda ya no se borra en cada paso (ver PERSONA_REFRESCO); las definiciones de receta
   // son inmutables por id y nunca se invalidan por tick (T041).
   recordarVistos(next);
-  if (!corte || !world) tileCache.ingest(tilesToIngest, next.tick);
+  if (!corte || !world) tileCache.ingest(tilesToIngest, next.tick, epoca);
   const sNow = next.people.find(p => p.role === 'S'); if (sNow) landscape?.setHome({ x: sNow.x, y: sNow.y });
   const first = world === null;
   world = next;

@@ -263,9 +263,14 @@ test('V33 WS: el servidor anuncia `cintaCabeza` solo cuando la cabeza cambia, si
   const grabada = await m.app.flushTape();
   await hasta(() => cabezas.at(-1)!.t1 >= grabada.latestTick - 4 && cabezas.length >= 2);
   assert.ok(cabezas.at(-1)!.t1 > primera.t1);
-  const ultima = cabezas.length;
+  // El catálogo confirma sus últimas filas un instante después del `flush` (p. ej. t1 115 → 117): cada paso es un cambio
+  // real de la cabeza y se anuncia. Se espera a que se asiente y a que lo anunciado sea la meta vigente.
+  let ultima = cabezas.length;
+  for (let i = 0; i < 20; i++) { await esperar(300); if (cabezas.length === ultima) break; ultima = cabezas.length; }
+  const vigente = (await m.http('/api/cinta/meta?sinSerie=1')).json() as CintaMeta;
+  assert.deepEqual([cabezas.at(-1)!.t0, cabezas.at(-1)!.t1, cabezas.at(-1)!.epoca], [vigente.t0, vigente.t1, vigente.epoca], 'la última cabeza es la vigente');
   await esperar(400);
-  assert.equal(cabezas.length, ultima);
+  assert.equal(cabezas.length, ultima, 'una cabeza que no cambió no se repite');
   // Un visor que se conecta después recibe la cabeza vigente sin esperar un cambio.
   const otro = await abrirSocket(m, t);
   await hasta(() => otro.cabezas.length >= 1);
@@ -345,7 +350,7 @@ test('V33 DvrPlayer: ninguna petición del arranque ni de la reproducción sale 
   assert.ok(cinta.trozos.length >= 3);
   for (const r of cinta.trozos) assert.ok([r.x, r.y, r.w, r.h].every(Number.isInteger), `petición sin cámara: ${JSON.stringify({ ...r, signal: undefined })}`);
   assert.deepEqual([cinta.trozos[0]!.x, cinta.trozos[0]!.w, cinta.trozos[0]!.h], [-48, 96, 64], 'sin foco: ventana de respaldo');
-  // Ventana ancha → trozos de 30 a 45 fotogramas; en una estrecha, los de siempre.
+  // Ventana ancha → trozos de 32 a 48 fotogramas (nunca menos de 2 bloques L0 de 16); en una estrecha, los de siempre.
   const ancha = cintaDePrueba(40_000);
   const jugadorAncho = new DvrPlayer({ fetchMeta: async () => ancha.meta(true), fetchChunk: ancha.fetchChunk, metaPollMs: 0, onFrame: () => undefined,
     viewportInicial: ventanaInicialCinta({ ancho: 3840, alto: 2160 }, { x: 10, y: 20 }) });
@@ -354,7 +359,7 @@ test('V33 DvrPlayer: ninguna petición del arranque ni de la reproducción sale 
   await esperar(30);
   assert.equal(ancha.trozos[0]!.n, 1);
   const precargas = ancha.trozos.slice(1);
-  assert.ok(precargas.length >= 1 && precargas.every(r => r.n >= 30 && r.n <= 45), `precargas anchas: ${precargas.map(r => r.n)}`);
+  assert.ok(precargas.length >= 1 && precargas.every(r => r.n >= DVR_LIMITS.minChunkCount && r.n <= DVR_LIMITS.anchaChunkMax), `precargas anchas: ${precargas.map(r => r.n)}`);
   assert.ok(cinta.trozos.some(r => r.n === DVR_LIMITS.chunkCount) && cinta.trozos.every(r => r.n === 1 || r.n === DVR_LIMITS.chunkCount), 'ventana estrecha: el trozo de siempre');
 });
 
@@ -467,6 +472,8 @@ test('V33 V4: arranque en Chromium a 440 ms RTT y 450 KB/s (visita fría y visit
     return { primerChunkMs: Math.round(cinta[0]?.inicio ?? -1), chunks: cinta.length, activosKB: Math.round(activos.reduce((s, p) => s + (p.bytes ?? 0), 0) / 1024),
       totalKB: Math.round(v.peticiones.reduce((s, p) => s + (p.bytes ?? 0), 0) / 1024), mapaVisibleMs: Math.round(v.mapaVisibleMs), mapaEstableMs: Math.round(v.mapaEstableMs) };
   };
+  // V33 integrado: el reproductor del navegador pide todos sus tramos en columnas.
+  const sinCol = (v: Visita) => v.peticiones.filter(p => p.url.startsWith('/api/cinta/chunk') && new URL(p.url, m.origin).searchParams.get('fmt') !== 'col');
   const sinCamara = (v: Visita) => v.peticiones.filter(p => p.url.startsWith('/api/cinta/chunk') && !['x', 'y', 'w', 'h'].every(k => new URL(p.url, m.origin).searchParams.has(k)));
   const sondeos = (v: Visita, ruta: string, metodo = 'GET') => v.peticiones.filter(p => p.url.startsWith(ruta) && p.metodo === metodo);
 
@@ -476,6 +483,7 @@ test('V33 V4: arranque en Chromium a 440 ms RTT y 450 KB/s (visita fría y visit
   t.diagnostic(`visita 1 (fría): ${JSON.stringify(r1)}`);
   assert.equal(fria.bootstrap?.session.authenticated, true, 'el HTML trae la sesión');
   assert.equal(sinCamara(fria).length, 0, '0 chunks sin cámara');
+  assert.equal(sinCol(fria).length, 0, 'todos los chunks con fmt=col');
   assert.equal(sondeos(fria, '/api/session').length, 0, '0 peticiones a /api/session');
   assert.equal(sondeos(fria, '/api/cinta/marcador').length, 0, 'un perfil estrenado no lee marcadores');
   const chunksFrios = fria.peticiones.filter(p => p.url.startsWith('/api/cinta/chunk'));
@@ -500,6 +508,7 @@ test('V33 V4: arranque en Chromium a 440 ms RTT y 450 KB/s (visita fría y visit
   t.diagnostic(`visita 2 (repetida): ${JSON.stringify(r2)}`);
   t.diagnostic(`RTT ${RTT_MS} ms · ${ANCHO_BANDA / 1024} KB/s · fría: visible ${r1.mapaVisibleMs} ms, estable ${r1.mapaEstableMs} ms · repetida: visible ${r2.mapaVisibleMs} ms, estable ${r2.mapaEstableMs} ms`);
   assert.equal(sinCamara(repetida).length, 0, '0 chunks sin cámara');
+  assert.equal(sinCol(repetida).length, 0, 'todos los chunks con fmt=col');
   assert.equal(sondeos(repetida, '/api/session').length, 0, '0 peticiones a /api/session');
   assert.equal(sondeos(repetida, '/api/cinta/marcador').length, 0, '0 lecturas de marcadores: ya venían en el HTML');
   assert.equal(repetida.bootstrap?.marcadores?.[0]?.t, tMarcador, 'el marcador del perfil viaja en #atlas-bootstrap');

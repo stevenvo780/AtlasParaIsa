@@ -124,7 +124,9 @@ export class LectoresCinta {
         // En curso: el hilo lo ve en el siguiente fotograma y contesta con error; hasta entonces sigue ocupado.
         if (t.hilo?.trabajo === t) { Atomics.store(t.hilo.cancelar, 0, t.mensaje.id); t.reject(abortado()); }
       };
-      const t: Trabajo = { mensaje: { id: ++this.siguiente, peticion, contexto },
+      // El id viaja por el `Int32Array` de cancelación: da la vuelta en 1..2³¹−1 y nunca desborda (0 = nada que cancelar).
+      this.siguiente = (this.siguiente % 0x7fffffff) + 1;
+      const t: Trabajo = { mensaje: { id: this.siguiente, peticion, contexto },
         resolve: r => { t.soltar(); resolve(r); }, reject: e => { t.soltar(); reject(e); },
         soltar: () => senal?.removeEventListener('abort', quitar) };
       senal?.addEventListener('abort', quitar, { once: true });

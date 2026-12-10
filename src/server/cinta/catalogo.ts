@@ -39,6 +39,22 @@ export interface EslabonLinaje { id: number; tMundo: number; cota: number }
 export const cuerpoDormida = (teselas: readonly Tile[]): Buffer => zstdCompressSync(Buffer.from(JSON.stringify(teselas)));
 export const teselasDormida = (cuerpo: Uint8Array): Tile[] => JSON.parse(zstdDecompressSync(cuerpo).toString()) as Tile[];
 
+/** Filas de páginas dormidas por transacción al sembrar. */
+const LOTE_SIEMBRA = 512;
+const CLAVE_CHUNK = /^-?\d{1,8},-?\d{1,8}$/;
+/** Por qué un grupo de la siembra no vale (una clave de chunk `cx,cy`, la misma en todas sus versiones, ticks enteros en
+ * `[0, tMundo]` y teselas en lista), o `''` si vale. */
+function motivoGrupoDormidoInvalido(grupo: readonly PaginaDormida[], tMundo: number): string {
+  const clave = grupo[0]?.clave;
+  if (typeof clave !== 'string' || !CLAVE_CHUNK.test(clave)) return `clave inválida ${String(clave)}`;
+  for (const p of grupo) {
+    if (p.clave !== clave) return `claves mezcladas en el grupo ${clave}`;
+    if (!Number.isSafeInteger(p.t) || p.t < 0 || p.t > tMundo) return `${clave}@${p.t} fuera de [0, ${tMundo}]`;
+    if (!Array.isArray(p.teselas)) return `${clave}@${p.t} sin teselas`;
+  }
+  return '';
+}
+
 /**
  * La historia que ve la época `id`: ella entera y, de cada época anterior, lo que vale hasta que la siguiente del
  * linaje la sustituye (su `tMundo`). Va de la más nueva a la más antigua. Lo usan el escritor (siembra) y el lector.
@@ -327,7 +343,8 @@ export class CatalogoCinta {
    * Siembra lo que el mundo ya tenía dormido al abrir la época `epoca` en `tMundo`: cada grupo son las versiones de una
    * clave en orden de tick. Si el linaje ya tiene una fila visible ≤ `tMundo` para la clave, la cinta manda y el grupo
    * se ignora. Cada versión va a la época del linaje que se ve en su tick (la más antigua si es anterior a todas), así
-   * que también la historia ya grabada deja de caer al terreno virgen. Devuelve las filas nuevas.
+   * que también la historia ya grabada deja de caer al terreno virgen. Un grupo inválido se descarta con un aviso sin
+   * abortar los demás; los válidos se escriben por lotes. Devuelve las filas nuevas.
    */
   sembrarDormidas(epoca: number, tMundo: number, grupos: Iterable<readonly PaginaDormida[]>): number {
     const epocas = this.db.prepare('SELECT id,tMundo FROM epocas').all() as unknown as { id: number; tMundo: number }[];
@@ -336,21 +353,33 @@ export class CatalogoCinta {
     const filas = this.db.prepare('SELECT epoca,t FROM paginas_dormidas WHERE clave=?');
     const guardar = this.db.prepare('INSERT OR IGNORE INTO paginas_dormidas VALUES (?,?,?,?)');
     const destino = (t: number): number => (cadena.find(e => e.tMundo <= t) ?? cadena.at(-1)!).id;
-    let nuevas = 0;
-    this.transaccion(() => {
-      for (const grupo of grupos) {
-        const clave = grupo[0]?.clave;
-        if (clave === undefined) continue;
-        const previas = filas.all(clave) as unknown as { epoca: number; t: number }[];
-        if (previas.some(f => filaVisible(cadena, f.epoca, f.t, tMundo))) continue;
-        for (const p of grupo) {
-          if (p.clave !== clave || !Number.isSafeInteger(p.t) || p.t < 0 || p.t > tMundo) {
-            throw new Error(`Página dormida inválida en la siembra: ${p.clave}@${p.t}.`);
-          }
-          nuevas += Number(guardar.run(destino(p.t), clave, p.t, cuerpoDormida(p.teselas)).changes);
-        }
-      }
-    });
+    let nuevas = 0, descartados = 0, primerMotivo = '';
+    let lote: { epoca: number; clave: string; t: number; cuerpo: Buffer }[] = [];
+    const sembradas = new Set<string>(); // una clave repetida en la misma siembra se trata como si ya estuviera escrita
+    const vaciar = () => {
+      if (!lote.length) return;
+      const filasLote = lote; lote = [];
+      this.transaccion(() => { for (const f of filasLote) nuevas += Number(guardar.run(f.epoca, f.clave, f.t, f.cuerpo).changes); });
+    };
+    for (const grupo of grupos) {
+      if (!grupo.length) continue;
+      // V33: cada grupo se valida y se comprime ANTES de la transacción del lote: uno malo se descarta solo y no
+      // aborta los válidos que van con él.
+      const motivo = motivoGrupoDormidoInvalido(grupo, tMundo);
+      if (motivo) { descartados++; primerMotivo ||= motivo; continue; }
+      const clave = grupo[0]!.clave;
+      if (sembradas.has(clave)) continue;
+      const previas = filas.all(clave) as unknown as { epoca: number; t: number }[];
+      if (previas.some(f => filaVisible(cadena, f.epoca, f.t, tMundo))) continue;
+      let comprimidas: { epoca: number; clave: string; t: number; cuerpo: Buffer }[];
+      try { comprimidas = grupo.map(p => ({ epoca: destino(p.t), clave, t: p.t, cuerpo: cuerpoDormida(p.teselas) })); }
+      catch (error) { descartados++; primerMotivo ||= `${clave}: ${error instanceof Error ? error.message : String(error)}`; continue; }
+      sembradas.add(clave);
+      for (const f of comprimidas) lote.push(f);
+      if (lote.length >= LOTE_SIEMBRA) vaciar();
+    }
+    vaciar();
+    if (descartados) console.warn(`La siembra de páginas dormidas descartó ${descartados} grupo(s) inválido(s); el primero: ${primerMotivo}.`);
     return nuevas;
   }
 

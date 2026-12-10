@@ -7,9 +7,11 @@
  * - números: enteros con escala (`v / s`) cuando todos los valores de la columna vuelven exactos con ella; si no, tal cual.
  * - lo demás (`mat`, …): el valor JSON tal cual.
  *
- * Un campo que no llevan todas las teselas es disperso: `i` guarda, en diferencias, qué teselas lo llevan. El
- * redondeo de ida y vuelta es exacto: `decodeTilesCol(encodeTilesCol(t))` es igual en profundidad a `t`, campos
- * opcionales y coordenadas negativas incluidos (el orden de las claves de cada tesela puede cambiar: x e y van primero).
+ * Un campo que no llevan todas las teselas es disperso: `i` guarda, en diferencias, qué teselas lo llevan. La ida y
+ * vuelta es exacta tras JSON en el cable: `decodeTilesCol(JSON.parse(JSON.stringify(encodeTilesCol(t))))` es igual en
+ * profundidad a `JSON.parse(JSON.stringify(t))`, campos opcionales y coordenadas negativas incluidos. Igual que
+ * `JSON.stringify`, una clave con valor `undefined` explícito se omite (no vuelve como clave presente); el orden de las
+ * claves de cada tesela puede cambiar (x e y van primero).
  */
 import type { Tile } from './types.js';
 

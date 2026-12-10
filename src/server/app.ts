@@ -47,7 +47,7 @@ import { clavesVivasEn } from './regiones-vivas.js';
 import { cintaDeMundo } from './cinta/escritor.js';
 import { LectoresCinta, type PeticionCinta, type RespuestaCinta } from './cinta/lector-worker.js';
 import { ColaMarcadores, leerMarcador } from './cinta/marcadores.js';
-import { CINTA, type ChunkReq, type CintaMeta, type Corte, type Hito, type Nivel } from '../shared/cinta.js';
+import { CAMARA_CINTA_MAX, CINTA, type ChunkReq, type CintaMeta, type Corte, type Hito, type Nivel } from '../shared/cinta.js';
 import { chronicleSerial } from '../world/chronicle-journal.js';
 import { fuenteFotograma, serieDeCinta } from './cinta/fuente.js';
 import { captureReplayChange, type SnapshotReplayChange } from './snapshot.js';
@@ -516,15 +516,15 @@ function camaraDeConsulta(params: URLSearchParams, ancho = 'width', alto = 'heig
   catch { throw new HttpError(400, 'Ventana de cámara no válida.'); }
 }
 /** Ventana de cámara de `/api/cinta/chunk`: más ancha que la del mundo en vivo (`normalizeViewport`, 96×64), que no cambia.
- * El arranque pide el encuadre de la pantalla de una vez (≤ 320×240 y ≤ 65 536 teselas). O las cuatro claves o ninguna. */
-export const CAMARA_CINTA = { ancho: 320, alto: 240, area: 65_536 } as const;
+ * El arranque pide el encuadre de la pantalla de una vez (`CAMARA_CINTA_MAX`: ≤ 320×240 y ≤ 65 536 teselas). O las cuatro
+ * claves o ninguna. */
 function camaraDeCinta(params: URLSearchParams, ancho = 'w', alto = 'h'): Viewport | undefined {
   const keys = ['x', 'y', ancho, alto];
   const present = keys.filter(k => params.has(k));
   if (!present.length) return undefined;
   if (present.length !== keys.length || keys.some(k => !/^-?\d{1,8}$/.test(params.get(k)!))) throw new HttpError(400, 'Ventana de cámara no válida.');
   const x = Number(params.get('x')), y = Number(params.get('y')), width = Number(params.get(ancho)), height = Number(params.get(alto));
-  if (width < 1 || width > CAMARA_CINTA.ancho || height < 1 || height > CAMARA_CINTA.alto || width * height > CAMARA_CINTA.area
+  if (width < 1 || width > CAMARA_CINTA_MAX.ancho || height < 1 || height > CAMARA_CINTA_MAX.alto || width * height > CAMARA_CINTA_MAX.area
     || ![x, y, x + width - 1, y + height - 1].every(n => Number.isSafeInteger(n) && n >= -10_000_000 && n < 10_000_000)) throw new HttpError(400, 'Ventana de cámara no válida.');
   return { x, y, width, height };
 }
@@ -541,13 +541,21 @@ function consultaCinta(url: URL): PeticionCinta {
     return { tipo: 'chunk-antiguo', fromTick: enteroDeConsulta(q, 'fromTick', 0, MAX, 0), count: enteroDeConsulta(q, 'count', 1, 240, 60),
       camara: camaraDeConsulta(q), encoding };
   }
-  if (url.pathname === '/api/cinta/meta') return { tipo: 'meta', t0: opcional('t0'), t1: opcional('t1') };
+  if (url.pathname === '/api/cinta/meta') {
+    // V33: `sinSerie=1` omite la serie (los ≤ 400 puntos son lo que pesa) y el lector no la lee ni la decima.
+    const sinSerie = q.get('sinSerie');
+    if (sinSerie !== null && !['1', 'true', '0', 'false'].includes(sinSerie)) throw new HttpError(400, 'Parámetro sinSerie no válido.');
+    return { tipo: 'meta', t0: opcional('t0'), t1: opcional('t1'), ...(sinSerie === '1' || sinSerie === 'true' ? { sinSerie: true } : {}) };
+  }
   const nivel = q.get('nivel') ?? 'auto';
   if (!['auto', '0', '1', '2', '3', '4'].includes(nivel)) throw new HttpError(400, 'Nivel de cinta no válido.');
   const camara = camaraDeCinta(q, 'w', 'h');
+  // V33: `fmt=col` manda las teselas en columnas (`shared/tape-tiles-col.ts`); `fmt=json` o sin `fmt`, la respuesta clásica.
+  const fmt = q.get('fmt') ?? 'json';
+  if (fmt !== 'json' && fmt !== 'col') throw new HttpError(400, 'Formato de cinta no válido.');
   const req: ChunkReq = { t: enteroDeConsulta(q, 't', 0, MAX), n: enteroDeConsulta(q, 'n', 1, CINTA.maxFotogramas),
     nivel: nivel === 'auto' ? 'auto' : Number(nivel) as Nivel, epoca: opcional('epoca'),
-    ...(camara ? { x: camara.x, y: camara.y, w: camara.width, h: camara.height } : {}) };
+    ...(camara ? { x: camara.x, y: camara.y, w: camara.width, h: camara.height } : {}), ...(fmt === 'col' ? { formato: 'col' as const } : {}) };
   return { tipo: 'chunk', req };
 }
 /** Entero de la consulta dentro de [min, max]; `fallback` si falta. */
@@ -860,7 +868,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     if (pasoEnCurso) { reaperturaCintaPendiente = true; return; }
     try { prepararCinta(); grabarCinta(); }
     catch (error) { recuperarPaso(error, false, tickMotor); }
-  }) : undefined;
+  // V33: también en `createApp` directo (sin la pasarela `sim-worker`) la cinta siembra las páginas ya archivadas del mundo.
+  }, store.path !== ':memory:' ? store.path : undefined) : undefined;
   function iniciarMundo(): string {
     try {
       // Los dueños reciben las ranuras al nacer. La fuente se instala tras el guardado inicial, con el mismo descriptor.
@@ -1156,8 +1165,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     if (!cinta) return Promise.resolve(null);
     return metaLigeraEnVuelo ??= (async () => {
       try {
-        // `t0 = t1 = 0`: la serie sale casi vacía y el lector no recorre la cinta entera para decimarla.
-        const r = await cinta.leer({ tipo: 'meta', t0: 0, t1: 0 }, false);
+        // `sinSerie`: el lector no lee ni decima la tabla `serie` (sus ≤ 400 puntos no viajan en el HTML de arranque).
+        const r = await cinta.leer({ tipo: 'meta', sinSerie: true }, false);
         const meta = JSON.parse((r.gzip ? gunzipSync(r.cuerpo) : r.cuerpo).toString('utf8')) as CintaMeta;
         meta.serie = [];
         metaLigera = { meta, en: Date.now() };

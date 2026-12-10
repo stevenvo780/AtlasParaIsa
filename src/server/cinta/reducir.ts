@@ -103,24 +103,28 @@ const centesima = (v: number): number => Math.round(v * 100) / 100 || 0;
  * Los campos de `CENTESIMAS` y las fracciones de `mat` van a pasos de 0,01; `T`, a medio kelvin. Una calzada que
  * queda en 0 deja de ser calzada (como en la proyección). Pura e idempotente; devuelve la misma tesela si ya está.
  * Sin ella, un chunk vivo reemite sus 256 teselas en cada fotograma por cambios en la decimoséptima cifra.
+ * Un valor no finito (`NaN`, `±Infinity`) pasa tal cual: la cinta no enmascara un fallo aguas arriba como un 0 (ni
+ * borra una calzada por un `-Infinity`).
  */
 export function cuantizarTeselaCinta(tesela: Tile): Tile {
   let r: Tile | undefined;
   for (const campo of CENTESIMAS) {
     const valor = tesela[campo];
-    if (typeof valor !== 'number') continue;
+    if (typeof valor !== 'number' || !Number.isFinite(valor)) continue;
     const q = centesima(valor);
     if (q === valor) continue;
     r ??= { ...tesela };
     if (campo === 'paved' && q <= 0) delete r.paved;
     else r[campo] = q;
   }
-  if (typeof tesela.T === 'number') {
+  if (typeof tesela.T === 'number' && Number.isFinite(tesela.T)) {
     const q = Math.round(tesela.T * 2) / 2 || 0;
     if (q !== tesela.T) (r ??= { ...tesela }).T = q;
   }
   const mat = tesela.mat;
-  if (mat?.some(([, f]) => centesima(f) !== f)) (r ??= { ...tesela }).mat = mat.map(([id, f]) => [id, centesima(f)]);
+  if (mat?.some(([, f]) => typeof f === 'number' && Number.isFinite(f) && centesima(f) !== f)) {
+    (r ??= { ...tesela }).mat = mat.map(([id, f]) => [id, typeof f === 'number' && Number.isFinite(f) ? centesima(f) : f]);
+  }
   return r ?? tesela;
 }
 

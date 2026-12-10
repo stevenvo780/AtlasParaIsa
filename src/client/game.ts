@@ -77,6 +77,8 @@ let tapeViewport: Viewport | null = null;
 /** V33: perfil de cinta activo, la cámara con la que arrancó el paisaje y lo último que se guardó (sin repetir escrituras). */
 let perfilCinta: PerfilCinta | null = null;
 let camaraRestaurada: CamaraGuardada | null = null;
+/** El foco del presente con que arrancó la cinta (si el servidor lo dio): a dónde recentrar si la cámara guardada era de otro mundo. */
+let focoDeArranque: { x: number; y: number } | null = null;
 let ultimaCamaraGuardada = '';
 let ultimaCamaraEn = -Infinity;
 let camaraLista = false; // el paisaje ya se hidrató con un fotograma de la cinta: su cámara vale la pena recordarla
@@ -86,7 +88,7 @@ let observerOnly = false;
 let agencyEnabled = false;
 interface SessionFlags { tapeEnabled?: boolean; observerOnly?: boolean; archiveMode?: boolean; agencyEnabled?: boolean }
 /** V33: lo que el servidor deja en `<script type="application/json" id="atlas-bootstrap">` del HTML (sin script en línea: la CSP sigue en `script-src 'self'`). */
-interface Bootstrap { session: { authenticated: boolean } & SessionFlags; foco?: { x: number; y: number }; meta?: CintaMeta; marcadores?: Marcador[] }
+interface Bootstrap { session: { authenticated: boolean } & SessionFlags; foco?: { x: number; y: number }; instanceId?: string; meta?: CintaMeta; marcadores?: Marcador[] }
 /** Se lee una vez, de forma síncrona, al arrancar: quita el viaje a `/api/session`. Algo ilegible = sin bootstrap (se pide como siempre). */
 function leerBootstrap(): Bootstrap | null {
   const nodo = document.getElementById('atlas-bootstrap');
@@ -97,7 +99,8 @@ function leerBootstrap(): Bootstrap | null {
     const session = dato?.session;
     if (!dato || !session || typeof session !== 'object' || typeof session.authenticated !== 'boolean') return null;
     const foco = dato.foco && Number.isFinite(dato.foco.x) && Number.isFinite(dato.foco.y) ? { x: dato.foco.x, y: dato.foco.y } : undefined;
-    return { session, ...(foco ? { foco } : {}), ...(dato.meta && typeof dato.meta === 'object' ? { meta: dato.meta } : {}),
+    const instanceId = typeof dato.instanceId === 'string' && dato.instanceId ? dato.instanceId : undefined;
+    return { session, ...(foco ? { foco } : {}), ...(instanceId ? { instanceId } : {}), ...(dato.meta && typeof dato.meta === 'object' ? { meta: dato.meta } : {}),
       ...(Array.isArray(dato.marcadores) ? { marcadores: dato.marcadores } : {}) };
   } catch { return null; }
 }
@@ -356,8 +359,15 @@ function receiveTapeFrame(frame: WorldView, info: DvrFrameInfo): void {
   if (info.presente) registrarVisitaPresente(frame);
   if (!camaraLista) {
     camaraLista = true;
-    // Otra instancia del mundo: la cámara guardada apunta a un mapa que ya no es este; se encuadra a la persona S.
-    if (camaraRestaurada?.instanceId && frame.instanceId && camaraRestaurada.instanceId !== frame.instanceId) landscape?.fit();
+    // Otra instancia del mundo (sin `instanceId` en el HTML no se pudo saber antes): la cámara guardada apunta a un mapa que ya
+    // no es este y el recorte pedido con ella llegó vacío. Se recentra en el foco del presente, en S o en el origen; la cámara
+    // vieja no se vuelve a guardar con el `instanceId` nuevo (lo que se guarda es la que queda tras recentrar).
+    if (camaraRestaurada && frame.instanceId && camaraRestaurada.instanceId !== frame.instanceId) {
+      const s = frame.people.find(p => p.role === 'S');
+      const centro = focoDeArranque ? { x: focoDeArranque.x + 0.5, y: focoDeArranque.y + 0.5 } : s ? { x: s.x + 0.5, y: s.y + 0.5 } : { x: 0.5, y: 0.5 };
+      landscape?.recenter(centro.x, centro.y);
+    }
+    camaraRestaurada = null;
   }
   recordarCamaraDeCinta();
   refrescarDetalleCinta();
@@ -400,13 +410,19 @@ function startTape(retryOnFailure = false): void {
   // cámara (y otra precarga); sin foco ni cámara guardada, el encuadre es el de siempre.
   const lienzo = document.getElementById('landscape');
   const pantalla = { ancho: lienzo?.clientWidth || window.innerWidth, alto: lienzo?.clientHeight || window.innerHeight };
-  const camaraGuardada = perfil ? leerCamaraGuardada(perfil.perfil) : null;
+  let camaraGuardada = perfil ? leerCamaraGuardada(perfil.perfil) : null;
+  // Con la instancia del mundo en el HTML se sabe ya si la cámara guardada es de este mapa: si es de otro (o no dice de cuál), se
+  // ignora ANTES de calcular la ventana de arranque y se parte del foco del presente.
+  if (camaraGuardada && inicio?.instanceId && camaraGuardada.instanceId !== inicio.instanceId) camaraGuardada = null;
   perfilCinta = perfil; camaraRestaurada = camaraGuardada; ultimaCamaraGuardada = ''; ultimaCamaraEn = -Infinity;
   const focoInicial = inicio?.foco ?? null;
+  focoDeArranque = focoInicial;
   const zoomBase = Math.max(graphicsSettings.minZoom, pantalla.ancho < 600 ? 24 : 32);
   const camaraInicial = camaraGuardada ? { x: camaraGuardada.x, y: camaraGuardada.y, zoom: Math.min(MAX_ZOOM, Math.max(graphicsSettings.minZoom, camaraGuardada.zoom)) }
     : { x: (focoInicial?.x ?? 0) + 0.5, y: (focoInicial?.y ?? 0) + 0.5, zoom: zoomBase };
-  landscape?.setInitialCamera(camaraGuardada || focoInicial ? camaraInicial : null);
+  // Siempre se le da al paisaje la cámara de la que sale la ventana de arranque (también sin foco ni cámara guardada): si no, se
+  // centraría en la S del primer fotograma y su primer informe sería otra ventana (otra descarga).
+  landscape?.setInitialCamera(camaraInicial);
   const viewportInicial = computeTapeRequestWindow(camaraInicial.x, camaraInicial.y, pantalla.ancho, pantalla.alto, camaraInicial.zoom);
   const player: DvrPlayer = new DvrPlayer({
     ...(inicio?.meta ? { metaInicial: inicio.meta } : {}),
@@ -462,7 +478,7 @@ function startTape(retryOnFailure = false): void {
 
 function stopTape(): void {
   ambitoHistorico = false;
-  perfilCinta = null; camaraRestaurada = null; camaraLista = false; landscape?.setInitialCamera(null);
+  perfilCinta = null; camaraRestaurada = null; focoDeArranque = null; camaraLista = false; landscape?.setInitialCamera(null);
   if (tapeRetry !== null) clearTimeout(tapeRetry);
   tapeRetry = null;
   tapeStartup = 'idle';

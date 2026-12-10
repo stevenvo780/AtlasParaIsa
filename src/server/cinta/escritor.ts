@@ -319,13 +319,14 @@ export class EscritorCinta {
     this.comprobarActivo();
     if (this.entradaEpoca === undefined) throw new Error('La cinta no tiene una época abierta para sembrar.');
     const cuantizar = this.cuantizar;
-    // Un grupo que no es una lista se omite; uno con páginas que no son objetos o con `teselas` que no es lista pasa tal
-    // cual, porque `catalogo.sembrarDormidas` lo descarta con su aviso sin abortar los demás. Cuantizarlo aquí lanzaría un
-    // TypeError y tiraría toda la siembra.
+    // Un grupo que no es una lista se omite; uno con páginas que no son objetos, con `teselas` que no es lista o con algún
+    // elemento de `teselas` que no es un objeto (p. ej. `null`) pasa tal cual, porque `catalogo.sembrarDormidas` lo descarta
+    // con su aviso sin abortar los demás. Cuantizarlo aquí lanzaría un TypeError y tiraría toda la siembra.
     const cuantizados = function* () {
       for (const grupo of grupos) {
         if (!Array.isArray(grupo)) continue;
-        const valido = grupo.every(p => p !== null && typeof p === 'object' && Array.isArray(p.teselas));
+        const valido = grupo.every(p => p !== null && typeof p === 'object' && Array.isArray(p.teselas)
+          && (p.teselas as unknown[]).every(t => t !== null && typeof t === 'object'));
         yield valido ? grupo.map(p => ({ ...p, teselas: p.teselas.map(cuantizar) })) : grupo;
       }
     };

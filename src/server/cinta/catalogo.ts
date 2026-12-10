@@ -43,7 +43,7 @@ export const teselasDormida = (cuerpo: Uint8Array): Tile[] => JSON.parse(zstdDec
 const LOTE_SIEMBRA = 512;
 const CLAVE_CHUNK = /^-?\d{1,8},-?\d{1,8}$/;
 /** Por qué un grupo de la siembra no vale (una clave de chunk `cx,cy`, la misma en todas sus versiones, ticks enteros en
- * `[0, tMundo]` y teselas en lista), o `''` si vale. */
+ * `[0, tMundo]` y teselas en lista de objetos), o `''` si vale. */
 function motivoGrupoDormidoInvalido(grupo: readonly PaginaDormida[], tMundo: number): string {
   const clave = grupo[0]?.clave;
   if (typeof clave !== 'string' || !CLAVE_CHUNK.test(clave)) return `clave inválida ${String(clave)}`;
@@ -52,6 +52,7 @@ function motivoGrupoDormidoInvalido(grupo: readonly PaginaDormida[], tMundo: num
     if (p.clave !== clave) return `claves mezcladas en el grupo ${clave}`;
     if (!Number.isSafeInteger(p.t) || p.t < 0 || p.t > tMundo) return `${clave}@${p.t} fuera de [0, ${tMundo}]`;
     if (!Array.isArray(p.teselas)) return `${clave}@${p.t} sin teselas`;
+    if (!p.teselas.every(t => t !== null && typeof t === 'object')) return `${clave}@${p.t} con una tesela inválida`;
   }
   return '';
 }

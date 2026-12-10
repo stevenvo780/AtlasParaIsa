@@ -1523,6 +1523,17 @@ export class Landscape {
   /** Extra pequeño: permite que la barra lateral resalte a quien se elige en una tarjeta. */
   fit(): void { this.initialCamera = null; this.fitWorld(); }
 
+  /** Recentra la cámara (centro en teselas) con el zoom de encuadre de siempre: lo que se hace al descubrir que la cámara
+   * guardada era de otro mundo y no hay una persona S a la vista a la que encuadrar. */
+  recenter(x: number, y: number): void {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    this.recomputeMinZoom();
+    this.initialCamera = null;
+    this.cam.zoom = Math.max(this.minZoom, this.cssW < 600 ? 24 : 32);
+    this.cam.x = x; this.cam.y = y;
+    this.clampCamera();
+  }
+
   /** M3: última posición conocida de S (en cuadro, o la que trajo su ficha a demanda). `fit()` y la tecla
    * Inicio vuelven a ella aunque S no esté en `people`, que llega recortado a la cámara. */
   setHome(position: { x: number; y: number } | null): void {

@@ -1207,11 +1207,13 @@ export class DvrPlayer {
     // V33: con `fmt=col` y n > 1 el tramo arranca en el primer fotograma ≥ t (sin reenviar los anteriores). Si t cae entre dos
     // fotogramas, el aterrizaje ≤ t se pide aparte (n = 1: el último fotograma ≤ t) y el tramo queda como cola.
     let previo: QueuedFrame | undefined;
+    let colaVieja = false; // la cámara cambió durante el respaldo n = 1: el tramo `list` sigue recortado para la cámara anterior
     if (chunk && n > 1 && !tramo && !alPresente && !ventanaEscena) {
       const primero = chunk.baseFrame?.tick ?? chunk.deltas?.[0]?.tick;
       if (primero !== undefined && primero > target) {
         const exacto = await this.fetchSalto(target, 1, gen, ventanaEscena);
         if (gen !== this.generacion) return false;
+        colaVieja = !mismaVentana(exacto.viewport, viewport);
         const entrada = exacto.chunk && exacto.chunk.epoca === chunk.epoca && exacto.chunk.nivel === chunk.nivel
           ? DvrPlayer.ordered(exacto.chunk, Number.NEGATIVE_INFINITY, exacto.viewport)[0] : undefined;
         if (entrada && entrada.tick <= target) previo = entrada;
@@ -1243,7 +1245,8 @@ export class DvrPlayer {
       this.viewport = viewport;
       this.escenaInicial = escena;
     }
-    this.frames = list.slice(aterriza + 1, aterriza + 1 + DVR_LIMITS.maxFrames);
+    // Con la cámara cambiada la cola no se conserva (tiene la ventana vieja): `prefetch()` la repide con la vigente.
+    this.frames = colaVieja ? [] : list.slice(aterriza + 1, aterriza + 1 + DVR_LIMITS.maxFrames);
     this.emit(frame!, reason, 0, 'salto', list[aterriza]!, undefined);
     this.msReproduciendo = 0;
     this.prefetch();

@@ -1212,6 +1212,10 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     if (!session.authenticated) { if (session.tapeEnabled && (!metaLigera || Date.now() - metaLigera.en >= METAS_LIGERA_FRESCA_MS)) void refrescarMetaLigera(); return boot; }
     const foco = focoInicial();
     if (foco) boot.foco = foco;
+    // La instancia del mundo servido: una cámara guardada de otra instancia no vale para este mapa.
+    let instancia = instanceId;
+    if (!instancia) { try { instancia = (gateway ? gateway.view() : ultimaVista)?.instanceId; } catch { instancia = undefined; } }
+    if (instancia) boot.instanceId = instancia;
     if (!session.tapeEnabled) return boot;
     const perfil = perfilDeCookie(req), directorio = servicioCinta()?.directorio;
     const [meta, marcadores] = await Promise.all([

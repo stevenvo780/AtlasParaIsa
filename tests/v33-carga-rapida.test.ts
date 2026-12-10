@@ -588,3 +588,92 @@ test('V33 V5: reanudar un marcador donde S estaba en otra posición baja UNA sol
   const tRetomado = Number(new URL(recordada.primero).searchParams.get('t'));
   assert.ok(tRetomado <= tMarcador && tRetomado >= tMarcador - 64, `retoma en el marcador que dejó la visita anterior (${tRetomado})`);
 });
+
+/* ------------------------------------------------------------------ */
+/* 5 · Cámara guardada de otro mundo y reanudación sin foco             */
+/* ------------------------------------------------------------------ */
+
+test('V33 V6: una cámara guardada de otra instancia del mundo se ignora (1 sola cámara, centrada en el mundo nuevo) y sin foco ni cámara guardada también baja 1 sola cámara', { timeout: 420_000, skip: SIN_NAVEGADOR && 'V33_SIN_NAVEGADOR=1' }, async t => {
+  const dist = join(RAIZ, 'dist', 'client');
+  if (!existsSync(join(dist, 'index.html'))) execFileSync('npx', ['vite', 'build'], { cwd: RAIZ, stdio: 'inherit' });
+  const { chromium } = await import('@playwright/test');
+  let navegador: Awaited<ReturnType<typeof chromium.launch>>;
+  try { navegador = await chromium.launch(); } catch (error) { t.skip(`Chromium no disponible: ${(error as Error).message}`); return; }
+  t.after(() => navegador.close());
+
+  const m = await montar(t, { pasos: 600, staticDir: dist });
+  const cookie = (await m.login()).split('=')[1]!;
+  let boot: any;
+  for (let i = 0; i < 60 && !(boot = extraerBootstrap((await m.http('/')).texto)).foco; i++) await esperar(50);
+  const foco = boot.foco as { x: number; y: number };
+  assert.ok(foco, 'el HTML trae el foco del presente');
+  assert.equal(typeof boot.instanceId, 'string', '#atlas-bootstrap trae la instancia del mundo servido');
+  assert.ok(boot.instanceId.length > 0);
+  const meta = (await m.http('/api/cinta/meta')).json() as CintaMeta;
+  const tMarcador = meta.t1 - 200;
+  assert.equal((await m.http('/api/cinta/marcador', { metodo: 'PUT', cuerpo: { perfil: PERFIL, epoca: meta.epoca, t: tMarcador, nivel: 0, velocidad: 1, en: Date.now() } })).status, 200);
+  const q = (u: string) => new URL(u).searchParams;
+
+  /** Una visita con el HTML retocado (`mutar` quita campos del bootstrap) y, si se pide, una cámara guardada de otro mundo. */
+  async function visitar({ camaraVieja, mutar }: { camaraVieja?: { x: number; y: number; zoom: number; instanceId?: string }; mutar?: (b: any) => void }):
+    Promise<{ camaras: { x: number; y: number; w: number; h: number }[]; guardada: { x: number; y: number; zoom: number; instanceId?: string } | null }> {
+    const contexto = await navegador.newContext({ viewport: { width: 2200, height: 900 } });
+    try {
+      await contexto.addCookies([{ name: 'carta_session', value: cookie, url: m.origin, httpOnly: true }, { name: 'atlas_perfil', value: PERFIL, url: m.origin }]);
+      await contexto.addInitScript(({ perfil, vieja }) => {
+        try {
+          if (!localStorage.getItem('carta.cinta.perfil')) localStorage.setItem('carta.cinta.perfil', perfil);
+          if (vieja && !sessionStorage.getItem('camara-sembrada')) { localStorage.setItem(`carta.cinta.camara.${perfil}`, JSON.stringify(vieja)); sessionStorage.setItem('camara-sembrada', '1'); }
+        } catch { /* about:blank: sin almacenamiento */ }
+      }, { perfil: PERFIL, vieja: camaraVieja ?? null });
+      const pagina = await contexto.newPage();
+      if (mutar) {
+        await pagina.route(`${m.origin}/`, async route => {
+          const r = await route.fetch();
+          const cuerpo = (await r.text()).replace(ETIQUETA, (_, json: string) => {
+            const b = JSON.parse(json); mutar(b);
+            return `<script type="application/json" id="atlas-bootstrap">${JSON.stringify(b).replace(/</g, '\\u003c')}</script>`;
+          });
+          const { 'content-encoding': _e, 'content-length': _l, ...cabeceras } = r.headers();
+          await route.fulfill({ status: r.status(), headers: cabeceras, body: cuerpo });
+        });
+      }
+      const chunks: string[] = [];
+      pagina.on('request', r => { if (new URL(r.url()).pathname === '/api/cinta/chunk') chunks.push(r.url()); });
+      await pagina.goto(`${m.origin}/`, { waitUntil: 'commit' });
+      await pagina.waitForFunction(() => document.getElementById('map-loading')?.hidden === true, undefined, { timeout: 90_000, polling: 50 });
+      for (let i = 0; i < 400 && !chunks.some(u => Number(q(u).get('n')) > 1); i++) await esperar(50);
+      await esperar(2500); // tiempo de sobra para una segunda cámara (fusión de 200 ms + viaje) y para que se guarde la cámara
+      await pagina.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      const crudo = await pagina.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith('carta.cinta.camara.'))?.[1] ?? null);
+      const camaras = [...new Set(chunks.map(u => ['x', 'y', 'w', 'h'].map(k => q(u).get(k)).join(',')))]
+        .map(c => { const [x, y, w, h] = c.split(',').map(Number) as [number, number, number, number]; return { x, y, w, h }; });
+      return { camaras, guardada: crudo ? JSON.parse(crudo) : null };
+    } finally { await contexto.close(); }
+  }
+  const centro = (c: { x: number; y: number; w: number; h: number }) => ({ x: c.x + c.w / 2, y: c.y + c.h / 2 });
+
+  // a) Cámara guardada en (1600, 800) de otro mundo: se ignora antes de pedir nada; arranca en el foco del mundo nuevo.
+  const otroMundo = await visitar({ camaraVieja: { x: 1600, y: 800, zoom: 32, instanceId: 'mundo-viejo' } });
+  t.diagnostic(`cámara de otro mundo: cámaras ${JSON.stringify(otroMundo.camaras)}, guardada ${JSON.stringify(otroMundo.guardada)}`);
+  assert.equal(otroMundo.camaras.length, 1, `una sola cámara descargada: ${JSON.stringify(otroMundo.camaras)}`);
+  const c1 = centro(otroMundo.camaras[0]!);
+  assert.ok(Math.abs(c1.x - (foco.x + 0.5)) <= otroMundo.camaras[0]!.w && Math.abs(c1.y - (foco.y + 0.5)) <= otroMundo.camaras[0]!.h,
+    `la cámara pedida está en el foco del mundo nuevo (${foco.x}, ${foco.y}) y no en (1600, 800): centro (${c1.x}, ${c1.y})`);
+  assert.ok(otroMundo.guardada && otroMundo.guardada.instanceId === boot.instanceId, `se guarda con la instancia nueva: ${JSON.stringify(otroMundo.guardada)}`);
+  assert.ok(Math.hypot(otroMundo.guardada.x - 1600, otroMundo.guardada.y - 800) > 500, 'no se conservó (1600, 800)');
+  assert.ok(Math.hypot(otroMundo.guardada.x - (foco.x + 0.5), otroMundo.guardada.y - (foco.y + 0.5)) < 1, 'la cámara guardada es la del foco del mundo nuevo');
+
+  // b) Sin `instanceId` en el HTML (servidor antiguo): el primer fotograma lo delata; no se guardan las coordenadas viejas con la instancia nueva.
+  const sinInstancia = await visitar({ camaraVieja: { x: 1600, y: 800, zoom: 32, instanceId: 'mundo-viejo' }, mutar: b => { delete b.instanceId; } });
+  t.diagnostic(`sin instanceId en el HTML: cámaras ${JSON.stringify(sinInstancia.camaras)}, guardada ${JSON.stringify(sinInstancia.guardada)}`);
+  assert.ok(sinInstancia.guardada, 'se guardó una cámara');
+  assert.ok(Math.hypot(sinInstancia.guardada.x - 1600, sinInstancia.guardada.y - 800) > 500, `las coordenadas viejas no se guardaron con la instancia nueva: ${JSON.stringify(sinInstancia.guardada)}`);
+  assert.ok(Math.hypot(sinInstancia.guardada.x - (foco.x + 0.5), sinInstancia.guardada.y - (foco.y + 0.5)) < 1, 'recentrada en el foco del mundo nuevo');
+  assert.equal(sinInstancia.guardada.instanceId, boot.instanceId);
+
+  // c) Marcador sin foco en el HTML y sin cámara guardada: una sola cámara (la de arranque), no (-48, -32) seguida de otra.
+  const sinFoco = await visitar({ mutar: b => { delete b.foco; } });
+  t.diagnostic(`sin foco ni cámara guardada: cámaras ${JSON.stringify(sinFoco.camaras)}`);
+  assert.equal(sinFoco.camaras.length, 1, `una sola cámara descargada sin foco ni cámara guardada: ${JSON.stringify(sinFoco.camaras)}`);
+});

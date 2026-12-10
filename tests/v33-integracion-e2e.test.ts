@@ -481,10 +481,11 @@ test('V33 e2e 4: no finitos sin enmascarar, siembra que descarta solo el grupo m
       [{ clave: '-2,5', t: 90, teselas: teselas(-2, 5) }],
     ]);
     assert.equal(nuevas, 2, 'los dos grupos válidos (0,0 y -2,5) se siembran');
-    // Un grupo con `teselas: null` (o una entrada que no es objeto, o un grupo que no es lista) se descarta sin TypeError
+    // Un grupo con `teselas: null` o `teselas: [null]` (o una entrada que no es objeto, o un grupo que no es lista) se descarta sin TypeError
     // y sin abortar a sus vecinos válidos, que se siembran.
     const malformados = [
       [{ clave: '5,5', t: 10, teselas: teselas(5, 5) }],
+      [{ clave: '9,5', t: 10, teselas: [null] }], // una tesela `null` dentro de la lista: con la cuantización activa lanzaría un TypeError
       [{ clave: '6,5', t: 10, teselas: null }],
       [null],
       [{ clave: '8,5', t: 10, teselas: teselas(8, 5) }, null],
@@ -498,7 +499,7 @@ test('V33 e2e 4: no finitos sin enmascarar, siembra que descarta solo el grupo m
   assert.deepEqual(filas.map(f => f.clave), ['-2,5', '0,0', '5,5', '7,5']);
   assert.equal(avisos.length, 2, `un aviso por siembra con descartes: ${avisos}`);
   assert.match(avisos[0]!, /descartó 3 grupo/);
-  assert.match(avisos[1]!, /descartó 3 grupo/); // `teselas: null`, `[null]` y `[válida, null]`; el grupo `null` ni se mira
+  assert.match(avisos[1]!, /descartó 4 grupo/); // `teselas: [null]`, `teselas: null`, `[null]` y `[válida, null]`; el grupo `null` ni se mira
 
   // c) Columnas: ida y vuelta exacta tras JSON; una clave con `undefined` explícito se omite como en `JSON.stringify`.
   const conHuecos = [{ x: -3, y: 7, terrain: 'meadow', feature: undefined, moisture: 0.5 }, { x: -2, y: 7, terrain: 'soil', moisture: 0.30000000000000004 }] as unknown as Tile[];
@@ -608,4 +609,67 @@ test('V33 e2e 5: con fmt=col el tramo empieza en el primer fotograma ≥ t (bloq
   await jugador.seek(36); // justo en un fotograma: sin viaje extra
   assert.equal(cliente.fotogramas.at(-1)!.frame.tick, 36);
   assert.ok(peticiones[0]!.n > 1 && peticiones.every(p => p.t !== 36 || p.n > 1), 'sobre un fotograma basta un viaje (sin aterrizaje n = 1)');
+});
+
+/* ------------------------------------------------------------------ */
+/* 6 · la cámara cambia durante el respaldo n = 1 de un salto           */
+/* ------------------------------------------------------------------ */
+
+test('V33 e2e 6: si la cámara cambia durante el respaldo n = 1 del salto, la cola del tramo viejo se descarta y el siguiente paso sale con la cámara nueva', { timeout: 300_000 }, async t => {
+  const params = parseParams('motor.hilos=1,persistencia.cadaTicks=200');
+  const plantilla = JSON.parse(JSON.stringify(projectMirrorWorld(createWorld(42, params)))) as WorldView;
+  const AN = 32, AL = 32, PASO = 4, FOTOGRAMAS = 24;
+  const dir = mkdtempSync(join(raizTmp, 'camara-respaldo-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const escritor = new EscritorCinta({ directorio: join(dir, 'cinta'), fotogramasBloqueL0: 16 });
+  escritor.abrir({ instanciaId: 'camara-respaldo', epoca: 0, tMundo: 0, motivo: 'reinicio' });
+  const teselasDe = (i: number): Tile[] => {
+    const out: Tile[] = [];
+    for (let y = 0; y < AL; y++) for (let x = 0; x < AN; x++) out.push({ x, y, terrain: 'meadow', moisture: ((x + y + i) % 10) / 10, vegetation: 0.5, food: 0.5 } as Tile);
+    return out;
+  };
+  let seq = 0;
+  for (let i = 0; i < FOTOGRAMAS; i++) {
+    const tick = i * PASO, tiles = teselasDe(i);
+    const vista = JSON.parse(JSON.stringify(plantilla)) as WorldView;
+    Object.assign(vista, { tick, sequence: tick, day: 1, tiles: i === 0 ? tiles : [] });
+    const corte: Corte = { seq: ++seq, epoca: 0, t: tick, vista, tilesCambiadas: i === 0 ? 'todas' : tiles, hitos: [], catalogo: [], hz: 50,
+      serie: { poblacion: vista.people.length, nacimientos: 0, muertes: 0, fauna: 0, estructuras: 0, sustancias: 0, hz: 50 } };
+    escritor.registrar(corte);
+  }
+  escritor.flush();
+  escritor.close();
+
+  const lector = new LectorCinta(join(dir, 'cinta'));
+  t.after(() => lector.close());
+  const cliente = clienteDeCinta();
+  const peticiones: { t: number; n: number; x: number }[] = [];
+  let jugador!: DvrPlayer;
+  let respaldos = 0;
+  jugador = new DvrPlayer({ metaPollMs: 0, viewportCoalesceMs: 5, fetchMeta: async () => lector.meta(), viewportInicial: { x: 0, y: 0, width: AN, height: AL },
+    fetchChunk: async ({ signal: _s, ...req }) => {
+      peticiones.push({ t: req.t, n: req.n, x: req.x ?? 0 });
+      // El primer respaldo n = 1 del salto a t = 34: la cámara se mueve a x = 100 mientras vuela.
+      if (req.t === 34 && req.n === 1 && respaldos++ === 0) {
+        jugador.setViewport({ x: 100, y: 0, width: AN, height: AL });
+        await esperar(30); // la fusión de la cámara (5 ms) vence mientras el respaldo vuela
+      }
+      return JSON.parse(lector.chunk(req, CENTINELA)) as ChunkResp;
+    },
+    onFrame: cliente.onFrame });
+  t.after(() => jugador.stop());
+  assert.equal(await jugador.start(), true);
+  jugador.setPlaying(false);
+  peticiones.length = 0;
+  await jugador.seek(34);
+  assert.equal(respaldos >= 1, true, 'el respaldo n = 1 se pidió');
+  const aterrizaje = cliente.fotogramas.at(-1)!;
+  assert.equal(aterrizaje.frame.tick, 32, 'aterriza en el último fotograma ≤ 34');
+  assert.ok(aterrizaje.frame.tiles.every(tesela => tesela.x >= 100), 'el aterrizaje ya está en la cámara nueva (x = 100)');
+  peticiones.length = 0;
+  await jugador.step(1);
+  const siguiente = cliente.fotogramas.at(-1)!;
+  assert.equal(siguiente.frame.tick, 36, 'el siguiente paso es el 36');
+  assert.ok(siguiente.frame.tiles.length > 0 && siguiente.frame.tiles.every(tesela => tesela.x >= 100), 'el 36 sale con x = 100, nunca con x = 0');
+  assert.ok(peticiones.every(p => p.x === 100), `ninguna petición posterior usa la cámara vieja: ${JSON.stringify(peticiones)}`);
 });

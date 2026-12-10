@@ -14,6 +14,7 @@ import { Parte, Rol } from '../../src/world/materia/tipos.js';
 import { ctxMateriaDe, type CtxLeyMateria } from '../../src/world/motor/acceso.js';
 import { RegistroContenido } from '../../src/world/motor/registro.js';
 import { parseParams } from '../../src/world/params.js';
+import { PAGE_CELLS } from '../../src/world/soa/region.js';
 import { azarSembrado, materiaReal } from '../lib/materia-real.js';
 
 const SEMILLA = 51926;
@@ -25,8 +26,11 @@ function cajaNutricion(t: TestContext) {
     tick: 0, hilo: 0, materia: m.arena, quimica: m.quimica, libro: m.libro, azar: azarSembrado(SEMILLA),
     globales: { registro: new RegistroContenido(1) },
   } as unknown as CtxLeyMateria & { tick: number };
-  // Cámara cerrada con O₂ en exceso para medir la ruta de P con la respiración real y combustible de la carne.
-  const aire = m.lote({ N2: 10_000_000, O2: 90_000_000, CO2: 200_000 }, T_CUERPO, Rol.Aire);
+  // Columna finita de una página material. El 0,96 % restante es vapor de agua.
+  const aire = m.lote({
+    N2: 7_800_000 * PAGE_CELLS, O2: 2_100_000 * PAGE_CELLS,
+    CO2: 4_000 * PAGE_CELLS, H2O: 96_000 * PAGE_CELLS,
+  }, T_CUERPO, Rol.Aire);
   const suelo = m.lote({ SiO2: 100_000 }, T_CUERPO, Rol.Suelo);
   t.mock.method(entorno, 'sustancias', () => m.S);
   t.mock.method(entorno, 'lotes', (_c: unknown, _celda: number, out: ReturnType<typeof entorno.lotes>) => {
@@ -35,11 +39,11 @@ function cajaNutricion(t: TestContext) {
   });
   t.mock.method(entorno, 'temperatura', () => T_CUERPO);
   const exacto = () => assert.deepEqual(Array.from(m.arena.saldo(), v => BigInt(v)), m.esperado());
-  return { m, c, exacto };
+  return { m, c, exacto, aire };
 }
 
-test('V35 P4: del CaHPO₄ de un cadáver al tejido humano adulto y al embrión', t => {
-  const { m, c, exacto } = cajaNutricion(t), S = m.S, p = plantillaHumana(c);
+test('V35 P4: la carne con CaHPO₄ permite madurar y gestar con 21 % de O₂', t => {
+  const { m, c, exacto, aire } = cajaNutricion(t), S = m.S, p = plantillaHumana(c);
   const cria = fundarCuerpo(c, p.id, p.m0, 1, 1);
   const carne = m.lote({ H2O: 25_000_000, CH2: 5_000_000, proteina: 5_000_000, CaHPO4: 500_000 }, T_CUERPO, Rol.Cadaver);
   assert.equal(provecho(c, p, S.CaHPO4), 1);
@@ -50,6 +54,7 @@ test('V35 P4: del CaHPO₄ de un cadáver al tejido humano adulto y al embrión'
   assert.equal(c.materia.cuantos(cria.digestivo, S.orgP), 0);
   exacto();
 
+  const oxigenoInicial = c.materia.cuantos(aire, S.O2);
   const alimentar = () => {
     const escala = (masaLote(c, cria.tejido) / p.masaAdulta) ** EXPONENTE_BOCADO;
     ingerirSelecto(c, cria, carne, BOCADO_KG * escala);
@@ -63,10 +68,10 @@ test('V35 P4: del CaHPO₄ de un cadáver al tejido humano adulto y al embrión'
     crecer(c, cria, 1, false);
   }
   const masa = masaLote(c, cria.tejido), madurez = Math.min(1, masa / p.masaAdulta), maduroEn = c.tick;
+  exacto();
   assert.equal(madurez, 1, `madurez al tick ${c.tick}: ${madurez}, masa=${masa}`);
   assert.ok(c.materia.cuantos(cria.tejido, S.orgP) > pInicial);
   assert.equal(c.materia.cuantos(cria.digestivo, S.orgP), 0);
-  exacto();
 
   concebir(c, cria, { inicio: c.tick, otro: 0, genoma: [], politica: [] });
   let embrion = 0;
@@ -77,7 +82,9 @@ test('V35 P4: del CaHPO₄ de un cadáver al tejido humano adulto y al embrión'
   assert.ok(embrion >= p.m0, `embrión tras ${c.tick - maduroEn} ticks: ${embrion} kg`);
   assert.ok(c.materia.cuantos(cria.gestacion!.embrion, S.orgP) > 0);
   exacto();
-  t.diagnostic(`semilla ${SEMILLA}, aire inicial 89,82 % O₂, madurez ${madurez} a ${maduroEn} ticks (${masa} kg), embrión de ${embrion} kg en ${c.tick - maduroEn} ticks`);
+  const oxigenoFinal = c.materia.cuantos(aire, S.O2);
+  assert.ok(oxigenoFinal < oxigenoInicial && oxigenoFinal > 0);
+  t.diagnostic(`semilla ${SEMILLA}, aire inicial 21 % O₂, 78 % N₂ y 0,04 % CO₂, madurez ${madurez} a ${maduroEn} ticks (${masa} kg), embrión de ${embrion} kg en ${c.tick - maduroEn} ticks, O₂ en el aire ${oxigenoInicial} → ${oxigenoFinal} cuantos`);
 });
 
 test('V35 P4: un solo presupuesto de síntesis con prioridad orgánica y ΔH mineral pagado', t => {
@@ -108,6 +115,23 @@ test('V35 P4: un solo presupuesto de síntesis con prioridad orgánica y ΔH min
   assert.equal(calorOxidacion, Math.ceil(calorSintesis / ETA / bloque) * bloque);
   exacto();
   t.diagnostic(`4 unidades, 2 de cada variante, ΔH ${calorSintesis} J, combustible liberó ${calorOxidacion} J`);
+});
+
+test('V35 P4: el fósforo mineral no forma tejido si falta oxidante', t => {
+  const { m, c, exacto, aire } = cajaNutricion(t), S = m.S, p = plantillaHumana(c), a = c.materia;
+  const madre = fundarCuerpo(c, p.id, p.masaAdulta, 1, 1);
+  concebir(c, madre, { inicio: c.tick, otro: 0, genoma: [], politica: [] });
+  const apartado = a.nuevo(Rol.Objeto, -1, 0);
+  for (const lote of [aire, madre.reserva, madre.digestivo]) {
+    const cuantos = a.cuantos(lote, S.O2);
+    if (cuantos > 0) a.moverParte(lote, apartado, { parte: Parte.Exacta, esp: S.O2, cuantos, kappa: null });
+  }
+  const mineral = 20;
+  a.fuente(madre.digestivo, Float64Array.of(S.CaHPO4, mineral, S.proteina, 140, S.H2O, 800, S.CH2, 240, S.CO2, 40), c.libro);
+  assert.equal(gestar(c, madre, 60), 0);
+  assert.equal(a.cuantos(madre.digestivo, S.CaHPO4), mineral);
+  assert.equal(a.cuantos(madre.digestivo, S.CaCO3), 0);
+  exacto();
 });
 
 for (const nutriente of ['P', 'proteina'] as const) {

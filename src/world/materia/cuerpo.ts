@@ -789,18 +789,21 @@ function termorregular(c: CtxLeyMateria, cuerpo: Cuerpo, aire: LoteRef, tAire: n
   let atomos = 0;
   for (const l of lotes) atomos += atomosDe(c, l);
   if (!(atomos > 0)) return;
-  const capacidad = CAPACIDAD_ATOMO * atomos, objetivo = T_CUERPO * capacidad;
   if (aire >= 0 && a.calor(cuerpo.tejido) > 0) {
     ambiente.set(cuerpo, tAire);
-    const vapor = TROUTON_J * q.sustancia(S.H2O).prop.tEbullicion; // J por cuanto de agua evaporada
+    const agua = q.sustancia(S.H2O);
+    const vapor = TROUTON_J * agua.prop.tEbullicion, atomosAgua = atomosDeSustancia(agua);
     const evaporar = (julios: number): void => {
       const n = Math.min(entero(julios / vapor, azar), a.cuantos(cuerpo.reserva, S.H2O));
       if (n <= 0) return;
       const salio = a.moverParte(cuerpo.reserva, aire, exacta(S.H2O, n));
       a.moverCalor(cuerpo.tejido, aire, Math.round(salio * vapor));
+      // El agua que se fue con su calor sensible ya no forma parte de la capacidad del cuerpo.
+      atomos -= atomosAgua * salio;
     };
     evaporar(FRACCION_EVAPORATIVA * BASAL_J_KG_TICK * masa * dt);
     let calor = calorDe(a, lotes);
+    const capacidad = CAPACIDAD_ATOMO * atomos, objetivo = T_CUERPO * capacidad;
     const tCuerpo = calor / capacidad, salto = tCuerpo - tAire, area = masa ** (2 / 3);
     const piel = area * (salto > 0 && calor > objetivo
       ? acotar((calor - objetivo) / (salto * area * dt), CONDUCTANCIA_PIEL_MIN, CONDUCTANCIA_PIEL_MAX) : CONDUCTANCIA_PIEL_MIN);
@@ -810,7 +813,7 @@ function termorregular(c: CtxLeyMateria, cuerpo: Cuerpo, aire: LoteRef, tAire: n
     else if (salto < 0) calor += a.moverCalor(aire, cuerpo.tejido, entero(flujo, azar));
     if (calor > objetivo) evaporar(calor - objetivo);
   }
-  const falta = objetivo - calorDe(a, lotes);
+  const falta = T_CUERPO * (CAPACIDAD_ATOMO * atomos) - calorDe(a, lotes);
   if (falta >= 1) quemar(a, q, cuerpo.reserva, S.O2, falta);
   repartirCalor(c, lotes);
 }

@@ -52,6 +52,40 @@ lote vacío publica la cobertura cero durante la noche antes de dar luz al escen
 Pasaron las 333 pruebas de la batería requerida, incluidas las tres pruebas CUDA de materia
 ejecutadas con NVRTC. También pasaron `typecheck`, `build` y la compilación local del addon nativo.
 
+### V35 · T02 — P4 con aire de referencia
+
+El control de `c04e3c74` con semilla 51926 y una columna de aire de 256 teselas
+(21 % O₂, 78 % N₂, 0,04 % CO₂ y 0,96 % de vapor) volvió a dar 4,889594832 kg tras
+30.000 ticks. En un control adicional de 180.000 ticks con 21 % de O₂ inicial,
+quedaron entre 0 y 2 cuantos de O₂ en la reserva antes de sintetizar durante los
+150.000 ticks observados. En el tick 30.000 de la columna de referencia, había
+537.385.054 cuantos de O₂ en el aire. El pulmón cargó 9, el basal gastó 3 y
+la termorregulación gastó 6 tras evaporar 71 cuantos de H₂O. Antes de la
+síntesis quedaban 0 cuantos de O₂ en la reserva, junto con 10 de CO₂ y 510.394
+de CH₂. El digestivo aún tenía 15.955 cuantos de proteína y 1.619 de CaHPO₄,
+con 0 de CaCO₃. La oxidación de 2 CH₂ necesita un bloque de 3 O₂.
+
+Al evaporar, `moverParte` ya retira el agua y su calor sensible. El termostato
+conservaba esos átomos en su cálculo de capacidad y quemaba combustible para
+calentarlos. La corrección descuenta los átomos transferidos antes de recalcular
+temperatura y demanda de calor. La transferencia de calor latente se sigue
+asentando por separado. Al cambiar solo esa ley en el tick 30.000 del control,
+la respiración y el basal siguieron moviendo 9 y 3 cuantos de O₂. La
+termorregulación gastó 3 y los 3 restantes permitieron sintetizar una unidad.
+La masa pasó de 4,889594832 a 4,89077904 kg con saldo exacto.
+
+Con la columna de 256 teselas a 310 K y solo carne sin `orgP`, la cría alcanzó
+madurez 1 y 60,000266736 kg en 10.383 ticks. Luego formó un embrión de
+3,000783072 kg en 1.204 ticks. El O₂ del aire pasó de 537.600.000 a 537.366.448
+cuantos, con diferencia cero en las nueve posiciones del libro. El control
+sin O₂ mantuvo en cero la síntesis mineral del embrión.
+
+Pasaron 334 pruebas sin omisiones, la compilación del addon, `typecheck` y `build`.
+GPU 0 volvió a coincidir con CPU en las 1.182 salidas de los lotes de percepción.
+Dos corridas `h=1` de 120 ticks con semilla 51926 dieron
+`c8b1a5ff07e9554cc20718c70f173749ea907d1f34e96e8b946c662137a6911b`, sin
+violaciones de invariantes ni carga de CUDA.
+
 ## 10 de diciembre de 2026 — publicación V34 (`83059a49`, Modo Consola entre barras, 100 % verdad de datos UI y puerta automatizada V34 continuando mundo V33)
 
 La [revisión V34](REVISION-V34-2026-12-10.md) documenta la entrega integrada `8e6fd657` (fusionada a `main` en `83059a49`, **0 cambios de física ni de formato de mundo**) en cuatro frentes aprobados en revisión cruzada multi-modelo: (A) telemetría veraz en servidor, motor y cinta (`fbd46b38`, Codex Sol → Opus 5.5: `resumenVivo` vivo bajo motor, publicación atómica sin `simulationMs=0`, `projectionMs` vivo en pasarela, `ultimoGuardadoMs` atómico en `/health`, `gpuPercepcion` CUDA V32 y `paginasDormidas`/`formatoColumnar`/`bloqueL0`/`cuantizada` en `/api/cinta/meta`), (C) Modo Consola a ventana completa entre barras (`f5fef81f`, Sonnet 5.5 → Muse Wonder: `98,06 %` de ancho entre barra superior y cinta DVR, tecla `F`, pila `Esc` por capas con `Notebook.closeTop`, KPI Motor restaurado, chips de ancla ≤2 clics, ayuda `?`, banda `Historia / Presente`, salto con contracción y limpieza CSS), (B) purga completa de 13 bloques rotos/`0 ms` y 8 obsoletos/duplicados + cableado total de datos reales con atributos `data-fuente`/`data-vivo`/`data-metrica` (`a0d4e801`, Sonnet 5.5 → Codex Sol), y (D) puerta automatizada `puerta-verdad-ui-v34.mts` pasando de `32/33` hallazgos en V33 a **`0` hallazgos en `60/60` vistas**, `puerta-visual-v30` ampliada (`79,15 %` móvil libre, `98,06 %` consola, `0` solapes), GPU 0 verificada en reposo (`loteMinimo=256`) y activa (`loteMinimo=1`), paridad `h=1` `7/7` (`0` CUDA) y `deploy-check.sh 83059a49` verde (`8e6fd657`, Codex Sol → Opus 5.5). Publicada continuando el mundo vivo `v33-20261209-2302` tras respaldos verificados (`158 MiB` mundo + `6,3 GiB` cinta), confirmando en vivo a día `124,21` (`T298093`, `11,68 Hz`) la **RTX 5070 Ti GPU 0 activa** (`4` dueños, `117.103` lotes aceptados, `139,1 MiB` VRAM, `ultimoGuardadoMs = 3.175 ms`, `0` duras, `5/5` entradas `200`). Contrato en [publication-v34.json](evidencia-2026-12-10/publication-v34.json).

@@ -1208,6 +1208,8 @@ export class DvrPlayer {
     // fotogramas, el aterrizaje ≤ t se pide aparte (n = 1: el último fotograma ≤ t) y el tramo queda como cola.
     let previo: QueuedFrame | undefined;
     let colaVieja = false; // la cámara cambió durante el respaldo n = 1: el tramo `list` sigue recortado para la cámara anterior
+    let viewportAterrizaje = viewport; // la cámara del fotograma en que se cae (la del respaldo n = 1 si lo hubo)
+    let respaldoSinCamara = false; // el respaldo n = 1 falló y la cámara ya no es la del tramo: aterrizar pintaría la cámara vieja
     if (chunk && n > 1 && !tramo && !alPresente && !ventanaEscena) {
       const primero = chunk.baseFrame?.tick ?? chunk.deltas?.[0]?.tick;
       if (primero !== undefined && primero > target) {
@@ -1216,11 +1218,15 @@ export class DvrPlayer {
         colaVieja = !mismaVentana(exacto.viewport, viewport);
         const entrada = exacto.chunk && exacto.chunk.epoca === chunk.epoca && exacto.chunk.nivel === chunk.nivel
           ? DvrPlayer.ordered(exacto.chunk, Number.NEGATIVE_INFINITY, exacto.viewport)[0] : undefined;
-        if (entrada && entrada.tick <= target) previo = entrada;
+        if (entrada && entrada.tick <= target) { previo = entrada; viewportAterrizaje = exacto.viewport; }
+        else respaldoSinCamara = !mismaVentana(viewport, this.pendingViewport ?? this.viewport);
       }
     }
     this.terminarSalto();
     if (!chunk) { this.notify(); return false; }
+    // V33: sin respaldo y con la cámara movida no se emite el fotograma ≥ t del tramo viejo (x anterior): se conserva el
+    // cabezal y la cámara vigente (pendiente o ya aplicada) lo repone después con `refresh()`/`prefetch()`.
+    if (respaldoSinCamara) { this.frames = []; this.notify(); return false; }
     this.applyChunkBounds(chunk); this.error = null;
     const list = DvrPlayer.ordered(chunk, Number.NEGATIVE_INFINITY, viewport);
     if (previo && list.length) list.unshift(previo);
@@ -1248,6 +1254,9 @@ export class DvrPlayer {
     // Con la cámara cambiada la cola no se conserva (tiene la ventana vieja): `prefetch()` la repide con la vigente.
     this.frames = colaVieja ? [] : list.slice(aterriza + 1, aterriza + 1 + DVR_LIMITS.maxFrames);
     this.emit(frame!, reason, 0, 'salto', list[aterriza]!, undefined);
+    // Si la cámara pendiente ya es la del aterrizaje, se aplica ya (su fusión de 200 ms se cumplió durante el respaldo):
+    // con `pendingViewport` puesto `prefetch()` y `cargarMas()` no piden nada y el primer «siguiente» quedaría en vacío.
+    if (!escena && this.pendingViewport && mismaVentana(viewportAterrizaje, this.pendingViewport)) this.aplicarCamaraYa();
     this.msReproduciendo = 0;
     this.prefetch();
     return true;
@@ -1269,9 +1278,20 @@ export class DvrPlayer {
     this.emit(decoded.frame, 'step', 0, 'salto', entrada, undefined);
   }
 
+  /** Adopta ya la cámara pendiente (cancela su fusión): a efectos de pedir trozos es la vigente. */
+  private aplicarCamaraYa(): void {
+    clearTimeout(this.viewportTimer); this.viewportTimer = undefined;
+    this.viewport = this.pendingViewport; this.pendingViewport = null;
+  }
+
   /** Paso adelante: el siguiente fotograma de la cola; con la cola vacía, lo pide. */
   private async adelantar(): Promise<void> {
     const gen = this.generacion;
+    // Un «siguiente» explícito no espera los 200 ms de fusión de la cámara: con la cola vacía la adopta y pide ya.
+    if (!this.frames.length && !this.jumping && this.pendingViewport) {
+      this.aplicarCamaraYa(); this.agotado = null;
+      if (this.peticion && !this.peticion.fija && !mismaVentana(this.peticion.viewport, this.viewport)) this.cancelarTrozo();
+    }
     if (!this.frames.length && !this.jumping) await this.cargarMas();
     if (gen !== this.generacion) return;
     const next = this.frames.shift();

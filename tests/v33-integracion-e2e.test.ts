@@ -673,3 +673,90 @@ test('V33 e2e 6: si la cámara cambia durante el respaldo n = 1 del salto, la co
   assert.ok(siguiente.frame.tiles.length > 0 && siguiente.frame.tiles.every(tesela => tesela.x >= 100), 'el 36 sale con x = 100, nunca con x = 0');
   assert.ok(peticiones.every(p => p.x === 100), `ninguna petición posterior usa la cámara vieja: ${JSON.stringify(peticiones)}`);
 });
+
+/* ------------------------------------------------------------------ */
+/* 7 · cámara movida durante el respaldo n = 1: primer paso y respaldo fallido */
+/* ------------------------------------------------------------------ */
+
+function cintaParaCamara(t: TestContext, nombre: string): LectorCinta {
+  const params = parseParams('motor.hilos=1,persistencia.cadaTicks=200');
+  const plantilla = JSON.parse(JSON.stringify(projectMirrorWorld(createWorld(42, params)))) as WorldView;
+  const AN = 32, AL = 32, PASO = 4, FOTOGRAMAS = 24;
+  const dir = mkdtempSync(join(raizTmp, `${nombre}-`));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const escritor = new EscritorCinta({ directorio: join(dir, 'cinta'), fotogramasBloqueL0: 16 });
+  escritor.abrir({ instanciaId: nombre, epoca: 0, tMundo: 0, motivo: 'reinicio' });
+  let seq = 0;
+  for (let i = 0; i < FOTOGRAMAS; i++) {
+    const tick = i * PASO, tiles: Tile[] = [];
+    for (let y = 0; y < AL; y++) for (let x = 0; x < AN; x++) tiles.push({ x, y, terrain: 'meadow', moisture: ((x + y + i) % 10) / 10, vegetation: 0.5, food: 0.5 } as Tile);
+    const vista = JSON.parse(JSON.stringify(plantilla)) as WorldView;
+    Object.assign(vista, { tick, sequence: tick, day: 1, tiles: i === 0 ? tiles : [] });
+    escritor.registrar({ seq: ++seq, epoca: 0, t: tick, vista, tilesCambiadas: i === 0 ? 'todas' : tiles, hitos: [], catalogo: [], hz: 50,
+      serie: { poblacion: vista.people.length, nacimientos: 0, muertes: 0, fauna: 0, estructuras: 0, sustancias: 0, hz: 50 } } as Corte);
+  }
+  escritor.flush();
+  escritor.close();
+  const lector = new LectorCinta(join(dir, 'cinta'));
+  t.after(() => lector.close());
+  return lector;
+}
+
+test('V33 e2e 7a: con el debounce normal de 200 ms, el primer «siguiente» tras aterrizar con la cámara movida avanza ya a t = 36 con x = 100', { timeout: 300_000 }, async t => {
+  const lector = cintaParaCamara(t, 'camara-primer-paso');
+  const cliente = clienteDeCinta();
+  const peticiones: { t: number; n: number; x: number }[] = [];
+  let jugador!: DvrPlayer;
+  let respaldos = 0;
+  jugador = new DvrPlayer({ metaPollMs: 0, fetchMeta: async () => lector.meta(), viewportInicial: { x: 0, y: 0, width: 32, height: 32 },
+    fetchChunk: async ({ signal: _s, ...req }) => {
+      peticiones.push({ t: req.t, n: req.n, x: req.x ?? 0 });
+      if (req.t === 34 && req.n === 1 && respaldos++ === 0) {
+        jugador.setViewport({ x: 100, y: 0, width: 32, height: 32 });
+        await esperar(30); // la fusión (200 ms por defecto) NO vence: el paso llega antes
+      }
+      return JSON.parse(lector.chunk(req, CENTINELA)) as ChunkResp;
+    },
+    onFrame: cliente.onFrame });
+  t.after(() => jugador.stop());
+  assert.equal(await jugador.start(), true);
+  jugador.setPlaying(false);
+  peticiones.length = 0;
+  await jugador.seek(34);
+  assert.equal(cliente.fotogramas.at(-1)!.frame.tick, 32, 'aterriza en el último fotograma ≤ 34');
+  peticiones.length = 0;
+  await jugador.step(1); // dentro de los 200 ms: la primera pulsación debe bastar
+  const siguiente = cliente.fotogramas.at(-1)!;
+  assert.equal(siguiente.frame.tick, 36, 'la primera pulsación avanza al 36');
+  assert.ok(siguiente.frame.tiles.length > 0 && siguiente.frame.tiles.every(tesela => tesela.x >= 100), 'el 36 sale con x = 100');
+  assert.ok(peticiones.every(p => p.x === 100), `ninguna petición usa la cámara vieja: ${JSON.stringify(peticiones)}`);
+});
+
+test('V33 e2e 7b: si el respaldo n = 1 de la cámara movida falla, el salto no emite ningún fotograma con la cámara vieja (x = 0)', { timeout: 300_000 }, async t => {
+  const lector = cintaParaCamara(t, 'camara-respaldo-falla');
+  const cliente = clienteDeCinta();
+  let jugador!: DvrPlayer;
+  let moverCamara = true;
+  jugador = new DvrPlayer({ metaPollMs: 0, viewportCoalesceMs: 5, fetchMeta: async () => lector.meta(), viewportInicial: { x: 0, y: 0, width: 32, height: 32 },
+    fetchChunk: async ({ signal: _s, ...req }) => {
+      if (req.t === 34 && req.n === 1) {
+        if (moverCamara) { // primer respaldo: la cámara se mueve y la petición vieja se descarta
+          moverCamara = false;
+          jugador.setViewport({ x: 100, y: 0, width: 32, height: 32 });
+          await esperar(30);
+        } else if (req.x === 100) throw new Error('fallo transitorio del respaldo n = 1'); // la repetición con la cámara nueva falla
+      }
+      return JSON.parse(lector.chunk(req, CENTINELA)) as ChunkResp;
+    },
+    onFrame: cliente.onFrame });
+  t.after(() => jugador.stop());
+  assert.equal(await jugador.start(), true);
+  jugador.setPlaying(false);
+  const antes = cliente.fotogramas.length;
+  const tickAntes = jugador.currentTick;
+  const sinSalto = await (jugador as unknown as { jump(t: number, r: string, d: number): Promise<boolean> }).jump(34, 'seek', 1);
+  assert.equal(sinSalto, false, 'el salto devuelve false');
+  assert.equal(cliente.fotogramas.length, antes, 'no se emitió ningún fotograma');
+  assert.ok(cliente.fotogramas.slice(antes).every(f => f.frame.tiles.every(tesela => tesela.x >= 100)), 'ninguno con la cámara vieja');
+  assert.equal(jugador.currentTick, tickAntes, 'el cabezal se conserva');
+});

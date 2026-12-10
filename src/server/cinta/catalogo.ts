@@ -4,7 +4,9 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import type { Apertura, Bifurcacion, EntradaCatalogo, Hito, Laguna, Nivel, SeriePunto } from '../../shared/cinta.js';
+import type { Tile } from '../../shared/types.js';
 import { verificarBloqueLeido, type LeerBytes } from './formato.js';
 
 export const NIVELES = [0, 1, 2, 3, 4] as const;
@@ -24,6 +26,43 @@ export interface BloqueCinta {
   segmento: number; epoca: number; nivel: Nivel; t0: number; t1: number;
   offset: number; bytes: number; crc: number; fotogramas: number;
 }
+/**
+ * V33 · Una página (chunk 16×16) que deja de estar activa en `t`: sus teselas finales tal como las grabó L0. El
+ * lector la pinta desde `t` hasta que la página vuelve a la cinta, sin abrir `world.sqlite`.
+ */
+export interface PaginaDormida { clave: string; t: number; teselas: readonly Tile[] }
+/** Una página dormida ya comprimida, lista para su fila. */
+export interface FilaDormida { clave: string; t: number; cuerpo: Uint8Array }
+/** `cota`: el último tick que la época aporta a la historia de la época desde la que se mira (inclusive). */
+export interface EslabonLinaje { id: number; tMundo: number; cota: number }
+
+export const cuerpoDormida = (teselas: readonly Tile[]): Buffer => zstdCompressSync(Buffer.from(JSON.stringify(teselas)));
+export const teselasDormida = (cuerpo: Uint8Array): Tile[] => JSON.parse(zstdDecompressSync(cuerpo).toString()) as Tile[];
+
+/**
+ * La historia que ve la época `id`: ella entera y, de cada época anterior, lo que vale hasta que la siguiente del
+ * linaje la sustituye (su `tMundo`). Va de la más nueva a la más antigua. Lo usan el escritor (siembra) y el lector.
+ */
+export function linaje(epocas: readonly { id: number; tMundo: number }[], id: number): EslabonLinaje[] {
+  const ordenadas = [...epocas].sort((a, b) => b.id - a.id);
+  const propia = ordenadas.find(e => e.id === id);
+  if (!propia) return [];
+  const r: EslabonLinaje[] = [{ id, tMundo: propia.tMundo, cota: Infinity }];
+  let cota = propia.tMundo;
+  for (const e of ordenadas) {
+    if (e.id >= id) continue;
+    r.push({ id: e.id, tMundo: e.tMundo, cota });
+    cota = Math.min(cota, e.tMundo);
+  }
+  return r;
+}
+
+/** Una fila de `paginas_dormidas` es visible en el tick `t` mirando desde el linaje. */
+export function filaVisible(cadena: readonly EslabonLinaje[], epoca: number, filaT: number, t: number): boolean {
+  const eslabon = cadena.find(e => e.id === epoca);
+  return !!eslabon && filaT <= Math.min(t, eslabon.cota);
+}
+
 export type BloqueAislado = Pick<BloqueCinta, 'segmento' | 'offset' | 'epoca' | 'nivel' | 't0' | 't1'> & { motivo: string };
 
 export function rutaSegmento(directorio: string, nivel: Nivel, id: number): string {
@@ -167,6 +206,16 @@ export class CatalogoCinta {
         nivel INTEGER NOT NULL, t0 INTEGER NOT NULL, t1 INTEGER NOT NULL, motivo TEXT NOT NULL,
         PRIMARY KEY (segmento,offset)
       ) STRICT`);
+      // V33 · Las páginas dormidas viven en el índice: la cinta se lee sin `world.sqlite`. Sin cambio de versión, como
+      // `cuarentena`; un lector de una cinta anterior comprueba que la tabla exista.
+      this.db.exec(`CREATE TABLE IF NOT EXISTS paginas_dormidas (
+          epoca INTEGER NOT NULL REFERENCES epocas(id),
+          clave TEXT NOT NULL,
+          t INTEGER NOT NULL,
+          cuerpo BLOB NOT NULL,
+          PRIMARY KEY (epoca, clave, t)
+        ) STRICT;
+        CREATE INDEX IF NOT EXISTS paginas_dormidas_clave ON paginas_dormidas(clave, epoca, t);`);
       this.recuperar(verificar);
       sincronizarDirectorio(directorio);
       sincronizarDirectorio(dirname(directorio));
@@ -252,8 +301,12 @@ export class CatalogoCinta {
       .run(epoca, h.t, h.tipo, id, h.importancia, JSON.stringify(h));
   }
 
-  flujos(epoca: number, serie: readonly SeriePunto[], hitos: readonly Hito[], entradas: readonly EntradaCatalogo[]): void {
+  flujos(epoca: number, serie: readonly SeriePunto[], hitos: readonly Hito[], entradas: readonly EntradaCatalogo[],
+    dormidas: readonly FilaDormida[] = []): void {
     this.transaccion(() => {
+      // Una página que se duerme de nuevo añade una versión: solo se reemplaza la fila del mismo tick.
+      const dormida = this.db.prepare('INSERT OR REPLACE INTO paginas_dormidas VALUES (?,?,?,?)');
+      for (const d of dormidas) dormida.run(epoca, d.clave, d.t, d.cuerpo);
       const fila = this.db.prepare('INSERT INTO serie VALUES (?,?,?,?,?,?,?,?,?)');
       for (const s of serie) fila.run(epoca, s.t, s.poblacion, s.nacimientos, s.muertes, s.fauna, s.estructuras, s.sustancias, s.hz);
       for (const h of hitos) {
@@ -268,6 +321,37 @@ export class CatalogoCinta {
       for (const e of entradas) ultimo = Math.max(ultimo, e.t);
       this.db.prepare('UPDATE epocas SET t1=max(t1,?) WHERE id=?').run(ultimo, epoca);
     });
+  }
+
+  /**
+   * Siembra lo que el mundo ya tenía dormido al abrir la época `epoca` en `tMundo`: cada grupo son las versiones de una
+   * clave en orden de tick. Si el linaje ya tiene una fila visible ≤ `tMundo` para la clave, la cinta manda y el grupo
+   * se ignora. Cada versión va a la época del linaje que se ve en su tick (la más antigua si es anterior a todas), así
+   * que también la historia ya grabada deja de caer al terreno virgen. Devuelve las filas nuevas.
+   */
+  sembrarDormidas(epoca: number, tMundo: number, grupos: Iterable<readonly PaginaDormida[]>): number {
+    const epocas = this.db.prepare('SELECT id,tMundo FROM epocas').all() as unknown as { id: number; tMundo: number }[];
+    const cadena = linaje(epocas, epoca);
+    if (!cadena.length) throw new Error(`No existe la época ${epoca} de la cinta.`);
+    const filas = this.db.prepare('SELECT epoca,t FROM paginas_dormidas WHERE clave=?');
+    const guardar = this.db.prepare('INSERT OR IGNORE INTO paginas_dormidas VALUES (?,?,?,?)');
+    const destino = (t: number): number => (cadena.find(e => e.tMundo <= t) ?? cadena.at(-1)!).id;
+    let nuevas = 0;
+    this.transaccion(() => {
+      for (const grupo of grupos) {
+        const clave = grupo[0]?.clave;
+        if (clave === undefined) continue;
+        const previas = filas.all(clave) as unknown as { epoca: number; t: number }[];
+        if (previas.some(f => filaVisible(cadena, f.epoca, f.t, tMundo))) continue;
+        for (const p of grupo) {
+          if (p.clave !== clave || !Number.isSafeInteger(p.t) || p.t < 0 || p.t > tMundo) {
+            throw new Error(`Página dormida inválida en la siembra: ${p.clave}@${p.t}.`);
+          }
+          nuevas += Number(guardar.run(destino(p.t), clave, p.t, cuerpoDormida(p.teselas)).changes);
+        }
+      }
+    });
+    return nuevas;
   }
 
   segmentos(): SegmentoCinta[] {

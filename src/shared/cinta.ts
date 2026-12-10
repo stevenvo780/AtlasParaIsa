@@ -100,8 +100,16 @@ export function extraerDetalleCelda(vista: Pick<WorldView, 'people' | 'animals' 
   };
 }
 
-/** `nivel: 'auto'` = el más fino con cobertura en t; x, y, w, h recortan a la cámara en el lector. */
-export interface ChunkReq { t: number; n: number; nivel?: Nivel | 'auto'; epoca?: number; x?: number; y?: number; w?: number; h?: number }
+/** Cámara más ancha que sirve el lector: un encuadre de hasta 320×240 sin pasar de 65.536 teselas. */
+export const CAMARA_CINTA_MAX = { ancho: 320, alto: 240, area: 65536 } as const;
+
+/** `nivel: 'auto'` = el más fino con cobertura en t; x, y, w, h recortan a la cámara en el lector. `formato: 'col'`
+ * manda las teselas en columnas (`tilesCol` en la base, `tilesPatchCol` en las deltas; ver `tape-tiles-col.ts`);
+ * sin él, o con `'json'`, la respuesta es la clásica con `tiles` y `tilesPatch`. */
+export interface ChunkReq {
+  t: number; n: number; nivel?: Nivel | 'auto'; epoca?: number; x?: number; y?: number; w?: number; h?: number;
+  formato?: 'json' | 'col';
+}
 export interface ChunkResp {
   nivel: Nivel; paso: number; epoca: number; t0: number; t1: number; hayMas: boolean;
   cambioDeNivelEn?: number;              // t donde termina el nivel servido

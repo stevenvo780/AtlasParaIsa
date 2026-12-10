@@ -3,7 +3,10 @@
  * Shared between server (`TapeReader`) and browser (`DvrPlayer`) so 90-frame zoomed-out
  * chunks ship 1 base frame + 89 compact viewport-clipped deltas (~50x smaller than 90 full views).
  */
+import { decodeTilesCol, type TilesColumnar } from './tape-tiles-col.js';
 import type { Tile, WorldView } from './types.js';
+
+export type { TilesColumnar } from './tape-tiles-col.js';
 
 export type TapeIdentified = { id: string };
 export type TapePartialUpsert = { id: string; _p: 1; _u?: string[] } & Record<string, unknown>;
@@ -44,6 +47,8 @@ export type TapeClientDelta = TapeHeaderFields & {
   weather: WorldView['weather'];
   unset?: string[];
   tilesPatch?: Tile[];
+  /** V33: el mismo parche en columnas (`formato: 'col'`); quien lo recibe nunca trae también `tilesPatch`. */
+  tilesPatchCol?: TilesColumnar;
   removedTiles?: string[];
   peoplePatch?: TapeEntityPatch<WorldView['people'][number]>;
   animalsPatch?: TapeEntityPatch<NonNullable<WorldView['animals']>[number]>;
@@ -56,6 +61,13 @@ export type TapeClientDelta = TapeHeaderFields & {
   newEvents?: WorldView['events'];
   eventOrder?: string[];
 };
+
+/** V33: la base de un tramo `formato: 'col'` trae `tilesCol` en vez de `tiles`; devuelve la vista con `tiles`. */
+export function decodificarTeselasBase(frame: WorldView & { tilesCol?: TilesColumnar }): WorldView {
+  if (!frame.tilesCol) return frame;
+  const { tilesCol, ...vista } = frame;
+  return { ...vista, tiles: decodeTilesCol(tilesCol) };
+}
 
 /** Pure entity-list patch application (does not mutate `current`). */
 export function applyTapeEntityPatch<T extends TapeIdentified>(
@@ -135,6 +147,7 @@ export function applyClientTapeDelta(
     techPatch,
     statsPatch,
     tilesPatch,
+    tilesPatchCol,
     removedTiles,
     newEvents,
     eventOrder,
@@ -190,7 +203,7 @@ export function applyClientTapeDelta(
     }
   }
 
-  const changedTiles = tilesPatch ?? [];
+  const changedTiles = tilesPatch ?? (tilesPatchCol ? decodeTilesCol(tilesPatchCol) : []);
   if (changedTiles.length > 0 || (removedTiles && removedTiles.length > 0)) {
     const removedSet = removedTiles?.length ? new Set(removedTiles) : null;
     if (!removedSet && tileIndex) {

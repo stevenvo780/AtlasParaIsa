@@ -94,6 +94,36 @@ function densidades(personas: readonly PersonView[], fauna: readonly AnimalView[
   return [...celdas.values()].sort((a, b) => a.chunkY - b.chunkY || a.chunkX - b.chunkX);
 }
 
+/** Campos que el paisaje y el inspector leen en centésimas o más gruesos (`landscape.ts` distingue 1/12). */
+const CENTESIMAS = ['vegetation', 'moisture', 'food', 'drinkingWater', 'fertility', 'growth', 'cultivation', 'traffic', 'paved'] as const;
+const centesima = (v: number): number => Math.round(v * 100) / 100 || 0;
+
+/**
+ * V33 · La tesela tal como la guarda L0: lo que el mapa y el inspector distinguen, sin la deriva de los flotantes.
+ * Los campos de `CENTESIMAS` y las fracciones de `mat` van a pasos de 0,01; `T`, a medio kelvin. Una calzada que
+ * queda en 0 deja de ser calzada (como en la proyección). Pura e idempotente; devuelve la misma tesela si ya está.
+ * Sin ella, un chunk vivo reemite sus 256 teselas en cada fotograma por cambios en la decimoséptima cifra.
+ */
+export function cuantizarTeselaCinta(tesela: Tile): Tile {
+  let r: Tile | undefined;
+  for (const campo of CENTESIMAS) {
+    const valor = tesela[campo];
+    if (typeof valor !== 'number') continue;
+    const q = centesima(valor);
+    if (q === valor) continue;
+    r ??= { ...tesela };
+    if (campo === 'paved' && q <= 0) delete r.paved;
+    else r[campo] = q;
+  }
+  if (typeof tesela.T === 'number') {
+    const q = Math.round(tesela.T * 2) / 2 || 0;
+    if (q !== tesela.T) (r ??= { ...tesela }).T = q;
+  }
+  const mat = tesela.mat;
+  if (mat?.some(([, f]) => centesima(f) !== f)) (r ??= { ...tesela }).mat = mat.map(([id, f]) => [id, centesima(f)]);
+  return r ?? tesela;
+}
+
 /** La tesela tal como la graba cada nivel; L3 y L4 no graban teselas. */
 export function reducirTesela(nivel: Nivel, tesela: Tile): Tile | undefined {
   if (nivel === 0) return tesela;

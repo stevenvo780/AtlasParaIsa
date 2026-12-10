@@ -6,7 +6,6 @@ import { existsSync } from 'node:fs';
 import { BoundedCache, classifyRenderer } from '../src/client/gpu-terrain.js';
 import { animalPose, daylightAt, newEventAccents, VISUAL_BUDGET } from '../src/client/visual-state.js';
 import type { WorldView } from '../src/shared/types.js';
-import { technologyPane } from '../src/client/technology-art.js';
 import type { TechnologyView } from '../src/shared/technology.js';
 
 test('visual time presents received daylight continuously and never makes an idle animal walk', () => {
@@ -39,16 +38,7 @@ test('event accents acknowledge only newly received located simulation facts and
   assert.equal(newEventAccents(previous,burst,1000).length,VISUAL_BUDGET.events);
 });
 
-test('technology notebook escapes recipe text and bounds expanded history', () => {
-  const technology = {dynamics:{recipes:30,products:1,toolUses:2,generations:3,importedMass:1000,productMass:900,residueMass:100,massError:0,attempts:2,failures:0},recipes:Array.from({length:30},(_,i)=>({id:`recipe-${i}`,name:'<img src=x onerror=alert(1)>',generation:1,program:{inputs:[{source:'raw',material:'wood',mass:1000}],steps:[{op:'form',intensity:.5}]},capacities:{cutting:.5},manufactured:1,uses:2,utility:.2,parents:['<script>bad</script>']}))} as unknown as TechnologyView;
-  const html = technologyPane(technology);
-  assert.ok(!html.includes('<img ') && !html.includes('<script>'));
-  assert.ok(html.includes('&lt;img ') && html.includes('&lt;script&gt;'));
-  assert.equal((html.match(/class="person-detail technology-recipe"/g) ?? []).length,20);
-  assert.ok(html.includes('Se muestran 20 procedimientos de esta vista'));
-  assert.ok(!html.includes('NaN') && !html.includes('Infinity'));
-  assert.match(technologyPane(),/Todavía no se recibieron/,'absent projection stays explicitly absent');
-});
+// V34: «technology notebook escapes recipe text…» probaba `technologyPane` (cuaderno legado de procedimientos), borrado de Oficios.
 
 test('render cache evicts least-recently-used rasters and releases replaced and destroyed resources once', () => {
   const released: string[] = [];

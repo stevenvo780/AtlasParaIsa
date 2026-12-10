@@ -46,13 +46,19 @@ export function cupoDeNacimientos(ley: Ley): string {
 
 /** Mundo › Vida › Nacimientos: la escalera causal, la curva y la ley en claro. */
 export function seccionNacimientos(view: WorldView): string {
-  const natalidad = view.performance?.natalidad, censo = censoDe(view);
+  const natalidad = view.performance?.natalidad, censo = censoDe(view), v23 = esMundoV23(view);
   const pasos: string[] = [];
-  const adultos = censo ? number(censo.lifeStage.adult) : '—';
-  pasos.push(`<li data-natality-step="edad"><strong>En edad de criar: ${adultos}</strong><span>Vecinos entre la madurez y la vejez, en todo el mundo.</span></li>`);
+  // Sin censo no hay cifra que dar: un paso sin dato se omite, no se dibuja con «—».
+  if (censo) pasos.push(`<li data-natality-step="edad" data-fuente="world.stats.census.lifeStage.adult"><strong>En edad de criar: ${number(censo.lifeStage.adult)}</strong><span>Vecinos entre la madurez y la vejez, en todo el mundo.</span></li>`);
   if (natalidad) {
     pasos.push(`<li data-natality-step="fertiles"><strong>Fértiles ahora: ${number(natalidad.fertiles)}</strong><span>Con el cuerpo listo (salud, hambre, sed, energía y descanso) y fuera del descanso tras su última cría.</span></li>`);
     pasos.push(`<li data-natality-step="intencion"><strong>Buscando a su pareja: ${number(natalidad.cortejando)} · preparando reservas: ${number(natalidad.preparando)} · reuniéndose para criar: ${number(natalidad.reuniendose)}</strong><span>Lo que hacen ahora por una posible crianza, leído de su intención.</span></li>`);
+  } else if (v23) {
+    // V23: la fertilidad sale de la reserva de cada cuerpo; el servidor no publica (ni publicará) un conteo global de «fértiles».
+    // Lo que sí hay son los nacimientos acumulados del mundo y, abajo, los cuerpos de esta vista.
+    const nacidos = view.stats?.totals.births;
+    pasos.push(`<li data-natality-step="reserva-v23"><strong>La fertilidad sale de la reserva de cada cuerpo</strong><span>En este mundo no hay un conteo global de «fértiles»: cada quien concibe si tiene energía almacenada para pagar la gestación.</span></li>`);
+    if (Number.isFinite(nacidos)) pasos.push(`<li data-natality-step="nacidos" data-fuente="world.stats.totals.births" data-vivo="true"><strong>Nacimientos acumulados: ${number(nacidos)}</strong><span>Desde que empezó el mundo.</span></li>`);
   } else pasos.push('<li data-natality-step="sin-dato"><span>El servidor todavía no envió el resumen de fertilidad.</span></li>');
   const serie = nacimientosPorIntervalo(view.stats?.history ?? []);
   const enVentana = serie.reduce((sum, point) => sum + point.value, 0);
@@ -64,8 +70,8 @@ export function seccionNacimientos(view: WorldView): string {
     + `${ley.radioCortejo > 0 ? ` Quien es fértil puede ir a buscar a su pareja hasta ${number(ley.radioCortejo)} casillas.` : ''}`
     + `${cupoDeNacimientos(ley)} Hambre, sed y descanso urgentes siguen pasando primero.`
     + (esMundoV23(view) ? ` ${leyPagadaTexto(ley, view)}` : '')
-    : 'La ley de natalidad de este mundo no llegó con este estado.';
-  return `<section class="stats-section" data-natality><div class="stats-section-heading"><h3>Nacimientos</h3><span>${natalidad ? `medido en el paso ${esc(number(natalidad.tick))}` : 'sin resumen'}</span></div><ol class="natality-ladder">${pasos.join('')}</ol>${sparkline(serie, `Nacimientos por intervalo · ${number(enVentana)} en la ventana`, 'nacimientos')}<details class="person-detail" data-detail="natality-law"><summary>La ley en claro</summary><p>${leyTexto}</p></details></section>${seccionReservaV23(view)}`;
+    : v23 ? leyPagadaTexto(undefined, view) : 'La ley de natalidad de este mundo no llegó con este estado.';
+  return `<section class="stats-section" data-natality><div class="stats-section-heading"><h3>Nacimientos</h3><span>${natalidad ? `medido en el paso ${esc(number(natalidad.tick))}` : v23 ? 'natalidad por reserva' : 'sin resumen'}</span></div><ol class="natality-ladder">${pasos.join('')}</ol>${sparkline(serie, `Nacimientos por intervalo · ${number(enVentana)} en la ventana`, 'nacimientos')}<details class="person-detail" data-detail="natality-law"><summary>La ley en claro</summary><p>${leyTexto}</p></details></section>${seccionReservaV23(view)}`;
 }
 
 /** Nota bajo «Qué están haciendo»: de los que se acercan, cuántos lo hacen por una crianza. */
@@ -147,5 +153,5 @@ export function seccionReservaV23(view: WorldView): string {
   const c = cuerposDeCriar(view.people);
   if (!c.conCuerpo) return '<section class="stats-section" data-natality-reserva="sin-dato"><div class="stats-section-heading"><h3>Reserva y gestación</h3><span>sin dato</span></div><p class="stats-note">Esta vista no trae cuerpos de átomos: no se puede decir quién puede pagar una gestación.</p></section>';
   const reserva = c.reservaAdultos === null ? '<em class="sin-dato">sin dato</em>' : `${number(c.reservaAdultos * 100)} %`;
-  return `<section class="stats-section" data-natality-reserva="ok"><div class="stats-section-heading"><h3>Reserva y gestación</h3><span>${esc(number(c.conCuerpo))} cuerpos en esta vista</span></div><div class="stats-facts"><span data-reserva-adultos>Reserva media de los adultos<strong>${reserva}</strong></span><span data-reserva-pocos>Adultos con menos de la mitad<strong>${esc(number(c.adultosConPocaReserva))} de ${esc(number(c.adultos))}</strong></span><span data-gestando>Gestando ahora<strong>${esc(number(c.gestando))}</strong></span><span data-crias>Crías con cuidadores<strong>${esc(number(c.crias))}</strong></span></div><p class="stats-note">Solo cuenta a las personas de la cámara con dato de cuerpo; el resto del mundo no se supone.</p></section>`;
+  return `<section class="stats-section" data-natality-reserva="ok"><div class="stats-section-heading"><h3>Reserva y gestación</h3><span>${esc(number(c.conCuerpo))} cuerpos en esta vista</span></div><div class="stats-facts"><span data-reserva-adultos data-fuente="world.people.cuerpoVisto.reserva" data-vivo="true">Reserva media de los adultos<strong>${reserva}</strong></span><span data-reserva-pocos data-fuente="world.people.cuerpoVisto.reserva" data-vivo="true">Adultos con menos de la mitad<strong>${esc(number(c.adultosConPocaReserva))} de ${esc(number(c.adultos))}</strong></span><span data-gestando data-fuente="world.people.cuerpoVisto.embrion" data-vivo="true"${c.gestando === 0 ? ' data-cero-legitimo="true"' : ''}>Gestando ahora<strong>${esc(number(c.gestando))}</strong></span><span data-crias data-fuente="world.people.crianza" data-vivo="true"${c.crias === 0 ? ' data-cero-legitimo="true"' : ''}>Crías con cuidadores<strong>${esc(number(c.crias))}</strong></span></div><p class="stats-note">Solo cuenta a las personas de la cámara con dato de cuerpo; el resto del mundo no se supone.</p></section>`;
 }

@@ -90,14 +90,17 @@ test('Móvil, tablet y escritorio: HUD, Vidas, minimapa y salud', { timeout: 120
       const panel = page.locator('[data-panel-salud]');
       await expect(panel).toContainText('En marcha');
       await expect(panel).toContainText('4.321');
-      await expect(panel).toContainText('6,1');
+      // V34: los pasos por segundo los da «Motor» una sola vez; «Salud del servidor» ya no los repite.
+      await expect(panel).not.toContainText('Pasos por segundo');
+      await expect(page.locator('#stats-content [data-motor-hz]')).toContainText('6,1');
       await expect(panel).toContainText('GPU 0');
       const tabs = await page.locator('[data-stats]').evaluateAll(buttons => buttons.map(b => { const r = b.getBoundingClientRect(); const style = getComputedStyle(b); return { text: b.textContent, h: r.height, w: r.width, wrap: style.whiteSpace }; }));
       assert.ok(tabs.every(tab => tab.wrap === 'nowrap' && tab.h >= 44 && tab.w >= 44), `pestañas sin partir palabras y ≥44 px: ${JSON.stringify(tabs)}`);
       const content = page.locator('#stats-content');
       await expect(content.locator('[data-p95]')).toContainText('53,6 ms');
-      await expect(content.locator('[data-rhythm]')).toContainText('6,1 pasos/s');
-      await expect(content.locator('[data-rhythm]')).toContainText('Más lento de lo pedido');
+      // V34: la tarjeta «Ritmo real» duplicaba los Hz de «Motor»; el aviso de ritmo lento vive en la luz del motor.
+      await expect(content.locator('[data-rhythm]')).toHaveCount(0);
+      await expect(content.locator('.motor-luz')).toContainText('pedidos');
       await expect(content).toContainText('Instantánea guardada en disco');
       salud = { ...salud, estado: 'parado', ticksPorSegundo: 0, gpu: [{ dispositivo: 0, estado: 'cpu' }], recargas: 2 };
       await expect(chip).toHaveText('Servidor · parado');

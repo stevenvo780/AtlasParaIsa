@@ -169,8 +169,10 @@ test('life renders global census, exact species means and only active whisper co
 test('land uses received infrastructure, honest water sentinel, and global or visible structure catalogues', () => {
   const w = rich(), html = renderMundoDeepStats(w, 'land', directory(w));
   clean(html);
-  for (const [label, value] of [['Calzadas pavimentadas', '20'], ['Senderos', '40'], ['Cultivos', '30'], ['Salones poliominó', '5'],
-    ['Sinergias entre obras', '7'], ['Regiones descubiertas', '400'], ['Regiones activas', '25']]) card(html, label, value);
+  // V34: `Calzadas pavimentadas` (pavedTiles) y `Sinergias entre obras` (synergyLinks) no existen en V23 y se borraron del panel.
+  for (const [label, value] of [['Senderos', '40'], ['Cultivos', '30'], ['Salones poliominó', '5'],
+    ['Regiones descubiertas', '400'], ['Regiones activas', '25']]) card(html, label, value);
+  assert.doesNotMatch(html, /Calzadas pavimentadas|Sinergias entre obras|Nivel de horno/);
   fact(html, 'Agua dulce', '12,5'); fact(html, 'Distancia media al agua potable', '2,75 celdas');
   fact(html, 'Regiones sin agua', '25%'); fact(html, 'Celdas con comida', '60%'); fact(html, 'Gini de recursos por región', '0,321');
   fact(html, 'Celdas', '6'); fact(html, 'Condición', '94%'); assert.match(html, /background:#12345678/);
@@ -180,7 +182,8 @@ test('land uses received infrastructure, honest water sentinel, and global or vi
   w.stats!.distanciaMediaAgua = -1;
   fact(renderMundoDeepStats(w, 'land'), 'Distancia media al agua potable', 'Sin fuente potable en las celdas cargadas');
   delete w.stats!.distanciaMediaAgua;
-  fact(renderMundoDeepStats(w, 'land'), 'Distancia media al agua potable', '—');
+  // V34: una medida que el servidor no envió no se dibuja como «—».
+  assert.doesNotMatch(renderMundoDeepStats(w, 'land'), /Distancia media al agua potable/);
 });
 
 test('community comparison ranks by global members, computes age and ratios, and preserves unknown culture', () => {
@@ -199,57 +202,47 @@ test('community comparison ranks by global members, computes age and ratios, and
   d.communities[0].disputes = 0; fact(renderMundoDeepStats(w, 'communities', d), 'Cooperación / disputa', '—');
 });
 
-test('chemistry renders eight ranked swatches, all six elements and seven properties, craft and observed flux', () => {
+// V34: «chemistry renders eight ranked swatches…» ejercitaba la «Química algebraica universal», las «Herramientas forjadas» y el «Flujo de
+// recetas y organización» de Oficios: contadores de `world.chemistry`/`technology.dynamics`/`organization`, que V23 ya no tiene.
+// Su sustituto (Oficios sobre `tecnicaMundo`) se prueba en tests/v34-ui-datos.test.ts.
+test('technology (Oficios) keeps only craft focuses and the V23 generation split; no legacy chemistry or dynamics counters', () => {
   const w = rich(), html = renderMundoDeepStats(w, 'technology', directory(w));
   clean(html);
-  card(html, 'Fórmulas descubiertas', '99'); card(html, 'Lotes activos', '34'); card(html, 'Mayor nivel de horno', 'T2 horno');
-  for (const label of ['Molienda', 'Lavado', 'Cocción', 'Mezcla']) assert.ok(html.includes(label));
-  assert.equal((html.match(/data-formula=/g) ?? []).length, 8);
-  assert.ok(html.indexOf('Fórmula 9') < html.indexOf('Fórmula 8'));
-  assert.doesNotMatch(html, /data-formula="formula-[01]"/); assert.match(html, /background:#c0ffee/);
-  const f = html.slice(html.indexOf('data-formula="formula-9"'), html.indexOf('data-formula="formula-8"'));
-  fact(f, 'Fase térmica', 'Fundido'); fact(f, 'Usos', '10');
-  for (const [label, value] of [['C', '10%'], ['Si', '20%'], ['Ca', '30%'], ['Fe', '15%'], ['S', '5%'], ['H', '20%'],
-    ['Dureza', '91%'], ['Tenacidad', '82%'], ['Sellado', '73%'], ['Aislamiento', '64%'], ['Combustible', '55%'], ['Fertilidad', '46%'], ['Ligereza', '37%']]) fact(f, label, value);
-  card(html, 'Objetos químicos con tinte recibido', '2'); card(html, 'Recetas registradas', '27'); card(html, 'Productos fabricados', '58');
+  assert.doesNotMatch(html, /Química algebraica|Fórmulas descubiertas|Recetas registradas|Productos fabricados|Flujo de recetas|data-formula=/);
   assert.match(html, /Cerámica/); assert.match(html, /Persona p/);
-  fact(html, 'Ejecuciones observadas', '12'); fact(html, 'Ejecuciones exitosas', '10');
-  assert.match(html, /Proceso alfa/); assert.match(html, /0,0125/); assert.match(html, /ejecuciones\/paso/);
+  assert.doesNotMatch(html, /<strong[^>]*>—<\/strong>/);
+  w.tecnicaMundo = { tick: 4800, recetasRecordadas: 3, conRecetas: 2, procesosEnCurso: 0, intentos: 9, porGeneracion: [[0, 2], [1, 1]] };
+  assert.match(renderMundoDeepStats(w, 'technology'), /Generación 1/);
 });
 
-test('performance exposes measured hardware statistics and last-step phases in descending order', () => {
-  const html = renderMundoDeepStats(rich(), 'performance');
-  clean(html);
-  for (const [label, value] of [['Frecuencia real', '81,63 Hz'], ['Frecuencia objetivo', '100 Hz'], ['Paso actual', '12,25 ms'],
-    ['p95', '18 ms'], ['Ocupación de workers', '75%'], ['Fracción serial real', '25%'], ['Tiempo paralelo', '8,1 ms'], ['Tiempo de barrera', '0,15 ms'],
-    ['Clon', '0,9 ms'], ['Simulación', '10,25 ms'], ['Guardado', '1,1 ms'], ['Proyección', '0,6 ms'],
-    ['Memoria RSS', '321,5 MiB'], ['Instantánea', '4 KiB'], ['Teselas activas', '6.400']]) card(html, label, value);
-  const phases = html.slice(html.indexOf('Desglose por fase'));
-  assert.match(phases, /Desglose por fase \(último paso, ms\)/);
-  assert.match(phases, /0,123456789/);
-  assert.ok(phases.indexOf('personas') < phases.indexOf('fauna'));
-  assert.ok(phases.indexOf('fauna') < phases.indexOf('ecologia'));
-  assert.ok(phases.indexOf('ecologia') < phases.indexOf('save'));
-  assert.match(phases, /width:100\.0000%/);
+// V34: «performance exposes measured hardware statistics…» probaba el bloque «Motor y paralelismo de hardware» (13 claves en inglés, ocupación
+// 0 %, fracción serial 100 %, barrera 0 ms, copias de Hz/p95/RSS) y el desglose de 13 fases. Cada medida vive ahora una sola vez en Rendimiento
+// (tests/v34-ui-datos.test.ts); la pestaña profunda ya no dibuja nada.
+test('performance deep stats are gone: the tab renders no duplicated or zeroed hardware blocks', () => {
+  assert.equal(renderMundoDeepStats(rich(), 'performance'), '');
 });
 
 test('all five tabs handle empty/legacy data with explicit unknowns, without fabricated measurements', () => {
   const w = legacy();
   for (const tab of tabs) for (const d of [undefined, null]) {
     const html = renderMundoDeepStats(w, tab, d);
-    clean(html); assert.match(html, /—/); assert.match(html, /stats-section-heading/);
+    clean(html);
+    // V34: Rendimiento no dibuja nada aquí y Oficios/Paisaje no pintan «—» por campos que V23 no manda.
+    if (tab !== 'performance') assert.match(html, /stats-section-heading/);
+    if (tab === 'life' || tab === 'communities') assert.match(html, /—/);
   }
   const life = renderMundoDeepStats(w, 'life');
-  card(life, 'Vivos', '0'); card(life, 'Latentes', '—'); card(life, 'Nacimientos', '—');
+  card(life, 'Vivos', '0'); card(life, 'Nacimientos', '—');
+  assert.match(life, /Cargando el registro de mensajes divinos/, 'V34: sin registro recibido se dice «cargando», no cuatro guiones');
+  assert.doesNotMatch(life, /<span>Latentes<\/span><strong>—<\/strong>/);
   assert.match(life, /Todavía no llegaron animales con morfología/);
   assert.doesNotMatch(life, /Pelaje medio|Defensa media/);
   fact(life, 'Cuidados no letales en vista', '—');
   w.animals = [animal('old', { morphology: undefined, habituation: undefined, tends: undefined })];
   const oldAnimals = renderMundoDeepStats(w, 'life');
   fact(oldAnimals, 'Habituados / mansos en vista (≥ 0,45)', '—'); fact(oldAnimals, 'Cuidados no letales en vista', '—');
-  const tech = renderMundoDeepStats(w, 'technology');
-  assert.match(tech, /Química no recibida/); card(tech, 'Fórmulas descubiertas', '—'); card(tech, 'Objetos químicos con tinte recibido', '—');
-  card(renderMundoDeepStats(w, 'performance'), 'Paso actual', '—');
+  assert.doesNotMatch(renderMundoDeepStats(w, 'technology'), /Química|Fórmulas descubiertas|Objetos químicos/);
+  assert.equal(renderMundoDeepStats(w, 'performance'), '');
 });
 
 test('known empty collections and real zeros stay distinguishable from missing telemetry', () => {
@@ -258,21 +251,10 @@ test('known empty collections and real zeros stay distinguishable from missing t
   const life = renderMundoDeepStats(w, 'life'); card(life, 'Latentes', '0'); fact(life, 'Cuidados no letales en vista', '0');
   card(renderMundoDeepStats(w, 'communities'), 'Cooperaciones agregadas', '0');
   assert.match(renderMundoDeepStats(w, 'land'), /No hay grandes obras identificables/);
-  const full = rich(); full.chemistry!.formulas = []; full.chemistry!.totalFormulas = 0;
-  full.chemistry!.maxTemperatureTier = 0; full.chemistry!.byOperator = { grind: 0, wash: 0, heat: 0, bind: 0 };
-  const tech = renderMundoDeepStats(full, 'technology');
-  card(tech, 'Fórmulas descubiertas', '0'); card(tech, 'Mayor nivel de horno', 'T0 frío');
-  assert.match(tech, /width:0\.0000%/);
+  // V34: los ceros de química (`Fórmulas descubiertas 0`, `T0 frío`) se borraron con la «Química algebraica universal».
 });
 
-test('partial chemistry keeps absent V23 properties unknown and handles every kiln tier', () => {
-  const w = rich(); w.chemistry!.formulas = [formula()];
-  delete w.chemistry!.formulas[0].properties.fertility; delete w.chemistry!.formulas[0].properties.lightness;
-  const html = renderMundoDeepStats(w, 'technology');
-  fact(html, 'Fertilidad', '—'); fact(html, 'Ligereza', '—');
-  w.chemistry!.maxTemperatureTier = 1;
-  card(renderMundoDeepStats(w, 'technology'), 'Mayor nivel de horno', 'T1 hoguera');
-});
+// V34: «partial chemistry keeps absent V23 properties unknown…» probaba las fórmulas y niveles de horno de la química algebraica (borrada).
 
 test('legacy member counts, unknown affiliation and missing footprint do not invent global facts', () => {
   const w = rich(); delete w.communities![0].memberCount;
@@ -307,16 +289,13 @@ test('reduced tape frames compact missing statistics and retain recorded counts'
 const attack = `<img src=x onerror="alert('x')">&</script><script>alert(1)</script>`;
 const escapedAttack = '&lt;img src=x onerror=&quot;alert(&#39;x&#39;)&quot;&gt;&amp;&lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;';
 
-test('XSS is escaped in formula names/IDs, person names, craft focuses, causes and organization IDs', () => {
+test('XSS is escaped in person names, craft focuses and death causes', () => {
   const w = rich();
-  w.chemistry!.formulas = [{ ...formula(), id: attack, name: attack, properties: { ...formula().properties, colorHex: `#abc\" onmouseover=\"alert(1)` } }];
   w.people[0].name = attack; w.people[0].craftFocus = attack;
-  w.demography!.causes = { [attack]: 3 }; w.organization!.processes[0].id = attack;
+  w.demography!.causes = { [attack]: 3 };
   const html = renderMundoDeepStats(w, 'technology');
   clean(html); assert.ok(html.includes(escapedAttack));
-  assert.ok(html.includes(`data-formula="${escapedAttack}"`));
   assert.ok(html.includes(`>${escapedAttack}</button>`), 'person name is escaped in a real rendered link');
-  assert.match(html, /background:#7a8c67/); assert.doesNotMatch(html, /onmouseover/);
   const life = renderMundoDeepStats(w, 'life'); clean(life); assert.ok(life.includes(escapedAttack));
 });
 
@@ -337,18 +316,8 @@ test('XSS is escaped in whisper texts, names and IDs, community names and direct
   }
 });
 
-test('hex validation rejects CSS/attribute escapes and permits only the specified hex pattern', () => {
-  const w = rich(); w.chemistry!.formulas = [formula()];
-  for (const color of ['red', '#ab', '#abcdefghi', '#abc;position:fixed', '#abc" onclick="bad', '#abc\n', 'url(javascript:alert(1))', attack]) {
-    w.chemistry!.formulas[0].properties.colorHex = color;
-    const html = renderMundoDeepStats(w, 'technology'); clean(html);
-    assert.match(html, /background:#7a8c67/); assert.doesNotMatch(html, /background:#abc[;"\n]/);
-  }
-  for (const color of ['#abc', '#AbCd', '#abcde', '#C0ffEE', '#1234567', '#12345678']) {
-    w.chemistry!.formulas[0].properties.colorHex = color;
-    assert.ok(renderMundoDeepStats(w, 'technology').includes(`background:${color}"`));
-  }
-});
+// V34: «hex validation rejects CSS/attribute escapes…» recorría `formulas[].properties.colorHex`; el mismo filtro (`swatch`) sigue cubierto por el
+// test de XSS de comunidades y estructuras de abajo (`background:#7a8c67` ante un color malicioso).
 
 test('all tabs and summary leave received world and directory unchanged', () => {
   const w = rich(), d = directory(w), before = structuredClone({ w, d });

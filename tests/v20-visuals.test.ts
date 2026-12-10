@@ -10,7 +10,7 @@ import {
 } from '../src/client/structure-art.js';
 import { structureCard } from '../src/client/inspector-view.js';
 import {
-  elementBadges, elementBar, renderChemistryTelemetry, renderLandTelemetry, renderPersonTelemetry, renderRoadsAndChemistryRollup, renderTelemetry,
+  elementBadges, elementBar, renderLandTelemetry, renderPersonTelemetry, renderRoadsAndBuildingsRollup, renderTelemetry,
   renderTileTelemetry, roadEffortRelief, roadState, telemetryKpis,
 } from '../src/client/telemetry-hud.js';
 import { capasDeCalor, dibujarCalor, leyendaEnRango, rangoRecibido, valorCrudo, type VistaCalor } from '../src/client/calor.js';
@@ -313,16 +313,9 @@ const worldFixture = (extra: Partial<WorldView> = {}): WorldView => ({ version: 
   tiles: [tile({ x: 3, y: 4, biome: 'mountain', feature: 'rock', traffic: .5, paved: .8 }), tile({ x: 4, y: 4, traffic: .3 }), tile({ x: 5, y: 4 })],
   people: [], animals: [], structures: [rich()], places: [], memories: [], events: [], stats: statsFixture({ pavedTiles: 12, polyominoStructures: 3, synergyLinks: 5, chemicalFormulas: 14 }), chemistry: chemistry(), ...extra } as unknown as WorldView);
 
-test('renderChemistryTelemetry: resumen, operadores y tarjetas de fórmulas con barra de 6 elementos', () => {
-  const html = renderChemistryTelemetry(chemistry());
-  assert.match(html, /data-chemistry/);
-  for (const text of ['Fórmulas', '>14<', 'Lotes activos', '>9<', 'T2 · horno', 'Operador · moler', '>5<', 'Operador · lavar', 'Operador · calentar', 'Operador · unir']) assert.ok(html.includes(text), text);
-  assert.match(html, /data-formula="f1"[\s\S]*background:#b5532e[\s\S]*Ladrillo cocido[\s\S]*>cocido<[\s\S]*>T2<[\s\S]*>calentar</);
-  assert.equal((html.match(/data-element="(C|Si|Ca|Fe|S|H)" style="flex/g) ?? []).length, 6, 'seis tramos');
-  for (const label of ['Dureza', 'Tenacidad', 'Sellado', 'Aislamiento', 'Combustible']) assert.ok(html.includes(`aria-label="${label}"`), label);
-  assert.ok(html.includes('Se muestran 1 de 14 fórmulas'));
-  assert.equal(renderChemistryTelemetry(undefined), '');
-  assert.ok(renderChemistryTelemetry({ ...chemistry(), formulas: [], totalFormulas: 0 }).includes('Todavía nadie ha descubierto una fórmula'));
+// V34: `renderChemistryTelemetry` («Química emergente»: fórmulas, lotes, operadores) se borró de Oficios: `world.chemistry` no existe en V23.
+// Se conserva la comprobación de `elementBar`, que sigue usándose en las fichas de lotes.
+test('elementBar: una composición vacía no rompe', () => {
   const bar = elementBar({ C: 0, Si: 0, Ca: 0, Fe: 0, S: 0, H: 0 } satisfies ElementVector);
   assert.ok(bar.includes('element-bar'), 'una composición vacía no rompe');
 });
@@ -369,22 +362,23 @@ test('Ahora de la persona muestra los compuestos que lleva', () => {
   assert.ok(!renderPersonTelemetry({ ...person, compounds: [] }).includes('data-person-compounds'));
 });
 
-test('Mundo › Paisaje suma calzadas, poliominós, sinergias y compuestos de las bodegas de esta vista', () => {
+test('Mundo › Paisaje suma poliominós y compuestos de las bodegas de esta vista, sin los campos que V23 no manda', () => {
   const world = worldFixture();
-  const rollup = renderRoadsAndChemistryRollup(world);
-  for (const text of ['Calzadas empedradas', '>12<', 'Edificios poliominó', '>3<', 'Enlaces de sinergia', '>5<', 'Fórmulas descubiertas', '>14<', 'Compuestos en bodegas de esta vista', '6 lotes']) assert.ok(rollup.includes(text), text);
+  const rollup = renderRoadsAndBuildingsRollup(world);
+  for (const text of ['Edificios poliominó', '>3<', 'Compuestos en bodegas de esta vista', '6 lotes']) assert.ok(rollup.includes(text), text);
+  // V34: `pavedTiles`, `synergyLinks` y `chemicalFormulas` no existen en V23: no se dibujan aunque un fixture antiguo los traiga.
+  for (const muerto of ['Calzadas empedradas', 'Enlaces de sinergia', 'Fórmulas descubiertas']) assert.ok(!rollup.includes(muerto), muerto);
   assert.ok(renderLandTelemetry(world).includes('Compuestos en bodegas de esta vista'), 'forma parte de la pestaña Paisaje');
-  const sparse = renderRoadsAndChemistryRollup(worldFixture({ stats: statsFixture(), chemistry: undefined, structures: [] }));
-  assert.ok(sparse.includes('—'), 'lo que el servidor no proyecta se muestra como —, no como cero');
+  const sparse = renderRoadsAndBuildingsRollup(worldFixture({ stats: statsFixture(), chemistry: undefined, structures: [] }));
+  assert.ok(!sparse.includes('<strong>—</strong>'), 'lo que el servidor no proyecta no se dibuja como —');
 });
 
-test('KPIs del HUD: Paisaje y Oficios enseñan calzadas y fórmulas solo si hay y las detallan en el tooltip', () => {
+test('KPIs del HUD: Paisaje y Oficios ya no abultan la barra con calzadas ni fórmulas heredadas', () => {
+  // V34: antes «12 calz.» y «14 fórm.»; ambos campos (`pavedTiles`, `chemicalFormulas`) no existen en V23.
   const world = worldFixture(), kpis = telemetryKpis(world), land = kpis.find(k => k.nav === 'land')!, tech = kpis.find(k => k.nav === 'technology')!;
-  assert.ok(land.value.includes('12 calz.') && land.detail.includes('12 calzadas empedradas') && land.detail.includes('3 edificios poliominó'));
-  assert.ok(tech.value.includes('14 fórm.') && tech.detail.includes('14 fórmulas químicas emergentes'));
-  const quiet = telemetryKpis(worldFixture({ stats: statsFixture({ pavedTiles: 0, chemicalFormulas: 0 }) }));
-  assert.ok(!quiet.find(k => k.nav === 'land')!.value.includes('calz.') && !quiet.find(k => k.nav === 'technology')!.value.includes('fórm.'), 'en cero no abulta la barra');
-  assert.ok(renderTelemetry(world).includes('12 calz.'));
+  assert.ok(!land.value.includes('calz.') && !land.detail.includes('calzadas empedradas') && land.detail.includes('3 edificios poliominó'));
+  assert.ok(!tech.value.includes('fórm.') && !tech.detail.includes('fórmulas químicas emergentes'));
+  assert.ok(!renderTelemetry(world).includes('12 calz.'));
 });
 
 test('capa de calor «caminos»: tráfico y empedrado dibujan la red de caminos y aparece en el selector', () => {

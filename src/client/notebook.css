@@ -63,7 +63,6 @@
 .person-detail > p, .blueprint-card > p, .blueprint-card > small, .component-list li { font-size: 12px; color: #5e7052; line-height: 1.7; }
 .person-detail h4 { font-size: 11px; }
 .section-title { font-family: var(--serif); font-size: 21px; font-weight: 400; color: var(--ink); margin: 4px 0 16px; }
-.material-pouch { font-size: 12px; gap: 8px; }
 .food-reserve { font-size: 11px; padding: 12px; }
 .food-reserve p { font-size: 10px; }
 .skill-row, .trait-list > span, .lineage-absent, .gene-chips > span { font-size: 11px; }

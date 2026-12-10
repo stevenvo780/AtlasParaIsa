@@ -323,6 +323,10 @@
   #game.consola-max #stats-content[data-stats-tab="performance"] > :is(.stats-scope, .stats-note, .stats-empty, h3.detail-subtitle, .consola-ancho) { grid-column: 1 / -1; }
   #game.consola-max #stats-content[data-stats-tab="performance"] > .consola-doble { grid-column: span 2; }
   #game.consola-max #stats-content[data-stats-tab="performance"] > .stats-section { margin-top: 12px; min-width: 0; }
+  /* V34: «Motor» (una sola sección) ocupa dos columnas y se parte por dentro en ritmo | hilos y GPU; las medidas del servidor, la cinta y el
+     navegador se apilan en la tercera (`.stats-columna`, hijo directo). Por debajo de 900 px todo va en una columna. */
+  #game.consola-max #stats-content[data-stats-tab="performance"] > .stats-columna { min-width: 0; }
+  #game.consola-max #stats-content[data-stats-tab="performance"] > .stats-columna > .stats-section:first-child { margin-top: 12px; }
   #game.consola-max #panel-salud { margin: 0 0 6px; }
   #game.consola-max #panel-salud [data-panel-salud] { margin-top: 0; }
   #game.consola-max #panel-salud .stats-facts { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 18px; }
@@ -352,9 +356,13 @@
 }
 @media (min-width: 900px) {
   #game.consola-max #stats-content[data-stats-tab="performance"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #game.consola-max #stats-content[data-stats-tab="performance"] > .motor-doble { grid-column: 1 / -1; }
+  #game.consola-max #stats-content[data-stats-tab="performance"] .motor-columnas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 22px; align-items: start; }
+  #game.consola-max #stats-content[data-stats-tab="performance"] .motor-col { min-width: 0; }
 }
 @media (min-width: 1200px) {
   #game.consola-max #stats-content[data-stats-tab="performance"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #game.consola-max #stats-content[data-stats-tab="performance"] > .motor-doble { grid-column: span 2; }
 }
 @media (min-width: 761px) and (max-width: 900px) {
   #game.consola-max #inhabitant-card[data-columnas="3"] { grid-template-columns: minmax(0, 1fr); }

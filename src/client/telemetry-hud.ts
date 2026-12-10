@@ -8,7 +8,7 @@ import { censoDe } from './censo-view.js';
 import type { WorldDirectoryResponse } from '../shared/worldmap.js';
 import type { EstadoSalud, LuzSalud } from './panel-motor.js';
 import { DIRT_TRAFFIC, PAVED_LEVEL } from './road-geology-art.js';
-import { ELEMENTS, geologyAt, type ChemOperator, type ChemistrySummaryView, type CompoundLot, type ElementSymbol, type ElementVector, type ThermalPhase } from '../shared/chemistry.js';
+import { ELEMENTS, geologyAt, type ChemOperator, type CompoundLot, type ElementSymbol, type ElementVector, type ThermalPhase } from '../shared/chemistry.js';
 
 export type HudNav = 'people' | 'life' | 'communities' | 'animals' | 'land' | 'technology' | 'performance';
 export interface TelemetryKpi { nav: HudNav; label: string; value: string; detail: string; summary?: string; }
@@ -112,9 +112,9 @@ function oficiosKpi(world: WorldView | null, esperaCinta: boolean): TelemetryKpi
   const recipes = world?.technology?.dynamics.recipes;
   const items = world?.technology?.items;
   const forged = forgedToolsCount(items), stats = world?.stats;
-  return { nav, label, value: `${number(recipes)} · ${number(items?.length)} obj.${forged === undefined ? '' : ` · ${forged} forj.`}${count(stats?.chemicalFormulas) > 0 ? ` · ${number(stats?.chemicalFormulas)} fórm.` : ''}`,
-    summary: `Fórmulas químicas ${number(stats?.chemicalFormulas)}`,
-    detail: `${number(recipes)} recetas registradas · ${number(items?.length)} objetos proyectados · ${number(forged)} herramientas químicas forjadas en vista · ${number(stats?.blueprints)} planos${stats?.chemicalFormulas !== undefined ? ` · ${number(stats.chemicalFormulas)} fórmulas químicas emergentes` : ''}. Abrir Mundo › Técnica.` };
+  return { nav, label, value: `${number(recipes)} · ${number(items?.length)} obj.${forged === undefined ? '' : ` · ${forged} forj.`}`,
+    summary: `Planos ${number(stats?.blueprints)}`,
+    detail: `${number(recipes)} recetas registradas · ${number(items?.length)} objetos proyectados · ${number(forged)} herramientas químicas forjadas en vista · ${number(stats?.blueprints)} planos. Abrir Mundo › Técnica.` };
 }
 
 export function telemetryKpis(world: WorldView | null, esperaCinta = false, nivel: Nivel | null = null): TelemetryKpi[] {
@@ -140,9 +140,9 @@ export function telemetryKpis(world: WorldView | null, esperaCinta = false, nive
     { nav: 'animals', label: 'Fauna · depred.', value: `${number(wildlife)} · ${number(predators)} dep.${herds.known ? ` · ${herds.tame} mans. / ${herds.calming} hab.` : ''}`,
       summary: `Rebaños mansos / habituados ≥45%: ${herds.known ? number(herds.tame + herds.calming) : '—'} individuos vivos en vista`,
       detail: `Regiones activas: ${number(wildlife)} animales · ${number(predators)} depredadores (zorros y lobos). En vista: ${herds.known ? `${herds.tame} mansos y ${herds.calming} habituándose (individuos recibidos)` : 'habituación no recibida'}. Abrir Vidas › Fauna.` },
-    { nav: 'land', label: 'Cultivos · planos', value: `${number(stats?.cultivatedTiles)} · ${number(stats?.blueprints)}${count(stats?.pavedTiles) > 0 ? ` · ${number(stats?.pavedTiles)} calz.` : ''}`,
-      summary: `${stats?.structures ? `Obras: ${number(sum(Object.values(stats.structures)))} componentes globales` : `Obras ${number(world?.structures?.length)} en vista`} · poliominós ${number(stats?.polyominoStructures)} · calzadas ${number(stats?.pavedTiles)}`,
-      detail: `${number(stats?.cultivatedTiles)} cultivos en regiones activas · ${number(stats?.blueprints)} planos conocidos · ${number(world?.structures?.length)} obras en esta vista${stats?.pavedTiles !== undefined ? ` · ${number(stats.pavedTiles)} calzadas empedradas` : ''}${stats?.polyominoStructures !== undefined ? ` · ${number(stats.polyominoStructures)} edificios poliominó` : ''}. Abrir Mundo › Paisaje.` },
+    { nav: 'land', label: 'Cultivos · planos', value: `${number(stats?.cultivatedTiles)} · ${number(stats?.blueprints)}`,
+      summary: `${stats?.structures ? `Obras: ${number(sum(Object.values(stats.structures)))} componentes globales` : `Obras ${number(world?.structures?.length)} en vista`} · poliominós ${number(stats?.polyominoStructures)}`,
+      detail: `${number(stats?.cultivatedTiles)} cultivos en regiones activas · ${number(stats?.blueprints)} planos conocidos · ${number(world?.structures?.length)} obras en esta vista${stats?.polyominoStructures !== undefined ? ` · ${number(stats.polyominoStructures)} edificios poliominó` : ''}. Abrir Mundo › Paisaje.` },
     oficiosKpi(world, esperaCinta),
     { nav: 'performance', label: 'Motor · p95 / Hz', value: `${number(runtime?.p95StepMs, 1)} ms · ${number(runtime?.tickHz, 1)} Hz`,
       detail: `Paso p95 ${number(runtime?.p95StepMs, 2)} ms · ${number(runtime?.tickHz, 2)} Hz en el estado recibido. Abrir Mundo › Rendimiento.` },
@@ -156,8 +156,9 @@ export function renderTelemetry(world: WorldView | null): string {
     + `<div class="hud-band">${kpis.filter(kpi => kpi.nav !== 'people').map(boton).join('')}</div>`;
 }
 
-function facts(entries: [string, string | undefined][], ausencia: CausaAusencia = 'no-grabado'): string {
-  return `<div class="telemetry-facts">${entries.map(([label, value]) => `<span>${esc(label)}<strong>${value === undefined ? datoAusente(ausencia, label) : esc(value)}</strong></span>`).join('')}</div>`;
+/** `entries`: [etiqueta, valor, ruta del dato]. Con ruta (V34) el hecho lleva `data-fuente`, y un «0» queda marcado como cero legítimo. */
+function facts(entries: [string, string | undefined, string?][], ausencia: CausaAusencia = 'no-grabado'): string {
+  return `<div class="telemetry-facts">${entries.map(([label, value, fuente]) => `<span${fuente ? ` data-fuente="${esc(fuente)}"${value === '0' ? ' data-cero-legitimo="true"' : ''}` : ''}>${esc(label)}<strong>${value === undefined ? datoAusente(ausencia, label) : esc(value)}</strong></span>`).join('')}</div>`;
 }
 function section(title: string, body: string, scope?: string): string {
   return `<section class="stats-section telemetry-section"><h3 class="section-title">${esc(title)}</h3>${scope ? `<p class="stats-note">${esc(scope)}</p>` : ''}${body}</section>`;
@@ -199,16 +200,35 @@ function isSitePending(site: StructureTelemetry['site']): boolean {
   }
   return ('progress' in site ? (site.progress ?? 0) : 0) < (site.requiredWork ?? 1);
 }
+/** Casillas que ocupa una obra: las celdas reales (V20/V23), una planta antigua, o 1 si solo se sabe que es una obra material de V26. */
+function cellsOf(s: StructureTelemetry): number | undefined {
+  if (s.cells?.length) return s.cells.length;
+  if (s.footprint !== undefined) return footprintArea(s.footprint);
+  return s.faseObra || s.piezas ? 1 : undefined;
+}
+/** Una obra en curso: con `faseObra` (V26) la fase explícita —nunca una ruina—; sin ella, el campo `site` de las obras antiguas. */
+function enCursoDeObra(s: StructureTelemetry): boolean {
+  return s.faseObra ? s.faseObra.terminada === false && !s.faseObra.enRuinas : isSitePending(s.site);
+}
 export function structureRollup(structures?: readonly StructureTelemetry[]) {
   const values = structures ?? [];
   const optionalSum = (key: 'storedWood' | 'storedStone') => values.some(s => finite(s[key])) ? sum(values.map(s => s[key] ?? 0)) : undefined;
   const reserve = values.map(s => s.storedFood ?? s.food).filter(finite);
+  const conFase = values.some(s => s.faseObra !== undefined), conPiezas = values.some(s => s.piezas !== undefined);
+  const conCasillas = values.some(s => cellsOf(s) !== undefined);
   return { total: structures?.length, food: reserve.length || structures?.length === 0 ? sum(reserve) : undefined,
     wood: optionalSum('storedWood'), stone: optionalSum('storedStone'),
-    sites: values.some(s => s.site !== undefined) ? values.filter(s => isSitePending(s.site)).length : undefined,
+    sites: conFase || values.some(s => s.site !== undefined) ? values.filter(enCursoDeObra).length : undefined,
     installed: values.some(s => s.installed !== undefined) ? sum(values.map(s => s.installed?.length ?? 0)) : undefined,
-    multiTile: values.some(s => s.footprint !== undefined) ? values.filter(s => footprintArea(s.footprint) > 1).length : undefined,
-    footprintTiles: values.some(s => s.footprint !== undefined) ? sum(values.map(s => footprintArea(s.footprint))) : undefined };
+    multiTile: conCasillas ? values.filter(s => (cellsOf(s) ?? 1) > 1).length : undefined,
+    footprintTiles: conCasillas ? sum(values.map(s => cellsOf(s) ?? 1)) : undefined,
+    // V23: la fase material de cada obra y las piezas ya colocadas; solo existen si el servidor las mandó.
+    ...(conFase ? {
+      terminadas: values.filter(s => s.faseObra?.terminada === true && !s.faseObra.enRuinas).length,
+      ruinas: values.filter(s => s.faseObra?.enRuinas === true).length,
+      casillasPendientes: sum(values.filter(enCursoDeObra).map(s => s.faseObra?.pendientes.length ?? 0)),
+    } : {}),
+    ...(conPiezas ? { piezas: sum(values.map(s => s.piezas?.length ?? 0)), masaPiezasKg: sum(values.flatMap(s => (s.piezas ?? []).map(l => finite(l.masa) ? l.masa : 0))) } : {}) };
 }
 export function renderLandTelemetry(world: WorldView, nivel: Nivel | null = null): string {
   const cultivationMeasured = (nivel === null || nivel < 2) && world.tiles.length > 0;
@@ -221,10 +241,15 @@ export function renderLandTelemetry(world: WorldView, nivel: Nivel | null = null
   return section('Cultivos por estado en esta vista', facts(Object.entries(stages).map(([key, value]) => [cropLabels[key as CropStage], number(cultivationMeasured ? value : undefined)])),
     !cultivationMeasured ? 'No se recibieron datos de cultivo para esta cámara.' : nivel === 1 ? 'Estimación para las casillas recibidas. La grabación redondea el avance.' : 'Casillas recibidas de esta cámara. Los cultivos se clasifican por su avance.')
     + section('Almacenes y obras en esta vista', facts([
-      ['Obras', number(s.total)], ['Alimento almacenado', number(s.food, 2)], ['Madera almacenada', number(s.wood, 2)], ['Piedra almacenada', number(s.stone, 2)],
-      ['Obras sin terminar', number(s.sites)], ['Tecnología instalada', number(s.installed)], ['Obras de varias casillas', number(s.multiTile)], ['Casillas de huella', number(s.footprintTiles)],
-    ]), 'Existencias y obras según los campos recibidos. — indica un dato ausente.')
-    + renderRoadsAndChemistryRollup(world, nivel)
+      ['Obras', number(s.total), 'world.structures'], ['Alimento almacenado', number(s.food, 2), 'world.structures.food'], ['Madera almacenada', number(s.wood, 2)], ['Piedra almacenada', number(s.stone, 2)],
+      ['Obras en curso', number(s.sites), 'world.structures.faseObra.terminada'], ['Obras terminadas', number('terminadas' in s ? s.terminadas : undefined), 'world.structures.faseObra.terminada'],
+      ['Obras en ruinas', number('ruinas' in s ? s.ruinas : undefined), 'world.structures.faseObra.enRuinas'],
+      ['Casillas aún sin pieza', number('casillasPendientes' in s ? s.casillasPendientes : undefined), 'world.structures.faseObra.pendientes'],
+      ['Piezas de obra colocadas', number('piezas' in s ? s.piezas : undefined), 'world.structures.piezas'], ['Masa de las piezas', 'masaPiezasKg' in s ? `${number(s.masaPiezasKg, 1)} kg` : '—', 'world.structures.piezas.masa'],
+      ['Tecnología instalada', number(s.installed)], ['Obras de varias casillas', number(s.multiTile), 'world.structures.cells'], ['Casillas de huella', number(s.footprintTiles), 'world.structures.cells'],
+      // V34: lo que V23 no manda (madera, piedra o tecnología instalada de las obras antiguas) no se dibuja como «—».
+    ].filter(([, valor]) => valor !== '—') as [string, string, string?][]), 'Existencias y obras según los campos recibidos; el dato que el servidor no manda no se dibuja.')
+    + renderRoadsAndBuildingsRollup(world, nivel)
     + section('Fauna por especie y depredadores', facts([
       ['Herbívoros y otros no depredadores', number(total === undefined || predators === undefined ? undefined : total - predators)], ['Carnívoros · zorros y lobos', number(predators)],
       ...Object.entries(wildlife ?? {}).map(([key, value]): [string, string] => [speciesLabels[key] ?? key, number(value)]),
@@ -375,8 +400,8 @@ function personCompoundsSection(p: PersonView): string {
   return p.compounds?.length ? section('Compuestos que lleva', compoundLotsMarkup(p.compounds, 'data-person-compounds'), 'Lotes químicos que carga ahora: color, fase y masa.') : '';
 }
 
-/** V20 en Mundo › Paisaje: calzadas, edificios poliominó, sinergias y compuestos en las bodegas visibles. */
-export function renderRoadsAndChemistryRollup(world: WorldView, nivel: Nivel | null = null): string {
+/** Mundo › Paisaje: edificios poliominó, sendas y calzadas en vista y compuestos en las bodegas visibles. */
+export function renderRoadsAndBuildingsRollup(world: WorldView, nivel: Nivel | null = null): string {
   const stats = world.stats, structures = world.structures ?? [];
   const stored = structures.flatMap(s => s.storedCompounds ?? []);
   const sinObras = world.structures?.length === 0;
@@ -390,31 +415,16 @@ export function renderRoadsAndChemistryRollup(world: WorldView, nivel: Nivel | n
     if (road === 'trail') trails++;
     if (road === 'paved') paved++;
   }
-  return section('Caminos, edificios y química', facts([
-    ['Calzadas empedradas', number(stats?.pavedTiles)], ['Edificios poliominó', number(stats?.polyominoStructures)], ['Enlaces de sinergia', number(stats?.synergyLinks)],
-    ['Fórmulas descubiertas', number(stats?.chemicalFormulas ?? world.chemistry?.totalFormulas)],
+  // V34: `pavedTiles`, `synergyLinks` y `chemicalFormulas` no existen en V23 (salían siempre «—») y se quitaron.
+  return section('Caminos y edificios', facts([
+    ['Edificios poliominó', number(stats?.polyominoStructures)],
     ['Compuestos en bodegas de esta vista', hasStorage ? `${number(stored.length)} lotes · ${number(sum(stored.map(l => l.mass)), 2)} u.` : '—'],
     ['Sendas y calzadas en vista', roadsMeasured ? `${number(trails)} · ${number(paved)}` : '—'],
     ['Poliominós en vista', number(footprints.length || sinObras ? footprints.filter(n => n > 1).length : undefined)],
     ['Muros compartidos en vista', number(edges.length || sinObras ? sum(edges) : undefined)],
-  ]), 'Las cifras globales cuentan regiones activas; las de «en vista» solo lo que llegó a esta cámara. — indica un campo aún no proyectado.');
+  ].filter(([, valor]) => valor !== '—') as [string, string][]), 'Las cifras globales cuentan regiones activas; las de «en vista» solo lo que llegó a esta cámara. — indica un campo aún no proyectado.');
 }
 
-/** Mundo › Oficios: química emergente (fórmulas halladas, lotes activos, temperatura máxima y operadores). */
-export function renderChemistryTelemetry(chemistry: ChemistrySummaryView | undefined): string {
-  if (!chemistry) return '';
-  const tiers = ['T0 · sin fuego', 'T1 · fuego abierto', 'T2 · horno'];
-  const summary = facts([
-    ['Fórmulas', number(chemistry.totalFormulas)], ['Lotes activos', number(chemistry.totalLots)], ['Temperatura máx.', tiers[chemistry.maxTemperatureTier] ?? `T${chemistry.maxTemperatureTier}`],
-    ...(Object.keys(operatorLabels) as ChemOperator[]).map((op): [string, string] => [`Operador · ${operatorLabels[op]}`, number(chemistry.byOperator?.[op])]),
-  ]);
-  const cards = chemistry.formulas.slice(0, 12).map(f => `<article class="chem-card" data-formula="${esc(f.id)}">
-    <header>${swatch(f.properties.colorHex)}<strong>${esc(f.name)}</strong><span class="detail-badge">${esc(phaseLabels[f.phase] ?? f.phase)}</span><span class="detail-badge">T${esc(f.temperatureTier)}</span><span class="detail-badge">${esc(operatorLabels[f.operator] ?? f.operator)}</span></header>
-    ${elementBar(f.composition)}
-    ${materialPropertiesMarkup(f.properties)}
-    <small>Usos ${esc(number(f.uses))} · descubierta en el paso ${esc(number(f.discoveredAt))}</small></article>`).join('');
-  return `<section class="stats-section telemetry-section" data-chemistry><h3 class="section-title">Química emergente</h3><p class="stats-note">Seis elementos conservados (C, Si, Ca, Fe, S, H) y cuatro operadores físicos; cada fórmula nace de lo que alguien hizo.</p>${summary}${cards ? `<div class="chem-cards">${cards}</div>` : '<p class="stats-note">Todavía nadie ha descubierto una fórmula.</p>'}${chemistry.formulas.length < chemistry.totalFormulas ? `<p class="stats-note">Se muestran ${number(Math.min(12, chemistry.formulas.length))} de ${number(chemistry.totalFormulas)} fórmulas.</p>` : ''}</section>`;
-}
 
 
 const materialProperties = [['Dureza', 'hardness'], ['Tenacidad', 'toughness'], ['Sellado', 'seal'], ['Aislamiento', 'insulation'], ['Combustible', 'fuelPower'], ['Fertilidad', 'fertility'], ['Ligereza', 'lightness']] as const;

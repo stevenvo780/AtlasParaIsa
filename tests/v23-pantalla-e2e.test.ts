@@ -156,7 +156,8 @@ test('panel «Motor»: hilos, tarjetas, ritmo, coste por fase, colas y fallos re
     await expect(panel.locator('[data-fase]')).toHaveCount(5);
     await expect(panel.locator('[data-fase="percibir"]')).toContainText('1,1 ms');
     await expect(panel.locator('.motor-tarjeta[data-estado="cpu"]')).toContainText('GPU 1');
-    await expect(panel.locator('[data-motor-colas]')).toContainText('sin dato');
+    // V34: «Colas del buzón (M, A, B, F0): sin dato» se borró del panel.
+    await expect(panel.locator('[data-motor-colas]')).toHaveCount(0);
     await expect(panel.locator('[data-motor-recargas] strong')).toHaveText('1');
     await expect(panel.locator('[data-motor-saltados] strong')).toHaveText('3');
     const alto0 = await panel.locator('.motor-hilo').first().evaluate(e => getComputedStyle(e, '::after').height);

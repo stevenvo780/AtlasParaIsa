@@ -8,12 +8,13 @@ const salud: SaludVisible = {
   gpu: [{ dispositivo: 0, estado: 'ok' }, { dispositivo: 1, estado: 'cpu' }, { dispositivo: 2, estado: 'sin' }],
 };
 
-test('salud muestra estado, paso, ritmo, dispositivos y recargas', () => {
+test('salud muestra estado, paso, dispositivos y recargas', () => {
   const html = renderPanelSalud(salud);
   assert.equal(etiquetaSalud(salud), 'Servidor · degradado');
   assert.match(html, /data-panel-salud data-estado="degradado"/);
   assert.match(html, /Paso<strong>12\.345<\/strong>/);
-  assert.match(html, /Pasos por segundo<strong>82,1<\/strong>/);
+  // V34: los pasos por segundo los da una sola vez el panel «Motor»; Salud ya no los repite (sin cuatro cifras distintas en una pantalla).
+  assert.doesNotMatch(html, /Pasos por segundo/);
   assert.match(html, /GPU 0 · GPU 1 → CPU · GPU 2 no disponible/);
   assert.match(html, /Recargas<strong>2<\/strong>/);
   assert.match(renderPanelSalud({ ...salud, gpu: [] }), /Cómputo<strong>CPU<\/strong>/);

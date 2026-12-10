@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import type { SustanciaVista } from '../src/shared/materia.js';
 import type { PersonView, StructureView, WorldView } from '../src/shared/types.js';
 import type { CuerpoVisible } from '../src/shared/vistas-v23.js';
-import { cuerpoFicha, cuerpoPersonaFicha, decisionFicha, faunaFicha, fichaMateriales, inheritedAndLearned, necesidadesAnimal, necesidadesPersona, structureCard } from '../src/client/inspector-view.js';
+import { cuerpoFicha, cuerpoPersonaFicha, decisionFicha, faunaFicha, inheritedAndLearned, necesidadesAnimal, necesidadesPersona, structureCard } from '../src/client/inspector-view.js';
 import { renderPersonTelemetry } from '../src/client/telemetry-hud.js';
 
 const mundo = (people: PersonView[] = []): WorldView =>
@@ -45,7 +45,7 @@ test('L1: solo necesidad y etapa, una nota de detalle completo, sin huecos ni ot
   assert.doesNotMatch(html, /data-escucha/);
   assert.doesNotMatch(html, /data-cuerpo-ficha/);
   assert.doesNotMatch(html, /data-detail="skills"/);
-  assert.match(fichaMateriales(resumida), /data-materiales="no-grabado"/);
+  // V34: el contador legado de madera y piedra (`fichaMateriales`) se borró de la pestaña Equipo; la carga real va en el cuerpo y los lotes.
 });
 
 test('ceros grabados se ven y no disparan la nota de grabación resumida', () => {
@@ -62,7 +62,6 @@ test('ceros grabados se ven y no disparan la nota de grabación resumida', () =>
   assert.ok(html.includes('>0%<') || html.includes('>0%</'), html);
   assert.match(html, /Trabajo en curso <strong>0%/);
   assert.match(inheritedAndLearned(p, mundo([p])).kit, /data-detail="skills"[\s\S]*0%/);
-  assert.match(fichaMateriales(p), /data-cero="si"/);
 });
 
 test('un cero no rellena el campo vecino ausente, y la reserva a medias nombra solo la mitad que hay', () => {

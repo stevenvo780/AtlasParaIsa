@@ -84,8 +84,14 @@ export function necesidadesPersona(p: Pick<PersonView, 'need' | 'energy' | 'hung
   return titulo || metros ? `<div class="game-needs">${titulo}${metros}</div>` : '';
 }
 /** Un resumen de fauna puede conservar la actividad sin incluir su estado corporal. */
-export function necesidadesAnimal(a: Partial<Pick<AnimalView, 'energy' | 'hunger' | 'thirst' | 'fatigue' | 'health'>>, causa: CausaAusencia = 'no-grabado'): string {
-  const metros = ([['Energía', a.energy], ['Hambre', a.hunger], ['Sed', a.thirst], ['Cansancio', a.fatigue], ['Salud', a.health]] as const)
+/** V34: con la ley de fauna V23 (`v23`/`cuerpoVisto`) el cuerpo del animal ya no acumula cansancio: `reflejar()` (ley-fauna.ts) escribe
+ * `fatigue = 0` en cada decisión y nada más lo toca, así que una barra en 0 no es una medida. Solo se oculta ahí; en un animal heredado
+ * (`advanceBody`/`exertBody` de animals.ts sí lo suben) y en las personas el cansancio sigue siendo real. */
+export function animalConCansancio(a: Partial<Pick<AnimalView, 'v23' | 'cuerpoVisto'>>): boolean {
+  return a.v23 === undefined && a.cuerpoVisto === undefined;
+}
+export function necesidadesAnimal(a: Partial<Pick<AnimalView, 'energy' | 'hunger' | 'thirst' | 'fatigue' | 'health' | 'v23' | 'cuerpoVisto'>>, causa: CausaAusencia = 'no-grabado'): string {
+  const metros = ([['Energía', a.energy], ['Hambre', a.hunger], ['Sed', a.thirst], ...(animalConCansancio(a) ? [['Cansancio', a.fatigue] as const] : []), ['Salud', a.health]] as const)
     .map(([etiqueta, valor]) => numeroFinito(valor) ? meter(etiqueta, valor) : '')
     .join('');
   if (metros) return `<div class="game-needs"><h3>Necesidades de este individuo</h3>${metros}</div>`;
@@ -203,18 +209,6 @@ export function structureCard(structure: StructureView, world: WorldView | null)
 /** A positive reserve smaller than the display precision must never read as zero. */
 export function resourceQuantity(value: number): string {
   return value > 0 && value < .01 ? `&lt;${number(.01, 2)}` : number(value, 2);
-}
-
-/** Inventario legado de madera y piedra. Ausente no es cero. */
-export function fichaMateriales(p: Pick<PersonView, 'materials'>, ausencia: CausaAusencia = 'no-grabado'): string {
-  const m = p.materials;
-  if (!m) return `<p class="drawer-note" data-materiales="no-grabado">${datoAusente(ausencia, 'Inventario de madera y piedra')}</p>`;
-  const celda = (etiqueta: string, valor: number | undefined, marca: string): string => {
-    const marcaIcono = marca === 'wood' ? icon.leaf : icon.hammer;
-    if (!numeroFinito(valor)) return `<span data-material="${marca}">${marcaIcono}${datoAusente(ausencia, etiqueta)}</span>`;
-    return `<span data-material="${marca}" data-cero="${valor === 0 ? 'si' : 'no'}">${marcaIcono}<strong>${number(valor)}</strong> ${etiqueta}</span>`;
-  };
-  return `<div class="material-pouch" data-materiales="legado">${celda('madera', m.wood, 'wood')}${celda('piedra', m.stone, 'stone')}</div><p class="drawer-note">Contador legado. Un cero es cero de ese contador, no la masa del cuerpo ni de los lotes.</p>`;
 }
 
 /** Técnica sobre lotes de esta persona en su tick. Ausente no es «ninguna receta». */

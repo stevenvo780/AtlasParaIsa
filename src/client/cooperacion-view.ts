@@ -2,7 +2,7 @@
  * M7: cooperación por tipo y desacuerdos con quién cedió y por qué. Módulo puro sobre el estado real:
  * `stats.totals` (society.ts: cada cooperación suma a `cooperation` y, según su estrategia, a
  * `teaching`, `trade` o `constructionHelp` —ninguno si aporta material—; un turno solo suma a
- * `cooperation`), `technology.dynamics.shared`, `stats.inventionDynamics.foodStored/foodTaken`,
+ * `cooperation`), `tecnicaMundo` (V23, recetas que el mundo recuerda), `stats.inventionDynamics.foodStored/foodTaken`,
  * `performance.comidaCompartida` (Σ encuentros de los lugares vivos) y los episodios que recibió este
  * navegador. Una resta que la identidad no sostenga no se dibuja.
  */
@@ -12,19 +12,19 @@ import { clasificar, momento, quienCedio } from './cronica.js';
 import { enClaro } from './textos.js';
 import { personLink } from './world-evidence.js';
 
-export interface Juntos { ensenanzas: number; recetasEnsenadas: number | null; trueques: number; ayudas: number; aportesYTurnos: number | null; cooperacion: number }
+export interface Juntos { ensenanzas: number; trueques: number; ayudas: number; aportesYTurnos: number | null; cooperacion: number }
 
 /** Desglose de `cooperation` por tipo. `aportesYTurnos` = cooperation − teaching − trade − constructionHelp,
  * solo si no es negativo (un mundo migrado cuyos contadores no empezaron juntos no la sostiene). */
-export function desglose(view: Pick<WorldView, 'stats' | 'technology'>): Juntos | null {
+export function desglose(view: Pick<WorldView, 'stats'>): Juntos | null {
   const t = view.stats?.totals; if (!t) return null;
   const cooperacion = t.cooperation ?? 0, ensenanzas = t.teaching ?? 0, trueques = t.trade ?? 0, ayudas = t.constructionHelp ?? 0;
   const resto = cooperacion - ensenanzas - trueques - ayudas;
-  return { cooperacion, ensenanzas, trueques, ayudas, aportesYTurnos: resto >= 0 ? resto : null, recetasEnsenadas: view.technology?.dynamics.shared ?? null };
+  return { cooperacion, ensenanzas, trueques, ayudas, aportesYTurnos: resto >= 0 ? resto : null };
 }
 
 const fila = (label: string, value: number, maximum: number, note: string, key: string): string =>
-  `<div class="distribution-row" data-together="${key}"><div><span>${esc(label)}</span><strong>${esc(number(value))}</strong></div><span class="distribution-track" aria-hidden="true"><i style="width:${(maximum > 0 ? value / maximum * 100 : 0).toFixed(2)}%"></i></span><small class="distribution-note">${esc(note)}</small></div>`;
+  `<div class="distribution-row" data-together="${key}" data-fuente="world.stats.totals.${key === 'teaching' ? 'teaching' : key === 'trade' ? 'trade' : key === 'help-obra' ? 'constructionHelp' : key === 'caza' ? 'hunts' : 'cooperation'}" data-vivo="true"${value === 0 ? ' data-cero-legitimo="true"' : ''}><div><span>${esc(label)}</span><strong>${esc(number(value))}</strong></div><span class="distribution-track" aria-hidden="true"><i style="width:${(maximum > 0 ? value / maximum * 100 : 0).toFixed(2)}%"></i></span><small class="distribution-note">${esc(note)}</small></div>`;
 
 /** Mundo › Vida › «Lo que han hecho juntos». `recibidos`: episodios de esta visita (búfer de la crónica). */
 export function seccionJuntos(view: WorldView, recibidos: readonly ChronicleEvent[]): string {
@@ -34,15 +34,19 @@ export function seccionJuntos(view: WorldView, recibidos: readonly ChronicleEven
   const compartidaVivos = view.performance?.comidaCompartida;
   const dinamica = view.stats?.inventionDynamics;
   const filas: [string, number, string, string][] = [
-    ['Enseñanzas', d.ensenanzas, d.recetasEnsenadas !== null ? `De ellas, ${number(d.recetasEnsenadas)} ${d.recetasEnsenadas === 1 ? 'receta pasada' : 'recetas pasadas'} a otra persona; el resto, técnicas practicadas.` : 'Recetas y técnicas mostradas a alguien cerca.', 'teaching'],
+    // V34: el contador heredado `technology.dynamics.shared` (siempre 0 en V23) ya no se lee; las enseñanzas salen de `totals.teaching`.
+    ['Enseñanzas', d.ensenanzas, 'Recetas y técnicas mostradas a alguien cerca.', 'teaching'],
     ['Trueques', d.trueques, 'Madera por piedra, u objetos a cambio de material.', 'trade'],
     ['Ayuda en obras y cacerías · histórico mixto', d.ayudas, 'Contador histórico único (constructionHelp): en los datos guardados suma la ayuda a obras (site) y a cacerías (assist), sin desglose posible. Las cazas totales van aparte.', 'help-obra'],
     ['Cazas', view.stats?.totals.hunts ?? 0, 'Cazas acumuladas del mundo; no se mezclan con la ayuda en obras.', 'caza'],
   ];
   if (d.aportesYTurnos !== null) filas.push(['Aportes de material y turnos', d.aportesYTurnos, 'Unidades de madera o piedra aportadas y turnos acordados ante una fuente escasa.', 'supply']);
   const maximum = Math.max(1, ...filas.map(f => f[1]));
-  const comida = `<div class="stats-facts" data-shared-food>${compartidaVivos !== undefined ? `<span>Comida compartida en los lugares de las regiones vivas<strong>${number(compartidaVivos)}</strong></span>` : ''}<span>Comida compartida que vio este navegador<strong>${number(compartidaVista)}</strong></span>${dinamica ? `<span>Alimento guardado en graneros<strong>${number(dinamica.foodStored, 2)}</strong></span><span>Alimento retirado de graneros<strong>${number(dinamica.foodTaken, 2)}</strong></span>` : ''}</div>`;
-  return `<section class="stats-section" data-together><div class="stats-section-heading"><h3>Lo que han hecho juntos</h3><span>${number(d.cooperacion)} cooperaciones · acumulado del mundo</span></div><div class="distribution">${filas.map(f => fila(f[0], f[1], maximum, f[2], f[3])).join('')}</div>${comida}<p class="stats-note">Compartir comida no cuenta como cooperación: se registra en el lugar donde ocurre (a 3 casillas o menos de un lugar conocido).</p></section>`;
+  const cero = (n: number): string => n === 0 ? ' data-cero-legitimo="true"' : '';
+  const tm = view.tecnicaMundo;
+  const comida = `<div class="stats-facts" data-shared-food>${compartidaVivos !== undefined ? `<span data-fuente="world.performance.comidaCompartida" data-vivo="true"${cero(compartidaVivos)}>Comida compartida en los lugares de las regiones vivas<strong>${number(compartidaVivos)}</strong></span>` : ''}<span data-fuente="cronica.care">Comida compartida que vio este navegador<strong>${number(compartidaVista)}</strong></span>${dinamica ? `<span data-fuente="world.stats.inventionDynamics.foodStored" data-vivo="true"${cero(dinamica.foodStored)}>Alimento guardado en graneros<strong>${number(dinamica.foodStored, 2)}</strong></span><span data-fuente="world.stats.inventionDynamics.foodTaken" data-vivo="true"${cero(dinamica.foodTaken)}>Alimento retirado de graneros<strong>${number(dinamica.foodTaken, 2)}</strong></span>` : ''}</div>`;
+  const recordadas = tm ? `<p class="stats-note" data-fuente="world.tecnicaMundo.recetasRecordadas">Hoy el mundo recuerda ${number(tm.recetasRecordadas)} ${tm.recetasRecordadas === 1 ? 'receta distinta' : 'recetas distintas'} entre ${number(tm.conRecetas)} ${tm.conRecetas === 1 ? 'persona' : 'personas'}; las enseñanzas de arriba son la forma de que pasen de una a otra.</p>` : '';
+  return `<section class="stats-section" data-together><div class="stats-section-heading"><h3>Lo que han hecho juntos</h3><span>${number(d.cooperacion)} cooperaciones · acumulado del mundo</span></div><div class="distribution">${filas.map(f => fila(f[0], f[1], maximum, f[2], f[3])).join('')}</div>${comida}${recordadas}<p class="stats-note">Compartir comida no cuenta como cooperación: se registra en el lugar donde ocurre (a 3 casillas o menos de un lugar conocido).</p></section>`;
 }
 
 /** Mundo › Vida › «Desacuerdos»: cuándo ocurren según la ley y los últimos vistos, con quién cedió. */

@@ -7,7 +7,7 @@ import { paintAnimal, type AnimalVisualTraits } from '../src/client/life-art.js'
 import { paintModularHall, paintStructure } from '../src/client/structure-art.js';
 import { Landscape, animalSpriteKey, animalVisualTraits, personCraftVisual } from '../src/client/landscape.js';
 import { forgedToolMarkup, inheritedAndLearned, structureCard } from '../src/client/inspector-view.js';
-import { compoundLotsMarkup, habituatedFauna, materialPropertiesMarkup, renderAnimalTelemetry, renderChemistryTelemetry, renderPersonTelemetry, renderTelemetry } from '../src/client/telemetry-hud.js';
+import { compoundLotsMarkup, habituatedFauna, materialPropertiesMarkup, renderAnimalTelemetry, renderPersonTelemetry, renderTelemetry } from '../src/client/telemetry-hud.js';
 
 // Final raster, not a list of draw calls: hidden or overwritten marks cannot pass these tests.
 function pixels(paint: (g: CanvasRenderingContext2D) => void, bounds?: number): Map<string, string> {
@@ -97,7 +97,7 @@ test('person inspector: emergent profession, seven properties, exact material ba
   const absent = forgedToolMarkup(item({ chemFormulaId: 'not-in-sample' }), w);
   assert.match(absent, /not-in-sample/); assert.match(absent, /fuera de esta vista/);
   assert.equal((absent.match(/<meter/g) ?? []).length, 0, 'missing formula values are unknown, never invented zeros');
-  for (const label of labels) assert.ok(renderChemistryTelemetry(w.chemistry).includes(label));
+  // V34: `renderChemistryTelemetry` se borró de Oficios (no hay `world.chemistry` en V23); las propiedades siguen en `materialPropertiesMarkup`.
   assert.ok(!renderPersonTelemetry(person({ craftFocus: undefined, craftTint: undefined })).includes('Oficio emergente'));
 });
 

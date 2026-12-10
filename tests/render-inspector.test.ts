@@ -5,7 +5,6 @@ import { chromium, expect, type WebSocketRoute } from '@playwright/test';
 import { createBrowserTestServer as createServer } from './lib/vite.js';
 import { createWorld, projectWorld } from '../src/world/index.js';
 import { destinationLink, inheritedAndLearned } from '../src/client/inspector-view.js';
-import { technologyPane } from '../src/client/technology-art.js';
 import type { PersonView } from '../src/shared/types.js';
 import type { TechnologyRecipe } from '../src/shared/technology.js';
 
@@ -20,22 +19,8 @@ function catalogFixture() {
   return world;
 }
 
-test('catalogue counts discoveries globally while empty or bounded details remain explicitly local', () => {
-  const world = catalogFixture(), technology = world.technology!;
-  const absent = technologyPane(technology);
-  assert.match(absent, /Descubiertos<\/span><strong>400<\/strong>/);
-  assert.match(absent, /0 en esta vista/); assert.match(absent, /Hay procedimientos descubiertos/);
-  assert.doesNotMatch(absent, /Todavía no hay una receta descubierta/);
-  const empty = structuredClone(technology); empty.dynamics.recipes = 0;
-  assert.match(technologyPane(empty), /Todavía no hay una receta descubierta/);
-  const recipe = { id: 'recipe-visible', name: 'Procedimiento visible', generation: 2, program: { inputs: [], steps: [] }, capacities: {}, manufactured: 1, uses: 1, utility: .2, parents: [] } as unknown as TechnologyRecipe;
-  technology.recipes = Array.from({ length: 25 }, (_, index) => ({ ...recipe, id: `recipe-${index}` }));
-  const partial = technologyPane(technology);
-  assert.match(partial, /25 en esta vista/); assert.match(partial, /Esta lista no muestra todo lo descubierto/);
-  assert.equal((partial.match(/class="person-detail technology-recipe"/g) ?? []).length, 20);
-  assert.ok(partial.includes('data-detail="recipe-recipe-24"') && !partial.includes('data-detail="recipe-recipe-4"'), 'keep the selection shared with linked-recipe navigation');
-  assert.doesNotMatch(partial, /más recientes|25 registrados/);
-});
+// V34: la prueba «catalogue counts discoveries globally…» ejercitaba `technologyPane` (catálogo `technology.dynamics`, ~14 ceros en V23),
+// borrado de Oficios. Su cobertura V23 vive en tests/v34-ui-datos.test.ts y tests/tecnica-view.test.ts.
 
 test('remembered identity, received details and carried objects are distinct facts', () => {
   const world = catalogFixture(), person = world.people.find(person => person.id === 's')!;
@@ -96,26 +81,13 @@ test('catalogue metadata and personal learning refresh independently without com
     const recipeLink = procedures.locator('[data-recipe="recipe-cold"]');
     await expect(recipeLink).toHaveText('Lámina que aprendió'); await expect(summary).toBeFocused();
     await recipeLink.click(); await expect(page.locator('#stats-tab-technology')).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('#stats-content')).toContainText('1 en esta vista');
+    // V34: el cuaderno legado de procedimientos («1 en esta vista», «Hay procedimientos descubiertos») salió de Oficios; la receta enfocada
+    // desde la ficha sigue apareciendo como tarjeta y «Pedir los pasos» sigue viva.
     await expect(page.locator('.technology-recipe')).toHaveCount(1);
-    const definition: TechnologyRecipe = { ...current.technology!.recipes[0]!, id: 'recipe-31',
-      program: { inputs: [{ source: 'raw', material: 'wood', mass: 1000 }], steps: [{ op: 'form', intensity: 2 }] },
-      signature: 'recipe-31-fixture', parents: [], inventorId: 's', tick: 0, x: 16, y: 12,
-      novelty: 'program', uses: 0, utility: 0, manufactured: 0 };
-    current.technology!.recipes = [{
-      id: definition.id, name: definition.name, generation: definition.generation, capacities: definition.capacities,
-    }];
-    publish();
-    const summaryCard = page.locator('[data-detail="recipe-recipe-31"]');
-    await summaryCard.locator('summary').click();
-    await summaryCard.getByRole('button', { name: 'Pedir los pasos' }).click();
-    await expect.poll(() => messages.some(message => message.type === 'recipe' && message.id === definition.id)).toBe(true);
-    socket!.send(JSON.stringify({ type: 'recipe', id: definition.id, recipe: definition }));
-    await expect(summaryCard.locator('.process-steps li')).toContainText('Intensidad 2/4');
+    // El enlace de la ficha abre la tarjeta enfocada (aquí el estado ya trae sus pasos, así que no hace falta pedirlos).
+    await expect(page.locator('[data-detail="recipe-recipe-cold"] .process-steps li')).toContainText('Intensidad 1/4');
     await expect(page.locator('[data-oficios-alcance="mundo"]')).toBeVisible();
-    current.technology!.recipes = []; publish();
-    await expect(page.locator('#stats-content')).toContainText('Hay procedimientos descubiertos');
-    await expect(page.locator('#stats-content')).not.toContainText('Todavía no hay una receta descubierta');
+    current.technology!.recipes = []; publish(); // el catálogo deja de traer los nombres: la ficha vuelve a decir «Procedimiento recipe-cold»
     mkdirSync('artifacts', { recursive: true }); await page.screenshot({ path: 'artifacts/catalog-ui-partial.png' });
     if (!await page.locator('#population-drawer').isVisible()) await page.locator('#population-toggle').click(); await page.locator('#focus-s').click(); await page.locator('#inspector-tab-kit').click(); // V24: S e I viven en Vidas
     if (await procedures.getAttribute('open') === null) await summary.click();

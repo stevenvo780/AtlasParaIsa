@@ -21,6 +21,7 @@
  *  - Lo grabado solo se sirve sin lagunas ni huecos: el reproductor las salta y lo avisa (`onMarca`).
  */
 import { DEMOGRAPHY_TICKS_PER_DAY } from '../shared/demography.js';
+import { leerAlmacenCinta, type AlmacenCinta } from './cinta-telemetria.js';
 import { CAMARA_CINTA_MAX, CINTA, type Bifurcacion, type ChunkReq, type ChunkResp, type CintaMeta, type Laguna, type Marcador, type Nivel, type SeriePunto } from '../shared/cinta.js';
 import { applyClientTapeDelta, decodificarTeselasBase, indexTiles, type TapeClientDelta, type TilesColumnar } from '../shared/tape-delta.js';
 import type { Tile, Viewport, WorldView } from '../shared/types.js';
@@ -132,6 +133,8 @@ export interface DvrState {
   /** Distancia al próximo fotograma conocido del mismo nivel y época. */
   pasoSiguiente: number | null;
   niveles: CintaMeta['niveles'];
+  /** V34: tamaño en disco frente al tope y datos del grabador, tal como los dio la última meta. null = la meta no los trajo. */
+  almacen?: AlmacenCinta | null;
   serie: SeriePunto[]; bifurcaciones: Bifurcacion[]; lagunas: Laguna[];
   bufferedAhead: number; aheadOfPlayhead: number; atLiveEdge: boolean; loading: boolean;
   presenteConfirmado: boolean;
@@ -287,6 +290,7 @@ export class DvrPlayer {
   paso: number | null = null;
   nivelPedido: Nivel | 'auto' = 'auto';
   niveles: CintaMeta['niveles'] = [];
+  almacen: AlmacenCinta | null = null;
   serie: SeriePunto[] = [];
   bifurcaciones: Bifurcacion[] = [];
   lagunas: Laguna[] = [];
@@ -376,7 +380,7 @@ export class DvrPlayer {
       enabled: this.enabled, estado: this.estado, playing: this.playing, speed: this.speed, modoReloj: this.modoReloj,
       playTick: this.playTick, currentTick: this.currentTick, minTick: this.minTick, maxTick: this.maxTick,
       latestDay: this.latestDay, simHz: this.simHz, epoca: this.epoca, epocaVista: this.epocaVista,
-      nivel: this.nivel, paso: this.paso, nivelPedido: this.nivelPedido, pasoSiguiente: this.pasoSiguiente, niveles: this.niveles,
+      nivel: this.nivel, paso: this.paso, nivelPedido: this.nivelPedido, pasoSiguiente: this.pasoSiguiente, niveles: this.niveles, almacen: this.almacen,
       serie: this.serie, bifurcaciones: this.bifurcaciones, lagunas: this.lagunas,
       bufferedAhead: this.bufferedAhead, aheadOfPlayhead: this.aheadOfPlayhead, atLiveEdge: this.atLiveEdge,
       presenteConfirmado: this.presenteConfirmado,
@@ -960,6 +964,7 @@ export class DvrPlayer {
     if (Number.isFinite(meta.hz)) this.simHz = meta.hz;
     this.latestDay = Math.floor(this.maxTick / TICKS_POR_DIA) + 1;
     this.niveles = Array.isArray(meta.niveles) ? meta.niveles : [];
+    this.almacen = leerAlmacenCinta(meta);
     this.bifurcaciones = Array.isArray(meta.bifurcaciones) ? meta.bifurcaciones : [];
     this.lagunas = Array.isArray(meta.lagunas) ? meta.lagunas : [];
     this.serie = Array.isArray(meta.serie) ? meta.serie : [];

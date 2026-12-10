@@ -47,7 +47,8 @@ test('vistaMotor usa la telemetría si llega; si no, el paso y /health, con null
   assert.deepEqual(p.tarjetas, [{ dispositivo: 0, estado: 'cpu', ms: null, mib: null }]);
   const html = renderPanelMotor(p, luzMotor(p));
   assert.match(html, /data-motor-hilos="media"/);
-  assert.match(html, /data-motor-colas>[^<]*<strong><em class="sin-dato">sin dato<\/em>/);
+  // V34: «Colas del buzón (M, A, B, F0): sin dato» se borró (ningún servidor publica esa profundidad; un «sin dato» fijo no informa).
+  assert.doesNotMatch(html, /data-motor-colas|Colas del buzón/);
   assert.doesNotMatch(html, /Intentos entre dueños<strong>0</, 'lo que no llega no se dibuja como cero');
 
   const nada = vistaMotor(null, null, undefined);

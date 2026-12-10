@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { DvrPlayer } from '../src/client/dvr-player.js';
 import { test } from 'node:test';
-import { fichaMateriales, inheritedAndLearned, meter } from '../src/client/inspector-view.js';
+import { inheritedAndLearned, meter } from '../src/client/inspector-view.js';
 import {
   DetalleCinta, ETIQUETA_DETALLE, TEXTO_AUSENTE, TEXTO_BUSCANDO, TEXTO_PAUSA, TEXTO_RED,
   claveDetalle, juzgarL0, pedidoChunk, personaDeDetalleExactoParaContexto, personaYaCompleta,
@@ -16,7 +16,7 @@ import type { PersonView, WorldView } from '../src/shared/types.js';
 function panel(p: PersonView): string {
   const world = { version: 1, sequence: 1, tick: 12, day: 1, phase: 'day', weather: 'clear', width: 4, height: 4, tiles: [], people: [p], places: [], events: [], memories: [] } as WorldView;
   const sections = inheritedAndLearned({ ...p, working: false }, world, undefined, undefined, () => undefined, [], { repertorio: 'no-grabado' });
-  return `<div class="game-needs">${meter('Energía', p.energy)}${meter('Hambre', p.hunger)}${p.thirst === undefined ? '' : meter('Sed', p.thirst)}${meter('Cansancio', p.fatigue)}</div>${renderPersonTelemetry(p)}${fichaMateriales(p)}${sections.now}${sections.kit}`;
+  return `<div class="game-needs">${meter('Energía', p.energy)}${meter('Hambre', p.hunger)}${p.thirst === undefined ? '' : meter('Sed', p.thirst)}${meter('Cansancio', p.fatigue)}</div>${renderPersonTelemetry(p)}${sections.now}${sections.kit}`;
 }
 
 function persona(id: string, extra: Partial<PersonView> = {}): PersonView {
@@ -192,7 +192,8 @@ test('al seleccionar se completa la ficha con el L0 exacto y se conservan los ce
   assert.match(ficha, /Gen<strong>G3/);
   assert.match(ficha, /Madera<strong>4/);
   assert.match(ficha, /Piedra<strong>2/);
-  assert.match(ficha, /data-material="wood"/);
+  // V34: el «Contador legado» de madera y piedra (`data-material`) se borró del Equipo; la carga real va en CUERPO y lotes.
+  assert.doesNotMatch(ficha, /data-material="wood"|Contador legado/);
   assert.match(ficha, /data-cuerpo-ficha="ok"/);
   assert.match(ficha, /data-escucha="0\.42"/);
   assert.match(ficha, /data-receta="7"/);

@@ -360,6 +360,7 @@ export class DvrPlayer {
   /* ---------------------------------------------------------------- */
 
   get bufferedAhead(): number { return this.frames.length; }
+  get camaraFotograma(): Readonly<Viewport> | null { return this.viewportFotograma; }
   get aheadOfPlayhead(): number { return Math.max(0, this.maxTick - this.currentTick); }
   get atLiveEdge(): boolean { return this.aheadOfPlayhead <= (this.options.abrirEnInicio ? 0 : DVR_LIMITS.liveEdgeTicks); }
   get presenteConfirmado(): boolean {
@@ -1627,6 +1628,7 @@ export function crearRedCinta(opciones: OpcionesRedCinta = {}): RedCinta {
         });
         if (respuesta.status === 404) return false;
         if (!respuesta.ok) throw new Error('El marcador no se guardó.');
+        await respuesta.arrayBuffer();
         return true;
       },
     },

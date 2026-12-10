@@ -263,6 +263,7 @@ function loginScreen(message = ''): void {
       const response = await fetch('/api/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: el<HTMLInputElement>('password').value }), signal: AbortSignal.timeout(10_000) });
       el<HTMLInputElement>('password').value = '';
       if (!response.ok) { el('login-error').textContent = response.status === 429 ? 'Espera un momento antes de volver a intentar.' : 'No pudimos abrir la carta con esa contraseña.'; button.disabled = false; return; }
+      await response.arrayBuffer();
       enterWorld(await readSessionFlags());
     } catch { el('login-error').textContent = 'No hay conexión con el servidor. Puedes intentarlo de nuevo.'; button.disabled = false; }
   });
@@ -1173,7 +1174,12 @@ async function leerProyeccionViva(): Promise<void> {
     const ms = lectura.performance.projectionMs;
     proyeccionViva = Number.isFinite(ms) && ms > 0 ? { ms, en: Date.now() } : null;
     armarVencimientoProyeccion();
-    if (motorAbierto()) renderStats();
+    if (motorAbierto()) {
+      renderStats();
+      const medida = document.querySelector<HTMLElement>('[data-fuente="api.world.performance.projectionMs"]');
+      if (medida && proyeccionViva && medida.querySelector('strong')?.textContent === proyeccionTexto(proyeccionViva.ms))
+        medida.dataset.proyeccionMs = String(proyeccionViva.ms);
+    }
   } catch {
     // Sin una lectura nueva (503, red, sesión) no se muestra la vieja como actual: se invalida Y se repinta, aunque nada más haya cambiado.
     if (session === uiSession) { const habia = proyeccionViva !== null; proyeccionViva = null; if (habia && motorAbierto()) renderStats(); }
@@ -1910,7 +1916,11 @@ function renderStatsContent(tecnica: string | null): void {
   const origen = dvr?.enabled
     ? (dvr.nivel ?? 0) > 0 ? 'Grabación resumida' : 'Grabación detallada'
     : status === 'live' && !world.paused ? 'Estado recibido del servidor' : 'Último estado recibido';
-  const stamp = `<div class="stats-scope"><span class="scope-dot"></span><span>${origen} · paso ${number(world.tick)}</span></div>`;
+  const fotograma = dvr?.enabled ? {
+    camara: dvr.camaraFotograma, nivel: dvr.nivel, epoca: dvr.epocaFotograma,
+  } : null;
+  const alcance = fotograma ? ` data-fotograma="${esc(JSON.stringify(fotograma))}"` : '';
+  const stamp = `<div class="stats-scope"${alcance}><span class="scope-dot"></span><span>${origen} · paso ${number(world.tick)}</span></div>`;
   if (statsTab === 'technology') {
     // V34: sin el cuaderno legado de procedimientos, la receta enfocada desde una ficha se muestra siempre aquí, y «Pedir los pasos» sigue vivo.
     const targeted = (focusedRecipe ? recipeDetails.get(focusedRecipe) : null) ?? world.technology?.recipes.find(recipe=>recipe.id===focusedRecipe);

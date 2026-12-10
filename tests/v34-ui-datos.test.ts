@@ -109,6 +109,7 @@ test('pantalla de Rendimiento con motorActivo: cada data-metrica una sola vez y 
   assert.match(todo, /data-fuente="motor\.hz"/);
   assert.match(todo, /data-fuente="motor\.faseMs\.eco"[^>]*data-vivo="true"/);
   assert.match(todo, /data-fuente="motor\.esperaBarreraMs"/);
+  assert.match(todo, /data-motor-lectura data-cero-legitimo="true">[^<]*\(0 %\)/);
 });
 
 const estadosGpu: [TelemetriaGpuPercepcion['estado'], RegExp][] = [
@@ -173,6 +174,10 @@ test('Salud: Cómputo dice la verdad de la percepción nativa y no repite los Hz
   assert.equal(textoComputo(salud({ gpu: [{ dispositivo: 1, estado: 'ok' }], gpuPercepcion: gpuNativa() })), 'GPU 1', 'las tarjetas del corredor mandan si existen');
   const html = renderPanelSalud(salud({ gpuPercepcion: gpuNativa({ estado: 'reposo' }) }));
   assert.match(html, /Cómputo<strong>GPU 0 · nativa \(reposo &lt;256\)<\/strong>/);
+  assert.doesNotMatch(html, /health\.gpuPercepcion\.(vramBytes|aceptadas)/);
+  const activa = renderPanelSalud(salud({ gpuPercepcion: gpuNativa({ estado: 'ok' }) }));
+  assert.match(activa, /data-fuente="health\.gpuPercepcion\.vramBytes"[^>]*>VRAM de percepción<strong>512 MiB/);
+  assert.match(activa, /data-fuente="health\.gpuPercepcion\.aceptadas"[^>]*>Lotes GPU aceptados<strong>118/);
   assert.doesNotMatch(html, /Pasos por segundo/);
 });
 
@@ -414,7 +419,7 @@ test('Proyección: en Borde vivo es una lectura actual de /api/world; en Histori
   const r = runtimeMotor({ projectionMs: 21.06 });
   // Borde vivo con la cinta: el fotograma trae 21,06 ms de cuando se grabó; se muestra la lectura viva (1,68) y su ruta real.
   const vivo = seccionServidor(r, false, { ms: 1.68, origen: 'vivo' });
-  assert.match(vivo, /data-metrica="proyeccion" data-fuente="api\.world\.performance\.projectionMs" data-vivo="true"><span>Proyección<\/span><strong>1,68 ms/);
+  assert.match(vivo, /data-metrica="proyeccion" data-fuente="api\.world\.performance\.projectionMs" data-vivo="true" data-proyeccion-ms="1\.68"><span>Proyección<\/span><strong>1,68 ms/);
   assert.doesNotMatch(vivo, /21,06/);
   // Aún sin lectura viva: no se pinta la del fotograma como si fuera de ahora.
   assert.doesNotMatch(seccionServidor(r, false, null), /Proyección/);

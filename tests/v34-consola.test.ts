@@ -495,11 +495,20 @@ async function conMundo(ancho: number, alto: number, prueba: (page: Page) => Pro
   } finally { await browser.close(); await server.close(); }
 }
 const sinFoco = (page: Page) => page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); return document.activeElement === document.body; });
-/** Dispara Esc y devuelve si el manejador anuló la acción nativa (lo que cierra un `<dialog>` modal). */
-const escYCancelado = (page: Page) => page.evaluate(`new Promise(resolve => {
-  const mira = e => { if (e.key === 'Escape') { window.removeEventListener('keydown', mira); setTimeout(() => resolve(e.defaultPrevented), 0); } };
-  window.addEventListener('keydown', mira);
-})`) as Promise<boolean>;
+/** Dispara Esc después de instalar la sonda. El listener lee el evento una vez propagado. */
+async function escYCancelado(page: Page): Promise<boolean> {
+  await page.evaluate(() => {
+    const raiz = document.documentElement;
+    delete raiz.dataset.pruebaEscCancelado;
+    window.addEventListener('keydown', event => {
+      if (event.key === 'Escape') queueMicrotask(() => { raiz.dataset.pruebaEscCancelado = String(event.defaultPrevented); });
+    }, { once: true });
+  });
+  await page.keyboard.press('Escape');
+  const marca = page.locator('html');
+  await expect(marca).toHaveAttribute('data-prueba-esc-cancelado', /^(true|false)$/);
+  return await marca.getAttribute('data-prueba-esc-cancelado') === 'true';
+}
 
 test('Esc con el foco en <body> cierra el cajón y baja la consola maximizada (Chromium)', { timeout: 120_000 }, async t => {
   if (!existsSync(chromium.executablePath())) { t.skip('Chromium absent'); return; }
@@ -542,8 +551,7 @@ test('Esc en la Crónica maximizada la devuelve a modal y un segundo Esc la cier
     const crono = page.locator('#chronicle-dialog');
     await page.locator('#chronicle-button').click(); await expect(crono).toBeVisible();
     await page.keyboard.press('f'); await expect(crono).toHaveClass(/is-consola/);
-    const cancelado = escYCancelado(page); await page.keyboard.press('Escape');
-    assert.equal(await cancelado, true, 'el manejador llama preventDefault al contraer');
+    assert.equal(await escYCancelado(page), true, 'el manejador llama preventDefault al contraer');
     await expect(page.locator('#game')).not.toHaveClass(/consola-max/);
     await expect(crono).not.toHaveClass(/is-consola/);
     assert.equal(await crono.evaluate(d => (d as HTMLDialogElement).open && d.matches(':modal')), true, 'vuelve a ser el modal, abierto');

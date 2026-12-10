@@ -1,0 +1,500 @@
+{
+  "base": "a0d4e801",
+  "addon": {
+    "comando": "bash scripts/ops/compilar-addon.sh",
+    "salida": 0,
+    "nodeVersion": "22.22.3",
+    "nodeModuleVersion": 127
+  },
+  "typecheck": {
+    "comando": "npm run typecheck",
+    "salida": 0
+  },
+  "build": {
+    "comando": "npm run build",
+    "salida": 0
+  },
+  "paridad": {
+    "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+    "salida": 0,
+    "tests": 7,
+    "suites": 0,
+    "pass": 7,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0,
+    "duration_ms": 16049.359193,
+    "fallos": [],
+    "comando": "strace -f -e trace=%file … tsx --test tests/digesto.test.ts tests/v23-reproducible.test.ts",
+    "hilos": 1,
+    "atlasGpuReferencias": 0,
+    "libcudaReferencias": 0
+  },
+  "suiteCompleta": [
+    {
+      "estadoCodigo": "a0d4e801 antes de correcciones de D en src/client",
+      "comando": "npm test",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 1,
+      "tests": 3912,
+      "suites": 0,
+      "pass": 3823,
+      "fail": 5,
+      "cancelled": 0,
+      "skipped": 84,
+      "todo": 0,
+      "duration_ms": 405996.740069,
+      "fallos": [
+        {
+          "numero": 2765,
+          "prueba": "el hilo por puerto devuelve créditos, revoca el enlace al fallar y reabre con uno nuevo",
+          "error": "el reloj de 1 s cierra L0\n\n0 !== 1",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 2467.662356,
+          "archivo": "tests/v22-tape-worker.test.ts:21:1"
+        },
+        {
+          "numero": 3187,
+          "prueba": "los 50 ms de tránsito empiezan después de preparar la tanda",
+          "error": "'El corredor no confirmó el despacho de este dueño y generación.'",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 902.593356,
+          "archivo": "tests/v24-gpu-duenos.test.ts:246:1"
+        },
+        {
+          "numero": 3191,
+          "prueba": "el coste del corredor descarta respuestas GPU incoherentes en la ruta real de F2",
+          "error": "el corredor sí recibió una respuesta con el eco correcto\n+ actual - expected\n\n  [\n-   1,\n    0,\n+   0\n  ]",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 1211.870032,
+          "archivo": "tests/v24-gpu-duenos.test.ts:341:1"
+        },
+        {
+          "numero": 3371,
+          "prueba": "sim-worker gateway: worldmap, global directory and whispers via RPC, allowed in observer-only turbo",
+          "error": "'chronicle event reaches the live mirror'",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 22710.669684,
+          "archivo": "tests/v24-server-endpoints.test.ts:314:1"
+        },
+        {
+          "numero": 3483,
+          "prueba": "30 días se integran en menos de 50 ms por página y repiten los mismos bytes (h=1)",
+          "error": "The expression evaluated to a falsy value:\n\n  assert.ok(Math.max(ms, repetida) < 50)",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 2282.958329,
+          "archivo": "tests/v26-continuidad-multiescala.test.ts:215:1",
+          "despertarMs": [
+            89.88,
+            115.4
+          ]
+        }
+      ]
+    },
+    {
+      "estadoCodigo": "candidato D antes de corregir la sonda de Esc",
+      "comando": "npm test",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 1,
+      "tests": 3912,
+      "suites": 0,
+      "pass": 3816,
+      "fail": 10,
+      "cancelled": 2,
+      "skipped": 84,
+      "todo": 0,
+      "duration_ms": 738285.735801,
+      "fallos": [
+        {
+          "numero": 1584,
+          "prueba": "global mortality remains visible beside protected identities and a short two-person history",
+          "error": "'all four demographic metrics are visible initially without scrolling'",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 3564.669395,
+          "archivo": "tests/render-demographic-scope.test.ts:33:1"
+        },
+        {
+          "numero": 2754,
+          "prueba": "createApp turbo + tape: DVR content from the tape thread, viewport clipping, gzip, simHz and no leaked immediates",
+          "error": "'{\"ticks\":85,\"enabled\":true,\"observerOnly\":false,\"turbo\":true,\"minTick\":0,\"maxTick\":0,\"latestDay\":1,\"totalFrames\":0,\"keyframeInterval\":4,\"simHz\":0,\"keyframeTicks\":[],\"timeline\":0}'",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 2900.719173,
+          "archivo": "tests/v21-turbo-server.test.ts:294:1"
+        },
+        {
+          "numero": 2759,
+          "prueba": "Landscape 60 fps: caches estáticas, LOD lejano, rejilla espacial de behind(), salones cacheados y modo DVR",
+          "error": "con la misma rejilla y el mismo zoom ninguna copa se rehace\n\n51 !== 0",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 9689.939992,
+          "archivo": "tests/v22-client-60fps.test.ts:77:1"
+        },
+        {
+          "numero": 2765,
+          "prueba": "el hilo por puerto devuelve créditos, revoca el enlace al fallar y reabre con uno nuevo",
+          "error": "el reloj de 1 s cierra L0\n\n0 !== 1",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 2457.787229,
+          "archivo": "tests/v22-tape-worker.test.ts:21:1"
+        },
+        {
+          "numero": 3183,
+          "prueba": "tres ranuras del grupo despachan y una recarga descarta los clientes de la generación previa",
+          "error": "'El despacho GPU venció en cola.'",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 1256.837826,
+          "archivo": "tests/v24-gpu-duenos.test.ts:72:1"
+        },
+        {
+          "numero": 3184,
+          "prueba": "vencer en cola o tras reclamar el envío permite que ambos dueños recuperen sus ranuras",
+          "error": "'test timed out after 10000ms'",
+          "tipoFallo": "'testTimeoutFailure'",
+          "duracionMs": 10059.105831,
+          "archivo": "tests/v24-gpu-duenos.test.ts:100:1"
+        },
+        {
+          "numero": 3186,
+          "prueba": "dos dueños despachan por un corredor y una generación nueva descarta la anterior",
+          "error": "'El corredor no confirmó el despacho de este dueño y generación.'",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 760.006374,
+          "archivo": "tests/v24-gpu-duenos.test.ts:210:1"
+        },
+        {
+          "numero": 3189,
+          "prueba": "el dueño de un grupo puede despachar de nuevo tras leer tarde una respuesta válida",
+          "error": "el corredor recibió el eco correcto\n+ actual - expected\n\n  [\n    0,\n    0,\n+   0\n-   1\n  ]",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 859.096902,
+          "archivo": "tests/v24-gpu-duenos.test.ts:287:1"
+        },
+        {
+          "numero": 3195,
+          "prueba": "el motor distribuye los grupos CUDA y conserva los modos compartido y dual de dos dueños",
+          "error": "'los dos dueños comparten GPU1'",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 2535.924187,
+          "archivo": "tests/v24-gpu-duenos.test.ts:394:1"
+        },
+        {
+          "numero": 3483,
+          "prueba": "30 días se integran en menos de 50 ms por página y repiten los mismos bytes (h=1)",
+          "error": "The expression evaluated to a falsy value:\n\n  assert.ok(Math.max(ms, repetida) < 50)",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 2922.58351,
+          "archivo": "tests/v26-continuidad-multiescala.test.ts:215:1",
+          "despertarMs": [
+            101.65,
+            214.15
+          ]
+        },
+        {
+          "numero": 3555,
+          "prueba": "V31: entrada en frío lejos y en el mapa: primer terreno pronto, progreso visible y fotogramas acotados",
+          "error": "'z5: primer terreno en el fotograma 25 (≤ 10)'",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 22347.094631,
+          "archivo": "tests/v27-continuidad-visual.test.ts:149:1"
+        },
+        {
+          "numero": 3782,
+          "prueba": "Esc en la Crónica maximizada la devuelve a modal y un segundo Esc la cierra (Chromium)",
+          "error": "'test timed out after 120000ms'",
+          "tipoFallo": "'testTimeoutFailure'",
+          "duracionMs": 120001.326871,
+          "archivo": "tests/v34-consola.test.ts:539:1"
+        }
+      ],
+      "intervencion": "Chromium del caso anterior Esc quedó abierto tras el plazo interno. Se cerró solo ese Chromium para liberar el runner de la suite."
+    }
+  ],
+  "archivosAislados": [
+    {
+      "archivo": "tests/v22-tape-worker.test.ts",
+      "pasada": "v22-tape-worker",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 0,
+      "tests": 1,
+      "suites": 0,
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 2476.628292,
+      "fallos": []
+    },
+    {
+      "archivo": "tests/v24-gpu-duenos.test.ts",
+      "pasada": "v24-gpu-duenos",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 0,
+      "tests": 17,
+      "suites": 0,
+      "pass": 15,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 2,
+      "todo": 0,
+      "duration_ms": 9600.941727,
+      "fallos": []
+    },
+    {
+      "archivo": "tests/v24-server-endpoints.test.ts",
+      "pasada": "v24-server-endpoints",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 1,
+      "tests": 9,
+      "suites": 0,
+      "pass": 8,
+      "fail": 1,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 16181.334693,
+      "fallos": [
+        {
+          "numero": 4,
+          "prueba": "sim-worker gateway: worldmap, global directory and whispers via RPC, allowed in observer-only turbo",
+          "error": "'chronicle event reaches the live mirror'",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 6335.966187,
+          "archivo": "tests/v24-server-endpoints.test.ts:314:1"
+        }
+      ]
+    },
+    {
+      "archivo": "tests/v26-continuidad-multiescala.test.ts",
+      "pasada": "v26-continuidad-multiescala",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 0,
+      "tests": 8,
+      "suites": 0,
+      "pass": 8,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 4200.635818,
+      "fallos": []
+    },
+    {
+      "archivo": "tests/v21-turbo-server.test.ts",
+      "pasada": "aislado-control-v21-turbo-server",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 1,
+      "tests": 10,
+      "suites": 0,
+      "pass": 9,
+      "fail": 1,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 10860.32188,
+      "fallos": [
+        {
+          "numero": 8,
+          "prueba": "createApp turbo + tape: DVR content from the tape thread, viewport clipping, gzip, simHz and no leaked immediates",
+          "error": "no debe haber lagunas en el tramo de referencia\n+ actual - expected\n\n+ [\n+   {\n+     t0: 60,\n+     t1: 110\n+   }\n+ ]\n- []",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 1692.158403,
+          "archivo": "tests/v21-turbo-server.test.ts:294:1"
+        }
+      ]
+    },
+    {
+      "archivo": "tests/render-demographic-scope.test.ts",
+      "pasada": "aislado-final-render-demographic-scope",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 0,
+      "tests": 4,
+      "suites": 0,
+      "pass": 4,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 34917.742073,
+      "fallos": []
+    },
+    {
+      "archivo": "tests/v21-turbo-server.test.ts",
+      "pasada": "aislado-final-v21-turbo-server",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 1,
+      "tests": 10,
+      "suites": 0,
+      "pass": 9,
+      "fail": 1,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 14673.516199,
+      "fallos": [
+        {
+          "numero": 8,
+          "prueba": "createApp turbo + tape: DVR content from the tape thread, viewport clipping, gzip, simHz and no leaked immediates",
+          "error": "no debe haber lagunas en el tramo de referencia\n+ actual - expected\n\n+ [\n+   {\n+     t0: 60,\n+     t1: 110\n+   }\n+ ]\n- []",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 1811.763984,
+          "archivo": "tests/v21-turbo-server.test.ts:294:1"
+        }
+      ]
+    },
+    {
+      "archivo": "tests/v22-client-60fps.test.ts",
+      "pasada": "aislado-final-v22-client-60fps",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 0,
+      "tests": 3,
+      "suites": 0,
+      "pass": 3,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 4080.459516,
+      "fallos": []
+    },
+    {
+      "archivo": "tests/v22-tape-worker.test.ts",
+      "pasada": "aislado-final-v22-tape-worker",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 0,
+      "tests": 1,
+      "suites": 0,
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 2226.795702,
+      "fallos": []
+    },
+    {
+      "archivo": "tests/v24-gpu-duenos.test.ts",
+      "pasada": "aislado-final-v24-gpu-duenos",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 0,
+      "tests": 17,
+      "suites": 0,
+      "pass": 15,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 2,
+      "todo": 0,
+      "duration_ms": 8591.291631,
+      "fallos": []
+    },
+    {
+      "archivo": "tests/v26-continuidad-multiescala.test.ts",
+      "pasada": "aislado-final-v26-continuidad-multiescala",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 0,
+      "tests": 8,
+      "suites": 0,
+      "pass": 8,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 3885.27491,
+      "fallos": []
+    },
+    {
+      "archivo": "tests/v27-continuidad-visual.test.ts",
+      "pasada": "aislado-final-v27-continuidad-visual",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 0,
+      "tests": 2,
+      "suites": 0,
+      "pass": 2,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 5021.49494,
+      "fallos": []
+    },
+    {
+      "archivo": "tests/v34-consola.test.ts",
+      "pasada": "aislado-final-v34-consola",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 0,
+      "tests": 26,
+      "suites": 0,
+      "pass": 26,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 2213.725437,
+      "fallos": []
+    }
+  ],
+  "controlesV33": [
+    {
+      "commit": "71c408a0",
+      "archivo": "tests/v24-server-endpoints.test.ts",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 1,
+      "tests": 9,
+      "suites": 0,
+      "pass": 8,
+      "fail": 1,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 49036.778816,
+      "fallos": [
+        {
+          "numero": 4,
+          "prueba": "sim-worker gateway: worldmap, global directory and whispers via RPC, allowed in observer-only turbo",
+          "error": "'chronicle event reaches the live mirror'",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 22211.913578,
+          "archivo": "tests/v24-server-endpoints.test.ts:314:1"
+        }
+      ]
+    },
+    {
+      "commit": "71c408a0",
+      "archivo": "tests/v21-turbo-server.test.ts",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "salida": 1,
+      "tests": 10,
+      "suites": 0,
+      "pass": 9,
+      "fail": 1,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 11313.169441,
+      "fallos": [
+        {
+          "numero": 8,
+          "prueba": "createApp turbo + tape: DVR content from the tape thread, viewport clipping, gzip, simHz and no leaked immediates",
+          "error": "no debe haber lagunas en el tramo de referencia\n+ actual - expected\n\n+ [\n+   {\n+     t0: 60,\n+     t1: 121\n+   }\n+ ]\n- []",
+          "tipoFallo": "'testCodeFailure'",
+          "duracionMs": 1790.388006,
+          "archivo": "tests/v21-turbo-server.test.ts:294:1"
+        }
+      ]
+    }
+  ],
+  "regresionCliente": {
+    "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+    "salida": 0,
+    "tests": 56,
+    "suites": 0,
+    "pass": 56,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0,
+    "duration_ms": 137480.038321,
+    "fallos": []
+  }
+}

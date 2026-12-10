@@ -98,6 +98,11 @@ export function renderPanelSalud(salud: SaludVisible | null, opciones: OpcionesS
     hecho('Cómputo', textoComputo(salud), `data-fuente="${computoUsaPercepcion(salud) ? 'health.gpuPercepcion.estado' : 'health.gpu'}"`),
     hecho('Recargas', number(salud.recargas), `data-metrica="recargas" data-fuente="health.recargas"${salud.recargas === 0 ? ' data-cero-legitimo="true"' : ''}`),
   ];
+  const percepcion = salud.gpuPercepcion;
+  if (percepcion?.habilitada && percepcion.estado === 'ok') {
+    if (percepcion.vramBytes > 0) hechos.push(hecho('VRAM de percepción', cifraConResolucion(percepcion.vramBytes / 1048576, 1, 'MiB'), 'data-fuente="health.gpuPercepcion.vramBytes" data-vivo="true"'));
+    hechos.push(hecho('Lotes GPU aceptados', number(percepcion.aceptadas), `data-fuente="health.gpuPercepcion.aceptadas" data-vivo="true"${percepcion.aceptadas === 0 ? ' data-cero-legitimo="true"' : ''}`));
+  }
   if (salud.epoca !== undefined) hechos.push(hecho('Época', number(salud.epoca), `data-fuente="health.epoca"${salud.epoca === 0 ? ' data-cero-legitimo="true"' : ''}`));
   if (salud.segundosDesdeUltimoPaso !== undefined) hechos.push(hecho('Último paso', hace(salud.segundosDesdeUltimoPaso), 'data-fuente="health.segundosDesdeUltimoPaso" data-vivo="true"'));
   // Guardado: paso, hora y coste salen del MISMO guardado, los tres de `/health` (nunca un coste de otro fotograma). `null`, 0 o

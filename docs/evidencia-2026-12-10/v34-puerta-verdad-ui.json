@@ -1,0 +1,2391 @@
+{
+  "fecha": "2026-12-10T07:56:33.836Z",
+  "perfil": "v24 + v32, 16 dueños, GPU 0, almacenamiento temporal",
+  "loteMinimo": 256,
+  "chromiumVersion": "153.0.8010.12",
+  "arranque": {
+    "tick": 2002,
+    "ultimoTickGuardado": 2000,
+    "ultimoGuardado": 1796889311975
+  },
+  "recorridos": [
+    {
+      "viewport": "1440×900",
+      "modo": "Historia",
+      "presentacion": "Cajón",
+      "vistas": [
+        {
+          "vista": "Rendimiento",
+          "tickFotograma": 1949,
+          "capturaEn": 1796889314654,
+          "oraculoDesde": 1796889314475,
+          "oraculoHasta": 1796889314690,
+          "marcas": 45,
+          "metricas": {
+            "hz": 1,
+            "paso": 1,
+            "p95": 1,
+            "proyeccion": 1,
+            "rss": 1,
+            "instantanea": 1,
+            "guardado": 1,
+            "tick": 1,
+            "recargas": 1
+          },
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "cinta.bloqueL0",
+              "cinta.bytes",
+              "cinta.cuantizada",
+              "cinta.formatoColumnar",
+              "cinta.paginasDormidas",
+              "cinta.topeBytes",
+              "dvr.retraso",
+              "health.diagnostico.blandas24h",
+              "health.diagnostico.duras24h",
+              "health.diagnostico.historialBitacora",
+              "health.epoca",
+              "health.gpuPercepcion.estado",
+              "health.recargas",
+              "health.segundosDesdeUltimoPaso",
+              "health.tick",
+              "health.ultimoGuardado",
+              "health.ultimoGuardadoMs",
+              "health.ultimoTickGuardado",
+              "motor",
+              "motor.desequilibrio",
+              "motor.diasPorMinuto",
+              "motor.esperaBarreraMs",
+              "motor.faseMs.F0",
+              "motor.faseMs.actuar",
+              "motor.faseMs.aplicar",
+              "motor.faseMs.eco",
+              "motor.faseMs.percibir",
+              "motor.fotogramasSaltados",
+              "motor.gpuPercepcion.aceptadas",
+              "motor.gpuPercepcion.addonCargado",
+              "motor.gpuPercepcion.aperturas",
+              "motor.gpuPercepcion.dispositivo",
+              "motor.gpuPercepcion.duenosActivos",
+              "motor.gpuPercepcion.estado",
+              "motor.gpuPercepcion.loteMinimo",
+              "motor.gpuPercepcion.rechazadas",
+              "motor.gpuPercepcion.respaldos",
+              "motor.hz",
+              "motor.intentos",
+              "motor.migraciones",
+              "motor.ocupacion",
+              "motor.rechazados",
+              "world.performance.p95StepMs",
+              "world.performance.processRssMiB",
+              "world.performance.projectionMs",
+              "world.performance.snapshotBytes",
+              "world.performance.stepMs",
+              "world.performance.turbo"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Vida",
+          "tickFotograma": 1949,
+          "capturaEn": 1796889315337,
+          "oraculoDesde": 1796889315193,
+          "oraculoHasta": 1796889315371,
+          "marcas": 16,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "world.people.crianza",
+              "world.people.cuerpoVisto.embrion",
+              "world.people.cuerpoVisto.reserva",
+              "world.performance.comidaCompartida",
+              "world.stats.census.lifeStage.adult",
+              "world.stats.inventionDynamics.foodStored",
+              "world.stats.inventionDynamics.foodTaken",
+              "world.stats.totals.births",
+              "world.stats.totals.constructionHelp",
+              "world.stats.totals.cooperation",
+              "world.stats.totals.hunts",
+              "world.stats.totals.teaching",
+              "world.stats.totals.trade",
+              "world.tecnicaMundo.recetasRecordadas"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Paisaje",
+          "tickFotograma": 1949,
+          "capturaEn": 1796889315748,
+          "oraculoDesde": 1796889315640,
+          "oraculoHasta": 1796889315786,
+          "marcas": 10,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "world.structures",
+              "world.structures.cells",
+              "world.structures.faseObra.enRuinas",
+              "world.structures.faseObra.pendientes",
+              "world.structures.faseObra.terminada",
+              "world.structures.food",
+              "world.structures.piezas",
+              "world.structures.piezas.masa"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Oficios",
+          "tickFotograma": 1949,
+          "capturaEn": 1796889316217,
+          "oraculoDesde": 1796889316192,
+          "oraculoHasta": 1796889316254,
+          "marcas": 11,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "world.people.tecnicaVista.proceso",
+              "world.people.tecnicaVista.recetas",
+              "world.stats.diversidad.oficios",
+              "world.tecnicaMundo.conRecetas",
+              "world.tecnicaMundo.intentos",
+              "world.tecnicaMundo.perdidas",
+              "world.tecnicaMundo.porGeneracion",
+              "world.tecnicaMundo.procesosEnCurso",
+              "world.tecnicaMundo.recetasRecordadas",
+              "world.tecnicaMundo.redescubrimientos"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Materia",
+          "tickFotograma": 1949,
+          "capturaEn": 1796889316697,
+          "oraculoDesde": 1796889316567,
+          "oraculoHasta": 1796889316727,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Comunidades",
+          "tickFotograma": 1949,
+          "capturaEn": 1796889317001,
+          "oraculoDesde": 1796889316927,
+          "oraculoHasta": 1796889317020,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Vidas",
+          "tickFotograma": null,
+          "capturaEn": 1796889317616,
+          "oraculoDesde": 1796889317546,
+          "oraculoHasta": 1796889317641,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Inspector · persona",
+          "tickFotograma": null,
+          "capturaEn": 1796889317991,
+          "oraculoDesde": 1796889317866,
+          "oraculoHasta": 1796889318013,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Inspector · animal",
+          "tickFotograma": null,
+          "capturaEn": 1796889319584,
+          "oraculoDesde": 1796889319419,
+          "oraculoHasta": 1796889319611,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "DVR ⋯ Telemetría",
+          "tickFotograma": null,
+          "capturaEn": 1796889320371,
+          "oraculoDesde": 1796889320274,
+          "oraculoHasta": 1796889320392,
+          "marcas": 10,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "cinta.bloqueL0",
+              "cinta.bytes",
+              "cinta.cuantizada",
+              "cinta.formatoColumnar",
+              "cinta.niveles.0.bytes",
+              "cinta.niveles.0.fotogramas",
+              "cinta.niveles.1.bytes",
+              "cinta.niveles.1.fotogramas",
+              "cinta.niveles.2.bytes",
+              "cinta.niveles.2.fotogramas",
+              "cinta.niveles.3.bytes",
+              "cinta.niveles.3.fotogramas",
+              "cinta.niveles.4.bytes",
+              "cinta.niveles.4.fotogramas",
+              "cinta.paginasDormidas",
+              "cinta.topeBytes"
+            ],
+            "errores": []
+          }
+        }
+      ],
+      "fallos": [],
+      "geometria": {
+        "scrollWidth": 594,
+        "clientWidth": 594,
+        "desbordePx": 0,
+        "hechos": 8,
+        "solapesSalud": 0,
+        "max": false,
+        "anchoPx": 640,
+        "anchoPorcentaje": 44.44444444444444,
+        "entreBarras": true,
+        "canvasVisible": true
+      },
+      "erroresJS": [],
+      "erroresHTTP": [],
+      "erroresRed": [],
+      "cancelacionesCamara": []
+    },
+    {
+      "viewport": "1440×900",
+      "modo": "Borde vivo",
+      "presentacion": "Cajón",
+      "vistas": [
+        {
+          "vista": "Rendimiento",
+          "tickFotograma": 2640,
+          "capturaEn": 1796889331683,
+          "oraculoDesde": 1796889331500,
+          "oraculoHasta": 1796889331713,
+          "marcas": 45,
+          "metricas": {
+            "hz": 1,
+            "paso": 1,
+            "p95": 1,
+            "proyeccion": 1,
+            "rss": 1,
+            "instantanea": 1,
+            "guardado": 1,
+            "tick": 1,
+            "recargas": 1
+          },
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "api.world.performance.projectionMs",
+              "cinta.bloqueL0",
+              "cinta.bytes",
+              "cinta.cuantizada",
+              "cinta.formatoColumnar",
+              "cinta.paginasDormidas",
+              "cinta.topeBytes",
+              "dvr.retraso",
+              "health.diagnostico.blandas24h",
+              "health.diagnostico.duras24h",
+              "health.diagnostico.historialBitacora",
+              "health.epoca",
+              "health.gpuPercepcion.estado",
+              "health.recargas",
+              "health.segundosDesdeUltimoPaso",
+              "health.tick",
+              "health.ultimoGuardado",
+              "health.ultimoGuardadoMs",
+              "health.ultimoTickGuardado",
+              "motor",
+              "motor.desequilibrio",
+              "motor.diasPorMinuto",
+              "motor.esperaBarreraMs",
+              "motor.faseMs.F0",
+              "motor.faseMs.actuar",
+              "motor.faseMs.aplicar",
+              "motor.faseMs.eco",
+              "motor.faseMs.percibir",
+              "motor.fotogramasSaltados",
+              "motor.gpuPercepcion.aceptadas",
+              "motor.gpuPercepcion.addonCargado",
+              "motor.gpuPercepcion.aperturas",
+              "motor.gpuPercepcion.dispositivo",
+              "motor.gpuPercepcion.duenosActivos",
+              "motor.gpuPercepcion.estado",
+              "motor.gpuPercepcion.loteMinimo",
+              "motor.gpuPercepcion.rechazadas",
+              "motor.gpuPercepcion.respaldos",
+              "motor.hz",
+              "motor.intentos",
+              "motor.migraciones",
+              "motor.ocupacion",
+              "motor.rechazados",
+              "world.performance.p95StepMs",
+              "world.performance.processRssMiB",
+              "world.performance.snapshotBytes",
+              "world.performance.stepMs",
+              "world.performance.turbo"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Vida",
+          "tickFotograma": 2856,
+          "capturaEn": 1796889338874,
+          "oraculoDesde": 1796889338831,
+          "oraculoHasta": 1796889338895,
+          "marcas": 21,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "whispers.faded",
+              "whispers.fulfilled",
+              "whispers.heard",
+              "whispers.latent",
+              "whispers.total",
+              "world.people.crianza",
+              "world.people.cuerpoVisto.embrion",
+              "world.people.cuerpoVisto.reserva",
+              "world.performance.comidaCompartida",
+              "world.stats.census.lifeStage.adult",
+              "world.stats.inventionDynamics.foodStored",
+              "world.stats.inventionDynamics.foodTaken",
+              "world.stats.totals.births",
+              "world.stats.totals.constructionHelp",
+              "world.stats.totals.cooperation",
+              "world.stats.totals.hunts",
+              "world.stats.totals.teaching",
+              "world.stats.totals.trade",
+              "world.tecnicaMundo.recetasRecordadas"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Paisaje",
+          "tickFotograma": 2856,
+          "capturaEn": 1796889339167,
+          "oraculoDesde": 1796889339135,
+          "oraculoHasta": 1796889339188,
+          "marcas": 10,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "world.structures",
+              "world.structures.cells",
+              "world.structures.faseObra.enRuinas",
+              "world.structures.faseObra.pendientes",
+              "world.structures.faseObra.terminada",
+              "world.structures.food",
+              "world.structures.piezas",
+              "world.structures.piezas.masa"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Oficios",
+          "tickFotograma": 2856,
+          "capturaEn": 1796889339404,
+          "oraculoDesde": 1796889339371,
+          "oraculoHasta": 1796889339419,
+          "marcas": 11,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "world.people.tecnicaVista.proceso",
+              "world.people.tecnicaVista.recetas",
+              "world.stats.diversidad.oficios",
+              "world.tecnicaMundo.conRecetas",
+              "world.tecnicaMundo.intentos",
+              "world.tecnicaMundo.perdidas",
+              "world.tecnicaMundo.porGeneracion",
+              "world.tecnicaMundo.procesosEnCurso",
+              "world.tecnicaMundo.recetasRecordadas",
+              "world.tecnicaMundo.redescubrimientos"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Materia",
+          "tickFotograma": 2856,
+          "capturaEn": 1796889339636,
+          "oraculoDesde": 1796889339576,
+          "oraculoHasta": 1796889339654,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Comunidades",
+          "tickFotograma": 2856,
+          "capturaEn": 1796889339849,
+          "oraculoDesde": 1796889339762,
+          "oraculoHasta": 1796889339883,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Vidas",
+          "tickFotograma": null,
+          "capturaEn": 1796889341769,
+          "oraculoDesde": 1796889341570,
+          "oraculoHasta": 1796889341783,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Inspector · persona",
+          "tickFotograma": null,
+          "capturaEn": 1796889342488,
+          "oraculoDesde": 1796889342297,
+          "oraculoHasta": 1796889342530,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Inspector · animal",
+          "tickFotograma": null,
+          "capturaEn": 1796889344138,
+          "oraculoDesde": 1796889343846,
+          "oraculoHasta": 1796889344173,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "DVR ⋯ Telemetría",
+          "tickFotograma": null,
+          "capturaEn": 1796889345661,
+          "oraculoDesde": 1796889345351,
+          "oraculoHasta": 1796889345676,
+          "marcas": 10,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "cinta.bloqueL0",
+              "cinta.bytes",
+              "cinta.cuantizada",
+              "cinta.formatoColumnar",
+              "cinta.niveles.0.bytes",
+              "cinta.niveles.0.fotogramas",
+              "cinta.niveles.1.bytes",
+              "cinta.niveles.1.fotogramas",
+              "cinta.niveles.2.bytes",
+              "cinta.niveles.2.fotogramas",
+              "cinta.niveles.3.bytes",
+              "cinta.niveles.3.fotogramas",
+              "cinta.niveles.4.bytes",
+              "cinta.niveles.4.fotogramas",
+              "cinta.paginasDormidas",
+              "cinta.topeBytes"
+            ],
+            "errores": []
+          }
+        }
+      ],
+      "fallos": [],
+      "geometria": {
+        "scrollWidth": 594,
+        "clientWidth": 594,
+        "desbordePx": 0,
+        "hechos": 8,
+        "solapesSalud": 0,
+        "max": false,
+        "anchoPx": 640,
+        "anchoPorcentaje": 44.44444444444444,
+        "entreBarras": true,
+        "canvasVisible": true
+      },
+      "gpu": {
+        "motor": {
+          "habilitada": true,
+          "addonCargado": true,
+          "dispositivo": 0,
+          "estado": "reposo",
+          "loteMinimo": 256,
+          "duenosActivos": 0,
+          "aperturas": 0,
+          "aceptadas": 0,
+          "rechazadas": 0,
+          "respaldos": 0,
+          "esperas": 0,
+          "subidaBytes": 0,
+          "bajadaBytes": 0,
+          "vramBytes": 0,
+          "cudaMs": 0,
+          "paredMs": 0,
+          "esperaMs": 0
+        },
+        "salud": {
+          "habilitada": true,
+          "addonCargado": true,
+          "dispositivo": 0,
+          "estado": "reposo",
+          "loteMinimo": 256,
+          "duenosActivos": 0,
+          "aperturas": 0,
+          "aceptadas": 0,
+          "rechazadas": 0,
+          "respaldos": 0,
+          "esperas": 0,
+          "subidaBytes": 0,
+          "bajadaBytes": 0,
+          "vramBytes": 0,
+          "cudaMs": 0,
+          "paredMs": 0,
+          "esperaMs": 0
+        },
+        "ui": {
+          "motor": {
+            "estado": "GPU 0\nEn reposo · umbral 256 actores/dueño",
+            "addonCargado": "Sí",
+            "loteMinimo": "256 actores/dueño",
+            "duenosActivos": "0",
+            "aperturas": "0",
+            "aceptadas": "0",
+            "rechazadas": "0",
+            "respaldos": "0"
+          },
+          "salud": {
+            "estado": "Cómputo\nGPU 0 · nativa (reposo <256)"
+          }
+        },
+        "errores": []
+      },
+      "dinamica": {
+        "intervaloMs": 6025,
+        "lecturas": [
+          {
+            "en": 1796889332370,
+            "api": {
+              "hz": 43.538431018231776,
+              "tick": 2762,
+              "proyeccion": 0.2713530000037281,
+              "bytes": 31698123,
+              "ultimoTickGuardado": 2600
+            },
+            "ui": {
+              "hz": "44,9",
+              "tick": "2.696",
+              "proyeccion": "3,77 ms",
+              "proyeccionMs": 3.7734899999995832,
+              "bytes": "27 MiB / 46,6 GiB · 0,1 %",
+              "guardado": "paso 2.600 · hace 5,5 s · 105 ms"
+            }
+          },
+          {
+            "en": 1796889338395,
+            "api": {
+              "hz": 38.13577518388831,
+              "tick": 2932,
+              "proyeccion": 3.4912469999981113,
+              "bytes": 35889410,
+              "ultimoTickGuardado": 2800
+            },
+            "ui": {
+              "hz": "34,8",
+              "tick": "2.868",
+              "proyeccion": "1,89 ms",
+              "proyeccionMs": 1.8896999999997206,
+              "bytes": "33,4 MiB / 46,6 GiB · 0,1 %",
+              "guardado": "paso 2.800 · hace 4,7 s · 117 ms"
+            }
+          }
+        ],
+        "cambia": {
+          "hz": true,
+          "tick": true,
+          "proyeccion": true,
+          "persistencia": true
+        }
+      },
+      "erroresJS": [],
+      "erroresHTTP": [],
+      "erroresRed": [],
+      "cancelacionesCamara": [
+        "/api/cinta/chunk"
+      ]
+    },
+    {
+      "viewport": "1440×900",
+      "modo": "Historia",
+      "presentacion": "Consola maximizada",
+      "vistas": [
+        {
+          "vista": "Rendimiento",
+          "tickFotograma": 3056,
+          "capturaEn": 1796889348289,
+          "oraculoDesde": 1796889347884,
+          "oraculoHasta": 1796889348320,
+          "marcas": 45,
+          "metricas": {
+            "hz": 1,
+            "paso": 1,
+            "p95": 1,
+            "proyeccion": 1,
+            "rss": 1,
+            "instantanea": 1,
+            "guardado": 1,
+            "tick": 1,
+            "recargas": 1
+          },
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "cinta.bloqueL0",
+              "cinta.bytes",
+              "cinta.cuantizada",
+              "cinta.formatoColumnar",
+              "cinta.paginasDormidas",
+              "cinta.topeBytes",
+              "dvr.retraso",
+              "health.diagnostico.blandas24h",
+              "health.diagnostico.duras24h",
+              "health.diagnostico.historialBitacora",
+              "health.epoca",
+              "health.gpuPercepcion.estado",
+              "health.recargas",
+              "health.segundosDesdeUltimoPaso",
+              "health.tick",
+              "health.ultimoGuardado",
+              "health.ultimoGuardadoMs",
+              "health.ultimoTickGuardado",
+              "motor",
+              "motor.desequilibrio",
+              "motor.diasPorMinuto",
+              "motor.esperaBarreraMs",
+              "motor.faseMs.F0",
+              "motor.faseMs.actuar",
+              "motor.faseMs.aplicar",
+              "motor.faseMs.eco",
+              "motor.faseMs.percibir",
+              "motor.fotogramasSaltados",
+              "motor.gpuPercepcion.aceptadas",
+              "motor.gpuPercepcion.addonCargado",
+              "motor.gpuPercepcion.aperturas",
+              "motor.gpuPercepcion.dispositivo",
+              "motor.gpuPercepcion.duenosActivos",
+              "motor.gpuPercepcion.estado",
+              "motor.gpuPercepcion.loteMinimo",
+              "motor.gpuPercepcion.rechazadas",
+              "motor.gpuPercepcion.respaldos",
+              "motor.hz",
+              "motor.intentos",
+              "motor.migraciones",
+              "motor.ocupacion",
+              "motor.rechazados",
+              "world.performance.p95StepMs",
+              "world.performance.processRssMiB",
+              "world.performance.projectionMs",
+              "world.performance.snapshotBytes",
+              "world.performance.stepMs",
+              "world.performance.turbo"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Vida",
+          "tickFotograma": 3056,
+          "capturaEn": 1796889348575,
+          "oraculoDesde": 1796889348562,
+          "oraculoHasta": 1796889348589,
+          "marcas": 16,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "world.people.crianza",
+              "world.people.cuerpoVisto.embrion",
+              "world.people.cuerpoVisto.reserva",
+              "world.performance.comidaCompartida",
+              "world.stats.census.lifeStage.adult",
+              "world.stats.inventionDynamics.foodStored",
+              "world.stats.inventionDynamics.foodTaken",
+              "world.stats.totals.births",
+              "world.stats.totals.constructionHelp",
+              "world.stats.totals.cooperation",
+              "world.stats.totals.hunts",
+              "world.stats.totals.teaching",
+              "world.stats.totals.trade",
+              "world.tecnicaMundo.recetasRecordadas"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Paisaje",
+          "tickFotograma": 3056,
+          "capturaEn": 1796889348854,
+          "oraculoDesde": 1796889348833,
+          "oraculoHasta": 1796889348877,
+          "marcas": 10,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "world.structures",
+              "world.structures.cells",
+              "world.structures.faseObra.enRuinas",
+              "world.structures.faseObra.pendientes",
+              "world.structures.faseObra.terminada",
+              "world.structures.food",
+              "world.structures.piezas",
+              "world.structures.piezas.masa"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Oficios",
+          "tickFotograma": 3056,
+          "capturaEn": 1796889349131,
+          "oraculoDesde": 1796889349119,
+          "oraculoHasta": 1796889349152,
+          "marcas": 11,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "world.people.tecnicaVista.proceso",
+              "world.people.tecnicaVista.recetas",
+              "world.stats.diversidad.oficios",
+              "world.tecnicaMundo.conRecetas",
+              "world.tecnicaMundo.intentos",
+              "world.tecnicaMundo.perdidas",
+              "world.tecnicaMundo.porGeneracion",
+              "world.tecnicaMundo.procesosEnCurso",
+              "world.tecnicaMundo.recetasRecordadas",
+              "world.tecnicaMundo.redescubrimientos"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Materia",
+          "tickFotograma": 3056,
+          "capturaEn": 1796889349679,
+          "oraculoDesde": 1796889349266,
+          "oraculoHasta": 1796889349696,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Comunidades",
+          "tickFotograma": 3056,
+          "capturaEn": 1796889349841,
+          "oraculoDesde": 1796889349812,
+          "oraculoHasta": 1796889349858,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Vidas",
+          "tickFotograma": null,
+          "capturaEn": 1796889350234,
+          "oraculoDesde": 1796889350204,
+          "oraculoHasta": 1796889350264,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Inspector · persona",
+          "tickFotograma": null,
+          "capturaEn": 1796889350536,
+          "oraculoDesde": 1796889350510,
+          "oraculoHasta": 1796889350560,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Inspector · animal",
+          "tickFotograma": null,
+          "capturaEn": 1796889352021,
+          "oraculoDesde": 1796889351873,
+          "oraculoHasta": 1796889352041,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "DVR ⋯ Telemetría",
+          "tickFotograma": null,
+          "capturaEn": 1796889352901,
+          "oraculoDesde": 1796889352881,
+          "oraculoHasta": 1796889352912,
+          "marcas": 10,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "cinta.bloqueL0",
+              "cinta.bytes",
+              "cinta.cuantizada",
+              "cinta.formatoColumnar",
+              "cinta.niveles.0.bytes",
+              "cinta.niveles.0.fotogramas",
+              "cinta.niveles.1.bytes",
+              "cinta.niveles.1.fotogramas",
+              "cinta.niveles.2.bytes",
+              "cinta.niveles.2.fotogramas",
+              "cinta.niveles.3.bytes",
+              "cinta.niveles.3.fotogramas",
+              "cinta.niveles.4.bytes",
+              "cinta.niveles.4.fotogramas",
+              "cinta.paginasDormidas",
+              "cinta.topeBytes"
+            ],
+            "errores": []
+          }
+        }
+      ],
+      "fallos": [],
+      "geometria": {
+        "scrollWidth": 1362,
+        "clientWidth": 1362,
+        "desbordePx": 0,
+        "hechos": 8,
+        "solapesSalud": 0,
+        "max": true,
+        "anchoPx": 1412,
+        "anchoPorcentaje": 98.05555555555556,
+        "entreBarras": true,
+        "canvasVisible": true
+      },
+      "erroresJS": [],
+      "erroresHTTP": [],
+      "erroresRed": [],
+      "cancelacionesCamara": []
+    },
+    {
+      "viewport": "1440×900",
+      "modo": "Borde vivo",
+      "presentacion": "Consola maximizada",
+      "vistas": [
+        {
+          "vista": "Rendimiento",
+          "tickFotograma": 3336,
+          "capturaEn": 1796889356205,
+          "oraculoDesde": 1796889355979,
+          "oraculoHasta": 1796889356228,
+          "marcas": 45,
+          "metricas": {
+            "hz": 1,
+            "paso": 1,
+            "p95": 1,
+            "proyeccion": 1,
+            "rss": 1,
+            "instantanea": 1,
+            "guardado": 1,
+            "tick": 1,
+            "recargas": 1
+          },
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "cinta.bloqueL0",
+              "cinta.bytes",
+              "cinta.cuantizada",
+              "cinta.formatoColumnar",
+              "cinta.paginasDormidas",
+              "cinta.topeBytes",
+              "dvr.retraso",
+              "health.diagnostico.blandas24h",
+              "health.diagnostico.duras24h",
+              "health.diagnostico.historialBitacora",
+              "health.epoca",
+              "health.gpuPercepcion.estado",
+              "health.recargas",
+              "health.segundosDesdeUltimoPaso",
+              "health.tick",
+              "health.ultimoGuardado",
+              "health.ultimoGuardadoMs",
+              "health.ultimoTickGuardado",
+              "motor",
+              "motor.desequilibrio",
+              "motor.diasPorMinuto",
+              "motor.esperaBarreraMs",
+              "motor.faseMs.F0",
+              "motor.faseMs.actuar",
+              "motor.faseMs.aplicar",
+              "motor.faseMs.eco",
+              "motor.faseMs.percibir",
+              "motor.fotogramasSaltados",
+              "motor.gpuPercepcion.aceptadas",
+              "motor.gpuPercepcion.addonCargado",
+              "motor.gpuPercepcion.aperturas",
+              "motor.gpuPercepcion.dispositivo",
+              "motor.gpuPercepcion.duenosActivos",
+              "motor.gpuPercepcion.estado",
+              "motor.gpuPercepcion.loteMinimo",
+              "motor.gpuPercepcion.rechazadas",
+              "motor.gpuPercepcion.respaldos",
+              "motor.hz",
+              "motor.intentos",
+              "motor.migraciones",
+              "motor.ocupacion",
+              "motor.rechazados",
+              "world.performance.p95StepMs",
+              "world.performance.processRssMiB",
+              "world.performance.projectionMs",
+              "world.performance.snapshotBytes",
+              "world.performance.stepMs",
+              "world.performance.turbo"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Vida",
+          "tickFotograma": 3820,
+          "capturaEn": 1796889373452,
+          "oraculoDesde": 1796889373355,
+          "oraculoHasta": 1796889373473,
+          "marcas": 21,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "whispers.faded",
+              "whispers.fulfilled",
+              "whispers.heard",
+              "whispers.latent",
+              "whispers.total",
+              "world.people.crianza",
+              "world.people.cuerpoVisto.embrion",
+              "world.people.cuerpoVisto.reserva",
+              "world.performance.comidaCompartida",
+              "world.stats.census.lifeStage.adult",
+              "world.stats.inventionDynamics.foodStored",
+              "world.stats.inventionDynamics.foodTaken",
+              "world.stats.totals.births",
+              "world.stats.totals.constructionHelp",
+              "world.stats.totals.cooperation",
+              "world.stats.totals.hunts",
+              "world.stats.totals.teaching",
+              "world.stats.totals.trade",
+              "world.tecnicaMundo.recetasRecordadas"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Paisaje",
+          "tickFotograma": 3820,
+          "capturaEn": 1796889373635,
+          "oraculoDesde": 1796889373629,
+          "oraculoHasta": 1796889373655,
+          "marcas": 10,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "world.structures",
+              "world.structures.cells",
+              "world.structures.faseObra.enRuinas",
+              "world.structures.faseObra.pendientes",
+              "world.structures.faseObra.terminada",
+              "world.structures.food",
+              "world.structures.piezas",
+              "world.structures.piezas.masa"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Oficios",
+          "tickFotograma": 3820,
+          "capturaEn": 1796889373785,
+          "oraculoDesde": 1796889373778,
+          "oraculoHasta": 1796889373799,
+          "marcas": 11,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "world.people.tecnicaVista.proceso",
+              "world.people.tecnicaVista.recetas",
+              "world.stats.diversidad.oficios",
+              "world.tecnicaMundo.conRecetas",
+              "world.tecnicaMundo.intentos",
+              "world.tecnicaMundo.perdidas",
+              "world.tecnicaMundo.porGeneracion",
+              "world.tecnicaMundo.procesosEnCurso",
+              "world.tecnicaMundo.recetasRecordadas",
+              "world.tecnicaMundo.redescubrimientos"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Materia",
+          "tickFotograma": 3860,
+          "capturaEn": 1796889374594,
+          "oraculoDesde": 1796889374212,
+          "oraculoHasta": 1796889374609,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Comunidades",
+          "tickFotograma": 3904,
+          "capturaEn": 1796889375318,
+          "oraculoDesde": 1796889375159,
+          "oraculoHasta": 1796889375333,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Vidas",
+          "tickFotograma": null,
+          "capturaEn": 1796889376441,
+          "oraculoDesde": 1796889376105,
+          "oraculoHasta": 1796889376459,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Inspector · persona",
+          "tickFotograma": null,
+          "capturaEn": 1796889377021,
+          "oraculoDesde": 1796889376792,
+          "oraculoHasta": 1796889377055,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Inspector · animal",
+          "tickFotograma": null,
+          "capturaEn": 1796889378890,
+          "oraculoDesde": 1796889378740,
+          "oraculoHasta": 1796889378926,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "DVR ⋯ Telemetría",
+          "tickFotograma": null,
+          "capturaEn": 1796889380476,
+          "oraculoDesde": 1796889380218,
+          "oraculoHasta": 1796889380496,
+          "marcas": 10,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "cinta.bloqueL0",
+              "cinta.bytes",
+              "cinta.cuantizada",
+              "cinta.formatoColumnar",
+              "cinta.niveles.0.bytes",
+              "cinta.niveles.0.fotogramas",
+              "cinta.niveles.1.bytes",
+              "cinta.niveles.1.fotogramas",
+              "cinta.niveles.2.bytes",
+              "cinta.niveles.2.fotogramas",
+              "cinta.niveles.3.bytes",
+              "cinta.niveles.3.fotogramas",
+              "cinta.niveles.4.bytes",
+              "cinta.niveles.4.fotogramas",
+              "cinta.paginasDormidas",
+              "cinta.topeBytes"
+            ],
+            "errores": []
+          }
+        }
+      ],
+      "fallos": [],
+      "geometria": {
+        "scrollWidth": 1362,
+        "clientWidth": 1362,
+        "desbordePx": 0,
+        "hechos": 8,
+        "solapesSalud": 0,
+        "max": true,
+        "anchoPx": 1412,
+        "anchoPorcentaje": 98.05555555555556,
+        "entreBarras": true,
+        "canvasVisible": true
+      },
+      "gpu": {
+        "motor": {
+          "habilitada": true,
+          "addonCargado": true,
+          "dispositivo": 0,
+          "estado": "reposo",
+          "loteMinimo": 256,
+          "duenosActivos": 0,
+          "aperturas": 0,
+          "aceptadas": 0,
+          "rechazadas": 0,
+          "respaldos": 0,
+          "esperas": 0,
+          "subidaBytes": 0,
+          "bajadaBytes": 0,
+          "vramBytes": 0,
+          "cudaMs": 0,
+          "paredMs": 0,
+          "esperaMs": 0
+        },
+        "salud": {
+          "habilitada": true,
+          "addonCargado": true,
+          "dispositivo": 0,
+          "estado": "reposo",
+          "loteMinimo": 256,
+          "duenosActivos": 0,
+          "aperturas": 0,
+          "aceptadas": 0,
+          "rechazadas": 0,
+          "respaldos": 0,
+          "esperas": 0,
+          "subidaBytes": 0,
+          "bajadaBytes": 0,
+          "vramBytes": 0,
+          "cudaMs": 0,
+          "paredMs": 0,
+          "esperaMs": 0
+        },
+        "ui": {
+          "motor": {
+            "estado": "GPU 0\nEn reposo · umbral 256 actores/dueño",
+            "addonCargado": "Sí",
+            "loteMinimo": "256 actores/dueño",
+            "duenosActivos": "0",
+            "aperturas": "0",
+            "aceptadas": "0",
+            "rechazadas": "0",
+            "respaldos": "0"
+          },
+          "salud": {
+            "estado": "Cómputo\nGPU 0 · nativa (reposo <256)"
+          }
+        },
+        "errores": []
+      },
+      "dinamica": {
+        "intervaloMs": 5746,
+        "lecturas": [
+          {
+            "en": 1796889367246,
+            "api": {
+              "hz": 32.596890223746016,
+              "tick": 3735,
+              "proyeccion": 3.3467649999947753,
+              "bytes": 49875927,
+              "ultimoTickGuardado": 3600
+            },
+            "ui": {
+              "hz": "45,1",
+              "tick": "3.675",
+              "proyeccion": "0,88 ms",
+              "proyeccionMs": 0.8791990000026999,
+              "bytes": "43,2 MiB / 46,6 GiB · 0,1 %",
+              "guardado": "paso 3.600 · hace 4,5 s · 152 ms"
+            }
+          },
+          {
+            "en": 1796889372992,
+            "api": {
+              "hz": 42.19027021805299,
+              "tick": 3916,
+              "proyeccion": 1.9287610000028508,
+              "bytes": 52739454,
+              "ultimoTickGuardado": 3800
+            },
+            "ui": {
+              "hz": "51,4",
+              "tick": "3.850",
+              "proyeccion": "1,4 ms",
+              "proyeccionMs": 1.3963839999923948,
+              "bytes": "48,4 MiB / 46,6 GiB · 0,1 %",
+              "guardado": "paso 3.800 · hace 3 s · 126 ms"
+            }
+          }
+        ],
+        "cambia": {
+          "hz": true,
+          "tick": true,
+          "proyeccion": true,
+          "persistencia": true
+        }
+      },
+      "erroresJS": [],
+      "erroresHTTP": [],
+      "erroresRed": [],
+      "cancelacionesCamara": [
+        "/api/cinta/chunk"
+      ]
+    },
+    {
+      "viewport": "390×844",
+      "modo": "Historia",
+      "presentacion": "Cajón",
+      "vistas": [
+        {
+          "vista": "Rendimiento",
+          "tickFotograma": 4088,
+          "capturaEn": 1796889381159,
+          "oraculoDesde": 1796889381129,
+          "oraculoHasta": 1796889381179,
+          "marcas": 45,
+          "metricas": {
+            "hz": 1,
+            "paso": 1,
+            "p95": 1,
+            "proyeccion": 1,
+            "rss": 1,
+            "instantanea": 1,
+            "guardado": 1,
+            "tick": 1,
+            "recargas": 1
+          },
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "cinta.bloqueL0",
+              "cinta.bytes",
+              "cinta.cuantizada",
+              "cinta.formatoColumnar",
+              "cinta.paginasDormidas",
+              "cinta.topeBytes",
+              "dvr.retraso",
+              "health.diagnostico.blandas24h",
+              "health.diagnostico.duras24h",
+              "health.diagnostico.historialBitacora",
+              "health.epoca",
+              "health.gpuPercepcion.estado",
+              "health.recargas",
+              "health.segundosDesdeUltimoPaso",
+              "health.tick",
+              "health.ultimoGuardado",
+              "health.ultimoGuardadoMs",
+              "health.ultimoTickGuardado",
+              "motor",
+              "motor.desequilibrio",
+              "motor.diasPorMinuto",
+              "motor.esperaBarreraMs",
+              "motor.faseMs.F0",
+              "motor.faseMs.actuar",
+              "motor.faseMs.aplicar",
+              "motor.faseMs.eco",
+              "motor.faseMs.percibir",
+              "motor.fotogramasSaltados",
+              "motor.gpuPercepcion.aceptadas",
+              "motor.gpuPercepcion.addonCargado",
+              "motor.gpuPercepcion.aperturas",
+              "motor.gpuPercepcion.dispositivo",
+              "motor.gpuPercepcion.duenosActivos",
+              "motor.gpuPercepcion.estado",
+              "motor.gpuPercepcion.loteMinimo",
+              "motor.gpuPercepcion.rechazadas",
+              "motor.gpuPercepcion.respaldos",
+              "motor.hz",
+              "motor.intentos",
+              "motor.migraciones",
+              "motor.ocupacion",
+              "motor.rechazados",
+              "world.performance.p95StepMs",
+              "world.performance.processRssMiB",
+              "world.performance.projectionMs",
+              "world.performance.snapshotBytes",
+              "world.performance.stepMs",
+              "world.performance.turbo"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Vida",
+          "tickFotograma": 4088,
+          "capturaEn": 1796889381356,
+          "oraculoDesde": 1796889381332,
+          "oraculoHasta": 1796889381374,
+          "marcas": 16,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "world.people.crianza",
+              "world.people.cuerpoVisto.embrion",
+              "world.people.cuerpoVisto.reserva",
+              "world.performance.comidaCompartida",
+              "world.stats.census.lifeStage.adult",
+              "world.stats.inventionDynamics.foodStored",
+              "world.stats.inventionDynamics.foodTaken",
+              "world.stats.totals.births",
+              "world.stats.totals.constructionHelp",
+              "world.stats.totals.cooperation",
+              "world.stats.totals.hunts",
+              "world.stats.totals.teaching",
+              "world.stats.totals.trade",
+              "world.tecnicaMundo.recetasRecordadas"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Paisaje",
+          "tickFotograma": 4088,
+          "capturaEn": 1796889381490,
+          "oraculoDesde": 1796889381483,
+          "oraculoHasta": 1796889381508,
+          "marcas": 10,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "world.structures",
+              "world.structures.cells",
+              "world.structures.faseObra.enRuinas",
+              "world.structures.faseObra.pendientes",
+              "world.structures.faseObra.terminada",
+              "world.structures.food",
+              "world.structures.piezas",
+              "world.structures.piezas.masa"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Oficios",
+          "tickFotograma": 4088,
+          "capturaEn": 1796889381595,
+          "oraculoDesde": 1796889381590,
+          "oraculoHasta": 1796889381610,
+          "marcas": 11,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "world.people.tecnicaVista.proceso",
+              "world.people.tecnicaVista.recetas",
+              "world.stats.diversidad.oficios",
+              "world.tecnicaMundo.conRecetas",
+              "world.tecnicaMundo.intentos",
+              "world.tecnicaMundo.perdidas",
+              "world.tecnicaMundo.porGeneracion",
+              "world.tecnicaMundo.procesosEnCurso",
+              "world.tecnicaMundo.recetasRecordadas",
+              "world.tecnicaMundo.redescubrimientos"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Materia",
+          "tickFotograma": 4088,
+          "capturaEn": 1796889381693,
+          "oraculoDesde": 1796889381689,
+          "oraculoHasta": 1796889381710,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Comunidades",
+          "tickFotograma": 4088,
+          "capturaEn": 1796889381761,
+          "oraculoDesde": 1796889381756,
+          "oraculoHasta": 1796889381774,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Vidas",
+          "tickFotograma": null,
+          "capturaEn": 1796889381897,
+          "oraculoDesde": 1796889381893,
+          "oraculoHasta": 1796889381915,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Inspector · persona",
+          "tickFotograma": null,
+          "capturaEn": 1796889381991,
+          "oraculoDesde": 1796889381986,
+          "oraculoHasta": 1796889382003,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Inspector · animal",
+          "tickFotograma": null,
+          "capturaEn": 1796889382173,
+          "oraculoDesde": 1796889382166,
+          "oraculoHasta": 1796889382189,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "DVR ⋯ Telemetría",
+          "tickFotograma": null,
+          "capturaEn": 1796889382263,
+          "oraculoDesde": 1796889382260,
+          "oraculoHasta": 1796889382280,
+          "marcas": 10,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "cinta.bloqueL0",
+              "cinta.bytes",
+              "cinta.cuantizada",
+              "cinta.formatoColumnar",
+              "cinta.niveles.0.bytes",
+              "cinta.niveles.0.fotogramas",
+              "cinta.niveles.1.bytes",
+              "cinta.niveles.1.fotogramas",
+              "cinta.niveles.2.bytes",
+              "cinta.niveles.2.fotogramas",
+              "cinta.niveles.3.bytes",
+              "cinta.niveles.3.fotogramas",
+              "cinta.niveles.4.bytes",
+              "cinta.niveles.4.fotogramas",
+              "cinta.paginasDormidas",
+              "cinta.topeBytes"
+            ],
+            "errores": []
+          }
+        }
+      ],
+      "fallos": [],
+      "geometria": {
+        "scrollWidth": 340,
+        "clientWidth": 340,
+        "desbordePx": 0,
+        "hechos": 8,
+        "solapesSalud": 0,
+        "max": false,
+        "anchoPx": 374,
+        "anchoPorcentaje": 95.8974358974359,
+        "entreBarras": true,
+        "canvasVisible": true
+      },
+      "erroresJS": [],
+      "erroresHTTP": [],
+      "erroresRed": [],
+      "cancelacionesCamara": []
+    },
+    {
+      "viewport": "390×844",
+      "modo": "Borde vivo",
+      "presentacion": "Cajón",
+      "vistas": [
+        {
+          "vista": "Rendimiento",
+          "tickFotograma": 4268,
+          "capturaEn": 1796889384415,
+          "oraculoDesde": 1796889384287,
+          "oraculoHasta": 1796889384437,
+          "marcas": 45,
+          "metricas": {
+            "hz": 1,
+            "paso": 1,
+            "p95": 1,
+            "proyeccion": 1,
+            "rss": 1,
+            "instantanea": 1,
+            "guardado": 1,
+            "tick": 1,
+            "recargas": 1
+          },
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "api.world.performance.projectionMs",
+              "cinta.bloqueL0",
+              "cinta.bytes",
+              "cinta.cuantizada",
+              "cinta.formatoColumnar",
+              "cinta.paginasDormidas",
+              "cinta.topeBytes",
+              "dvr.retraso",
+              "health.diagnostico.blandas24h",
+              "health.diagnostico.duras24h",
+              "health.diagnostico.historialBitacora",
+              "health.epoca",
+              "health.gpuPercepcion.estado",
+              "health.recargas",
+              "health.segundosDesdeUltimoPaso",
+              "health.tick",
+              "health.ultimoGuardado",
+              "health.ultimoGuardadoMs",
+              "health.ultimoTickGuardado",
+              "motor",
+              "motor.desequilibrio",
+              "motor.diasPorMinuto",
+              "motor.esperaBarreraMs",
+              "motor.faseMs.F0",
+              "motor.faseMs.actuar",
+              "motor.faseMs.aplicar",
+              "motor.faseMs.eco",
+              "motor.faseMs.percibir",
+              "motor.fotogramasSaltados",
+              "motor.gpuPercepcion.aceptadas",
+              "motor.gpuPercepcion.addonCargado",
+              "motor.gpuPercepcion.aperturas",
+              "motor.gpuPercepcion.dispositivo",
+              "motor.gpuPercepcion.duenosActivos",
+              "motor.gpuPercepcion.estado",
+              "motor.gpuPercepcion.loteMinimo",
+              "motor.gpuPercepcion.rechazadas",
+              "motor.gpuPercepcion.respaldos",
+              "motor.hz",
+              "motor.intentos",
+              "motor.migraciones",
+              "motor.ocupacion",
+              "motor.rechazados",
+              "world.performance.p95StepMs",
+              "world.performance.processRssMiB",
+              "world.performance.snapshotBytes",
+              "world.performance.stepMs",
+              "world.performance.turbo"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Vida",
+          "tickFotograma": 4596,
+          "capturaEn": 1796889391118,
+          "oraculoDesde": 1796889391107,
+          "oraculoHasta": 1796889391135,
+          "marcas": 21,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "whispers.faded",
+              "whispers.fulfilled",
+              "whispers.heard",
+              "whispers.latent",
+              "whispers.total",
+              "world.people.crianza",
+              "world.people.cuerpoVisto.embrion",
+              "world.people.cuerpoVisto.reserva",
+              "world.performance.comidaCompartida",
+              "world.stats.census.lifeStage.adult",
+              "world.stats.inventionDynamics.foodStored",
+              "world.stats.inventionDynamics.foodTaken",
+              "world.stats.totals.births",
+              "world.stats.totals.constructionHelp",
+              "world.stats.totals.cooperation",
+              "world.stats.totals.hunts",
+              "world.stats.totals.teaching",
+              "world.stats.totals.trade",
+              "world.tecnicaMundo.recetasRecordadas"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Paisaje",
+          "tickFotograma": 4596,
+          "capturaEn": 1796889391267,
+          "oraculoDesde": 1796889391247,
+          "oraculoHasta": 1796889391289,
+          "marcas": 10,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "world.structures",
+              "world.structures.cells",
+              "world.structures.faseObra.enRuinas",
+              "world.structures.faseObra.pendientes",
+              "world.structures.faseObra.terminada",
+              "world.structures.food",
+              "world.structures.piezas",
+              "world.structures.piezas.masa"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Oficios",
+          "tickFotograma": 4596,
+          "capturaEn": 1796889391383,
+          "oraculoDesde": 1796889391379,
+          "oraculoHasta": 1796889391402,
+          "marcas": 11,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "world.people.tecnicaVista.proceso",
+              "world.people.tecnicaVista.recetas",
+              "world.stats.diversidad.oficios",
+              "world.tecnicaMundo.conRecetas",
+              "world.tecnicaMundo.intentos",
+              "world.tecnicaMundo.perdidas",
+              "world.tecnicaMundo.porGeneracion",
+              "world.tecnicaMundo.procesosEnCurso",
+              "world.tecnicaMundo.recetasRecordadas",
+              "world.tecnicaMundo.redescubrimientos"
+            ],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Materia",
+          "tickFotograma": 4596,
+          "capturaEn": 1796889391479,
+          "oraculoDesde": 1796889391476,
+          "oraculoHasta": 1796889391499,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Comunidades",
+          "tickFotograma": 4596,
+          "capturaEn": 1796889391543,
+          "oraculoDesde": 1796889391540,
+          "oraculoHasta": 1796889391561,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Vidas",
+          "tickFotograma": null,
+          "capturaEn": 1796889391680,
+          "oraculoDesde": 1796889391676,
+          "oraculoHasta": 1796889391695,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Inspector · persona",
+          "tickFotograma": null,
+          "capturaEn": 1796889391768,
+          "oraculoDesde": 1796889391748,
+          "oraculoHasta": 1796889391781,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "Inspector · animal",
+          "tickFotograma": null,
+          "capturaEn": 1796889392237,
+          "oraculoDesde": 1796889392233,
+          "oraculoHasta": 1796889392256,
+          "marcas": 0,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [],
+            "errores": []
+          }
+        },
+        {
+          "vista": "DVR ⋯ Telemetría",
+          "tickFotograma": null,
+          "capturaEn": 1796889393193,
+          "oraculoDesde": 1796889393002,
+          "oraculoHasta": 1796889393211,
+          "marcas": 10,
+          "hallazgos": [],
+          "duplicadas": [],
+          "oraculo": {
+            "observados": [
+              "cinta.bloqueL0",
+              "cinta.bytes",
+              "cinta.cuantizada",
+              "cinta.formatoColumnar",
+              "cinta.niveles.0.bytes",
+              "cinta.niveles.0.fotogramas",
+              "cinta.niveles.1.bytes",
+              "cinta.niveles.1.fotogramas",
+              "cinta.niveles.2.bytes",
+              "cinta.niveles.2.fotogramas",
+              "cinta.niveles.3.bytes",
+              "cinta.niveles.3.fotogramas",
+              "cinta.niveles.4.bytes",
+              "cinta.niveles.4.fotogramas",
+              "cinta.paginasDormidas",
+              "cinta.topeBytes"
+            ],
+            "errores": []
+          }
+        }
+      ],
+      "fallos": [],
+      "geometria": {
+        "scrollWidth": 340,
+        "clientWidth": 340,
+        "desbordePx": 0,
+        "hechos": 8,
+        "solapesSalud": 0,
+        "max": false,
+        "anchoPx": 374,
+        "anchoPorcentaje": 95.8974358974359,
+        "entreBarras": true,
+        "canvasVisible": true
+      },
+      "gpu": {
+        "motor": {
+          "habilitada": true,
+          "addonCargado": true,
+          "dispositivo": 0,
+          "estado": "reposo",
+          "loteMinimo": 256,
+          "duenosActivos": 0,
+          "aperturas": 0,
+          "aceptadas": 0,
+          "rechazadas": 0,
+          "respaldos": 0,
+          "esperas": 0,
+          "subidaBytes": 0,
+          "bajadaBytes": 0,
+          "vramBytes": 0,
+          "cudaMs": 0,
+          "paredMs": 0,
+          "esperaMs": 0
+        },
+        "salud": {
+          "habilitada": true,
+          "addonCargado": true,
+          "dispositivo": 0,
+          "estado": "reposo",
+          "loteMinimo": 256,
+          "duenosActivos": 0,
+          "aperturas": 0,
+          "aceptadas": 0,
+          "rechazadas": 0,
+          "respaldos": 0,
+          "esperas": 0,
+          "subidaBytes": 0,
+          "bajadaBytes": 0,
+          "vramBytes": 0,
+          "cudaMs": 0,
+          "paredMs": 0,
+          "esperaMs": 0
+        },
+        "ui": {
+          "motor": {
+            "estado": "GPU 0\nEn reposo · umbral 256 actores/dueño",
+            "addonCargado": "Sí",
+            "loteMinimo": "256 actores/dueño",
+            "duenosActivos": "0",
+            "aperturas": "0",
+            "aceptadas": "0",
+            "rechazadas": "0",
+            "respaldos": "0"
+          },
+          "salud": {
+            "estado": "Cómputo\nGPU 0 · nativa (reposo <256)"
+          }
+        },
+        "errores": []
+      },
+      "dinamica": {
+        "intervaloMs": 6522,
+        "lecturas": [
+          {
+            "en": 1796889384483,
+            "api": {
+              "hz": 78.69056100087349,
+              "tick": 4364,
+              "proyeccion": 0.33848399999260437,
+              "bytes": 62071388,
+              "ultimoTickGuardado": 4200
+            },
+            "ui": {
+              "hz": "87",
+              "tick": "4.251",
+              "proyeccion": "1,2 ms",
+              "proyeccionMs": 1.1955230000021402,
+              "bytes": "56 MiB / 46,6 GiB · 0,1 %",
+              "guardado": "paso 4.200 · hace 2,8 s · 270 ms"
+            }
+          },
+          {
+            "en": 1796889391005,
+            "api": {
+              "hz": 66.11787526263764,
+              "tick": 4702,
+              "proyeccion": 1.8394600000028731,
+              "bytes": 67968295,
+              "ultimoTickGuardado": 4600
+            },
+            "ui": {
+              "hz": "67,4",
+              "tick": "4.569",
+              "proyeccion": "1,19 ms",
+              "proyeccionMs": 1.1935130000056233,
+              "bytes": "56 MiB / 46,6 GiB · 0,1 %",
+              "guardado": "paso 4.400 · hace 5,2 s · 210 ms"
+            }
+          }
+        ],
+        "cambia": {
+          "hz": true,
+          "tick": true,
+          "proyeccion": true,
+          "persistencia": true
+        }
+      },
+      "erroresJS": [],
+      "erroresHTTP": [],
+      "erroresRed": [],
+      "cancelacionesCamara": []
+    }
+  ],
+  "cobertura": {
+    "observados": [
+      "api.world.performance.projectionMs",
+      "cinta.bloqueL0",
+      "cinta.bytes",
+      "cinta.cuantizada",
+      "cinta.formatoColumnar",
+      "cinta.niveles.0.bytes",
+      "cinta.niveles.0.fotogramas",
+      "cinta.niveles.1.bytes",
+      "cinta.niveles.1.fotogramas",
+      "cinta.niveles.2.bytes",
+      "cinta.niveles.2.fotogramas",
+      "cinta.niveles.3.bytes",
+      "cinta.niveles.3.fotogramas",
+      "cinta.niveles.4.bytes",
+      "cinta.niveles.4.fotogramas",
+      "cinta.paginasDormidas",
+      "cinta.topeBytes",
+      "dvr.retraso",
+      "health.diagnostico.blandas24h",
+      "health.diagnostico.duras24h",
+      "health.diagnostico.historialBitacora",
+      "health.epoca",
+      "health.gpuPercepcion.estado",
+      "health.recargas",
+      "health.segundosDesdeUltimoPaso",
+      "health.tick",
+      "health.ultimoGuardado",
+      "health.ultimoGuardadoMs",
+      "health.ultimoTickGuardado",
+      "motor",
+      "motor.desequilibrio",
+      "motor.diasPorMinuto",
+      "motor.esperaBarreraMs",
+      "motor.faseMs.F0",
+      "motor.faseMs.actuar",
+      "motor.faseMs.aplicar",
+      "motor.faseMs.eco",
+      "motor.faseMs.percibir",
+      "motor.fotogramasSaltados",
+      "motor.gpuPercepcion.aceptadas",
+      "motor.gpuPercepcion.addonCargado",
+      "motor.gpuPercepcion.aperturas",
+      "motor.gpuPercepcion.dispositivo",
+      "motor.gpuPercepcion.duenosActivos",
+      "motor.gpuPercepcion.estado",
+      "motor.gpuPercepcion.loteMinimo",
+      "motor.gpuPercepcion.rechazadas",
+      "motor.gpuPercepcion.respaldos",
+      "motor.hz",
+      "motor.intentos",
+      "motor.migraciones",
+      "motor.ocupacion",
+      "motor.rechazados",
+      "whispers.faded",
+      "whispers.fulfilled",
+      "whispers.heard",
+      "whispers.latent",
+      "whispers.total",
+      "world.people.crianza",
+      "world.people.cuerpoVisto.embrion",
+      "world.people.cuerpoVisto.reserva",
+      "world.people.tecnicaVista.proceso",
+      "world.people.tecnicaVista.recetas",
+      "world.performance.comidaCompartida",
+      "world.performance.p95StepMs",
+      "world.performance.processRssMiB",
+      "world.performance.projectionMs",
+      "world.performance.snapshotBytes",
+      "world.performance.stepMs",
+      "world.performance.turbo",
+      "world.stats.census.lifeStage.adult",
+      "world.stats.diversidad.oficios",
+      "world.stats.inventionDynamics.foodStored",
+      "world.stats.inventionDynamics.foodTaken",
+      "world.stats.totals.births",
+      "world.stats.totals.constructionHelp",
+      "world.stats.totals.cooperation",
+      "world.stats.totals.hunts",
+      "world.stats.totals.teaching",
+      "world.stats.totals.trade",
+      "world.structures",
+      "world.structures.cells",
+      "world.structures.faseObra.enRuinas",
+      "world.structures.faseObra.pendientes",
+      "world.structures.faseObra.terminada",
+      "world.structures.food",
+      "world.structures.piezas",
+      "world.structures.piezas.masa",
+      "world.tecnicaMundo.conRecetas",
+      "world.tecnicaMundo.intentos",
+      "world.tecnicaMundo.perdidas",
+      "world.tecnicaMundo.porGeneracion",
+      "world.tecnicaMundo.procesosEnCurso",
+      "world.tecnicaMundo.recetasRecordadas",
+      "world.tecnicaMundo.redescubrimientos"
+    ],
+    "esperados": [
+      "cinta.bloqueL0",
+      "cinta.bytes",
+      "cinta.cuantizada",
+      "cinta.formatoColumnar",
+      "cinta.niveles.0.bytes",
+      "cinta.niveles.0.fotogramas",
+      "cinta.niveles.1.bytes",
+      "cinta.niveles.1.fotogramas",
+      "cinta.niveles.2.bytes",
+      "cinta.niveles.2.fotogramas",
+      "cinta.niveles.3.bytes",
+      "cinta.niveles.3.fotogramas",
+      "cinta.niveles.4.bytes",
+      "cinta.niveles.4.fotogramas",
+      "cinta.paginasDormidas",
+      "cinta.topeBytes",
+      "health.diagnostico.blandas24h",
+      "health.diagnostico.duras24h",
+      "health.diagnostico.historialBitacora",
+      "health.epoca",
+      "health.gpuPercepcion.estado",
+      "health.recargas",
+      "health.segundosDesdeUltimoPaso",
+      "health.tick",
+      "health.ultimoGuardado",
+      "health.ultimoGuardadoMs",
+      "health.ultimoTickGuardado",
+      "motor.desequilibrio",
+      "motor.diasPorMinuto",
+      "motor.esperaBarreraMs",
+      "motor.faseMs.F0",
+      "motor.faseMs.actuar",
+      "motor.faseMs.aplicar",
+      "motor.faseMs.eco",
+      "motor.faseMs.percibir",
+      "motor.fotogramasSaltados",
+      "motor.gpuPercepcion.aceptadas",
+      "motor.gpuPercepcion.addonCargado",
+      "motor.gpuPercepcion.aperturas",
+      "motor.gpuPercepcion.dispositivo",
+      "motor.gpuPercepcion.duenosActivos",
+      "motor.gpuPercepcion.estado",
+      "motor.gpuPercepcion.loteMinimo",
+      "motor.gpuPercepcion.rechazadas",
+      "motor.gpuPercepcion.respaldos",
+      "motor.hz",
+      "motor.intentos",
+      "motor.migraciones",
+      "motor.ocupacion",
+      "motor.rechazados"
+    ],
+    "ignorados": [
+      {
+        "fuente": "cinta.bifurcaciones",
+        "motivo": "Cambios de época representados en la línea temporal cuando existen, sin marca de telemetría."
+      },
+      {
+        "fuente": "cinta.epoca",
+        "motivo": "Identifica una rama de la grabación; se usa al pedir fotogramas y en las marcas, sin fila de telemetría."
+      },
+      {
+        "fuente": "cinta.estado",
+        "motivo": "Grabando/error se representa en el encabezado de Cinta y el reproductor, sin data-fuente individual."
+      },
+      {
+        "fuente": "cinta.hz",
+        "motivo": "El reproductor usa muestreo de fotogramas. Rendimiento da el ritmo actual desde /api/motor o /health."
+      },
+      {
+        "fuente": "cinta.lagunas",
+        "motivo": "Huecos representados en la línea temporal cuando existen, sin marca de telemetría."
+      },
+      {
+        "fuente": "cinta.niveles.nivel",
+        "motivo": "Identifica cada fila n0–n4 y su data-fuente cinta.niveles.<nivel>.bytes."
+      },
+      {
+        "fuente": "cinta.niveles.paso",
+        "motivo": "Cadencia de lectura por nivel usada por el reproductor, sin fila en telemetría."
+      },
+      {
+        "fuente": "cinta.niveles.t0",
+        "motivo": "Cobertura inferior del nivel consumida por la navegación temporal, sin fila de telemetría."
+      },
+      {
+        "fuente": "cinta.niveles.t1",
+        "motivo": "Cobertura superior del nivel consumida por la navegación temporal, sin fila de telemetría."
+      },
+      {
+        "fuente": "cinta.serie",
+        "motivo": "Serie decimada para gráficos y control temporal, sin una marca por dato histórico."
+      },
+      {
+        "fuente": "cinta.t0",
+        "motivo": "Límite inferior que usa el control temporal, sin fila en la telemetría de disco."
+      },
+      {
+        "fuente": "cinta.t1",
+        "motivo": "Cabeza que usa el control temporal, también leída por WebSocket. El retraso se representa desde dvr.retraso."
+      },
+      {
+        "fuente": "cinta.version",
+        "motivo": "Versión del contrato validada al leer la meta, sin etiqueta visible."
+      },
+      {
+        "fuente": "cronica.care",
+        "motivo": "La visita acumula episodios que ya no están en el fotograma. Se comprobó el mínimo que acredita el fotograma, sin reconstruir el búfer completo."
+      },
+      {
+        "fuente": "health.diagnostico.errorBitacora",
+        "motivo": "La incidencia no existía en esta lectura."
+      },
+      {
+        "fuente": "health.diagnostico.registrosSinBitacora",
+        "motivo": "La incidencia no existía en esta lectura."
+      },
+      {
+        "fuente": "health.diagnostico.ultimaViolacion",
+        "motivo": "La incidencia no existía en esta lectura."
+      },
+      {
+        "fuente": "health.estado",
+        "motivo": "Se representa con data-estado en Salud y en la luz del servidor, sin data-fuente individual."
+      },
+      {
+        "fuente": "health.gpu",
+        "motivo": "Lista del corredor sin tarjetas activas o en respaldo. Cómputo muestra la percepción nativa."
+      },
+      {
+        "fuente": "health.gpu.dispositivo",
+        "motivo": "Se presenta como parte de Cómputo, tarjeta o estado de respaldo, sin fuente por dispositivo."
+      },
+      {
+        "fuente": "health.gpu.estado",
+        "motivo": "Se presenta en Cómputo y en las tarjetas, sin fuente por dispositivo."
+      },
+      {
+        "fuente": "health.gpuPercepcion.aceptadas",
+        "motivo": "Salud muestra VRAM y lotes aceptados cuando la percepción está activa. El detalle permanece en Motor."
+      },
+      {
+        "fuente": "health.gpuPercepcion.addonCargado",
+        "motivo": "Salud resume la percepción nativa en Cómputo. El detalle tiene fuentes de /api/motor cuando ese endpoint lo sirve."
+      },
+      {
+        "fuente": "health.gpuPercepcion.aperturas",
+        "motivo": "Salud resume la percepción nativa en Cómputo. El detalle tiene fuentes de /api/motor cuando ese endpoint lo sirve."
+      },
+      {
+        "fuente": "health.gpuPercepcion.bajadaBytes",
+        "motivo": "Bytes transferidos desde el dispositivo, distintos de VRAM. Campo de instrumentación sin representación."
+      },
+      {
+        "fuente": "health.gpuPercepcion.cudaMs",
+        "motivo": "Salud resume la percepción nativa en Cómputo. El detalle tiene fuentes de /api/motor cuando ese endpoint lo sirve."
+      },
+      {
+        "fuente": "health.gpuPercepcion.dispositivo",
+        "motivo": "Salud resume la percepción nativa en Cómputo. El detalle tiene fuentes de /api/motor cuando ese endpoint lo sirve."
+      },
+      {
+        "fuente": "health.gpuPercepcion.duenosActivos",
+        "motivo": "Salud resume la percepción nativa en Cómputo. El detalle tiene fuentes de /api/motor cuando ese endpoint lo sirve."
+      },
+      {
+        "fuente": "health.gpuPercepcion.esperaMs",
+        "motivo": "Medición de espera acumulada que el panel aún no representa."
+      },
+      {
+        "fuente": "health.gpuPercepcion.esperas",
+        "motivo": "Diagnóstico del protocolo de despacho para laboratorio, sin representación en el panel."
+      },
+      {
+        "fuente": "health.gpuPercepcion.habilitada",
+        "motivo": "Habilita la tarjeta/sección correspondiente; la condición no tiene nodo individual con fuente."
+      },
+      {
+        "fuente": "health.gpuPercepcion.loteMinimo",
+        "motivo": "Salud resume la percepción nativa en Cómputo. El detalle tiene fuentes de /api/motor cuando ese endpoint lo sirve."
+      },
+      {
+        "fuente": "health.gpuPercepcion.paredMs",
+        "motivo": "Salud resume la percepción nativa en Cómputo. El detalle tiene fuentes de /api/motor cuando ese endpoint lo sirve."
+      },
+      {
+        "fuente": "health.gpuPercepcion.rechazadas",
+        "motivo": "Salud resume la percepción nativa en Cómputo. El detalle tiene fuentes de /api/motor cuando ese endpoint lo sirve."
+      },
+      {
+        "fuente": "health.gpuPercepcion.respaldos",
+        "motivo": "Salud resume la percepción nativa en Cómputo. El detalle tiene fuentes de /api/motor cuando ese endpoint lo sirve."
+      },
+      {
+        "fuente": "health.gpuPercepcion.subidaBytes",
+        "motivo": "Bytes transferidos al dispositivo, distintos de VRAM. Campo de instrumentación sin representación."
+      },
+      {
+        "fuente": "health.gpuPercepcion.vramBytes",
+        "motivo": "Salud muestra VRAM y lotes aceptados cuando la percepción está activa. El detalle permanece en Motor."
+      },
+      {
+        "fuente": "health.operacion",
+        "motivo": "Transición breve que puede quedar entre dos sondeos del navegador. La marca se contrasta cuando se dibuja."
+      },
+      {
+        "fuente": "health.operacion.inicio",
+        "motivo": "Se imprime como antigüedad en health.operacion, sin etiqueta independiente."
+      },
+      {
+        "fuente": "health.operacion.progresoEn",
+        "motivo": "Marca interna del último progreso de la operación usada para detectar pausas."
+      },
+      {
+        "fuente": "health.operacion.tipo",
+        "motivo": "Se imprime como parte de health.operacion, junto a la antigüedad."
+      },
+      {
+        "fuente": "health.status",
+        "motivo": "Alias HTTP de estado para clientes antiguos."
+      },
+      {
+        "fuente": "health.ticksPorSegundo",
+        "motivo": "El ritmo se muestra desde /api/motor cuando está activo. /health sirve respaldo para servidores sin motor."
+      },
+      {
+        "fuente": "motor.gpuBytes",
+        "motivo": "Las tarjetas muestran MiB, pero sus filas aún carecen de data-fuente para esta medida."
+      },
+      {
+        "fuente": "motor.gpuEstado",
+        "motivo": "El motor no informa tarjetas del corredor o hilos individuales en esta lectura."
+      },
+      {
+        "fuente": "motor.gpuMs",
+        "motivo": "Las tarjetas muestran ms por paso, pero sus filas aún carecen de data-fuente para esta medida."
+      },
+      {
+        "fuente": "motor.gpuPercepcion.bajadaBytes",
+        "motivo": "Bytes transferidos desde el dispositivo, distintos de VRAM. Campo de instrumentación sin representación."
+      },
+      {
+        "fuente": "motor.gpuPercepcion.cudaMs",
+        "motivo": "Sin medida positiva para mostrar. El cero inicial no acredita un despacho."
+      },
+      {
+        "fuente": "motor.gpuPercepcion.esperaMs",
+        "motivo": "Medición de espera acumulada que el panel aún no representa."
+      },
+      {
+        "fuente": "motor.gpuPercepcion.esperas",
+        "motivo": "Diagnóstico del protocolo de despacho para laboratorio, sin representación en el panel."
+      },
+      {
+        "fuente": "motor.gpuPercepcion.habilitada",
+        "motivo": "Habilita la tarjeta/sección correspondiente; la condición no tiene nodo individual con fuente."
+      },
+      {
+        "fuente": "motor.gpuPercepcion.paredMs",
+        "motivo": "Sin medida positiva para mostrar. El cero inicial no acredita un despacho."
+      },
+      {
+        "fuente": "motor.gpuPercepcion.subidaBytes",
+        "motivo": "Bytes transferidos al dispositivo, distintos de VRAM. Campo de instrumentación sin representación."
+      },
+      {
+        "fuente": "motor.gpuPercepcion.vramBytes",
+        "motivo": "Sin medida positiva para mostrar. El cero inicial no acredita un despacho."
+      },
+      {
+        "fuente": "motor.hilos",
+        "motivo": "El total se muestra con data-motor-hilos y en el resumen de motor.ocupacion, sin etiqueta independiente."
+      },
+      {
+        "fuente": "motor.tick",
+        "motivo": "El paso va en el encabezado del panel data-fuente=motor, dentro de la marca compuesta."
+      }
+    ],
+    "errores": []
+  },
+  "hallazgosListaNegra": 0,
+  "pasa": true,
+  "fallos": [],
+  "equipo": {
+    "anfitrion": "kratos",
+    "entorno": "ws-steven",
+    "cudaIndice": 0,
+    "mismoDispositivo": true,
+    "gpu": "NVIDIA GeForce RTX 5070 Ti",
+    "pci": "00000000:01:00.0",
+    "driver": "615.78.08"
+  },
+  "navegador": {
+    "chromium": "153.0.8010.12",
+    "renderizador": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+  }
+}

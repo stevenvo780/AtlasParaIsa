@@ -1,0 +1,84 @@
+{
+  "commit": "71c408a0",
+  "generado": "2026-12-10T04:16:58.883Z",
+  "modo": "CARTA_TURBO=1 CARTA_TAPE=1 CARTA_OBSERVER_ONLY=1 CARTA_SIM_WORKER=1 perfil v24+v30+percepcionV32 (8 hilos, sin addon nativo compilado)",
+  "advertencias": [
+    "Addon nativo atlas_gpu.node no compilado en este entorno: la percepción corre en CPU; el caso GPU se infiere del código y del perfil v32.",
+    "Navegador headless con SwiftShader: «Respaldo Canvas2D · adaptador de software» es artefacto del entorno.",
+    "Motor con 8 hilos (producción 16)."
+  ],
+  "clasificacion": [
+    {
+      "categoria": "FALTA",
+      "total": 5
+    },
+    {
+      "categoria": "OBSOLETO",
+      "total": 8
+    },
+    {
+      "categoria": "ROTO",
+      "total": 13
+    }
+  ],
+  "rendimiento": {
+    "escritorio-1440x900": {
+      "totalHallazgos": 32,
+      "porPatron": [
+        {
+          "patron": "cero-hz",
+          "total": 1
+        },
+        {
+          "patron": "cero-ms",
+          "total": 24
+        },
+        {
+          "patron": "cero-pct",
+          "total": 4
+        },
+        {
+          "patron": "cero-tarjetas",
+          "total": 1
+        },
+        {
+          "patron": "sin-dato",
+          "total": 1
+        },
+        {
+          "patron": "sin-medidas",
+          "total": 1
+        }
+      ]
+    },
+    "movil-390x844": {
+      "totalHallazgos": 33,
+      "porPatron": [
+        {
+          "patron": "cero-hz",
+          "total": 1
+        },
+        {
+          "patron": "cero-ms",
+          "total": 24
+        },
+        {
+          "patron": "cero-pct",
+          "total": 4
+        },
+        {
+          "patron": "cero-tarjetas",
+          "total": 1
+        },
+        {
+          "patron": "sin-dato",
+          "total": 1
+        },
+        {
+          "patron": "sin-medidas",
+          "total": 2
+        }
+      ]
+    }
+  }
+}

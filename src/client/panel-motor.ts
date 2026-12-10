@@ -146,7 +146,7 @@ function cabecera(v: VistaMotor): string {
 
 function ritmo(v: VistaMotor): string {
   const retraso = v.retraso === null ? '<span>Lo que miras<strong>en vivo</strong></span>'
-    : `<span data-motor-retraso data-fuente="dvr.retraso" data-vivo="true">Lo que miras<strong>${v.retraso <= 0 ? 'en el presente' : esc(`${number(v.retraso / TICKS_POR_DIA, 2)} días atrás`)}</strong></span>`;
+    : `<span data-motor-retraso="${v.retraso}" data-fuente="dvr.retraso" data-vivo="true">Lo que miras<strong>${v.retraso <= 0 ? 'en el presente' : esc(`${number(v.retraso / TICKS_POR_DIA, 2)} días atrás`)}</strong></span>`;
   const diasFuente = v.fuente === 'motor' ? 'motor.diasPorMinuto' : v.hzFuente;
   return `<div class="motor-ritmo telemetry-facts"><span data-motor-hz data-metrica="hz" data-fuente="${esc(v.hzFuente)}" data-vivo="true">Pasos por segundo<strong>${cifra(v.hz, 1)}</strong></span><span data-motor-dias data-fuente="${esc(diasFuente)}" data-vivo="true">Días del mundo por minuto<strong>${cifra(v.diasPorMinuto, 2)}</strong></span>${retraso}</div>`;
 }
@@ -224,7 +224,7 @@ function trafico(v: VistaMotor): string {
     + dato(fuente && v.migraciones !== null, `<span data-fuente="motor.migraciones" data-vivo="true"${cero(v.migraciones)}>Migraciones<strong>${cifra(v.migraciones)}</strong></span>`)
     + dato(fuente && v.saltados !== null, `<span data-motor-saltados data-fuente="motor.fotogramasSaltados" data-vivo="true"${cero(v.saltados)}>Fotogramas saltados<strong>${cifra(v.saltados)}</strong></span>`)
     + dato(v.tarjetas.length > 0, `<span data-fuente="${fuente ? 'motor.gpuEstado' : 'health.gpu'}"${cero(enCpu)}>Tarjetas en respaldo de CPU<strong>${esc(number(enCpu))}</strong></span>`)
-    + '</div>' + (lecturaReparto(v) ? `<p class="stats-note" data-motor-lectura>${esc(lecturaReparto(v)!)}</p>` : '') + '<p class="stats-note">Un fallo de tarjeta se recalcula en CPU en el mismo paso; un fallo del paso recarga el último guardado y el mundo sigue.</p></div>';
+    + '</div>' + (lecturaReparto(v) ? `<p class="stats-note" data-motor-lectura${cero(v.rechazados)}>${esc(lecturaReparto(v)!)}</p>` : '') + '<p class="stats-note">Un fallo de tarjeta se recalcula en CPU en el mismo paso; un fallo del paso recarga el último guardado y el mundo sigue.</p></div>';
 }
 
 /** El panel «Motor». En Modo Consola ocupa dos columnas de Rendimiento y dentro se parte en dos: a la izquierda el ritmo y el coste real

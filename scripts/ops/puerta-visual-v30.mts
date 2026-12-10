@@ -6,6 +6,9 @@ import { pathToFileURL } from 'node:url';
 const SELECTORES = ['#hud-telemetry', '.game-top', '.game-clock', '.game-actions', '#world-minimap',
   '.world-coordinates', '#heat-legend', '.camera-controls', '.dvr-bar', '.world-navigation',
   '#population-drawer', '#inspector-drawer', '#stats-drawer', '.hud-surface'] as const;
+const ESTADO_CONSOLA = 'escritorio-consola-maximizada';
+const CAJAS_CONSOLA = ['.game-top', '#stats-drawer', '.dvr-bar', '.world-navigation'];
+const RENDIMIENTO_MAXIMIZADO = '#game.consola-max #stats-drawer.is-consola-active #stats-tab-performance[aria-selected="true"]';
 
 interface Opciones { url: string; password?: string; salida: string; libreMovil: number; esperaMs: number }
 
@@ -32,12 +35,14 @@ interface Caja { selector: string; indice: number; etiqueta: string; x: number; 
 interface Medicion { cajas: Caja[]; solapes: Array<{ a: string; b: string; area: number }>;
   cortadas: Array<{ caja: string; motivo: string }>; recortesInternos: Array<{ caja: string; motivo: string }>;
   lienzoLibrePorcentaje: number | null; cargandoVisible: boolean;
-  centro: { porcentajeCubierto: number; invasoras: string[] } }
+  centro: { porcentajeCubierto: number; invasoras: string[] };
+  consolaMaximizada?: { rendimientoActivo: boolean; anchoPorcentaje: number | null;
+    cajasAusentes: string[]; lienzoDisplay: string | null; lienzoVisible: boolean } }
 
-async function medir(page: Page): Promise<Medicion> {
+async function medir(page: Page, medirConsola: boolean): Promise<Medicion> {
   // tsx/esbuild serializa las funciones con el auxiliar `__name`: defínelo en la página.
   await page.evaluate('globalThis.__name = globalThis.__name || ((f) => f)');
-  return page.evaluate((selectores: readonly string[]) => {
+  return page.evaluate(({ selectores, cajasConsola, rendimientoMaximizado }) => {
     const vistos = new Set<Element>();
     const cajas: Array<Caja & { el: Element }> = [];
     for (const selector of selectores) {
@@ -56,10 +61,12 @@ async function medir(page: Page): Promise<Medicion> {
     const solapes: Medicion['solapes'] = [];
     for (let i = 0; i < cajas.length; i++) for (let j = i + 1; j < cajas.length; j++) {
       const a = cajas[i]!, b = cajas[j]!;
-      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      const parConsola = cajasConsola.includes(a.selector) && cajasConsola.includes(b.selector);
+      if (!parConsola && (a.el.contains(b.el) || b.el.contains(a.el))) continue;
       const ox = Math.min(a.x + a.ancho, b.x + b.ancho) - Math.max(a.x, b.x);
       const oy = Math.min(a.y + a.alto, b.y + b.alto) - Math.max(a.y, b.y);
-      if (ox > 0 && oy > 0 && ox * oy > 4) solapes.push({ a: nombre(a), b: nombre(b), area: Math.round(ox * oy * 100) / 100 });
+      if (ox > 0 && oy > 0 && ox * oy > (parConsola ? 0 : 4))
+        solapes.push({ a: nombre(a), b: nombre(b), area: Math.round(ox * oy * 100) / 100 });
     }
     const cortadas = cajas.filter(c => c.x < -0.5 || c.y < -0.5
       || c.x + c.ancho > innerWidth + 0.5 || c.y + c.alto > innerHeight + 0.5)
@@ -122,15 +129,30 @@ async function medir(page: Page): Promise<Medicion> {
     const cargandoEl = document.getElementById('map-loading');
     const cargandoVisible = Boolean(cargandoEl && !cargandoEl.hidden && getComputedStyle(cargandoEl).display !== 'none'
       && getComputedStyle(cargandoEl).visibility !== 'hidden' && Number(getComputedStyle(cargandoEl).opacity) > 0);
-    return { cajas: cajas.map(({ el: _el, ...c }) => c), solapes, cortadas, recortesInternos, lienzoLibrePorcentaje, cargandoVisible, centro };
-  }, SELECTORES);
+    const medicion: Medicion = { cajas: cajas.map(({ el: _el, ...c }) => c), solapes, cortadas, recortesInternos,
+      lienzoLibrePorcentaje, cargandoVisible, centro };
+    if (cajasConsola.length) {
+      const consola = cajas.find(c => c.selector === '#stats-drawer');
+      const estiloLienzo = canvas && getComputedStyle(canvas);
+      medicion.consolaMaximizada = {
+        rendimientoActivo: document.querySelector(rendimientoMaximizado) !== null,
+        anchoPorcentaje: consola ? consola.ancho / innerWidth * 100 : null,
+        cajasAusentes: cajasConsola.filter(selector => !cajas.some(c => c.selector === selector)),
+        lienzoDisplay: estiloLienzo?.display ?? null,
+        lienzoVisible: Boolean(estiloLienzo && estiloLienzo.display !== 'none' && estiloLienzo.visibility === 'visible'
+          && Number(estiloLienzo.opacity) > 0 && lienzoLibrePorcentaje !== null),
+      };
+    }
+    return medicion;
+  }, { selectores: SELECTORES, cajasConsola: medirConsola ? CAJAS_CONSOLA : [], rendimientoMaximizado: RENDIMIENTO_MAXIMIZADO });
 }
 
 async function capturar(page: Page, salida: string, nombre: string) {
-  const medicion = await medir(page);
+  const medicion = await medir(page, nombre === ESTADO_CONSOLA);
+  const arrancaMaximizada = nombre.endsWith('-inicial') ? await page.locator('#game').evaluate(el => el.classList.contains('consola-max')) : undefined;
   const fichero = `${nombre}.png`;
   await page.screenshot({ path: join(salida, fichero) });
-  return { nombre, captura: fichero, viewport: page.viewportSize(), ...medicion };
+  return { nombre, captura: fichero, viewport: page.viewportSize(), arrancaMaximizada, ...medicion };
 }
 
 async function intentar(accion: () => Promise<unknown>): Promise<boolean> {
@@ -188,15 +210,36 @@ export async function puertaVisualV30(opciones: Opciones) {
     await limpio(390, 844);
     estados.push(await capturar(page, salida, 'movil-390x844-inicial'));
 
-    const movil = estados.find(e => e.nombre === 'movil-390x844-inicial');
     const fallos: string[] = [];
+    await limpio(1440, 900);
+    try {
+      await page.locator('#stats-toggle').click({ timeout: 5000 });
+      await page.getByRole('tab', { name: 'Rendimiento', exact: true }).click({ timeout: 5000 });
+      await page.locator('#stats-drawer').getByRole('button', { name: 'Maximizar', exact: true }).click({ timeout: 5000 });
+      await page.locator(RENDIMIENTO_MAXIMIZADO).waitFor({ state: 'visible', timeout: 5000 });
+    } catch (error) {
+      fallos.push(`${ESTADO_CONSOLA}: no se pudo abrir Mundo › Rendimiento y maximizar (${String(error)})`);
+    }
+    estados.push(await capturar(page, salida, ESTADO_CONSOLA));
+
+    const movil = estados.find(e => e.nombre === 'movil-390x844-inicial');
     for (const e of estados) {
       if (e.cargandoVisible) fallos.push(`${e.nombre}: pantalla de carga #map-loading todavía visible`);
+      if (e.arrancaMaximizada) fallos.push(`${e.nombre}: Modo Consola maximizado al arrancar`);
       for (const s of e.solapes) fallos.push(`${e.nombre}: solape ${s.a} × ${s.b} (${s.area} px²)`);
       for (const c of e.cortadas) fallos.push(`${e.nombre}: caja cortada ${c.caja} (${c.motivo})`);
       for (const r of e.recortesInternos) fallos.push(`${e.nombre}: recorte interno ${r.caja} (${r.motivo})`);
       if ((e.nombre === 'escritorio-1440x900-inicial' || e.nombre === 'movil-390x844-inicial') && e.centro.porcentajeCubierto > 5)
         fallos.push(`${e.nombre}: ventana central cubierta ${e.centro.porcentajeCubierto}% > 5% por ${e.centro.invasoras.join(', ')}`);
+      if (e.consolaMaximizada) {
+        const consola = e.consolaMaximizada;
+        if (!consola.rendimientoActivo) fallos.push(`${e.nombre}: Rendimiento no está en modo consola maximizada`);
+        for (const selector of consola.cajasAusentes) fallos.push(`${e.nombre}: caja obligatoria ${selector} no visible`);
+        if (consola.anchoPorcentaje === null || consola.anchoPorcentaje < 90)
+          fallos.push(`${e.nombre}: ancho de consola ${consola.anchoPorcentaje ?? 'sin dato'}% < 90% del viewport`);
+        if (!consola.lienzoVisible)
+          fallos.push(`${e.nombre}: lienzo #landscape no visible (display: ${consola.lienzoDisplay ?? 'sin dato'})`);
+      }
     }
     if (movil && (movil.lienzoLibrePorcentaje === null || movil.lienzoLibrePorcentaje < opciones.libreMovil))
       fallos.push(`movil-390x844-inicial: lienzo libre ${movil.lienzoLibrePorcentaje ?? 'sin dato'}% < ${opciones.libreMovil}%`);

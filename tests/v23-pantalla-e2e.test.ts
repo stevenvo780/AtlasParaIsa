@@ -99,7 +99,13 @@ async function capturar(page: Page, nombre: string, recorte?: string): Promise<v
 }
 /** Lleva el elemento al borde superior del contenido desplazable de Mundo (para que la captura empiece en él). */
 async function alInicio(page: Page, selector: string): Promise<void> {
-  await page.evaluate(sel => { const c = document.getElementById('stats-content')!, e = document.querySelector(sel)!; c.scrollTop += e.getBoundingClientRect().top - c.getBoundingClientRect().top; }, selector);
+  // V34: en Rendimiento el scroll es de `#stats-scroll` (Salud + contenido); en las demás pestañas, de `#stats-content`.
+  await page.evaluate(sel => {
+    const e = document.querySelector(sel)!;
+    let c: HTMLElement | null = e.parentElement;
+    while (c && !(c.scrollHeight > c.clientHeight && /auto|scroll/.test(getComputedStyle(c).overflowY))) c = c.parentElement;
+    if (c) c.scrollTop += e.getBoundingClientRect().top - c.getBoundingClientRect().top;
+  }, selector);
 }
 async function abrirMundo(page: Page, pestana: 'life' | 'communities' | 'performance'): Promise<void> {
   if (await page.locator('#stats-drawer').isHidden()) await page.locator('#stats-toggle').click();
@@ -156,8 +162,12 @@ test('panel «Motor»: hilos, tarjetas, ritmo, coste por fase, colas y fallos re
     await expect(panel.locator('[data-fase]')).toHaveCount(5);
     await expect(panel.locator('[data-fase="percibir"]')).toContainText('1,1 ms');
     await expect(panel.locator('.motor-tarjeta[data-estado="cpu"]')).toContainText('GPU 1');
-    await expect(panel.locator('[data-motor-colas]')).toContainText('sin dato');
-    await expect(panel.locator('[data-motor-recargas] strong')).toHaveText('1');
+    // V34: «Colas del buzón (M, A, B, F0): sin dato» se borró del panel.
+    await expect(panel.locator('[data-motor-colas]')).toHaveCount(0);
+    // V34: «Recargas» vive solo en Salud del servidor, con su `data-metrica`.
+    await expect(panel.locator('[data-motor-recargas]')).toHaveCount(0);
+    await expect(page.locator('#panel-salud [data-metrica="recargas"] strong')).toHaveText('1');
+    await expect(page.locator('[data-metrica="recargas"]')).toHaveCount(1);
     await expect(panel.locator('[data-motor-saltados] strong')).toHaveText('3');
     const alto0 = await panel.locator('.motor-hilo').first().evaluate(e => getComputedStyle(e, '::after').height);
     assert.equal(alto0, '32px', 'el hilo al 97 % llena sus 8 escalones');
@@ -177,7 +187,7 @@ test('panel «Motor»: hilos, tarjetas, ritmo, coste por fase, colas y fallos re
   await abrirMundo(page, 'performance');
   const panel = page.locator('[data-panel-motor]');
   await expect(panel).toHaveAttribute('data-fuente', 'paso');
-  await expect(panel.locator('[data-motor-hilos="media"]')).toContainText('sin dato');
+  await expect(panel.locator('[data-motor-hilos="media"]')).toContainText('El servidor aún no publica la ocupación por hilo.');
   await expect(panel.locator('[data-fase]')).toHaveCount(13); // las 13 fases medidas del paso, también la que costó 0
   await expect(panel.locator('.motor-tarjeta')).toHaveCount(2);
   await capturar(page, 'motor-sin-ruta-escritorio', '#stats-drawer');
@@ -243,6 +253,69 @@ test('red de comunidades: grafo de todo el mundo con los vínculos conocidos, hi
     const nombreNodo = (await pista.textContent())!.split(' · ')[0]!;
     await page.mouse.click(punto.x, punto.y);
     await expect(page.locator('#inspector-title')).toHaveText(nombreNodo);
+    assert.deepEqual(m.errores, []); await page.context().close();
+  }
+});
+
+
+/** V34 (hallazgo alto): «Salud del servidor» y el contenido de Rendimiento comparten UN scroll; nada se empuja fuera de la vista ni se desborda. */
+test('Rendimiento: Salud + contenido en un solo scroll; Motor y Navegador alcanzables y Salud sin desborde (cajón, Consola y móvil)', { timeout: 240_000 }, async t => {
+  if (!browser) { t.skip('Chromium ausente'); return; }
+  const casos = [['cajón 1440×900', 1440, 900, false], ['consola 1440×900', 1440, 900, true], ['móvil 390×844', 390, 844, false]] as const;
+  for (const [nombre, ancho, alto, maximizar] of casos) {
+    const m = await abrir(browser, url, ancho, alto), { page } = m;
+    const ahora = Date.now();
+    // Una Salud tan larga como la real: guardado completo, operación en curso, percepción nativa y diagnóstico con avisos largos.
+    m.salud = { estado: 'degradado', tick: 5200, ticksPorSegundo: 290, gpu: [], recargas: 1, epoca: 12, segundosDesdeUltimoPaso: .4, ultimoTickGuardado: 5159, ultimoGuardado: ahora - 4000, ultimoGuardadoMs: 1840,
+      operacion: { tipo: 'guardando', inicio: ahora - 1000, progresoEn: ahora - 500 }, gpuPercepcion: { habilitada: true, addonCargado: true, estado: 'reposo', dispositivo: 0, loteMinimo: 256, duenosActivos: 0, aperturas: 0, aceptadas: 0, rechazadas: 0, respaldos: 0, esperas: 0, subidaBytes: 0, bajadaBytes: 0, vramBytes: 0, cudaMs: 0, paredMs: 0, esperaMs: 0 },
+      diagnostico: { duras24h: 2, blandas24h: 7, ultimaViolacion: 'conservacion de la masa en la region 14:-3 con una desviacion mayor que el umbral', errorBitacora: 'no se pudo escribir la bitacora de invariantes en el disco', registrosSinBitacora: 3, historialBitacora: 'parcial' } };
+    await abrirMundo(page, 'performance');
+    if (maximizar) { await page.locator('#stats-drawer [data-consola-toggle]').click(); await expect(page.locator('#game')).toHaveClass(/consola-max/); }
+    await expect(page.locator('#panel-salud [data-metrica="guardado"]')).toContainText('1.840 ms', { timeout: 8000 });
+    await page.evaluate('window.__name = f => f'); // tsx envuelve las flechas con nombre en `__name`, que no existe en la página
+    const medidas = await page.evaluate(() => {
+      const caja = (e: Element) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; };
+      const scroll = document.getElementById('stats-scroll')!, contenido = document.getElementById('stats-content')!, salud = document.getElementById('panel-salud')!;
+      const overflowY = (e: Element) => getComputedStyle(e).overflowY;
+      const scrolleables = [scroll, contenido, salud].filter(e => /auto|scroll/.test(overflowY(e))).map(e => e.id);
+      const hechos = [...salud.querySelectorAll<HTMLElement>('.stats-facts > span')];
+      const fuera = hechos.flatMap(h => [h, ...h.querySelectorAll<HTMLElement>('strong')]).filter(e => e.scrollWidth > e.clientWidth + 1 || caja(e).right > caja(salud).right + 1 || caja(e).left < caja(salud).left - 1).map(e => e.textContent);
+      const solapes: string[] = [];
+      hechos.forEach((a, i) => hechos.slice(i + 1).forEach(b => { const x = caja(a), y = caja(b); if (x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1) solapes.push(`${a.textContent} × ${b.textContent}`); }));
+      return { scrolleables, scrollX: scroll.scrollWidth - scroll.clientWidth, alturaScroll: scroll.clientHeight, desbordaScroll: scroll.scrollHeight - scroll.clientHeight, saludOverflowX: salud.scrollWidth - salud.clientWidth, saludOverflowY: salud.scrollHeight - salud.clientHeight,
+        saludDentro: caja(salud).bottom <= caja(scroll).bottom + 1 || scroll.scrollHeight > scroll.clientHeight, fuera, solapes, hechos: hechos.length, docX: document.documentElement.scrollWidth - innerWidth };
+    });
+    t.diagnostic(`${nombre}: ${JSON.stringify(medidas)}`);
+    assert.deepEqual(medidas.scrolleables, ['stats-scroll'], `${nombre}: un único scroll en Rendimiento`);
+    assert.equal(medidas.scrollX, 0, `${nombre}: 0 px de recorrido horizontal en #stats-scroll`);
+    assert.ok(medidas.alturaScroll >= 150, `${nombre}: el área desplazable tiene altura útil (${medidas.alturaScroll} px)`);
+    assert.ok(medidas.hechos >= 8, `${nombre}: Salud con todos sus hechos`);
+    assert.equal(medidas.saludOverflowX, 0, `${nombre}: Salud sin desborde horizontal`);
+    assert.equal(medidas.saludOverflowY, 0, `${nombre}: Salud sin recorte vertical`);
+    assert.deepEqual(medidas.fuera, [], `${nombre}: ningún hecho de Salud se sale del panel`);
+    assert.deepEqual(medidas.solapes, [], `${nombre}: ningún hecho de Salud invade a otro`);
+    assert.ok(medidas.docX <= 0, `${nombre}: sin desborde de la página`);
+    // El contenido se alcanza desplazando el único scroll hasta el final: `#stats-content` termina dentro del área visible.
+    const final = await page.evaluate(() => {
+      const scroll = document.getElementById('stats-scroll')!; scroll.scrollTop = scroll.scrollHeight;
+      const c = document.getElementById('stats-content')!.getBoundingClientRect(), s = scroll.getBoundingClientRect();
+      return { contenidoBottom: c.bottom, scrollBottom: s.bottom, contenidoTop: c.top, scrollTop: s.top, contenidoAlto: c.height };
+    });
+    t.diagnostic(`${nombre}: final ${JSON.stringify(final)}`);
+    assert.ok(final.contenidoBottom <= final.scrollBottom + 1 && final.contenidoBottom > final.scrollTop, `${nombre}: el final del contenido se alcanza (${JSON.stringify(final)})`);
+    // Anclas: Motor, Salud y Navegador llevan a algo visible dentro del área desplazable.
+    for (const ancla of ['motor', 'salud', 'navegador']) {
+      await page.evaluate(() => { document.getElementById('stats-scroll')!.scrollTop = 0; });
+      await page.locator(`#stats-anclas [data-ancla="${ancla}"]`).click();
+      await page.waitForTimeout(200);
+      const visible = await page.evaluate(selector => {
+        const s = document.getElementById('stats-scroll')!.getBoundingClientRect(), objetivo = document.querySelector(selector)!, cabecera = objetivo.querySelector('h3, h4') ?? objetivo, r = cabecera.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, scrollTop: s.top, scrollBottom: s.bottom, alto: r.height };
+      }, ancla === 'motor' ? '[data-panel-motor]' : ancla === 'salud' ? '[data-panel-salud]' : '[data-navegador]');
+      t.diagnostic(`${nombre}: ancla ${ancla} ${JSON.stringify(visible)}`);
+      assert.ok(visible.alto > 0 && visible.top >= visible.scrollTop - 1 && visible.bottom <= visible.scrollBottom + 1, `${nombre}: ancla «${ancla}» a la vista ${JSON.stringify(visible)}`);
+    }
+    await capturar(page, `rendimiento-un-scroll-${ancho}-${maximizar ? 'consola' : 'cajon'}`);
     assert.deepEqual(m.errores, []); await page.context().close();
   }
 });

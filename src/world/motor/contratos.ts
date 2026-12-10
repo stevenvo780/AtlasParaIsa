@@ -406,7 +406,11 @@ export interface Instantanea { world: World; materia: MateriaCheckpoint | null }
 /** Implementa: M4a (`motor/coordinador.ts`; en la ola 1, M2b como fachada de `stepWorld` con T=1).
  * Consumen: el servidor (`sim-worker`, `app`) vía el integrador, M6 y PS. */
 export interface Motor {
-  paso(gestos: readonly Gesture[]): { tick: number; resultados: GestureResult[] };
+  paso(gestos: readonly Gesture[]): {
+    tick: number; resultados: GestureResult[];
+    /** Medidas del paso confirmado en el motor de varios dueños. */
+    medicion?: { serialMs: number; paraleloMs: number; ocupacionWorkers: number; tiempoBarreraMs: number };
+  };
   /** Mundo reunido en barrera para proyectar el paso completo. */
   vista(): World;
   /** El guardado completo puede aprovechar las filas de fauna preparadas por los dueños remotos. */
@@ -538,6 +542,28 @@ export interface TelemetriaDispositivoBrokerGpu {
   detalle?: TelemetriaBrokerGpu;
 }
 
+/** Percepción V32 nativa, independiente de las tarjetas del corredor. Contadores de la época actual. */
+export interface TelemetriaGpuPercepcion {
+  habilitada: boolean;
+  addonCargado: boolean;
+  dispositivo: number;
+  estado: 'ok' | 'reposo' | 'cpu' | 'no-compilado' | 'error';
+  loteMinimo: number;
+  duenosActivos: number;
+  aperturas: number;
+  aceptadas: number;
+  rechazadas: number;
+  respaldos: number;
+  esperas: number;
+  subidaBytes: number;
+  bajadaBytes: number;
+  vramBytes: number;
+  /** Acumulado de eventos CUDA. En la ejecución habitual V32 queda en cero: se miden pared y espera. */
+  cudaMs: number;
+  paredMs: number;
+  esperaMs: number;
+}
+
 export interface TelemetriaMotor {
   tick: number; hz: number; diasPorMinuto: number; hilos: number; desequilibrio: number;
   faseMs: Record<'F0' | 'eco' | 'percibir' | 'actuar' | 'aplicar', number>; esperaBarreraMs: number;
@@ -545,6 +571,7 @@ export interface TelemetriaMotor {
   gpuMs: number[]; gpuBytes: number[]; gpuEstado: ('ok' | 'cpu' | 'sin')[]; // por tarjeta de MotorConfig.gpu
   gpuBroker?: TelemetriaBrokerGpu;         // para consumidores del corredor de una sola tarjeta
   gpuBrokers?: TelemetriaDispositivoBrokerGpu[]; // mismo orden que MotorConfig.gpu
+  gpuPercepcion?: TelemetriaGpuPercepcion;
   intentos: number; rechazados: number; migraciones: number; fotogramasSaltados: number;
 }
 

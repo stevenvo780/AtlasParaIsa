@@ -67,6 +67,7 @@ import { costeEcoPagina, desequilibrio, duenoPaginaNueva, mediaMovil, pesoPagina
 import { RegistroContenido } from './registro.js';
 import { cabeceraDe, fundir, sinCheckpointTecnologia, type ParteMundo } from './reunir.js';
 import { crearArenasMateria, validarReservaLotesMateria } from './reserva-materia.js';
+import { reunirTelemetriaPercepcion, reservarTelemetriaPercepcion } from './telemetria-percepcion.js';
 import { fijarReaccionPublicada, reaccionObservadaDe } from '../materia/reaccion-observada.js';
 
 /** Comprueba por igualdad estructural profunda (jamás por contadores ni longitudes) que las partes remotas
@@ -264,7 +265,10 @@ class MotorUnico implements Motor {
     return Promise.resolve(persona ? structuredClone(persona) : null);
   }
 
-  telemetria(): TelemetriaMotor { return { ...this.#t, faseMs: { ...this.#t.faseMs }, ocupacion: this.#t.ocupacion.slice() }; }
+  telemetria(): TelemetriaMotor {
+    return { ...this.#t, faseMs: { ...this.#t.faseMs }, ocupacion: this.#t.ocupacion.slice(),
+      gpuPercepcion: reunirTelemetriaPercepcion(paramsOf(this.#mundo).motor.percepcionV32 === true, 1) };
+  }
 
   muestraPerfilPaso(): PerfilPasoMotor | undefined {
     if (this.#perfilPaso?.tick === this.#mundo.tick) return this.#perfilPaso;
@@ -408,6 +412,7 @@ class MotorDuenos implements Motor {
   #contadores!: Contadores;
   #control!: Float64Array;
   #perfilActuar: Float64Array<SharedArrayBuffer> | undefined;
+  #telemetriaPercepcion: Float64Array<SharedArrayBuffer> | undefined;
   #perfilPaso: PerfilPasoMotor | undefined;
   #terreno!: TerrenoPercepcion;
   #tabla!: TablaOrganismosSoA;
@@ -511,6 +516,8 @@ class MotorDuenos implements Motor {
     const buzones = this.#buzones = new Buzones(hilos), libros = crearLibros(hilos), registro = new RegistroContenido(hilos);
     const culturaLotes = params.v23.tecnica ? compartirCulturaLotes() : undefined;
     const control = this.#control = new Float64Array(new SharedArrayBuffer((CTL.porDueno + hilos * CTL_DUENO.celdas) * Float64Array.BYTES_PER_ELEMENT));
+    const telemetriaPercepcion = this.#telemetriaPercepcion = params.motor.percepcionV32 === true
+      ? reservarTelemetriaPercepcion(hilos) : undefined;
     const perfilActuar = this.#perfilActuar = this.#config.medirPaso
       ? new Float64Array(new SharedArrayBuffer(hilos * (1 + ANCHO_PERFIL_PERCEPCION) * Float64Array.BYTES_PER_ELEMENT)) : undefined;
     if (perfilActuar) perfilesV32.set(this, perfilActuar);
@@ -570,7 +577,7 @@ class MotorDuenos implements Motor {
       contenido: arenas?.contenido?.compartir(),
       sustancias: registroSustancias?.memoria ?? null, control: control.buffer as SharedArrayBuffer, enlace: this.#enlace,
       semilla: this.#config.semilla, cabecera, params, epoca: this.#epoca,
-      brokersGpuPorDueno, conMateriaCargada: materia !== null, perfilActuar,
+      brokersGpuPorDueno, conMateriaCargada: materia !== null, perfilActuar, telemetriaPercepcion,
       destinatariosGarantias: destinatariosDeGarantias(garantias),
       emisionFotogramaDuenos: this.#config.emisionFotogramaDuenos, limiteBytesFotoDueno,
       solapeGuardado: this.#config.solapeGuardado,
@@ -582,7 +589,8 @@ class MotorDuenos implements Motor {
       const piscina = this.#piscina = new Piscina<DatosDueno>({
         hilos, datos, puertosRemotos: canalesCorte?.puertosRemotos, moduleURL: new URL('./dueno-worker.js', import.meta.url), exportName: crearDueno.name,
         crear: (hilo, dd) => hilo === 0
-          ? tramo => faseDueno(d, tramo, control, dd.conMateriaCargada, dd.destinatariosGarantias, dd.perfilActuar)
+          ? tramo => faseDueno(d, tramo, control, dd.conMateriaCargada, dd.destinatariosGarantias, dd.perfilActuar,
+            undefined, dd.telemetriaPercepcion)
           : crearDueno(hilo, dd),
       });
       buzones.fijarFase(1);
@@ -605,7 +613,7 @@ class MotorDuenos implements Motor {
 
   // ── Tick ───────────────────────────────────────────────────────────────────────────────────────────────
 
-  paso(gestos: readonly Gesture[]): { tick: number; resultados: GestureResult[] } {
+  paso(gestos: readonly Gesture[]): ReturnType<Motor['paso']> {
     if (this.#fatal) throw this.#fatal;
     if (!this.#piscina) this.#arrancar(null);
     const m = this.#mundo, d = this.#d, buzones = this.#buzones, control = this.#control, piscina = this.#piscina!;
@@ -666,7 +674,7 @@ class MotorDuenos implements Motor {
       const f5 = tramos && Array.from({ length: this.#hilos }, (_, h) => control[celdaDueno(h, CTL_DUENO.msAplicar)]!);
       buzones.fijarFase(6); piscina.ejecutar(TRAMO.publicar);
       tramos?.push(medirTramo(piscina, 'publicar'));
-      const desdeCierre = tramos && performance.now(), cpuCierre = perfilActuar && process.threadCpuUsage();
+      const desdeCierre = performance.now(), cpuCierre = perfilActuar && process.threadCpuUsage();
       this.#tabla.publicar(m.tick);
       // Cierre en serie: lo que los dueños mandaron al coordinador en el tick (la crónica en orden, altas, resultados).
       this.#recoger();
@@ -692,8 +700,8 @@ class MotorDuenos implements Motor {
         const cpu = process.threadCpuUsage(cpuCierre);
         perfilActuar![this.#hilos + CPU_PERFIL_PERCEPCION.cierre] = (cpu.user + cpu.system) / 1000;
       }
-      this.#medir(fin - inicio, f0 - inicio);
-      if (tramos && perfilActuar && f5 && desdeCierre !== undefined) this.#perfilPaso = {
+      const medicion = this.#medir(fin - inicio, f0 - inicio, desdeCierre - f0);
+      if (tramos && perfilActuar && f5) this.#perfilPaso = {
         tick: m.tick, epoca: this.#epoca, paredMs: fin - inicio, F0Ms: f0 - inicio, cierreMs: fin - desdeCierre, tramos,
         fasesPorDuenoMs: f5.map((F5, h) => {
           const F3F4 = control[celdaDueno(h, CTL_DUENO.msActuar)]!, F3 = perfilActuar[h]!;
@@ -702,7 +710,7 @@ class MotorDuenos implements Motor {
             F6: control[celdaDueno(h, CTL_DUENO.msAplicar)]! - F5 };
         }),
       };
-      return { tick: m.tick, resultados };
+      return { tick: m.tick, resultados, medicion };
     } catch (error) { throw this.#fallo(error); }
   }
 
@@ -1271,7 +1279,7 @@ class MotorDuenos implements Motor {
     }
   }
 
-  #medir(msTick: number, msF0: number): void {
+  #medir(msTick: number, msF0: number, paraleloMs: number): NonNullable<ReturnType<Motor['paso']>['medicion']> {
     const t = this.#t, control = this.#control, hilos = this.#hilos, max = (campo: number): number => {
       let m = 0;
       for (let h = 0; h < hilos; h++) m = Math.max(m, control[celdaDueno(h, campo)]!);
@@ -1286,15 +1294,17 @@ class MotorDuenos implements Motor {
     t.faseMs.percibir = ema(t.faseMs.percibir, max(CTL_DUENO.msF1) + max(CTL_DUENO.msPercibir), ALFA_TELEMETRIA);
     t.faseMs.actuar = ema(t.faseMs.actuar, max(CTL_DUENO.msActuar), ALFA_TELEMETRIA);
     t.faseMs.aplicar = ema(t.faseMs.aplicar, max(CTL_DUENO.msAplicar), ALFA_TELEMETRIA);
-    const paralelo = Math.max(msTick - msF0, 1e-3);
-    let mayor = 0;
+    const paralelo = Math.max(paraleloMs, 1e-3);
+    let mayor = 0, ocupacion = 0;
     for (let h = 0; h < hilos; h++) {
       const ms = control[celdaDueno(h, CTL_DUENO.msTick)]!;
       t.ocupacion[h] = Math.min(1, ms / paralelo);
+      ocupacion += t.ocupacion[h]!;
       mayor = Math.max(mayor, ms);
     }
-    t.esperaBarreraMs = ema(t.esperaBarreraMs, Math.max(0, paralelo - mayor), ALFA_TELEMETRIA);
+    t.esperaBarreraMs = ema(t.esperaBarreraMs, Math.max(0, paraleloMs - mayor), ALFA_TELEMETRIA);
     t.intentos = suma(CTL_DUENO.intentos); t.rechazados = suma(CTL_DUENO.rechazados); t.migraciones = suma(CTL_DUENO.migraciones);
+    return { serialMs: msTick - paraleloMs, paraleloMs, ocupacionWorkers: ocupacion / hilos, tiempoBarreraMs: t.esperaBarreraMs };
   }
 
   async prepararBrokerGpu(): Promise<boolean> {
@@ -1307,7 +1317,9 @@ class MotorDuenos implements Motor {
   telemetria(): TelemetriaMotor {
     const gpus = this.#brokersGpu.map(broker => broker?.medidas());
     const unica = gpus.length === 1 ? gpus[0]?.detalle : undefined;
-    return { ...this.#t, faseMs: { ...this.#t.faseMs }, ocupacion: this.#t.ocupacion.slice(), ...(gpus.length > 0 && {
+    const gpuPercepcion = reunirTelemetriaPercepcion(paramsOf(this.#mundo).motor.percepcionV32 === true,
+      this.#hilos, this.#telemetriaPercepcion);
+    return { ...this.#t, faseMs: { ...this.#t.faseMs }, ocupacion: this.#t.ocupacion.slice(), gpuPercepcion, ...(gpus.length > 0 && {
       gpuEstado: gpus.map(gpu => gpu?.lista && gpu.aceptaEnEpoca ? 'ok' : 'cpu'),
       gpuMs: gpus.map(gpu => gpu?.ms ?? 0), gpuBytes: gpus.map(gpu => gpu?.bytes ?? 0),
       gpuBrokers: gpus.map((gpu, i) => ({ dispositivo: this.#config.gpu[i]!, lista: gpu?.lista ?? false,
@@ -1326,6 +1338,7 @@ class MotorDuenos implements Motor {
   async #cerrarPiscina(): Promise<void> {
     perfilesV32.delete(this);
     balancesV32.delete(this);
+    this.#telemetriaPercepcion = undefined;
     this.#capaLegado?.capa.revocar();
     this.#capaLegado = undefined;
     this.#custodiaLegado = undefined;

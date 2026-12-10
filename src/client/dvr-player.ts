@@ -21,6 +21,7 @@
  *  - Lo grabado solo se sirve sin lagunas ni huecos: el reproductor las salta y lo avisa (`onMarca`).
  */
 import { DEMOGRAPHY_TICKS_PER_DAY } from '../shared/demography.js';
+import { leerAlmacenCinta, type AlmacenCinta } from './cinta-telemetria.js';
 import { CAMARA_CINTA_MAX, CINTA, type Bifurcacion, type ChunkReq, type ChunkResp, type CintaMeta, type Laguna, type Marcador, type Nivel, type SeriePunto } from '../shared/cinta.js';
 import { applyClientTapeDelta, decodificarTeselasBase, indexTiles, type TapeClientDelta, type TilesColumnar } from '../shared/tape-delta.js';
 import type { Tile, Viewport, WorldView } from '../shared/types.js';
@@ -132,6 +133,8 @@ export interface DvrState {
   /** Distancia al próximo fotograma conocido del mismo nivel y época. */
   pasoSiguiente: number | null;
   niveles: CintaMeta['niveles'];
+  /** V34: tamaño en disco frente al tope y datos del grabador, tal como los dio la última meta. null = la meta no los trajo. */
+  almacen?: AlmacenCinta | null;
   serie: SeriePunto[]; bifurcaciones: Bifurcacion[]; lagunas: Laguna[];
   bufferedAhead: number; aheadOfPlayhead: number; atLiveEdge: boolean; loading: boolean;
   presenteConfirmado: boolean;
@@ -140,7 +143,8 @@ export interface DvrState {
 }
 
 export interface DvrPlayerOptions {
-  fetchMeta: () => Promise<CintaMeta>;
+  /** `signal` se aborta en `stop()`: una meta en vuelo no sobrevive al reproductor. */
+  fetchMeta: (signal?: AbortSignal) => Promise<CintaMeta>;
   fetchChunk: (request: DvrChunkRequest) => Promise<ChunkResp>;
   onFrame: (frame: WorldView, info: DvrFrameInfo) => void;
   onStateChange?: (state: DvrState) => void;
@@ -287,6 +291,7 @@ export class DvrPlayer {
   paso: number | null = null;
   nivelPedido: Nivel | 'auto' = 'auto';
   niveles: CintaMeta['niveles'] = [];
+  almacen: AlmacenCinta | null = null;
   serie: SeriePunto[] = [];
   bifurcaciones: Bifurcacion[] = [];
   lagunas: Laguna[] = [];
@@ -308,6 +313,8 @@ export class DvrPlayer {
   private recuperaTimer: ReturnType<typeof setTimeout> | undefined;
   private metaTimer: ReturnType<typeof setInterval> | undefined;
   private generacion = 0;
+  /** Cuántas veces se llamó a `stop()`: a diferencia de `generacion` (que también sube con cada salto) solo cambia al desmontar. */
+  private paradas = 0;
   private peticion: { aborter: AbortController; viewport: Viewport | null; fija: boolean } | null = null;
   private metaPedida = 0;
   private metaLeida = 0;
@@ -326,6 +333,10 @@ export class DvrPlayer {
   private ultimoSegundo = Number.NaN;
   /** `false` mientras la pestaña está oculta o la página se va. El hueco no se reproduce al volver. */
   private paginaVisible = true;
+  /** Una meta que hubo que pedir (cabeza nueva) mientras la pestaña estaba oculta: se pide al volver. */
+  private metaPendiente = false;
+  /** Aborta la meta en vuelo al parar (V34). */
+  private metaAborter: AbortController | null = null;
   private cargando: Promise<void> | null = null;
   private polling: Promise<void> | null = null;
   private pasos: Promise<void> = Promise.resolve();
@@ -349,6 +360,7 @@ export class DvrPlayer {
   /* ---------------------------------------------------------------- */
 
   get bufferedAhead(): number { return this.frames.length; }
+  get camaraFotograma(): Readonly<Viewport> | null { return this.viewportFotograma; }
   get aheadOfPlayhead(): number { return Math.max(0, this.maxTick - this.currentTick); }
   get atLiveEdge(): boolean { return this.aheadOfPlayhead <= (this.options.abrirEnInicio ? 0 : DVR_LIMITS.liveEdgeTicks); }
   get presenteConfirmado(): boolean {
@@ -376,7 +388,7 @@ export class DvrPlayer {
       enabled: this.enabled, estado: this.estado, playing: this.playing, speed: this.speed, modoReloj: this.modoReloj,
       playTick: this.playTick, currentTick: this.currentTick, minTick: this.minTick, maxTick: this.maxTick,
       latestDay: this.latestDay, simHz: this.simHz, epoca: this.epoca, epocaVista: this.epocaVista,
-      nivel: this.nivel, paso: this.paso, nivelPedido: this.nivelPedido, pasoSiguiente: this.pasoSiguiente, niveles: this.niveles,
+      nivel: this.nivel, paso: this.paso, nivelPedido: this.nivelPedido, pasoSiguiente: this.pasoSiguiente, niveles: this.niveles, almacen: this.almacen,
       serie: this.serie, bifurcaciones: this.bifurcaciones, lagunas: this.lagunas,
       bufferedAhead: this.bufferedAhead, aheadOfPlayhead: this.aheadOfPlayhead, atLiveEdge: this.atLiveEdge,
       presenteConfirmado: this.presenteConfirmado,
@@ -394,7 +406,7 @@ export class DvrPlayer {
    */
   async start(): Promise<boolean> {
     this.stopTimers();
-    const gen = this.generacion;
+    const gen = this.generacion, parada = this.paradas;
     try {
       const inicial = this.metaInicial; this.metaInicial = undefined;
       if (inicial && this.usarMetaInicial(inicial)) this.serieDiferida = true;
@@ -403,20 +415,22 @@ export class DvrPlayer {
     catch (error) { this.error = describe(error); this.notify(); return false; }
     if (!this.enabled) { this.notify(); return false; }
     const poll = this.options.metaPollMs ?? DVR_LIMITS.metaPollMs;
-    if (poll > 0) this.metaTimer = setInterval(() => { if (Date.now() - this.cabezaWsEn >= poll) void this.pollMeta(); }, poll);
+    if (poll > 0) this.metaTimer = setInterval(() => { if (Date.now() - this.cabezaWsEn >= poll && this.paginaEsVisible()) void this.pollMeta(); }, poll);
     if (this.hasFrames()) {
       this.asegurarVentana();
       await this.arrancar();
     } else this.notify();
     // La serie de 400 puntos (11 KB) no frena el primer fotograma: se trae cuando ya hay algo que ver.
-    if (this.serieDiferida) { this.serieDiferida = false; if (gen === this.generacion) void this.pollMeta(); }
+    // Una lectura completa ya en vuelo (p. ej. Rendimiento se abrió durante el arranque) trae la misma serie: se comparte, no se encola otra.
+    if (this.serieDiferida) { this.serieDiferida = false; if (parada === this.paradas && !this.polling) this.pedirMeta(); } // `generacion` ya subió con el salto de arranque: solo `stop()` cancela
     return true;
   }
 
   stop(): void {
     this.guardarMarcador(true);
     this.stopTimers();
-    this.generacion++; this.secuenciaPasos++; this.cancelarTrozo(); this.jumping = false; this.refreshPending = false;
+    this.metaAborter?.abort(); this.metaAborter = null; this.metaPendiente = false;
+    this.paradas++; this.generacion++; this.secuenciaPasos++; this.cancelarTrozo(); this.jumping = false; this.refreshPending = false;
     this.metaLeida = this.metaPedida;
     this.frames = [];
     this.cameraViews = [];
@@ -451,9 +465,24 @@ export class DvrPlayer {
     this.epoca = cabeza.epoca; this.minTick = cabeza.t0; this.simHz = cabeza.hz;
     this.maxTick = mismaEpoca ? Math.max(this.maxTick, cabeza.t1) : cabeza.t1;
     this.latestDay = Math.floor(this.maxTick / TICKS_POR_DIA) + 1;
-    if (cambioDeCinta) { void this.pollMeta(); return; }
+    if (cambioDeCinta) {
+      // V34: con la pestaña oculta no se pide nada; la cabeza del socket ya movió el borde y la meta entera se pide al volver.
+      this.pedirMeta();
+      return;
+    }
     this.prefetch();
     this.notify();
+  }
+
+  /**
+   * Pide una lectura de la meta respetando la visibilidad (V34). `metaPendiente` solo se consume cuando arranca una lectura nueva:
+   * con la página oculta, o con un GET de una época anterior todavía en vuelo (cuya respuesta ya no describe la cabeza actual),
+   * queda marcada y `pollMeta` la dispara al terminar esa consulta, en vez de perderla.
+   */
+  private pedirMeta(): void {
+    if (!this.paginaEsVisible() || this.polling) { this.metaPendiente = true; return; }
+    this.metaPendiente = false;
+    void this.pollMeta();
   }
 
   /** Vuelve a leer `/api/cinta/meta`: refresca límites, serie, bifurcaciones y lagunas, y rellena el búfer si hace falta. */
@@ -473,7 +502,11 @@ export class DvrPlayer {
       } catch (error) { this.error = describe(error); }
       this.notify();
     })();
-    this.polling = run.finally(() => { this.polling = null; });
+    this.polling = run.finally(() => {
+      this.polling = null;
+      // Una lectura que se pidió con otra en vuelo (o con la página oculta) se reprograma ahora, no se pierde.
+      if (this.metaPendiente && this.enabled && this.paginaEsVisible()) this.pedirMeta();
+    });
     return this.polling;
   }
 
@@ -655,6 +688,12 @@ export class DvrPlayer {
     if (this.paginaVisible === visible) return;
     this.paginaVisible = visible;
     this.lastNow = null;
+    if (visible && this.metaPendiente && this.enabled) this.pedirMeta();
+  }
+
+  /** ¿Se puede pedir algo por la red? Ni la pestaña oculta ni el reproductor avisado de que la página se va. */
+  private paginaEsVisible(): boolean {
+    return this.paginaVisible && (typeof document === 'undefined' || document.visibilityState === 'visible');
   }
 
   /** Vuelve a 1 s de mundo por 1 s de pared, en el fotograma actual, sin saltar al borde. */
@@ -943,10 +982,15 @@ export class DvrPlayer {
 
   private async leerMeta(gen?: number): Promise<boolean> {
     const pedido = ++this.metaPedida;
-    const meta = await this.options.fetchMeta();
+    const signal = (this.metaAborter ??= new AbortController()).signal;
+    let meta: CintaMeta;
+    try { meta = await this.options.fetchMeta(signal); }
+    catch (error) { if (signal.aborted) return false; throw error; }
+    if (signal.aborted) return false;
     if (pedido <= this.metaLeida || gen !== undefined && gen !== this.generacion || this.enabled && meta.epoca < this.epoca) return false;
     this.metaLeida = pedido;
     this.applyMeta(meta);
+    this.serieDiferida = false; // una meta completa aceptada ya trae la serie: la lectura diferida del arranque sobra (`metaPendiente` se conserva para cabeza/época)
     return true;
   }
 
@@ -960,6 +1004,7 @@ export class DvrPlayer {
     if (Number.isFinite(meta.hz)) this.simHz = meta.hz;
     this.latestDay = Math.floor(this.maxTick / TICKS_POR_DIA) + 1;
     this.niveles = Array.isArray(meta.niveles) ? meta.niveles : [];
+    this.almacen = leerAlmacenCinta(meta);
     this.bifurcaciones = Array.isArray(meta.bifurcaciones) ? meta.bifurcaciones : [];
     this.lagunas = Array.isArray(meta.lagunas) ? meta.lagunas : [];
     this.serie = Array.isArray(meta.serie) ? meta.serie : [];
@@ -1565,7 +1610,7 @@ export function crearRedCinta(opciones: OpcionesRedCinta = {}): RedCinta {
     return await respuesta.json() as T;
   };
   return {
-    fetchMeta: () => cinta<CintaMeta>('/api/cinta/meta'),
+    fetchMeta: signal => cinta<CintaMeta>('/api/cinta/meta', signal),
     fetchChunk: ({ signal, ...req }) => cinta<ChunkResp>(`/api/cinta/chunk?${consultaChunk(req)}`, signal),
     marcadores: {
       async leer(perfil) {
@@ -1583,6 +1628,7 @@ export function crearRedCinta(opciones: OpcionesRedCinta = {}): RedCinta {
         });
         if (respuesta.status === 404) return false;
         if (!respuesta.ok) throw new Error('El marcador no se guardó.');
+        await respuesta.arrayBuffer().catch(() => undefined);
         return true;
       },
     },

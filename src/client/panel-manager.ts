@@ -27,6 +27,12 @@ export interface FloatingPanel {
   reset(): void;
   bringToFront(): void;
   getRect(): PanelRect;
+  /**
+   * V34 (Modo Consola): maximiza o restaura. Al maximizar guarda el rect previo (el de la rejilla o el flotante) y quita los
+   * estilos en línea para que mande el CSS; al restaurar devuelve exactamente ese rect. Nunca escribe `carta.panel.<id>`.
+   */
+  setMaximized(on: boolean): void;
+  isMaximized(): boolean;
   destroy(): void;
 }
 
@@ -80,7 +86,8 @@ const STYLE = `.panel-floating{position:absolute;max-height:none;transform:none;
   + `.panel-drag-handle{cursor:grab;touch-action:none}.panel-dragging .panel-drag-handle{cursor:grabbing}`
   + `.panel-resize-handle{position:sticky;display:block;float:right;clear:both;bottom:2px;right:2px;width:18px;height:18px;margin:-18px 0 0 auto;cursor:nwse-resize;touch-action:none;z-index:2;`
   + `background:linear-gradient(135deg,transparent 0 50%,#8a9c76 50% 58%,transparent 58% 70%,#8a9c76 70% 78%,transparent 78%);border-radius:0 0 8px 0;opacity:.8}`
-  + `.panel-resize-handle:hover{opacity:1}`;
+  + `.panel-resize-handle:hover{opacity:1}`
+  + `.panel-maximized .panel-resize-handle{display:none}.panel-maximized .panel-drag-handle{cursor:default;touch-action:auto}`;
 
 function injectStyle(doc: Document | undefined): void {
   try {
@@ -118,6 +125,9 @@ export function makeFloatingPanel(panel: HTMLElement, options: FloatingPanelOpti
   let rect: PanelRect | null = null;
   let gesture: Gesture | null = null;
   let destroyed = false;
+  let maximized = false;
+  /** Rect (de rejilla = `null`, o flotante) que tenía el panel al maximizar. */
+  let previo: PanelRect | null = null;
   let active: HTMLElement | null = null;
   const cleanups: (() => void)[] = [];
   const on = <K extends keyof GlobalEventHandlersEventMap>(
@@ -189,7 +199,7 @@ export function makeFloatingPanel(panel: HTMLElement, options: FloatingPanelOpti
   }
 
   const begin = (kind: Gesture['kind'], event: PointerEvent, target: HTMLElement | null): void => {
-    if (destroyed || isMobile() || (event.button ?? 0) !== 0) return;
+    if (destroyed || maximized || isMobile() || (event.button ?? 0) !== 0) return;
     const target0 = event.target as Partial<Element> | null;
     if (kind === 'move' && typeof target0?.closest === 'function' && target0.closest(INTERACTIVE)) return;
     const origin0 = rect ?? fit(measure());
@@ -223,7 +233,7 @@ export function makeFloatingPanel(panel: HTMLElement, options: FloatingPanelOpti
   on(panel, 'focusin', () => bringToFront());
   on(win, 'resize', () => {
     limites = margenes();
-    if (rect && !isMobile()) { const next = fit(rect); if (next.x !== rect.x || next.y !== rect.y || next.width !== rect.width || next.height !== rect.height) apply(next); }
+    if (rect && !maximized && !isMobile()) { const next = fit(rect); if (next.x !== rect.x || next.y !== rect.y || next.width !== rect.width || next.height !== rect.height) apply(next); }
   });
 
   const clearStyles = (): void => {
@@ -234,16 +244,33 @@ export function makeFloatingPanel(panel: HTMLElement, options: FloatingPanelOpti
   return {
     reset(): void {
       if (destroyed) return;
-      gesture = null; rect = null;
+      gesture = null; rect = null; maximized = false; previo = null;
+      panel.classList?.remove('panel-maximized');
       clearStyles();
       // `storage` solo exige getItem/setItem: si no hay removeItem, un valor vacío cuenta como «sin guardar».
       try { const remove = (storage as Partial<Storage> | undefined)?.removeItem; if (remove) remove.call(storage, storageKey); else storage?.setItem(storageKey, ''); } catch { /* sin almacenamiento */ }
     },
     bringToFront,
+    setMaximized(on: boolean): void {
+      if (destroyed || on === maximized) return;
+      if (on) {
+        maximized = true; gesture = null;
+        previo = rect ? { ...rect } : null;
+        clearStyles();
+        panel.classList?.add('panel-maximized');
+      } else {
+        maximized = false;
+        panel.classList?.remove('panel-maximized');
+        const guardado = previo; previo = null;
+        if (guardado && !isMobile()) apply(fit(guardado));
+      }
+    },
+    isMaximized(): boolean { return maximized; },
     getRect(): PanelRect { return rect ? { ...rect } : fit(measure()); },
     destroy(): void {
       if (destroyed) return;
-      destroyed = true; gesture = null;
+      destroyed = true; gesture = null; maximized = false; previo = null;
+      panel.classList?.remove('panel-maximized');
       for (const cleanup of cleanups.splice(0)) cleanup();
       handle?.classList?.remove('panel-drag-handle');
       try { grip?.remove(); } catch { /* ya fuera */ }
@@ -251,4 +278,19 @@ export function makeFloatingPanel(panel: HTMLElement, options: FloatingPanelOpti
       panel.style.zIndex = '';
     },
   };
+}
+
+/**
+ * V34: reparte `setMaximized` por identificador de panel. Los paneles que no son ventanas flotantes (móvil, la Crónica)
+ * no están en el registro: para ellos no hay nada que guardar ni restaurar y el CSS hace todo.
+ */
+export class PanelManager {
+  constructor(private readonly panels: Partial<Record<string, Pick<FloatingPanel, 'setMaximized' | 'isMaximized'>>> = {}) {}
+  setMaximized(panelId: string, on: boolean): boolean {
+    const panel = this.panels[panelId];
+    if (!panel?.setMaximized) return false;
+    panel.setMaximized(on);
+    return true;
+  }
+  isMaximized(panelId: string): boolean { return this.panels[panelId]?.isMaximized?.() ?? false; }
 }

@@ -20,6 +20,11 @@ export const icon = { ...icons,
   /** M2: modo ligero (pluma), distinto del icono de capas de Explorar. */
   light: svg('<path d="M20 4C11 4 6 9 5 19"/><path d="M20 4c0 8-5 13-12 13"/><path d="M9 15l5-5"/>'),
   logout: svg('<path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4M6 12h10"/>'),
+  /** V34: Modo Consola: esquinas hacia fuera (maximizar) y hacia dentro (restaurar), y el «?» de los atajos. */
+  maximize: svg('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+  minimize: svg('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>'),
+  help: svg('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8M12 17h.01"/>'),
+  map: svg('<path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2V6Zm6-2v14m6-12v14"/>'),
 };
 export const actions: Record<PersonView['action'], string> = { explore: 'Explorando', eat: 'Buscando alimento', forage: 'Cosechando alimento', drink: 'Buscando agua', hunt: 'Cazando', rest: 'Descansando', approach: 'Acercándose', accompany: 'Acompañando', retreat: 'Buscando espacio', share: 'Compartiendo', gather: 'Recolectando', farm: 'Cultivando', build: 'Construyendo', cooperate: 'Cooperando', invent: 'Investigando un proyecto', repair: 'Reparando', research: 'Probando materiales', craft: 'Fabricando un producto' };
 export const phases = { dawn: 'Amanecer', day: 'Día', dusk: 'Atardecer', night: 'Noche' };
@@ -38,7 +43,25 @@ const orderEntries: { order: Order; title: string; icon: string }[] = [
 ];
 export const orders = orderEntries.map(entry => ({ ...entry, group: ['forage', 'drink', 'rest', 'hunt'].includes(entry.order) ? 'sustenance' : ['build', 'invent', 'repair'].includes(entry.order) ? 'building' : 'work' }));
 export const number = (value: number | undefined, digits = 0): string => value !== undefined && Number.isFinite(value) ? value.toLocaleString('es-CO', { maximumFractionDigits: digits }) : '—';
+/** Una cifra con su resolución: un valor positivo que la precisión pedida redondearía a 0 se dice «<0,1», nunca «0». El cero exacto sigue siendo 0. */
+export const cifraConResolucion = (value: number | undefined, digits = 1, unidad = ''): string => {
+  if (value === undefined || !Number.isFinite(value)) return '—';
+  const minimo = 10 ** -digits;
+  const sufijo = unidad ? ` ${unidad}` : '';
+  return value > 0 && value < minimo / 2 ? `<${number(minimo, digits)}${sufijo}` : `${number(value, digits)}${sufijo}`;
+};
 export const percentage = (value: number | undefined): string => value !== undefined && Number.isFinite(value) ? `${number(value * 100)}%` : '—';
+export const porcentajeConResolucion = (value: number | undefined): string =>
+  value !== undefined && Number.isFinite(value) ? `${cifraConResolucion(value * 100, 0)}%` : '—';
+
+export const CERO_LEGITIMO = ' data-cero-legitimo="true"';
+export const NO_APLICA = ' data-no-aplica="true"';
+
+/** Marca únicamente la cifra de un porcentaje cuyo valor recibido es cero. */
+export function porcentajeMarcado(value: number): string {
+  const texto = esc(porcentajeConResolucion(value));
+  return value === 0 ? `<span${CERO_LEGITIMO}>${texto}</span>` : texto;
+}
 
 /** Vocabulario único de ausencia: la causa se dice, nunca se disfraza de cero ni de un guión ambiguo. */
 export const TEXTO_CAUSA_AUSENCIA: Record<CausaAusencia, string> = {
@@ -49,7 +72,7 @@ export const TEXTO_CAUSA_AUSENCIA: Record<CausaAusencia, string> = {
   'no-grabado': 'este fotograma no lo grabó',
 };
 export function datoAusente(causa: CausaAusencia, que = 'Este dato'): string {
-  return `<em class="sin-dato" data-dato-ausente="${causa}">Sin dato para «${esc(que)}»: ${TEXTO_CAUSA_AUSENCIA[causa]}.</em>`;
+  return `<em class="sin-dato" data-dato-ausente="${causa}">«${esc(que)}» no disponible: ${TEXTO_CAUSA_AUSENCIA[causa]}.</em>`;
 }
 
 /** V23: color de cada uno de los 8 elementos (mismo orden que `ELEMENTOS`) en barras de átomos y del panel «Materia». Es solo paleta. */

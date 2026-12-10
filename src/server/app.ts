@@ -27,7 +27,7 @@ import { technologyRecipeDetail } from '../world/technology.js';
 import { technologyCatalogueNearCapacity } from '../world/technology-catalogue.js';
 import { technologyJournalNearCapacity } from '../world/technology-journal.js';
 import { chronicleJournalNearCapacity } from '../world/chronicle-journal.js';
-import type { ChronicleEvent, ClientMessage, Gesture, GestureResult, PersonDetail, ServerMessage, Tile, Viewport, WorldView, RuntimeStats, FaseNombre } from '../shared/types.js';
+import type { ChronicleEvent, ClientMessage, Gesture, GestureResult, PersonDetail, ServerMessage, Tile, Viewport, WorldView, RuntimeStats, FaseNombre, SaludServidor } from '../shared/types.js';
 import type { DiagnosticoSalud, OperacionSalud, Salud } from '../shared/salud.js';
 import { computeStateDelta } from '../shared/deltas.js';
 import { Store, fingerprint, GestureConflict, SessionRevoked, type LoadedSnapshot } from './store.js';
@@ -44,7 +44,7 @@ import { enriquecerPersona } from './persona-extra.js';
 import { CADA_PASOS, resumenVivo } from './resumen-vivo.js';
 import { clavesVivasEn } from './regiones-vivas.js';
 
-import { cintaDeMundo } from './cinta/escritor.js';
+import { cintaDeMundo, perfilEscritorHilo } from './cinta/escritor.js';
 import { LectoresCinta, type PeticionCinta, type RespuestaCinta } from './cinta/lector-worker.js';
 import { ColaMarcadores, leerMarcador } from './cinta/marcadores.js';
 import { CAMARA_CINTA_MAX, CINTA, type ChunkReq, type CintaMeta, type Corte, type Hito, type Nivel } from '../shared/cinta.js';
@@ -189,7 +189,7 @@ export interface ReadOnlyBackend {
   /** Pide actualizar el espejo compartido tras una consulta explícita que usa su copia en caché. */
   solicitarEspejo?(): void;
 }
-export type SaludServidor = Salud & { epoca?: number; ultimoTickGuardado?: number };
+export type { SaludServidor } from '../shared/types.js';
 
 type Recibos = NonNullable<Parameters<Store['save']>[1]>;
 
@@ -747,12 +747,15 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       lecturaMotor = leerDuranteGuardado(() => motor.vista());
       vistasGlobalesMotor++;
       ultimaLecturaMotor = ahora;
+      Object.assign(runtime, resumenVivo(lecturaMotor));
     }
     return lecturaMotor;
   }
   let ultimoTickGuardado = world?.tick ?? 0;
   let ultimoCorteSinSolape = ultimoTickGuardado;
   let ultimoGuardadoEn: number | null = gateway ? null : loaded?.savedAt ?? null;
+  /** Lo que costó el guardado de `ultimoTickGuardado` (V34): se anota junto a su paso y su hora, así `/health` los entrega del mismo guardado. */
+  let ultimoGuardadoMsSalud: number | undefined;
   let persistidor: PersistidorGuardado | undefined;
   let pasoEnCurso: Promise<void> | undefined;
   let reaperturaCintaPendiente = false;
@@ -782,6 +785,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     const duradero = instantanea?.world ?? draft;
     ultimoTickGuardado = ultimoCorteSinSolape = duradero.tick;
     ultimoGuardadoEn = Date.now();
+    ultimoGuardadoMsSalud = undefined; // su coste se anota cuando se mide; el del guardado anterior ya no es de este
     if (basePesosCorte) {
       persistidor?.revocarBasePesos();
       motor?.publicarBasePesosCorte?.(undefined);
@@ -826,6 +830,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     ultimoGuardadoEn = acuse.guardadoEn;
     store.lastSnapshotBytes = acuse.snapshotBytes;
     lastWorldSaveAt = monotonicNow();
+    const { materializar, guardar } = acuse.perfilPersistidor;
+    runtime.ultimoGuardadoMs = ultimoGuardadoMsSalud = materializar.paredMs + guardar.paredMs;
   }
   function iniciarGuardadoSolapado(captura: CapturaCorteTransferido, tokenAutorizacion?: string): void {
     const tick = captura.corte.tick;
@@ -955,12 +961,16 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   // reinicio del registro (uno nuevo por paso; nunca se reutiliza el del paso anterior).
   const FASE_NOMBRES: readonly FaseNombre[] = ['maintainRegions', 'ecologia', 'kernel', 'fauna', 'personas', 'encuentros', 'demografia', 'comunidades', 'reproduccion', 'checkpoint', 'muestreo', 'save', 'broadcast'];
   const fasesEnCero = (): Record<FaseNombre, number> => Object.fromEntries(FASE_NOMBRES.map(nombre => [nombre, 0])) as Record<FaseNombre, number>;
-  const runtime: RuntimeStats = gateway ? gateway.runtime : { stepMs: 0, p95StepMs: 0, cloneMs: 0, simulationMs: 0, saveMs: 0, projectionMs: 0, snapshotBytes: 0, activeTiles: world.tiles.length, processRssMiB: process.memoryUsage.rss() / 1048576, tickHz: 0, tickHzObjetivo: turbo ? 0 : 1000 / (options.tickMs ?? 100),
+  const guardadoEnHilo = !!options.guardadoEnHilo;
+  const runtime: RuntimeStats = gateway ? gateway.runtime : { stepMs: 0, p95StepMs: 0, cloneMs: 0, simulationMs: 0, projectionMs: 0, snapshotBytes: 0, activeTiles: world.tiles.length, processRssMiB: process.memoryUsage.rss() / 1048576, tickHz: 0, tickHzObjetivo: turbo ? 0 : 1000 / (options.tickMs ?? 100),
+    motorActivo: conDuenos, turbo, fasesMedidas: false, guardadoEnHilo, ...(!guardadoEnHilo && { saveMs: 0 }),
     fases: fasesEnCero(), fraccionSerial: 0, fraccionSerialReal: 1, ocupacionWorkers: 0, tiempoBarreraMs: 0, tiempoParaleloMs: 0 };
   function salud(): SaludServidor {
     if (gateway) return gateway.salud();
     const segundos = Math.max(0, (relojReal() - ultimoPasoEn) / 1000);
-    const gpuEstado = !failed && config?.gpu.length ? motor?.telemetria().gpuEstado : undefined;
+    const telemetria = !failed ? motor?.telemetria() : undefined;
+    const gpuEstado = telemetria?.gpuEstado;
+    const gpuPercepcion = telemetria?.gpuPercepcion;
     const gpu = config ? config.gpu.map((dispositivo, i) => ({ dispositivo, estado: gpuEstado?.[i] ?? 'sin' }))
       : estadoGpu(paramsOf(world).motor.gpu);
     const parado = failed || stopped || segundos > PASO_PARADO_S;
@@ -970,10 +980,13 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       registrosSinBitacora: resumen.registrosSinBitacora, historialBitacora: resumen.historialBitacora,
       ...(resumen.errorLecturaBitacora && { errorLecturaBitacora: errorPublico(resumen.errorLecturaBitacora) ?? 'ERROR' }) } : DIAGNOSTICO_VACIO;
     const degradado = diagnostico.duras24h > 0 || !!diagnostico.errorBitacora
-      || (resumen && resumen.historialBitacora !== 'completo') || gpu.some(g => g.estado !== 'ok');
+      || (resumen && resumen.historialBitacora !== 'completo') || gpu.some(g => g.estado !== 'ok')
+      || gpuPercepcion?.habilitada && gpuPercepcion.estado === 'error';
     return { estado: parado ? 'parado' : degradado ? 'degradado' : 'ok',
       tick: motor ? tickMotor : world.tick, ticksPorSegundo: runtime.tickHz, segundosDesdeUltimoPaso: segundos,
-      ultimoGuardado: ultimoGuardadoEn, gpu, recargas, diagnostico, operacion: null, epoca, ultimoTickGuardado };
+      ultimoGuardado: ultimoGuardadoEn, gpu, ...(gpuPercepcion && { gpuPercepcion }),
+      ...(ultimoGuardadoMsSalud !== undefined && { ultimoGuardadoMs: ultimoGuardadoMsSalud }),
+      recargas, diagnostico, operacion: null, epoca, ultimoTickGuardado };
   }
   let muestreoFallido = false;
   let ultimoTickMuestreado = world?.tick ?? 0;
@@ -1146,7 +1159,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   prepararCinta();
   grabarCinta();
   const lectores = directorioCinta && !options.onEstadoCinta ? new LectoresCinta({ directorio: directorioCinta, mundo: store.path,
-    topeBytes: options.tapeTopeBytes ?? CINTA.topeBytes, observerOnly, turbo }) : undefined;
+    topeBytes: options.tapeTopeBytes ?? CINTA.topeBytes, observerOnly, turbo, perfilGrabacion: perfilEscritorHilo() }) : undefined;
   const cintaDirecta: ServicioCinta | undefined = lectores && {
     directorio: directorioCinta!,
     estado: () => grabador!.estado,
@@ -1604,19 +1617,19 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     susurrosEnUltimoPaso = false;
     if (failed || stopped) return;
     const stepStarted = monotonicNow();
-    runtime.cloneMs = 0; runtime.simulationMs = 0; runtime.saveMs = 0;
+    let saveMs = guardadoEnHilo ? undefined : 0;
     // Ritmo real en reloj de pared sobre los últimos 120 pasos: lo que de verdad
     // avanza el mundo, no el intervalo pedido. Sin pasos previos no se afirma nada.
     beats.push(stepStarted); if (beats.length > 120) beats.shift();
     const span = beats.length > 1 ? beats[beats.length - 1]! - beats[0]! : 0;
-    runtime.tickHz = span > 0 ? (beats.length - 1) * 1000 / span : 0;
+    let tickHz = span > 0 ? (beats.length - 1) * 1000 / span : 0;
     if (ultimoLatidoPaso !== null && stepStarted > ultimoLatidoPaso) {
       const instantaneo = 1000 / (stepStarted - ultimoLatidoPaso);
       simHz = simHz > 0 ? simHz * 0.8 + instantaneo * 0.2 : instantaneo;
     }
     ultimoLatidoPaso = stepStarted;
     // Turbo publishes the live EMA: with no sleep between steps, a 120-step window lags by seconds.
-    if (turbo && simHz > 0) runtime.tickHz = simHz;
+    if (turbo && simHz > 0) tickHz = simHz;
     const batch = [...pending.values()];
     const valid: Pending[] = [];
     /** Tick que este paso intenta alcanzar: el que cuenta `recuperarPaso` si falla. */
@@ -1660,7 +1673,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       else sinReserva = !conEntradas;
       const antesDeSusurros = whisperBatch.length && motor ? motor.instantanea() : null;
       const draft = antesDeSusurros?.world ?? (clonar && !sinReserva ? cloneWorld(world, context) : world);
-      runtime.cloneMs = monotonicNow() - cloneStarted;
+      const cloneMs = monotonicNow() - cloneStarted;
       // V24: queued Mensajes Divinos enter the world at this step's tick, before it is simulated. The whole
       // `whispers` list is recorded as a replay change at that tick (`persistencia.paginasSucias`), so a
       // replayed save rebuilds exactly this world. A message the world rejects (its listener died, the
@@ -1705,7 +1718,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       }) : motor.paso(gestos));
       if (pasoMotor) tickMotor = pasoMotor.tick;
       const results = pasoMotor?.resultados ?? stepWorld(draft, gestos, contextoPaso, medicion);
-      runtime.simulationMs = monotonicNow() - simulationStarted;
+      const simulationMs = monotonicNow() - simulationStarted;
       if (results.length !== valid.length) throw new Error('Gesture result count mismatch');
       // C3/C12: persistir es una transacción por cadencia, no por tick. Un gesto
       // confirmado nunca espera: obliga a guardar en su propio paso. Lo que se
@@ -1817,8 +1830,11 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
           valid.map((item, i) => ({ gesture: item.gesture, result: results[i] })),
           [...valid.map(item => item.hash), ...susurrosAplicados.map(({ item }) => item.hash)], cambios));
         guardando = false; cambiosPendientes.length = 0;
-        if (!acuse && !solapado) lastWorldSaveAt = monotonicNow();
-        runtime.saveMs = monotonicNow() - saveStarted;
+        if (!solapado) saveMs = monotonicNow() - saveStarted;
+        if (!acuse && !solapado) {
+          lastWorldSaveAt = monotonicNow();
+          if (guardadoEnHilo) runtime.ultimoGuardadoMs = ultimoGuardadoMsSalud = saveMs;
+        }
       }
       if (!motor) world = draft;
       // Desde aquí el paso es el mundo vigente (y, si tocaba guardar, ya es durable): un fallo en lo
@@ -1840,6 +1856,16 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       try { if (acuse) adoptarGuardadoEnHilo(acuse); else adoptarGuardado(guardado); }
       catch (error) { recuperarPaso(error, false, tick); return; }
       runtime.stepMs = monotonicNow() - stepStarted;
+      Object.assign(runtime, { cloneMs, simulationMs, saveMs, tickHz });
+      const medidaMotor = pasoMotor?.medicion;
+      if (medidaMotor) {
+        const { serialMs, paraleloMs, ocupacionWorkers, tiempoBarreraMs } = medidaMotor;
+        runtime.ocupacionWorkers = ocupacionWorkers;
+        runtime.tiempoParaleloMs = paraleloMs;
+        runtime.tiempoBarreraMs = tiempoBarreraMs;
+        const totalMs = serialMs + paraleloMs;
+        runtime.fraccionSerialReal = totalMs > 0 ? serialMs / totalMs : undefined;
+      }
       if (!conDuenos) muestrear();
       else if (muestreador) {
         const yaReunido = lecturaMotor?.tick === tickMotor && tickMotor !== ultimoTickMuestreado;
@@ -1860,8 +1886,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       // T107: `broadcast` mide su propio tramo porque corre después de que `stepMs` ya cerró
       // (siempre corrió así; instrumentarlo no adelanta ni retrasa el envío ni cambia su cadencia).
       // Reloj real, no `monotonicNow` — mismo motivo que `medicion` arriba.
-      const fases = fasesEnCero();
-      Object.assign(fases, medicion.fases, { save: runtime.saveMs });
+      const fases = conDuenos ? undefined : Object.assign(fasesEnCero(), medicion.fases, { save: saveMs ?? 0 });
       // Turbo: a step every event-loop turn would project for every viewer at 100–300 Hz; viewers get
       // the live world at most every `TURBO_MIRROR_MS` (the DVR tape keeps every tick).
       const entradas = valid.length > 0 || susurrosEnUltimoPaso;
@@ -1873,21 +1898,22 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
           if (clients.size > 0) {
             const lectura = mundoParaEmision(true);
             muestrear(lectura);
-            Object.assign(runtime, resumenVivo(lectura));
             runtime.activeTiles = lectura.tiles.length;
           } else {
             // Sin clientes WS directos (incluido dentro de sim-worker): evita reunir todo el mundo cada 250 ms.
-            if (ley(world, 'natalidad')) Object.assign(runtime, resumenVivo(world));
             runtime.activeTiles = (motor?.reparto()?.paginas.length ?? 0) * 256;
           }
         }
         broadcast();
-        fases.broadcast = performance.now() - broadcastStarted;
+        if (fases) fases.broadcast = performance.now() - broadcastStarted;
       }
       // Con visores, `broadcast` ya la renovó; sin ellos, una proyección cada `VISTA_RESERVA_PASOS` pasos.
       if (!motor && reservaVieja()) renovarReserva();
+      ultimoPasoEn = relojReal(); if (fallo && tick > fallo.tick) fallo = null;
+      if (!fases) return;
       runtime.fases = fases;
       runtime.fraccionSerial = fraccionSerial(fases);
+      runtime.fasesMedidas = !motor;
       // T151: fracción real y ocupación. `fraccionSerial` conserva la lectura por diseño de
       // T107 (compatibilidad con perfil-fases/lab); la real vale 1 sin workers ni GPU y, con
       // tramo paralelo, es el tiempo fuera de ese tramo sobre el total de fases del paso.
@@ -1903,7 +1929,6 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
         if (paraleloCapturadoMs > 0) { runtime.ocupacionWorkers = Math.max(0, Math.min(1, ocupacionPonderada / paraleloCapturadoMs)); runtime.tiempoParaleloMs = paraleloCapturadoMs; runtime.tiempoBarreraMs = barreraCapturadaMs; }
         else if (hayGpu && paraleloPasoMs > 0) { runtime.tiempoParaleloMs = paraleloPasoMs; runtime.tiempoBarreraMs = 0; }
       }
-      ultimoPasoEn = relojReal(); if (fallo && tick > fallo.tick) fallo = null;
     } catch (error) {
       // T104: deshacer va PRIMERO, y vale para las dos salidas. Sin clon, llegar aquí con punto
       // significa que el mundo vigente está a medio paso; un mundo que no se pudo deshacer ya no
@@ -2041,7 +2066,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     lecturaMotor = undefined;
     tickMotor = ultimoTickGuardado = world.tick;
     ultimoCorteSinSolape = Math.min(ultimoCorteSinSolape, tickMotor);
-    ultimoGuardadoEn = cargado.savedAt;
+    ultimoGuardadoEn = cargado.savedAt; ultimoGuardadoMsSalud = undefined;
     recargas++; aMedioPaso = false;
     renovarReserva();
     console.warn(`El paso falló (${motivo}); el mundo se recargó desde su último guardado (paso ${world.tick}, recarga ${recargas}) y sigue.`);
@@ -2447,7 +2472,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     get usaMotor() { return usaMotor; },
     get turbo() { return turbo; },
     get grabaCinta() { return !!grabador; },
-    get guardado() { return { epoca, ultimoTickGuardado, ultimoGuardado: ultimoGuardadoEn }; },
+    get guardado() { return { epoca, ultimoTickGuardado, ultimoGuardado: ultimoGuardadoEn, ...(ultimoGuardadoMsSalud !== undefined && { ultimoGuardadoMs: ultimoGuardadoMsSalud }) }; },
     flushTape: () => grabador?.flush() ?? Promise.resolve({ enabled: false, frames: 0, latestTick: -1 }),
     get telemetriaMotor() { return !failed && !aMedioPaso ? motor?.telemetria() : undefined; },
     get repartoMotor() { return motor?.reparto(); },

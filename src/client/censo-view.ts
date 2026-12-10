@@ -6,7 +6,7 @@
  * el mundo ni convierte una ausencia en cero.
  */
 import type { CommunityView, WorldView } from '../shared/types.js';
-import { esc, number, percentage } from './ui-catalog.js';
+import { esc, NO_APLICA, number, porcentajeMarcado } from './ui-catalog.js';
 
 export interface Censo {
   /** Vecinos + identidades S/I: todas las vidas humanas del mundo servido. */
@@ -38,7 +38,7 @@ export function rotuloRecuento(view: Pick<WorldView, 'stats' | 'people'>): strin
 }
 
 const statCard = (label: string, value: string, note: string): string =>
-  `<article class="stat-card"><span>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(note)}</small></article>`;
+  `<article class="stat-card"><span>${esc(label)}</span><strong${value === '—' ? NO_APLICA : ''}>${esc(value)}</strong><small>${esc(note)}</small></article>`;
 
 /** Mundo › Vida, bloque «Población humana». Todas las cifras del mundo salen de `stats.census`. */
 export function demographicSummary(received: WorldView): string {
@@ -55,15 +55,17 @@ export function demographicSummary(received: WorldView): string {
     : stages!.juvenile + stages!.adult < 2 ? 'No hay recambio posible entre los vecinos actuales.'
     : conCuerpos ? 'La edad no garantiza una crianza: también hace falta reserva de energía para pagar la gestación, confianza y cercanía. Este mundo no pone cupo ni ventana a los nacimientos.'
     : 'La edad no garantiza una crianza: también hacen falta salud, recursos, confianza y cercanía.';
-  const stageValue = (value: number | undefined): string => censo && (known || !censo.neighbors) ? number(value) : '—';
-  const stagesMarkup = `<div data-neighbor-life-stages><div class="stats-section-heading"><h3>Etapas de los vecinos</h3><span>${censo ? `${number(known)}/${number(censo.neighbors)} con dato · todo el mundo` : 'censo no recibido'}</span></div><div class="stats-facts"><span data-life-stage="juvenile">En crecimiento<strong>${stageValue(stages?.juvenile)}</strong></span><span data-life-stage="adult">Edad de crianza<strong>${stageValue(stages?.adult)}</strong></span><span data-life-stage="senescent">Vejez<strong>${stageValue(stages?.senescent)}</strong></span>${stages?.unknown ? `<span data-life-stage="unknown">Etapa sin dato<strong>${number(stages.unknown)}</strong></span>` : ''}</div><p class="stats-note" data-replacement-status>${replacement}</p></div>`;
+  const stageValue = (value: number | undefined): string => censo && (known || !censo.neighbors)
+    ? `<strong>${number(value)}</strong>` : `<strong${NO_APLICA}>—</strong>`;
+  const stagesMarkup = `<div data-neighbor-life-stages><div class="stats-section-heading"><h3>Etapas de los vecinos</h3><span>${censo ? `${number(known)}/${number(censo.neighbors)} con dato · todo el mundo` : 'censo no recibido'}</span></div><div class="stats-facts"><span data-life-stage="juvenile">En crecimiento${stageValue(stages?.juvenile)}</span><span data-life-stage="adult">Edad de crianza${stageValue(stages?.adult)}</span><span data-life-stage="senescent">Vejez${stageValue(stages?.senescent)}</span>${stages?.unknown ? `<span data-life-stage="unknown">Etapa desconocida<strong>${number(stages.unknown)}</strong></span>` : ''}</div><p class="stats-note" data-replacement-status>${replacement}</p></div>`;
   const heading = !censo ? 'Población humana' : censo.neighbors === 0 ? 'Sin vecinos vivos' : 'Población humana';
   const scope = censo ? `${number(censo.total)} ${censo.total === 1 ? 'vida' : 'vidas'} en el mundo · ${number(enVista)} en esta vista` : `censo no recibido · ${number(enVista)} en esta vista`;
   const protection = !censo ? 'Esta vista no trae el censo del mundo: no se afirma cuántas vidas hay ni su protección.'
     : censo.protectedCount > 0 ? (censo.neighbors === 0 ? 'La continuidad de S/I está protegida. Su presencia no demuestra que los vecinos hayan sobrevivido.' : 'S/I tienen continuidad protegida por la configuración del mundo. Los vecinos siguen un ciclo de vida con mortalidad.')
     : 'El censo distingue vecinos e identidades S/I; ninguna identidad tiene continuidad protegida ahora.';
   const cameraNote = censo && enVista < censo.total ? `<p class="stats-note" data-census-scope>El censo cuenta a todas las vidas del mundo; la cámara muestra a ${number(enVista)}. La lista de Vidas enseña solo a quien está en cuadro.</p>` : '';
-  return `<section data-demographic-summary><div class="stats-section-heading"><h3>${heading}</h3><span>${scope}</span></div><div class="stats-grid">${statCard('Vecinos vivos', censo ? number(neighbors) : '—', censo ? 'Sujetos a mortalidad · todo el mundo' : 'Censo no recibido')}${statCard('S/I protegidos', censo ? number(censo.protectedCount) : '—', censo ? 'Continuidad por configuración' : 'Protección sin dato')}${statCard('Muertes humanas', number(deaths?.deaths), deaths ? 'Acumuladas en este mundo' : 'Acumulado no recibido')}${statCard('Nacimientos', number(received.stats?.totals.births), 'Acumulados en este mundo')}</div>${cameraNote}${stagesMarkup}<p class="stats-note">${protection}</p></section>`;
+  const nacimientos = number(received.stats?.totals.births);
+  return `<section data-demographic-summary><div class="stats-section-heading"><h3>${heading}</h3><span>${scope}</span></div><div class="stats-grid">${statCard('Vecinos vivos', censo ? number(neighbors) : '—', censo ? 'Sujetos a mortalidad · todo el mundo' : 'Censo no recibido')}${statCard('S/I protegidos', censo ? number(censo.protectedCount) : '—', censo ? 'Continuidad por configuración' : 'Protección no informada')}${statCard('Muertes humanas', number(deaths?.deaths), deaths ? 'Acumuladas en este mundo' : 'Acumulado no recibido')}${statCard('Nacimientos', nacimientos, nacimientos === '—' ? 'Acumulado no recibido' : 'Acumulados en este mundo')}</div>${cameraNote}${stagesMarkup}<p class="stats-note">${protection}</p></section>`;
 }
 
 /** Ficha de alguien que no está en `people`: despedida si murió hace poco, «fuera de esta vista» si
@@ -133,7 +135,7 @@ export function resumenCultural(view: Pick<WorldView, 'communities'>): string {
   const divergencia = divergenciaCultural(view.communities);
   if (!divergencia) return '';
   const filas = divergencia.rangos.map(r =>
-    `<span data-eje="${esc(r.clave)}">${esc(r.etiqueta)}<strong>${esc(percentage(r.min))}–${esc(percentage(r.max))}</strong></span>`).join('');
+    `<span data-eje="${esc(r.clave)}">${esc(r.etiqueta)}<strong>${porcentajeMarcado(r.min)}–${porcentajeMarcado(r.max)}</strong></span>`).join('');
   return `<section class="stats-section" data-cultural-divergence><div class="stats-section-heading"><h3>Culturas que divergen</h3><span>${number(divergencia.comunidades)} comunidades · rango entre ellas</span></div><div class="stats-facts">${filas}</div><p class="stats-note">La cultura de cada comunidad promedia la de sus miembros vivos. Un rango ancho dice que no comparten las mismas costumbres, no que estén enfrentadas.</p></section>`;
 }
 

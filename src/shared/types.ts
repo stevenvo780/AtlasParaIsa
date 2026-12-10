@@ -1,6 +1,8 @@
 import type { AnimalView, AnimalDynamics, BlueprintView, StructureView, InventionDynamics } from './life.js';
 import type { TechnologyRecipe, TechnologyView } from './technology.js';
 import type { OrganizationSummary } from './organization.js';
+import type { Salud } from './salud.js';
+import type { TelemetriaGpuPercepcion } from '../world/motor/contratos.js';
 export type { AnimalView, AnimalMorphology, AnimalDynamics, BlueprintView, StructureView, InventionDynamics } from './life.js';
 export type { TechnologyRecipe, TechnologyRecipeSummary } from './technology.js';
 export type { ElementSymbol, ElementVector, ThermalPhase, ChemOperator, MaterialProperties, CompoundLot, ChemicalFormulaView, ChemistrySummaryView, StructureMaterialProfile, StructureSynergyView } from './chemistry.js';
@@ -198,25 +200,37 @@ export type FaseNombre = 'maintainRegions' | 'ecologia' | 'kernel' | 'fauna' | '
 /** `tickHz`: ritmo real medido en reloj de pared sobre los últimos pasos, no el ritmo pedido.
  * `tickHzObjetivo` (M2, opcional): el ritmo pedido (1000 / tickMs), fijado al arrancar; permite decir
  * «más lento de lo normal» sin suponer 10 Hz. Ausente = el servidor no lo informa. */
-export interface RuntimeStats { stepMs: number; p95StepMs: number; saveMs: number; projectionMs: number; snapshotBytes: number; activeTiles: number; processRssMiB: number; tickHz: number; tickHzObjetivo?: number;
+export interface RuntimeStats { stepMs: number; p95StepMs: number; saveMs?: number; projectionMs: number; snapshotBytes: number; activeTiles: number; processRssMiB: number; tickHz: number; tickHzObjetivo?: number;
+  /** Motor de dueños activo. Sus fases se publican en /api/motor. */
+  motorActivo?: boolean;
+  /** Bucle sin frecuencia objetivo. El valor legado de tickHzObjetivo es 0. */
+  turbo?: boolean;
+  /** Las 13 fases legadas describen un paso instrumentado de stepWorld. */
+  fasesMedidas?: boolean;
+  /** Guardado periódico delegado al persistidor. saveMs mide el tiempo de guardado que bloqueó el paso, incluida la espera del acuse. */
+  guardadoEnHilo?: boolean;
+  /** Tiempo de pared en ms para preparar y escribir el último guardado confirmado cuando hay persistidor.
+   * En hilo suma materialización y escritura, sin contar la captura ni el traslado al hilo. En el respaldo síncrono mide todo el guardado local. */
+  ultimoGuardadoMs?: number;
   /** Coste del borrador y de las leyes, separado del guardado del mismo paso. */
   cloneMs?: number; simulationMs?: number;
   /**
    * T107: ms por fase (cero cuando esa fase no corrió en el paso, p.ej. `broadcast` fuera de
    * su cadencia) y fracción de esas fases que es serial **por diseño** (fases 0/D/E de
    * `plan.md`, lista irreducible de `research.md` D21) sobre la suma de las 13 fases — no
-   * sobre `stepMs`, que además incluye el clon (ver arriba). Con 320 hilos manda Amdahl: un
+   * sobre `stepMs`, que además incluye el clon (ver arriba). Disponible como medición salvo si
+   * `fasesMedidas` es false. Con 320 hilos manda Amdahl: un
    * 5 % de fracción serial topa la aceleración en 20×, un 10 % en 10×.
    */
   fases: Record<FaseNombre, number>; fraccionSerial: number;
   /** T151: fracción serial real medida: 1 con `motor.hilos === 1` y sin GPU; con workers/GPU,
-   * tiempo fuera del tramo paralelo efectivo sobre el total de fases. Opcional para que un
+   * tiempo fuera del tramo paralelo efectivo sobre el total medido. Opcional para que un
    * servidor anterior pueda omitirla sin romper el cliente. */
   fraccionSerialReal?: number;
   /** T151: ocupación media real de los workers del último despacho del pool, en [0,1].
    * 0 con `motor.hilos === 1` (sin pool) y antes del primer despacho paralelo. */
   ocupacionWorkers?: number;
-  /** T151: espera de barrera + despacho del último tramo paralelo (ms). */
+  /** T151: espera de barrera y despacho (ms). Con dueños, la media móvil del motor. */
   tiempoBarreraMs?: number;
   /** T151: duración de pared del último tramo paralelo (ms). */
   tiempoParaleloMs?: number;
@@ -237,6 +251,13 @@ export interface RuntimeStats { stepMs: number; p95StepMs: number; saveMs: numbe
   /** M7 (resumen-vivo.ts, mismo ritmo): veces que se compartió comida en los lugares de las regiones vivas. */
   comidaCompartida?: number;
 }
+export type SaludServidor = Salud & {
+  epoca?: number;
+  ultimoTickGuardado?: number;
+  /** V34: lo que costó el guardado de `ultimoTickGuardado` (preparar y escribir), medido por el servidor. Solo telemetría; viaja con su paso y su hora para no mezclar guardados. */
+  ultimoGuardadoMs?: number;
+  gpuPercepcion?: TelemetriaGpuPercepcion;
+};
 /** T135/T137: delta tras la cuantización `r3` de `projectWorld`. Solo viajan los campos
  * cambiados de cada tesela (con `x,y`); un campo que desaparece viaja como `null` y el cliente
  * lo borra. `tileUpserts` también se acepta como `Record<"x,y", Partial<Tile>>`. */

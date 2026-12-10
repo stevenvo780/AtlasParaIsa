@@ -8,7 +8,7 @@ import { ClaseSustancia } from '../src/shared/materia.js';
 import { resumenTecnica, textoPaso } from '../src/shared/tecnica-visible.js';
 import type { PasoTecnico, TecnicaPersona } from '../src/shared/technology.js';
 import type { PersonView, StructureView, WorldView } from '../src/shared/types.js';
-import { fichaMateriales, fichaTecnica, inheritedAndLearned, structureCard } from '../src/client/inspector-view.js';
+import { fichaTecnica, inheritedAndLearned, structureCard } from '../src/client/inspector-view.js';
 import { renderPanelMateria } from '../src/client/panel-materia.js';
 import { estadoVista, fotogramaAVista } from '../src/server/cinta/vista.js';
 import type { SucesoFotograma } from '../src/world/motor/fotograma.js';
@@ -145,8 +145,7 @@ test('la casa nombra la pieza cuando hay ficha y dice la ausencia cuando no', ()
   const sinFicha = structureCard({ ...casa, piezas: [{ x: 1, y: 2, rol: 'pieza', forma: 0, principal: 99, masa: 1, T: 280 }] }, mundo());
   assert.match(sinFicha, /sustancia nº 99/);
   assert.match(sinFicha, /no vino en esta vista/);
-  assert.match(fichaMateriales({ materials: { wood: 0, stone: 2 } }), /data-cero="si"/);
-  assert.match(fichaMateriales({}), /data-materiales="no-grabado"/);
+  // V34: `fichaMateriales` («Contador legado» de madera y piedra) se borró; ver tests/v34-ui-datos.test.ts.
   assert.match(renderPanelMateria(null), /sin la ley de materia/);
   assert.match(renderPanelMateria(null), /data-reaccion="no-grabado"/);
   assert.doesNotMatch(structureCard(casa, mundo()), /data-reaccion="aplicada"/);

@@ -10,9 +10,10 @@
  */
 import { CINTA, type Bifurcacion, type Laguna, type Nivel, type SeriePunto } from '../shared/cinta.js';
 import { esc } from './ui-catalog.js';
+import { renderCintaTelemetria } from './cinta-telemetria.js';
 import { SEGUNDOS_POR_TICK, TICKS_POR_DIA, VELOCIDADES, type DvrState, type ModoReloj, type Velocidad } from './dvr-player.js';
 
-export type DvrBarState = Pick<DvrState, 'playing' | 'speed' | 'currentTick' | 'minTick' | 'maxTick' | 'latestDay' | 'simHz' | 'serie' | 'bifurcaciones' | 'lagunas' | 'nivel' | 'aheadOfPlayhead' | 'atLiveEdge'> & Partial<Pick<DvrState, 'loading' | 'estado' | 'modoReloj' | 'playTick' | 'paso' | 'pasoSiguiente' | 'presenteConfirmado'>> & { archivo?: boolean };
+export type DvrBarState = Pick<DvrState, 'playing' | 'speed' | 'currentTick' | 'minTick' | 'maxTick' | 'latestDay' | 'simHz' | 'serie' | 'bifurcaciones' | 'lagunas' | 'nivel' | 'aheadOfPlayhead' | 'atLiveEdge'> & Partial<Pick<DvrState, 'loading' | 'estado' | 'modoReloj' | 'playTick' | 'paso' | 'pasoSiguiente' | 'presenteConfirmado' | 'almacen'>> & { archivo?: boolean };
 
 export interface DvrBarHandlers {
   togglePlay(): void;
@@ -25,6 +26,8 @@ export interface DvrBarHandlers {
   seek(tick: number): void;
   jumpLive(): void;
   reproducirTramo?(desde: number, hasta: number): void;
+  /** V34: el menú `⋯` (que dibuja la telemetría de la cinta) se abrió o se cerró: quien lo oye lee la meta al abrir y la refresca mientras siga abierto. */
+  menuCinta?(abierto: boolean): void;
 }
 export interface DvrBarController {
   update(state: DvrBarState): void;
@@ -255,7 +258,8 @@ export function renderDvrBar(state: DvrBarState, hoverPoint: SeriePunto | null =
     + `<details class="dvr-tramo"><summary>Elegir tramo</summary><div class="dvr-tramo-controles"><button type="button" data-tramo-inicio>Marcar inicio</button><button type="button" data-tramo-fin>Marcar final</button><button type="button" data-tramo-play disabled>Ver tramo</button><span data-tramo-label role="status">Elige inicio y final en la línea de tiempo</span></div></details>`
     + `<div class="dvr-engine"><p class="dvr-popover-title">Telemetría</p><span class="dvr-badge dvr-escala" data-dvr-escala title="Qué tanto mundo pasa por cada segundo de reproducción">${esc(escala)}</span>`
     + `<span class="dvr-badge" data-dvr-engine title="Velocidad del motor (ticks por segundo)"${state.archivo ? ' hidden' : ''}>${esc(dvrEngineLabel(state))}</span>`
-    + `<span class="dvr-desfase" data-dvr-desfase>${esc(desfaseLabel(state))}</span></div>`
+    + `<span class="dvr-desfase" data-dvr-desfase>${esc(desfaseLabel(state))}</span>`
+    + `<div class="dvr-cinta" data-dvr-cinta>${renderCintaTelemetria(state.almacen)}</div></div>`
     + `</div></div></div>`;
 }
 
@@ -288,6 +292,14 @@ export function mountDvrBar(container: HTMLElement, handlers: DvrBarHandlers): D
     node.setAttribute(name, value);
   };
   const enfocar = (nodo: Element | null): void => { (nodo as HTMLElement | null)?.focus?.({ preventScroll: true }); };
+  /** Telemetría de la cinta en el menú `⋯`: se rehace solo si cambió lo que dice (un redondeo por dato), sin tocar el foco. */
+  let cintaKey = '';
+  const pintarCinta = (state: DvrBarState): void => {
+    const nodo = query('[data-dvr-cinta]'); if (!nodo) return;
+    const html = renderCintaTelemetria(state.almacen);
+    if (html === cintaKey) return;
+    cintaKey = html; nodo.innerHTML = html;
+  };
   const popover = (): HTMLElement | null => query(`#${POPOVER_ID}`);
   const popoverAbierto = (): boolean => { const pop = popover(); return !!pop && !pop.hasAttribute('hidden'); };
   const ritmoMenu = (): HTMLElement | null => query(`#${RITMO_ID}`);
@@ -297,6 +309,7 @@ export function mountDvrBar(container: HTMLElement, handlers: DvrBarHandlers): D
     const pop = popover(); if (!pop || pop.hasAttribute('hidden')) return;
     pop.setAttribute('hidden', '');
     setAttr(query('[data-dvr-mas]'), 'aria-expanded', 'false');
+    handlers.menuCinta?.(false);
     if (devolverFoco) enfocar(query('[data-dvr-mas]'));
   };
   const cerrarRitmo = (devolverFoco = false): void => {
@@ -310,6 +323,7 @@ export function mountDvrBar(container: HTMLElement, handlers: DvrBarHandlers): D
     const pop = popover(); if (!pop) return;
     pop.removeAttribute('hidden');
     setAttr(query('[data-dvr-mas]'), 'aria-expanded', 'true');
+    handlers.menuCinta?.(true);
     enfocar(query('[data-dvr-step="-1"]'));
   };
   const abrirRitmo = (): void => {
@@ -582,10 +596,12 @@ export function mountDvrBar(container: HTMLElement, handlers: DvrBarHandlers): D
       setText('[data-dvr-desfase]', desfaseLabel(state));
       setText('[data-dvr-escala]', relojLabel(state));
       setText('[data-dvr-engine]', dvrEngineLabel(state));
+      pintarCinta(state);
       if (pintada || query('[data-dvr-play]')) ajustarControles(state);
       if (inicio !== null || fin !== null) actualizarTramo();
     },
     destroy(): void {
+      if (popoverAbierto()) handlers.menuCinta?.(false);
       clearTimeout(reloj);
       container.removeEventListener('click', onClick);
       container.removeEventListener('input', onInput);

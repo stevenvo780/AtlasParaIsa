@@ -4,7 +4,7 @@
  * las medidas de agua y comida que ya viajaban en `stats` con el paso en que se midieron (`statsTick`).
  */
 import type { WorldView } from '../shared/types.js';
-import { esc, number } from './ui-catalog.js';
+import { cifraConResolucion, esc, number } from './ui-catalog.js';
 import { sparkline, statCard } from './charts.js';
 
 /** HUD: «13 regiones activas · 7 descubiertas · 1 asentamiento». Activas puede superar a descubiertas: el
@@ -18,7 +18,7 @@ export function rotuloTerritorio(view: Pick<WorldView, 'infinite' | 'discoveredC
   };
 }
 
-const pct = (v: number | undefined): string => v !== undefined && Number.isFinite(v) ? `${number(v * 100)} %` : '—';
+const pct = (v: number | undefined): string => cifraConResolucion(v === undefined ? undefined : v * 100, 0, '%');
 
 /** Mundo › Paisaje: el territorio y el agua, con su paso de medida. */
 export function seccionTerritorio(view: WorldView): string {
@@ -28,5 +28,5 @@ export function seccionTerritorio(view: WorldView): string {
   const distancia = stats.distanciaMediaAgua;
   const agua = distancia === undefined ? '—' : distancia < 0 ? 'sin agua potable' : `${number(distancia, 1)} casillas`;
   return `<section class="stats-section" data-territory><div class="stats-section-heading"><h3>Territorio</h3><span>Crece al explorar</span></div><div class="stats-chart-grid">${sparkline(history.map(p => ({ tick: p.tick, value: p.discoveries })), 'Regiones descubiertas', 'regiones')}${sparkline(history.map(p => ({ tick: p.tick, value: p.settlements })), 'Asentamientos', 'asentamientos')}</div></section>`
-    + `<section class="stats-section" data-water-food><div class="stats-section-heading"><h3>Agua y comida en las regiones activas</h3><span>${esc(medido)}</span></div><div class="stats-grid">${statCard('Agua potable a', agua, 'Distancia media desde tierra hasta agua potable conectada; el mar no cuenta')}${statCard('Regiones sin agua', pct(stats.regionesSinAgua), 'Regiones con tierra y ninguna casilla de agua potable')}${statCard('Casillas con comida', pct(stats.fraccionCeldasConComida), 'Fracción de casillas activas con alimento')}${statCard('Reparto de comida (Gini)', stats.giniRecursosPorRegion !== undefined ? number(stats.giniRecursosPorRegion, 2) : '—', '0 = igual en todas las regiones; 1 = todo en una')}</div></section>`;
+    + `<section class="stats-section" data-water-food><div class="stats-section-heading"><h3>Agua y comida en las regiones activas</h3><span>${esc(medido)}</span></div><div class="stats-grid">${statCard('Agua potable a', agua, 'Distancia media desde tierra hasta agua potable conectada; el mar no cuenta')}${statCard('Regiones sin agua', pct(stats.regionesSinAgua), 'Regiones con tierra y ninguna casilla de agua potable', '', stats.regionesSinAgua === 0)}${statCard('Casillas con comida', pct(stats.fraccionCeldasConComida), 'Fracción de casillas activas con alimento', '', stats.fraccionCeldasConComida === 0)}${statCard('Reparto de comida (Gini)', number(stats.giniRecursosPorRegion, 2), '0 = igual en todas las regiones; 1 = todo en una')}</div></section>`;
 }

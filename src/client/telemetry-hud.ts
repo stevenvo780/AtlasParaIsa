@@ -2,13 +2,13 @@
 import type { Nivel } from '../shared/cinta.js';
 import type { AnimalView, CommunityView, PersonView, StructureView, WorldStats, WorldView } from '../shared/types.js';
 import type { TecnicaVisible } from '../shared/tecnica-visible.js';
-import { datoAusente, esc, number, percentage } from './ui-catalog.js';
+import { CERO_LEGITIMO, datoAusente, esc, NO_APLICA, number, percentage, porcentajeConResolucion, porcentajeMarcado } from './ui-catalog.js';
 import type { CausaAusencia } from '../shared/types.js';
 import { censoDe } from './censo-view.js';
 import type { WorldDirectoryResponse } from '../shared/worldmap.js';
 import type { EstadoSalud, LuzSalud } from './panel-motor.js';
 import { DIRT_TRAFFIC, PAVED_LEVEL } from './road-geology-art.js';
-import { ELEMENTS, geologyAt, type ChemOperator, type ChemistrySummaryView, type CompoundLot, type ElementSymbol, type ElementVector, type ThermalPhase } from '../shared/chemistry.js';
+import { ELEMENTS, geologyAt, type ChemOperator, type CompoundLot, type ElementSymbol, type ElementVector, type ThermalPhase } from '../shared/chemistry.js';
 
 export type HudNav = 'people' | 'life' | 'communities' | 'animals' | 'land' | 'technology' | 'performance';
 export interface TelemetryKpi { nav: HudNav; label: string; value: string; detail: string; summary?: string; }
@@ -112,9 +112,9 @@ function oficiosKpi(world: WorldView | null, esperaCinta: boolean): TelemetryKpi
   const recipes = world?.technology?.dynamics.recipes;
   const items = world?.technology?.items;
   const forged = forgedToolsCount(items), stats = world?.stats;
-  return { nav, label, value: `${number(recipes)} · ${number(items?.length)} obj.${forged === undefined ? '' : ` · ${forged} forj.`}${count(stats?.chemicalFormulas) > 0 ? ` · ${number(stats?.chemicalFormulas)} fórm.` : ''}`,
-    summary: `Fórmulas químicas ${number(stats?.chemicalFormulas)}`,
-    detail: `${number(recipes)} recetas registradas · ${number(items?.length)} objetos proyectados · ${number(forged)} herramientas químicas forjadas en vista · ${number(stats?.blueprints)} planos${stats?.chemicalFormulas !== undefined ? ` · ${number(stats.chemicalFormulas)} fórmulas químicas emergentes` : ''}. Abrir Mundo › Técnica.` };
+  return { nav, label, value: `${number(recipes)} · ${number(items?.length)} obj.${forged === undefined ? '' : ` · ${forged} forj.`}`,
+    summary: `Planos ${number(stats?.blueprints)}`,
+    detail: `${number(recipes)} recetas registradas · ${number(items?.length)} objetos proyectados · ${number(forged)} herramientas químicas forjadas en vista · ${number(stats?.blueprints)} planos. Abrir Mundo › Técnica.` };
 }
 
 export function telemetryKpis(world: WorldView | null, esperaCinta = false, nivel: Nivel | null = null): TelemetryKpi[] {
@@ -140,9 +140,9 @@ export function telemetryKpis(world: WorldView | null, esperaCinta = false, nive
     { nav: 'animals', label: 'Fauna · depred.', value: `${number(wildlife)} · ${number(predators)} dep.${herds.known ? ` · ${herds.tame} mans. / ${herds.calming} hab.` : ''}`,
       summary: `Rebaños mansos / habituados ≥45%: ${herds.known ? number(herds.tame + herds.calming) : '—'} individuos vivos en vista`,
       detail: `Regiones activas: ${number(wildlife)} animales · ${number(predators)} depredadores (zorros y lobos). En vista: ${herds.known ? `${herds.tame} mansos y ${herds.calming} habituándose (individuos recibidos)` : 'habituación no recibida'}. Abrir Vidas › Fauna.` },
-    { nav: 'land', label: 'Cultivos · planos', value: `${number(stats?.cultivatedTiles)} · ${number(stats?.blueprints)}${count(stats?.pavedTiles) > 0 ? ` · ${number(stats?.pavedTiles)} calz.` : ''}`,
-      summary: `${stats?.structures ? `Obras: ${number(sum(Object.values(stats.structures)))} componentes globales` : `Obras ${number(world?.structures?.length)} en vista`} · poliominós ${number(stats?.polyominoStructures)} · calzadas ${number(stats?.pavedTiles)}`,
-      detail: `${number(stats?.cultivatedTiles)} cultivos en regiones activas · ${number(stats?.blueprints)} planos conocidos · ${number(world?.structures?.length)} obras en esta vista${stats?.pavedTiles !== undefined ? ` · ${number(stats.pavedTiles)} calzadas empedradas` : ''}${stats?.polyominoStructures !== undefined ? ` · ${number(stats.polyominoStructures)} edificios poliominó` : ''}. Abrir Mundo › Paisaje.` },
+    { nav: 'land', label: 'Cultivos · planos', value: `${number(stats?.cultivatedTiles)} · ${number(stats?.blueprints)}`,
+      summary: `${stats?.structures ? `Obras: ${number(sum(Object.values(stats.structures)))} componentes globales` : `Obras ${number(world?.structures?.length)} en vista`} · poliominós ${number(stats?.polyominoStructures)}`,
+      detail: `${number(stats?.cultivatedTiles)} cultivos en regiones activas · ${number(stats?.blueprints)} planos conocidos · ${number(world?.structures?.length)} obras en esta vista${stats?.polyominoStructures !== undefined ? ` · ${number(stats.polyominoStructures)} edificios poliominó` : ''}. Abrir Mundo › Paisaje.` },
     oficiosKpi(world, esperaCinta),
     { nav: 'performance', label: 'Motor · p95 / Hz', value: `${number(runtime?.p95StepMs, 1)} ms · ${number(runtime?.tickHz, 1)} Hz`,
       detail: `Paso p95 ${number(runtime?.p95StepMs, 2)} ms · ${number(runtime?.tickHz, 2)} Hz en el estado recibido. Abrir Mundo › Rendimiento.` },
@@ -156,8 +156,12 @@ export function renderTelemetry(world: WorldView | null): string {
     + `<div class="hud-band">${kpis.filter(kpi => kpi.nav !== 'people').map(boton).join('')}</div>`;
 }
 
-function facts(entries: [string, string | undefined][], ausencia: CausaAusencia = 'no-grabado'): string {
-  return `<div class="telemetry-facts">${entries.map(([label, value]) => `<span>${esc(label)}<strong>${value === undefined ? datoAusente(ausencia, label) : esc(value)}</strong></span>`).join('')}</div>`;
+/** Con ruta (V34) el hecho lleva `data-fuente` y mantiene la marca de cero del oráculo. */
+function facts(entries: [string, string | undefined, string?, boolean?][], ausencia: CausaAusencia = 'no-grabado'): string {
+  return `<div class="telemetry-facts">${entries.map(([label, value, fuente, cero]) => {
+    const marca = value === '—' ? NO_APLICA : cero || value === '0%' ? CERO_LEGITIMO : '';
+    return `<span${fuente ? ` data-fuente="${esc(fuente)}"${value === '0' ? CERO_LEGITIMO : ''}` : ''}>${esc(label)}<strong${marca}>${value === undefined ? datoAusente(ausencia, label) : esc(value)}</strong></span>`;
+  }).join('')}</div>`;
 }
 function section(title: string, body: string, scope?: string): string {
   return `<section class="stats-section telemetry-section"><h3 class="section-title">${esc(title)}</h3>${scope ? `<p class="stats-note">${esc(scope)}</p>` : ''}${body}</section>`;
@@ -165,14 +169,14 @@ function section(title: string, body: string, scope?: string): string {
 export function renderLifeTelemetry(stats: WorldStats): string {
   const a = activitySplit(stats.actions);
   return section('Actividad vs descanso', facts([
-    ['Faena', percentage(a.working)], ['Descanso', percentage(a.resting)], ['Movimiento / exploración', percentage(a.moving)],
-    ['Supervivencia · comer / beber', percentage(a.survival)], ...(a.other ? [['Otras acciones', percentage(a.other)] as [string, string]] : []),
+    ['Faena', porcentajeConResolucion(a.working)], ['Descanso', porcentajeConResolucion(a.resting)], ['Movimiento / exploración', porcentajeConResolucion(a.moving)],
+    ['Supervivencia · comer / beber', porcentajeConResolucion(a.survival)], ...(a.other ? [['Otras acciones', porcentajeConResolucion(a.other)] as [string, string]] : []),
   ]), 'Distribución actual de todas las acciones del mundo; faena incluye cooperación y compartir.')
     + section('Diversidad y acceso a recursos', facts([
-      ['Diversidad de conducta', percentage(stats.diversidad?.conducta)], ['Diversidad de oficios', percentage(stats.diversidad?.oficios)],
-      ['Diversidad total', percentage(stats.diversidad?.total)], ['Desigualdad regional de recursos · Gini', number(stats.giniRecursosPorRegion, 3)],
-      ['Terreno con alimento', percentage(stats.fraccionCeldasConComida)], ['Distancia media al agua potable', stats.distanciaMediaAgua === -1 ? 'Sin fuente potable' : `${number(stats.distanciaMediaAgua, 1)} celdas`],
-      ['Regiones secas', percentage(stats.regionesSinAgua)],
+      ['Diversidad de conducta', porcentajeConResolucion(stats.diversidad?.conducta)], ['Diversidad de oficios', porcentajeConResolucion(stats.diversidad?.oficios)],
+      ['Diversidad total', porcentajeConResolucion(stats.diversidad?.total)], ['Desigualdad regional de recursos · Gini', number(stats.giniRecursosPorRegion, 3)],
+      ['Terreno con alimento', porcentajeConResolucion(stats.fraccionCeldasConComida)], ['Distancia media al agua potable', stats.distanciaMediaAgua === -1 ? 'Sin fuente potable' : finite(stats.distanciaMediaAgua) ? `${number(stats.distanciaMediaAgua, 1)} celdas` : undefined],
+      ['Regiones secas', porcentajeConResolucion(stats.regionesSinAgua)],
     ]), `Diversidad: población viva. Recursos: regiones activas. Medición: ${stats.statsTick === undefined ? 'paso no informado' : `paso ${number(stats.statsTick)}`}.`);
 }
 
@@ -199,16 +203,35 @@ function isSitePending(site: StructureTelemetry['site']): boolean {
   }
   return ('progress' in site ? (site.progress ?? 0) : 0) < (site.requiredWork ?? 1);
 }
+/** Casillas que ocupa una obra: las celdas reales (V20/V23), una planta antigua, o 1 si solo se sabe que es una obra material de V26. */
+function cellsOf(s: StructureTelemetry): number | undefined {
+  if (s.cells?.length) return s.cells.length;
+  if (s.footprint !== undefined) return footprintArea(s.footprint);
+  return s.faseObra || s.piezas ? 1 : undefined;
+}
+/** Una obra en curso: con `faseObra` (V26) la fase explícita —nunca una ruina—; sin ella, el campo `site` de las obras antiguas. */
+function enCursoDeObra(s: StructureTelemetry): boolean {
+  return s.faseObra ? s.faseObra.terminada === false && !s.faseObra.enRuinas : isSitePending(s.site);
+}
 export function structureRollup(structures?: readonly StructureTelemetry[]) {
   const values = structures ?? [];
   const optionalSum = (key: 'storedWood' | 'storedStone') => values.some(s => finite(s[key])) ? sum(values.map(s => s[key] ?? 0)) : undefined;
   const reserve = values.map(s => s.storedFood ?? s.food).filter(finite);
+  const conFase = values.some(s => s.faseObra !== undefined), conPiezas = values.some(s => s.piezas !== undefined);
+  const conCasillas = values.some(s => cellsOf(s) !== undefined);
   return { total: structures?.length, food: reserve.length || structures?.length === 0 ? sum(reserve) : undefined,
     wood: optionalSum('storedWood'), stone: optionalSum('storedStone'),
-    sites: values.some(s => s.site !== undefined) ? values.filter(s => isSitePending(s.site)).length : undefined,
+    sites: conFase || values.some(s => s.site !== undefined) ? values.filter(enCursoDeObra).length : undefined,
     installed: values.some(s => s.installed !== undefined) ? sum(values.map(s => s.installed?.length ?? 0)) : undefined,
-    multiTile: values.some(s => s.footprint !== undefined) ? values.filter(s => footprintArea(s.footprint) > 1).length : undefined,
-    footprintTiles: values.some(s => s.footprint !== undefined) ? sum(values.map(s => footprintArea(s.footprint))) : undefined };
+    multiTile: conCasillas ? values.filter(s => (cellsOf(s) ?? 1) > 1).length : undefined,
+    footprintTiles: conCasillas ? sum(values.map(s => cellsOf(s) ?? 1)) : undefined,
+    // V23: la fase material de cada obra y las piezas ya colocadas; solo existen si el servidor las mandó.
+    ...(conFase ? {
+      terminadas: values.filter(s => s.faseObra?.terminada === true && !s.faseObra.enRuinas).length,
+      ruinas: values.filter(s => s.faseObra?.enRuinas === true).length,
+      casillasPendientes: sum(values.filter(enCursoDeObra).map(s => s.faseObra?.pendientes.length ?? 0)),
+    } : {}),
+    ...(conPiezas ? { piezas: sum(values.map(s => s.piezas?.length ?? 0)), masaPiezasKg: sum(values.flatMap(s => (s.piezas ?? []).map(l => finite(l.masa) ? l.masa : 0))) } : {}) };
 }
 export function renderLandTelemetry(world: WorldView, nivel: Nivel | null = null): string {
   const cultivationMeasured = (nivel === null || nivel < 2) && world.tiles.length > 0;
@@ -217,14 +240,19 @@ export function renderLandTelemetry(world: WorldView, nivel: Nivel | null = null
   const speciesLabels: Record<string, string> = { hare: 'Liebres', deer: 'Venados', boar: 'Jabalíes', fish: 'Peces', fox: 'Zorros', wolf: 'Lobos' };
   const predators = wildlife ? count(wildlife.fox) + count(wildlife.wolf) : undefined;
   const total = wildlife ? sum(Object.values(wildlife)) : undefined;
-  const ratio = (n: number | undefined) => dynamics && dynamics.deaths > 0 && n !== undefined ? percentage(n / dynamics.deaths) : '—';
+  const ratio = (n: number | undefined) => dynamics && dynamics.deaths > 0 && n !== undefined ? porcentajeConResolucion(n / dynamics.deaths) : '—';
   return section('Cultivos por estado en esta vista', facts(Object.entries(stages).map(([key, value]) => [cropLabels[key as CropStage], number(cultivationMeasured ? value : undefined)])),
     !cultivationMeasured ? 'No se recibieron datos de cultivo para esta cámara.' : nivel === 1 ? 'Estimación para las casillas recibidas. La grabación redondea el avance.' : 'Casillas recibidas de esta cámara. Los cultivos se clasifican por su avance.')
     + section('Almacenes y obras en esta vista', facts([
-      ['Obras', number(s.total)], ['Alimento almacenado', number(s.food, 2)], ['Madera almacenada', number(s.wood, 2)], ['Piedra almacenada', number(s.stone, 2)],
-      ['Obras sin terminar', number(s.sites)], ['Tecnología instalada', number(s.installed)], ['Obras de varias casillas', number(s.multiTile)], ['Casillas de huella', number(s.footprintTiles)],
-    ]), 'Existencias y obras según los campos recibidos. — indica un dato ausente.')
-    + renderRoadsAndChemistryRollup(world, nivel)
+      ['Obras', number(s.total), 'world.structures'], ['Alimento almacenado', number(s.food, 2), 'world.structures.food'], ['Madera almacenada', number(s.wood, 2)], ['Piedra almacenada', number(s.stone, 2)],
+      ['Obras en curso', number(s.sites), 'world.structures.faseObra.terminada'], ['Obras terminadas', number('terminadas' in s ? s.terminadas : undefined), 'world.structures.faseObra.terminada'],
+      ['Obras en ruinas', number('ruinas' in s ? s.ruinas : undefined), 'world.structures.faseObra.enRuinas'],
+      ['Casillas aún sin pieza', number('casillasPendientes' in s ? s.casillasPendientes : undefined), 'world.structures.faseObra.pendientes'],
+      ['Piezas de obra colocadas', number('piezas' in s ? s.piezas : undefined), 'world.structures.piezas'], ['Masa de las piezas', 'masaPiezasKg' in s ? `${number(s.masaPiezasKg, 1)} kg` : '—', 'world.structures.piezas.masa'],
+      ['Tecnología instalada', number(s.installed)], ['Obras de varias casillas', number(s.multiTile), 'world.structures.cells'], ['Casillas de huella', number(s.footprintTiles), 'world.structures.cells'],
+      // V34: lo que V23 no manda (madera, piedra o tecnología instalada de las obras antiguas) no se dibuja como «—».
+    ].filter(([, valor]) => valor !== '—') as [string, string, string?][]), 'Existencias y obras según los campos recibidos; el dato que el servidor no manda no se dibuja.')
+    + renderRoadsAndBuildingsRollup(world, nivel)
     + section('Fauna por especie y depredadores', facts([
       ['Herbívoros y otros no depredadores', number(total === undefined || predators === undefined ? undefined : total - predators)], ['Carnívoros · zorros y lobos', number(predators)],
       ...Object.entries(wildlife ?? {}).map(([key, value]): [string, string] => [speciesLabels[key] ?? key, number(value)]),
@@ -236,31 +264,34 @@ export function renderCommunityTelemetry(communities?: CommunityView[]): string 
   const c = communitySummary(communities);
   return section('Sociedad y divergencia cultural', facts([
     ['Comunidades', number(c.total)], ['Cooperaciones', number(c.cooperation)], ['Desacuerdos', number(c.disputes)],
-    ...c.cultures.map(axis => [axis.label, `${percentage(axis.mean)} · ${percentage(axis.min)}–${percentage(axis.max)}`] as [string, string]),
+    ...c.cultures.map(({ label, mean, min, max }): [string, string | undefined, undefined, boolean] => [
+      label, mean === undefined ? undefined : `${porcentajeConResolucion(mean)} · ${porcentajeConResolucion(min)}–${porcentajeConResolucion(max)}`,
+      undefined, mean === 0 || min === 0 || max === 0,
+    ]),
   ]), 'Todas las comunidades. Cultura: media por comunidad · mínimo–máximo; no ponderada por población.');
 }
 
 export function renderPersonTelemetry(p: PersonView): string {
   const stage = p.lifeStage ? { juvenile: 'Joven', adult: 'Adulto', senescent: 'Mayor' }[p.lifeStage] : undefined;
-  const progress = finite(p.workProgress) && (p.working || p.workProgress > 0) ? `<div class="telemetry-work"><span>Trabajo en curso <strong>${percentage(p.workProgress)}</strong></span><meter aria-label="Progreso de la tarea" min="0" max="100" value="${esc(Math.round(Math.min(1, Math.max(0, p.workProgress)) * 100))}"></meter></div>` : '';
+  const progress = finite(p.workProgress) && (p.working || p.workProgress > 0) ? `<div class="telemetry-work"><span>Trabajo en curso <strong${p.workProgress === 0 ? CERO_LEGITIMO : ''}>${esc(porcentajeConResolucion(p.workProgress))}</strong></span><meter aria-label="Progreso de la tarea" min="0" max="100" value="${esc(Math.round(Math.min(1, Math.max(0, p.workProgress)) * 100))}"></meter></div>` : '';
   const skillLabels: Record<string, string> = { gather: 'Recolección', gathering: 'Recolección', forage: 'Cosecha', farm: 'Cultivo', farming: 'Cultivo', build: 'Construcción', building: 'Construcción', explore: 'Exploración', exploration: 'Exploración', care: 'Cuidado', cooperate: 'Cooperación', hunt: 'Caza', drink: 'Agua', research: 'Investigación', share: 'Compartir', craft: 'Fabricación', technology: 'Técnica', invent: 'Invención', repair: 'Reparación', eat: 'Alimentarse', rest: 'Descanso', approach: 'Acercarse', accompany: 'Compañía', retreat: 'Buscar espacio' };
   const practiced = p.skills
     ? Object.entries(p.skills).filter((entry): entry is [string, number] => finite(entry[1])).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3)
     : null;
   const skillsHtml = practiced === null ? '' : practiced.length
-    ? facts(practiced.map(([key, value]) => [skillLabels[key] ?? key, percentage(value)]))
+    ? facts(practiced.map(([key, value]) => [skillLabels[key] ?? key, porcentajeConResolucion(value)]))
     : '<p class="stats-note">Ninguna habilidad en este instante.</p>';
   const cultureRows: [string, string][] = [];
   if (p.culture) for (const [key, label] of Object.entries(axes) as [keyof typeof axes, string][]) {
     const value = p.culture[key];
-    if (finite(value)) cultureRows.push([label, percentage(value)]);
+    if (finite(value)) cultureRows.push([label, porcentajeConResolucion(value)]);
   }
   const generacion = p.genome?.generation;
   const madera = p.materials?.wood;
   const piedra = p.materials?.stone;
   const vital: [string, string][] = [];
-  if (finite(p.health)) vital.push(['Salud', percentage(p.health)]);
-  if (finite(p.vitality)) vital.push(['Vitalidad', percentage(p.vitality)]);
+  if (finite(p.health)) vital.push(['Salud', porcentajeConResolucion(p.health)]);
+  if (finite(p.vitality)) vital.push(['Vitalidad', porcentajeConResolucion(p.vitality)]);
   if (stage) vital.push(['Etapa', stage]);
   if (finite(p.age)) vital.push(['Edad', `${number(p.age)} pasos`]);
   if (finite(generacion)) vital.push(['Gen', `G${number(generacion)}`]);
@@ -272,9 +303,9 @@ export function renderPersonTelemetry(p: PersonView): string {
   const habilidades = skillsHtml || cultureRows.length ? section('Habilidades y cultura personal', `${skillsHtml}${cultureRows.length ? facts(cultureRows) : ''}`) : '';
   const perfil = p.perfilActividad;
   const actividad = perfil ? section('Actividad practicada', facts([
-    ['Concentración', percentage(perfil.concentracion)],
+    ['Concentración', porcentajeConResolucion(perfil.concentracion)],
     ...Object.entries(perfil.reparto).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([accion, cuota]): [string, string] => [skillLabels[accion] ?? accion, percentage(cuota)]),
+      .map(([accion, cuota]): [string, string] => [skillLabels[accion] ?? accion, porcentajeConResolucion(cuota)]),
   ]), 'Acciones útiles registradas, sin comer, beber ni descansar.') : '';
   return progress + (vital.length ? section('Estado vital y etapa', facts(vital)) : '')
     + (p.craftFocus || p.craftTint ? section('Oficio emergente', `${swatch(p.craftTint)}<strong>${esc(p.craftFocus ?? 'Práctica material')}</strong>`) : '')
@@ -283,7 +314,7 @@ export function renderPersonTelemetry(p: PersonView): string {
 export function renderAnimalTelemetry(animal: AnimalView & { reproductiveReserve?: number }, causaAusencia: CausaAusencia = 'no-grabado'): string {
   const reserve = animal.reproReserve ?? animal.reproductiveReserve;
   const decimal = (valor: number | undefined) => finite(valor) ? number(valor, 2) : undefined;
-  const fraccion = (valor: number | undefined) => finite(valor) ? percentage(valor) : undefined;
+  const fraccion = (valor: number | undefined) => finite(valor) ? porcentajeConResolucion(valor) : undefined;
   return section('Genética y estado', facts([
     ['Velocidad', decimal(animal.genes?.speed)], ['Percepción', decimal(animal.genes?.perception)], ['Metabolismo', decimal(animal.genes?.metabolism)],
     ['Carnivoría', decimal(animal.genes?.carnivory)], ['Agua · eficiencia', decimal(animal.genes?.waterEfficiency)], ['Camuflaje', decimal(animal.genes?.camouflage)],
@@ -295,13 +326,13 @@ export function renderAnimalTelemetry(animal: AnimalView & { reproductiveReserve
     ['Pelaje', fraccion(animal.morphology.coat)], ['Defensa', fraccion(animal.morphology.defense)],
   ], causaAusencia)) : '') + section('Habituación / Mansedumbre',
     facts([['Estado', finite(animal.habituation) ? animal.habituation >= .75 ? 'Manso · aprovechable sin caza' : animal.habituation >= .45 ? 'Habituándose' : 'Salvaje' : undefined], ['Cuidados', finite(animal.tends) ? number(animal.tends) : undefined]], causaAusencia)
-    + (finite(animal.habituation) ? `<meter aria-label="Habituación / Mansedumbre" min="0" max="1" value="${Math.max(0, Math.min(1, animal.habituation))}">${esc(percentage(animal.habituation))}</meter>` : ''), 'Habituación aprendida en vida; la morfología es heredable.');
+    + (finite(animal.habituation) ? `<meter aria-label="Habituación / Mansedumbre" min="0" max="1" value="${Math.max(0, Math.min(1, animal.habituation))}"${animal.habituation === 0 ? CERO_LEGITIMO : ''}>${esc(porcentajeConResolucion(animal.habituation))}</meter>` : ''), 'Habituación aprendida en vida; la morfología es heredable.');
 }
 export function renderTileTelemetry(tile: WorldView['tiles'][number], seed?: number, causaAusencia: CausaAusencia = 'no-grabado'): string {
   const resumida = causaAusencia === 'nivel-resumido';
   const cultivo = resumida && !finite(tile.cultivation) ? undefined : cropLabels[cropStage(tile.cultivation)];
   const camino = resumida && !finite(tile.traffic) && !finite(tile.paved) ? facts([['Camino', undefined]], causaAusencia) : roadSection(tile);
-  return facts([['Estado del cultivo', cultivo], ['Crecimiento', finite(tile.growth) ? percentage(tile.growth) : undefined]], causaAusencia) + camino + geologySection(tile, seed);
+  return facts([['Estado del cultivo', cultivo], ['Crecimiento', finite(tile.growth) ? porcentajeConResolucion(tile.growth) : undefined]], causaAusencia) + camino + geologySection(tile, seed);
 }
 
 /* ------------------------------------------------------------------ */
@@ -314,7 +345,7 @@ export const elementNames: Record<ElementSymbol, string> = { C: 'Carbono', Si: '
 /** Color propio de cada elemento en barras e insignias (carbón, pizarra, cal, óxido, azufre, agua). */
 export const elementColors: Record<ElementSymbol, string> = { C: '#4a4743', Si: '#8d9bab', Ca: '#e1dccb', Fe: '#b5532e', S: '#e0cf5a', H: '#5fb2d6' };
 const safeColor = (hex: string | undefined, fallback = '#a29484'): string => typeof hex === 'string' && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(hex) ? hex : fallback;
-const pct = (v: number | undefined): string => percentage(finite(v) ? Math.max(0, Math.min(1, v)) : undefined);
+const pct = (v: number | undefined): string => porcentajeConResolucion(finite(v) ? Math.max(0, Math.min(1, v)) : undefined);
 
 export function swatch(color: string | undefined): string { return `<i class="chem-swatch" style="background:${esc(safeColor(color))}" aria-hidden="true"></i>`; }
 
@@ -344,7 +375,7 @@ function pavingFact(paved: number | undefined): string {
 }
 export function roadSection(tile: { traffic?: number; paved?: number; terrain?: string }): string {
   const state = roadState(tile), relief = roadEffortRelief(tile);
-  return `<div class="telemetry-facts" data-tile-road="${state}"><span>Camino<strong>${esc(roadLabels[state])}</strong></span><span>Alivio de esfuerzo<strong>${esc(percentage(relief))}</strong></span>${pavingFact(tile.paved)}${tile.traffic !== undefined ? `<span>Huellas de paso<strong>${esc(number(tile.traffic, 2))}</strong></span>` : ''}</div>`;
+  return `<div class="telemetry-facts" data-tile-road="${state}"><span>Camino<strong>${esc(roadLabels[state])}</strong></span><span>Alivio de esfuerzo<strong>${esc(porcentajeConResolucion(relief))}</strong></span>${pavingFact(tile.paved)}${tile.traffic !== undefined ? `<span>Huellas de paso<strong>${esc(number(tile.traffic, 2))}</strong></span>` : ''}</div>`;
 }
 
 /** Insignias compactas de cada elemento; la veta que aflora en el mapa (Fe ≥ 24 %, Ca ≥ 28 %, S ≥ 22 %) se marca. */
@@ -375,8 +406,8 @@ function personCompoundsSection(p: PersonView): string {
   return p.compounds?.length ? section('Compuestos que lleva', compoundLotsMarkup(p.compounds, 'data-person-compounds'), 'Lotes químicos que carga ahora: color, fase y masa.') : '';
 }
 
-/** V20 en Mundo › Paisaje: calzadas, edificios poliominó, sinergias y compuestos en las bodegas visibles. */
-export function renderRoadsAndChemistryRollup(world: WorldView, nivel: Nivel | null = null): string {
+/** Mundo › Paisaje: edificios poliominó, sendas y calzadas en vista y compuestos en las bodegas visibles. */
+export function renderRoadsAndBuildingsRollup(world: WorldView, nivel: Nivel | null = null): string {
   const stats = world.stats, structures = world.structures ?? [];
   const stored = structures.flatMap(s => s.storedCompounds ?? []);
   const sinObras = world.structures?.length === 0;
@@ -390,31 +421,16 @@ export function renderRoadsAndChemistryRollup(world: WorldView, nivel: Nivel | n
     if (road === 'trail') trails++;
     if (road === 'paved') paved++;
   }
-  return section('Caminos, edificios y química', facts([
-    ['Calzadas empedradas', number(stats?.pavedTiles)], ['Edificios poliominó', number(stats?.polyominoStructures)], ['Enlaces de sinergia', number(stats?.synergyLinks)],
-    ['Fórmulas descubiertas', number(stats?.chemicalFormulas ?? world.chemistry?.totalFormulas)],
+  // V34: `pavedTiles`, `synergyLinks` y `chemicalFormulas` no existen en V23 (salían siempre «—») y se quitaron.
+  return section('Caminos y edificios', facts([
+    ['Edificios poliominó', number(stats?.polyominoStructures)],
     ['Compuestos en bodegas de esta vista', hasStorage ? `${number(stored.length)} lotes · ${number(sum(stored.map(l => l.mass)), 2)} u.` : '—'],
     ['Sendas y calzadas en vista', roadsMeasured ? `${number(trails)} · ${number(paved)}` : '—'],
     ['Poliominós en vista', number(footprints.length || sinObras ? footprints.filter(n => n > 1).length : undefined)],
     ['Muros compartidos en vista', number(edges.length || sinObras ? sum(edges) : undefined)],
-  ]), 'Las cifras globales cuentan regiones activas; las de «en vista» solo lo que llegó a esta cámara. — indica un campo aún no proyectado.');
+  ].filter(([, valor]) => valor !== '—') as [string, string][]), 'Las cifras globales cuentan regiones activas; las de «en vista» solo lo que llegó a esta cámara.');
 }
 
-/** Mundo › Oficios: química emergente (fórmulas halladas, lotes activos, temperatura máxima y operadores). */
-export function renderChemistryTelemetry(chemistry: ChemistrySummaryView | undefined): string {
-  if (!chemistry) return '';
-  const tiers = ['T0 · sin fuego', 'T1 · fuego abierto', 'T2 · horno'];
-  const summary = facts([
-    ['Fórmulas', number(chemistry.totalFormulas)], ['Lotes activos', number(chemistry.totalLots)], ['Temperatura máx.', tiers[chemistry.maxTemperatureTier] ?? `T${chemistry.maxTemperatureTier}`],
-    ...(Object.keys(operatorLabels) as ChemOperator[]).map((op): [string, string] => [`Operador · ${operatorLabels[op]}`, number(chemistry.byOperator?.[op])]),
-  ]);
-  const cards = chemistry.formulas.slice(0, 12).map(f => `<article class="chem-card" data-formula="${esc(f.id)}">
-    <header>${swatch(f.properties.colorHex)}<strong>${esc(f.name)}</strong><span class="detail-badge">${esc(phaseLabels[f.phase] ?? f.phase)}</span><span class="detail-badge">T${esc(f.temperatureTier)}</span><span class="detail-badge">${esc(operatorLabels[f.operator] ?? f.operator)}</span></header>
-    ${elementBar(f.composition)}
-    ${materialPropertiesMarkup(f.properties)}
-    <small>Usos ${esc(number(f.uses))} · descubierta en el paso ${esc(number(f.discoveredAt))}</small></article>`).join('');
-  return `<section class="stats-section telemetry-section" data-chemistry><h3 class="section-title">Química emergente</h3><p class="stats-note">Seis elementos conservados (C, Si, Ca, Fe, S, H) y cuatro operadores físicos; cada fórmula nace de lo que alguien hizo.</p>${summary}${cards ? `<div class="chem-cards">${cards}</div>` : '<p class="stats-note">Todavía nadie ha descubierto una fórmula.</p>'}${chemistry.formulas.length < chemistry.totalFormulas ? `<p class="stats-note">Se muestran ${number(Math.min(12, chemistry.formulas.length))} de ${number(chemistry.totalFormulas)} fórmulas.</p>` : ''}</section>`;
-}
 
 
 const materialProperties = [['Dureza', 'hardness'], ['Tenacidad', 'toughness'], ['Sellado', 'seal'], ['Aislamiento', 'insulation'], ['Combustible', 'fuelPower'], ['Fertilidad', 'fertility'], ['Ligereza', 'lightness']] as const;
@@ -422,7 +438,7 @@ const materialProperties = [['Dureza', 'hardness'], ['Tenacidad', 'toughness'], 
 export function materialPropertiesMarkup(properties: Partial<CompoundLot['properties']> | undefined): string {
   return `<div class="chem-props">${materialProperties.map(([label, key]) => {
     const raw = properties?.[key], v = finite(raw) ? Math.max(0, Math.min(1, raw)) : undefined;
-    return `<span>${label}${v === undefined ? '' : `<meter aria-label="${label}" min="0" max="1" value="${v}"></meter>`}<small>${esc(percentage(v))}</small></span>`;
+    return `<span>${label}${v === undefined ? `<small${NO_APLICA}>—</small>` : `<meter aria-label="${label}" min="0" max="1" value="${v}"></meter><small>${porcentajeMarcado(v)}</small>`}</span>`;
   }).join('')}</div>`;
 }
 export function habituatedFauna(animals?: readonly AnimalView[]) {

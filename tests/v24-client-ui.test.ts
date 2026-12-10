@@ -113,7 +113,9 @@ test('Vivos is first and reflects real living population, with V23/V24 counters 
   const before = structuredClone(world), html = renderTelemetry(world), kpis = telemetryKpis(world);
   assert.equal(kpis[0]!.label, 'Vivos'); assert.match(kpis[0]!.value, /^4[.,]321/);
   assert.match(html, /class="hud-kpi hud-kpi-primary" data-hud-nav="people"/);
-  for (const text of ['Vivos', 'Nacimientos 78 / muertes 19', 'Comunidades', 'Obras', 'poliominós 4', 'calzadas 23', 'Fórmulas químicas 9']) assert.ok(html.includes(text), text);
+  for (const text of ['Vivos', 'Nacimientos 78 / muertes 19', 'Comunidades', 'Obras', 'poliominós 4']) assert.ok(html.includes(text), text);
+  // V34: `pavedTiles` y `chemicalFormulas` no existen en V23: «calzadas 23» y «Fórmulas químicas 9» salieron del HUD.
+  for (const muerto of ['calzadas 23', 'Fórmulas químicas']) assert.ok(!html.includes(muerto), muerto);
   assert.deepEqual(world, before);
   delete world.stats;
   assert.ok(telemetryKpis(world)[0]!.value.startsWith(String(world.people.length)));
@@ -269,9 +271,9 @@ test('chemical glint preference affects actual person pixels without removing ma
 
 test('Mundo hooks the exact dashboard API, refreshes with the directory, and a failure cannot break the panel', () => {
   const code = source('game.ts');
-  assert.match(code, /import \{ renderMundoDeepStats \} from '\.\/mundo-dashboard\.js'/);
+  assert.match(code, /import \{ renderMundoDeepStats, type ExtrasMundo \} from '\.\/mundo-dashboard\.js'/);
   assert.ok(existsSync(new URL('../src/client/mundo-dashboard.ts', import.meta.url)), 'el módulo importado por game.ts debe existir (integrar sprint/v24-mundo-dashboard)');
-  assert.match(code, /renderMundoDeepStats\(world, statsTab, directorioVisible\(\), dvr\?\.nivel \?\? null\)/);
+  assert.match(code, /renderMundoDeepStats\(world, statsTab, directorioVisible\(\), dvr\?\.nivel \?\? null, extrasMundo\(\)\)/);
   assert.match(code, /try \{ deepStats\.innerHTML = world \? renderMundoDeepStats/);
   assert.match(code, /\$\{directorioVisible\(\)\?\.tick \?\? -1\}/, 'the stats signature follows the directory');
   assert.match(code, /name === 'stats' && next\) \{ renderStats\(\); void refreshDirectory\(\)/);

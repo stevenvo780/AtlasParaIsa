@@ -1089,3 +1089,111 @@ test('tramo: corta entre muestras a la velocidad elegida, pausa y vuelve al pres
   assert.equal(h.player.playing, true);
   h.player.stop();
 });
+
+/* V34: el respaldo de la meta y la recarga por cabeza nueva no tocan la red con la página oculta, y `stop()` aborta la meta en vuelo. */
+test('V34 DvrPlayer: con la página oculta ni el respaldo ni la cabeza nueva piden la meta; al volver se pide una vez', async () => {
+  const cinta = cintaSintetica({ coberturas: [{ nivel: 0, t0: 0, t1: 400 }], bloque: 100 });
+  let metas = 0;
+  const player = new DvrPlayer({ metaPollMs: 15, fetchMeta: async () => { metas++; return cinta.meta(); }, fetchChunk: async req => cinta.chunk(req), onFrame: () => undefined });
+  await player.start();
+  const alArrancar = metas;
+  player.setPaginaVisible(false);
+  // Pasan varias vueltas del temporizador de respaldo (15 ms) sin cabeza por el socket: nada de red.
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.equal(metas, alArrancar, 'el respaldo no hizo ningún GET con la página oculta');
+  // Una cabeza de otra época pediría la meta entera: oculta, se pospone.
+  player.actualizarCabeza({ epoca: player.epoca + 1, t0: 0, t1: 400, hz: 20, estado: 'ok' });
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(metas, alArrancar, 'la recarga por cambio de cabeza también espera a que la página se vea');
+  player.setPaginaVisible(true);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(metas >= alArrancar + 1, true, 'al volver a verse se pide la meta pendiente');
+  player.stop();
+});
+
+test('V34 DvrPlayer: stop() aborta la meta en vuelo (fetchMeta recibe la señal)', async () => {
+  const cinta = cintaSintetica({ coberturas: [{ nivel: 0, t0: 0, t1: 400 }], bloque: 100 });
+  let senal: AbortSignal | undefined, llamadas = 0;
+  const player = new DvrPlayer({ metaPollMs: 0, fetchMeta: (signal?: AbortSignal) => {
+    llamadas++;
+    if (llamadas === 1) return Promise.resolve(cinta.meta());
+    senal = signal;
+    return new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new DOMException('abortada', 'AbortError')), { once: true }));
+  }, fetchChunk: async req => cinta.chunk(req), onFrame: () => undefined });
+  await player.start();
+  const enVuelo = player.pollMeta();
+  await flush();
+  assert.ok(senal, 'la lectura de la meta lleva una señal');
+  assert.equal(senal!.aborted, false);
+  player.stop();
+  assert.equal(senal!.aborted, true, 'stop() abortó la petición en vuelo');
+  await enVuelo; // se resuelve sin lanzar: el aborto no es un error de la cinta
+  assert.equal(player.error, null, 'un aborto por stop() no queda como error');
+});
+
+test('V34 DvrPlayer: la lectura diferida del arranque espera a que la página se vea y una meta pendiente no se pierde si había un GET anterior en vuelo', async () => {
+  const cinta = cintaSintetica({ coberturas: [{ nivel: 0, t0: 0, t1: 400 }], bloque: 100 });
+  // (a) Arranque con la meta del HTML (serie diferida) y la página oculta: no hay GET hasta que se vea; entonces, uno.
+  let metas = 0;
+  const diferida = new DvrPlayer({ metaPollMs: 0, metaInicial: cinta.meta(), fetchMeta: async () => { metas++; return cinta.meta(); }, fetchChunk: async req => cinta.chunk(req), onFrame: () => undefined });
+  diferida.setPaginaVisible(false);
+  await diferida.start();
+  await flush();
+  assert.equal(metas, 0, 'con la página oculta la serie diferida del arranque no pide la meta');
+  diferida.setPaginaVisible(true);
+  await flush(); await flush();
+  assert.equal(metas, 1, 'al verse la página se pide la meta que había quedado pendiente');
+  diferida.stop();
+
+  // (b) Un GET de una época anterior sigue en vuelo cuando llega la cabeza de otra época: esa lectura NO se pierde, se dispara al terminar el GET anterior.
+  const respuestas: Array<() => void> = []; let lecturas = 0;
+  const player = new DvrPlayer({ metaPollMs: 0, fetchMeta: () => {
+    lecturas++;
+    if (lecturas === 1) return Promise.resolve(cinta.meta());
+    return new Promise(resolve => { respuestas.push(() => resolve(cinta.meta())); });
+  }, fetchChunk: async req => cinta.chunk(req), onFrame: () => undefined });
+  await player.start();
+  const base = lecturas;
+  const anterior = player.pollMeta();                       // GET en vuelo (época actual)
+  await flush();
+  assert.equal(lecturas, base + 1);
+  player.actualizarCabeza({ epoca: player.epoca + 1, t0: 0, t1: 400, hz: 20, estado: 'ok' }); // cambio de cinta mientras ese GET sigue en vuelo
+  await flush();
+  assert.equal(lecturas, base + 1, 'no se duplica la petición mientras la anterior sigue en vuelo');
+  respuestas.shift()!(); await anterior; await flush(); await flush();
+  assert.equal(lecturas, base + 2, 'al terminar el GET anterior se dispara la lectura pendiente (no se pierde)');
+  respuestas.shift()!(); await flush(); await flush();
+  assert.equal(lecturas, base + 2, 'y se consume una sola vez');
+  player.stop();
+});
+
+for (const orden of ['trozo-primero', 'meta-primero'] as const) {
+  test(`V34 DvrPlayer: abrir Rendimiento durante el arranque (primer trozo retenido) y la serie diferida comparten UN solo GET de la meta de la misma época (${orden})`, async () => {
+    const cinta = cintaSintetica({ coberturas: [{ nivel: 0, t0: 0, t1: 400 }], bloque: 100 });
+    const metas: number[] = []; const respuestasMeta: Array<() => void> = []; const trozos: Array<() => void> = [];
+    const player = new DvrPlayer({ metaPollMs: 0, metaInicial: cinta.meta(),
+      fetchMeta: () => { const m = cinta.meta(); metas.push(m.epoca); return new Promise(resolve => { respuestasMeta.push(() => resolve(m)); }); },
+      fetchChunk: req => new Promise(resolve => { trozos.push(() => resolve(cinta.chunk(req))); }), onFrame: () => undefined });
+    const arranque = player.start();
+    await flush();
+    assert.equal(trozos.length >= 1, true, 'el primer trozo está retenido: el arranque sigue en curso');
+    const rendimiento = player.pollMeta(); // lo que hace `leerMetaCinta` al abrir Rendimiento durante el arranque
+    await flush();
+    assert.equal(metas.length, 1, 'Rendimiento abrió la lectura de la meta');
+    if (orden === 'trozo-primero') {
+      trozos.splice(0).forEach(soltar => soltar()); // el primer trozo llega: start() llega a la serie diferida con ese GET aún en vuelo
+      await arranque; await flush();
+      assert.equal(metas.length, 1, 'la serie diferida comparte el GET en vuelo, no encola otro');
+      respuestasMeta.shift()!(); await rendimiento; await flush(); await flush();
+    } else {
+      respuestasMeta.shift()!(); await rendimiento; await flush(); // la meta completa llega ANTES de liberar el primer trozo
+      assert.equal(metas.length, 1, 'la meta completa ya aceptada no pide otra');
+      trozos.splice(0).forEach(soltar => soltar());
+      await arranque; await flush(); await flush();
+    }
+    assert.equal(metas.length, 1, 'no hay un 2.º GET para la misma época');
+    assert.deepEqual(new Set(metas).size, 1);
+    assert.equal(respuestasMeta.length, 0);
+    player.stop();
+  });
+}

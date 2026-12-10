@@ -18,7 +18,15 @@ const FASES_PRINCIPALES: ReadonlyArray<FaseNombre> = ['ecologia', 'fauna', 'pers
 /** Desglose medido del paso (`performance.fases`): fases válidas de la más cara a la más barata y su
  * parte sobre la suma de las fases medidas. `null` si el servidor no envió ninguna fase utilizable;
  * una fase ausente o no finita se omite, nunca se dibuja como cero inventado. */
+/** V34: las 13 fases legadas describen un paso instrumentado de `stepWorld`. Con el motor de dueños (`motorActivo`) o con
+ * `fasesMedidas === false` el servidor las rellena con ceros: no son una medida y no se dibujan. Las fases reales del
+ * motor llegan por `/api/motor` (`faseMs`). Un servidor anterior que no dice nada sigue contando como «clásico». */
+export function fasesLegadasAplican(runtime: RuntimeStats | null | undefined): boolean {
+  return !!runtime && runtime.motorActivo !== true && runtime.fasesMedidas !== false;
+}
+
 export function fasesMedidas(runtime: RuntimeStats | null | undefined): { totalMs: number; fases: FaseMedida[] } | null {
+  if (!fasesLegadasAplican(runtime)) return null;
   const bruto = (runtime as RuntimeStats | undefined)?.fases as Partial<Record<FaseNombre, unknown>> | undefined;
   if (!bruto || typeof bruto !== 'object') return null;
   const entradas: { clave: FaseNombre; etiqueta: string; ms: number }[] = [];
@@ -39,19 +47,21 @@ const parteTexto = (parte: number | null): string => parte === null ? '' : ` · 
 /** Mundo › Rendimiento › «Fases del paso»: ecología, fauna, personas y guardado siempre a la vista,
  * la fase más cara nombrada y la fracción serial recibida, sin suponer nada que no viniera medido. */
 export function seccionFases(runtime: RuntimeStats | null | undefined): string {
+  // Con motor de dueños el bloque no existe: ni «0 ms» ni «El servidor no envió el desglose» (las fases reales van en «Motor»).
+  if (runtime && !fasesLegadasAplican(runtime)) return '';
   const medida = fasesMedidas(runtime);
   if (!medida) return '<section class="stats-section" data-fases><div class="stats-section-heading"><h3>Fases del paso</h3><span>Mediciones reales</span></div><p class="stats-empty">El servidor no envió el desglose por fases con este estado.</p></section>';
   const porClave = new Map(medida.fases.map(f => [f.clave, f]));
   const filas = FASES_PRINCIPALES.flatMap(clave => {
     const f = porClave.get(clave);
-    return f ? [`<span data-fase="${esc(clave)}">${esc(f.etiqueta)}<strong>${esc(ms(f.ms))}${esc(parteTexto(f.parte))}</strong></span>`] : [];
+    return f ? [`<span data-fuente="world.performance.fases.${esc(clave)}" data-vivo="true" data-fase="${esc(clave)}">${esc(f.etiqueta)}<strong>${esc(ms(f.ms))}${esc(parteTexto(f.parte))}</strong></span>`] : [];
   }).join('');
   const masCara = medida.fases[0]!;
   const principalesMs = FASES_PRINCIPALES.reduce((suma, clave) => suma + (porClave.get(clave)?.ms ?? 0), 0);
   const restoMs = Math.max(0, medida.totalMs - principalesMs);
   const serial = runtime && Number.isFinite(runtime.fraccionSerial)
     ? ` Fracción serial de las fases: ${number(runtime.fraccionSerial * 100)} % (con muchos hilos, esa parte no se reparte).` : '';
-  return `<section class="stats-section" data-fases><div class="stats-section-heading"><h3>Fases del paso</h3><span>${esc(ms(medida.totalMs))} en fases medidas</span></div><div class="stats-facts">${filas}</div><p class="stats-note">La fase más cara de este paso fue ${esc(masCara.etiqueta)} (${esc(ms(masCara.ms))}). El resto de fases medidas suma ${esc(ms(restoMs))}.${esc(serial)}</p></section>`;
+  return `<section class="stats-section" data-fases data-fuente="world.performance.fases"><div class="stats-section-heading"><h3>Fases del paso</h3><span>${esc(ms(medida.totalMs))} en fases medidas</span></div><div class="stats-facts">${filas}</div><p class="stats-note">La fase más cara de este paso fue ${esc(masCara.etiqueta)} (${esc(ms(masCara.ms))}). El resto de fases medidas suma ${esc(ms(restoMs))}.${esc(serial)}</p></section>`;
 }
 
 /** Ritmo real del mundo frente al pedido. `objetivo` ausente: no se afirma que vaya lento. */

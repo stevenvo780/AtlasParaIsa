@@ -109,6 +109,7 @@ test('el guardado rutinario cede el event loop y conserva dueños, pesos y mater
     }
 
     assert.equal(app.guardado.ultimoTickGuardado, 1);
+    const primerPaso = app.runtime;
     await app.stepOnce();
     await app.esperarGuardado();
     assert.equal(app.guardado.ultimoTickGuardado, 2);
@@ -119,12 +120,18 @@ test('el guardado rutinario cede el event loop y conserva dueños, pesos y mater
     assert.ok(!mundo.people.some(p => p.id === remota.id));
 
     assert.equal(persistir.mock.callCount(), 2);
+    const pasosGuardados = [primerPaso, app.runtime];
     for (const [index, llamada] of persistir.mock.calls.entries()) {
       const acuse = await llamada.result;
       assert.ok(acuse);
       assert.equal(acuse.tick, index + 1);
       const perfil = acuse.perfilPersistidor;
       assert.ok(perfil);
+      const { saveMs, stepMs, ultimoGuardadoMs } = pasosGuardados[index]!;
+      assert.equal(ultimoGuardadoMs, perfil.materializar.paredMs + perfil.guardar.paredMs);
+      assert.ok(saveMs !== undefined && saveMs >= ultimoGuardadoMs && saveMs <= stepMs,
+        'el paso sin solape atribuye a saveMs la espera del acuse');
+      t.diagnostic(`tick ${acuse.tick}: saveMs=${saveMs.toFixed(3)}, ultimoGuardadoMs=${ultimoGuardadoMs.toFixed(3)}, stepMs=${stepMs.toFixed(3)}`);
       assert.equal(perfil.cabezaInicialReutilizada, index === 0);
       const fases = perfil.fases;
       assert.ok(fases);

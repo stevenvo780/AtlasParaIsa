@@ -84,7 +84,7 @@ test('un recorte de cinta distingue recuentos omitidos y ceros medidos', () => {
   assert.equal(viewportCensus(world, 0).crops, 0);
   assert.match(viewportCensusText(world, 1), /≈0 cultivos/);
   assert.match(viewportCensusText(world, 2), /— cultivos/);
-  assert.match(renderLandTelemetry(world, 2), /Sin arar<strong>—<\/strong>/);
+  assert.match(renderLandTelemetry(world, 2), /Sin arar<strong data-no-aplica="true">—<\/strong>/);
 
   delete world.stats;
   delete world.animals;
@@ -96,8 +96,9 @@ test('un recorte de cinta distingue recuentos omitidos y ceros medidos', () => {
 
   world.structures = [structureFixture()];
   const sinBodegas = renderLandTelemetry(world);
-  assert.match(sinBodegas, /Compuestos en bodegas de esta vista<strong>—<\/strong>/);
-  assert.match(sinBodegas, /Muros compartidos en vista<strong>—<\/strong>/);
+  // V34: lo que no llegó no se dibuja como «—» (antes «Compuestos en bodegas de esta vista —»).
+  assert.doesNotMatch(sinBodegas, /Compuestos en bodegas de esta vista/);
+  assert.doesNotMatch(sinBodegas, /Muros compartidos en vista/);
   world.structures[0]!.storedCompounds = [];
   assert.match(renderLandTelemetry(world), /Compuestos en bodegas de esta vista<strong>0 lotes/);
 });

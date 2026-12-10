@@ -4,7 +4,7 @@ import { isMapLayerId, toggleLayer, clearLayers, activeLayersSummary, renderLaye
 import { mountMinimap, type MinimapController } from './minimap.js';
 import { SpatialSoundscape } from './soundscape.js';
 import { fetchJson, modoDeAjustes, validDirectory, validMap, validWhisperResult, validWhispers } from './ui-guards.js';
-import { renderMundoDeepStats } from './mundo-dashboard.js';
+import { renderMundoDeepStats, type ExtrasMundo } from './mundo-dashboard.js';
 import type { CintaMeta, Marcador } from '../shared/cinta.js';
 import type { WorldMapResponse, WorldDirectoryResponse, DivineWhisper, DivineWhisperIntent, DivineWhisperRequest } from '../shared/worldmap.js';
 import type { AnimalView, ChronicleEvent, Gesture, Order, PersonDetail, PersonView, TechnologyRecipe, Tile, Viewport, WorldView } from '../shared/types.js';
@@ -13,21 +13,21 @@ import { Connection, type ConnectionStatus } from './connection.js';
 import { Landscape, MAX_ZOOM, computeTapeRequestWindow, type Selection, type VinculoMapa } from './landscape.js';
 import { footprintCells } from './structure-art.js';
 import { ClientTileCache } from './tile-cache.js';
-import { actions, phases, terrains, biomes, deathCauses, icon, esc, number, percentage } from './ui-catalog.js';
+import { actions, phases, terrains, biomes, deathCauses, icon, cifraConResolucion, esc, number, percentage, porcentajeConResolucion, porcentajeMarcado } from './ui-catalog.js';
 import { aPaleta, rgbDeEntero } from './terrain-field.js';
-import { meter, deathHistory, animalSilhouette, blueprintCard, personBlueprint, structureCard, structureName, resourceQuantity, inheritedAndLearned, destinationLink, faunaFicha, materiaTeselaFicha, lotesFicha, lotesDeCelda, fichaMateriales, necesidadesPersona, necesidadesAnimal, lineaNivel, formulaDe, datoAusente } from './inspector-view.js';
-import { applyObserverOnly, OBSERVER_NOTE, worldShell } from './world-shell.js';
+import { meter, deathHistory, animalSilhouette, blueprintCard, personBlueprint, structureCard, structureName, resourceQuantity, inheritedAndLearned, destinationLink, faunaFicha, materiaTeselaFicha, lotesFicha, lotesDeCelda, necesidadesPersona, necesidadesAnimal, lineaNivel, formulaDe, datoAusente } from './inspector-view.js';
+import { applyObserverOnly, OBSERVER_NOTE, rotuloMaximizar, worldShell } from './world-shell.js';
 import { DvrPlayer, PerfilCinta, crearRedCinta, guardarCamara, leerCamaraGuardada, leerEscenaArchivo, type CamaraGuardada, type DvrFrameInfo, type DvrState } from './dvr-player.js';
 import { DetalleCinta, personaDeDetalleExactoParaContexto, personaYaCompleta, sePuedePedir, type ContextoDetalle } from './detalle-cinta.js';
 import { mountDvrBar, type DvrBarController } from './dvr-bar.js';
-import { telemetryKpis, viewportCensusText, renderLifeTelemetry, renderLandTelemetry, renderCommunityTelemetry, renderPersonTelemetry, renderAnimalTelemetry, renderTileTelemetry, renderChemistryTelemetry, luzMundo, datosGrafo, grafoComunidades, histogramaTamanos, type GrafoDibujado, type HudNav } from './telemetry-hud.js';
+import { telemetryKpis, viewportCensusText, renderLifeTelemetry, renderLandTelemetry, renderCommunityTelemetry, renderPersonTelemetry, renderAnimalTelemetry, renderTileTelemetry, luzMundo, datosGrafo, grafoComunidades, histogramaTamanos, type GrafoDibujado, type HudNav } from './telemetry-hud.js';
 import { anotarCiclo, cicloVacio, leerMateria, renderPanelMateria } from './panel-materia.js';
-import { firmaMotor, luzMotor, pedirTelemetria, renderPanelMotor, vistaMotor, type LuzSalud, type TelemetriaRecibida } from './panel-motor.js';
-import { Notebook, wireTabs, type NotebookPage } from './notebook.js';
+import { firmaMotor, luzMotor, pedirTelemetria, vistaMotor, type LuzSalud, type TelemetriaRecibida } from './panel-motor.js';
+import { ANCLAS_MUNDO, Notebook, desplazamientoCentroLibre, enCampoDeTexto, esAtajoDeLetra, inspectorSeccionOculta, resolverEsc, textoBandaModo, wireTabs, type AnclaDef, type CapasEsc, type NotebookMode, type NotebookPage } from './notebook.js';
 import { EvidenceTimeline, evidenceAtTick, personLink, recentEvidence } from './world-evidence.js';
 import { retainViewState } from './view-state.js';
 import { animalActions, animalColors, componentNames, speciesNames, speciesPlural } from './life-art.js';
-import { technologyPane, recipeCard } from './technology-art.js';
+import { recipeCard, type ConsultaPasos } from './technology-art.js';
 import { tecnicaGrabada } from './tecnica-grabada.js';
 import { readHitos, readStoredWorldVisit, readVisitCounters, saveHitos, saveVisitCounters, saveWorldVisit,
   type HitoGuardado, type VisitCounters } from './visit-memory.js';
@@ -35,7 +35,9 @@ import { enClaro } from './textos.js';
 import { CronicaBuffer, clasificar, contadoresDe, esHito, filtrar, momento, quienCedio, resumenDesdeVisita, type GrupoCronica } from './cronica.js';
 import { decidirModo, type Modo } from './modo.js';
 import { ausenteEstado, comunidadesOrdenadas, demographicSummary, ejeDominante, ejesCultura, miembrosNombrados, resumenCultural, rotuloRecuento, ventanaLista } from './censo-view.js';
-import { ritmo, seccionFases } from './rendimiento-view.js';
+import { ritmo } from './rendimiento-view.js';
+import { proyeccionTexto, renderRendimiento, seccionCinta } from './rendimiento-columnas.js';
+import { firmaCinta } from './cinta-telemetria.js';
 import { etiquetaSalud, pedirSalud, renderPanelSalud, type SaludVisible } from './salud-view.js';
 import { distribution, sparkline, statCard } from './charts.js';
 import { notaAcercamientos, seccionNacimientos } from './natalidad-view.js';
@@ -147,6 +149,10 @@ let focusedRecipe: string | null = null;
 let focusedCommunity: string | null = null;
 /** Steps requested one by one: the snapshot only carries each procedure's identity and capacities. */
 const recipeDetails = new Map<string, TechnologyRecipe | null>();
+/** Recetas cuya consulta SÍ salió por el socket y aún no tiene respuesta (id → hora del envío). Una consulta que no salió no está pendiente. */
+const recetasPendientes = new Map<string, number>();
+const RECETA_ESPERA_MS = 8000;
+let recetaVencimiento: ReturnType<typeof setTimeout> | null = null;
 /** T036(h): biografías pedidas de una en una; el `state` sólo trae la identidad y el estado de ahora.
  * M3: cada ficha recuerda el paso en que llegó y se vuelve a pedir como mucho cada `PERSONA_REFRESCO`
  * pasos (antes se borraba en cada paso y la ficha abierta se pedía ~10 veces por segundo). */
@@ -184,9 +190,22 @@ const directorioVisible = (): WorldDirectoryResponse | null => esHistoria() ? nu
 /** Antes de la primera respuesta del directorio no es lo mismo que tras un fallo. */
 let directoryState: 'loading' | 'ready' | 'failed' = 'loading';
 let recentWhispers: DivineWhisper[] = [];
+let whispersCargados = false, whispersRev = 0, whispersIntentoEn = 0;
+/** Un `201` del formulario llegó con un GET en vuelo (anterior al POST): al terminar ese GET se lee `/api/whispers` entero otra vez. */
+let whispersRelectura = false;
+/** Paso de la última lectura válida de `/api/whispers` (su marca de lectura) y si el último intento falló. */
+let whispersTick: number | null = null, whispersFallo = false;
 let directoryBusy = false, mapBusy = false, whispersBusy = false, saludBusy = false, motorBusy = false;
 /** Salud y motor: la última lectura de /health, la telemetría del motor (null hasta la primera; `motorRuta` = 'no' si
  * este servidor no sirve la ruta) y los fotogramas saltados de la lectura anterior, para la luz del motor. */
+let metaCintaEn = 0;
+/** V34: el menú `⋯` de la cinta y Rendimiento comparten el sondeo de `/api/cinta/meta`; `firmaCintaVista` es lo último que dibujó Rendimiento. */
+let menuCintaAbierto = false, rendimientoObservado = false, menuObservado = false, firmaCintaVista = '';
+/** V34: `projectionMs` de una lectura actual de `/api/world` (Borde vivo con la cinta activa; el fotograma de la cinta trae la de su momento). */
+let proyeccionViva: { ms: number; en: number } | null = null, proyeccionIntentoEn = 0, proyeccionBusy = false;
+/** Repinta Rendimiento cuando la lectura viva vence (sin una lectura nueva que lo haga), para que no cuelgue una tarjeta vencida. */
+let proyeccionVencimiento: ReturnType<typeof setTimeout> | null = null;
+const PROYECCION_VIGENCIA_MS = 15_000;
 let ultimaSalud: SaludVisible | null = null, motorTelemetria: TelemetriaRecibida | null = null, motorRuta: 'pendiente' | 'si' | 'no' = 'pendiente';
 let saltadosAntes: number | null = null, motorFirma = '', motorVersion = 0, dvrEstado: DvrState | null = null;
 /** Grafo de comunidades ya dibujado y su firma: solo se rehace cuando cambian las personas, los vínculos o la selección. */
@@ -244,6 +263,7 @@ function loginScreen(message = ''): void {
       const response = await fetch('/api/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: el<HTMLInputElement>('password').value }), signal: AbortSignal.timeout(10_000) });
       el<HTMLInputElement>('password').value = '';
       if (!response.ok) { el('login-error').textContent = response.status === 429 ? 'Espera un momento antes de volver a intentar.' : 'No pudimos abrir la carta con esa contraseña.'; button.disabled = false; return; }
+      await response.arrayBuffer().catch(() => undefined);
       enterWorld(await readSessionFlags());
     } catch { el('login-error').textContent = 'No hay conexión con el servidor. Puedes intentarlo de nuevo.'; button.disabled = false; }
   });
@@ -272,13 +292,16 @@ function enterWorld(flags: SessionFlags = {}): void {
   personaInspeccionada = null;
   sessionFlags = flags;
   visita = null; status = 'connecting'; cronica.clear(); evidenceDirty = true; hitosGuardados = []; journalFilter = 'todo';
-  root.innerHTML = worldShell();
+  // V34: con el servidor en observación pura el shell nace sin controles de órdenes (nada que ocultar después).
+  agencyEnabled = !!flags.agencyEnabled && !flags.archiveMode;
+  observerOnly = !!((flags.observerOnly && !agencyEnabled) || flags.archiveMode);
+  root.innerHTML = worldShell({ observerOnly });
   inspectorTab = 'now';
-  focusedRecipe = null; focusedCommunity = null; statsSignature = ''; recipeDetails.clear(); personaDetails.clear(); personaVivo.clear(); olvidarVistos(); buscando = null;
+  focusedRecipe = null; focusedCommunity = null; statsSignature = ''; recipeDetails.clear(); recetasPendientes.clear(); personaDetails.clear(); personaVivo.clear(); olvidarVistos(); buscando = null;
   // El perfil de Ajustes decide el modo de dibujo (Ligero = observador); ya no hay otro conmutador que lo deje atrapado.
   graphicsSettings = startupSettings();
   const modo = modoDeAjustes(graphicsSettings); modoActual = modo;
-  if (!flags.archiveMode) connection = new Connection({ world: receiveWorld, status: value => { status = value; renderStatus(); }, pending: value => { pending = value; if (!value) landscape?.setPendingTarget(null); renderControls(); }, result: result => message(result.message, result.accepted), error: text => message(text, false), expired: () => loginScreen('La sesión terminó. Vuelve a entrar para ver la carta.'), cintaCabeza: cabeza => { dvr?.actualizarCabeza(cabeza); }, recipe: (id, recipe) => { recipeDetails.set(id, recipe); statsSignature = ''; if (statsTab === 'technology' && !el('stats-drawer').hidden) renderStats(); }, persona: (id, persona) => { if (vistaGrabada()) return; personaDetails.set(id, { detail: persona, tick: world?.tick ?? 0 }); personaVivo.set(id, persona !== null); if (persona) recordarPersona(persona, world?.tick ?? 0); llegoPersona(id, persona); if (statsTab === 'communities') renderStats(); if (selected?.kind === 'person' && selected.id === id) { inspectorSignature = ''; renderInspector(); } } });
+  if (!flags.archiveMode) connection = new Connection({ world: receiveWorld, status: value => { status = value; if (value !== 'live') soltarRecetasPendientes(); else retomarRecetaEnfocada(); renderStatus(); }, pending: value => { pending = value; if (!value) landscape?.setPendingTarget(null); renderControls(); }, result: result => message(result.message, result.accepted), error: text => message(text, false), expired: () => loginScreen('La sesión terminó. Vuelve a entrar para ver la carta.'), cintaCabeza: cabeza => { dvr?.actualizarCabeza(cabeza); }, recipe: (id, recipe) => { recipeDetails.set(id, recipe); recetasPendientes.delete(id); statsSignature = ''; if (statsTab === 'technology' && !el('stats-drawer').hidden) renderStats(); }, persona: (id, persona) => { if (vistaGrabada()) return; personaDetails.set(id, { detail: persona, tick: world?.tick ?? 0 }); personaVivo.set(id, persona !== null); if (persona) recordarPersona(persona, world?.tick ?? 0); llegoPersona(id, persona); if (statsTab === 'communities') renderStats(); if (selected?.kind === 'person' && selected.id === id) { inspectorSignature = ''; renderInspector(); } } });
   landscape = new Landscape(el<HTMLCanvasElement>('landscape'), pick, viewport => {
     tapeViewport = viewport;
     connection?.setViewport(viewport);
@@ -290,11 +313,11 @@ function enterWorld(flags: SessionFlags = {}): void {
   // dibuja en Canvas 2D: ni WebGL2 ni una cadencia que un móvil lento no puede sostener.
   if (modo === 'observador') connection?.suscribir(5000);
   startClientUi(); wire(); wireClientUi();
-  agencyEnabled = !!flags.agencyEnabled && !flags.archiveMode;
-  observerOnly = !!((flags.observerOnly && !agencyEnabled) || flags.archiveMode); applyObserverOnly(document, observerOnly);
+  applyObserverOnly(document, observerOnly);
   if (flags.archiveMode) {
     for (const control of ['logout-button', 'world-minimap', 'whisper-toggle', 'salud-chip', 'salud-indicador']) el(control).hidden = true;
   }
+  actualizarBandaModo();
   if (flags.tapeEnabled || flags.archiveMode) startTape(!flags.archiveMode);
   connection?.start();
 }
@@ -307,6 +330,7 @@ function refrescarAmbitoTemporal(): void {
   const historia = esHistoria();
   if (historia === ambitoHistorico) return;
   ambitoHistorico = historia;
+  actualizarBandaModo();
   if (!world) return;
   if (historia) {
     focoTrasDirectorio = null;
@@ -389,6 +413,7 @@ function startTape(retryOnFailure = false): void {
     setPaseo: () => dvr?.entrarEnPaseo(),
     reproducirTramo: (desde, hasta) => void dvr?.reproducirTramo(desde, hasta),
     seek: tick => void dvr?.seek(tick), jumpLive: () => void dvr?.jumpToLiveEdge(),
+    menuCinta: abierto => { menuCintaAbierto = abierto; sincronizarSondeoCinta(); },
   });
   const red = crearRedCinta({
     alSesionTerminada: () => {
@@ -427,8 +452,8 @@ function startTape(retryOnFailure = false): void {
   const player: DvrPlayer = new DvrPlayer({
     ...(inicio?.meta ? { metaInicial: inicio.meta } : {}),
     viewportInicial,
-    fetchMeta: async () => {
-      const meta = await red.fetchMeta();
+    fetchMeta: async signal => {
+      const meta = await red.fetchMeta(signal);
       if (dvr !== player) throw new Error('La vista de la cinta se cerró.');
       return meta;
     },
@@ -441,6 +466,9 @@ function startTape(retryOnFailure = false): void {
     onStateChange: state => {
       if (dvr !== player) return;
       dvrEstado = state;
+      // V34: lo que Rendimiento dibuja de la cinta (tamaño, tope, estado, niveles, formato) se rehace si cambia CUALQUIERA de esos campos.
+      const firma = firmaCinta(state.almacen, state.estado);
+      if (firma !== firmaCintaVista) { firmaCintaVista = firma; if (motorAbierto()) renderStats(); }
       landscape?.setDvrPlaying(state.playing);
       dvrBar?.update({ ...state, archivo });
       refrescarAmbitoTemporal();
@@ -482,7 +510,7 @@ function stopTape(): void {
   if (tapeRetry !== null) clearTimeout(tapeRetry);
   tapeRetry = null;
   tapeStartup = 'idle';
-  dvrEstado = null;
+  dvrEstado = null; menuCintaAbierto = false; rendimientoObservado = menuObservado = false; firmaCintaVista = '';
   cancelAnimationFrame(dvrRaf); dvrRaf = 0;
   dvrResize?.disconnect(); dvrResize = null;
   dvr?.stop(); dvr = null; dvrBar?.destroy(); dvrBar = null;
@@ -494,7 +522,7 @@ function stopTape(): void {
 
 /** Atajos de la cinta (Espacio, «,», «.», «0»): nunca mientras se escribe ni con modificadores. */
 function tapeShortcut(event: KeyboardEvent): void {
-  if (root.querySelector('dialog[open]')) return;
+  if (root.querySelector('dialog[open]:not(.is-consola)')) return;
   if (!dvr?.enabled || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
   const focus = event.target as HTMLElement | null, tag = focus?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || focus?.isContentEditable) return;
@@ -509,7 +537,12 @@ function tapeShortcut(event: KeyboardEvent): void {
 
 type Drawer = NotebookPage;
 function drawer(name: Drawer, open?: boolean): void {
-  const next = notebook?.show(name, open) ?? false;
+  // V34: dentro de la consola maximizada abrir otra ventana la sustituye (sin apilarlas ni salir del modo).
+  const abrir = open ?? !(notebook?.isOpen(name) ?? false);
+  if (name === 'chronicle' && abrir && !notebook?.isMaximized()) { renderJournal(); el<HTMLDialogElement>('chronicle-dialog').showModal(); return; }
+  let next: boolean;
+  if (abrir && notebook?.isMaximized()) { notebook.switchTo(name); next = true; }
+  else next = notebook?.show(name, open) ?? false;
   if (name === 'inspector') {
     if (next) { renderInspector(); refrescarDetalleCinta(); }
     else detalleCinta.olvidarVista();
@@ -520,6 +553,201 @@ function drawer(name: Drawer, open?: boolean): void {
   if (name === 'population' && next) { renderPopulation(); void refreshDirectory(); el('population-search').focus(); }
   if (name === 'whisper' && next) { if (!whisperPicked) followWhisperTile(); renderWhisperPeople(); renderWhispers(); void refreshDirectory(); void refreshWhispers(); }
   if (name === 'stats' && next) { renderStats(); void refreshDirectory(); el(`stats-tab-${statsTab}`).focus(); }
+  if (name === 'chronicle' && next) renderJournal();
+  actualizarBandaModo();
+}
+/* ------------------------------------------------------------------ */
+/* V34 — Modo Consola entre barras, navegación ≤ 2 clics y Esc por capas */
+/* ------------------------------------------------------------------ */
+/** Scroll de cada consola al cambiar de modo o de pestaña: lo que está oculto (display: none) lo pierde, así que se recuerda aparte. */
+const scrollGuardado = new WeakMap<HTMLElement, number>();
+const desplazables = (): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('.game-drawer, #stats-scroll, #stats-content, #inhabitant-card, #population-list, #settings-body, #journal-events, #chronicle-dialog')];
+const dibujado = (nodo: HTMLElement): boolean => nodo.getClientRects().length > 0;
+/** Ejecuta un cambio de consola conservando el scroll de las que se ven antes y después (las pestañas ya viven en `statsTab`/`inspectorTab`). */
+function conservarScroll<T>(cambiar: () => T): T {
+  const nodos = desplazables();
+  for (const nodo of nodos) if (dibujado(nodo)) scrollGuardado.set(nodo, nodo.scrollTop);
+  const resultado = cambiar();
+  for (const nodo of nodos) { const arriba = scrollGuardado.get(nodo); if (arriba !== undefined && dibujado(nodo) && nodo.scrollTop !== arriba) nodo.scrollTop = arriba; }
+  return resultado;
+}
+/** La Crónica como consola es un `<dialog>` no modal dentro de `#game`; fuera de la consola maximizada vuelve a ser el modal. */
+function cronicaAConsola(): void {
+  if (!notebook || mobile()) return;
+  el<HTMLDialogElement>('chronicle-dialog').close();
+  conservarScroll(() => { notebook!.show('chronicle', true); notebook!.setMode('max'); });
+  renderJournal();
+}
+/** `F` y el botón Maximizar / Restaurar: conmutan `dock ↔ max` de la consola abierta (o pasan la Crónica modal a consola). */
+function alternarConsola(): void {
+  const crono = el<HTMLDialogElement>('chronicle-dialog');
+  if (crono.open && !crono.classList.contains('is-consola')) { cronicaAConsola(); return; }
+  if (!notebook?.top() || mobile()) return;
+  conservarScroll(() => notebook!.toggleMode());
+}
+/** Una pestaña de la cabecera maximizada: salta a otra consola en 1 clic sin salir del modo. */
+function irAConsola(page: NotebookPage): void { conservarScroll(() => drawer(page, true)); }
+
+let consolaPrevia: NotebookPage | null = null;
+/** El cuaderno cambió de modo o de ventana maximizada: botones, ficha del Inspector, anclas y banda siguen al estado. */
+function onConsolaCambio(mode: NotebookMode, page: NotebookPage | null): void {
+  const previa = consolaPrevia; consolaPrevia = page;
+  const max = mode === 'max';
+  // La Crónica solo es consola mientras está maximizada: al contraer vuelve a ser el diálogo modal de siempre.
+  if (!max && previa === 'chronicle' && notebook?.isOpen('chronicle')) {
+    notebook.show('chronicle', false); renderJournal(); el<HTMLDialogElement>('chronicle-dialog').showModal();
+  }
+  const rotulo = rotuloMaximizar(max);
+  for (const boton of root.querySelectorAll<HTMLButtonElement>('[data-consola-toggle]')) {
+    boton.setAttribute('aria-pressed', String(max)); boton.setAttribute('aria-label', rotulo.etiqueta); boton.title = rotulo.titulo;
+    boton.innerHTML = `${rotulo.icono}<span class="consola-max-label">${rotulo.etiqueta}</span>`;
+  }
+  selectInspectorTab(inspectorTab, false); // Inspector: 3 columnas en max, la pestaña activa en dock
+  if (max && page === 'inspector') abrirLinaje(false);
+  actualizarAnclas(); actualizarBandaModo();
+}
+
+/** Banda «En vivo · Presente» / «Viendo Historia · cinta»: la misma lectura (`esHistoria`) que usan las listas. */
+function actualizarBandaModo(): void {
+  const { modo, texto } = textoBandaModo(esHistoria());
+  for (const banda of root.querySelectorAll<HTMLElement>('[data-modo-banda]')) {
+    if (banda.dataset.modo !== modo) banda.dataset.modo = modo;
+    if (banda.textContent !== texto) banda.textContent = texto;
+  }
+}
+
+/* ── Saltar al mapa: contrae la consola y centra la cámara en el área que dejan libre los cajones ── */
+function offsetDelAreaVisible(): number {
+  const lienzo = el('landscape').getBoundingClientRect();
+  const ocupados = [...root.querySelectorAll<HTMLElement>('.hud-dock > .game-drawer:not([hidden])')]
+    .map(cajon => cajon.getBoundingClientRect()).filter(caja => caja.width > 0 && caja.height > 0)
+    .map(caja => ({ izq: caja.left - lienzo.left, der: caja.right - lienzo.left }));
+  return desplazamientoCentroLibre(lienzo.width, ocupados);
+}
+/** Contrae la consola maximizada a `dock` (conservando pestaña y scroll). La Crónica en `dock` sería un modal que tapa el mapa: se cierra. */
+function contraerParaSaltar(): boolean {
+  if (!notebook?.isMaximized()) return false;
+  conservarScroll(() => { if (notebook!.top() === 'chronicle') notebook!.show('chronicle', false); notebook!.setMode('dock'); });
+  return true;
+}
+function saltarAlMapa(x: number, y: number): void {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const desdeConsola = contraerParaSaltar();
+  control = 'inspect'; following = false; landscape?.follow(null);
+  if (pickingWhisper) setPickingWhisper(false);
+  pick({ kind: 'tile', x: Math.floor(x), y: Math.floor(y) }); renderControls(); drawer('inspector', true);
+  // El Inspector ya está abierto: el hueco libre se mide con las ventanas de verdad, no con las de antes.
+  landscape?.focus(x, y, desdeConsola ? offsetDelAreaVisible() : 0);
+}
+/** «Ver en el mapa» de la cabecera: la selección actual (habitante, animal o casilla) al centro del área visible. */
+function verSeleccionEnElMapa(): void {
+  const sel = selected;
+  const lugar = sel.kind === 'tile' ? sel
+    : sel.kind === 'animal' ? world?.animals?.find(a => a.id === sel.id)
+    : world?.people.find(p => p.id === sel.id) ?? visto(sel.id) ?? directorioVisible()?.people.find(p => p.id === sel.id);
+  if (!lugar || lugar.x === undefined || lugar.y === undefined) { message('Esta selección todavía no tiene un lugar conocido en el mapa.'); return; }
+  const desdeConsola = contraerParaSaltar();
+  following = false; landscape?.follow(null);
+  landscape?.focus(lugar.x, lugar.y, desdeConsola ? offsetDelAreaVisible() : 0);
+  renderControls();
+}
+
+/** Mundo tiene un solo scroll por pestaña: `#stats-scroll` en Rendimiento (Salud y el contenido se desplazan juntos), `#stats-content` en las demás. */
+function reiniciarScrollMundo(): void { el('stats-scroll').scrollTop = 0; el('stats-content').scrollTop = 0; }
+/* ── Chips de ancla: saltos suaves dentro de las pestañas largas de Mundo ── */
+function buscarAncla(def: AnclaDef): HTMLElement | null {
+  const cajon = document.getElementById('stats-drawer'); if (!cajon) return null;
+  const directo = cajon.querySelector<HTMLElement>(def.selector);
+  if (directo) return directo;
+  if (!def.titulo) return null;
+  const titulo = [...cajon.querySelectorAll<HTMLElement>('h3, h4')].find(h => def.titulo!.test(h.textContent ?? ''));
+  return titulo?.closest<HTMLElement>('section') ?? titulo ?? null;
+}
+function actualizarAnclas(): void {
+  const nav = document.getElementById('stats-anclas'); if (!nav) return;
+  const vistas = (ANCLAS_MUNDO[statsTab] ?? []).filter(def => buscarAncla(def));
+  const firma = `${statsTab}|${vistas.map(def => def.id).join(',')}`;
+  if (nav.dataset.firma !== firma) { nav.dataset.firma = firma; nav.innerHTML = vistas.map(def => `<button type="button" data-ancla="${def.id}">${esc(def.etiqueta)}</button>`).join(''); }
+  nav.hidden = vistas.length === 0;
+}
+function irAAncla(id: string): void {
+  const def = (ANCLAS_MUNDO[statsTab] ?? []).find(item => item.id === id), destino = def ? buscarAncla(def) : null;
+  if (!destino) return;
+  const suave = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  destino.scrollIntoView({ behavior: suave ? 'smooth' : 'auto', block: id === 'salud' ? 'nearest' : 'start' });
+  destino.setAttribute('data-ancla-destacada', '');
+  setTimeout(() => destino.removeAttribute('data-ancla-destacada'), 1600);
+}
+/** Salud del motor y del servidor viven en Mundo › Rendimiento: un solo destino, a la altura del bloque Salud. */
+function abrirRendimiento(): void {
+  selectStatsTab('performance'); drawer('stats', true);
+  reiniciarScrollMundo();
+  irAAncla('salud');
+}
+/** Inspector › Historia: el linaje (`Herencia y genealogía`) a un clic, desplegado y a la vista. */
+function abrirLinaje(llevar = true): void {
+  const detalle = el('inhabitant-card').querySelector<HTMLDetailsElement>('details[data-detail="genome"]');
+  if (!detalle) return;
+  detalle.open = true;
+  if (!llevar) return;
+  const pestana = detalle.closest<HTMLElement>('[role="tabpanel"]')?.id.replace('inspector-section-', '') as typeof inspectorTab | undefined;
+  if (pestana && pestana !== inspectorTab) selectInspectorTab(pestana, false);
+  detalle.scrollIntoView({ block: 'start' }); detalle.querySelector('summary')?.focus({ preventScroll: true });
+}
+
+/* ── Esc por capas y atajos F / ? ── */
+function capasDeEsc(event: KeyboardEvent): CapasEsc {
+  return {
+    popoverDvr: event.defaultPrevented,
+    dialogo: !!document.querySelector('dialog[open]:not(.is-consola)'),
+    menuMovil: !!document.querySelector('.game-top.is-menu-open'),
+    consolaMaximizada: !!notebook?.isMaximized(),
+    capas: !el('layers-popover').hidden,
+    seleccion: pickingWhisper ? 'casilla' : !el('inspector-drawer').hidden && !el('task-palette').hidden ? 'tareas' : control === 'direct' ? 'dirigir' : null,
+    panel: (notebook?.stack().length ?? 0) > 0,
+  };
+}
+/** Una capa por pulsación, siempre en el mismo orden (`resolverEsc`): DVR · diálogo · menú ≡ · consola maximizada · Capas · selección · ventana de arriba · mapa. */
+function manejarEsc(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return;
+  switch (resolverEsc(capasDeEsc(event))) {
+    case 'dvr': case 'dialogo': return; // su propio manejador (o el modal nativo) ya cierra lo suyo
+    case 'menu-movil': setMenuMovil(false); el('hud-menu-toggle').focus(); return;
+    case 'consola-a-dock':
+      // La Crónica maximizada vuelve a ser modal dentro de este mismo keydown (`onConsolaCambio` → `showModal()`): sin esto, la acción nativa de Esc dispara `cancel` y cierra el diálogo recién abierto.
+      event.preventDefault();
+      conservarScroll(() => notebook?.setMode('dock')); return;
+    case 'capas': toggleLayers(); el('layers-toggle').focus(); return;
+    case 'casilla': if (pickingWhisper) { setPickingWhisper(false); return; } return;
+    case 'tareas': toggleTasks(false); document.getElementById('task-toggle')?.focus(); return;
+    case 'dirigir': control = 'inspect'; renderControls(); (document.getElementById('direct-toggle') && !el('inspector-drawer').hidden ? el('direct-toggle') : el('landscape')).focus(); return;
+    case 'panel': notebook?.closeTop(); return;
+    case 'mapa': if (document.activeElement === document.body || !document.activeElement) el('landscape').focus({ preventScroll: true }); // sin nada más que cerrar; no le quita el foco al menú móvil ni a un botón
+  }
+}
+function wireConsola(): void {
+  const { signal } = hudChrome!;
+  // En document, no en #game: con el foco en <body> (o fuera de #game) Esc también cierra la capa que toque. El menú ≡ es una capa más de la pila (`menu-movil`), no un segundo manejador.
+  document.addEventListener('keydown', manejarEsc, { signal });
+  document.addEventListener('keydown', event => {
+    if (esAtajoDeLetra(event, 'f')) {
+      if (document.querySelector('dialog[open]:not(.is-consola):not(#chronicle-dialog)')) return;
+      event.preventDefault(); alternarConsola(); return;
+    }
+    if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey && !enCampoDeTexto(event.target) && !document.querySelector('dialog[open]')) {
+      event.preventDefault(); el<HTMLDialogElement>('atajos-dialog').showModal();
+    }
+  }, { signal });
+  el('game').addEventListener('click', event => {
+    const objetivo = event.target as HTMLElement;
+    if (objetivo.closest('[data-consola-toggle]')) { alternarConsola(); return; }
+    const pestana = objetivo.closest<HTMLElement>('[data-consola-tab]')?.dataset.consolaTab as NotebookPage | undefined;
+    if (pestana) { irAConsola(pestana); return; }
+    if (objetivo.closest('[data-consola-ver-mapa]')) { verSeleccionEnElMapa(); return; }
+    const ancla = objetivo.closest<HTMLElement>('[data-ancla]')?.dataset.ancla;
+    if (ancla) { irAAncla(ancla); return; }
+    if (objetivo.closest('[data-inspector-ancla="linaje"]')) abrirLinaje(true);
+  }, { signal });
 }
 function setWhisperTile(x: number, y: number, picked: boolean): void {
   whisperTile = { x: Math.floor(x), y: Math.floor(y) }; whisperPicked = picked;
@@ -610,7 +838,7 @@ function wire(): void {
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-close]')) button.addEventListener('click', () => drawer(button.dataset.close as Drawer, false));
   el('selection-back').addEventListener('click', () => drawer('population', true));
   wireTabs(el('inspector-tabs'), 'data-inspector-tab', value => selectInspectorTab(value as typeof inspectorTab));
-  el('task-toggle').addEventListener('click', () => toggleTasks(!!el('task-palette').hidden));
+  document.getElementById('task-toggle')?.addEventListener('click', () => toggleTasks(!!el('task-palette').hidden));
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-task-group]')) button.addEventListener('click', () => {
     for (const group of root.querySelectorAll<HTMLButtonElement>('[data-task-group]')) group.setAttribute('aria-pressed', String(group === button));
     for (const task of root.querySelectorAll<HTMLButtonElement>('[data-order-group]')) task.hidden = task.dataset.orderGroup !== button.dataset.taskGroup;
@@ -630,8 +858,10 @@ function wire(): void {
       const animal = world?.animals?.find(a => a.species === row.dataset.directorySpecies && Math.hypot(a.x - x, a.y - y) < 2);
       if (animal) { chooseAnimal(animal.id); return; }
     }
+    const lugar = row.dataset.directoryKind === 'place' || row.dataset.directoryKind === 'herd';
+    if (lugar && notebook?.isMaximized()) { saltarAlMapa(x, y); return; }
     focusTile(x, y);
-    if (row.dataset.directoryKind === 'place' || row.dataset.directoryKind === 'herd') {
+    if (lugar) {
       if (pickingWhisper) setPickingWhisper(false);
       pick({ kind: 'tile', x: Math.floor(x), y: Math.floor(y) });
     }
@@ -662,24 +892,29 @@ function wire(): void {
     }
   });
   el('letter-button').addEventListener('click', () => el<HTMLDialogElement>('letter-dialog').showModal());
-  el('chronicle-button').addEventListener('click', () => { renderJournal(); el<HTMLDialogElement>('chronicle-dialog').showModal(); });
+  el('chronicle-button').addEventListener('click', () => {
+    // En consola maximizada la Crónica es una pestaña más (el botón la abre o la cierra); fuera de ella, el modal de siempre.
+    if (notebook?.isMaximized()) conservarScroll(() => drawer('chronicle', notebook!.top() !== 'chronicle'));
+    else { renderJournal(); el<HTMLDialogElement>('chronicle-dialog').showModal(); }
+  });
+  el('shortcuts-button').addEventListener('click', () => el<HTMLDialogElement>('atajos-dialog').showModal());
   for (const chip of root.querySelectorAll<HTMLButtonElement>('[data-journal-filter]')) chip.addEventListener('click', () => { journalFilter = chip.dataset.journalFilter as typeof journalFilter; renderJournal(); });
   el('enter-landscape').addEventListener('click', () => { el<HTMLDialogElement>('letter-dialog').close(); el('landscape').focus(); });
-  for (const dialog of root.querySelectorAll<HTMLDialogElement>('dialog')) dialog.querySelector('.dialog-close')!.addEventListener('click', () => dialog.close());
+  for (const dialog of root.querySelectorAll<HTMLDialogElement>('dialog')) dialog.querySelector('.dialog-close')!.addEventListener('click', () => { if (dialog.classList.contains('is-consola')) drawer('chronicle', false); else dialog.close(); });
   el('logout-button').addEventListener('click', async () => { try { const response = await fetch('/api/logout', { method: 'POST', credentials: 'same-origin', signal: AbortSignal.timeout(10_000) }); if (!response.ok) throw new Error(); loginScreen(); } catch { loginScreen('Ocultamos la carta, pero no pudimos revocar la sesión. Vuelve a conectar para cerrar la sesión.'); } });
   el('zoom-in').addEventListener('click', () => landscape?.zoom(1)); el('zoom-out').addEventListener('click', () => landscape?.zoom(-1)); el('map-reset').addEventListener('click', () => { following = false; landscape?.follow(null); const s = world?.people.find(p => p.role === 'S'); if (s) { landscape?.fit(); renderControls(); return; } irAPersona(idDeRol('S', world)); });
   // M3: S e I se encuentran aunque estén fuera de la cámara (la ficha a demanda trae su posición).
   for (const role of ['S', 'I'] as const) el(`focus-${role.toLowerCase()}`).addEventListener('click', () => choosePerson(idDeRol(role, world)));
   el('follow-toggle').addEventListener('click', () => { if (selected.kind === 'tile') return; following = !following; landscape?.follow(following ? selected.id : null, selected.kind); renderControls(); if (mobile()) drawer('inspector', false); });
-  el('direct-toggle').addEventListener('click', () => { if (observerOnly) return; control = control === 'direct' ? 'inspect' : 'direct'; renderControls(); if (control === 'direct' && mobile()) drawer('inspector', false); });
+  document.getElementById('direct-toggle')?.addEventListener('click', () => { if (observerOnly) return; control = control === 'direct' ? 'inspect' : 'direct'; renderControls(); if (control === 'direct' && mobile()) drawer('inspector', false); });
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-order]')) button.addEventListener('click', () => sendCommand(button.dataset.order as Order));
   el('observe-tool').addEventListener('click', () => { control = 'inspect'; if (pickingWhisper) setPickingWhisper(false); notebook?.close(); el('observe-tool').setAttribute('aria-pressed', 'true'); if (mobile()) el('game').classList.toggle('show-minimap'); sincronizarMapa(); renderControls(); });
-  wireHudChrome();
+  wireHudChrome(); wireConsola();
   el<HTMLFormElement>('tile-form').addEventListener('submit', event => { event.preventDefault(); const x = Number(el<HTMLInputElement>('tile-x').value), y = Number(el<HTMLInputElement>('tile-y').value); if (!Number.isInteger(x) || !Number.isInteger(y)) return; selected = { kind: 'tile', x, y }; focusTile(x, y); landscape?.select(selected); inspectorSignature = ''; renderInspector(); if (!el('layers-popover').hidden) toggleLayers(); drawer('inspector', true); });
   el('landscape').addEventListener('keydown', event => { const keyboard = event as KeyboardEvent; if (control !== 'direct' || keyboard.ctrlKey || keyboard.metaKey || keyboard.altKey || keyboard.repeat) return; const key = keyboard.key.toLowerCase(); const offsets: Record<string, [number, number]> = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] }; const offset = offsets[key], p = person(); if (!offset || !p) return; event.preventDefault(); sendCommand('move', { x: p.x + offset[0], y: p.y + offset[1] }); });
-  el('game').addEventListener('keydown', event => { if ((event as KeyboardEvent).key === 'Escape') { if (pickingWhisper) { setPickingWhisper(false); return; } if (!el('layers-popover').hidden) { toggleLayers(); el('layers-toggle').focus(); return; } if (!el('inspector-drawer').hidden && !el('task-palette').hidden) { toggleTasks(false); el('task-toggle').focus(); return; } if (control === 'direct') { control = 'inspect'; renderControls(); if (!el('inspector-drawer').hidden) el('direct-toggle').focus(); else el('landscape').focus(); return; } notebook?.close(); } });
-  el('salud-chip').addEventListener('click', () => { selectStatsTab('performance'); drawer('stats', true); });
-  el('salud-motor').addEventListener('click', () => { selectStatsTab('performance'); drawer('stats', true); void refreshMotor(); });
+  // V34: un solo destino para la salud del motor y del servidor (Mundo › Rendimiento, a la altura de Salud); la luz Mundo abre Vida.
+  el('salud-chip').addEventListener('click', () => abrirRendimiento());
+  el('salud-motor').addEventListener('click', () => { abrirRendimiento(); void refreshMotor(); });
   el('salud-mundo').addEventListener('click', () => { selectStatsTab('life'); drawer('stats', true); });
   el('stats-content').addEventListener('click', event => {
     if ((event.target as Element).closest('[data-reintentar-cinta]')) {
@@ -735,7 +970,8 @@ function navigateEntity(event: MouseEvent): void {
   if (!link || !world) return;
   // A link changes the camera or notebook selection, never submits a gesture.
   if (link.dataset.personLink) {
-    link.closest<HTMLDialogElement>('dialog[open]')?.close();
+    const dialogo = link.closest<HTMLDialogElement>('dialog[open]');
+    if (dialogo && !dialogo.classList.contains('is-consola')) dialogo.close();
     choosePerson(link.dataset.personLink);
   }
   else if (link.dataset.community) {
@@ -746,13 +982,14 @@ function navigateEntity(event: MouseEvent): void {
   } else if (link.dataset.recipe) {
     focusedRecipe = link.dataset.recipe; statsSignature = '';
     // Opening a procedure is what asks the server for its steps; the snapshot never carries them.
-    if (!esHistoria() && !recipeDetails.has(focusedRecipe)) connection?.requestRecipe(focusedRecipe);
+    pedirReceta(focusedRecipe);
     selectStatsTab('technology'); drawer('stats', true);
     const detail = [...el('stats-content').querySelectorAll<HTMLDetailsElement>('details')].find(detail=>detail.dataset.detail===`recipe-${focusedRecipe}`);
     if (detail) { detail.open = true; detail.scrollIntoView({ block: 'start' }); detail.querySelector('summary')?.focus({ preventScroll: true }); }
   } else if (link.dataset.placeX !== undefined && link.dataset.placeY !== undefined) {
     const x = Number(link.dataset.placeX), y = Number(link.dataset.placeY);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (notebook?.isMaximized()) { saltarAlMapa(x, y); return; }
     control = 'inspect'; following = false; landscape?.follow(null); landscape?.focus(x,y);
     pick({ kind: 'tile', x, y }); renderControls(); drawer('inspector', true);
   }
@@ -772,7 +1009,7 @@ function startClientUi(): void {
   };
   syncPanels();
   panelQuery = matchMedia('(max-width: 760px)'); panelQuery.addEventListener('change', syncPanels); panelSync = syncPanels;
-  notebook = new Notebook(el('game'), panels);
+  notebook = new Notebook(el('game'), panels); consolaPrevia = null; notebook.onModeChange = onConsolaCambio;
   soundscape = new SpatialSoundscape();
   el('settings-body').innerHTML = renderGraphicsSettingsHtml(graphicsSettings);
   landscape?.setGraphicsSettings(graphicsSettings); soundscape.setVolume(graphicsSettings.soundVolume);
@@ -790,11 +1027,17 @@ function startClientUi(): void {
       if (!motorAbierto()) void refreshMotor();
     }, 3000));
     // Con el panel «Motor» abierto la telemetría se lee cada segundo; cerrado, basta con la luz del indicador.
-    uiTimers.push(setInterval(() => { if (!document.hidden && motorAbierto()) void refreshMotor(); }, 1000));
+    uiTimers.push(setInterval(() => {
+      // V34: el tamaño de la cinta en disco solo viaja en la meta (la cabeza del socket no lo trae): Rendimiento y el menú `⋯` la comparten.
+      // Con la página oculta no se observa nada; al volver a verse, la primera lectura es inmediata.
+      sincronizarSondeoCinta();
+      if (document.hidden) return;
+      if (motorAbierto()) { void refreshMotor(); void leerProyeccionViva(); }
+    }, 1000));
     uiTimers.push(setInterval(() => {
       if (document.hidden) return;
       if (!el('population-drawer').hidden || !el('whisper-drawer').hidden || (!el('stats-drawer').hidden && statsTab === 'communities')) void refreshDirectory();
-      if (!el('whisper-drawer').hidden) void refreshWhispers();
+      if (!el('whisper-drawer').hidden || (!el('stats-drawer').hidden && statsTab === 'life') || whispersRelectura) void refreshWhispers();
     }, 2500));
   }
   let previous = '';
@@ -817,6 +1060,22 @@ function startClientUi(): void {
   };
   uiRaf = requestAnimationFrame(frame);
 }
+/** Rendimiento y el menú `⋯` del DVR comparten el sondeo de la meta de la cinta: se lee al abrir cualquiera de los dos (o al volver a verse la página)
+ * y se refresca mientras alguno siga abierto y visible. Se llama cada segundo, al abrir/cerrar `⋯` y al dibujar Rendimiento. */
+function sincronizarSondeoCinta(): void {
+  const visible = !!dvr?.enabled && document.visibilityState === 'visible';
+  const rendimiento = visible && motorAbierto(), menu = visible && menuCintaAbierto;
+  const recienAbierto = (rendimiento && !rendimientoObservado) || (menu && !menuObservado);
+  rendimientoObservado = rendimiento; menuObservado = menu;
+  if (rendimiento || menu) leerMetaCinta(recienAbierto);
+}
+const META_CINTA_REFRESCO_MS = 15_000;
+/** Lee `/api/cinta/meta` por el reproductor: al abrir (`inmediata`) y luego cada `META_CINTA_REFRESCO_MS` mientras siga observada y visible. */
+function leerMetaCinta(inmediata = false): void {
+  if (!dvr?.enabled || document.visibilityState !== 'visible') return;
+  if (!inmediata && Date.now() - metaCintaEn < META_CINTA_REFRESCO_MS) return;
+  metaCintaEn = Date.now(); void dvr.pollMeta();
+}
 /** Los sondeos de fondo (`worldmap`, `salud`, `motor`) ya arrancaron. */
 let sondeosDeFondo = false;
 function iniciarSondeosDeFondo(): void {
@@ -835,9 +1094,11 @@ function stopClientUi(): void {
   if (panelQuery && panelSync) panelQuery.removeEventListener('change', panelSync);
   panelQuery = null; panelSync = null;
   for (const page of Object.keys(panels) as NotebookPage[]) { panels[page]?.destroy(); delete panels[page]; }
-  directory = null; focoTrasDirectorio = null; directoryState = 'loading'; recentWhispers = []; pickingWhisper = false; whisperTile = { x: 0, y: 0 }; whisperPicked = false;
+  directory = null; focoTrasDirectorio = null; directoryState = 'loading'; recentWhispers = []; whispersCargados = false; whispersTick = null; whispersFallo = false; whispersRev = 0; whispersIntentoEn = 0; whispersRelectura = false; pickingWhisper = false; whisperTile = { x: 0, y: 0 }; whisperPicked = false;
+  consolaPrevia = null;
   directoryBusy = mapBusy = whispersBusy = saludBusy = motorBusy = false; mapFailures = 0; mapRetryAt = 0; minimapLectura = null; notebook = null;
   ultimaSalud = null; motorTelemetria = null; motorRuta = 'pendiente'; saltadosAntes = null; motorFirma = ''; dvrEstado = null; grafo = null;
+  proyeccionViva = null; proyeccionBusy = false; proyeccionIntentoEn = 0; if (proyeccionVencimiento) { clearTimeout(proyeccionVencimiento); proyeccionVencimiento = null; } menuCintaAbierto = false; rendimientoObservado = menuObservado = false; firmaCintaVista = '';
 }
 const uiJson = <T>(url: string, session: AbortController, valid: (data: unknown) => data is T): Promise<T> => fetchJson(url, session.signal, valid);
 function rotularMinimapa(): void {
@@ -867,8 +1128,16 @@ async function refreshSalud(): Promise<void> {
   chip.dataset.estado = salud?.estado ?? 'sin-datos';
   const etiqueta = etiquetaSalud(salud);
   if (chip.textContent !== etiqueta) chip.textContent = etiqueta;
-  el('panel-salud').innerHTML = renderPanelSalud(salud);
-  ultimaSalud = salud; renderSaludIndicador();
+  ultimaSalud = salud; pintarPanelSalud(); renderSaludIndicador();
+}
+/** «Salud del servidor»: `/health` más lo que costó el último guardado, que solo trae el estado del mundo (`performance`). Se reescribe solo si cambió. */
+let saludHtml = '';
+function pintarPanelSalud(): void {
+  const panel = document.getElementById('panel-salud'); if (!panel) return;
+  // V34: paso, hora y coste del guardado salen de `/health`, los tres del mismo guardado; el fotograma de la cinta puede ser de otro paso.
+  const html = renderPanelSalud(ultimaSalud);
+  // «hace X s» envejece con el reloj: se compara el HTML ya dibujado, no los datos.
+  if (html !== saludHtml) { saludHtml = html; panel.innerHTML = html; }
 }
 /** Reparto de los átomos que ve este navegador, lectura a lectura, para el ciclo del panel «Materia». */
 let cicloMateria = cicloVacio();
@@ -889,6 +1158,73 @@ async function refreshMotor(): Promise<void> {
   } catch { if (session === uiSession) motorTelemetria = null; } // sin una lectura válida no se muestra una vieja como actual
   finally { if (session === uiSession) motorBusy = false; }
   if (session === uiSession) renderSaludIndicador();
+}
+/** Borde vivo con la cinta activa: el fotograma que se ve lleva la `projectionMs` de cuando se grabó; la de ahora se lee de `/api/world` (vista acotada). */
+const proyeccionDeLecturaViva = (): boolean => !!dvr?.enabled && !esHistoria() && !sessionFlags.archiveMode;
+async function leerProyeccionViva(): Promise<void> {
+  const session = uiSession;
+  if (!session || proyeccionBusy || !proyeccionDeLecturaViva() || !motorAbierto() || document.visibilityState !== 'visible' || Date.now() - proyeccionIntentoEn < 5000) return;
+  proyeccionBusy = true; proyeccionIntentoEn = Date.now();
+  try {
+    const camara = landscape?.camera();
+    const x = Math.floor(camara?.x ?? 0) - 12, y = Math.floor(camara?.y ?? 0) - 8;
+    const lectura = await uiJson(`/api/world?${new URLSearchParams({ x: String(x), y: String(y), width: '24', height: '16' })}`, session,
+      (data): data is { performance: { projectionMs: number } } => typeof data === 'object' && data !== null && typeof (data as { performance?: { projectionMs?: unknown } }).performance?.projectionMs === 'number');
+    if (session !== uiSession || !proyeccionDeLecturaViva() || !motorAbierto()) return; // se salió de Borde vivo o se cerró Rendimiento mientras tanto
+    const ms = lectura.performance.projectionMs;
+    proyeccionViva = Number.isFinite(ms) && ms > 0 ? { ms, en: Date.now() } : null;
+    armarVencimientoProyeccion();
+    if (motorAbierto()) {
+      renderStats();
+      const medida = document.querySelector<HTMLElement>('[data-fuente="api.world.performance.projectionMs"]');
+      if (medida && proyeccionViva && medida.querySelector('strong')?.textContent === proyeccionTexto(proyeccionViva.ms))
+        medida.dataset.proyeccionMs = String(proyeccionViva.ms);
+    }
+  } catch {
+    // Sin una lectura nueva (503, red, sesión) no se muestra la vieja como actual: se invalida Y se repinta, aunque nada más haya cambiado.
+    if (session === uiSession) { const habia = proyeccionViva !== null; proyeccionViva = null; if (habia && motorAbierto()) renderStats(); }
+  }
+  finally { if (session === uiSession) proyeccionBusy = false; }
+}
+/** Pide los pasos de una receta; queda «pendiente» SOLO si la petición salió de verdad por un socket abierto. */
+function pedirReceta(id: string): void {
+  if (esHistoria() || recipeDetails.has(id) || recetasPendientes.has(id)) return;
+  if (!connection?.requestRecipe(id)) return;
+  recetasPendientes.set(id, Date.now());
+  armarVencimientoReceta();
+}
+function armarVencimientoReceta(): void {
+  if (recetaVencimiento || !recetasPendientes.size) return;
+  const primera = Math.min(...recetasPendientes.values());
+  recetaVencimiento = setTimeout(() => {
+    recetaVencimiento = null;
+    let vencio = false;
+    for (const [id, en] of recetasPendientes) if (Date.now() - en >= RECETA_ESPERA_MS) { recetasPendientes.delete(id); connection?.releaseRecipe(id); vencio = true; }
+    armarVencimientoReceta();
+    if (vencio) { statsSignature = ''; if (statsTab === 'technology' && !el('stats-drawer').hidden) renderStats(); }
+  }, Math.max(50, RECETA_ESPERA_MS - (Date.now() - primera)));
+}
+/** El socket se cayó: ninguna consulta en vuelo tendrá respuesta; «Pedir los pasos» vuelve a estar disponible. */
+function soltarRecetasPendientes(): void {
+  if (!recetasPendientes.size) return;
+  recetasPendientes.clear();
+  if (recetaVencimiento) { clearTimeout(recetaVencimiento); recetaVencimiento = null; }
+  statsSignature = ''; if (statsTab === 'technology' && !el('stats-drawer').hidden) renderStats();
+}
+/** El socket volvió: la receta enfocada que se quedó sin sus pasos se vuelve a consultar. */
+function retomarRecetaEnfocada(): void {
+  if (focusedRecipe === null || recipeDetails.has(focusedRecipe)) return;
+  pedirReceta(focusedRecipe);
+  statsSignature = ''; if (statsTab === 'technology' && !el('stats-drawer').hidden) renderStats();
+}
+function armarVencimientoProyeccion(): void {
+  if (proyeccionVencimiento) { clearTimeout(proyeccionVencimiento); proyeccionVencimiento = null; }
+  const viva = proyeccionViva; if (!viva) return;
+  const sesion = uiSession;
+  proyeccionVencimiento = setTimeout(() => {
+    proyeccionVencimiento = null;
+    if (sesion === uiSession && proyeccionViva === viva && motorAbierto()) renderStats(); // `proyeccionVigente()` ya la da por vencida
+  }, PROYECCION_VIGENCIA_MS - (Date.now() - viva.en) + 20);
 }
 function vistaMotorActual() {
   const retraso = dvrEstado?.enabled ? Math.max(0, dvrEstado.maxTick - dvrEstado.playTick) : null;
@@ -933,11 +1269,18 @@ async function refreshDirectory(): Promise<void> {
     }
   }
 }
-async function refreshWhispers(): Promise<void> {
-  const session = uiSession; if (!session || whispersBusy || document.hidden || esHistoria()) return; whispersBusy = true;
-  try { const data = await uiJson('/api/whispers', session, validWhispers); if (session !== uiSession) return; recentWhispers = data.whispers; }
-  catch { /* Received world whispers remain available offline. */ }
-  finally { if (session === uiSession) { whispersBusy = false; renderWhispers(); } }
+/** `trasEnvio`: la llama el `201` del formulario. Solo esa llamada deja una relectura pendiente (un pulso ordinario no): si hay una lectura en vuelo
+ * (puede ser anterior al envío) se repite al terminar, y si la pestaña está oculta o en Historia la intención se conserva hasta que una lectura
+ * pueda arrancar (pulso de 2,5 s con Susurros o Vida abiertos, o al volver a verse la pestaña). */
+async function refreshWhispers(trasEnvio = false): Promise<void> {
+  const session = uiSession; if (!session) return;
+  if (trasEnvio) whispersRelectura = true;
+  if (document.hidden || esHistoria() || whispersBusy) return;
+  whispersBusy = true; whispersRelectura = false;
+  whispersIntentoEn = Date.now();
+  try { const data = await uiJson('/api/whispers', session, validWhispers); if (session !== uiSession) return; recentWhispers = data.whispers; whispersTick = Number.isFinite(data.tick) ? data.tick : null; whispersFallo = false; whispersCargados = true; whispersRev++; }
+  catch { if (session === uiSession) { whispersFallo = true; whispersRev++; } /* la última lectura válida (si la hay) se conserva entera, con su marca */ }
+  finally { if (session === uiSession) { whispersBusy = false; renderWhispers(); if (!el('stats-drawer').hidden && statsTab === 'life') renderStats(); if (whispersRelectura) void refreshWhispers(); } }
 }
 function renderWhisperPeople(): void {
   const select = el<HTMLSelectElement>('whisper-person'), previous = select.value || activePersonId;
@@ -949,18 +1292,26 @@ function renderWhisperPeople(): void {
     + (all.length > people.length ? `<option disabled>… y ${esc(number(all.length - people.length))} más (solo se listan 300): usa «A quien pase por el lugar»</option>` : '');
   if (select.innerHTML !== html) { select.innerHTML = html; if (people.some(p => p.id === previous)) select.value = previous; }
 }
+/** El registro de mensajes divinos que se muestra. En Historia, el del fotograma. En Borde vivo, el conjunto COMPLETO de la última lectura válida de
+ * `/api/whispers`: nunca una unión por id con otra muestra (ni con el registro de un fotograma de la cinta), que conservaba estados viejos o
+ * mensajes ya salidos de la ventana. Hasta que esa primera lectura llega no hay registro: se dice «cargando» o, si falló, el fallo. */
+function susurrosVisibles(): readonly DivineWhisper[] | null {
+  if (esHistoria()) return world?.whispers ?? null;
+  return whispersCargados ? recentWhispers : null;
+}
+/** Mundo › Vida: el mismo registro que ve el cuaderno de susurros; `/api/world` no lo proyecta, así que antes de que llegue se dice «cargando» (o que falló y se reintenta). */
+function extrasMundo(): ExtrasMundo {
+  const whispers = susurrosVisibles();
+  if (!whispers) return { whispers: null, whispersAusencia: esHistoria() ? 'fotograma' : whispersFallo ? 'fallo' : 'cargando' };
+  const vivo = !esHistoria() && whispersCargados;
+  return { whispers: [...whispers], ...(vivo && whispersTick !== null && { whispersTick }), ...(vivo && whispersFallo && { whispersObsoletos: true }) };
+}
 function renderWhispers(): void {
-  const whispers = new Map((world?.whispers ?? []).map(w => [w.id, w]));
-  // Polling reflects the live world; tape snapshots remain the truth while replaying history.
+  const whispers = susurrosVisibles() ?? [];
   el('whisper-form').hidden = esHistoria();
-  if (!esHistoria()) for (const w of recentWhispers) {
-    const current = whispers.get(w.id);
-    const changedAt = (item: DivineWhisper): number => item.resolvedTick ?? item.heardTick ?? item.createdTick;
-    if (!current || changedAt(w) >= changedAt(current)) whispers.set(w.id, w);
-  }
   const labels = { latent: 'Latente', heard: 'Escuchado', fulfilled: 'Cumplido', faded: 'Desvanecido' };
   const intents: Record<DivineWhisperIntent, string> = { travel: 'Viajar', explore: 'Explorar', gather: 'Recolectar', build: 'Construir', craft: 'Crear', tend: 'Cuidar fauna' };
-  el('whisper-list').innerHTML = [...whispers.values()].sort((a, b) => b.createdTick - a.createdTick).map(w => `<article class="whisper-card"><span class="whisper-state">${esc(labels[w.status] ?? w.status)}</span><strong>${esc(w.personName ?? w.personId ?? 'Quien pase por el lugar')}</strong><p>${esc(w.note)}</p><button type="button" data-whisper-x="${esc(w.x)}" data-whisper-y="${esc(w.y)}">${esc(w.x)}, ${esc(w.y)} · ${esc(intents[w.intent] ?? w.intent)}</button></article>`).join('') || '<p class="drawer-note">Aún no hay susurros recibidos.</p>';
+  el('whisper-list').innerHTML = [...whispers].sort((a, b) => b.createdTick - a.createdTick).map(w => `<article class="whisper-card"><span class="whisper-state">${esc(labels[w.status] ?? w.status)}</span><strong>${esc(w.personName ?? w.personId ?? 'Quien pase por el lugar')}</strong><p>${esc(w.note)}</p><button type="button" data-whisper-x="${esc(w.x)}" data-whisper-y="${esc(w.y)}">${esc(w.x)}, ${esc(w.y)} · ${esc(intents[w.intent] ?? w.intent)}</button></article>`).join('') || '<p class="drawer-note">Aún no hay susurros recibidos.</p>';
 }
 function leyendaSustancias(vista: WorldView | null): string {
   const masas = new Map<number, number>();
@@ -1006,16 +1357,20 @@ function sincronizarMapa(): void {
 let leyendaAbierta: boolean | null = null;
 /** Escuchas del HUD fuera del shell (documento, `matchMedia`): viven lo que la sesión y se retiran en `stopClientUi`. */
 let hudChrome: AbortController | null = null;
+/** Abre o cierra el menú ≡ de la barra (móvil) y mantiene `aria-expanded` de su botón. */
+function setMenuMovil(open: boolean): void {
+  document.querySelector<HTMLElement>('.game-top')?.classList.toggle('is-menu-open', open);
+  el('hud-menu-toggle').setAttribute('aria-expanded', String(open));
+}
 /** V30: menú ≡ de la barra (móvil) y `aria-expanded` de Mapa. Nada de esto cambia qué se mide. */
 function wireHudChrome(): void {
   hudChrome?.abort(); hudChrome = new AbortController();
   const { signal } = hudChrome;
   const top = document.querySelector<HTMLElement>('.game-top'), toggle = el('hud-menu-toggle');
-  const setMenu = (open: boolean): void => { top?.classList.toggle('is-menu-open', open); toggle.setAttribute('aria-expanded', String(open)); };
-  toggle.addEventListener('click', () => setMenu(!top?.classList.contains('is-menu-open')));
-  el('game-actions').addEventListener('click', event => { if ((event.target as HTMLElement).closest('button')) setMenu(false); });
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && top?.classList.contains('is-menu-open')) { setMenu(false); toggle.focus(); } }, { signal });
-  el('landscape').addEventListener('pointerdown', () => setMenu(false));
+  toggle.addEventListener('click', () => setMenuMovil(!top?.classList.contains('is-menu-open')));
+  el('game-actions').addEventListener('click', event => { if ((event.target as HTMLElement).closest('button')) setMenuMovil(false); });
+  // Esc del menú ≡: lo resuelve `manejarEsc` (una sola pila, una capa por pulsación).
+  el('landscape').addEventListener('pointerdown', () => setMenuMovil(false));
   sincronizarMapa(); matchMedia('(max-width: 760px)').addEventListener('change', sincronizarMapa, { signal });
 }
 function toggleLayers(): void {
@@ -1075,8 +1430,10 @@ function wireClientUi(): void {
       if (response.status !== 201) throw new Error(response.status === 401 || response.status === 403 ? 'La sesión no permite enviar el susurro.' : 'El mundo no aceptó el susurro.');
       const result: unknown = await response.json();
       if (session !== uiSession) return;
-      if (!validWhisperResult(result)) { el('whisper-status').textContent = 'El mundo recibió el susurro, pero su confirmación llegó ilegible; míralo en la lista.'; void refreshWhispers(); return; }
-      recentWhispers = [...recentWhispers.filter(w => w.id !== result.whisper.id), result.whisper]; renderWhispers();
+      if (!validWhisperResult(result)) { el('whisper-status').textContent = 'El mundo recibió el susurro, pero su confirmación llegó ilegible; míralo en la lista.'; void refreshWhispers(true); return; }
+      // El conjunto de la última lectura GET y su paso (`whispersTick`) no se tocan: inyectar aquí el susurro del POST lo mostraría bajo una marca «leído en el paso X» que no lo incluye.
+      // Se pide una lectura completa y array + paso se reemplazan juntos cuando llegue.
+      void refreshWhispers(true);
       el('whisper-status').textContent = 'Susurro recibido por el mundo; escucharlo y actuar dependen de cada vida.';
     } catch (error) { if (session === uiSession) el('whisper-status').textContent = error instanceof Error && error.message.startsWith('El mundo') ? error.message : 'No se pudo confirmar el envío. Revisa los susurros antes de reintentar.'; }
     finally { if (session === uiSession) button.disabled = false; }
@@ -1255,15 +1612,21 @@ function selectInspectorTab(tab: typeof inspectorTab, resetScroll = true): void 
     const active = button.dataset.inspectorTab === tab;
     button.setAttribute('aria-selected', String(active)); button.tabIndex = active ? 0 : -1;
   }
-  for (const section of el('inhabitant-card').querySelectorAll<HTMLElement>('[role="tabpanel"]')) section.hidden = section.id !== `inspector-section-${tab}`;
+  // V34: con el Inspector maximizado las tres secciones (Ahora | Equipo | Historia) se ven a la vez, en 3 columnas;
+  // al contraer a `dock` vuelve la pestaña activa única.
+  const tresColumnas = !!notebook?.isMaximized() && notebook.top() === 'inspector';
+  el('inhabitant-card').dataset.columnas = tresColumnas ? '3' : '1';
+  for (const section of el('inhabitant-card').querySelectorAll<HTMLElement>('[role="tabpanel"]')) section.hidden = inspectorSeccionOculta(section.id.replace('inspector-section-', ''), tab, tresColumnas);
+  const anclas = document.getElementById('inspector-anclas'); if (anclas) anclas.hidden = !tresColumnas && tab !== 'story';
   if (resetScroll) el('inhabitant-card').scrollTop = 0;
   if (cambia && tab !== 'kit') detalleCinta.olvidarVista(); // Equipo conserva el PersonView exacto si tick e id coinciden
 }
 function toggleTasks(open: boolean): void {
-  el('task-palette').hidden = !open;
-  el('task-toggle').setAttribute('aria-expanded', String(open));
+  el('task-palette').hidden = !open || observerOnly;
+  const toggle = document.getElementById('task-toggle'); if (!toggle) return; // observación pura: no hay paleta de tareas
+  toggle.setAttribute('aria-expanded', String(open));
   el('task-label').textContent = open ? 'Cerrar tareas' : 'Dar una tarea';
-  el('task-toggle').classList.toggle('is-open', open);
+  toggle.classList.toggle('is-open', open);
 }
 /** Aristas de confianza para el mapa, con el color de la comunidad de cada otra persona (gris si no tiene). */
 function vinculosEnMapa(trust: PersonDetail['trust']): VinculoMapa[] {
@@ -1281,7 +1644,7 @@ function renderInspector(): void {
     ...world, sustancias: detalleCelda.sustancias ?? world.sustancias, blueprints: detalleCelda.blueprints ?? world.blueprints,
   } : world;
   if (selected.kind !== 'person') landscape?.setVinculos(null);
-  el('direct-toggle').hidden = selected.kind !== 'person';
+  const dirigir = document.getElementById('direct-toggle'); if (dirigir) dirigir.hidden = selected.kind !== 'person';
   el('inspector-tabs').hidden = selected.kind === 'tile';
   el('inspector-tab-kit').hidden = selected.kind !== 'person';
   if (selected.kind === 'animal') {
@@ -1318,7 +1681,7 @@ function renderInspector(): void {
       const estado = ausenteEstado(world, id, vistaGrabada() ? undefined : personaVivo.get(id));
       const cachedAbsent = personaDetails.get(id);
       if (!vistaGrabada() && (estado === 'comprobando' || (estado === 'fuera' && (!cachedAbsent || world.tick - cachedAbsent.tick >= PERSONA_REFRESCO)))) connection?.requestPersona(id);
-      el('person-controls').hidden = true; el('person-primary').hidden = true; el('direct-toggle').hidden = true;
+      el('person-controls').hidden = true; el('person-primary').hidden = true; { const dirigir = document.getElementById('direct-toggle'); if (dirigir) dirigir.hidden = true; }
       el('inspector-tabs').hidden = true;
       // S e I se llaman así en el mundo (createWorld); su botón ya lo dice aunque aún no se les haya visto.
       const name = legacy?.name ?? nombreConocido(id, world) ?? directorioVisible()?.people.find(entry => entry.id === id)?.name ?? (id === idDeRol('S', world) ? 'S' : id === idDeRol('I', world) ? 'I' : undefined);
@@ -1354,7 +1717,7 @@ function renderInspector(): void {
     const sections = inheritedAndLearned(persona ? { ...p, working: false, experiences: persona.experiences, trust: persona.trust } : { ...p, working: false }, world, persona?.recipeIds, persona ?? null, id => { const event = cronica.get(id) ?? world?.events.find(event => event.id === id); return event && event.tick <= currentTick ? event : undefined; }, visibleEvents, { repertorio: historical ? 'no-grabado' : 'cargando', ausencia: (dvr?.nivel ?? 0) >= 2 ? causaNivel(!!detallePersona) : 'no-grabado' });
     const color = /^#[\da-f]{3,8}$/i.test(p.color) ? p.color : '#a4805b';
     const agencia = agencyEnabled && !vistaGrabada() ? `<div class="agency-controls" data-agency-controls><span>${p.controlMode === undefined ? datoAusente(causaNivel(), 'El modo de control') : p.controlMode === 'directed' ? 'Dirigido ahora' : 'Autónomo ahora'}</span><button type="button" class="button secondary" data-agency="dirigir"${direccionBloqueada() ? ' disabled' : ''}>Dirigir</button><button type="button" class="button secondary" data-agency="auto"${direccionBloqueada() ? ' disabled' : ''}>Devolver autonomía</button></div>` : '';
-    replacePersonCard(`${linea}${agencia}<section id="inspector-section-now" role="tabpanel" aria-labelledby="inspector-tab-now"><div class="game-person-heading"><div class="pixel-portrait ${p.role === 'I' ? 'portrait-i' : ''}" style="--person-color:${color}" aria-hidden="true"><span class="pixel-body"></span></div><div><strong>${esc(p.specialty ? enClaro(p.specialty, {}, 'especialidad') : 'Su camino está tomando forma')}</strong><span class="agency-state ${p.controlMode === 'directed' ? 'is-directed' : ''}">${p.controlMode === 'directed' ? 'Siguiendo una orden' : p.controlMode === 'auto' ? 'Actuando por su cuenta' : datoAusente(causaNivel(!!detallePersona), 'Modo de control')}</span></div></div><p class="game-current-action">${actions[p.action]} <span>· ${esc(p.x)}, ${esc(p.y)}</span></p><p class="game-reason">${esc(enClaro(p.reason, { world }))}</p>${necesidadesPersona(p)}${renderPersonTelemetry(p)}${destinationLink(p)}${sections.now}</section><section id="inspector-section-kit" role="tabpanel" aria-labelledby="inspector-tab-kit"><h3 class="section-title">Lo que lleva y sabe hacer</h3>${fichaMateriales(p, causaNivel(!!detallePersona))}${personBlueprint(p, world) ? `<details class="person-detail" data-detail="blueprint"><summary>Proyecto que sabe construir</summary>${blueprintCard(personBlueprint(p, world)!, world)}</details>` : ''}${sections.kit}</section><section id="inspector-section-story" role="tabpanel" aria-labelledby="inspector-tab-story"><h3 class="section-title">Una vida entre otras</h3>${sections.story}${recentEvidence(world, p.id, visibleEvents)}${p.recentMemory ? `<details class="person-detail memory-detail" data-detail="memory"><summary>Algo que lleva consigo</summary><p>${esc(source ? p.recentMemory : enClaro(p.recentMemory, { world }))}</p><small>${source === 'sample' ? 'RECUERDO DE PRUEBA · NO ES BIOGRAFÍA' : source === 'approved' ? 'RECUERDO APROBADO' : 'EXPERIENCIA DEL MUNDO SIMULADO'}</small></details>` : ''}</section>`);
+    replacePersonCard(`${linea}${agencia}<section id="inspector-section-now" role="tabpanel" aria-labelledby="inspector-tab-now"><div class="game-person-heading"><div class="pixel-portrait ${p.role === 'I' ? 'portrait-i' : ''}" style="--person-color:${color}" aria-hidden="true"><span class="pixel-body"></span></div><div><strong>${esc(p.specialty ? enClaro(p.specialty, {}, 'especialidad') : 'Su camino está tomando forma')}</strong><span class="agency-state ${p.controlMode === 'directed' ? 'is-directed' : ''}">${p.controlMode === 'directed' ? 'Siguiendo una orden' : p.controlMode === 'auto' ? 'Actuando por su cuenta' : datoAusente(causaNivel(!!detallePersona), 'Modo de control')}</span></div></div><p class="game-current-action">${actions[p.action]} <span>· ${esc(p.x)}, ${esc(p.y)}</span></p><p class="game-reason">${esc(enClaro(p.reason, { world }))}</p>${necesidadesPersona(p)}${renderPersonTelemetry(p)}${destinationLink(p)}${sections.now}</section><section id="inspector-section-kit" role="tabpanel" aria-labelledby="inspector-tab-kit"><h3 class="section-title">Lo que lleva y sabe hacer</h3>${personBlueprint(p, world) ? `<details class="person-detail" data-detail="blueprint"><summary>Proyecto que sabe construir</summary>${blueprintCard(personBlueprint(p, world)!, world)}</details>` : ''}${sections.kit}</section><section id="inspector-section-story" role="tabpanel" aria-labelledby="inspector-tab-story"><h3 class="section-title">Una vida entre otras</h3>${sections.story}${recentEvidence(world, p.id, visibleEvents)}${p.recentMemory ? `<details class="person-detail memory-detail" data-detail="memory"><summary>Algo que lleva consigo</summary><p>${esc(source ? p.recentMemory : enClaro(p.recentMemory, { world }))}</p><small>${source === 'sample' ? 'RECUERDO DE PRUEBA · NO ES BIOGRAFÍA' : source === 'approved' ? 'RECUERDO APROBADO' : 'EXPERIENCIA DEL MUNDO SIMULADO'}</small></details>` : ''}</section>`);
   } else {
     const position = selected;
     const tile = detalleCelda?.tesela ?? world.tiles.find(t => t.x === position.x && t.y === position.y); el('person-controls').hidden = true; el('person-primary').hidden = true;
@@ -1380,10 +1743,12 @@ function renderInspector(): void {
 function renderControls(): void {
   syncPickingMode();
   const selection = selected;
-  if (!document.getElementById('direct-toggle')) return; const blocked = direccionBloqueada();
+  if (!document.getElementById('follow-toggle')) return; const blocked = direccionBloqueada();
   if (blocked && esHistoria()) { control = 'inspect'; syncPickingMode(); }
-  el<HTMLButtonElement>('direct-toggle').disabled = blocked; el('direct-toggle').setAttribute('aria-pressed', String(control === 'direct')); el('follow-toggle').setAttribute('aria-pressed', String(following));
-  el<HTMLButtonElement>('task-toggle').disabled = blocked;
+  const dirigir = document.getElementById('direct-toggle') as HTMLButtonElement | null, tareas = document.getElementById('task-toggle') as HTMLButtonElement | null;
+  if (dirigir) { dirigir.disabled = blocked; dirigir.setAttribute('aria-pressed', String(control === 'direct')); }
+  el('follow-toggle').setAttribute('aria-pressed', String(following));
+  if (tareas) tareas.disabled = blocked;
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-order], [data-agency]')) button.disabled = blocked;
   el('mode-indicator').hidden = control !== 'direct' && !following; el('mode-indicator').textContent = control === 'direct' ? `Dirigir a ${person()?.name ?? ''}: toca un destino · WASD mueve una casilla · Esc sale` : `Siguiendo a ${selected.kind === 'animal' ? (world?.animals?.find(a=>a.id===(selection.kind==='animal'?selection.id:'')) ? speciesNames[world.animals.find(a=>a.id===(selection.kind==='animal'?selection.id:''))!.species] : 'un animal') : person()?.name ?? ''} · arrastra para liberar la cámara`;
   el('control-help').textContent = observerOnly ? OBSERVER_NOTE : esHistoria() ? 'Estás viendo un fotograma guardado.' : pending ? 'Esperando confirmación del mundo.' : world?.paused ? 'Mundo en pausa · las tareas esperan.' : status !== 'live' ? 'Sin conexión para dar tareas.' : control === 'direct' ? 'Toca un destino · WASD camina · Esc sale.' : 'Una tarea cambia su actividad. Sus necesidades siguen contando.';
@@ -1438,8 +1803,8 @@ function renderJournal(): void {
 }
 
 function selectStatsTab(tab: typeof statsTab): void {
-  if (tab !== statsTab) el('stats-content').scrollTop = 0;
-  statsTab = tab;
+  if (tab !== statsTab) reiniciarScrollMundo();
+  statsTab = tab; el('stats-content').dataset.statsTab = tab; // contrato de maquetación del modo consola (hud.css)
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-stats]')) { const active = button.dataset.stats === tab; button.setAttribute('aria-selected', String(active)); button.tabIndex = active ? 0 : -1; }
   el('stats-content').setAttribute('aria-labelledby', `stats-tab-${tab}`); renderStats();
 }
@@ -1467,18 +1832,12 @@ function populationWindow(points: { tick: number; value: number }[]): string {
   const days = (last - first) / 2400;
   return `<p class="stats-note stats-scope-note" data-population-window>Ventana recibida: pasos ${number(first)}–${number(last)} · ${number(days, 2)} días simulados entre muestras (${samples.length} ${samples.length === 1 ? 'muestra' : 'muestras'}). La curva incluye S/I y vecinos; no es un registro completo de nacimientos y muertes.</p>`;
 }
-/** Rendimiento del estado recibido y medidas de la conexión. */
-function serverPerformance(runtime: WorldView['performance']): string {
-  if (!runtime) {
-    const aviso = vistaGrabada() ? 'Este fotograma no contiene medidas de rendimiento.' : 'El servidor todavía no envió sus medidas de rendimiento.';
-    return `<section class="stats-section"><h3>Servidor · CPU y persistencia</h3><p class="stats-empty">${aviso}</p></section>`;
-  }
-  const pace = ritmo(runtime.tickHz, runtime.tickHzObjetivo);
-  const p95Card = `<article class="stat-card" data-p95><span>Paso p95</span><strong>${esc(number(runtime.p95StepMs, 2))} ms</strong><small>Ventana medida por el servidor</small></article>`;
-  const paceCard = pace ? `<article class="stat-card" data-rhythm><span>Ritmo real</span><strong>${esc(pace.pasosPorSegundo)}</strong><small>Un día del mundo dura ~${esc(pace.diaDura)}.${pace.lento && runtime.tickHzObjetivo ? ` Más lento de lo pedido (${esc(number(runtime.tickHzObjetivo, 1))} pasos/s).` : ''}</small></article>` : statCard('Ritmo real', '—', 'Aún sin pasos medidos');
-  const received = vistaGrabada() ? undefined : connection?.reception();
-  const receivedCard = received ? statCard('Recibido por este navegador', `≈ ${number(received.meanBytes / 1024, 0)} KiB`, `Por actualización (media de las últimas)${received.perSecond ? ` · ${number(received.perSecond, 1)} actualizaciones/s` : ''}. Tamaño del JSON recibido, sin cabeceras.`) : statCard('Recibido por este navegador', '—', 'Aún no llegó ninguna actualización por la conexión en vivo.');
-  return `<section class="stats-section"><div class="stats-section-heading"><h3>Servidor · CPU y persistencia</h3><span>Mediciones reales</span></div><p class="stats-note">Duración del trabajo y memoria del proceso. No representan el porcentaje de uso total de la CPU.</p><div class="stats-grid">${p95Card}${paceCard}${statCard('Paso de simulación', `${number(runtime.stepMs, 2)} ms`, 'Último paso')}${statCard('Guardado', `${number(runtime.saveMs, 2)} ms`, 'Persistencia')}${statCard('Proyección', `${number(runtime.projectionMs, 2)} ms`, 'Preparación de una vista')}${statCard('Memoria del proceso', `${number(runtime.processRssMiB, 1)} MiB`, 'RSS del servidor')}${statCard('Instantánea guardada en disco', `${number(runtime.snapshotBytes / 1024, 1)} KiB`, 'Tamaño del último guardado del mundo')}${vistaGrabada() ? '' : receivedCard}</div></section>${seccionFases(runtime)}`;
+/** Tarjeta de lo que este navegador recibe por la conexión en vivo (ritmo de actualizaciones, no pasos del mundo). */
+function recibidoPorNavegador(): string {
+  if (vistaGrabada()) return '';
+  const received = connection?.reception();
+  return received ? statCard('Recibido por este navegador', `≈ ${number(received.meanBytes / 1024, 0)} KiB`, `Por actualización (media de las últimas)${received.perSecond ? ` · ${number(received.perSecond, 1)} actualizaciones/s` : ''}. Tamaño del JSON recibido, sin cabeceras.`)
+    : ''; // sin muestra real no hay tarjeta: ni «—» ni un cero
 }
 /**
  * V24: el panel de estadísticas solo se rehace si está abierto y algo cambió. Lo que cambia con cada paso del mundo
@@ -1487,12 +1846,16 @@ function serverPerformance(runtime: WorldView['performance']): string {
  */
 const STATS_TICK_MS = 1000;
 let statsRenderedAt = -Infinity, statsTrailing: ReturnType<typeof setTimeout> | null = null;
+/** La lectura viva de `projectionMs`, si sigue valiendo (Borde vivo con la cinta y no más vieja que dos sondeos). */
+const proyeccionVigente = (): { ms: number; en: number } | null => proyeccionDeLecturaViva() && proyeccionViva && Date.now() - proyeccionViva.en < PROYECCION_VIGENCIA_MS ? proyeccionViva : null;
+/** La Proyección tal como se dibuja (`<0,1 ms`, `0,57 ms`): la firma de Rendimiento cambia exactamente cuando cambia el texto. */
+const proyeccionFirma = (): string => { const v = proyeccionVigente(); return v ? proyeccionTexto(v.ms) : ''; };
 function renderStats(): void {
   const panel = document.getElementById('stats-content'); if (!panel || el('stats-drawer').hidden) return;
   const oficios = statsTab === 'technology' ? `${tapeStartup}|${world?.originX ?? 0}:${world?.originY ?? 0}:${world?.width ?? 0}:${world?.height ?? 0}` : '';
-  const structure = `${statsTab}|${directorioVisible()?.tick ?? -1}|${esHistoria()}|${status}|${world?.paused ? 1 : 0}|${focusedRecipe ?? ''}|${focusedCommunity ?? ''}|${recipeDetails.size}|${dvr?.nivel ?? ''}|${oficios}`;
+  const structure = `${statsTab}|${directorioVisible()?.tick ?? -1}|${esHistoria()}|${status}|${world?.paused ? 1 : 0}|${focusedRecipe ?? ''}|${focusedCommunity ?? ''}|${recipeDetails.size}|${focusedRecipe !== null && recetasPendientes.has(focusedRecipe) ? 1 : 0}|${dvr?.nivel ?? ''}|${oficios}`;
   // Lo que cambia sin un paso nuevo (telemetría del motor, fichas y selección del grafo) entra en la parte que se refresca a 1 Hz.
-  const vivo = statsTab === 'performance' ? motorVersion : statsTab === 'communities' ? `${personaDetails.size}|${activePersonId}|${selected.kind}` : '';
+  const vivo = statsTab === 'performance' ? `${motorVersion}|${firmaCinta(dvr?.almacen, dvr?.estado)}|${proyeccionFirma()}` : statsTab === 'life' ? `${whispersRev}|${whispersCargados}` : statsTab === 'communities' ? `${personaDetails.size}|${activePersonId}|${selected.kind}` : '';
   const sig = `${structure}#${world?.tick ?? -1}|${world?.sequence ?? -1}|${vistaRevision}|${vivo}`;
   if (sig === statsSignature) return;
   const now = performance.now();
@@ -1511,11 +1874,14 @@ function renderStats(): void {
     if (tapeStartup === 'loading') tecnica = '<p class="stats-note" role="status">Cargando los datos de Oficios…</p>' + (tecnica ?? '');
     if (tapeStartup === 'unavailable') tecnica = '<button type="button" class="button" data-reintentar-cinta>Reintentar la cinta</button>' + (tecnica ?? '');
   }
+  if (statsTab === 'life' && !whispersCargados && !whispersBusy && Date.now() - whispersIntentoEn > 5000) void refreshWhispers(); // /api/world no proyecta los mensajes divinos
   renderStatsContent(tecnica);
+  if (statsTab === 'performance') { pintarPanelSalud(); sincronizarSondeoCinta(); } // «hace X s» envejece con el reloj, no con los datos; abrir Rendimiento lee la meta
   // Estadísticas profundas de Mundo (mundo-dashboard.ts): lectura pura de lo recibido; un fallo suyo no tumba el panel.
-  try { deepStats.innerHTML = world ? renderMundoDeepStats(world, statsTab, directorioVisible(), dvr?.nivel ?? null) : ''; } catch { deepStats.innerHTML = '<p class="stats-note">Las estadísticas ampliadas no están disponibles ahora.</p>'; }
+  try { deepStats.innerHTML = world ? renderMundoDeepStats(world, statsTab, directorioVisible(), dvr?.nivel ?? null, extrasMundo()) : ''; } catch { deepStats.innerHTML = '<p class="stats-note">Las estadísticas ampliadas no están disponibles ahora.</p>'; }
   el('stats-content').append(deepStats);
   restore();
+  panel.dataset.statsTab = statsTab; actualizarAnclas();
 }
 /** Fichas recibidas con su confianza: las aristas que este navegador conoce. */
 function fichasConConfianza(): { id: string; trust: PersonDetail['trust'] }[] {
@@ -1550,14 +1916,21 @@ function renderStatsContent(tecnica: string | null): void {
   const origen = dvr?.enabled
     ? (dvr.nivel ?? 0) > 0 ? 'Grabación resumida' : 'Grabación detallada'
     : status === 'live' && !world.paused ? 'Estado recibido del servidor' : 'Último estado recibido';
-  const stamp = `<div class="stats-scope"><span class="scope-dot"></span><span>${origen} · paso ${number(world.tick)}</span></div>`;
+  const fotograma = dvr?.enabled ? {
+    camara: dvr.camaraFotograma, nivel: dvr.nivel, epoca: dvr.epocaFotograma,
+  } : null;
+  const alcance = fotograma ? ` data-fotograma="${esc(JSON.stringify(fotograma))}"` : '';
+  const stamp = `<div class="stats-scope"${alcance}><span class="scope-dot"></span><span>${origen} · paso ${number(world.tick)}</span></div>`;
   if (statsTab === 'technology') {
-    // V26: los bloques por alcance conviven con el catálogo legado — ninguno oculta al otro, y «Pedir los pasos» sigue vivo.
-    const listed = world.technology?.recipes.slice(-20).some(recipe=>recipe.id===focusedRecipe) ?? false;
-    const targeted = listed ? undefined : (focusedRecipe ? recipeDetails.get(focusedRecipe) : null) ?? world.technology?.recipes.find(recipe=>recipe.id===focusedRecipe);
-    const missing = focusedRecipe && recipeDetails.get(focusedRecipe) === null ? `<p class="stats-note">Los pasos de ${esc(focusedRecipe)} no están disponibles en este mundo ahora.</p>` : '';
-    panel.innerHTML = stamp + (tecnica ?? '') + missing + (targeted ? recipeCard(targeted, world.technology) : '')
-      + renderChemistryTelemetry(world.chemistry) + technologyPane(world.technology, world.organization, recipeDetails, world.stats, world.performance?.conducta);
+    // V34: sin el cuaderno legado de procedimientos, la receta enfocada desde una ficha se muestra siempre aquí, y «Pedir los pasos» sigue vivo.
+    const targeted = (focusedRecipe ? recipeDetails.get(focusedRecipe) : null) ?? world.technology?.recipes.find(recipe=>recipe.id===focusedRecipe);
+    const sinPasos = focusedRecipe !== null && recipeDetails.get(focusedRecipe) === null;
+    // «Pedir los pasos» solo se ofrece si pulsarlo puede hacer algo: en Historia no se consulta, tras un `null` no hay nada que pedir y una consulta en vuelo no se repite.
+    const consulta: ConsultaPasos = esHistoria() ? 'historia' : sinPasos ? 'no-disponible' : focusedRecipe !== null && targeted && !('program' in targeted) && recetasPendientes.has(focusedRecipe) ? 'pendiente' : 'disponible';
+    const missing = sinPasos && !targeted ? `<p class="stats-note">Los pasos de ${esc(focusedRecipe!)} no están disponibles en este mundo ahora.</p>` : '';
+    // V34: Oficios se construye solo con lo que V23 mide (`tecnicaMundo`, fichas de cámara, reacciones, actividad). El catálogo
+    // `technology.dynamics`, la química algebraica y la organización heredadas ya no existen en el mundo y salieron de aquí.
+    panel.innerHTML = stamp + (tecnica ?? '') + missing + (targeted ? recipeCard(targeted, world.technology, targeted.id === focusedRecipe ? consulta : esHistoria() ? 'historia' : 'disponible') : '');
     return;
   }
   if (statsTab === 'materia') {
@@ -1570,8 +1943,18 @@ function renderStatsContent(tecnica: string | null): void {
     // V24-1C: el retraso real de la cinta (`vistaMotorActual`): en Historia dice «días atrás», no «en vivo»,
     // y las fases salen del paso recibido (antes `undefined` dejaba 0 barras en `[data-fase]`).
     const motor = vistaMotorActual();
-    const monitor = sessionFlags.archiveMode ? '' : '<h3 class="detail-subtitle">Motor del servidor en vivo</h3>' + renderPanelMotor(motor, luzMotor(motor, saltadosAntes));
-    panel.innerHTML = `${monitor}${stamp}${serverPerformance(runtime)}`+`<section class="stats-section"><div class="stats-section-heading"><h3>Este navegador · gráficos</h3><span>${esc(graphics?.backend === 'canvas2d-cached' ? 'Canvas2D con caché' : graphics?.backend === 'webgl2' ? 'WebGL2' : 'Esperando diagnóstico')}</span></div>${graphics ? `<div class="gpu-state"><span>${icon.layers}</span><div><strong>${esc(gpuLabels[graphics.gpuStatus ?? ''] ?? graphics.gpuStatus ?? 'Estado gráfico sin informar')}</strong><p>${esc(graphics.gpuLabel ?? 'El navegador no informó un nombre de dispositivo.')}</p></div></div><div class="stats-grid">${statCard('Dibujo', `${number(graphics.fps, 1)} FPS`, 'Frecuencia observada en esta pestaña')}${statCard('CPU por cuadro', `${number(graphics.frameMs, 2)} ms`, 'Preparación y envío del dibujo')}${statCard('Casillas visibles', number(graphics.visibleTiles), 'Trabajo de esta cámara')}${statCard('Animales visibles', number(graphics.visibleAnimals), 'Cuerpos dibujados en esta cámara')}${statCard('Construcciones visibles', number(graphics.visibleStructures), 'Componentes de estructuras')}${statCard('Composiciones', number(graphics.drawCalls), 'Sprites y texturas, no todas las operaciones')}${statCard('Caché gráfico', `${number(graphics.cacheBytes === undefined ? undefined : graphics.cacheBytes / 1048576, 2)} MiB`, `${number(graphics.cacheEntries)} entradas · ${number(graphics.cacheBuilds)} construcciones`)}</div>` : '<p class="stats-empty">Todavía no hay diagnóstico del renderizador. No se puede afirmar que la GPU esté activa.</p>'}<p class="stats-note">La CPU del servidor decide lo que ocurre; los gráficos de esta pestaña dibujan el estado recibido. Los tiempos de dibujo no miden la ocupación de la GPU. Cerrar la pestaña no detiene el mundo.</p></section>`;
+    const enVivo = !sessionFlags.archiveMode, luz = luzMotor(motor, saltadosAntes);
+    const recibido = recibidoPorNavegador();
+    // El arranque trae un 0 FPS que no es una medida: hasta la primera ventana medida no se pinta ni «0 FPS» ni «0 ms».
+    const medidoElDibujo = !!graphics && typeof graphics.fps === 'number' && Number.isFinite(graphics.fps) && graphics.fps > 0;
+    const msDibujo = graphics?.frameMs;
+    const navegador = `<section class="stats-section" data-navegador><div class="stats-section-heading"><h3>Este navegador · gráficos</h3><span>${esc(graphics?.backend === 'canvas2d-cached' ? 'Canvas2D con caché' : graphics?.backend === 'webgl2' ? 'WebGL2' : 'Esperando diagnóstico')}</span></div>${graphics ? `<div class="gpu-state"><span>${icon.layers}</span><div><strong>${esc(gpuLabels[graphics.gpuStatus ?? ''] ?? graphics.gpuStatus ?? 'Estado gráfico sin informar')}</strong><p>${esc(graphics.gpuLabel ?? 'El navegador no informó un nombre de dispositivo.')}</p></div></div><div class="stats-grid">${medidoElDibujo ? `${statCard('Dibujo', `${number(graphics.fps, 1)} FPS`, 'Frecuencia observada en esta pestaña')}${typeof msDibujo === 'number' && Number.isFinite(msDibujo) && msDibujo > 0 ? statCard('CPU por cuadro', cifraConResolucion(msDibujo, 2, 'ms'), 'Preparación y envío del dibujo') : ''}` : '<p class="stats-note" data-dibujo-midiendo>Midiendo el dibujo: la primera ventana de medida aún no se cerró.</p>'}${statCard('Casillas visibles', number(graphics.visibleTiles), 'Trabajo de esta cámara')}${statCard('Animales visibles', number(graphics.visibleAnimals), 'Cuerpos dibujados en esta cámara')}${statCard('Construcciones visibles', number(graphics.visibleStructures), 'Componentes de estructuras')}${statCard('Composiciones', number(graphics.drawCalls), 'Sprites y texturas, no todas las operaciones')}${statCard('Caché gráfico', `${number(graphics.cacheBytes === undefined ? undefined : graphics.cacheBytes / 1048576, 2)} MiB`, `${number(graphics.cacheEntries)} entradas · ${number(graphics.cacheBuilds)} construcciones`)}</div>` : '<p class="stats-empty">Todavía no hay diagnóstico del renderizador. No se puede afirmar que la GPU esté activa.</p>'}${recibido ? `<div class="stats-grid">${recibido}</div>` : ''}<p class="stats-note">La CPU del servidor decide lo que ocurre; los gráficos de esta pestaña dibujan el estado recibido. Los tiempos de dibujo no miden la ocupación de la GPU. Cerrar la pestaña no detiene el mundo.</p></section>`;
+    // V34: tres columnas (Modo Consola): ritmo y fases · hilos, dueños y GPU nativa · cinta y navegador. «Salud del servidor» es la franja de arriba.
+    // Con la cinta en Borde vivo el fotograma trae la proyección de cuando se grabó: se muestra la de una lectura actual (o ninguna).
+    const viva = proyeccionVigente();
+    const proyeccion = proyeccionDeLecturaViva() ? (viva ? { ms: viva.ms, origen: 'vivo' as const } : null) : undefined;
+    panel.innerHTML = renderRendimiento({ enVivo, sello: stamp, motor, luz, runtime, grabada: vistaGrabada(), proyeccion, navegador,
+      cinta: seccionCinta(!!dvr?.enabled, dvr?.estado ?? 'ok', dvr?.almacen) });
     return;
   }
   if (statsTab === 'communities') {
@@ -1594,7 +1977,7 @@ function renderStatsContent(tecnica: string | null): void {
       const members = nombrados.nombrados.map(id => personLink(world!,id));
       const hidden = total - community.members.length;
       const dominante = ejeDominante(community.culture);
-      return `<article class="community-card" data-community-card="${esc(community.id)}" tabindex="-1"><header><span class="community-swatch" style="background:${color}" aria-hidden="true"></span><div><h3>${esc(community.name)}</h3><p>${number(total)} habitantes · desde el paso ${community.formedAt}</p></div></header><p class="community-members">${members.join(' ')}${nombrados.restantesEnVista > 0 ? `<span class="community-members-more">y ${number(nombrados.restantesEnVista)} más en esta vista</span>` : ''}${hidden > 0 ? `<span class="community-members-more">y ${number(hidden)} más fuera de esta vista</span>` : ''}</p><div class="community-counts"><span><strong>${number(community.cooperation)}</strong> cooperaciones</span><span><strong>${number(community.disputes)}</strong> desacuerdos</span><button class="entity-link" data-place-x="${esc(community.x)}" data-place-y="${esc(community.y)}">Ver lugar ${icon.arrow}</button></div>${ejesCultura(community.culture).map(eje => eje.valor === null ? '' : meter(eje.etiqueta, eje.valor)).join('')}${dominante ? `<p class="stats-note" data-community-dominant>Su eje más alto: <strong>${esc(dominante.etiqueta)} (${esc(percentage(dominante.valor!))})</strong>. ${esc(dominante.lectura)}</p>` : ''}</article>`;
+      return `<article class="community-card" data-community-card="${esc(community.id)}" tabindex="-1"><header><span class="community-swatch" style="background:${color}" aria-hidden="true"></span><div><h3>${esc(community.name)}</h3><p>${number(total)} habitantes · desde el paso ${community.formedAt}</p></div></header><p class="community-members">${members.join(' ')}${nombrados.restantesEnVista > 0 ? `<span class="community-members-more">y ${number(nombrados.restantesEnVista)} más en esta vista</span>` : ''}${hidden > 0 ? `<span class="community-members-more">y ${number(hidden)} más fuera de esta vista</span>` : ''}</p><div class="community-counts"><span><strong>${number(community.cooperation)}</strong> cooperaciones</span><span><strong>${number(community.disputes)}</strong> desacuerdos</span><button class="entity-link" data-place-x="${esc(community.x)}" data-place-y="${esc(community.y)}">Ver lugar ${icon.arrow}</button></div>${ejesCultura(community.culture).map(eje => eje.valor === null ? '' : meter(eje.etiqueta, eje.valor)).join('')}${dominante ? `<p class="stats-note" data-community-dominant>Su eje más alto: <strong>${esc(dominante.etiqueta)} (${porcentajeMarcado(dominante.valor!)})</strong>. ${esc(dominante.lectura)}</p>` : ''}</article>`;
     }).join('') : '<div class="stats-empty illustrated-empty">Todavía no se ha formado una comunidad. Los encuentros y las acciones locales pueden dejar costumbres compartidas.</div>'}`;
     return;
   }
@@ -1608,7 +1991,7 @@ function renderStatsContent(tecnica: string | null): void {
   if (statsTab === 'land') {
     const featureNames: Record<string, string> = { tree: 'Árboles', pine: 'Pinos', palm: 'Palmeras', cactus: 'Cactus', reeds: 'Juncos', berries: 'Bayas', flowers: 'Flores', rock: 'Rocas', clay: 'Arcilla', stump: 'Tocones', spring: 'Manantiales', pool: 'Pozas', none: 'Sin elemento destacado' };
     const species = speciesPlural;
-    panel.innerHTML = `${stamp}${scope}${renderLandTelemetry(world, dvr?.nivel ?? null)}${seccionTerritorio(world)}<div class="stats-grid">${statCard('Regiones activas', number(world.activeChunks), 'Cerca de los habitantes')}${statCard('Casillas activas', number(runtime?.activeTiles), 'Terreno en actividad')}${statCard('Agua dulce', number(stats.freshWater, 1), 'Unidades del modelo')}${statCard('Cultivos', number(stats.cultivatedTiles), 'Casillas cultivadas')}${statCard('Senderos', number(stats.trailTiles), 'Casillas con huellas')}${statCard('Madera y piedra', `${number(stats.materials.wood)} / ${number(stats.materials.stone)}`, 'Inventarios de habitantes')}</div><div class="stats-two-columns"><section class="stats-section"><div class="stats-section-heading"><h3>Biomas activos</h3><span>Casillas</span></div>${distribution(stats.biomes, biomes, '')}</section><section class="stats-section"><div class="stats-section-heading"><h3>Vida animal</h3><span>Individuos en regiones activas</span></div>${distribution(stats.wildlife, species, '')}<p class="stats-note">El censo cuenta cuerpos individuales. La caza, la depredación, el agua y las plantas influyen en su supervivencia.</p></section></div><section class="stats-section"><div class="stats-section-heading"><h3>Elementos del paisaje</h3><span>Casillas activas</span></div>${distribution(stats.features, featureNames, '')}</section>${lifeDynamics()}${inventionStats()}${world.structures?.length ? `<section class="stats-section"><h3 class="section-title">Construcciones en esta vista</h3>${world.structures.slice(0,24).map(structure=>`<button class="structure-link entity-link" data-place-x="${esc(structure.x)}" data-place-y="${esc(structure.y)}"><span>${esc(structure.name)}<small>${esc(structure.x)}, ${esc(structure.y)} · estado ${percentage(structure.condition)}</small></span>${icon.arrow}</button>`).join('')}</section>` : ''}`;
+    panel.innerHTML = `${stamp}${scope}${renderLandTelemetry(world, dvr?.nivel ?? null)}${seccionTerritorio(world)}<div class="stats-grid">${statCard('Regiones activas', number(world.activeChunks), 'Cerca de los habitantes')}${statCard('Casillas activas', number(runtime?.activeTiles), 'Terreno en actividad')}${statCard('Agua dulce', number(stats.freshWater, 1), 'Unidades del modelo')}${statCard('Cultivos', number(stats.cultivatedTiles), 'Casillas cultivadas')}${statCard('Senderos', number(stats.trailTiles), 'Casillas con huellas')}${statCard('Madera y piedra', `${number(stats.materials.wood)} / ${number(stats.materials.stone)}`, 'Inventarios de habitantes')}</div><div class="stats-two-columns"><section class="stats-section"><div class="stats-section-heading"><h3>Biomas activos</h3><span>Casillas</span></div>${distribution(stats.biomes, biomes, '')}</section><section class="stats-section"><div class="stats-section-heading"><h3>Vida animal</h3><span>Individuos en regiones activas</span></div>${distribution(stats.wildlife, species, '')}<p class="stats-note">El censo cuenta cuerpos individuales. La caza, la depredación, el agua y las plantas influyen en su supervivencia.</p></section></div><section class="stats-section"><div class="stats-section-heading"><h3>Elementos del paisaje</h3><span>Casillas activas</span></div>${distribution(stats.features, featureNames, '')}</section>${lifeDynamics()}${inventionStats()}${world.structures?.length ? `<section class="stats-section"><h3 class="section-title">Construcciones en esta vista</h3>${world.structures.slice(0,24).map(structure=>`<button class="structure-link entity-link" data-place-x="${esc(structure.x)}" data-place-y="${esc(structure.y)}"><span>${esc(structure.name)}<small>${esc(structure.x)}, ${esc(structure.y)} · estado ${porcentajeMarcado(structure.condition)}</small></span>${icon.arrow}</button>`).join('')}</section>` : ''}`;
     return;
   }
   const history = stats.history ?? [];
@@ -1616,7 +1999,7 @@ function renderStatsContent(tecnica: string | null): void {
   // M7: cooperación por tipo (identidad de society.ts), comida compartida, graneros y desacuerdos con quién cedió.
   const visibles = evidenciaVisible(world.tick).events;
   const accumulated = `${seccionJuntos(world, visibles)}${seccionDesacuerdos(world, visibles)}`;
-  panel.innerHTML = `${stamp}${demographicSummary(world)}${vidasQueTerminaron(world)}${renderLifeTelemetry(stats)}<div class="stats-grid">${statCard('Energía media', percentage(stats.meanEnergy), 'Estado corporal, no afecto')}${statCard('Hambre media', percentage(stats.meanHunger), 'Necesidad de alimento')}${statCard('Sed media', percentage(stats.meanThirst), 'Necesidad de agua')}${statCard('Cansancio medio', percentage(stats.meanFatigue), 'Necesidad de descanso')}</div>${recentEvidence(world, undefined, visibles)}${populationWindow(history.map(p => ({ tick: p.tick, value: p.population })))}<div class="stats-chart-grid">${sparkline(history.map(p => ({ tick: p.tick, value: p.population })), 'Población · ventana recibida', 'habitantes')}${sparkline(history.map(p => ({ tick: p.tick, value: p.energy * 100 })), 'Energía media', '% media', [0, 100])}</div>${seccionNacimientos(world)}<section class="stats-section"><div class="stats-section-heading"><h3>Qué están haciendo</h3><span>Todo el mundo, ahora</span></div>${distribution(stats.actions, actionLabels, '')}${notaAcercamientos(world)}</section><div class="stats-two-columns"><section class="stats-section"><div class="stats-section-heading"><h3>Generaciones</h3><span>${generacionMaxima(world) !== null ? `La más alta viva: G${generacionMaxima(world)}` : 'Habitantes'}</span></div>${distribution(stats.generations, Object.fromEntries(Object.keys(stats.generations).map(key => [key, `Generación ${key}`])), '')}</section><section class="stats-section"><div class="stats-section-heading"><h3>Historia que se acumula</h3></div><div class="stats-facts"><span>Regiones descubiertas<strong>${number(world.discoveredChunks)}</strong></span><span>Asentamientos construidos<strong>${number(world.settlementCount)}</strong></span><span>Animales cazados<strong>${number(stats.totals.hunts)}</strong></span><span>Acciones de cultivo<strong>${number(stats.totals.cultivations)}</strong></span></div></section></div>${accumulated}${scope}`;
+  panel.innerHTML = `${stamp}${demographicSummary(world)}${vidasQueTerminaron(world)}${renderLifeTelemetry(stats)}<div class="stats-grid">${statCard('Energía media', porcentajeConResolucion(stats.meanEnergy), 'Estado corporal, no afecto', '', stats.meanEnergy === 0)}${statCard('Hambre media', porcentajeConResolucion(stats.meanHunger), 'Necesidad de alimento', '', stats.meanHunger === 0)}${statCard('Sed media', porcentajeConResolucion(stats.meanThirst), 'Necesidad de agua', '', stats.meanThirst === 0)}${statCard('Cansancio medio', porcentajeConResolucion(stats.meanFatigue), 'Necesidad de descanso', '', stats.meanFatigue === 0)}</div>${recentEvidence(world, undefined, visibles)}${populationWindow(history.map(p => ({ tick: p.tick, value: p.population })))}<div class="stats-chart-grid">${sparkline(history.map(p => ({ tick: p.tick, value: p.population })), 'Población · ventana recibida', 'habitantes')}${sparkline(history.map(p => ({ tick: p.tick, value: p.energy * 100 })), 'Energía media', '% media', [0, 100])}</div>${seccionNacimientos(world)}<section class="stats-section"><div class="stats-section-heading"><h3>Qué están haciendo</h3><span>Todo el mundo, ahora</span></div>${distribution(stats.actions, actionLabels, '')}${notaAcercamientos(world)}</section><div class="stats-two-columns"><section class="stats-section"><div class="stats-section-heading"><h3>Generaciones</h3><span>${generacionMaxima(world) !== null ? `La más alta viva: G${generacionMaxima(world)}` : 'Habitantes'}</span></div>${distribution(stats.generations, Object.fromEntries(Object.keys(stats.generations).map(key => [key, `Generación ${key}`])), '')}</section><section class="stats-section"><div class="stats-section-heading"><h3>Historia que se acumula</h3></div><div class="stats-facts"><span>Regiones descubiertas<strong>${number(world.discoveredChunks)}</strong></span><span>Asentamientos construidos<strong>${number(world.settlementCount)}</strong></span><span>Animales cazados<strong>${number(stats.totals.hunts)}</strong></span><span>Acciones de cultivo<strong>${number(stats.totals.cultivations)}</strong></span></div></section></div>${accumulated}${scope}`;
 }
 document.addEventListener('keydown', tapeShortcut); // una sola vez: `wire()` corre en cada entrada al mundo
 window.addEventListener('pagehide', saveVisit);
@@ -1629,7 +2012,7 @@ document.addEventListener('visibilitychange', () => {
     void refreshMap();
     void refreshSalud();
     if (!el('population-drawer').hidden) void refreshDirectory();
-    if (!el('whisper-drawer').hidden) void refreshWhispers();
+    if (!el('whisper-drawer').hidden || whispersRelectura) void refreshWhispers();
   }
 });
 async function boot(): Promise<void> {

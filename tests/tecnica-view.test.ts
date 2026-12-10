@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, projectWorld, stepWorld } from '../src/world/index.js';
-import { etiquetaEnDosLineas, origenReceta, technologyPane } from '../src/client/technology-art.js';
+import { etiquetaEnDosLineas, origenReceta } from '../src/client/technology-art.js';
 import { tecnicaGrabada } from '../src/client/tecnica-grabada.js';
+import type { WorldView } from '../src/shared/types.js';
 import { resumenVivo } from '../src/server/resumen-vivo.js';
 import { paramsOf } from '../src/world/params.js';
 
@@ -39,22 +40,23 @@ test('M9: las etiquetas del grafo van en dos líneas sin cortar palabras', () =>
   }
 });
 
-test('M9: Oficios muestra la transmisión, la diversidad con su paso y nunca «Proceso N»', () => {
+test('M9: Oficios muestra la diversidad con su paso y nunca «Proceso N»', () => {
   const world = createWorld(51926);
   for (let i = 0; i < 400; i++) stepWorld(world);
   const view = projectWorld(world);
-  const html = technologyPane(view.technology, view.organization, new Map(), view.stats);
-  assert.match(html, /Recetas enseñadas<\/span><strong>\d+/);
-  assert.match(html, /Productos reutilizados<\/span><strong>\d+/);
+  // V34: Oficios ya no dibuja `technologyPane` (catálogo `technology.dynamics`, «Recetas enseñadas», «Productos reutilizados»):
+  // la diversidad de oficios sale ahora de `tecnicaGrabada`, sobre `stats.diversidad`.
+  const html = tecnicaGrabada(view, null);
+  assert.doesNotMatch(html, /Recetas enseñadas|Productos reutilizados/);
   const paso = view.stats!.statsTick!.toLocaleString('es-CO');
   const nota = `Diversidad de oficios</span><strong>\\d+ %</strong><small>Reparto de los oficios dominantes[^<]*medido en el paso ${paso}`;
   if (view.stats!.diversidad) assert.match(html, new RegExp(nota));
   // La habituación solo se afirma si el mundo mostrado la aplica (el dato llega en RuntimeStats.conducta).
   assert.doesNotMatch(html, /habituación/i, 'sin el dato no se afirma la ley');
-  const con = technologyPane(view.technology, view.organization, new Map(), view.stats, resumenVivo(world).conducta);
+  const conPerf = (conducta: { habituacion: number }): string => tecnicaGrabada({ ...view, performance: { conducta } as WorldView['performance'] }, null);
   assert.equal(paramsOf(world).conducta.habituacion, 0.35, 'reglas 10: los mundos nuevos la aplican');
-  if (view.stats!.diversidad) assert.match(con, /Con habituación: lo que alguien ya practicó mucho le atrae menos/);
-  assert.doesNotMatch(technologyPane(view.technology, view.organization, new Map(), view.stats, { habituacion: 0 }), /habituación/i);
+  if (view.stats!.diversidad) assert.match(conPerf(resumenVivo(world).conducta!), /Con habituación: lo que alguien ya practicó mucho le atrae menos/);
+  assert.doesNotMatch(conPerf({ habituacion: 0 }), /habituación/i);
   assert.doesNotMatch(html, /tiende a lo que practica/, 'la habituación hace lo contrario: resta valor a repetir');
   assert.doesNotMatch(html, /Proceso \d/);
   assert.doesNotMatch(html, /1 ejecuciones/);

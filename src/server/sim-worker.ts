@@ -247,7 +247,7 @@ import { resumenDespacho } from './resumen-vivo.js';
 import { hostMemory } from './hardware-limits.js';
 import { readWorldInstance } from './world-instance.js';
 import { projectAnimal } from '../world/animals.js';
-import { MAX_FOTOGRAMAS_BLOQUE_L0 } from './cinta/escritor.js';
+import { perfilEscritorHilo } from './cinta/escritor.js';
 import { crearEnlaceCortes, type OpcionesHiloCinta, type TapeWorkerMessage, type TapeWorkerRequest, type TapeWorkerReply } from './tape-worker.js';
 import { enlaceCinta, regionesRanura, type DescriptorEnlace } from '../shared/fotograma.js';
 import type { Apertura, Hito, SeriePunto } from '../shared/cinta.js';
@@ -346,7 +346,7 @@ export type SimRpc = { type: 'rpc'; id: number; method: string; args: unknown[] 
 export type SimReply = { type: 'reply'; id: number; value?: unknown; error?: { status: number; message: string } };
 /** La caducidad usa el reloj monotónico común del proceso, las fechas visibles usan tiempo civil. */
 export type OperacionWorker = { type: 'operacion'; operacion: OperacionSalud | null; medidaEn: number;
-  guardado?: Pick<SaludServidor, 'epoca' | 'ultimoTickGuardado' | 'ultimoGuardado'> };
+  guardado?: Pick<SaludServidor, 'epoca' | 'ultimoTickGuardado' | 'ultimoGuardado' | 'ultimoGuardadoMs'> };
 function packed(value: unknown): Uint8Array<ArrayBuffer> {
   // Own transferable storage, never a pooled Buffer (which would clone the entire slab).
   return Uint8Array.from(serialize(value));
@@ -550,17 +550,7 @@ export function descriptorCinta(binario: boolean, sucesosDirectosBytes?: number)
     versiones: new SharedArrayBuffer(0, { maxByteLength }) };
 }
 
-/**
- * V33 · Cómo graba el hilo de la cinta del servidor: teselas cuantizadas y bloques L0 de 16 fotogramas (la clase del
- * escritor conserva por defecto el contrato de V23, exacto y de 2). `CARTA_CINTA_BLOQUE_L0=2` y
- * `CARTA_CINTA_CUANTIZAR=0` vuelven a lo de V32 sin desplegar.
- */
-export const BLOQUE_L0_HILO = 16;
-function perfilEscritorHilo(): Pick<OpcionesHiloCinta, 'fotogramasBloqueL0' | 'cuantizarTeselas'> {
-  const valor = Number(process.env.CARTA_CINTA_BLOQUE_L0 ?? BLOQUE_L0_HILO);
-  const fotogramasBloqueL0 = Number.isSafeInteger(valor) && valor >= 1 && valor <= MAX_FOTOGRAMAS_BLOQUE_L0 ? valor : BLOQUE_L0_HILO;
-  return { fotogramasBloqueL0, cuantizarTeselas: process.env.CARTA_CINTA_CUANTIZAR !== '0' };
-}
+export { BLOQUE_L0_HILO } from './cinta/escritor.js';
 
 export class GrabadorCinta {
   private hilo?: HiloCinta;

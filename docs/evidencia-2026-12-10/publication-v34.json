@@ -1,0 +1,223 @@
+{
+  "release": "V34",
+  "commit": "83059a4964f7190dcc15a3d89f9aad4d37150bf1",
+  "codeCommit": "8e6fd657f534143f209bd7ffcf5e4b91d9a58359",
+  "publishedAt": "2026-12-10T08:30:46-05:00",
+  "publishedAtUtc": "2026-12-10T13:30:46Z",
+  "releaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v34-83059a49",
+  "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v33-20261209-2302",
+  "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v33-20261209-2302-cinta",
+  "worldContinuedFrom": "V33",
+  "seed": 4200673908,
+  "worldInstanceId": "d9a57d2c-629a-4c42-9ae2-8aa8a91ec67f",
+  "rulesVersion": 14,
+  "protocolVersion": 10,
+  "sqliteUserVersion": 5,
+  "snapshotFormat": "snapshot-parts-v5",
+  "tapeFormat": "CNT2 n0–n4 + paginas_dormidas (cinta.idx.sqlite) + fmt=col + bloques L0=16 + cuantización visual",
+  "tapeByteLimit": 50000000000,
+  "physicsChanged": false,
+  "assetJs": "/assets/index-D8pm2yft.js",
+  "assetJsSha256": "1d1167f7545426a74811c90387c70a8167f7c201b0a6f248fc22edfa20ec93c6",
+  "assetCss": "/assets/index-DST6AfL1.css",
+  "assetCssSha256": "6faaf6829da304c8cd357d3c43a143a3237fc55c9e1b8d98854e4991a2e9cc7b",
+  "nativeAddon": {
+    "path": "native/atlas-gpu/build/atlas_gpu.node",
+    "nodeVersion": "v22.23.3",
+    "nodeModuleVersion": 127,
+    "v8Version": "12.4.254.21-node.57",
+    "puenteV8Ok": true,
+    "bibliotecaFijada": true,
+    "gpu0SelfTestOk": true,
+    "gpu0SelfTestElements": 16384,
+    "gpu0SelfTestErrors": 0,
+    "gpu0SelfTestTotalUs": 245.362,
+    "loteMinimo": 256
+  },
+  "fronts": {
+    "frontA_serverTelemetry": {
+      "branch": "sprint/v34-telemetria",
+      "commit": "fbd46b38",
+      "author": "Codex Sol (gpt-6.2-sol)",
+      "reviewer": "Claude Opus 5.5",
+      "verdict": "APROBADO"
+    },
+    "frontC_consoleUx": {
+      "branch": "sprint/v34-consola-ux",
+      "commit": "f5fef81f",
+      "author": "Claude Sonnet 5.5",
+      "reviewer": "Muse Wonder 1.0",
+      "verdict": "APROBADO"
+    },
+    "frontB_uiDataTruth": {
+      "branch": "sprint/v34",
+      "commit": "a0d4e801",
+      "author": "Claude Sonnet 5.5",
+      "reviewer": "Codex Sol (gpt-6.2-sol)",
+      "verdict": "APROBADO"
+    },
+    "frontD_gatesAndDocs": {
+      "branch": "sprint/v34",
+      "commit": "8e6fd657",
+      "author": "Codex Sol (gpt-6.2-sol)",
+      "reviewer": "Claude Opus 5.5",
+      "verdict": "APROBADO para main"
+    }
+  },
+  "profile": {
+    "name": "v32",
+    "cpuList": "8-15,24-31",
+    "ccdL3MiB": 32,
+    "owners": 16,
+    "pythonChildren": 0
+  },
+  "entrypoints": {
+    "localhost": {
+      "url": "https://localhost:3443",
+      "httpStatus": 200,
+      "rootTtfbMs": 1.88,
+      "rootCacheControl": "private, no-store",
+      "bootstrapPresent": true,
+      "jsMatch": "/assets/index-D8pm2yft.js"
+    },
+    "loopbackIpv4": {
+      "url": "https://127.0.0.1:3443",
+      "httpStatus": 200,
+      "rootTtfbMs": 4.63,
+      "rootCacheControl": "private, no-store",
+      "jsCacheControl": "public, max-age=31536000, immutable",
+      "jsSha256Match": true
+    },
+    "vpn": {
+      "url": "https://100.64.0.1:3443",
+      "httpStatus": 200,
+      "rootTtfbMs": 1.78,
+      "rootCacheControl": "private, no-store",
+      "jsMatch": "/assets/index-D8pm2yft.js"
+    },
+    "lan": {
+      "url": "https://192.168.78.211:3443",
+      "httpStatus": 200,
+      "rootTtfbMs": 1.79,
+      "rootCacheControl": "private, no-store",
+      "jsMatch": "/assets/index-D8pm2yft.js"
+    },
+    "public": {
+      "url": "https://atlas.humanizar.tech",
+      "httpStatus": 200,
+      "rootTtfbMs": 512.66,
+      "rootCacheControl": "private, no-store",
+      "jsCacheControl": "public, max-age=31536000, immutable",
+      "jsSha256Match": true
+    }
+  },
+  "securityChecks": {
+    "unauthMetaStatus": 401,
+    "unauthChunkStatus": 401,
+    "unauthMotorStatus": 401,
+    "foreignOriginLoginStatus": 403
+  },
+  "gates": {
+    "deployCheckExit": 0,
+    "deployCheckBuildExit": 0,
+    "deployCheckSmokeExit": 0,
+    "typecheckExit": 0,
+    "buildExit": 0,
+    "h1ParityPass": "7/7",
+    "h1AtlasGpuRefs": 0,
+    "h1LibcudaRefs": 0,
+    "puertaVerdadUiV34": {
+      "pasa": true,
+      "vistasListaNegra": "60/60",
+      "hallazgosListaNegra": 0,
+      "v33BaselineRendimientoHallazgos": "32 escritorio / 33 móvil",
+      "jsErrors": 0,
+      "httpErrors": 0
+    },
+    "puertaVisualV30": {
+      "pasa": true,
+      "movilLibrePct": 79.15,
+      "consolaMaximizadaAnchoPct": 98.06,
+      "solapes": 0,
+      "cortes": 0,
+      "recortesInternos": 0
+    },
+    "regresionFocalCliente": "144/144",
+    "regresionContratos": "44/44",
+    "npmTestFinal": {
+      "total": 3912,
+      "pass": 3821,
+      "skipped": 84,
+      "contentionFailsPassedIsolated": 7,
+      "preexistingOnMain71c408a0": "tests/v24-server-endpoints.test.ts (chronicle event reaches the live mirror)"
+    }
+  },
+  "liveObservationAfterCutover": {
+    "tick": 298093,
+    "day": 124.21,
+    "savedTick": 298000,
+    "ultimoGuardadoMs": 3175.04,
+    "epoca": 3,
+    "hz": 11.68,
+    "estado": "ok",
+    "duras24h": 0,
+    "blandas24h": 0,
+    "recargas": 0,
+    "gpuPercepcion": {
+      "habilitada": true,
+      "addonCargado": true,
+      "dispositivo": 0,
+      "estado": "ok",
+      "loteMinimo": 256,
+      "duenosActivos": 4,
+      "aperturas": 4,
+      "aceptadas": 117103,
+      "rechazadas": 0,
+      "respaldos": 0,
+      "vramBytes": 145850368,
+      "vramMiB": 139.09
+    },
+    "censusAtSavedTick298000": {
+      "people": 201,
+      "mortals": 199,
+      "animals": 2868,
+      "species": {
+        "boar": 882,
+        "deer": 703,
+        "hare": 677,
+        "wolf": 325,
+        "fish": 164,
+        "fox": 117
+      },
+      "structures": 1704,
+      "communities": 6,
+      "activeTiles": 75008,
+      "foodGt01Pct": 7.0
+    }
+  },
+  "backups": {
+    "preCutoverWorld": "/mnt/Data2/respaldos-atlas-v33-20261209-2302/world-20261210-0829.sqlite.gz",
+    "preCutoverWorldSize": "158M",
+    "preCutoverWorldGzipOk": true,
+    "preCutoverTape": "/mnt/Data2/respaldos-atlas-v33-20261209-2302/cinta/cinta-20261210T133013Z-1T5HHTo2",
+    "preCutoverTapeSize": "6.3G",
+    "preCutoverTapeQuickCheck": "ok",
+    "preCutoverTapeFkErrors": 0,
+    "preCutoverPaginasDormidas": 37740,
+    "firstV34WorldBackup": "/mnt/Data2/respaldos-atlas-v33-20261209-2302/world-20261210-0831.sqlite.gz",
+    "firstV34WorldBackupSize": "156M",
+    "firstV34WorldGzipOk": true
+  },
+  "previousRelease": {
+    "release": "V33",
+    "commit": "69f9faaf",
+    "releaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v33-69f9faaf",
+    "stoppedAt": "2026-12-10T08:30:40-05:00",
+    "lastObservedTick": 297799,
+    "lastSavedTick": 297600,
+    "stopResult": "success (status=0)",
+    "worldQuickCheck": "ok",
+    "tapeQuickCheck": "ok",
+    "rollbackEnv": "/home/stev/.config/atlas-para-isa/publicacion-v33-antes-de-v34.env"
+  }
+}

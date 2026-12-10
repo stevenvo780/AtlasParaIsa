@@ -23,7 +23,13 @@ interface CacheChunk {
   cy: number;
   /** Último `tick` del servidor que tocó este trozo (diagnóstico; el último que llega manda). */
   tick: number;
+  /** V33: última época que tocó este trozo. */
+  epoca: number;
   tiles: (Tile | undefined)[];
+  /** V33: tick en que se ingirió cada casilla (`-1` = nunca). */
+  tileTicks: Int32Array;
+  /** V33: época en que se ingirió cada casilla (`-1` = nunca). */
+  tileEpocas: Int32Array;
   count: number;
 }
 
@@ -50,8 +56,21 @@ export class ClientTileCache {
   knowledgeRevision = 0;
   private readonly listeners = new Set<TileCacheListener>();
 
-  constructor(readonly maxChunks = DEFAULT_MAX_CHUNKS) {
+  private _maxChunks: number;
+
+  constructor(maxChunks = DEFAULT_MAX_CHUNKS) {
     if (!Number.isInteger(maxChunks) || maxChunks < 1) throw new RangeError('maxChunks debe ser un entero ≥ 1.');
+    this._maxChunks = maxChunks;
+  }
+
+  get maxChunks(): number { return this._maxChunks; }
+
+  /** V33: sube la capacidad si hace falta (p. ej. ventanas de cinta de 320×240); nunca la baja. */
+  ensureCapacity(minChunks: number): void {
+    if (!Number.isFinite(minChunks)) return;
+    const target = Math.floor(minChunks);
+    if (target < 1) return;
+    this._maxChunks = Math.max(this._maxChunks, target);
   }
 
   get chunkCount(): number { return this.chunks.size; }
@@ -73,8 +92,18 @@ export class ClientTileCache {
     return this.chunks.get(chunkKey(fx >> CHUNK_SHIFT, fy >> CHUNK_SHIFT))?.tiles[(fy & (CHUNK_SIZE - 1)) * CHUNK_SIZE + (fx & (CHUNK_SIZE - 1))];
   }
 
+  /** V33: tesela conocida en (x, y) con su sello temporal, sin alterar el orden LRU. */
+  peekStamp(x: number, y: number): { tile: Tile; tick: number; epoca: number } | undefined {
+    const fx = Math.floor(x), fy = Math.floor(y);
+    const chunk = this.chunks.get(chunkKey(fx >> CHUNK_SHIFT, fy >> CHUNK_SHIFT));
+    if (!chunk) return undefined;
+    const slot = (fy & (CHUNK_SIZE - 1)) * CHUNK_SIZE + (fx & (CHUNK_SIZE - 1));
+    const tile = chunk.tiles[slot];
+    return tile ? { tile, tick: chunk.tileTicks[slot]!, epoca: chunk.tileEpocas[slot]! } : undefined;
+  }
+
   /** Guarda la verdad más reciente del servidor. Los trozos tocados pasan a ser los más recientes. */
-  ingest(tiles: readonly Tile[], tick: number): void {
+  ingest(tiles: readonly Tile[], tick: number, epoca = 0): void {
     if (!tiles.length) return;
     const touched = new Map<number, CacheChunk>();
     /** Trozos en los que alguna casilla recibió otra tesela (alta o reemplazo): lo que se avisa. */
@@ -88,7 +117,11 @@ export class ClientTileCache {
       if (!chunk) {
         const key = chunkKey(cx, cy);
         chunk = this.chunks.get(key);
-        if (!chunk) { chunk = { cx, cy, tick, tiles: new Array<Tile | undefined>(CHUNK_SIZE * CHUNK_SIZE), count: 0 }; this.chunks.set(key, chunk); }
+        if (!chunk) {
+          chunk = { cx, cy, tick, epoca, tiles: new Array<Tile | undefined>(CHUNK_SIZE * CHUNK_SIZE),
+            tileTicks: new Int32Array(CHUNK_SIZE * CHUNK_SIZE).fill(-1), tileEpocas: new Int32Array(CHUNK_SIZE * CHUNK_SIZE).fill(-1), count: 0 };
+          this.chunks.set(key, chunk);
+        }
         touched.set(key, chunk);
         last = chunk;
       }
@@ -97,7 +130,10 @@ export class ClientTileCache {
       if (!before) { chunk.count++; this.stored++; this.knowledgeRevision++; }
       if (before !== tile) changed.add(chunk);
       chunk.tiles[slot] = tile;
+      chunk.tileTicks[slot] = tick;
+      chunk.tileEpocas[slot] = epoca;
       chunk.tick = tick;
+      chunk.epoca = epoca;
     }
     for (const [key, chunk] of touched) { this.chunks.delete(key); this.chunks.set(key, chunk); }
     this.evict();
@@ -110,7 +146,9 @@ export class ClientTileCache {
    * La verdad recién llegada (`liveTiles`) manda; el resto sale de la caché. `coverage` es la fracción
    * de celdas conocidas (0..1). Los trozos leídos pasan a ser los más recientes: lo que se mira no se expulsa.
    */
-  composeViewport(originX: number, originY: number, width: number, height: number, liveTiles?: readonly Tile[]): ComposedViewport {
+  composeViewport(originX: number, originY: number, width: number, height: number, liveTiles?: readonly Tile[],
+    coherent?: { tick: number; epoca?: number }): ComposedViewport & { staleCount?: number } {
+    if (coherent) return this.composeCoherentViewport(originX, originY, width, height, coherent.tick, coherent.epoca ?? 0, liveTiles);
     const w = Math.max(0, Math.floor(width)), h = Math.max(0, Math.floor(height));
     const x0 = Math.floor(originX), y0 = Math.floor(originY);
     if (!w || !h) return { tiles: [], coverage: 1 };
@@ -151,6 +189,58 @@ export class ClientTileCache {
     }
     for (const [key, chunk] of read) { this.chunks.delete(key); this.chunks.set(key, chunk); }
     return { tiles: out, coverage: out.length / (w * h) };
+  }
+
+  /**
+   * V33: como `composeViewport`, pero solo incluye teselas vigentes en `(tick, epoca)`: las de `liveTiles` y las
+   * cacheadas con ese sello exacto. Las cacheadas de otro tick u otra época nunca se componen como actuales:
+   * se cuentan en `staleCount`. Solo se promueven en LRU los trozos leídos con teselas vigentes.
+   */
+  composeCoherentViewport(originX: number, originY: number, width: number, height: number, tick: number, epoca = 0,
+    liveTiles?: readonly Tile[]): ComposedViewport & { staleCount: number } {
+    const w = Math.max(0, Math.floor(width)), h = Math.max(0, Math.floor(height));
+    const x0 = Math.floor(originX), y0 = Math.floor(originY);
+    if (!w || !h) return { tiles: [], coverage: 1, staleCount: 0 };
+    const x1 = x0 + w, y1 = y0 + h, mask = CHUNK_SIZE - 1;
+    const live = new Map<number, Map<number, Tile>>();
+    for (const tile of liveTiles ?? []) {
+      const x = Math.floor(tile.x), y = Math.floor(tile.y);
+      if (!(x >= x0 && y >= y0 && x < x1 && y < y1)) continue;
+      const key = chunkKey(x >> CHUNK_SHIFT, y >> CHUNK_SHIFT);
+      let cells = live.get(key);
+      if (!cells) { cells = new Map(); live.set(key, cells); }
+      cells.set((y & mask) * CHUNK_SIZE + (x & mask), tile);
+    }
+    const out: Tile[] = [];
+    let staleCount = 0;
+    const read = new Map<number, CacheChunk>();
+    for (let cy = y0 >> CHUNK_SHIFT; cy <= ((y1 - 1) >> CHUNK_SHIFT); cy++) {
+      const columns: { key: number; chunk?: CacheChunk; fresh?: Map<number, Tile>; from: number; to: number }[] = [];
+      for (let cx = x0 >> CHUNK_SHIFT; cx <= ((x1 - 1) >> CHUNK_SHIFT); cx++) {
+        const key = chunkKey(cx, cy), chunk = this.chunks.get(key), fresh = live.get(key);
+        if (!chunk && !fresh) continue;
+        const left = cx * CHUNK_SIZE;
+        columns.push({ key, chunk, fresh, from: Math.max(0, x0 - left), to: Math.min(CHUNK_SIZE, x1 - left) });
+      }
+      if (!columns.length) continue;
+      const top = cy * CHUNK_SIZE;
+      for (let y = Math.max(0, y0 - top); y < Math.min(CHUNK_SIZE, y1 - top); y++) {
+        const row = y * CHUNK_SIZE;
+        for (const { key, chunk, fresh, from, to } of columns) for (let x = from; x < to; x++) {
+          const slot = row + x, tile = fresh?.get(slot);
+          if (tile) { out.push(tile); continue; }
+          if (!chunk) continue;
+          const cached = chunk.tiles[slot];
+          if (!cached) continue;
+          if (chunk.tileEpocas[slot] === epoca && chunk.tileTicks[slot] === tick) {
+            out.push(cached);
+            if (!read.has(key)) read.set(key, chunk);
+          } else staleCount++;
+        }
+      }
+    }
+    for (const [key, chunk] of read) { this.chunks.delete(key); this.chunks.set(key, chunk); }
+    return { tiles: out, coverage: out.length / (w * h), staleCount };
   }
 
   /** Cierre de sesión o cambio de mundo: nada de lo guardado vale ya. */

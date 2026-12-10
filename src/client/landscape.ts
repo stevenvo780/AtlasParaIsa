@@ -198,8 +198,33 @@ const PAGINA = 16;
 /** V23: lo que dura el destello de una página que cambió de dueño (ms). */
 const MIGRACION_DESTELLO_MS = 1500;
 const PERSON_SPRITE = { w: 32, h: 32, ox: 16, oy: 22 } as const;
-/** V24: ventana pedida al servidor (la mayor que acepta): más grande que la cámara, para no repedir con cada paneo. */
-const REQUEST_WINDOW = { w: 96, h: 64 } as const;
+/** V33: ventana pedida en vivo por WS (la mayor que acepta `spatial.ts:normalizeViewport`): solo en modo vivo. */
+export const LIVE_REQUEST_WINDOW = { w: 96, h: 64 } as const;
+/** V24: alias histórico del tamaño vivo. */
+const REQUEST_WINDOW = LIVE_REQUEST_WINDOW;
+/** V33: límites de la ventana pedida a la cinta (modo DVR): cubre la vista real más un trozo de margen. */
+export const TAPE_REQUEST_LIMITS = { maxW: 320, maxH: 240, maxArea: 65536, marginTiles: 16, snap: 16 } as const;
+
+/** V33: ventana de cinta que cubre el 100 % de la vista (`viewportWidthPx × viewportHeightPx` a `tileSizePx` px/tesela) más `marginTiles` por lado, alineada a bloques de `snap` y acotada a `maxW × maxH` / `maxArea`. Pura. */
+export function computeTapeRequestWindow(centerX: number, centerY: number, viewportWidthPx: number, viewportHeightPx: number, tileSizePx: number): Viewport {
+  const { maxW, maxH, maxArea, marginTiles, snap } = TAPE_REQUEST_LIMITS;
+  const validTile = Number.isFinite(tileSizePx) && tileSizePx > 0;
+  const visibleW = validTile && Number.isFinite(viewportWidthPx) && viewportWidthPx > 0 ? Math.ceil(viewportWidthPx / tileSizePx) : (validTile ? 0 : maxW);
+  const visibleH = validTile && Number.isFinite(viewportHeightPx) && viewportHeightPx > 0 ? Math.ceil(viewportHeightPx / tileSizePx) : (validTile ? 0 : maxH);
+  let w = Math.min(maxW, Math.max(snap, Math.ceil((visibleW + marginTiles * 2) / snap) * snap));
+  let h = Math.min(maxH, Math.max(snap, Math.ceil((visibleH + marginTiles * 2) / snap) * snap));
+  if (w * h > maxArea) {
+    const scale = Math.sqrt(maxArea / (w * h));
+    w = Math.max(snap, Math.floor((w * scale) / snap) * snap);
+    h = Math.max(snap, Math.floor((h * scale) / snap) * snap);
+    while (w * h > maxArea && (w > snap || h > snap)) {
+      if (w >= h && w > snap) w -= snap; else if (h > snap) h -= snap; else break;
+    }
+  }
+  const cx = Number.isFinite(centerX) ? centerX : 0, cy = Number.isFinite(centerY) ? centerY : 0;
+  const x = Math.floor((cx - w / 2) / snap) * snap, y = Math.floor((cy - h / 2) / snap) * snap;
+  return { x, y, width: w, height: h };
+}
 /** V22/V24: la animación de los salones modulares (humo, brasas) se re-pinta a esta cadencia, no en cada fotograma. */
 const HALL_POSES_PER_SEC = 12;
 const HALL_SLOT_LIMIT = 192;
@@ -622,6 +647,12 @@ export class Landscape {
   private sceneRevision = 0;
   /* V22 — rendimiento a 60 fps con zoom lejano */
   private dvrMode = false;
+  /** V33: época/generación DVR vigente (0 por defecto; sube en cortes). Solo teselas con este sello y el tick actual son vigentes en cinta. */
+  private dvrEpoch = 0;
+  /** V33: posiciones de `curr.tiles` vigentes en cinta (lo recién llegado del tick actual, incluido lo acarreado por delta). */
+  private dvrLiveKeys: ReadonlySet<number> | null = null;
+  /** V33: `(tick, epoca)` ya podado de la rejilla; evita repodar en cada fotograma del mismo instante. */
+  private dvrPrunedKey = '';
   /** V24-1C: la cinta avisa si está reproduciendo; en pausa el batido de trabajo también se apaga. */
   private dvrPlaying = true;
   /** Hueco hasta el próximo fotograma de la cinta, solo si es corto (Paseo). 0 = el deslizamiento medido. */
@@ -928,7 +959,7 @@ export class Landscape {
       // solo sus teselas pueden iniciar la caché del nuevo tramo.
       this.clearCut();
       this.tileCache?.clear();
-      this.tileCache?.ingest(world.tiles, world.tick);
+      this.tileCache?.ingest(world.tiles, world.tick, this.dvrEpoch);
       changedTiles = undefined;
     }
     const resubmitted = this.lastProjection === world; // el mismo objeto otra vez: su contenido pudo mutarse en sitio
@@ -997,6 +1028,9 @@ export class Landscape {
     this.syncStructures(projected);
 
     this.serverWindow = { x: world.originX ?? 0, y: world.originY ?? 0, w: Math.max(0, Math.floor(world.width)), h: Math.max(0, Math.floor(world.height)) };
+    // V33: en cinta, lo que la rejilla guardaba de otro tick/época se retira antes de parchear/componer/hornear.
+    if (this.dvrMode && !cut) this.pruneStaleDvrGrid(projected);
+    else if (this.dvrMode) { this.dvrLiveKeys = new Set(projected.tiles.map(t => cellKey(Math.floor(t.x), Math.floor(t.y)))); this.dvrPrunedKey = `${world.tick}:${this.dvrEpoch}`; }
     // La cámara pudo moverse mientras el servidor terminaba el paso: si su ventana ya no cubre lo que se ve,
     // se compone con la caché (verdad fresca encima) en vez de dejar el hueco hasta el siguiente estado.
     const view = !first && !this.cutArchive && this.tileCache ? this.visibleBounds() : null;
@@ -1041,6 +1075,10 @@ export class Landscape {
 
   /** Un corte reemplaza la escena completa, incluida la información que una vista continua puede heredar. */
   private clearCut(): void {
+    // V33: un corte abre otra generación DVR: lo anterior ya no comparte sello con el nuevo tramo.
+    this.dvrEpoch++;
+    this.dvrLiveKeys = null;
+    this.dvrPrunedKey = '';
     this.curr = this.prev = null;
     this.lastProjection = null;
     this.tapeStructureWindows.clear();
@@ -1071,12 +1109,50 @@ export class Landscape {
   /** El reproductor avisa cuánto falta para el fotograma siguiente. Más de 8 s no se estira: el terreno espera. */
   setDvrHold(ms: number): void { this.dvrHoldMs = Number.isFinite(ms) && ms > 0 && ms <= 8_000 ? ms : 0; }
 
+  /** V33: fija la época/generación DVR vigente. Al cambiar, lo horneado con otro sello deja de valer. */
+  setDvrEpoch(epoca: number): void {
+    if (!Number.isFinite(epoca)) return;
+    const next = Math.floor(epoca);
+    if (next === this.dvrEpoch) return;
+    this.dvrEpoch = next;
+    this.dvrPrunedKey = '';
+    this.invalidateDvrTerrain();
+  }
+
+  /** V33: con ventanas de cinta de hasta 320×240 la caché de teselas necesita ≥ 1024 trozos para no expulsar lo visible. */
+  private ensureDvrCacheCapacity(): void {
+    const cache = this.tileCache as unknown as { maxChunks: number } | null;
+    if (cache && cache.maxChunks < 1024) cache.maxChunks = 1024;
+  }
+
+  /** V33: invalida firmas, rasters, copas, piezas, bloques y niebla que leían teselas ya no vigentes en cinta. */
+  private invalidateDvrTerrain(): void {
+    this.knowledgeRevision++;
+    this.cacheChanges = 'all';
+    this.fogKey = '';
+    this.sealMemory.clear();
+    this.sceneKey = '';
+  }
+
+  /** V33: tesela de caché vigente en cinta solo si su sello es `(epoca, tick)` actual; en vivo, la última conocida. */
+  private coherentCacheTile(x: number, y: number): Tile | undefined {
+    const cache = this.tileCache;
+    if (!cache) return undefined;
+    if (!this.dvrMode) return cache.peek(x, y);
+    const curr = this.curr;
+    if (!curr) return undefined;
+    const stamp = cache.peekStamp(x, y);
+    return stamp && stamp.tick === curr.tick && stamp.epoca === this.dvrEpoch ? stamp.tile : undefined;
+  }
+
   setDvrMode(active: boolean): void {
-    if (this.dvrMode === active) return;
+    if (this.dvrMode === active) { if (active) this.ensureDvrCacheCapacity(); return; }
     this.dvrMode = active; this.perf.dvrMode = active;
-    if (active) this.dvrPlaying = true;
+    if (active) { this.dvrPlaying = true; this.ensureDvrCacheCapacity(); this.dvrPrunedKey = ''; if (this.curr) this.dvrLiveKeys = new Set(this.curr.tiles.map(t => cellKey(Math.floor(t.x), Math.floor(t.y)))); }
     this.playback.clear(); this.peopleMotion.clear(); this.animalMotion.clear();
     this.tapeStructureWindows.clear();
+    // V33: la ventana pedida en un modo no vale en el otro (96×64 en vivo frente a la visible real en cinta).
+    this.reportedWindow = null; this.reportedViewport = '';
     if (!active && this.lastProjection && this.curr !== this.lastProjection) {
       this.curr = this.lastProjection;
       this.syncStructures(this.curr);
@@ -1101,6 +1177,7 @@ export class Landscape {
     // V31: lo que la caché aprende, cambia u olvida invalida —por la misma vía que un parche de teselas— las firmas, los
     // rasters, las copas, las piezas y bloques del mapa y la niebla de los trozos que leían esas teselas (borde incluido).
     if (cache) this.unsubscribeCache = cache.subscribe(change => this.noteCacheChange(change));
+    if (this.dvrMode) this.ensureDvrCacheCapacity();
     this.cacheChanges = 'all'; this.knowledgeRevision++;
     this.refreshCachedCells(this.originX, this.originY, this.originX + this.worldW, this.originY + this.worldH);
   }
@@ -1121,7 +1198,8 @@ export class Landscape {
       for (let x = Math.max(x0, this.originX); x < Math.min(x1, this.originX + w); x++) {
         const i = row + x;
         if (this.gridServer[i] && live && x >= sw!.x && x < sw!.x + sw!.w) continue;
-        const fresh = cache.peek(x, y), old = this.grid[i];
+        if (this.dvrMode && this.dvrLiveKeys?.has(cellKey(x, y))) continue;
+        const fresh = this.dvrMode ? this.coherentCacheTile(x, y) : cache.peek(x, y), old = this.grid[i];
         if (fresh === old) continue;
         this.grid[i] = fresh; this.gridServer[i] = 0;
         if (!old) this.gridCount++; else if (!fresh) this.gridCount--;
@@ -1130,6 +1208,53 @@ export class Landscape {
     }
     if (changed) { this.gridRevision++; this.sceneKey = ''; }
     return changed;
+  }
+
+  /**
+   * V33: en cinta, al cambiar `(tick, epoca)` las celdas de rejilla que no están en `world.tiles` ni tienen sello
+   * cacheado vigente dejan de ser terreno actual: se retiran (niebla hasta que el fotograma las cubra) y sus trozos
+   * horneados se invalidan, sin dejar cuadrados de 16×16 de otro instante.
+   */
+  private pruneStaleDvrGrid(world: WorldView): void {
+    if (!this.dvrMode) return;
+    const key = `${world.tick}:${this.dvrEpoch}`;
+    this.dvrLiveKeys = new Set(world.tiles.map(t => cellKey(Math.floor(t.x), Math.floor(t.y))));
+    if (key === this.dvrPrunedKey) return;
+    this.dvrPrunedKey = key;
+    // Al cambiar el instante se re-firman todos los trozos: también los que solo leían la obsoleta por el borde de 1 tesela.
+    this.cacheChanges = 'all';
+    this.fogKey = '';
+    const w = this.worldW, h = this.worldH;
+    if (!w || !h || this.grid.length !== w * h) return;
+    const cache = this.tileCache;
+    const dirty = new Set<string>();
+    let changed = false;
+    for (let ly = 0; ly < h; ly++) for (let lx = 0; lx < w; lx++) {
+      const i = ly * w + lx, tile = this.grid[i];
+      if (!tile) continue;
+      const x = this.originX + lx, y = this.originY + ly;
+      if (this.dvrLiveKeys.has(cellKey(x, y))) continue;
+      const stamp = cache?.peekStamp(x, y);
+      if (stamp && stamp.tick === world.tick && stamp.epoca === this.dvrEpoch) {
+        if (stamp.tile !== tile) { this.grid[i] = stamp.tile; this.gridServer[i] = 0; changed = true; }
+        continue;
+      }
+      this.grid[i] = undefined; this.gridServer[i] = 0; this.gridCount--; changed = true;
+      for (let cy = Math.floor((y - 1) / CHUNK_ART_TILES); cy <= Math.floor((y + 1) / CHUNK_ART_TILES); cy++)
+        for (let cx = Math.floor((x - 1) / CHUNK_ART_TILES); cx <= Math.floor((x + 1) / CHUNK_ART_TILES); cx++) dirty.add(`${cx}:${cy}`);
+    }
+    if (!changed) return;
+    this.gridRevision++; this.propsRevision++; this.tileRevision++; this.sceneKey = ''; this.fogKey = '';
+    for (const chunkKey of dirty) {
+      if (!this.chunkRefs.has(chunkKey)) continue;
+      const sep = chunkKey.indexOf(':'), x0 = Number(chunkKey.slice(0, sep)) * CHUNK_ART_TILES, y0 = Number(chunkKey.slice(sep + 1)) * CHUNK_ART_TILES;
+      this.chunkRefs.set(chunkKey, this.chunkTileRefs(x0, y0));
+      this.chunkStamp.set(chunkKey, ++this.stampCounter);
+      this.terrainCache.delete(chunkKey); this.canopyCache.delete(chunkKey); this.mapPieces.delete(chunkKey);
+      this.refreshChunkForms(x0, y0);
+    }
+    // Un bloque del mapa que contenía teselas retiradas tampoco conserva su composición vieja.
+    if (dirty.size) this.mapCache.clear();
   }
 
   /** V31: anota los trozos de arte que leen el trozo `change` de la caché (con el borde de 1 tesela de su firma). */
@@ -1180,6 +1305,8 @@ export class Landscape {
       if (sameRefs(previous, next)) continue;
       this.chunkRefs.set(key, next);
       this.chunkStamp.set(key, ++this.stampCounter);
+      // V33: en cinta un trozo re-firmado por coherencia no conserva su raster viejo: cae a niebla hasta rehornearse.
+      if (this.dvrMode) { this.terrainCache.delete(key); this.canopyCache.delete(key); this.mapPieces.delete(key); }
       if (this.refreshChunkForms(x0, y0)) formsChanged = true;
       restamped = true;
     }
@@ -1487,7 +1614,10 @@ export class Landscape {
     const x = Math.floor((view.x0 - mx) / WINDOW_ALIGN) * WINDOW_ALIGN, y = Math.floor((view.y0 - my) / WINDOW_ALIGN) * WINDOW_ALIGN;
     const w = Math.ceil((view.x1 + 1 + mx) / WINDOW_ALIGN) * WINDOW_ALIGN - x, h = Math.ceil((view.y1 + 1 + my) / WINDOW_ALIGN) * WINDOW_ALIGN - y;
     const composeStart = performance.now();
-    const composed = cache.composeViewport(x, y, w, h, live);
+    // V33: en cinta la composición es estricta: fuera del tick/época actual no entra terreno, entra niebla.
+    const composed = this.dvrMode && this.curr
+      ? cache.composeCoherentViewport(x, y, w, h, this.curr.tick, this.dvrEpoch, live)
+      : cache.composeViewport(x, y, w, h, live);
     this.perf.windowComposes++;
     this.setWindow(x, y, w, h, composed.tiles, new Set(live));
     // Componer ya gastó parte del presupuesto del fotograma: el suelo solo recibe lo que quede (0 = se difiere al siguiente).
@@ -1604,7 +1734,18 @@ export class Landscape {
    * rejilla compuesta (que depende del historial de zoom y paneo).
    */
   private terrainNeighbour(x: number, y: number): Tile | undefined {
-    return this.tileAt(x, y) ?? this.tileCache?.peek(x, y);
+    const gridTile = this.tileAt(x, y);
+    if (!this.dvrMode) return gridTile ?? this.tileCache?.peek(x, y);
+    // V33: en cinta ni la rejilla ni la caché pintan teselas de otro tick/época como terreno vigente.
+    if (gridTile) {
+      if (!this.tileCache) return gridTile;
+      if (this.dvrLiveKeys?.has(cellKey(Math.floor(x), Math.floor(y)))) return gridTile;
+      const curr = this.curr;
+      if (!curr) return undefined;
+      const stamp = this.tileCache.peekStamp(x, y);
+      return stamp && stamp.tick === curr.tick && stamp.epoca === this.dvrEpoch ? gridTile : undefined;
+    }
+    return this.coherentCacheTile(x, y);
   }
 
   private touchesLand(x: number, y: number): boolean {
@@ -2380,16 +2521,38 @@ export class Landscape {
    */
   private reportViewport(): void {
     if (!this.curr) return;
+    // V33: en cinta se pide la ventana visible real; en vivo se conserva exactamente 96×64 (límite del WS).
+    if (this.dvrMode) {
+      const desired = computeTapeRequestWindow(this.cam.x, this.cam.y, this.cssW, this.cssH, this.cam.zoom);
+      const last = this.reportedWindow;
+      if (last) {
+        const v = this.visibleBounds(), m = TAPE_REQUEST_LIMITS.marginTiles;
+        const insideMargin = v.x0 >= last.x + m && v.y0 >= last.y + m && v.x1 < last.x + last.width - m && v.y1 < last.y + last.height - m;
+        const exceeds = desired.width > last.width || desired.height > last.height
+          || v.x1 - v.x0 + 1 > last.width || v.y1 - v.y0 + 1 > last.height;
+        const excessivelyLarge = last.width * last.height > desired.width * desired.height * 2
+          || last.width > desired.width * 1.5 + TAPE_REQUEST_LIMITS.snap || last.height > desired.height * 1.5 + TAPE_REQUEST_LIMITS.snap;
+        if (insideMargin && !exceeds && !excessivelyLarge) return;
+        // Sin salir del margen y sin cambio de escala relevante, la ventana pedida sigue valiendo.
+        if (!exceeds && !excessivelyLarge && v.x0 >= last.x && v.y0 >= last.y && v.x1 < last.x + last.width && v.y1 < last.y + last.height) return;
+      }
+      const signature = JSON.stringify(desired);
+      if (signature === this.reportedViewport) return;
+      this.reportedViewport = signature; this.reportedWindow = desired;
+      this.cameraMovedAt = performance.now();
+      this.onViewport?.(desired);
+      return;
+    }
     const viewW = Math.ceil(this.cssW / this.cam.zoom) + 6, viewH = Math.ceil(this.cssH / this.cam.zoom) + 6;
     const last = this.reportedWindow;
     if (last) {
       const v = this.visibleBounds();
-      const fits = viewW <= REQUEST_WINDOW.w && viewH <= REQUEST_WINDOW.h;
+      const fits = viewW <= LIVE_REQUEST_WINDOW.w && viewH <= LIVE_REQUEST_WINDOW.h;
       const inside = v.x0 >= last.x && v.y0 >= last.y && v.x1 < last.x + last.width && v.y1 < last.y + last.height;
       const drift = Math.abs(this.cam.x - (last.x + last.width / 2)) <= last.width / 6 && Math.abs(this.cam.y - (last.y + last.height / 2)) <= last.height / 6;
       if (fits ? inside : drift) return;
     }
-    const width = REQUEST_WINDOW.w, height = REQUEST_WINDOW.h;
+    const width = LIVE_REQUEST_WINDOW.w, height = LIVE_REQUEST_WINDOW.h;
     const viewport = { x: Math.floor(this.cam.x - width / 2), y: Math.floor(this.cam.y - height / 2), width, height };
     const signature = JSON.stringify(viewport);
     if (signature === this.reportedViewport) return;
@@ -2639,7 +2802,8 @@ export class Landscape {
     // V31: la misma revisión que invalida firmas y rasters cuando la caché aprende, cambia u olvida teselas.
     this.applyCacheChanges();
     const knowledge = this.tileCache ? `c${this.knowledgeRevision}:${this.gridRevision}` : `g${this.gridRevision}`;
-    const key = `${x0}:${y0}:${w}:${h}:${knowledge}`;
+    const dvrStamp = this.dvrMode ? `:d${this.dvrEpoch}:${this.curr?.tick ?? -1}` : '';
+    const key = `${x0}:${y0}:${w}:${h}:${knowledge}${dvrStamp}`;
     const mask = this.fogMask ??= document.createElement('canvas');
     if (this.fogKey !== key) {
       this.fogKey = key;

@@ -163,7 +163,7 @@ export class PercepcionGpu {
   readonly medidas: MedidasPercepcion = { aperturas: 0, aceptadas: 0, rechazadas: 0, respaldos: 0, esperas: 0,
     subidaBytes: 0, bajadaBytes: 0, vramBytes: 0, esperaMs: 0, paredMs: 0, cudaMs: 0 };
   medirCuda = false;
-  #calentando?: { worker: Worker; estado: Int32Array };
+  #calentando?: { worker: Worker; estado: Int32Array; falloVisibleHasta?: number };
   #sesion?: Sesion;
   #retiradas: DispositivoGpu[] = [];
   #pendientes = new Set<PendientePercepcion>();
@@ -171,6 +171,7 @@ export class PercepcionGpu {
   #ultimaEspera = 0;
   #fallosApertura = 0;
   #bloqueadoHasta = 0;
+  #falloVigente = false;
   #cierre = false;
 
   readonly loteMinimo: number;
@@ -186,10 +187,18 @@ export class PercepcionGpu {
 
   get estadoTelemetria(): 'reposo' | 'cpu' | 'ok' | 'error' {
     if (!this.habilitada || this.#cierre) return 'cpu';
-    if (this.#fallosApertura > 0 || (this.#calentando && Atomics.load(this.#calentando.estado, 0) < 0)
-      || (!this.#sesion && this.medidas.rechazadas > 0)) return 'error';
+    const calentando = this.#calentando;
+    const falloPrecalentamiento = calentando && Atomics.load(calentando.estado, 0) < 0;
+    // Un lote bajo el umbral puede publicar el fallo sin adelantar el reintento de usar().
+    if (falloPrecalentamiento && calentando.falloVisibleHasta === undefined) {
+      calentando.falloVisibleHasta = this.#plazoReintentoApertura();
+      this.#falloVigente = true;
+    }
+    if (this.#falloVigente && !this.coste.fauna.cedido && !this.coste.personas.cedido
+      && performance.now() >= Math.max(this.#bloqueadoHasta, calentando?.falloVisibleHasta ?? 0)) this.#falloVigente = false;
+    if (this.#falloVigente) return 'error';
     if (this.#sesion && this.medidas.aceptadas > 0 && (this.coste.fauna.activo || this.coste.personas.activo)) return 'ok';
-    if (this.#calentando || this.#sesion || this.coste.fauna.cedido || this.coste.personas.cedido) return 'cpu';
+    if (calentando && !falloPrecalentamiento || this.#sesion || this.coste.fauna.cedido || this.coste.personas.cedido) return 'cpu';
     return 'reposo';
   }
 
@@ -199,10 +208,14 @@ export class PercepcionGpu {
   observarCpu(lado: LadoPercepcion, n: number, ms: number): void {
     this.coste[lado].observarCpu(ms, n);
   }
+  #plazoReintentoApertura(): number {
+    return performance.now() + Math.min(250 * 2 ** this.#fallosApertura, 5000);
+  }
   /** Un fallo transitorio no inactiva la epoca: bloquea con backoff creciente. */
   #registrarFalloApertura(): void {
+    this.#falloVigente = true;
+    this.#bloqueadoHasta = this.#plazoReintentoApertura();
     this.#fallosApertura++;
-    this.#bloqueadoHasta = performance.now() + Math.min(250 * 2 ** (this.#fallosApertura - 1), 5000);
   }
   usar(lado: LadoPercepcion, tick: number, filas: number): boolean {
     if (!this.habilitada || this.hilos === 1 || tick < TICKS_PER_DAY || this.#cierre) return false;
@@ -263,6 +276,7 @@ export class PercepcionGpu {
       if (!this.#calentando) this.medidas.aperturas++;
       this.#fallosApertura = 0;
       this.#bloqueadoHasta = 0;
+      this.#falloVigente = false;
       this.#soltarPrecalentamiento();
       return true;
     } catch (error) {
@@ -378,6 +392,7 @@ export class PercepcionGpu {
     coste.observarGpu(p.esperaMs ?? 0);
   }
   fallar(lado: LadoPercepcion, error: unknown, filas: number): void {
+    this.#falloVigente = true;
     this.ultimoError = String(error);
     this.medidas.rechazadas += filas;
     this.coste[lado].observarErrorGpu(this.ultimoError);

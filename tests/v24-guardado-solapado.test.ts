@@ -137,6 +137,7 @@ for (const { motivo, cadaTicks, posteriores } of [
     }
     const acuse = app.esperarGuardado();
     assert.ok(acuse, 'la cadencia debe abrir un guardado en vuelo');
+    assert.equal(app.runtime.saveMs, undefined, 'la espera del acuse no bloquea este paso');
     assert.equal(vivo.retiredChunks.length, 0, 'el corte de la prueba puede solaparse');
     const corte = app.mundoParaEmision(true);
     const contadorCorte = vivo.eventCounter;

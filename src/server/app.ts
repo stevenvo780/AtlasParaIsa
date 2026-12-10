@@ -827,7 +827,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     ultimoGuardadoEn = acuse.guardadoEn;
     store.lastSnapshotBytes = acuse.snapshotBytes;
     lastWorldSaveAt = monotonicNow();
-    runtime.ultimoGuardadoMs = acuse.perfilPersistidor.guardar.paredMs;
+    const { materializar, guardar } = acuse.perfilPersistidor;
+    runtime.ultimoGuardadoMs = materializar.paredMs + guardar.paredMs;
   }
   function iniciarGuardadoSolapado(captura: CapturaCorteTransferido, tokenAutorizacion?: string): void {
     const tick = captura.corte.tick;
@@ -1825,9 +1826,9 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
           valid.map((item, i) => ({ gesture: item.gesture, result: results[i] })),
           [...valid.map(item => item.hash), ...susurrosAplicados.map(({ item }) => item.hash)], cambios));
         guardando = false; cambiosPendientes.length = 0;
+        if (!solapado) saveMs = monotonicNow() - saveStarted;
         if (!acuse && !solapado) {
           lastWorldSaveAt = monotonicNow();
-          saveMs = monotonicNow() - saveStarted;
           if (guardadoEnHilo) runtime.ultimoGuardadoMs = saveMs;
         }
       }

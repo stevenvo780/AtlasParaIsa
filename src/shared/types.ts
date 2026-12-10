@@ -207,9 +207,10 @@ export interface RuntimeStats { stepMs: number; p95StepMs: number; saveMs?: numb
   turbo?: boolean;
   /** Las 13 fases legadas describen un paso instrumentado de stepWorld. */
   fasesMedidas?: boolean;
-  /** Guardado periódico delegado al persistidor. saveMs solo mide trabajo síncrono del paso. */
+  /** Guardado periódico delegado al persistidor. saveMs mide el tiempo de guardado que bloqueó el paso, incluida la espera del acuse. */
   guardadoEnHilo?: boolean;
-  /** Duración de pared del último guardado confirmado, en ms, cuando hay persistidor. */
+  /** Tiempo de pared en ms para preparar y escribir el último guardado confirmado cuando hay persistidor.
+   * En hilo suma materialización y escritura, sin contar la captura ni el traslado al hilo. En el respaldo síncrono mide todo el guardado local. */
   ultimoGuardadoMs?: number;
   /** Coste del borrador y de las leyes, separado del guardado del mismo paso. */
   cloneMs?: number; simulationMs?: number;

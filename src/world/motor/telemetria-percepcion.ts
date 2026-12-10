@@ -23,8 +23,8 @@ export function publicarTelemetriaPercepcion(ranuras: Float64Array, hilo: number
 }
 
 export function reunirTelemetriaPercepcion(habilitada: boolean, hilos: number, ranuras?: Float64Array): TelemetriaGpuPercepcion {
-  // Cargar el módulo N-API no inicializa el driver ni abre ningún contexto CUDA.
-  const addonCargado = habilitada && cargarAddon() !== null;
+  // En un solo hilo, la telemetría también se mantiene en CPU sin cargar N-API.
+  const addonCargado = habilitada && hilos > 1 && cargarAddon() !== null;
   const gpu: TelemetriaGpuPercepcion = {
     habilitada, addonCargado, dispositivo: 0, estado: 'cpu', loteMinimo: loteMinimoV32(), duenosActivos: 0,
     aperturas: 0, aceptadas: 0, rechazadas: 0, respaldos: 0, esperas: 0, subidaBytes: 0, bajadaBytes: 0,

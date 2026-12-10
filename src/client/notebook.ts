@@ -167,20 +167,23 @@ export interface CapasEsc {
   popoverDvr: boolean;
   /** 2) Un diálogo modal (La carta, atajos, Crónica fuera de consola). */
   dialogo: boolean;
-  /** 3) La consola está maximizada. */
+  /** 3) El menú ≡ de la barra (móvil) está desplegado: es la capa más alta, por encima de los cajones del cuaderno. */
+  menuMovil: boolean;
+  /** 4) La consola está maximizada. */
   consolaMaximizada: boolean;
-  /** 4) El popover de Capas está abierto. */
+  /** 5) El popover de Capas está abierto. */
   capas: boolean;
-  /** 5) Elegir casilla (susurro), la paleta de tareas o el modo dirigir. */
+  /** 6) Elegir casilla (susurro), la paleta de tareas o el modo dirigir. */
   seleccion: 'casilla' | 'tareas' | 'dirigir' | null;
-  /** 6) Hay al menos una ventana del cuaderno abierta. */
+  /** 7) Hay al menos una ventana del cuaderno abierta. */
   panel: boolean;
 }
-export type AccionEsc = 'dvr' | 'dialogo' | 'consola-a-dock' | 'capas' | 'casilla' | 'tareas' | 'dirigir' | 'panel' | 'mapa';
+export type AccionEsc = 'dvr' | 'dialogo' | 'menu-movil' | 'consola-a-dock' | 'capas' | 'casilla' | 'tareas' | 'dirigir' | 'panel' | 'mapa';
 /** Primera capa que aplica; solo una por pulsación. Lo que sigue en pie es lo que el siguiente Esc cerrará. */
 export function resolverEsc(capas: CapasEsc): AccionEsc {
   if (capas.popoverDvr) return 'dvr';
   if (capas.dialogo) return 'dialogo';
+  if (capas.menuMovil) return 'menu-movil';
   if (capas.consolaMaximizada) return 'consola-a-dock';
   if (capas.capas) return 'capas';
   if (capas.seleccion) return capas.seleccion;

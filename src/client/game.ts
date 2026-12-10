@@ -674,18 +674,23 @@ function capasDeEsc(event: KeyboardEvent): CapasEsc {
   return {
     popoverDvr: event.defaultPrevented,
     dialogo: !!document.querySelector('dialog[open]:not(.is-consola)'),
+    menuMovil: !!document.querySelector('.game-top.is-menu-open'),
     consolaMaximizada: !!notebook?.isMaximized(),
     capas: !el('layers-popover').hidden,
     seleccion: pickingWhisper ? 'casilla' : !el('inspector-drawer').hidden && !el('task-palette').hidden ? 'tareas' : control === 'direct' ? 'dirigir' : null,
     panel: (notebook?.stack().length ?? 0) > 0,
   };
 }
-/** Una capa por pulsación, siempre en el mismo orden (`resolverEsc`): DVR · diálogo · consola maximizada · Capas · selección · ventana de arriba · mapa. */
+/** Una capa por pulsación, siempre en el mismo orden (`resolverEsc`): DVR · diálogo · menú ≡ · consola maximizada · Capas · selección · ventana de arriba · mapa. */
 function manejarEsc(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return;
   switch (resolverEsc(capasDeEsc(event))) {
     case 'dvr': case 'dialogo': return; // su propio manejador (o el modal nativo) ya cierra lo suyo
-    case 'consola-a-dock': conservarScroll(() => notebook?.setMode('dock')); return;
+    case 'menu-movil': setMenuMovil(false); el('hud-menu-toggle').focus(); return;
+    case 'consola-a-dock':
+      // La Crónica maximizada vuelve a ser modal dentro de este mismo keydown (`onConsolaCambio` → `showModal()`): sin esto, la acción nativa de Esc dispara `cancel` y cierra el diálogo recién abierto.
+      event.preventDefault();
+      conservarScroll(() => notebook?.setMode('dock')); return;
     case 'capas': toggleLayers(); el('layers-toggle').focus(); return;
     case 'casilla': if (pickingWhisper) { setPickingWhisper(false); return; } return;
     case 'tareas': toggleTasks(false); document.getElementById('task-toggle')?.focus(); return;
@@ -696,8 +701,8 @@ function manejarEsc(event: KeyboardEvent): void {
 }
 function wireConsola(): void {
   const { signal } = hudChrome!;
-  // En #game (como antes), no en document: el Esc del menú móvil (`wireHudChrome`, en document) corre después y se queda con el foco.
-  el('game').addEventListener('keydown', manejarEsc, { signal });
+  // En document, no en #game: con el foco en <body> (o fuera de #game) Esc también cierra la capa que toque. El menú ≡ es una capa más de la pila (`menu-movil`), no un segundo manejador.
+  document.addEventListener('keydown', manejarEsc, { signal });
   document.addEventListener('keydown', event => {
     if (esAtajoDeLetra(event, 'f')) {
       if (document.querySelector('dialog[open]:not(.is-consola):not(#chronicle-dialog)')) return;
@@ -1213,16 +1218,20 @@ function sincronizarMapa(): void {
 let leyendaAbierta: boolean | null = null;
 /** Escuchas del HUD fuera del shell (documento, `matchMedia`): viven lo que la sesión y se retiran en `stopClientUi`. */
 let hudChrome: AbortController | null = null;
+/** Abre o cierra el menú ≡ de la barra (móvil) y mantiene `aria-expanded` de su botón. */
+function setMenuMovil(open: boolean): void {
+  document.querySelector<HTMLElement>('.game-top')?.classList.toggle('is-menu-open', open);
+  el('hud-menu-toggle').setAttribute('aria-expanded', String(open));
+}
 /** V30: menú ≡ de la barra (móvil) y `aria-expanded` de Mapa. Nada de esto cambia qué se mide. */
 function wireHudChrome(): void {
   hudChrome?.abort(); hudChrome = new AbortController();
   const { signal } = hudChrome;
   const top = document.querySelector<HTMLElement>('.game-top'), toggle = el('hud-menu-toggle');
-  const setMenu = (open: boolean): void => { top?.classList.toggle('is-menu-open', open); toggle.setAttribute('aria-expanded', String(open)); };
-  toggle.addEventListener('click', () => setMenu(!top?.classList.contains('is-menu-open')));
-  el('game-actions').addEventListener('click', event => { if ((event.target as HTMLElement).closest('button')) setMenu(false); });
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && top?.classList.contains('is-menu-open')) { setMenu(false); toggle.focus(); } }, { signal });
-  el('landscape').addEventListener('pointerdown', () => setMenu(false));
+  toggle.addEventListener('click', () => setMenuMovil(!top?.classList.contains('is-menu-open')));
+  el('game-actions').addEventListener('click', event => { if ((event.target as HTMLElement).closest('button')) setMenuMovil(false); });
+  // Esc del menú ≡: lo resuelve `manejarEsc` (una sola pila, una capa por pulsación).
+  el('landscape').addEventListener('pointerdown', () => setMenuMovil(false));
   sincronizarMapa(); matchMedia('(max-width: 760px)').addEventListener('change', sincronizarMapa, { signal });
 }
 function toggleLayers(): void {

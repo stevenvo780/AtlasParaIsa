@@ -7,7 +7,10 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { chromium, expect, type Page } from '@playwright/test';
+import { createBrowserTestServer as createServer } from './lib/vite.js';
+import { createWorld, projectWorld } from '../src/world/index.js';
 import {
   ANCLAS_MUNDO, CONSOLA_MOVIL_MAX, CONSOLA_PESTANAS, Notebook, desplazamientoCentroLibre, enCampoDeTexto, esAtajoDeLetra,
   inspectorSeccionOculta, resolverEsc, textoBandaModo, type CapasEsc, type NotebookMode, type NotebookPage,
@@ -238,7 +241,7 @@ test('la tecla F solo conmuta fuera de campos de texto y sin modificadores', () 
 
 /* ───────────────────────── Esc por capas ───────────────────────── */
 
-const nada: CapasEsc = { popoverDvr: false, dialogo: false, consolaMaximizada: false, capas: false, seleccion: null, panel: false };
+const nada: CapasEsc = { popoverDvr: false, dialogo: false, menuMovil: false, consolaMaximizada: false, capas: false, seleccion: null, panel: false };
 
 test('Esc cierra una sola capa por pulsación y siempre en el mismo orden', () => {
   assert.equal(resolverEsc(nada), 'mapa');
@@ -251,21 +254,27 @@ test('Esc cierra una sola capa por pulsación y siempre en el mismo orden', () =
   assert.equal(resolverEsc({ ...nada, panel: true, consolaMaximizada: true, dialogo: true }), 'dialogo');
   assert.equal(resolverEsc({ ...nada, panel: true, consolaMaximizada: true, dialogo: true, popoverDvr: true }), 'dvr');
   // la pila completa, pulsación a pulsación
-  const pila: CapasEsc = { popoverDvr: true, dialogo: true, consolaMaximizada: true, capas: true, seleccion: 'casilla', panel: true };
+  assert.equal(resolverEsc({ ...nada, panel: true, menuMovil: true }), 'menu-movil', 'el menú ≡ va encima de los cajones del cuaderno');
+  assert.equal(resolverEsc({ ...nada, panel: true, menuMovil: true, dialogo: true }), 'dialogo');
+  const pila: CapasEsc = { popoverDvr: true, dialogo: true, menuMovil: true, consolaMaximizada: true, capas: true, seleccion: 'casilla', panel: true };
   const orden: string[] = [];
   const quita: Record<string, (c: CapasEsc) => CapasEsc> = {
-    dvr: c => ({ ...c, popoverDvr: false }), dialogo: c => ({ ...c, dialogo: false }), 'consola-a-dock': c => ({ ...c, consolaMaximizada: false }),
+    dvr: c => ({ ...c, popoverDvr: false }), dialogo: c => ({ ...c, dialogo: false }), 'menu-movil': c => ({ ...c, menuMovil: false }), 'consola-a-dock': c => ({ ...c, consolaMaximizada: false }),
     capas: c => ({ ...c, capas: false }), casilla: c => ({ ...c, seleccion: null }), panel: c => ({ ...c, panel: false }),
   };
   for (let c = pila, a = resolverEsc(c); a !== 'mapa'; a = resolverEsc(c)) { orden.push(a); c = quita[a]!(c); }
-  assert.deepEqual(orden, ['dvr', 'dialogo', 'consola-a-dock', 'capas', 'casilla', 'panel']);
+  assert.deepEqual(orden, ['dvr', 'dialogo', 'menu-movil', 'consola-a-dock', 'capas', 'casilla', 'panel']);
 });
 
 test('game.ts conecta Esc a la pila: ya no cierra todos los paneles a la vez', () => {
   const game = fuente('game.ts');
-  assert.match(game, /el\('game'\)\.addEventListener\('keydown', manejarEsc, \{ signal \}\)/);
+  assert.match(game, /document\.addEventListener\('keydown', manejarEsc, \{ signal \}\)/, 'Esc vive en document: con el foco en <body> también cierra');
+  assert.doesNotMatch(game, /el\('game'\)\.addEventListener\('keydown', manejarEsc/);
   assert.match(game, /case 'panel': notebook\?\.closeTop\(\); return;/);
-  assert.match(game, /case 'consola-a-dock': conservarScroll\(\(\) => notebook\?\.setMode\('dock'\)\); return;/, 'max → dock mantiene la consola abierta');
+  assert.match(game, /case 'consola-a-dock':[^]*?event\.preventDefault\(\);\s*conservarScroll\(\(\) => notebook\?\.setMode\('dock'\)\); return;/, 'max → dock mantiene la consola abierta y anula la acción nativa de Esc antes de contraer');
+  assert.match(game, /case 'menu-movil': setMenuMovil\(false\); el\('hud-menu-toggle'\)\.focus\(\); return;/);
+  const chrome = game.slice(game.indexOf('function wireHudChrome'), game.indexOf('function toggleLayers'));
+  assert.doesNotMatch(chrome, /Escape/, 'wireHudChrome ya no tiene su propio Esc: el menú ≡ es una capa de la pila');
   assert.match(game, /popoverDvr: event\.defaultPrevented/, 'el popover de la cinta cierra con su propio manejador');
   assert.match(game, /dialogo: !!document\.querySelector\('dialog\[open\]:not\(\.is-consola\)'\)/);
   assert.doesNotMatch(game, /el\('game'\)\.addEventListener\('keydown', event => \{ if \(\(event as KeyboardEvent\)\.key === 'Escape'\)/, 'el manejador antiguo ya no existe');
@@ -466,4 +475,79 @@ test('CSS: el lienzo nunca se oculta, el modo es solo escritorio y se borraron l
   // los selectores que otras pruebas protegen se conservan
   const game = fuente('game.css');
   for (const protegido of ['.panel-resize-handle', '.is-floating', '.is-dragging', '.is-resizing']) assert.ok(game.includes(protegido), protegido);
+});
+
+
+/* ───────────────────────── Esc en Chromium real: los 3 cierres de la revisión cruzada ───────────────────────── */
+
+async function conMundo(ancho: number, alto: number, prueba: (page: Page) => Promise<void>): Promise<void> {
+  const server = await createServer(); await server.listen(); const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: ancho, height: alto }, reducedMotion: 'reduce' });
+    const errores: string[] = []; page.on('pageerror', e => errores.push(e.message));
+    await page.route('**/api/session', r => r.fulfill({ json: { authenticated: true } }));
+    await page.route('**/api/world**', r => r.fulfill({ json: projectWorld(createWorld(51926)) }));
+    await page.routeWebSocket(/\/ws(\?.*)?$/, ws => ws.onMessage(() => {}));
+    await page.goto(server.resolvedUrls!.local[0]!); await expect(page.locator('#connection-label')).toHaveText('En vivo');
+    if (await page.locator('#letter-dialog').isVisible()) await page.getByRole('button', { name: 'Entrar al mundo' }).click();
+    await prueba(page);
+    assert.deepEqual(errores, [], 'sin errores de página');
+  } finally { await browser.close(); await server.close(); }
+}
+const sinFoco = (page: Page) => page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); return document.activeElement === document.body; });
+/** Dispara Esc y devuelve si el manejador anuló la acción nativa (lo que cierra un `<dialog>` modal). */
+const escYCancelado = (page: Page) => page.evaluate(`new Promise(resolve => {
+  const mira = e => { if (e.key === 'Escape') { window.removeEventListener('keydown', mira); setTimeout(() => resolve(e.defaultPrevented), 0); } };
+  window.addEventListener('keydown', mira);
+})`) as Promise<boolean>;
+
+test('Esc con el foco en <body> cierra el cajón y baja la consola maximizada (Chromium)', { timeout: 120_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium absent'); return; }
+  await conMundo(1440, 900, async page => {
+    await page.locator('#stats-toggle').click(); await expect(page.locator('#stats-drawer')).toBeVisible();
+    assert.equal(await sinFoco(page), true);
+    await page.keyboard.press('Escape'); await expect(page.locator('#stats-drawer')).toBeHidden();
+    await page.locator('#stats-toggle').click(); await expect(page.locator('#stats-drawer')).toBeVisible();
+    await page.keyboard.press('f'); await expect(page.locator('#game')).toHaveClass(/consola-max/);
+    assert.equal(await sinFoco(page), true);
+    await page.keyboard.press('Escape'); await expect(page.locator('#game')).not.toHaveClass(/consola-max/);
+    await expect(page.locator('#stats-drawer')).toBeVisible();
+    assert.equal(await sinFoco(page), true);
+    await page.keyboard.press('Escape'); await expect(page.locator('#stats-drawer')).toBeHidden();
+  });
+});
+
+test('móvil: con el menú ≡ y un cajón abiertos, cada Esc cierra una sola capa (Chromium 390×844)', { timeout: 120_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium absent'); return; }
+  await conMundo(390, 844, async page => {
+    const menu = page.locator('#hud-menu-toggle'), cajon = page.locator('#stats-drawer');
+    await page.locator('#stats-toggle').click(); await expect(cajon).toBeVisible();
+    await expect(page.locator('.game-actions')).toBeHidden();
+    await menu.click(); await expect(menu).toHaveAttribute('aria-expanded', 'true'); await expect(cajon).toBeVisible();
+    assert.equal(await sinFoco(page), true, 'el foco puede estar en <body>');
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveAttribute('aria-expanded', 'false'); await expect(menu).toBeFocused();
+    await expect(page.locator('.game-actions')).toBeHidden(); await expect(cajon).toBeVisible();
+    // Con el foco dentro de #game (el caso que antes cerraba menú y cajón con una sola tecla) pasa lo mismo.
+    await menu.click(); await expect(menu).toHaveAttribute('aria-expanded', 'true'); await page.locator('#landscape').focus();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveAttribute('aria-expanded', 'false'); await expect(menu).toBeFocused(); await expect(cajon).toBeVisible();
+    await page.keyboard.press('Escape'); await expect(cajon).toBeHidden();
+  });
+});
+
+test('Esc en la Crónica maximizada la devuelve a modal y un segundo Esc la cierra (Chromium)', { timeout: 120_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium absent'); return; }
+  await conMundo(1440, 900, async page => {
+    const crono = page.locator('#chronicle-dialog');
+    await page.locator('#chronicle-button').click(); await expect(crono).toBeVisible();
+    await page.keyboard.press('f'); await expect(crono).toHaveClass(/is-consola/);
+    const cancelado = escYCancelado(page); await page.keyboard.press('Escape');
+    assert.equal(await cancelado, true, 'el manejador llama preventDefault al contraer');
+    await expect(page.locator('#game')).not.toHaveClass(/consola-max/);
+    await expect(crono).not.toHaveClass(/is-consola/);
+    assert.equal(await crono.evaluate(d => (d as HTMLDialogElement).open && d.matches(':modal')), true, 'vuelve a ser el modal, abierto');
+    await page.keyboard.press('Escape'); await expect(crono).toBeHidden();
+    assert.equal(await crono.evaluate(d => (d as HTMLDialogElement).open), false);
+  });
 });

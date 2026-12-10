@@ -287,7 +287,7 @@ export interface AgenteVisto {
 /** Una celda del rombo de visión (lectura de `c.terreno`). */
 export interface CeldaVista {
   celda: number; x: number; y: number; d: number;
-  comida: number;     // campo `comida` (unidades de la vista heredada)
+  comida: number;     // kg de hojas y frutos accesibles
   humedad?: number;   // humedad del suelo visible para orientarse cuando el agua no está a la vista
   carronaJ?: number;  // energía de la carroña inspeccionada en una celda propia
   agua: number;       // agua que se puede beber estando en esta celda (la suya o la de una vecina de agua)

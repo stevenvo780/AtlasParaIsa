@@ -24,7 +24,7 @@ import { REF_NULA, slotDe } from '../motor/contratos.js';
 import { extraerEscalar, lotesDeCelda, refrescarCeldaMaterial, rocaDe, sustanciasDe, type LotesCelda } from '../materia/ley-mundo.js';
 import {
   MASA_ADULTA_HUMANA, aguaParaTejido, apetitoDeTejido, beber, beberEnCelda, cargaKg, comerEnCelda,
-  energiaAlimento, ingerirSelecto, masaDe, pagar, soltar, trasladarAlimento, type EvaluarAlimento,
+  energiaAlimento, evaluadorAlimento, hambreDeTejido, ingerirSelecto, masaDe, pagar, soltar, trasladarAlimento, type EvaluarAlimento,
 } from '../materia/cuerpo.js';
 import { Parte, Rol, nivelDeLote, type Cuerpo, type LoteRef } from '../materia/tipos.js';
 import { madurezDe } from '../cohesion.js';
@@ -179,16 +179,16 @@ function listarCadaveres(c: CtxLeyMateria, celda: number): number {
   return n;
 }
 
-/** J de alimento en la arena del dueño. Si se da el identificador, debe pertenecer al terreno de `c`. */
+/** Rendimiento de alimento en la arena del dueño. El evaluador por defecto mide J. */
 export function comidaEnCelda(c: CtxLeyMateria, cuerpo: Cuerpo, punto: { x: number; y: number }, kg: number,
   celda = c.terreno.celda(punto.x, punto.y), evaluar: EvaluarAlimento = (l, kg) => energiaAlimento(c, cuerpo, l, kg)): number {
   if (!celdaEsPropia(c, celda)) return 0;
   const vida = lotesDeCelda(c, celda, lotesCelda).vida;
-  let energia = vida >= 0 ? evaluar(vida, kg) : 0;
+  let aporte = vida >= 0 ? evaluar(vida, kg) : 0;
   const cadaveres = listarCadaveres(c, celda);
   const lotes = lotesTmp;
-  for (let i = 0; i < cadaveres; i++) energia += evaluar(lotes[i]!, kg);
-  return energia;
+  for (let i = 0; i < cadaveres; i++) aporte += evaluar(lotes[i]!, kg);
+  return aporte;
 }
 
 /** Sin cuerpos, n pide que una cría coma y forrajee en proporción a su madurez. Con cuerpos lo da la masa del cuerpo. */
@@ -223,16 +223,18 @@ export function comerDeCarga(c: CtxLeyMateria, person: Person, cuerpo: Cuerpo, k
   const carga = person.carga, carne = carneACuestas.get(person);
   let comido = 0, fauna = 0;
   if (!carga?.length || !(kg > 0)) return { kg: 0, fauna: 0 };
+  const fosforo = hambreDeTejido(c, cuerpo).nutriente === 'P' ? evaluadorAlimento(c, cuerpo, 'P') : undefined;
+  const sirve = (lote: LoteRef, kg: number) => energiaAlimento(c, cuerpo, lote, kg) > 0 || (fosforo?.(lote, kg) ?? 0) > 0;
   for (let i = carga.length - 1; i >= 0 && comido < kg; i--) {
     const lote = carga[i]!;
-    if (!c.materia.propio(lote) || !(energiaAlimento(c, cuerpo, lote, kg - comido) > 0)) continue;
+    if (!c.materia.propio(lote) || !sirve(lote, kg - comido)) continue;
     const k = ingerirSelecto(c, cuerpo, lote, kg - comido);
     if (!(k > 0)) continue;
     comido += k;
     if (carne?.has(lote)) fauna += k;
     const queda = c.materia.vista(lote);
     if (queda.masa <= 0 && c.materia.calor(lote) === 0) { c.materia.liberar(lote); carga.splice(i, 1); carne?.delete(lote); }
-    else if (!(energiaAlimento(c, cuerpo, lote, Infinity) > 0) && celda >= 0) { soltar(c, lote, celda); carga.splice(i, 1); carne?.delete(lote); }
+    else if (!sirve(lote, Infinity) && celda >= 0) { soltar(c, lote, celda); carga.splice(i, 1); carne?.delete(lote); }
   }
   return { kg: comido, fauna };
 }
@@ -320,6 +322,7 @@ export function forrajearACuestas(world: World, person: Person, cuerpo: Cuerpo, 
   const lote = c.materia.nuevo(Rol.Objeto, -1, 0);
   const kg = trasladarAlimento(c, cuerpo, vida, lote, FORRAJEO_KG * escalaBocado(c, cuerpo));
   if (!(kg > 0)) { if (c.materia.calor(lote) === 0) c.materia.liberar(lote); else soltar(c, lote, celda); return false; }
+  refrescarCeldaMaterial(c, celda);
   (person.carga ??= []).push(lote);
   if (ley(world, 'obra') && person.hunger < 0.5) guardarEnObra(c, person, 'comida', lote, kg);
   contar(world, TOTAL_FORRAJEO_KG, kg);

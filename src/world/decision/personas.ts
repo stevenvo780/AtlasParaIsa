@@ -34,7 +34,7 @@ import { evaluatePolicySingle, policyActionBias, updatePolicyPlasticity } from '
 import { activeWhisperForPerson } from '../whispers.js';
 import { escuchaDe } from '../genetics.js';
 import { AGUA_OBJETIVO_KG_KG, C_MOVER, RESERVA_OBJETIVO_J_KG, TRABAJO_J_TICK } from '../../shared/naturaleza.js';
-import { aguaParaTejido, apetitoDeTejido, basalJ, cargaKg, evaluadorAlimento, masaDe, masaLote, reservaJ } from '../materia/cuerpo.js';
+import { aguaParaTejido, basalJ, cargaKg, evaluadorAlimento, hambreDeTejido, masaDe, masaLote, reservaJ } from '../materia/cuerpo.js';
 import { ctxMateriaDe, ctxSi } from '../motor/acceso.js';
 import { esCeldaAjena, esTeselaAjena, faunaAjena, parejaAjena, personasAjenasCerca, teselaAjena } from '../actuar/frontera.js';
 import { estadoObra, KG_POR_CUANTO_AGUA } from '../materia/piezas.js';
@@ -152,11 +152,14 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     }
   }
   const payload = cuerpo ? 0 : containedWaterQuanta(person) / 1000;
-  const apetito = cuerpo && materia ? Math.max(person.hunger, apetitoDeTejido(materia, cuerpo)) : person.hunger;
+  const tejido = cuerpo && materia ? hambreDeTejido(materia, cuerpo) : undefined;
+  const apetito = Math.max(person.hunger, tejido?.apetito ?? 0);
   const obra = ley(world, 'obra');
   const tramo = 30;
   const carga = person.carga ?? [];
   const evaluarAlimento = cuerpo && materia ? evaluadorAlimento(materia, cuerpo) : undefined;
+  const evaluarNutriente = cuerpo && materia && tejido?.nutriente && tejido.apetito > person.hunger
+    ? evaluadorAlimento(materia, cuerpo, tejido.nutriente) : undefined;
   const escala = cuerpo && materia ? escalaBocado(materia, cuerpo) : 0;
   const basal = cuerpo && materia ? basalJ(materia, cuerpo, 1) : 0;
   const reserva = cuerpo && materia ? reservaJ(materia, cuerpo) : 0;
@@ -180,10 +183,11 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     }
     return mejor;
   };
-  let comidaCargada = 0, aguaCargada = 0;
+  let comidaCargada = 0, nutrienteCargado = 0, aguaCargada = 0;
   if (evaluarAlimento && materia) for (const lote of carga) {
     if (!materia.materia.propio(lote)) continue;
     comidaCargada += evaluarAlimento(lote, tramo * BOCADO_KG * escala);
+    if (evaluarNutriente) nutrienteCargado += evaluarNutriente(lote, tramo * BOCADO_KG * escala);
     aguaCargada += materia.materia.vista(lote).agua * KG_POR_CUANTO_AGUA;
   }
   const foodArr = fast?.foodArr, dwArr = fast?.drinkingWaterArr;
@@ -245,18 +249,24 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   let food = percibida(CONSULTA.comida), comidaJ = 0;
   if (cuerpo && materia) {
     food = undefined;
-    let mejor = 0;
+    let mejor = 0, elegido = -1;
     const hayDeposito = obra && hayDepositoObraEnDisco(materia.mundo, person, RADIUS, 'comida');
     const kg = BOCADO_KG * escala * tramo, prevista = Math.max(basal * tramo, apetito * RESERVA_OBJETIVO_J_KG * masa);
+    // Ambos caminos de percepción dan la ventana. Solo el dueño puede puntuar los cuantos de los lotes que contiene.
+    const aporte = (i: number, cargado: number, evaluar: typeof evaluarAlimento) => {
+      const tile = reachableTiles[i]!;
+      return comidaEnCelda(materia, cuerpo, tile, kg, materialCells?.[i], evaluar)
+        + (reachableSteps[i] === 0 ? cargado : 0)
+        + (hayDeposito ? comidaEnObra(materia, cuerpo, tile, kg, evaluar) : 0);
+    };
     for (let i = 0; i < reachableTiles.length; i++) {
       const tile = reachableTiles[i]!, pasos = reachableSteps[i]!;
       if (!puedePagar(pasos)) continue;
-      const j = comidaEnCelda(materia, cuerpo, tile, kg, materialCells?.[i], evaluarAlimento)
-        + (pasos === 0 ? comidaCargada : 0)
-        + (hayDeposito ? comidaEnObra(materia, cuerpo, tile, kg, evaluarAlimento) : 0);
-      const valor = Math.min(j, prevista) / (tramo + pasos * 6 + recelo(tile) * 6);
-      if (valor > mejor) { food = tile; mejor = valor; comidaJ = j; }
+      const racion = evaluarNutriente ? aporte(i, nutrienteCargado, evaluarNutriente) : aporte(i, comidaCargada, evaluarAlimento);
+      const valor = (evaluarNutriente ? racion : Math.min(racion, prevista)) / (tramo + pasos * 6 + recelo(tile) * 6);
+      if (valor > mejor) { food = tile; mejor = valor; elegido = i; comidaJ = racion; }
     }
+    if (evaluarNutriente && elegido >= 0) comidaJ = aporte(elegido, comidaCargada, evaluarAlimento);
     // Sin alimento propio a la vista: el que se percibe al otro lado de la frontera (la materia ajena no se evalúa;
     // la previsión queda en 0 J y al llegar, ya cedida, vuelve a medirlo su nuevo dueño).
     if (!food) food = ajenaMasCercana(t => t.food > UMBRAL.comida);

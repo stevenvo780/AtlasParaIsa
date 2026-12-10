@@ -53,7 +53,8 @@ export interface WorldParams {
     /** V12/D2: natalidad estrictamente local por vecindad (`radioVecindadNatalidad`), sin cupo global
      * planetario de 40 nacimientos/día; con `false` (histórico/V11) conserva el cupo global anterior. */
     natalidadVecindad: boolean; radioVecindadNatalidad: number };
-  recursos: { capacidadBosque: number; capacidadPastizal: number; capacidadOtros: number; velocidadRegeneracion: number; decaimientoFertilidad: number; decaimientoComida: number };
+  recursos: { capacidadBosque: number; capacidadPastizal: number; capacidadOtros: number; velocidadRegeneracion: number;
+    decaimientoFertilidad: number; decaimientoComida: number; indiceFoliarResidual?: number };
   persistencia: { cadaTicks: number; ventanaEventosTicks: number; paginasSucias: boolean };
   /** Agua superficial concentrada en cuencas: 1 = generación actual (todas las charcas/manantiales); < 1 conserva solo las de las cuencas más húmedas (T035).
    * `memoria` (2026-09-22, ley candidata SED): quien no percibe agua vuelve hacia la última celda con agua que vio
@@ -378,6 +379,7 @@ export const PARAM_RANGES: Record<string, [number, number]> = {
   'recursos.velocidadRegeneracion': [0, 10],
   'recursos.decaimientoFertilidad': [0, 1],
   'recursos.decaimientoComida': [0, 1],
+  'recursos.indiceFoliarResidual': [0, 4],
   'persistencia.cadaTicks': [1, 10000],
   'persistencia.ventanaEventosTicks': [0, 1_000_000],
   'agua.cuencas': [0.05, 1],

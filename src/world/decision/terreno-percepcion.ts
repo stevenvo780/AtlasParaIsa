@@ -61,7 +61,11 @@ export class TerrenoPercepcion extends ArenaTerreno implements DestinoBarrera {
   constructor(verificar = false, compartido?: TerrenoCompartido) {
     super(verificar, compartido);
     this.duenoSiguiente = this.paginasMateria.field('duenoSiguiente', Int16Array, 1, -1);
-    if (!compartido) for (const campo of CAMPOS_PERCEPCION) this.registrarCampo(campo, 'f64');
+    if (!compartido) {
+      for (const campo of CAMPOS_PERCEPCION) this.registrarCampo(campo, 'f64');
+      // El frente de forraje se escribe al publicar el mundo material; no forma parte de R_TER.
+      this.registrarCampo('pasto', 'f64');
+    }
     this.valores = CAMPOS_PERCEPCION.map(campo => this.campo(campo) as Float64Array);
   }
 
@@ -246,6 +250,7 @@ export class TerrenoPercepcion extends ArenaTerreno implements DestinoBarrera {
   /** Las 256 celdas de una página propia pasan a ausentes (su chunk se retira o se cede). */
   vaciarPagina(chunk: ChunkId): void {
     this.#reservar(chunk);
+    this.publicarVegetacion(chunk, 0, this.#hilo);
     const base = chunk << 8;
     for (const valores of this.valores) valores.fill(0, base, base + CELDAS_PAGINA);
     this.#vistasLocales[chunk] = undefined;

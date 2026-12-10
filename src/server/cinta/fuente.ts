@@ -21,7 +21,7 @@ import { paramsOf } from '../../world/params.js';
 import { projectChemistry, VIEW_EVENTS, VIEW_MEMORIES } from '../../world/proyeccion.js';
 import { PAGE_SIDE } from '../../world/soa/region.js';
 import { residentFastAccess } from '../../world/soa/terreno.js';
-import { estadisticasFotograma, ESTADISTICAS_CARAS_CADA_TICKS, agregadoTecnicaMundo, conCulturaLotes, reducirTecnicaMundo, type EstadisticasCaras } from '../../world/statistics.js';
+import { estadisticasFotograma, ESTADISTICAS_CARAS_CADA_TICKS, agregadoTecnicaMundo, censoFauna, conCulturaLotes, reducirTecnicaMundo, type EstadisticasCaras } from '../../world/statistics.js';
 import { projectTechnology, type TechnologyActor } from '../../world/technology.js';
 import { analyzeTechnologyOrganization, type TechnologyOrganizationActor } from '../../world/technology-organization.js';
 import { tileLookup } from '../../world/tile-index.js';
@@ -417,6 +417,7 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
         population: poblacion, meanEnergy: energy / n, meanHunger: hunger / n, meanFatigue: fatigue / n, meanThirst: thirst / n,
         materials, actions, biomes, features, totals: { ...totals }, generations,
         history: m.history.map(s => ({ ...s })), scope: 'active-regions', wildlife,
+        ...censoFauna(m, fauna, lote.clavesActivas),
         freshWater, cultivatedTiles, trailTiles, animalDynamics: { ...animalDynamics },
         structures: structCounts, blueprints: blueprints.length, inventionDynamics: { ...inventionDynamics },
         statsTick: caras.statsTick, giniRecursosPorRegion: caras.giniRecursosPorRegion, fraccionCeldasConComida: caras.fraccionCeldasConComida, distanciaMediaAgua: caras.distanciaMediaAgua, regionesSinAgua: caras.regionesSinAgua, diversidad: { ...caras.diversidad },

@@ -32,6 +32,8 @@ export class ArenaTerreno implements Terreno {
   readonly versionPagina: Uint32Array;
   readonly versionVisible: Uint32Array;
   readonly duenoChunk: Int16Array;
+  /** Frente de cobertura foliar por página. Se publica con los dueños fuera de eco. */
+  readonly vegetation: Float64Array;
   private readonly primeroMateria: Uint32Array;
   private readonly topologia: Int32Array<SharedArrayBuffer>;
   private readonly definiciones: CampoRegistrado[] = [];
@@ -50,6 +52,7 @@ export class ArenaTerreno implements Terreno {
     this.versionPagina = this.paginasMateria.field('versionPagina', Uint32Array, 1);
     this.versionVisible = this.paginasMateria.field('versionVisible', Uint32Array, 1);
     this.duenoChunk = this.paginasMateria.field('duenoChunk', Int16Array, 1, -1);
+    this.vegetation = this.paginasMateria.field('materia.coberturaFoliar', Float64Array, 1);
     this.primeroMateria = this.paginasMateria.field('materia.primero', Uint32Array, PAGE_CELLS);
     for (const campo of compartido?.campos ?? []) this.vincularCampo(campo);
   }
@@ -140,6 +143,11 @@ export class ArenaTerreno implements Terreno {
   }
 
   chunkDe(celda: number): ChunkId { return celda >> 8; }
+
+  publicarVegetacion(chunk: ChunkId, cobertura: number, hilo: Hilo): void {
+    this.comprobarDueno(chunk, hilo);
+    this.vegetation[chunk] = cobertura;
+  }
 
   campo(nombre: string): Col { return this.columna(nombre); }
 

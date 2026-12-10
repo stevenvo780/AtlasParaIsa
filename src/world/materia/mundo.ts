@@ -144,6 +144,10 @@ export const FISICA = {
   extincionLuz: 0.5,
   /** Índice foliar (m² de hoja por m² de suelo) de una cobertura completa, vegetación 1. Real: 3–6. [1–8] */
   indiceFoliarCobertura: 4,
+  /** Índice foliar fuera del alcance del pastoreo (m² de hoja por m² de suelo). */
+  indiceFoliarResidual: 0.3,
+  /** Fracción del dosel foliar necesaria para establecer un brinzal. */
+  coberturaEstablecimientoLenoso: 0.12,
   /** Capacidad de la atmósfera libre en columnas de referencia. */
   oceanoPorTierra: 2.45,
   /** Cuánto más frío está el aire a la altura media del vapor que en la superficie (K). Real: 6,5 K/km × 2 km. */
@@ -165,7 +169,7 @@ export const FISICA = {
   semisaturacionP: 0.5,
   /** Fracción de la demanda de N que la fijación de N₂ puede cubrir cuando falta N mineral (adimensional). Real: 5–10 %. */
   fijacionN2: 0.05,
-  /** Fracción del índice foliar medio de la página que llega a cada tesela como plántulas (lluvia de semillas,
+  /** Fracción del índice foliar medio de las páginas que llega a cada tesela como plántulas (lluvia de semillas,
    * adimensional): sin ella una tesela pelada no rebrota nunca. Real: 0,1–1 % de la cobertura vecina por estación. */
   dispersionSemillas: 0.01,
   /** Solubilidad de Henry del NH₃ en el agua del suelo, adimensional (concentración disuelta / concentración en el gas
@@ -189,6 +193,9 @@ export const FISICA = {
 };
 export type Fisica = typeof FISICA;
 
+// Una página de 16 × 16 tiene 60 celdas contiguas al exterior.
+const FRACCION_BORDE = 60 / 256;
+
 /** Unidades base de cada órgano. La hoja es la planta de la caja validada; el fruto es semilla (lípido, proteína y
  * fósforo orgánico, sin madera); el tronco es madera. Su composición distinta es lo que permite leerlos por separado. */
 const PARTES = {
@@ -200,6 +207,8 @@ const PARTES = {
 export type Organo = keyof typeof PARTES;
 export const ORGANOS: readonly Organo[] = ['hoja', 'fruto', 'tronco'];
 const NU_ORGANO: Tasas = { hoja: 25, fruto: 6, tronco: 1 };
+const ORGANOS_PASTABLES = ['hoja', 'fruto'] as const;
+const PARTES_FRUTO_CON_HOJA = PARTES.fruto.map(([s, nu]) => [s, nu, PARTES.hoja.find(([id]) => id === s)![1]] as const);
 
 // ── Calibración por equivalencia de flujos (ARQ-materia §5.1) ─────────────────────────────────────────────
 
@@ -545,7 +554,7 @@ export interface DescriptorMundo {
    * inicio y fin, aire, mar, cielo, dueño, si está activa, azar, dT, sus cuatro vecinas (x−1, x+1, y−1, y+1; −1 si no hay),
    * el vapor en vuelo hacia cada una (cuantos y calor), lo que llovió y lo que escurrió al mar en su último paso (cuantos)
    * y su cobertura foliar media. */
-  sab: Record<ClaveTesela | ClavePagina | 'libros', SharedArrayBuffer>;
+  sab: Record<ClaveTesela | ClavePagina | 'libros' | 'coberturaPrevia' | 'lenosas', SharedArrayBuffer>;
   sustancias: Uint8Array;
   base: BaseMundo; plantillas: PlantillasMundo; params: ParamsMundo;
 }
@@ -565,6 +574,11 @@ export interface AnfitrionMotor {
   registro?: Registro;
   fisica?: Partial<Fisica>;
   cultivo?(i: number): number;
+  esLenosa?(i: number): boolean;
+  /** Cobertura publicada de una página vecina. Cero si no está activa o no tiene dosel. */
+  coberturaVecina?(q: number): number;
+  /** Topología estable durante eco, cuando el terreno percibido puede estar siendo escrito por otro dueño. */
+  paginaVecina?(p: number, dir: number): number;
   enCuenca?(t: Tile): boolean;
   /** Celda y cota de un suelo materializable en una página vecina ya activa. */
   sueloVecino?(x: number, y: number): { celda: number; cota: number } | null;
@@ -659,9 +673,15 @@ export class MundoMaterial {
   plantillas: PlantillasMundo;
   readonly params: ParamsMundo;
   readonly organos: Organos;
+  readonly hojaResidual: number;
+  private readonly masaOrgano: Record<typeof ORGANOS_PASTABLES[number], number>;
+  private readonly energiaOrgano: Record<typeof ORGANOS_PASTABLES[number], number>;
   readonly ctx: CtxPaso;
   private estadoAzar: Uint32Array;
   private readonly lab: Nucleo['laboratorio'];
+  private readonly coberturaPrevia: Float64Array | null;
+  private readonly lenosas: Uint8Array | null;
+  private readonly hojaEstablecimiento: number;
   private readonly motor: AnfitrionMotor | null;
   private readonly registro: Registro | null;
   private readonly gas = new Map<number, boolean>();
@@ -676,7 +696,6 @@ export class MundoMaterial {
   /** Rangos privados abandonados, por cantidad de teselas. No son las ranuras de los lotes. */
   private readonly rangosLibres = new Map<number, number[]>();
   private semilla = 0;
-  private hojas = 0;
   private fN = 0;
   private fP = 0;
   private readonly u: Unidades = unidadesVacias();
@@ -702,6 +721,9 @@ export class MundoMaterial {
     this.arena = k.arena; this.quimica = k.quimica; this.libro = k.libro; this.cuentas = k.cuentas; this.hilo = k.hilo;
     this.S = k.base; this.plantillas = k.plantillas; this.params = k.params; this.n = k.n; this.np = k.np;
     this.lab = k.laboratorio; this.motor = k.motor; this.registro = k.registro;
+    this.coberturaPrevia = this.lab ? new Float64Array(this.lab.d.sab.coberturaPrevia) : null;
+    this.lenosas = this.lab ? new Uint8Array(this.lab.d.sab.lenosas) : null;
+    this.hojaEstablecimiento = Math.ceil(k.params.fisica.coberturaEstablecimientoLenoso * k.params.escalas.vegetacion);
     const t = k.tablas;
     this.suelo = t.suelo; this.agua = t.agua; this.vida = t.vida; this.latente = t.latente; this.celda = t.celda; this.x = t.x; this.y = t.y;
     this.cota = t.cota; this.transitoSuperficie = t.transitoSuperficie;
@@ -710,6 +732,13 @@ export class MundoMaterial {
     this.dueno = t.dueno; this.activa = t.activa; this.estadoAzar = t.azar; this.dT = t.dT; this.vecinas = t.vecinas;
     this.transito = t.transito; this.lluvia = t.lluvia; this.desague = t.desague; this.cobertura = t.cobertura;
     this.organos = organosDe(k.base);
+    this.hojaResidual = Math.round(k.params.fisica.indiceFoliarResidual / k.params.fisica.indiceFoliarCobertura * k.params.escalas.vegetacion);
+    const masa = (o: typeof ORGANOS_PASTABLES[number]) =>
+      PARTES[o].reduce((kg, [s, nu]) => kg + nu * k.quimica.sustancia(k.base[s]).masa / 1e6, 0);
+    const energia = (o: typeof ORGANOS_PASTABLES[number]) =>
+      PARTES[o].reduce((j, [s, nu]) => j + nu * k.quimica.sustancia(k.base[s]).prop.qOxidacion, 0);
+    this.masaOrgano = { hoja: masa('hoja'), fruto: masa('fruto') };
+    this.energiaOrgano = { hoja: energia('hoja'), fruto: energia('fruto') };
     this.gasesLibres = GASES_COLUMNA.map((g) => k.base[g]);
     this.humos = [k.base.CO2, k.base.H2O, k.base.N2];
     this.masaAire = masaMolarAire(k.quimica, k.base);
@@ -805,7 +834,7 @@ export class MundoMaterial {
         inicio: sab(4 * (np + 1)), fin: sab(4 * np), aire: sab(8 * np), mar: sab(8 * np), cielo: sab(8 * np), dueno: sab(2 * np),
         superficieMar: sab(2 * np), cuenca: sab(2 * np),
         activa: sab(np), azar: sab(4 * np), dT: sab(8 * np), vecinas: sab(4 * 4 * np), transito: sab(8 * 2 * 4 * np),
-        lluvia: sab(8 * np), desague: sab(8 * np), cobertura: sab(8 * np),
+        lluvia: sab(8 * np), desague: sab(8 * np), cobertura: sab(8 * np), coberturaPrevia: sab(8 * np), lenosas: sab(n),
         libros: sab(8 * hilos * (LIBRO + CUENTAS)),
       },
       sustancias: new Uint8Array(0), base: S, plantillas, params,
@@ -828,6 +857,7 @@ export class MundoMaterial {
       i = j;
     }
     m.inicio[np] = n;
+    m.coberturaPrevia!.set(m.cobertura);
     for (let p = 0; p < np; p++) m.dueno[p] = p % hilos;
     d.sustancias = serializarSustancias(q);
     return m;
@@ -964,7 +994,7 @@ export class MundoMaterial {
       this.indexar(i0, i0 + nT);
     }
     const T = this.temperatura(p, luz), poro = CAP_SUELO / CAP_AIRE_TESELA, cajas = this.params.suelo;
-    let humedad = 0;
+    let humedad = 0, hojas = 0;
     for (let j = 0; j < nT; j++) {
       const t = tiles[j]!, i = i0 + j, c = this.celda[i]!, fert = t.fertility ?? 0.5;
       this.suelo[i] = this.arena.nuevo(Rol.Suelo, c, 0);
@@ -981,6 +1011,8 @@ export class MundoMaterial {
       if (vaso && potable > 0) this.llenar(this.agua[i]!, [[S.H2O, potable]], T);
       this.vida[i] = this.arena.nuevo(Rol.Vida, c, 0);
       const u = { hoja: Math.round(t.vegetation * e.vegetacion), fruto: Math.round(t.food * e.alimento), tronco: Math.round((t.wood ?? 0) * e.madera) };
+      hojas += u.hoja;
+      if (this.lenosas) this.lenosas[i] = Number(t.biome === 'forest' && t.terrain !== 'shelter' && (t.cultivation ?? 0) === 0);
       const tejido = new Map<SustanciaId, number>();
       for (const o of ORGANOS) for (const [k, nu] of PARTES[o]) tejido.set(S[k], (tejido.get(S[k]) ?? 0) + u[o] * nu);
       this.llenar(this.vida[i]!, [...tejido], T);
@@ -1005,6 +1037,7 @@ export class MundoMaterial {
     this.mar[p] = this.arena.nuevo(ROL_DEPOSITO, p * 256 + CELDA_MAR, 0);
     const reserva = Math.round(this.reservaMar(p));
     if (reserva > 0) this.llenar(this.mar[p]!, [[S.H2O, reserva]], T);
+    this.cobertura[p] = hojas / nT / e.vegetacion;
     this.activa[p] = 1;
   }
 
@@ -1016,15 +1049,18 @@ export class MundoMaterial {
   adoptar(p: number, tiles: readonly Tile[]): boolean {
     if (!tiles.length || !this.buscar(p * 256 + local(tiles[0]!), Rol.Suelo)) return false;
     const i0 = this.abrir(p, tiles), e = this.params.escalas;
+    let hojas = 0;
     for (let j = 0; j < tiles.length; j++) {
       const t = tiles[j]!, i = i0 + j, c = this.celda[i]!;
       this.suelo[i] = this.exigir(c, Rol.Suelo); this.vida[i] = this.exigir(c, Rol.Vida);
+      hojas += this.unidades(i, this.u).hoja;
       this.agua[i] = this.buscar(c, Rol.Agua) ? this.buscado[0]! : -1;
       this.latente[i] = rocaLatenteDe(t, e.piedra);
     }
     this.aire[p] = this.exigir(p * 256, Rol.Aire);
     this.mar[p] = this.exigir(p * 256 + CELDA_MAR, ROL_DEPOSITO); this.cielo[p] = this.exigir(p * 256 + CELDA_CIELO, ROL_DEPOSITO);
     this.medirCuenca(p, tiles);
+    this.cobertura[p] = hojas / tiles.length / e.vegetacion;
     this.activa[p] = 1;
     return true;
   }
@@ -1145,6 +1181,48 @@ export class MundoMaterial {
 
   unidades(i: number, out: Unidades): Unidades { return unidadesVida((l, id) => this.arena.cuantos(l, id), this.vida[i]!, this.organos, out); }
 
+  /** Acota la descomposición redondeada por la composición real de los lotes viejos, que podían perder especies sueltas. */
+  private pasto(i: number): Unidades {
+    const u = this.unidades(i, this.u), vida = this.vida[i]!;
+    for (const [s, nu] of PARTES.hoja) {
+      const reservados = s === 'madera' ? u.tronco : 0;
+      u.hoja = Math.min(u.hoja, Math.max(0, Math.floor((this.arena.cuantos(vida, this.S[s]) - reservados) / nu)));
+    }
+    for (const [s, nu, hoja] of PARTES_FRUTO_CON_HOJA) {
+      u.fruto = Math.min(u.fruto, Math.max(0, Math.floor((this.arena.cuantos(vida, this.S[s]) - hoja * u.hoja) / nu)));
+    }
+    u.hoja = Math.max(0, u.hoja - this.hojaResidual);
+    return u;
+  }
+
+  masaPasto(i: number): number {
+    const u = this.pasto(i);
+    return u.hoja * this.masaOrgano.hoja + u.fruto * this.masaOrgano.fruto;
+  }
+
+  energiaPasto(i: number): number {
+    const u = this.pasto(i);
+    return u.hoja * this.energiaOrgano.hoja + u.fruto * this.energiaOrgano.fruto;
+  }
+
+  /** La boca fija el bocado medio; el límite de espacio es estricto incluso tras redondear. */
+  pastorear(i: number, destino: LoteRef, kg: number, espacio: number, azar: () => number): number {
+    if (!(kg > 0)) return 0;
+    const u = this.pasto(i), vida = this.vida[i]!, masas = this.masaOrgano;
+    const ofrecido = u.hoja * masas.hoja + u.fruto * masas.fruto;
+    if (!(ofrecido > 0)) return 0;
+    const fraccion = Math.min(1, kg / ofrecido);
+    let comido = 0;
+    for (const o of ORGANOS_PASTABLES) {
+      if (u[o] === 0) continue;
+      const n = Math.min(entero(u[o] * fraccion, azar), Math.floor((espacio - comido) / masas[o]));
+      if (n <= 0) continue;
+      this.moverUnidades(vida, destino, o, n);
+      comido += n * masas[o];
+    }
+    return comido;
+  }
+
   /** Deja en `fN` y `fP` la toma de N y de P que permite el suelo `l` (Monod sobre su N mineral y sus fosfatos). */
   private nutrientes(l: LoteRef): void {
     const n = this.arena.cuantos(l, this.S.NH3);
@@ -1209,6 +1287,8 @@ export class MundoMaterial {
     const H2O = this.S.H2O, tr = this.transito, superficie = this.transitoSuperficie;
     for (let p = 0; p < this.np; p++) {
       if (this.dueno[p] !== this.hilo) continue;
+      // Todos los pasos locales ya acabaron. El frente siguiente solo se lee en el próximo paso.
+      this.coberturaPrevia![p] = this.cobertura[p]!;
       for (let dir = 0; dir < 4; dir++) {
         const q = this.vecinas[4 * p + dir]!;
         if (q < 0) continue;
@@ -1243,7 +1323,7 @@ export class MundoMaterial {
   /** Ventana dormida: conserva el ciclo del agua y la planta sin volver a barrer toda la química de cada tesela. */
   pasarDormida(p: number, f: Forzamiento): void {
     this.tomarAzar(p);
-    this.vivir(p, f.luz, f.dt, true, f, true);
+    this.vivir(p, f.luz, f.dt, f, true);
     this.dejarAzar(p);
     this.pasarDespues(p, f, false, true);
   }
@@ -1251,7 +1331,7 @@ export class MundoMaterial {
   /** Primera media ventana de vida (o la ventana entera con el reparto 'inicio'). */
   pasarAntes(p: number, f: Forzamiento): void {
     this.tomarAzar(p);
-    this.vivir(p, f.luz, this.partido(f) ? f.dt / 2 : f.dt, true, f);
+    this.vivir(p, f.luz, this.partido(f) ? f.dt / 2 : f.dt, f);
     this.dejarAzar(p);
   }
 
@@ -1294,7 +1374,7 @@ export class MundoMaterial {
     if (!dormida) this.enviar(p, dt, f.viento);
     this.posar(p, Taire);
     if (!dormida) this.descomponer(p, dt);
-    if (partido) this.vivir(p, luzFin, dt / 2, false, f);
+    if (partido) this.vivir(p, luzFin, dt / 2, f);
     for (let i = i0; i < i1; i++) {
       this.termostato(this.suelo[i]!, T); this.termostato(this.vida[i]!, T);
       if (this.agua[i]! >= 0) this.termostato(this.agua[i]!, T);
@@ -1305,17 +1385,31 @@ export class MundoMaterial {
     this.dejarAzar(p);
   }
 
-  /** Vida de la página durante dt: crecer y caer en cada tesela. Con `medir`, deja la cobertura foliar media de la página
-   * (la que siembra las teselas peladas en la ventana siguiente). */
-  private vivir(p: number, luz: number, dt: number, medirCobertura: boolean, f: Forzamiento, dormida = false): void {
+  /** Vida de la página durante dt: crecer y caer en cada tesela. */
+  private vivir(p: number, luz: number, dt: number, f: Forzamiento, dormida = false): void {
     const i0 = this.inicio[p]!, i1 = this.fin[p]!, a = this.aire[p]!;
     const transpiracion = luz > 0 ? this.demandaTranspiracion(p, a, luz, f) : 0;
-    this.hojas = 0;
+    const semillas = luz > 0 ? this.lluviaSemillas(p, dormida) : 0;
+    let hojas = 0;
     for (let i = i0; i < i1; i++) {
-      this.crecer(i, p, a, luz * (f.growthScale ?? 1), dt, transpiracion, dormida);
-      this.caer(i, dt);
+      this.crecer(i, p, a, luz * (f.growthScale ?? 1), dt, transpiracion, dormida, semillas);
+      hojas += this.caer(i, dt);
     }
-    if (medirCobertura && i1 > i0) this.cobertura[p] = this.hojas / (i1 - i0) / this.params.escalas.vegetacion;
+    if (i1 > i0) this.cobertura[p] = hojas / (i1 - i0) / this.params.escalas.vegetacion;
+  }
+
+  private lluviaSemillas(p: number, dormida: boolean): number {
+    const propia = !dormida && this.coberturaPrevia ? this.coberturaPrevia[p]! : this.cobertura[p]!;
+    if (dormida || this.activa[p] !== 1 || (this.motor && !this.motor.coberturaVecina)) return propia;
+    const motor = this.motor;
+    let total = 0, vivas = 0;
+    for (let dir = 0; dir < 4; dir++) {
+      const q = motor?.paginaVecina ? motor.paginaVecina(p, dir) : this.vecinaDe(p, dir);
+      if (q < 0) continue;
+      const cobertura = motor ? motor.coberturaVecina?.(q) ?? 0 : this.activa[q] === 1 ? this.coberturaPrevia![q]! : 0;
+      if (cobertura > 0) { total += cobertura; vivas++; }
+    }
+    return vivas === 0 ? propia : (1 - FRACCION_BORDE) * propia + FRACCION_BORDE * (total / vivas);
   }
 
   /** El estoma transporta CO₂ al interior y vapor hacia fuera. La geometría común se cancela en el cociente de flujos. */
@@ -1335,16 +1429,16 @@ export class MundoMaterial {
    * Sol y síntesis: cada órgano produce G·luz·agua·nutrientes·captura·dt unidades base, recortado a lo que haya de cada
    * entrada (`copiar`). La captura es la del dosel propio más las plántulas que llegan de la página; los nutrientes
    * frenan con la toma de Monod del N mineral y del P del suelo (Liebig), y la parte que el N del suelo no cubre solo
-   * puede venir de la fijación de N₂. El tronco solo crece donde ya hay tronco. El sol entra como calor en la Vida (fuente
-   * declarada) y lo que la síntesis no usa lo devuelve el termostato (radiación). La raíz paga a la vez el agua que
+   * puede venir de la fijación de N₂. En bosque, el dosel establecido permite que brote un brinzal. El sol entra como
+   * calor en la Vida (fuente declarada) y lo que la síntesis no usa lo devuelve el termostato (radiación). La raíz paga el agua que
    * fija la reacción y la que sube por los estomas al aire. Solo se transpira por la síntesis que ocurrió.
    */
-  private crecer(i: number, p: number, aire: LoteRef, luz: number, dt: number, transpiracion: number, dormida: boolean): void {
-    const u = this.unidades(i, this.u);
-    this.hojas += u.hoja;
+  private crecer(i: number, p: number, aire: LoteRef, luz: number, dt: number, transpiracion = 0, dormida = false,
+    semillas = this.lluviaSemillas(p, dormida)): void {
     if (!(luz > 0)) return;
+    const u = this.unidades(i, this.u);
     const e = this.params.escalas, fi = this.params.fisica, G = this.params.crecimiento;
-    const dosel = u.hoja / e.vegetacion + fi.dispersionSemillas * this.cobertura[p]!;
+    const dosel = u.hoja / e.vegetacion + fi.dispersionSemillas * semillas;
     if (!(dosel > 0)) return;
     const vida = this.vida[i]!, suelo = this.suelo[i]!, H2O = this.S.H2O;
     let aguaRaiz = this.arena.cuantos(suelo, H2O);
@@ -1356,11 +1450,13 @@ export class MundoMaterial {
     const cultivo = this.motor?.cultivo?.(i) ?? 0;
     const base = luz * riego * captura(dosel, fi) * dt, z = this.ctx.azar;
     const conSuelo = this.pideSuelo, conFijacion = this.pideFijado;
+    const lenosa = u.tronco > 0 || (u.hoja >= this.hojaEstablecimiento && cultivo === 0
+      && (this.lenosas ? this.lenosas[i] === 1 : this.motor?.esLenosa?.(i) === true));
     let sol = 0;
     for (const o of ORGANOS) {
       // El tronco no lleva N: todo lo que los nutrientes dejan crecer sale por su única plantilla.
       const sinN = o === 'tronco';
-      let crece = sinN ? (u.tronco > 0 ? G[o] * base : 0) : G[o] * base * (1 + cultivo);
+      let crece = G[o] * base * (sinN ? Number(lenosa) : 1 + cultivo);
       if (dormida) {
         // Solo se capta luz para la síntesis accesible con el agua y carbono presentes en esta media ventana.
         const carbono = this.arena.cuantos(aire, this.S.CO2);
@@ -1408,12 +1504,15 @@ export class MundoMaterial {
 
   /** Caída al suelo (hojarasca, frutos, troncos muertos): binomial de las unidades de cada órgano, por unidades enteras.
    * Es la senescencia proporcional a la biomasa, y por ella vuelven al suelo el N y el P. */
-  private caer(i: number, dt: number): void {
+  private caer(i: number, dt: number): number {
     const u = this.unidades(i, this.u), vida = this.vida[i]!, suelo = this.suelo[i]!, d = this.params.caida;
+    let hojas = u.hoja;
     for (const o of ORGANOS) {
       const k = binomial(u[o], -Math.expm1(-d[o] * dt), this.ctx.azar);
       if (k > 0) { this.moverUnidades(vida, suelo, o, k); this.cuentas[CAIDA]! += k * NU_ORGANO[o]; }
+      if (o === 'hoja') hojas -= k;
     }
+    return hojas;
   }
 
   private moverUnidades(de: LoteRef, a: LoteRef, o: Organo, k: number): void {

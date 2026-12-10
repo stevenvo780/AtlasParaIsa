@@ -75,30 +75,32 @@ test('V30.1: el adulto completo con la misma hambre no come por tejido y sigue c
   assert.notEqual(persona.action, 'eat', 'sin tejido que formar, el hambre leve no aplasta el trabajo');
 });
 
-test('V30.1: una cría con comida a mano dedica su primer medio día sobre todo a comer y crece', { timeout: 600_000 }, () => {
+test('V30.1: una cría con comida a mano prioriza alimentarse al inicio y crece en su primer medio día', { timeout: 600_000 }, t => {
   const { mundo, persona } = escenario();
   hacerCria(mundo, persona);
   aCeldaConComidaSinFauna(mundo, persona);
   const c = ctxMateriaDe(mundo), id = persona.id, m0 = masaLote(c, persona.cuerpo!.tejido);
   const ticks = TICKS_PER_DAY / 2;
-  let comiendo = 0, oficios = 0, vivos = 0, masa = m0;
+  const ventanaInicial = 400;
+  let comiendoAlInicio = 0, comiendo = 0, oficios = 0, vivos = 0, masa = m0;
   for (let t = 0; t < ticks; t++) {
     stepWorld(mundo);
     const p = mundo.people.find(q => q.id === id);
     if (!p?.cuerpo || p.demography.deathCause !== null) break;
     vivos++;
-    if (p.action === 'eat' || p.action === 'hunt') comiendo++;
+    if (p.action === 'eat' || p.action === 'hunt') {
+      comiendo++;
+      if (t < ventanaInicial) comiendoAlInicio++;
+    }
     if (p.action === 'explore' || p.action === 'research' || p.action === 'craft' || p.action === 'repair' || p.action === 'invent' || p.action === 'build' || p.action === 'farm' || p.action === 'gather' || p.action === 'forage' || p.action === 'cooperate') oficios++;
     masa = masaLote(c, p.cuerpo.tejido);
   }
   assert.equal(vivos, ticks, 'la cría sobrevive el medio día');
-  // Medido sobre a1d7aae7 (semilla 51926, 1.200 ticks): la cría crece de 3,000 a 3,286 kg (+9,55 %, más que el +7,7 % de
-  // V30.1 y casi el doble del +5 % exigido). Alimentarse es eat + hunt: eat 420 (35,0 %) + hunt 110 (9,2 %) = 530/1.200
-  // = 44,2 %; con drink 551 (45,9 %) dedica el 90,1 % a nutrirse y 0 ticks a oficios/explorar. Contar solo eat (35,0 %)
-  // omitía la caza y marcaba un falso fracaso. Antes, con la cota de V30, comía el 5 % y no ganaba tejido.
-  assert.ok(comiendo / vivos >= 0.4, `la cría se alimenta (eat+hunt) el ${(100 * comiendo / vivos).toFixed(1)} % de los ticks`);
+  // V35 cambia qué ración elige la cría. Se mide la prioridad al inicio y la ganancia material en toda la ventana.
+  assert.ok(comiendoAlInicio / ventanaInicial >= 0.4, `la cría se alimenta ${comiendoAlInicio}/${ventanaInicial} ticks iniciales`);
   assert.ok(oficios / vivos < 0.05, `la cría dedica el ${(100 * oficios / vivos).toFixed(1)} % a oficios/explorar`);
   assert.ok(masa >= 1.05 * m0, `la cría pasa de ${m0.toFixed(2)} a ${masa.toFixed(2)} kg de tejido en medio día`);
+  t.diagnostic(`eat+hunt ${comiendoAlInicio}/${ventanaInicial} al inicio y ${comiendo}/${vivos} en total, oficios ${oficios}, tejido ${m0} → ${masa} kg.`);
 });
 
 /** Una celda con agua para beber, sin fauna cerca (la caza no entra en juego). */

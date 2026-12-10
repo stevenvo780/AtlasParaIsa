@@ -167,6 +167,10 @@ export interface WorldView {
 export interface CommunityView { id: string; name: string; x: number; y: number; color: string; members: string[]; memberCount?: number; culture: { sharing: number; stewardship: number; openness: number }; formedAt: number; cooperation: number; disputes: number; }
 export interface WorldSample { tick: number; population: number; energy: number; hunger: number; fatigue: number; thirst: number; discoveries: number; settlements: number; cooperation: number; births: number; }
 export interface WorldStats { population: number; meanEnergy: number; meanHunger: number; meanFatigue: number; meanThirst: number; materials: { wood: number; stone: number }; actions: Record<string, number>; biomes: Record<string, number>; features: Record<string, number>; totals: Record<string, number>; generations: Record<string, number>; history: WorldSample[]; scope: 'active-regions'; wildlife: Record<string, number>; freshWater: number; cultivatedTiles: number; trailTiles: number; animalDynamics?: AnimalDynamics; structures?: Record<string, number>; blueprints?: number; inventionDynamics?: InventionDynamics;
+  /** Cuerpos en regiones dormidas y censo conjunto, cuando la fuente cubre el archivo.
+   * `wildlife` conserva el desglose activo. */
+  faunaArchivada?: number;
+  faunaTotal?: number;
   /** T019/T036(e): diversidad de conducta y de oficios de la población viva (0..1 cada una). */
   diversidad?: { conducta: number; oficios: number; total: number };
   actividadPracticada?: ActividadPoblacion;

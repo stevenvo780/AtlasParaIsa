@@ -8,6 +8,7 @@ import { demographicTraits } from './demography.js';
 import { paramsOf } from './params.js';
 import type { TecnicaPersona } from '../shared/technology.js';
 import type { TecnicaMundoVisible } from '../shared/vistas-v23.js';
+import { contarFaunaChunk, worldContext } from './spatial.js';
 
 export interface WorldStatsRecursos extends WorldStats { giniRecursosPorRegion: number; fraccionCeldasConComida: number; distanciaMediaAgua: number;
   /** R1 (SC-004 parte 2, T035/T036e): cableada desde `agua.ts` (misma función que usan los tests
@@ -392,6 +393,23 @@ export function estadisticasFotograma(world: World, muestra: EstadisticasCaras |
   return { stats: computeWorldStatistics(world, lectura, caras), caras };
 }
 
+export function censoFauna(world: World, activa: number, clavesActivas?: ReadonlySet<string>): Pick<WorldStats, 'faunaArchivada' | 'faunaTotal'> {
+  const contexto = worldContext(world);
+  if (contexto.loadChunk && !contexto.censoFaunaArchivada) return {};
+  const durable = contexto.censoFaunaArchivada?.(world.tick);
+  let faunaArchivada = durable?.total ?? 0;
+  if (durable) {
+    for (const key of clavesActivas ?? Object.keys(world.chunks)) faunaArchivada -= durable.porChunk.get(key) ?? 0;
+  }
+  const pendientes = new Map<string, number>();
+  for (const chunk of world.retiredChunks) {
+    if (!(clavesActivas?.has(chunk.key) ?? Object.hasOwn(world.chunks, chunk.key)))
+      pendientes.set(chunk.key, contarFaunaChunk(chunk));
+  }
+  for (const [key, n] of pendientes) faunaArchivada += n - (durable?.porChunk.get(key) ?? 0);
+  return { faunaArchivada, faunaTotal: activa + faunaArchivada };
+}
+
 function computeWorldStatistics(world: World, lectura: LecturaResidente | undefined, caras: EstadisticasCaras): WorldStatsRecursos {
   const actions: Record<string, number> = {}, biomes: Record<string, number> = {}, features: Record<string, number> = {}, generations: Record<string, number> = {}, wildlife: Record<string, number> = {};
   const materials = { wood: 0, stone: 0 }; let freshWater = 0, cultivatedTiles = 0, trailTiles = 0, pavedTiles = 0;
@@ -495,6 +513,7 @@ function computeWorldStatistics(world: World, lectura: LecturaResidente | undefi
   const chemistry = world.chemistry as { formulas?: unknown[] } | undefined;
   const chemicalFormulas = chemistry?.formulas?.length ?? 0;
   return { population, meanEnergy: energy / n, meanHunger: hunger / n, meanFatigue: fatigue / n, meanThirst: thirst / n, materials, actions, biomes, features, totals: { ...world.totals }, generations, history: world.history.map(s => ({ ...s })), scope: 'active-regions', wildlife, freshWater, cultivatedTiles, trailTiles, animalDynamics:{...world.animalDynamics}, structures,blueprints:world.blueprints.length,inventionDynamics:{...world.inventionDynamics}, statsTick: caras.statsTick, giniRecursosPorRegion: caras.giniRecursosPorRegion, fraccionCeldasConComida: caras.fraccionCeldasConComida, distanciaMediaAgua: caras.distanciaMediaAgua, regionesSinAgua: caras.regionesSinAgua, diversidad: { ...caras.diversidad },
+    ...censoFauna(world, world.animals.length),
     actividadPracticada: caras.actividadPracticada,
     census: { neighbors, identities, protectedCount, lifeStage: { ...lifeStage } },
     ...(pavedTiles > 0 ? { pavedTiles } : {}), ...(polyominoStructures > 0 ? { polyominoStructures } : {}),

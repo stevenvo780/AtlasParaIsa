@@ -16,6 +16,7 @@ export interface WorldContext {
   /** Propiedad privada del host, creada antes de exponer teselas; nunca se serializa. */
   tileOwnership?: ResidentTopologyOwner;
   loadChunk?: (key: string, atTick: number, v23?: WorldParams['v23']) => Chunk | null;
+  censoFaunaArchivada?: (atTick: number) => { total: number; porChunk: ReadonlyMap<string, number> };
   catalogueReader?: TechnologyCatalogueReader;
   loadLegacy?: (id: string, atTick: number) => LegacyRecord | null;
 }
@@ -28,6 +29,11 @@ export function bindWorldContext(world: World, context: WorldContext): void {
 }
 export function worldContext(world: World): WorldContext { return contexts.get(world) ?? {}; }
 export type ChunkMeta = Omit<Chunk, 'tiles' | 'animals' | 'structures'>;
+
+/** En archivos anteriores a la fauna individual, la existencia está en la tesela. */
+export function contarFaunaChunk(chunk: Chunk): number {
+  return chunk.animals?.length ?? chunk.tiles.reduce((n, tile) => n + (tile.fauna ?? 0), 0);
+}
 export const validCoordinate = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= -MAX_COORDINATE && n < MAX_COORDINATE;
 /** Índice compartido con la fauna (tile-index.ts): misma respuesta que el `Map` de claves
  * `"x,y"` que se construía aquí, sin crear una cadena por consulta; en un mundo real, aritmética

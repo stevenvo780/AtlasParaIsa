@@ -38,6 +38,8 @@ export function balanceada(q: ServicioQuimico, e: Ecuacion): boolean {
  * orden de preferencia. Una misma sustancia puede ser parte y entrada (el agua del tejido) o parte y subproducto. */
 export interface DatosPlantilla extends Omit<Plantilla, 'id' | 'sintesis'> {
   entradas: readonly SustanciaId[];
+  /** Entradas en una proporción fija por unidad, para partes que se incorporan ya formadas. */
+  entradasFijas?: readonly Termino[];
   subproductos: readonly SustanciaId[];
 }
 
@@ -45,17 +47,24 @@ export interface DatosPlantilla extends Omit<Plantilla, 'id' | 'sintesis'> {
  * Balancea la síntesis de `d` y la registra. Incógnitas ≥ 0: las unidades de `partes` (> 0), cuánto de cada subproducto y
  * cuánto de cada entrada. Si hay varias soluciones, toma la reacción de menos especies y, a igualdad, la de las primeras
  * de cada lista. null = no viable: ninguna solución (falta un elemento o sobraría uno que no puede salir), datos repetidos
- * en una lista o números que no son enteros seguros.
+ * en una lista o números que no son enteros seguros. Las entradas fijas se restan de la composición de cada unidad antes
+ * de buscar el balance.
  */
 export function crearPlantilla(q: ServicioQuimico, registro: Registro, d: DatosPlantilla): Plantilla | null {
-  if (d.partes.length === 0 || d.partes.some((t) => !Number.isSafeInteger(t.nu) || t.nu <= 0)) return null;
-  if ([d.partes.map((t) => t.id), d.subproductos, d.entradas].some((l) => new Set(l).size !== l.length)) return null;
+  const fijas = d.entradasFijas ?? [];
+  if (d.partes.length === 0 || [...d.partes, ...fijas].some((t) => !Number.isSafeInteger(t.nu) || t.nu <= 0)) return null;
+  if ([d.partes.map((t) => t.id), d.subproductos, [...d.entradas, ...fijas.map(t => t.id)]]
+    .some((l) => new Set(l).size !== l.length)) return null;
 
   // Columnas: la unidad de partes, cada subproducto (lado de las salidas) y cada entrada (con signo −).
   const unidad = new Array<bigint>(NE).fill(0n);
   for (const t of d.partes) {
     const a = q.sustancia(t.id).atomos;
     for (let k = 0; k < NE; k++) unidad[k]! += BigInt(t.nu) * BigInt(a[k]!);
+  }
+  for (const t of fijas) {
+    const a = q.sustancia(t.id).atomos;
+    for (let k = 0; k < NE; k++) unidad[k]! -= BigInt(t.nu) * BigInt(a[k]!);
   }
   const especies = [...d.subproductos, ...d.entradas], nSub = d.subproductos.length;
   const cols = [unidad, ...especies.map((id, j) =>
@@ -66,7 +75,7 @@ export function crearPlantilla(q: ServicioQuimico, registro: Registro, d: DatosP
   const u = Number(z[0]);
   const partes = d.partes.map((t) => ({ id: t.id, nu: t.nu * u })).sort(porId);
   const salen = new Map(partes.map((t) => [t.id, t.nu]));
-  const entradas: Termino[] = [];
+  const entradas: Termino[] = fijas.map((t) => ({ id: t.id, nu: t.nu * u }));
   especies.forEach((id, j) => {
     const nu = Number(z[1 + j]);
     if (nu > 0 && j < nSub) salen.set(id, (salen.get(id) ?? 0) + nu);

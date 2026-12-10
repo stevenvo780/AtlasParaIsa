@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Gesture, GestureResult } from '../shared/types.js';
 import { assertWorld, bindWorldContext, cloneWorld, migrateWorld, RULES_VERSION, stepWorld, TICKS_PER_DAY, type World, type WorldContext } from '../world/index.js';
 import { CHUNK_SIZE, MAX_COORDINATE, type Chunk } from '../world/terrain.js';
+import { contarFaunaChunk } from '../world/spatial.js';
 import { assertEcosystemTile, assertChunkLife } from '../world/validation.js';
 import { takeSnapshotParams, SnapshotPhysicalError, SnapshotSemanticError, encodeArchivedChunk, decodeArchivedChunk,
   parseSnapshotJSON, readSnapshotReplay, assertReplayPath, separarGobernadorLegado, type SnapshotReplay, type SnapshotReplayChange } from './snapshot.js';
@@ -390,6 +391,9 @@ export class Store {
   private verifiedCatalogue: CatalogoVerificado | null = null;
   private technologyReads: { limit: number; recipes: Map<string, TechnologyRecipe>; warmMemo: ArchivedRecipeMemo | null } | null = null;
   private replayCache: { digest: string; world: World; stamp: ChronicleStamp } | null = null;
+  private archivoFauna?: { version: number; ultimoTick: number; tick: number;
+    total: number; porChunk: ReadonlyMap<string, number> };
+  private versionArchivoFauna?: StatementSync;
   private readonly replayFloors = new Map<string, number>();
   /** Sello de base tomado tras el último COMMIT exitoso de `save()` en ESTE proceso: es la mitad durable
    * del vale de reutilización de páginas limpias (v18). Solo avanza tras COMMIT (o tras una escritura
@@ -530,6 +534,7 @@ export class Store {
   get context(): WorldContext {
     return { loadChunk: (key, atTick, v23) => this.loadChunk(key, atTick, v23),
       loadLegacy: (id, atTick) => this.loadLegacy(id, atTick),
+      ...(this.schemaVersion >= 2 ? { censoFaunaArchivada: (atTick: number) => this.censoFaunaArchivada(atTick) } : {}),
       ...(this.schemaVersion >= 4 ? { catalogueReader: this.catalogueReader } : {}) };
   }
   private readTechnologyRecipe(id: string, atTick: number): TechnologyRecipe | null {
@@ -1453,6 +1458,43 @@ export class Store {
     const chunk: unknown = decodeArchivedChunk(row.body);
     assertChunk(chunk, key, row.tick, v23);
     return chunk;
+  }
+
+  /** Un censo por versión durable del archivo. Los cortes históricos omiten versiones futuras. */
+  private censoFaunaArchivada(atTick: number): NonNullable<Store['archivoFauna']> {
+    const version = Number((this.versionArchivoFauna ??= this.db.prepare('PRAGMA data_version')).get()!.data_version);
+    const previo = this.archivoFauna?.version === version ? this.archivoFauna : undefined;
+    const ultimoTick = previo?.ultimoTick ?? Number(this.db.prepare('SELECT max(tick) AS tick FROM chunks').get()!.tick ?? 0);
+    const tick = Math.min(atTick, ultimoTick);
+    if (previo?.tick === tick) return previo;
+    const porChunk = new Map<string, number>();
+    let total = 0;
+    const filas = this.db.prepare(`SELECT c.key, c.body, c.digest FROM chunks c JOIN (
+      SELECT key, max(tick) AS tick FROM chunks WHERE tick <= ? GROUP BY key
+    ) v USING (key, tick)`);
+    for (const { key, body, digest } of filas.iterate(tick) as Iterable<{ key: string; body: string; digest: string }>) {
+      if (checksum(body) !== digest) throw new Error('Archived chunk checksum mismatch. Explicit recovery required.');
+      const chunk = JSON.parse(body) as Chunk;
+      const cantidad = chunk.animals?.length ?? contarFaunaChunk(decodeArchivedChunk(body));
+      if (cantidad > 0) porChunk.set(key, cantidad);
+      total += cantidad;
+    }
+    return this.archivoFauna = { version, ultimoTick, tick, total, porChunk };
+  }
+
+  private actualizarCensoFauna(chunks: readonly Chunk[], tick: number, version: number | undefined): void {
+    const previo = this.archivoFauna;
+    this.archivoFauna = undefined;
+    if (!previo || previo.version !== version || previo.tick !== previo.ultimoTick || tick < previo.ultimoTick) return;
+    const porChunk = new Map(previo.porChunk);
+    let total = previo.total;
+    for (const chunk of chunks) {
+      const cantidad = contarFaunaChunk(chunk);
+      total += cantidad - (porChunk.get(chunk.key) ?? 0);
+      if (cantidad) porChunk.set(chunk.key, cantidad);
+      else porChunk.delete(chunk.key);
+    }
+    this.archivoFauna = { version, ultimoTick: tick, tick, total, porChunk };
   }
 
   private dataVersion(): number { return Number(this.db.prepare('PRAGMA data_version').get()!.data_version); }
@@ -2508,6 +2550,10 @@ export class Store {
       catch { /* El guardado puede confirmarse sin cachés. */ }
       cerrarFase?.('sqlFinalYGc');
       this.db.exec('COMMIT');
+      if (retired.length) {
+        try { this.actualizarCensoFauna(retired, world.tick, chronicleTriggers ? undefined : selloConfirmado?.dataVersion); }
+        catch { this.archivoFauna = undefined; }
+      }
       this.saves++;
       this.ultimoDigestConfirmado = bodyDigest;
       this.pruebaCabezaLeida = undefined;

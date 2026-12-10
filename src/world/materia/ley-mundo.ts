@@ -25,12 +25,13 @@ import { enCuenca } from '../agua.js';
 import { chunkKey, generateTile } from '../terrain.js';
 import { asentarHuella, enlazarMateria, rasgoPorMadera, rasgoPorPiedra, type PuenteMaterial } from '../ecosystem.js';
 import { marcarTesela } from '../soa/barrera-percepcion.js';
+import { ArenaTerreno } from '../soa/terreno.js';
 import { tileLookup } from '../tile-index.js';
 import { CanalCompartido } from '../gpu/canal.js';
 import { crearPasoMateriaGpu, lanzarMateriaGpuConPlazo, prepararMateriaGpu, type PasoMateriaGpu } from '../gpu/materia-gpu.js';
 import type { TotalesMateria } from './libro.js';
 import { luzDormida, ventanasDormidas } from './continuidad-dormida.js';
-import { CUENTA, MundoMaterial, NOMBRE_CUENTA, N_CUENTAS, luzDe, luzMedia, type BaseMundo, type Forzamiento } from './mundo.js';
+import { CUENTA, FISICA, MundoMaterial, NOMBRE_CUENTA, N_CUENTAS, luzDe, luzMedia, type BaseMundo, type Forzamiento } from './mundo.js';
 import { reaccionObservadaDe } from './reaccion-observada.js';
 import { Rol, type Kappa, type LoteRef, type Plantilla } from './tipos.js';
 import { vistaAireVacia, vistaVacia, type VistaAire, type VistaTesela } from './vistas.js';
@@ -38,7 +39,7 @@ import { materializarRefugioInicial } from './piezas.js';
 
 export const leyMundo: Ley = {
   id: 'w', interruptor: 'materia', sustituye: ['ecologia', 'kernel'],
-  iniciar, alActivar, alCeder, alRetirar, F0, F1: asentarLibro, eco, F6: asentarLibro,
+  iniciar, alActivar, alCeder, alRetirar, F0, F1: asentarLibro, eco, F6,
   proyectar: { tesela: proyectarTesela, mundo: proyectarMundo },
   comprobar,
 };
@@ -99,6 +100,9 @@ interface Estado {
   m: MundoMaterial;
   /** `Tile` de cada tesela del mundo material (por su índice), mientras su página está despierta. */
   teselas: (Tile | undefined)[];
+  cambiosCobertura: Set<ChunkId>;
+  /** null indica que se publica el forraje de toda la página. */
+  cambiosPasto: Map<ChunkId, Set<number> | null>;
   /** Por página: tick de su último paso. */
   ultimo: Float64Array;
   cadencia?: CadenciaPaginas;
@@ -152,7 +156,20 @@ function crear(c0: CtxLeyMateria): Estado {
   const m: MundoMaterial = MundoMaterial.sobre({
     arena: c0.materia, quimica: c0.quimica, libro: c0.libro, hilo: c0.hilo, registro: c0.globales.registro,
     azar: () => caja.c.azar(),
+    fisica: { indiceFoliarResidual: c0.params.recursos.indiceFoliarResidual ?? FISICA.indiceFoliarResidual },
     cultivo: i => teselas[i]?.cultivation ?? 0,
+    esLenosa(i) {
+      const t = teselas[i];
+      return t?.biome === 'forest' && t.terrain !== 'shelter';
+    },
+    coberturaVecina(q) {
+      const t = caja.c.terreno;
+      return t instanceof ArenaTerreno ? t.vegetation[q]! : 0;
+    },
+    paginaVecina(p, dir) {
+      const t = caja.c.terreno;
+      return t instanceof ArenaTerreno ? t.paginaIndexada(t.paginaX[p]! + DX[dir]!, t.paginaY[p]! + DY[dir]!) : -1;
+    },
     enCuenca: t => enCuenca(caja.c.mundo.seed, t.x, t.y, caja.c.params.agua.cuencas),
     sueloVecino(x, y) {
       const c = caja.c, celda = c.terreno.celda(x, y);
@@ -183,7 +200,8 @@ function crear(c0: CtxLeyMateria): Estado {
     },
   });
   const e: Estado = {
-    caja, m, teselas, ultimo: new Float64Array(0), pendientes: new Map(), asientoPagina: 0,
+    caja, m, teselas, cambiosCobertura: new Set(), cambiosPasto: new Map(),
+    ultimo: new Float64Array(0), pendientes: new Map(), asientoPagina: 0,
     continuidad: { puestasAlDia: 0, ticksIntegrados: 0 }, alDiaAlDespertar: new Set(),
     fuegos: new Map(), cuentas: Array<bigint>(N_CUENTAS).fill(0n),
     libro: { ancla: null, neto: Array<bigint>(NE + 1).fill(0n), vistoF: new Float64Array(NE + 1), vistoS: new Float64Array(NE + 1) },
@@ -307,6 +325,8 @@ function activar(e: Estado, chunk: ChunkId, cedido: boolean, reactivar: boolean,
     if (!vence) e.alDiaAlDespertar.add(chunk);
   }
   if (adoptada || dormida) escribirVistas(e, chunk, 0);
+  e.cambiosCobertura.add(chunk);
+  if (c.params.v23.fauna) e.cambiosPasto.set(chunk, null);
   anotarAire(e, chunk);
   e.aireVista = null;
   return true;
@@ -324,6 +344,7 @@ function iniciar(c: CtxLey): void {
   const e = estado(c);
   enlazarMateria(e.puente);
   for (const chunk of c.chunks) if (!(e.m.tiene(chunk) && e.m.activa[chunk] === 1)) activar(e, chunk, false, false);
+  publicarVegetacion(e);
   e.m.volcarCuentas(e.cuentas);
   asentar(e);
 }
@@ -390,6 +411,29 @@ function F0(c: CtxF0): void {
 }
 
 function asentarLibro(c: CtxLey): void { asentar(estado(c)); }
+
+function F6(c: CtxLey): void {
+  const e = estado(c);
+  publicarVegetacion(e);
+  asentar(e);
+}
+
+/** Publica solo páginas modificadas. El tramo eco lee este frente mientras el dueño modifica sus teselas. */
+function publicarVegetacion(e: Estado): void {
+  const c = e.caja.c, t = c.terreno, m = e.m;
+  if (t instanceof ArenaTerreno) for (const p of e.cambiosCobertura) {
+    if (m.activa[p] !== 1) continue;
+    const inicio = m.inicio[p]!, fin = m.fin[p]!;
+    let total = 0;
+    for (let i = inicio; i < fin; i++) total += e.teselas[i]!.vegetation;
+    const media = total / (fin - inicio);
+    m.cobertura[p] = media;
+    t.publicarVegetacion(p, media, c.hilo);
+    publicarPasto(e, p);
+  }
+  e.cambiosCobertura.clear();
+  e.cambiosPasto.clear();
+}
 
 function climaEn(c: CtxLey, x: number, y: number, tick: number) {
   const { amplitudEstacional, periodoEstacionalDias, escalaClimaticaCeldas } = c.params.ecologia;
@@ -710,6 +754,13 @@ function escribirTesela(e: Estado, i: number, t: Tile): void {
   if (t.growth !== undefined || v.vegetation > 0) t.growth = unidad(v.vegetation);
   const fertilidad = unidad(e.m.fertilidad(i));
   if (t.fertility !== undefined || fertilidad > 0) t.fertility = fertilidad;
+  const p = e.m.paginaDe(i);
+  e.cambiosCobertura.add(p);
+  if (e.caja.c.params.v23.fauna) {
+    let cambios = e.cambiosPasto.get(p);
+    if (cambios === undefined) e.cambiosPasto.set(p, cambios = new Set());
+    cambios?.add(i);
+  }
   marcarTesela(t);
 }
 
@@ -723,6 +774,7 @@ const CAMPOS_VISTA = ['food', 'moisture', 'vegetation', 'drinkingWater', 'wood',
  */
 function escribirVistas(e: Estado, p: number, dt: number): void {
   const c = e.caja.c, m = e.m, caminos = c.params.terreno.caminosFisicos, campos = c.propio.campos;
+  if (c.params.v23.fauna) e.cambiosPasto.set(p, null);
   for (let i = m.inicio[p]!, i1 = m.fin[p]!; i < i1; i++) {
     const t = e.teselas[i];
     if (!t) continue;
@@ -825,10 +877,34 @@ export function aguaPotableDeCelda(c: CtxLeyMateria, celda: number): number {
   return agua >= 0 ? Math.min(1, c.materia.cuantos(agua, m.S.H2O) / m.params.escalas.agua) : 0;
 }
 
-/** Peso de una unidad de la vista de hojas en unidades de fruto, según su contenido de lípido (CH₂). */
-export function hojaEnUnidadesDeFruto(c: CtxLeyMateria): number {
-  const { organos, params } = estado(c).m;
-  return organos.hoja[1] * params.escalas.vegetacion / (organos.fruto[1] * params.escalas.alimento);
+function publicarPasto(e: Estado, p: number): void {
+  const c = e.caja.c, m = e.m, cambios = e.cambiosPasto.get(p);
+  if (cambios === undefined || !c.propio.campos.includes('pasto')) return;
+  const columna = c.propio.escribible('pasto', p);
+  if (cambios) {
+    for (const i of cambios) columna[m.celda[i]! & 255] = m.masaPasto(i);
+  } else {
+    for (let i = m.inicio[p]!; i < m.fin[p]!; i++) columna[m.celda[i]! & 255] = m.masaPasto(i);
+  }
+}
+
+/** kg accesibles y J de oxidación del forraje de una celda propia. */
+export function masaPastoDeCelda(c: CtxLeyMateria, celda: number): number {
+  const { m } = estado(c), i = m.indiceDe(celda);
+  return i < 0 ? 0 : m.masaPasto(i);
+}
+
+export function energiaPastoDeCelda(c: CtxLeyMateria, celda: number): number {
+  const { m } = estado(c), i = m.indiceDe(celda);
+  return i < 0 ? 0 : m.energiaPasto(i);
+}
+
+export function pastarEnCelda(c: CtxLeyMateria, celda: number, destino: LoteRef, kg: number, espacio: number): number {
+  const e = estado(c), i = e.m.indiceDe(celda);
+  if (i < 0) return 0;
+  const comido = e.m.pastorear(i, destino, kg, espacio, () => c.azar());
+  if (comido > 0) refrescar(e, i);
+  return comido;
 }
 
 /** Los lotes de una tesela residente y el aire de su página. `agua` es REF_NULA (−1) si la tesela no tiene charca. */

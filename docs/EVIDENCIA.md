@@ -10,6 +10,48 @@
 > sus runbooks y los bancos de un solo uso se retiraron de main y se conservan en el tag
 > `archivo/campanas-20260922`; las evidencias JSON que produjeron siguen en `docs/evidencia-2026-09-22/`.
 
+## V35 · T02 — física ecológica y estequiometría
+
+Comprobaciones del candidato sobre `00d5d9ba`, ejecutadas en un worktree aislado antes del panel T03.
+El libro cerró con diferencia exacta 0 en sus nueve posiciones en las cajas y corridas materiales comprobadas.
+
+- **P1.** LAI residual 0,3 sobre LAI 4. Son 300 de 4.000 unidades de hoja. El parámetro
+  `recursos.indiceFoliarResidual` permite barrer 0,15, 0,3 y 0,6. El bocado medio usa
+  `boca × densidad / (densidad + 0,02)`, con `densidad = kg accesibles / 100 m²`.
+  Con semilla 71002 y 24 ticks, el jabalí tomó 69 hojas y 491 frutos, el ciervo 66 y 454, y la
+  liebre 7 y 51. Los tres movieron cero troncos. Al agotar el forraje quedaron 300 hojas.
+- **P2.** La cobertura para semillas es `(1 − 60/256) × propia + (60/256) × media cardinal viva`,
+  con cobertura propia si falta una vecina viva o duerme la página. La dispersión multiplica esa
+  mezcla por 0,01. Con semilla 71 y tres ventanas de 960 ticks, la página pelada formó una hoja con ambos
+  órdenes de paso. Los controles con vecina pelada o dormida quedaron en cero. En el motor, tres
+  réplicas de 60 ticks con dos dueños recuperaron tres teselas cada una en la frontera `(2,0) → (1,0)`.
+- **P3.** El bosque puede establecer tronco con 480 hojas (12 % del dosel), sin refugio y con cultivo 0.
+  Conserva la reacción `CO₂ + H₂O → madera + O₂`, con 280 J solares por unidad sintetizada.
+  Con semilla 71 y 240 ticks, produjo 1.869 unidades de tronco y la caja asentó 33.676.090 J solares.
+  Pradera, desierto, refugio, cultivo y bosque por debajo del umbral quedaron en cero.
+- **P4.** La ruta mineral sintetiza una unidad humana con `40 H₂O + 12 CH₂ + 7 proteína + CaHPO₄ + 2 CO₂`
+  y devuelve `CaCO₃ + O₂`. Fija 343 J por unidad. La combustión solicita `343 / 0,5 = 686 J` por unidad
+  y redondea por reacción entera. Con semilla 51926 y aire inicial enriquecido a 89,82 % de O₂, la cría
+  alimentada e hidratada con carne alcanzó 60,000266736 kg a los 15.834 ticks y gestó 3,000783072 kg
+  en 1.198 ticks. Con 21 % de O₂, un control complementario de 180.000 ticks alcanzó 4,889594832 kg
+  y se estancó con 0–2 cuantos de O₂ disponibles tras el metabolismo.
+- **P5.** Con semilla 51926, los controles de P y proteína eligieron la fuente con el nutriente requerido
+  y volvieron a la fuente calórica cuando dominó el hambre. La puntuación usa cuantos aprovechables por
+  tiempo de acceso en la decisión material del dueño, común a las ventanas CPU y CUDA.
+- **P6.** Con semilla 42 el censo pasó de 32 activos y 2 archivados a 34 activos y 0 archivados al
+  despertar la página. Tras rearchivarla con un animal, registró 32 activos, 1 archivado y total 33.
+  El corte anterior siguió mostrando 2 archivados.
+
+En `h=1`, dos corridas materiales de 120 ticks con semilla 51926 dieron
+`9533e40a70df580f9fd15ab7fa35e0df8e84c32967f37f3977a729bf2562c871`, con cero violaciones y sin
+mapear `atlas_gpu` ni `libcuda`. GPU 0 (RTX 5070 Ti) coincidió mediante `deepEqual` en las
+990 decisiones de fauna y 192 filas humanas de los lotes de cuatro semillas (7, 42, 51926 y 19104).
+La regresión V30.1 (semilla 51926, 1.200 ticks) midió 311 ticks de alimentación en los primeros 400,
+354 en total y cero ticks de oficio. El tejido pasó de 2,999598864 a 3,300387696 kg. La prueba de
+lote vacío publica la cobertura cero durante la noche antes de dar luz al escenario sin aporte de semillas.
+Pasaron las 333 pruebas de la batería requerida, incluidas las tres pruebas CUDA de materia
+ejecutadas con NVRTC. También pasaron `typecheck`, `build` y la compilación local del addon nativo.
+
 ## 10 de diciembre de 2026 — publicación V34 (`83059a49`, Modo Consola entre barras, 100 % verdad de datos UI y puerta automatizada V34 continuando mundo V33)
 
 La [revisión V34](REVISION-V34-2026-12-10.md) documenta la entrega integrada `8e6fd657` (fusionada a `main` en `83059a49`, **0 cambios de física ni de formato de mundo**) en cuatro frentes aprobados en revisión cruzada multi-modelo: (A) telemetría veraz en servidor, motor y cinta (`fbd46b38`, Codex Sol → Opus 5.5: `resumenVivo` vivo bajo motor, publicación atómica sin `simulationMs=0`, `projectionMs` vivo en pasarela, `ultimoGuardadoMs` atómico en `/health`, `gpuPercepcion` CUDA V32 y `paginasDormidas`/`formatoColumnar`/`bloqueL0`/`cuantizada` en `/api/cinta/meta`), (C) Modo Consola a ventana completa entre barras (`f5fef81f`, Sonnet 5.5 → Muse Wonder: `98,06 %` de ancho entre barra superior y cinta DVR, tecla `F`, pila `Esc` por capas con `Notebook.closeTop`, KPI Motor restaurado, chips de ancla ≤2 clics, ayuda `?`, banda `Historia / Presente`, salto con contracción y limpieza CSS), (B) purga completa de 13 bloques rotos/`0 ms` y 8 obsoletos/duplicados + cableado total de datos reales con atributos `data-fuente`/`data-vivo`/`data-metrica` (`a0d4e801`, Sonnet 5.5 → Codex Sol), y (D) puerta automatizada `puerta-verdad-ui-v34.mts` pasando de `32/33` hallazgos en V33 a **`0` hallazgos en `60/60` vistas**, `puerta-visual-v30` ampliada (`79,15 %` móvil libre, `98,06 %` consola, `0` solapes), GPU 0 verificada en reposo (`loteMinimo=256`) y activa (`loteMinimo=1`), paridad `h=1` `7/7` (`0` CUDA) y `deploy-check.sh 83059a49` verde (`8e6fd657`, Codex Sol → Opus 5.5). Publicada continuando el mundo vivo `v33-20261209-2302` tras respaldos verificados (`158 MiB` mundo + `6,3 GiB` cinta), confirmando en vivo a día `124,21` (`T298093`, `11,68 Hz`) la **RTX 5070 Ti GPU 0 activa** (`4` dueños, `117.103` lotes aceptados, `139,1 MiB` VRAM, `ultimoGuardadoMs = 3.175 ms`, `0` duras, `5/5` entradas `200`). Contrato en [publication-v34.json](evidencia-2026-12-10/publication-v34.json).

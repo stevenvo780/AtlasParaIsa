@@ -56,8 +56,21 @@ export class ClientTileCache {
   knowledgeRevision = 0;
   private readonly listeners = new Set<TileCacheListener>();
 
-  constructor(readonly maxChunks = DEFAULT_MAX_CHUNKS) {
+  private _maxChunks: number;
+
+  constructor(maxChunks = DEFAULT_MAX_CHUNKS) {
     if (!Number.isInteger(maxChunks) || maxChunks < 1) throw new RangeError('maxChunks debe ser un entero ≥ 1.');
+    this._maxChunks = maxChunks;
+  }
+
+  get maxChunks(): number { return this._maxChunks; }
+
+  /** V33: sube la capacidad si hace falta (p. ej. ventanas de cinta de 320×240); nunca la baja. */
+  ensureCapacity(minChunks: number): void {
+    if (!Number.isFinite(minChunks)) return;
+    const target = Math.floor(minChunks);
+    if (target < 1) return;
+    this._maxChunks = Math.max(this._maxChunks, target);
   }
 
   get chunkCount(): number { return this.chunks.size; }

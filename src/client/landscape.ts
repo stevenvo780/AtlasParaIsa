@@ -653,6 +653,11 @@ export class Landscape {
   private dvrLiveKeys: ReadonlySet<number> | null = null;
   /** V33: `(tick, epoca)` ya podado de la rejilla; evita repodar en cada fotograma del mismo instante. */
   private dvrPrunedKey = '';
+  /** V33: rectángulo vigente en cinta cuando `world.tiles` lo cubre entero: estar dentro basta, sin `Set` de posiciones. */
+  private dvrLiveRect: { x: number; y: number; w: number; h: number } | null = null;
+  /** V33: último rectángulo ya podado y última referencia `world.tiles` podada (salto O(1) si la ventana no cambió). */
+  private dvrPrunedRect: { x: number; y: number; w: number; h: number } | null = null;
+  private dvrPrunedTilesRef: readonly Tile[] | null = null;
   /** V24-1C: la cinta avisa si está reproduciendo; en pausa el batido de trabajo también se apaga. */
   private dvrPlaying = true;
   /** Hueco hasta el próximo fotograma de la cinta, solo si es corto (Paseo). 0 = el deslizamiento medido. */
@@ -1030,7 +1035,13 @@ export class Landscape {
     this.serverWindow = { x: world.originX ?? 0, y: world.originY ?? 0, w: Math.max(0, Math.floor(world.width)), h: Math.max(0, Math.floor(world.height)) };
     // V33: en cinta, lo que la rejilla guardaba de otro tick/época se retira antes de parchear/componer/hornear.
     if (this.dvrMode && !cut) this.pruneStaleDvrGrid(projected);
-    else if (this.dvrMode) { this.dvrLiveKeys = new Set(projected.tiles.map(t => cellKey(Math.floor(t.x), Math.floor(t.y)))); this.dvrPrunedKey = `${world.tick}:${this.dvrEpoch}`; }
+    else if (this.dvrMode) {
+      this.noteDvrLiveFrame(projected);
+      const rect = this.dvrRectOf(projected);
+      this.dvrPrunedKey = `${world.tick}:${this.dvrEpoch}:${rect.x}:${rect.y}:${rect.w}:${rect.h}`;
+      this.dvrPrunedRect = rect;
+      this.dvrPrunedTilesRef = projected.tiles;
+    }
     // La cámara pudo moverse mientras el servidor terminaba el paso: si su ventana ya no cubre lo que se ve,
     // se compone con la caché (verdad fresca encima) en vez de dejar el hueco hasta el siguiente estado.
     const view = !first && !this.cutArchive && this.tileCache ? this.visibleBounds() : null;
@@ -1075,10 +1086,13 @@ export class Landscape {
 
   /** Un corte reemplaza la escena completa, incluida la información que una vista continua puede heredar. */
   private clearCut(): void {
-    // V33: un corte abre otra generación DVR: lo anterior ya no comparte sello con el nuevo tramo.
-    this.dvrEpoch++;
+    // V33: un corte vacía caché y rasters pero mantiene la época del reproductor: `game.ts` sigue
+    // pasando `epoca = 0` hasta que `setDvrEpoch` fije otra; subirla aquí desajustaría los sellos.
     this.dvrLiveKeys = null;
+    this.dvrLiveRect = null;
     this.dvrPrunedKey = '';
+    this.dvrPrunedRect = null;
+    this.dvrPrunedTilesRef = null;
     this.curr = this.prev = null;
     this.lastProjection = null;
     this.tapeStructureWindows.clear();
@@ -1116,13 +1130,14 @@ export class Landscape {
     if (next === this.dvrEpoch) return;
     this.dvrEpoch = next;
     this.dvrPrunedKey = '';
+    this.dvrPrunedRect = null;
+    this.dvrPrunedTilesRef = null;
     this.invalidateDvrTerrain();
   }
 
   /** V33: con ventanas de cinta de hasta 320×240 la caché de teselas necesita ≥ 1024 trozos para no expulsar lo visible. */
   private ensureDvrCacheCapacity(): void {
-    const cache = this.tileCache as unknown as { maxChunks: number } | null;
-    if (cache && cache.maxChunks < 1024) cache.maxChunks = 1024;
+    this.tileCache?.ensureCapacity(1024);
   }
 
   /** V33: invalida firmas, rasters, copas, piezas, bloques y niebla que leían teselas ya no vigentes en cinta. */
@@ -1148,7 +1163,7 @@ export class Landscape {
   setDvrMode(active: boolean): void {
     if (this.dvrMode === active) { if (active) this.ensureDvrCacheCapacity(); return; }
     this.dvrMode = active; this.perf.dvrMode = active;
-    if (active) { this.dvrPlaying = true; this.ensureDvrCacheCapacity(); this.dvrPrunedKey = ''; if (this.curr) this.dvrLiveKeys = new Set(this.curr.tiles.map(t => cellKey(Math.floor(t.x), Math.floor(t.y)))); }
+    if (active) { this.dvrPlaying = true; this.ensureDvrCacheCapacity(); this.dvrPrunedKey = ''; this.dvrPrunedRect = null; this.dvrPrunedTilesRef = null; if (this.curr) this.noteDvrLiveFrame(this.curr); }
     this.playback.clear(); this.peopleMotion.clear(); this.animalMotion.clear();
     this.tapeStructureWindows.clear();
     // V33: la ventana pedida en un modo no vale en el otro (96×64 en vivo frente a la visible real en cinta).
@@ -1198,7 +1213,7 @@ export class Landscape {
       for (let x = Math.max(x0, this.originX); x < Math.min(x1, this.originX + w); x++) {
         const i = row + x;
         if (this.gridServer[i] && live && x >= sw!.x && x < sw!.x + sw!.w) continue;
-        if (this.dvrMode && this.dvrLiveKeys?.has(cellKey(x, y))) continue;
+        if (this.dvrMode && this.dvrIsLive(x, y)) continue;
         const fresh = this.dvrMode ? this.coherentCacheTile(x, y) : cache.peek(x, y), old = this.grid[i];
         if (fresh === old) continue;
         this.grid[i] = fresh; this.gridServer[i] = 0;
@@ -1210,6 +1225,26 @@ export class Landscape {
     return changed;
   }
 
+  /** V33: rectángulo que declara el fotograma de cinta (`originX/originY/width/height`). */
+  private dvrRectOf(world: WorldView): { x: number; y: number; w: number; h: number } {
+    return { x: Math.floor(world.originX ?? 0), y: Math.floor(world.originY ?? 0), w: Math.max(0, Math.floor(world.width)), h: Math.max(0, Math.floor(world.height)) };
+  }
+
+  /** V33: ¿sigue vigente `(x, y)` en cinta? Rectángulo completo O(1); caso parcial, el `Set` del fotograma. */
+  private dvrIsLive(x: number, y: number): boolean {
+    if (this.dvrLiveKeys) return this.dvrLiveKeys.has(cellKey(x, y));
+    const r = this.dvrLiveRect;
+    return !!r && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+  }
+
+  /** V33: anota lo vigente del fotograma sin `Set` cuando `tiles` cubre el rectángulo entero. */
+  private noteDvrLiveFrame(world: WorldView): void {
+    const rect = this.dvrRectOf(world);
+    this.dvrLiveRect = rect;
+    if (rect.w > 0 && rect.h > 0 && world.tiles.length === rect.w * rect.h) this.dvrLiveKeys = null;
+    else this.dvrLiveKeys = new Set(world.tiles.map(t => cellKey(Math.floor(t.x), Math.floor(t.y))));
+  }
+
   /**
    * V33: en cinta, al cambiar `(tick, epoca)` las celdas de rejilla que no están en `world.tiles` ni tienen sello
    * cacheado vigente dejan de ser terreno actual: se retiran (niebla hasta que el fotograma las cubra) y sus trozos
@@ -1217,26 +1252,50 @@ export class Landscape {
    */
   private pruneStaleDvrGrid(world: WorldView): void {
     if (!this.dvrMode) return;
-    const key = `${world.tick}:${this.dvrEpoch}`;
-    this.dvrLiveKeys = new Set(world.tiles.map(t => cellKey(Math.floor(t.x), Math.floor(t.y))));
-    if (key === this.dvrPrunedKey) return;
-    this.dvrPrunedKey = key;
-    // Al cambiar el instante se re-firman todos los trozos: también los que solo leían la obsoleta por el borde de 1 tesela.
-    this.cacheChanges = 'all';
-    this.fogKey = '';
+    const rect = this.dvrRectOf(world);
+    const frameKey = `${world.tick}:${this.dvrEpoch}:${rect.x}:${rect.y}:${rect.w}:${rect.h}`;
+    // O(1): el mismo fotograma ya se podó; se comprueba antes de crear ningún `Set` ni recorrer la rejilla.
+    if (frameKey === this.dvrPrunedKey && world.tiles === this.dvrPrunedTilesRef) return;
+    const isFullRect = rect.w > 0 && rect.h > 0 && world.tiles.length === rect.w * rect.h;
+    const prevRect = this.dvrPrunedRect;
+    const rectUnchanged = !!prevRect && prevRect.x === rect.x && prevRect.y === rect.y && prevRect.w === rect.w && prevRect.h === rect.h;
+    // O(1) por tick delta: la ventana no cambió y la rejilla ya está podada a ella; no hay celda fuera que retirar.
+    if (rectUnchanged && isFullRect) {
+      this.dvrPrunedKey = frameKey;
+      this.dvrPrunedTilesRef = world.tiles;
+      this.dvrPrunedRect = rect;
+      this.dvrLiveRect = rect;
+      this.dvrLiveKeys = null;
+      return;
+    }
+    // O(1): mismo `(tick, epoca, rectángulo)` ya podado, antes de crear ningún `Set`.
+    if (frameKey === this.dvrPrunedKey) return;
+    // Fotograma distinto que sí hay que podar: lo vigente se anota una sola vez (sin `Set` si cubre el rectángulo).
+    this.dvrLiveRect = rect;
+    if (isFullRect) this.dvrLiveKeys = null;
+    else if (world.tiles !== this.dvrPrunedTilesRef || !this.dvrLiveKeys)
+      this.dvrLiveKeys = new Set(world.tiles.map(t => cellKey(Math.floor(t.x), Math.floor(t.y))));
+    this.dvrPrunedKey = frameKey;
+    this.dvrPrunedRect = rect;
+    this.dvrPrunedTilesRef = world.tiles;
     const w = this.worldW, h = this.worldH;
     if (!w || !h || this.grid.length !== w * h) return;
     const cache = this.tileCache;
     const dirty = new Set<string>();
+    const touched = new Set<string>();
     let changed = false;
     for (let ly = 0; ly < h; ly++) for (let lx = 0; lx < w; lx++) {
       const i = ly * w + lx, tile = this.grid[i];
       if (!tile) continue;
       const x = this.originX + lx, y = this.originY + ly;
-      if (this.dvrLiveKeys.has(cellKey(x, y))) continue;
+      if (this.dvrIsLive(x, y)) continue;
       const stamp = cache?.peekStamp(x, y);
       if (stamp && stamp.tick === world.tick && stamp.epoca === this.dvrEpoch) {
-        if (stamp.tile !== tile) { this.grid[i] = stamp.tile; this.gridServer[i] = 0; changed = true; }
+        if (stamp.tile !== tile) {
+          this.grid[i] = stamp.tile; this.gridServer[i] = 0; changed = true;
+          for (let cy = Math.floor((y - 1) / CHUNK_ART_TILES); cy <= Math.floor((y + 1) / CHUNK_ART_TILES); cy++)
+            for (let cx = Math.floor((x - 1) / CHUNK_ART_TILES); cx <= Math.floor((x + 1) / CHUNK_ART_TILES); cx++) touched.add(`${cx}:${cy}`);
+        }
         continue;
       }
       this.grid[i] = undefined; this.gridServer[i] = 0; this.gridCount--; changed = true;
@@ -1252,6 +1311,13 @@ export class Landscape {
       this.chunkStamp.set(chunkKey, ++this.stampCounter);
       this.terrainCache.delete(chunkKey); this.canopyCache.delete(chunkKey); this.mapPieces.delete(chunkKey);
       this.refreshChunkForms(x0, y0);
+    }
+    // Solo se anotan los trozos que perdieron (dirty) o recibieron (touched) celda; nunca `'all'` por tick.
+    const noted = new Set<string>([...dirty, ...touched]);
+    if (noted.size && this.cacheChanges !== 'all') {
+      const set: Set<string> = this.cacheChanges ?? new Set<string>();
+      for (const key of noted) set.add(key);
+      this.cacheChanges = set;
     }
     // Un bloque del mapa que contenía teselas retiradas tampoco conserva su composición vieja.
     if (dirty.size) this.mapCache.clear();
@@ -1305,8 +1371,8 @@ export class Landscape {
       if (sameRefs(previous, next)) continue;
       this.chunkRefs.set(key, next);
       this.chunkStamp.set(key, ++this.stampCounter);
-      // V33: en cinta un trozo re-firmado por coherencia no conserva su raster viejo: cae a niebla hasta rehornearse.
-      if (this.dvrMode) { this.terrainCache.delete(key); this.canopyCache.delete(key); this.mapPieces.delete(key); }
+      // V33: un delta legítimo conserva su raster hasta que `bakeGround` lo rehornee y sustituya (como V31);
+      // solo `pruneStaleDvrGrid` (celdas retiradas) y `clearCut` (todo) borran rasters en cinta.
       if (this.refreshChunkForms(x0, y0)) formsChanged = true;
       restamped = true;
     }
@@ -1739,7 +1805,7 @@ export class Landscape {
     // V33: en cinta ni la rejilla ni la caché pintan teselas de otro tick/época como terreno vigente.
     if (gridTile) {
       if (!this.tileCache) return gridTile;
-      if (this.dvrLiveKeys?.has(cellKey(Math.floor(x), Math.floor(y)))) return gridTile;
+      if (this.dvrIsLive(Math.floor(x), Math.floor(y))) return gridTile;
       const curr = this.curr;
       if (!curr) return undefined;
       const stamp = this.tileCache.peekStamp(x, y);

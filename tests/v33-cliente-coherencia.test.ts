@@ -71,6 +71,25 @@ test('V33-1: composeCoherentViewport solo compone el tick y la época vigentes y
   assert.deepEqual(lru.chunkOrder(), ['1:0', '0:0'], 'el trozo vigente pasa a más reciente');
 });
 
+test('V33-4: ClientTileCache.ensureCapacity sube maxChunks sin afectar el constructor por defecto (256)', () => {
+  const cache = new ClientTileCache();
+  assert.equal(cache.maxChunks, 256, 'el defecto sigue en 256');
+  cache.ensureCapacity(1024);
+  assert.equal(cache.maxChunks, 1024, 'ensureCapacity(1024) sube la capacidad');
+  cache.ensureCapacity(512);
+  assert.equal(cache.maxChunks, 1024, 'una petición menor no baja la capacidad');
+  cache.ensureCapacity(0);
+  cache.ensureCapacity(-8);
+  cache.ensureCapacity(Number.NaN);
+  assert.equal(cache.maxChunks, 1024, 'valores no válidos no alteran la capacidad');
+  const custom = new ClientTileCache(10);
+  assert.equal(custom.maxChunks, 10);
+  custom.ensureCapacity(1024);
+  assert.equal(custom.maxChunks, 1024);
+  assert.equal(new ClientTileCache().maxChunks, 256, 'otras instancias conservan el defecto');
+  assert.equal(new ClientTileCache(2048).maxChunks, 2048);
+});
+
 test('V33-2: computeTapeRequestWindow cubre la vista real en cinta y respeta los límites', () => {
   assert.deepEqual(LIVE_REQUEST_WINDOW, { w: 96, h: 64 });
   assert.deepEqual(TAPE_REQUEST_LIMITS, { maxW: 320, maxH: 240, maxArea: 65536, marginTiles: 16, snap: 16 });
@@ -166,6 +185,115 @@ test('V33-3: Landscape en cinta no mezcla ticks y pide la ventana visible real a
       `la ventana ${result.tapeWindow!.width}×${result.tapeWindow!.height} cubre la vista 256×160 a 5 px/tesela`);
     assert.ok(result.tapeWindow!.width <= 320 && result.tapeWindow!.height <= 240 && result.tapeWindow!.width * result.tapeWindow!.height <= 65536);
     assert.ok(result.cacheCapacity >= 1024, `capacidad de caché en cinta: ${result.cacheCapacity}`);
+  } finally {
+    await browser.close();
+    await server.close();
+  }
+});
+
+test('V33-5: deltas DVR consecutivos no escalan con Set(55000), conservan raster y clearCut mantiene época 0', { timeout: 120_000 }, async t => {
+  if (!existsSync(chromium.executablePath())) { t.skip('Chromium ausente'); return; }
+  const server = await createServer();
+  await server.listen();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.addInitScript('window.__name = value => value');
+    await page.route('**/__v33d.html', route => route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><body style="margin:0"><canvas style="width:1280px;height:800px"></canvas></body>',
+    }));
+    await page.goto(new URL('__v33d.html', server.resolvedUrls!.local[0]).href);
+    const result = await page.evaluate(async version => {
+      const landscapePath = '/src/client/landscape.ts', cachePath = '/src/client/tile-cache.ts';
+      const { Landscape } = await import(/* @vite-ignore */ landscapePath);
+      const { ClientTileCache } = await import(/* @vite-ignore */ cachePath);
+      const renderer: any = new Landscape(document.querySelector('canvas')!, () => {}, () => {}, undefined, { modo: 'observador' });
+      const cache: any = new ClientTileCache();
+      renderer.setTileCache(cache);
+      renderer.setDvrMode(true);
+      const W = 288, H = 192;
+      const mk = (x: number, y: number, terrain = 'meadow') => ({ x, y, terrain, moisture: .5, vegetation: .5, food: .2 });
+      let all: ReturnType<typeof mk>[] = [];
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) all.push(mk(x, y));
+      const frame = (tick: number, tiles: ReturnType<typeof mk>[], w: number, h: number) => ({
+        version, sequence: tick, tick, day: 1, phase: 'day', weather: 'clear',
+        width: w, height: h, originX: 0, originY: 0, tiles, people: [], animals: [], structures: [], places: [], events: [], memories: [],
+      });
+      cache.ingest(all, 100, 0);
+      renderer.update(frame(100, all, W, H));
+      cancelAnimationFrame(renderer.raf);
+      // Trozos centrales (cámara en 144,96 tras fitWorld): 17:12 recibe el delta, 18:12 cae fuera al podar.
+      if (!renderer.terrainCache.peek('17:12') || !renderer.terrainCache.peek('18:12')) renderer.bakeGround(false, Infinity);
+      const deltaBakedBefore = renderer.terrainCache.peek('17:12');
+      const pruneBakedBefore = renderer.terrainCache.peek('18:12');
+      const deltaChunkStampBefore = renderer.chunkStamp.get('17:12');
+      // 10 ticks delta: fotograma completo vigente (288×192) con solo 30 teselas cambiadas cada vez.
+      const durations: number[] = [];
+      for (let tick = 101; tick <= 110; tick++) {
+        const changed: ReturnType<typeof mk>[] = [];
+        const next = all.slice();
+        for (let i = 0; i < 30; i++) {
+          const x = 136 + (i % 8), y = 96 + Math.floor(i / 8);
+          const tile = mk(x, y, tick % 2 ? 'soil' : 'water');
+          changed.push(tile);
+          next[y * W + x] = tile;
+        }
+        cache.ingest(changed, tick, 0);
+        const t0 = performance.now();
+        renderer.update(frame(tick, next, W, H), changed);
+        durations.push(performance.now() - t0);
+        all = next;
+      }
+      const unchangedInside = renderer.tileAt(200, 150) !== undefined && renderer.tileAt(10, 10) !== undefined;
+      const changedInside = renderer.tileAt(136, 96)?.terrain === all[96 * W + 136]!.terrain;
+      const deltaBakedAfter = renderer.terrainCache.peek('17:12');
+      const deltaPreserved = !!deltaBakedBefore && deltaBakedAfter === deltaBakedBefore && deltaBakedAfter.canvas.width > 0;
+      const cacheChangesAfterDeltas = renderer.cacheChanges;
+      // Poda: el fotograma pasa a 32×32; lo de fuera (40,40 / 144,96 y su trozo 18:12) deja de ser vigente.
+      const subset = all.filter(tile => tile.x < 32 && tile.y < 32);
+      cache.ingest(subset, 200, 0);
+      renderer.update(frame(200, subset, 32, 32));
+      const outsideAfterPrune = renderer.tileAt(40, 40) ?? null;
+      const centreAfterPrune = renderer.tileAt(144, 96) ?? null;
+      const pruneBakedAfter = renderer.terrainCache.peek('18:12');
+      const prunedDeleted = !!pruneBakedBefore && (!pruneBakedAfter || pruneBakedAfter.canvas.width === 0);
+      // Corte: mantiene la época (0) y una ingesta posterior con epoca=0 sigue siendo coherente.
+      renderer.cam.x = 16; renderer.cam.y = 16; renderer.cam.zoom = 32;
+      const epochBeforeCut = renderer.dvrEpoch;
+      const cutTiles: ReturnType<typeof mk>[] = [];
+      for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) cutTiles.push(mk(x, y));
+      renderer.update({ ...frame(300, cutTiles, 32, 32), sequence: 300 }, undefined, true);
+      const epochAfterCut = renderer.dvrEpoch;
+      const stampAfterCut = cache.peekStamp(5, 5);
+      const coherentAfterCut = cache.composeCoherentViewport(0, 0, 32, 32, 300, 0);
+      const insideAfterCut = renderer.tileAt(5, 5) !== undefined;
+      renderer.destroy();
+      return { durations, unchangedInside, changedInside, deltaPreserved, deltaBakedBefore: !!deltaBakedBefore,
+        pruneBakedBefore: !!pruneBakedBefore, deltaChunkStampBefore: deltaChunkStampBefore ?? null,
+        cacheChangesAfterDeltas: cacheChangesAfterDeltas === 'all' ? 'all' : cacheChangesAfterDeltas === null ? null : 'set',
+        outsideAfterPrune, centreAfterPrune, prunedDeleted,
+        epochBeforeCut, epochAfterCut, stampEpocaAfterCut: stampAfterCut?.epoca ?? null, stampTickAfterCut: stampAfterCut?.tick ?? null,
+        coherentAfterCutCount: coherentAfterCut.tiles.length, coherentStale: coherentAfterCut.staleCount, insideAfterCut };
+    }, PROTOCOL_VERSION);
+    const avg = result.durations.reduce((a, b) => a + b, 0) / Math.max(1, result.durations.length);
+    const max = Math.max(...result.durations);
+    assert.equal(result.durations.length, 10, '10 ticks delta');
+    assert.ok(result.deltaBakedBefore && result.pruneBakedBefore, 'ambos trozos parte horneados');
+    assert.equal(result.unchangedInside, true, '(a) las teselas sin cambio dentro de la ventana siguen vigentes');
+    assert.equal(result.changedInside, true, '(a) las teselas del delta se aplican');
+    assert.ok(avg < 20 && max < 40, `(b) coste por tick delta (Set(55000) daría p50≈7ms solo de poda): avg=${avg.toFixed(2)}ms max=${max.toFixed(2)}ms [${result.durations.map(d => d.toFixed(1)).join(',')}]`);
+    assert.notEqual(result.cacheChangesAfterDeltas, 'all', "(b) la poda por tick no pone cacheChanges='all'");
+    assert.equal(result.deltaPreserved, true, '(b) terrainCache NO se borra antes de rehornear para un trozo con delta legítimo');
+    assert.equal(result.outsideAfterPrune, null, 'fuera de la ventana podada no queda terreno');
+    assert.equal(result.centreAfterPrune, null, 'el centro anterior también se poda al pasar a 32×32');
+    assert.equal(result.prunedDeleted, true, '(b) terrainCache SÍ se borra para un trozo con celdas podadas fuera de ventana');
+    assert.equal(result.epochAfterCut, result.epochBeforeCut, '(c) clearCut no incrementa dvrEpoch por su cuenta');
+    assert.equal(result.epochAfterCut, 0, '(c) la época sigue en 0 tras el corte');
+    assert.equal(result.stampEpocaAfterCut, 0, '(c) la ingesta tras clearCut queda sellada con epoca=0');
+    assert.equal(result.stampTickAfterCut, 300);
+    assert.ok(result.coherentAfterCutCount > 0, `(c) composeCoherentViewport con epoca=0 tras clearCut compone (${result.coherentAfterCutCount})`);
+    assert.equal(result.insideAfterCut, true, '(c) tras clearCut el terreno del nuevo tramo se ve');
   } finally {
     await browser.close();
     await server.close();

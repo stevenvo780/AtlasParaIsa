@@ -209,6 +209,7 @@ export class LectorCinta {
   /** V33 · Páginas dormidas: si la cinta tiene la tabla, los linajes por época, las filas por clave y las páginas
    * decodificadas por nivel (LRU). Todo se olvida al recargar el catálogo. */
   private hayDormidas = false;
+  private recuentoDormidas?: number;
   private readonly linajes = new Map<number, EslabonLinaje[]>();
   private readonly filasDormidas = new Map<string, FilaDormidaIndice[]>();
   private readonly paginasDormidas = new Map<string, { filas: (string | undefined)[]; coste: number }>();
@@ -229,6 +230,7 @@ export class LectorCinta {
   }
 
   private olvidarDormidas(): void {
+    this.recuentoDormidas = undefined;
     this.linajes.clear(); this.filasDormidas.clear();
     this.paginasDormidas.clear(); this.paginasDormidasBytes = 0;
   }
@@ -740,7 +742,8 @@ export class LectorCinta {
 
   meta(rango: { t0?: number; t1?: number; sinSerie?: boolean } = {}, estado: CintaMeta['estado'] = 'ok', topeBytes: number = CINTA.topeBytes,
     instancia?: string): CintaMeta {
-    const vacia: CintaMeta = { version: 3, estado, epoca: 0, t0: 0, t1: 0, hz: 0, bytes: 0, topeBytes, niveles: [], bifurcaciones: [], lagunas: [], serie: [] };
+    const vacia: CintaMeta = { version: 3, estado, epoca: 0, t0: 0, t1: 0, hz: 0, bytes: 0, topeBytes, niveles: [],
+      bifurcaciones: [], lagunas: [], serie: [], formatoColumnar: true, paginasDormidas: 0 };
     return this.reintentar(() => {
       if (!this.refrescar(instancia)) return vacia;
       let bytes = 0;
@@ -757,9 +760,12 @@ export class LectorCinta {
       const t0 = Math.min(...niveles.map(n => n.t0), ultima?.t1 ?? 0), t1 = ultima?.t1 ?? 0;
       // V33 · Quien solo quiere niveles y lagunas (sondeo del borde vivo) no paga la serie decimada.
       const serie = rango.sinSerie ? [] : this.serie(rango.t0 ?? t0, rango.t1 ?? t1, PUNTOS_SERIE);
+      // Solo cuenta el lector de meta y solo después de un cambio del índice (PRAGMA data_version).
+      const paginasDormidas = this.recuentoDormidas ??= this.hayDormidas
+        ? Number(this.db!.prepare('SELECT count(*) AS n FROM paginas_dormidas').get()!.n) : 0;
       return { ...vacia, epoca: ultima?.id ?? 0, t0, t1, hz: this.ultimoHz(), bytes, niveles,
         bifurcaciones: this.bifurcaciones, lagunas: [...this.lagunas, ...this.cuarentena]
-          .map(({ t0, t1 }) => ({ t0, t1 })).sort((a, b) => a.t0 - b.t0), serie };
+          .map(({ t0, t1 }) => ({ t0, t1 })).sort((a, b) => a.t0 - b.t0), serie, paginasDormidas };
     });
   }
 

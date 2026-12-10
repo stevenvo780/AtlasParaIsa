@@ -182,6 +182,17 @@ export class PercepcionGpu {
       personas: new ControladorCosteGpu({ loteMinimo }) };
   }
 
+  get sesionAbierta(): boolean { return this.#sesion !== undefined; }
+
+  get estadoTelemetria(): 'reposo' | 'cpu' | 'ok' | 'error' {
+    if (!this.habilitada || this.#cierre) return 'cpu';
+    if (this.#fallosApertura > 0 || (this.#calentando && Atomics.load(this.#calentando.estado, 0) < 0)
+      || (!this.#sesion && this.medidas.rechazadas > 0)) return 'error';
+    if (this.#sesion && this.medidas.aceptadas > 0 && (this.coste.fauna.activo || this.coste.personas.activo)) return 'ok';
+    if (this.#calentando || this.#sesion || this.coste.fauna.cedido || this.coste.personas.cedido) return 'cpu';
+    return 'reposo';
+  }
+
   iniciarMedicion(): number { return performance.now(); }
   transcurrido(inicio: number): number { return performance.now() - inicio; }
 

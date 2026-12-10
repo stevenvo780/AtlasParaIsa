@@ -21,6 +21,15 @@ const FOTOGRAMAS_BLOQUE = 32;
 export const FOTOGRAMAS_BLOQUE_L0 = 2;
 /** Tope de `fotogramasBloqueL0`: un salto L0 nunca reconstruye más de 31 deltas. */
 export const MAX_FOTOGRAMAS_BLOQUE_L0 = 32;
+export const BLOQUE_L0_HILO = 16;
+
+/** Perfil del grabador del servidor. El escritor directo conserva los valores por defecto de V23. */
+export function perfilEscritorHilo() {
+  const valor = Number(process.env.CARTA_CINTA_BLOQUE_L0 ?? BLOQUE_L0_HILO);
+  const fotogramasBloqueL0 = Number.isSafeInteger(valor) && valor >= 1 && valor <= MAX_FOTOGRAMAS_BLOQUE_L0 ? valor : BLOQUE_L0_HILO;
+  return { fotogramasBloqueL0, cuantizarTeselas: process.env.CARTA_CINTA_CUANTIZAR !== '0' };
+}
+
 /** Lado de una página (chunk) de la cinta, en teselas: el de `CHUNK_SIZE` y `PAGE_SIDE`. */
 const LADO_PAGINA = 16;
 const paginaDe = (t: Pick<Tile, 'x' | 'y'>): string => `${Math.floor(t.x / LADO_PAGINA)},${Math.floor(t.y / LADO_PAGINA)}`;

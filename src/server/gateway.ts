@@ -2,7 +2,7 @@ import { Worker } from 'node:worker_threads';
 import { existsSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { deserialize } from 'node:v8';
-import { createReadOnlyApp, DIAGNOSTICO_VACIO, HttpError, MinimapAtlas, PASO_PARADO_S, type GatewayAppOptions, type ReadOnlyBackend, type SaludServidor, type WhispersResponse } from './app.js';
+import { createReadOnlyApp, DIAGNOSTICO_VACIO, HttpError, MinimapAtlas, PASO_PARADO_S, type GatewayAppOptions, type ReadOnlyBackend, type WhispersResponse } from './app.js';
 import { buildWorldDirectory, WorldMapCache } from './worldmap-service.js';
 import { TICKS_PER_DAY } from '../world/index.js';
 import type { DivineWhisper, DivineWhisperRequest, WorldDirectoryResponse, WorldMapResponse } from '../shared/worldmap.js';
@@ -12,11 +12,11 @@ import { CHUNK_SIZE, generateChunk, legacyStructures, type Chunk } from '../worl
 import { initializeEcosystem } from '../world/ecosystem.js';
 import { projectAnimal } from '../world/animals.js';
 import { clavesVivasEn } from './regiones-vivas.js';
-import { cintaDeMundo } from './cinta/escritor.js';
+import { cintaDeMundo, perfilEscritorHilo } from './cinta/escritor.js';
 import { LectoresCinta } from './cinta/lector-worker.js';
 import { CINTA } from '../shared/cinta.js';
 import { podarSesiones, projectMirrorTile, TURBO_MIRROR_MS, type MirrorUpdate, type OperacionWorker, type PulsoWorker, type SessionMirror, type SimControl, type SimReply, type SimRpc, type SimWorkerOptions, type TrazaObservador } from './sim-worker.js';
-import type { RuntimeStats, Tile, Viewport, WorldView } from '../shared/types.js';
+import type { RuntimeStats, SaludServidor, Tile, Viewport, WorldView } from '../shared/types.js';
 import type { TelemetriaMotor } from '../world/motor/contratos.js';
 import type { World } from '../world/index.js';
 
@@ -61,6 +61,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
   const turbo = !!options.turbo || options.tickMs === 0;
   /** Lectores de la cinta que graba `carta-tape`: el DVR nunca manda una RPC a la simulación. */
   const directorio = cintaDeMundo(options.worldPath, options.tapeDirectory);
+  const perfilGrabacion = perfilEscritorHilo();
   let lectores: LectoresCinta | undefined;
   /** El motivo con el que la simulación dio la cinta por perdida. */
   let errorCinta: string | undefined;
@@ -214,6 +215,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
   }
   function view(viewport?: Viewport): WorldView {
     if (!mirror) throw new HttpError(503, 'El mundo todavía está cargando.');
+    const inicioProyeccion = performance.now();
     const v = normalizeViewport(viewport), source = mirror.view;
     const tiles: Tile[] = [], chunks = new Map<string, Chunk>();
     const places = new Map(source.places.map(p => [p.id, p]));
@@ -242,7 +244,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
     const people = source.people.filter(p => visible(p, 1)), visibleIds = new Set(people.map(p => p.id));
     const structures = [...source.structures ?? [], ...[...chunks.values()].flatMap(c => c.structures ?? legacyStructures(c.tiles, c.lastTick))].filter(s => estructuraVisible(s, v));
     const blueprintIds = new Set(structures.map(s => s.blueprintId));
-    return { ...source, width: v.width, height: v.height, originX: v.x, originY: v.y, tiles, people,
+    const projected: WorldView = { ...source, width: v.width, height: v.height, originX: v.x, originY: v.y, tiles, people,
       ...(source.lotes && { lotes: source.lotes.filter(l => visible(l)) }),
       places: [...places.values()].filter(p => visible(p)),
       animals: [...source.animals ?? [], ...[...chunks.values()].flatMap(c => (c.animals ?? []).map(a => projectAnimal(a, source.tick)))].filter(a => visible(a)),
@@ -253,6 +255,8 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
       regionesVivas: clavesVivasEn({ chunks: activeKeys }, v),
       ...(espejoEspaciado() && ultimoRuntime && medicion.salud.epoca === mirror.salud.epoca && { performance: ultimoRuntime }),
       ...((fatal || simulationPaused || mirror.failed) ? { paused: true, pauseReason: 'El mundo está en pausa. Se muestra el último paso completo.' } : {}) };
+    if (projected.performance) projected.performance = { ...projected.performance, projectionMs: performance.now() - inicioProyeccion };
+    return projected;
   }
   const backend: ReadOnlyBackend = {
     sessions: {
@@ -380,7 +384,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
       for (const chunk of update.pendingChunks) atlas.addKnown(chunk);
       activeKeys = update.activeChunks; mirror = update;
       if (update.grabaCinta) lectores ??= new LectoresCinta({ directorio, mundo: options.worldPath,
-        topeBytes: options.tapeTopeBytes ?? CINTA.topeBytes, observerOnly: !!options.observerOnly, turbo: update.turbo ?? turbo });
+        topeBytes: options.tapeTopeBytes ?? CINTA.topeBytes, observerOnly: !!options.observerOnly, turbo: update.turbo ?? turbo, perfilGrabacion });
       if (isReady && !closing) transport.broadcast();
       events.emit('mirror', update.view.tick);
     } finally {

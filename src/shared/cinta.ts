@@ -67,6 +67,10 @@ export interface CintaMeta {
   bifurcaciones: Bifurcacion[];
   lagunas: Laguna[];
   serie: SeriePunto[];                   // decimada a ≤ 400 puntos en el rango pedido
+  paginasDormidas?: number;              // filas confirmadas en el índice, incluidas sus versiones históricas
+  formatoColumnar?: boolean;             // admite fmt=col en /api/cinta/chunk
+  bloqueL0?: number;                     // fotogramas por bloque L0 configurados en el grabador
+  cuantizada?: boolean;                  // el grabador cuantiza teselas antes de escribirlas
 }
 
 /** Qué conserva cada nivel, en una sola descripción compartida por servidor y cliente. */

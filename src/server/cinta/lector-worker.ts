@@ -4,6 +4,7 @@ import { isMainThread, parentPort, Worker, workerData } from 'node:worker_thread
 import type { ChunkReq, CintaMeta } from '../../shared/cinta.js';
 import type { TapeChunkEncoding } from '../../shared/tape-delta.js';
 import type { Tile, Viewport } from '../../shared/types.js';
+import type { perfilEscritorHilo } from './escritor.js';
 import { abortoCinta, LectorCinta, type Fondo } from './lector.js';
 
 export type PeticionCinta =
@@ -24,6 +25,7 @@ export interface OpcionesLectores {
   topeBytes: number;
   observerOnly: boolean;
   turbo: boolean;
+  perfilGrabacion?: ReturnType<typeof perfilEscritorHilo>;
   /** Hilos para los tramos; los metadatos tienen uno aparte. */
   hilos?: number;
 }
@@ -144,6 +146,8 @@ export class LectoresCinta {
 
 if (!isMainThread && workerData?.role === 'carta-lector') {
   const opciones = workerData.opciones as OpcionesLectores;
+  const perfil = opciones.perfilGrabacion;
+  const grabacion = perfil && { bloqueL0: perfil.fotogramasBloqueL0, cuantizada: perfil.cuantizarTeselas };
   const lector = new LectorCinta(opciones.directorio);
   const cancelar = new Int32Array(workerData.cancelar as SharedArrayBuffer);
   // El reproductor siempre pide cámara: el generador del fondo se carga al arrancar el hilo de tramos.
@@ -158,7 +162,7 @@ if (!isMainThread && workerData?.role === 'carta-lector') {
         fondo = (await (generador ??= crearGeneradorFondo()))(c.fondo.seed, c.fondo.cuencas);
       }
       if (cancelado()) throw abortoCinta();
-      const json = p.tipo === 'meta' ? JSON.stringify(lector.meta(p, c.estado, opciones.topeBytes, c.instancia))
+      const json = p.tipo === 'meta' ? JSON.stringify({ ...lector.meta(p, c.estado, opciones.topeBytes, c.instancia), ...grabacion })
         : p.tipo === 'chunk' ? lector.chunk(p.req, fondo, c.instancia, cancelado)
           : p.tipo === 'meta-antigua' ? lector.metaAntigua(opciones, c.instancia)
             : lector.chunkAntiguo(p.fromTick, p.count, p.camara, p.encoding, fondo, c.instancia, cancelado);

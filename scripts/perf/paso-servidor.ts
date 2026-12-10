@@ -129,7 +129,8 @@ try {
       if (app.failed) throw new Error(`El servidor se pausó en el paso ${paso}`);
       const rt = app.runtime;
       medidas.stepMs.push(rt.stepMs); medidas.cloneMs.push(rt.cloneMs ?? 0); medidas.simulationMs.push(rt.simulationMs ?? 0);
-      medidas.saveMs.push(rt.saveMs); medidas.cpuMs.push(c1 - c0);
+      if (rt.saveMs !== undefined) medidas.saveMs.push(rt.saveMs);
+      medidas.cpuMs.push(c1 - c0);
       if (respuesta) {
         // Un gesto que no entró en este paso esperaría al siguiente, que nunca llega: se corta con un error.
         let reloj: ReturnType<typeof setTimeout> | undefined;

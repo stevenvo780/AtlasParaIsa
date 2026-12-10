@@ -44,6 +44,7 @@ import { enviarParteCorte, enviarParteFoto, leerCustodiaLegado, recibirBasePesos
 import type { BasePesosActiva } from './personas-corte.js';
 import { RegistroContenido, type MemoriaRegistro } from './registro.js';
 import { sinCheckpointTecnologia } from './reunir.js';
+import { publicarTelemetriaPercepcion } from './telemetria-percepcion.js';
 
 /** Tramos que el coordinador pide a la piscina (`Piscina.ejecutar`). */
 export const TRAMO = {
@@ -84,6 +85,7 @@ export interface DatosDueno {
   destinatariosGarantias: ReadonlySet<number>;
   /** Solo en el perfil de laboratorio. Una duración por dueño entre el inicio de actuación y F4. */
   perfilActuar?: Float64Array<SharedArrayBuffer>;
+  telemetriaPercepcion?: Float64Array<SharedArrayBuffer>;
   /** Laboratorio: emitir vistas lentas de fotograma desde cada dueño en F6. */
   emisionFotogramaDuenos?: boolean;
   /** Laboratorio: tope de bytes pre-serializados por dueño y fotograma. */
@@ -161,7 +163,8 @@ export function crearDueno(hilo: Hilo, datos: DatosDueno, puertoCorte?: MessageP
       } else custodia.resolver(token, tramo === TRAMO.restituirLegado);
       return;
     }
-    faseDueno(dueno, tramo, control, datos.conMateriaCargada, datos.destinatariosGarantias, datos.perfilActuar, publicarCorte);
+    faseDueno(dueno, tramo, control, datos.conMateriaCargada, datos.destinatariosGarantias, datos.perfilActuar,
+      publicarCorte, datos.telemetriaPercepcion);
     if (tramo === TRAMO.confirmarGuardado) custodia?.descartarCandidato();
   };
 }
@@ -169,8 +172,9 @@ export function crearDueno(hilo: Hilo, datos: DatosDueno, puertoCorte?: MessageP
 /** Un tramo del tick (o de la apertura de época) de un dueño, entre dos barreras. Corre dentro del ámbito de rejilla
  * del mundo, como el tick de un dueño (`stepWorld`), por si una ley usa una consulta espacial de las de siempre. */
 export function faseDueno(d: Dueno, tramo: number, control: Float64Array, conMateriaCargada = false, destinatariosGarantias?: ReadonlySet<number>,
-  perfilActuar?: Float64Array<SharedArrayBuffer>, publicarCorte?: () => void): void {
-  conRejilla(d.mundo, () => tramoDueno(d, tramo, control, conMateriaCargada, destinatariosGarantias, perfilActuar, publicarCorte));
+  perfilActuar?: Float64Array<SharedArrayBuffer>, publicarCorte?: () => void, telemetriaPercepcion?: Float64Array<SharedArrayBuffer>): void {
+  conRejilla(d.mundo, () => tramoDueno(d, tramo, control, conMateriaCargada, destinatariosGarantias, perfilActuar,
+    publicarCorte, telemetriaPercepcion));
 }
 
 // Primer segmento: F3 total existente. Después una fila por dueño con
@@ -179,7 +183,7 @@ export const CPU_PERFIL_PERCEPCION = { percibir: 14, actuar: 15, aplicar: 16, pu
 export const ANCHO_PERFIL_PERCEPCION = 20;
 
 function tramoDueno(d: Dueno, tramo: number, control: Float64Array, conMateriaCargada: boolean, destinatariosGarantias?: ReadonlySet<number>,
-  perfilActuar?: Float64Array<SharedArrayBuffer>, publicarCorte?: () => void): void {
+  perfilActuar?: Float64Array<SharedArrayBuffer>, publicarCorte?: () => void, telemetriaPercepcion?: Float64Array<SharedArrayBuffer>): void {
   const m = d.mundo, celda = (campo: number): number => celdaDueno(d.hilo, campo), inicio = performance.now();
   const inicioPerfil = d.hilos + d.hilo * ANCHO_PERFIL_PERCEPCION;
   const perfil = perfilActuar?.subarray(inicioPerfil, inicioPerfil + ANCHO_PERFIL_PERCEPCION);
@@ -270,6 +274,10 @@ function tramoDueno(d: Dueno, tramo: number, control: Float64Array, conMateriaCa
       control[celda(CTL_DUENO.msAplicar)]! += ms;
       control[celda(CTL_DUENO.msTick)]! += ms;
       medirCpu(CPU_PERFIL_PERCEPCION.publicar);
+      if (telemetriaPercepcion) {
+        const gpu = gpuPercepcionDe(m);
+        if (gpu) publicarTelemetriaPercepcion(telemetriaPercepcion, d.hilo, gpu);
+      }
       break;
     }
     case TRAMO.reunir:

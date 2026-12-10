@@ -304,6 +304,8 @@ export class DvrPlayer {
   private viewportFotograma: Viewport | null = null;
   private cameraViews: { position: FramePosition; frame: WorldView }[] = [];
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Un único refresco de cámara tras un salto cuyo respaldo n = 1 falló con la cámara movida (se cancela con otro salto, otra cámara o `stop()`). */
+  private recuperaTimer: ReturnType<typeof setTimeout> | undefined;
   private metaTimer: ReturnType<typeof setInterval> | undefined;
   private generacion = 0;
   private peticion: { aborter: AbortController; viewport: Viewport | null; fija: boolean } | null = null;
@@ -767,6 +769,7 @@ export class DvrPlayer {
       && contiene(this.viewportInicial, next)) return;
     this.viewportInicial = null;
     this.pendingViewport = next;
+    clearTimeout(this.recuperaTimer); this.recuperaTimer = undefined; // la cámara nueva se aplica por su propio debounce
     // Puede haber un fotograma aún sin emitir para una cámara intermedia. Conserva sólo la cola de la escena visible
     // y la de la última ventana solicitada, también durante los milisegundos de fusión de la cámara.
     this.frames = this.frames.filter(frame => mismaVentana(frame.viewport, this.viewportFotograma) || mismaVentana(frame.viewport, next));
@@ -935,6 +938,7 @@ export class DvrPlayer {
   private stopTimers(): void {
     clearInterval(this.metaTimer); this.metaTimer = undefined;
     clearTimeout(this.viewportTimer); this.viewportTimer = undefined;
+    clearTimeout(this.recuperaTimer); this.recuperaTimer = undefined;
   }
 
   private async leerMeta(gen?: number): Promise<boolean> {
@@ -1162,6 +1166,7 @@ export class DvrPlayer {
 
   private iniciarSalto(): number {
     const gen = ++this.generacion;
+    clearTimeout(this.recuperaTimer); this.recuperaTimer = undefined;
     this.cancelarTrozo();
     this.frames = []; this.jumping = true; this.loading = true; this.refreshPending = false;
     this.cameraViews = [];
@@ -1226,7 +1231,7 @@ export class DvrPlayer {
     if (!chunk) { this.notify(); return false; }
     // V33: sin respaldo y con la cámara movida no se emite el fotograma ≥ t del tramo viejo (x anterior): se conserva el
     // cabezal y la cámara vigente (pendiente o ya aplicada) lo repone después con `refresh()`/`prefetch()`.
-    if (respaldoSinCamara) { this.frames = []; this.notify(); return false; }
+    if (respaldoSinCamara) { this.frames = []; this.notify(); this.programarRecuperacion(gen); return false; }
     this.applyChunkBounds(chunk); this.error = null;
     const list = DvrPlayer.ordered(chunk, Number.NEGATIVE_INFINITY, viewport);
     if (previo && list.length) list.unshift(previo);
@@ -1276,6 +1281,26 @@ export class DvrPlayer {
     try { decoded = this.decode(entrada); }
     catch (error) { this.error = describe(error); this.notify(); return; }
     this.emit(decoded.frame, 'step', 0, 'salto', entrada, undefined);
+  }
+
+  /**
+   * El respaldo n = 1 del salto falló con la cámara ya movida y el cabezal se conservó con la cámara vieja en pantalla: pide
+   * UNA vez la cámara vigente en el tick conservado, tras el mismo debounce. Con `error` puesto (`fetchChunk` lo fija al fallar)
+   * `refresh()`, `prefetch()` y `cargarMas()` no piden nada más, y `refreshReintentos = 3` impide que `refresh()` se rearme:
+   * si el fallo es permanente termina en error sin bucle.
+   */
+  private programarRecuperacion(gen: number): void {
+    clearTimeout(this.recuperaTimer);
+    if (!this.enabled || !this.started || this.pendingViewport || this.currentTick < 0) return;
+    this.recuperaTimer = setTimeout(() => {
+      this.recuperaTimer = undefined;
+      if (gen !== this.generacion || !this.enabled || !this.started || this.jumping || this.pendingViewport) return;
+      this.refreshPending = !mismaVentana(this.viewport, this.viewportFotograma);
+      this.refreshReintentos = 3; // un solo intento
+      if (!this.refreshPending) return;
+      this.error = null; this.agotado = null;
+      void this.refresh();
+    }, this.options.viewportCoalesceMs ?? DVR_LIMITS.viewportCoalesceMs);
   }
 
   /** Adopta ya la cámara pendiente (cancela su fusión): a efectos de pedir trozos es la vigente. */

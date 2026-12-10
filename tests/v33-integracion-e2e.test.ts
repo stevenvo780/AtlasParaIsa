@@ -760,3 +760,104 @@ test('V33 e2e 7b: si el respaldo n = 1 de la cámara movida falla, el salto no e
   assert.ok(cliente.fotogramas.slice(antes).every(f => f.frame.tiles.every(tesela => tesela.x >= 100)), 'ninguno con la cámara vieja');
   assert.equal(jugador.currentTick, tickAntes, 'el cabezal se conserva');
 });
+
+test('V33 e2e 7c: si el respaldo n = 1 falla una vez tras vencer el debounce de la cámara, el refresco programado repinta x = 100 en el tick conservado sin pulsación manual', { timeout: 300_000 }, async t => {
+  const lector = cintaParaCamara(t, 'camara-respaldo-recupera');
+  const cliente = clienteDeCinta();
+  const peticiones: { t: number; n: number; x: number }[] = [];
+  let jugador!: DvrPlayer;
+  let moverCamara = true, fallos = 0;
+  jugador = new DvrPlayer({ metaPollMs: 0, viewportCoalesceMs: 5, fetchMeta: async () => lector.meta(), viewportInicial: { x: 0, y: 0, width: 32, height: 32 },
+    fetchChunk: async ({ signal: _s, ...req }) => {
+      peticiones.push({ t: req.t, n: req.n, x: req.x ?? 0 });
+      if (req.t === 34 && req.n === 1) {
+        if (moverCamara) {
+          moverCamara = false;
+          jugador.setViewport({ x: 100, y: 0, width: 32, height: 32 });
+          await esperar(30); // el debounce (5 ms) vence mientras vuela el respaldo
+        } else if (req.x === 100 && fallos++ === 0) throw new Error('fallo transitorio del respaldo n = 1');
+      }
+      return JSON.parse(lector.chunk(req, CENTINELA)) as ChunkResp;
+    },
+    onFrame: cliente.onFrame });
+  t.after(() => jugador.stop());
+  assert.equal(await jugador.start(), true);
+  jugador.setPlaying(false);
+  const antes = cliente.fotogramas.length;
+  const tickAntes = jugador.currentTick;
+  const sinSalto = await (jugador as unknown as { jump(t: number, r: string, d: number): Promise<boolean> }).jump(34, 'seek', 1);
+  assert.equal(sinSalto, false, 'el salto devuelve false');
+  assert.equal(fallos, 1, 'el respaldo falló una vez');
+  assert.equal(cliente.fotogramas.length, antes, 'el salto no emitió nada (ni la cámara vieja)');
+  await esperar(150); // sin ninguna pulsación: el refresco programado dispara solo
+  const nuevos = cliente.fotogramas.slice(antes);
+  assert.equal(nuevos.length, 1, `el refresco pintó un único fotograma: ${nuevos.length}`);
+  assert.equal(nuevos[0]!.frame.tick, tickAntes, 'en el tick conservado');
+  assert.ok(nuevos[0]!.frame.tiles.length > 0 && nuevos[0]!.frame.tiles.every(tesela => tesela.x >= 100), 'con la cámara nueva (x = 100)');
+  assert.equal(jugador.snapshot().error, null, 'sin error residual');
+});
+
+test('V33 e2e 7d: si el servidor sigue caído, el refresco de x = 100 se intenta una sola vez y termina en error (sin bucle)', { timeout: 300_000 }, async t => {
+  const lector = cintaParaCamara(t, 'camara-respaldo-persistente');
+  const cliente = clienteDeCinta();
+  const peticiones: { t: number; n: number; x: number }[] = [];
+  let jugador!: DvrPlayer;
+  let moverCamara = true;
+  jugador = new DvrPlayer({ metaPollMs: 0, viewportCoalesceMs: 5, fetchMeta: async () => lector.meta(), viewportInicial: { x: 0, y: 0, width: 32, height: 32 },
+    fetchChunk: async ({ signal: _s, ...req }) => {
+      peticiones.push({ t: req.t, n: req.n, x: req.x ?? 0 });
+      if (req.t === 34 && req.n === 1 && moverCamara) {
+        moverCamara = false;
+        jugador.setViewport({ x: 100, y: 0, width: 32, height: 32 });
+        await esperar(30);
+      } else if (req.x === 100) throw new Error('servidor caído'); // todo lo de la cámara nueva falla
+      return JSON.parse(lector.chunk(req, CENTINELA)) as ChunkResp;
+    },
+    onFrame: cliente.onFrame });
+  t.after(() => jugador.stop());
+  assert.equal(await jugador.start(), true);
+  jugador.setPlaying(false);
+  const antes = cliente.fotogramas.length;
+  const tickAntes = jugador.currentTick;
+  peticiones.length = 0;
+  const sinSalto = await (jugador as unknown as { jump(t: number, r: string, d: number): Promise<boolean> }).jump(34, 'seek', 1);
+  assert.equal(sinSalto, false);
+  await esperar(400); // margen de sobra para que un bucle se manifestara (debounce de 5 ms)
+  const refrescos = peticiones.filter(p => p.x === 100 && p.t === tickAntes);
+  assert.equal(refrescos.length, 1, `un único refresco de x = 100: ${JSON.stringify(peticiones)}`);
+  assert.equal(cliente.fotogramas.length, antes, 'no se pintó nada');
+  assert.notEqual(jugador.snapshot().error, null, 'termina con error');
+  const tras = peticiones.length;
+  await esperar(200);
+  assert.equal(peticiones.length, tras, 'ya no pide nada más');
+});
+
+test('V33 e2e 7e: detener el reproductor o iniciar otro salto antes de que venza el refresco programado lo cancela sin fugas', { timeout: 300_000 }, async t => {
+  for (const cancela of ['stop', 'salto'] as const) {
+    const lector = cintaParaCamara(t, `camara-respaldo-cancela-${cancela}`);
+    const peticiones: { t: number; n: number; x: number }[] = [];
+    let jugador!: DvrPlayer;
+    let moverCamara = true;
+    jugador = new DvrPlayer({ metaPollMs: 0, viewportCoalesceMs: 80, fetchMeta: async () => lector.meta(), viewportInicial: { x: 0, y: 0, width: 32, height: 32 },
+      fetchChunk: async ({ signal: _s, ...req }) => {
+        peticiones.push({ t: req.t, n: req.n, x: req.x ?? 0 });
+        if (req.t === 34 && req.n === 1 && moverCamara) {
+          moverCamara = false;
+          jugador.setViewport({ x: 100, y: 0, width: 32, height: 32 });
+          await esperar(120); // el debounce (80 ms) vence durante el respaldo
+        } else if (req.t === 34 && req.n === 1 && req.x === 100) throw new Error('fallo transitorio del respaldo n = 1');
+        return JSON.parse(lector.chunk(req, CENTINELA)) as ChunkResp;
+      },
+      onFrame: () => {} });
+    t.after(() => jugador.stop());
+    assert.equal(await jugador.start(), true);
+    jugador.setPlaying(false);
+    const tickAntes = jugador.currentTick;
+    assert.equal(await (jugador as unknown as { jump(t: number, r: string, d: number): Promise<boolean> }).jump(34, 'seek', 1), false);
+    peticiones.length = 0;
+    if (cancela === 'stop') jugador.stop(); else void (jugador as unknown as { jump(t: number, r: string, d: number): Promise<boolean> }).jump(8, 'seek', 1);
+    await esperar(250);
+    assert.equal(peticiones.filter(p => p.t === tickAntes && p.n === 1).length, 0, `${cancela}: no hay refresco tras cancelar`);
+    if (cancela === 'stop') assert.equal(peticiones.length, 0, 'stop: ninguna petición');
+  }
+});

@@ -179,12 +179,16 @@ export function leerEscenaArchivo(query: URLSearchParams): EscenaArchivo | undef
 
 const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value));
 
-/** Enteros y tamaño acotado: la ventana de cámara que se pide a la cinta. */
+/** Enteros y tamaño acotado: la ventana de cámara que se pide a la cinta. Al acotar el tamaño se conserva el **centro** de la ventana pedida
+ * (no la esquina): una cámara enorme no se queda mirando un rincón. */
 export function normalizeViewport(viewport: Viewport): Viewport | null {
   if (![viewport.x, viewport.y, viewport.width, viewport.height].every(Number.isFinite)) return null;
-  const width = clamp(Math.ceil(viewport.width), 1, DVR_LIMITS.camaraMaxAncho);
-  const height = Math.min(clamp(Math.ceil(viewport.height), 1, DVR_LIMITS.camaraMaxAlto), Math.max(1, Math.floor(DVR_LIMITS.camaraMaxArea / width)));
-  return { x: clamp(Math.floor(viewport.x), -10_000_000, 10_000_000 - width), y: clamp(Math.floor(viewport.y), -10_000_000, 10_000_000 - height), width, height };
+  const rawW = Math.max(1, Math.ceil(viewport.width)), rawH = Math.max(1, Math.ceil(viewport.height));
+  const width = clamp(rawW, 1, DVR_LIMITS.camaraMaxAncho);
+  const height = Math.min(clamp(rawH, 1, DVR_LIMITS.camaraMaxAlto), Math.max(1, Math.floor(DVR_LIMITS.camaraMaxArea / width)));
+  const x = clamp(Math.floor(viewport.x + (rawW - width) / 2), -10_000_000, 10_000_000 - width);
+  const y = clamp(Math.floor(viewport.y + (rawH - height) / 2), -10_000_000, 10_000_000 - height);
+  return { x, y, width, height };
 }
 
 /** `fuera` cabe entera dentro de `dentro`. */

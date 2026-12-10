@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
-import { dirname, resolve, extname, sep } from 'node:path';
+import { dirname, join, resolve, extname, sep } from 'node:path';
 import { anotarFalloGuardado } from './fallo-guardado.js';
 import { isIP, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
@@ -421,8 +421,18 @@ function aceptaGzip(req: IncomingMessage): boolean {
   if (typeof header !== 'string') return false;
   return header.split(',').some(part => { const [token, ...rest] = part.trim().split(';'); return token!.trim().toLowerCase() === 'gzip' && !rest.some(p => /^\s*q\s*=\s*0(\.0*)?\s*$/.test(p)); });
 }
-/** V33: activos de Vite con hash en el nombre (`/assets/index-Bx3_a9Zk.js`): el contenido nunca cambia bajo el mismo nombre. */
-export const ASSET_CON_HASH = /^\/assets\/.+-[A-Za-z0-9_-]{6,}\.[a-z0-9]+$/i;
+/** V33: activos de Vite con hash en el nombre (`/assets/index-Bx3_a9Zk.js`): el contenido nunca cambia bajo el mismo nombre.
+ * El hash de Vite son exactamente 8 caracteres `[A-Za-z0-9_]` tras el último guion, con alguna mayúscula, dígito o `_`: un nombre
+ * descriptivo (`manual-larguisimo.js`, `mi-foto-grande.png`) no lo cumple y no se marca como inmutable. */
+export const ASSET_CON_HASH = /^\/assets\/[^/]+-(?=[A-Za-z0-9_]*[A-Z0-9_])[A-Za-z0-9_]{8}\.[a-z0-9]+$/;
+/** Rutas `/assets/...` que cita el `index.html` compilado (por si Vite emitiera un hash de 8 caracteres en minúsculas o con `-`). */
+const referenciasDeIndice = new WeakMap<Estatico, Set<string>>();
+function citadoEnIndice(indice: Estatico | undefined, ruta: string): boolean {
+  if (!indice) return false;
+  let refs = referenciasDeIndice.get(indice);
+  if (!refs) { refs = new Set(indice.raw.toString('utf8').match(/\/assets\/[^\s"'<>()\\]+/g) ?? []); referenciasDeIndice.set(indice, refs); }
+  return refs.has(ruta);
+}
 /** JSON para incrustar en un `<script type="application/json">`: ningún campo puede cerrar la etiqueta ni abrir otra. */
 export function jsonSeguroParaHtml(valor: unknown): string {
   return JSON.stringify(valor).replace(/[<>&\u2028\u2029]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
@@ -434,10 +444,16 @@ function coincideEtag(req: IncomingMessage, etag: string): boolean {
   const actual = etag.replace(/^W\//, '');
   return header.split(',').some(parte => { const t = parte.trim(); return t === '*' || t.replace(/^W\//, '') === actual; });
 }
-/** Perfil de cinta del navegador (cookie no sensible `atlas_perfil=<uuid>`); `null` si falta o no es un UUID. */
+/** Perfil de cinta del navegador (cookie no sensible `atlas_perfil=<uuid>`); `null` si falta o ninguna es un UUID.
+ * Con la cookie repetida se recorren todas y gana la primera válida: una `atlas_perfil=malo` previa no tapa a una buena. */
 function perfilDeCookie(req: IncomingMessage): string | null {
-  const valor = req.headers.cookie?.split(';').map(x => x.trim()).find(x => x.startsWith('atlas_perfil='))?.slice(13);
-  return valor && PERFIL_CINTA.test(valor) ? valor : null;
+  for (const par of req.headers.cookie?.split(';') ?? []) {
+    const igual = par.indexOf('=');
+    if (igual < 0 || par.slice(0, igual).trim() !== 'atlas_perfil') continue;
+    const valor = par.slice(igual + 1).trim();
+    if (PERFIL_CINTA.test(valor)) return valor;
+  }
+  return null;
 }
 /** Espera a `promesa` a lo sumo `ms`: pasado ese tiempo devuelve `null` y la lectura sigue por su cuenta. */
 async function conTiempo<T>(promesa: Promise<T>, ms: number): Promise<T | null> {
@@ -915,6 +931,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     // (con los 16 KiB por defecto, zlib vuelve al hilo principal por cada 16 KiB de salida).
     perMessageDeflate: compresion === 'nunca' ? false : compresion === 'siempre' ? true : { zlibDeflateOptions: { level: 3, chunkSize: 128 * 1024 } } });
   const staticDir = resolve(options.staticDir ?? 'dist/client');
+  /** El `index.html` compilado (en caché por mtime), o `undefined` si aún no existe. */
+  const indiceEstatico = (): Estatico | undefined => { try { return estatico(join(staticDir, 'index.html'), '.html'); } catch { return undefined; } };
   const context = gateway ? {} : store.context;
   const beats: number[] = [];
   /** Duraciones de los últimos 120 pasos: de aquí sale el p95 que publica la telemetría. */
@@ -2181,7 +2199,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       armarGraciaCarga();
       if (url.pathname === '/' || url.pathname === '/index.html') return await servirIndice(req, res, content, mimes[extname(path)]!);
       // V33: lo que lleva hash en el nombre se guarda un año y se revalida por ETag; el resto sigue con `no-store`.
-      const inmutable = ASSET_CON_HASH.test(url.pathname);
+      const inmutable = ASSET_CON_HASH.test(url.pathname) || citadoEnIndice(indiceEstatico(), url.pathname);
       const cache = inmutable ? { 'Cache-Control': 'public, max-age=31536000, immutable', ETag: `W/${content.etag}` } : {};
       if (inmutable && coincideEtag(req, content.etag)) {
         res.writeHead(304, { ...cache, ...(content.gzip ? { Vary: 'Accept-Encoding' } : {}) });
@@ -2191,7 +2209,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
         res.writeHead(200, { ...cache, 'Content-Type': mimes[extname(path)]!, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding', 'Content-Length': content.gzip.length });
         res.end(req.method === 'HEAD' ? undefined : content.gzip);
       } else {
-        res.writeHead(200, { ...cache, 'Content-Type': mimes[extname(path)]!, ...(content.gzip ? { Vary: 'Accept-Encoding' } : {}) });
+        res.writeHead(200, { ...cache, 'Content-Type': mimes[extname(path)]!, ...(content.gzip ? { Vary: 'Accept-Encoding' } : {}), 'Content-Length': content.raw.length });
         res.end(req.method === 'HEAD' ? undefined : content.raw);
       }
     } catch (error) {
@@ -2392,15 +2410,15 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     void refrescarMetaLigera().then(meta => {
       if (!meta || stopped) return;
       const estado = servicioCinta()?.estado?.() ?? meta.estado;
-      const clave = `${meta.epoca}:${meta.t1}:${estado}`;
+      const clave = `${meta.epoca}:${meta.t0}:${meta.t1}:${Math.round(meta.hz * 10)}:${estado}`;
       let texto: string | undefined;
       for (const [socket, client] of clients) {
         if (socket.readyState !== WebSocket.OPEN || client.cabeza === clave) continue;
         if ((client.flujo ? client.flujo.enVuelo : socket.bufferedAmount > 0) || saturado(socket)) continue;
         texto ??= JSON.stringify({ type: 'cintaCabeza', epoca: meta.epoca, t0: meta.t0, t1: meta.t1, hz: meta.hz, estado } satisfies ServerMessage);
-        client.cabeza = clave;
         // Directo, sin `emitir`: no cuenta como el último envío del socket, así que el latido de aplicación sigue su ritmo de siempre.
-        socket.send(texto, { compress: false });
+        // La cabeza solo se da por entregada si el envío no lanzó: si falla, el siguiente tic lo reintenta.
+        try { socket.send(texto, { compress: false }); client.cabeza = clave; } catch { /* socket cerrándose: el siguiente tic decide */ }
       }
     });
   }, Math.max(50, options.tapeHeadMs ?? 2000));

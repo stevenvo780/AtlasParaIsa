@@ -18,7 +18,7 @@ import { gunzipSync } from 'node:zlib';
 import { WebSocket } from 'ws';
 import { createApp, ASSET_CON_HASH, jsonSeguroParaHtml } from '../src/server/app.js';
 import { Store } from '../src/server/store.js';
-import { DVR_LIMITS, DvrPlayer, PerfilCinta, ventanaInicialCinta, type DvrChunkRequest } from '../src/client/dvr-player.js';
+import { DVR_LIMITS, DvrPlayer, PerfilCinta, normalizeViewport, ventanaInicialCinta, type DvrChunkRequest } from '../src/client/dvr-player.js';
 import type { CintaMeta, ChunkResp, Marcador } from '../src/shared/cinta.js';
 import { escalon } from '../src/shared/interruptores.js';
 import type { ServerMessage, WorldView } from '../src/shared/types.js';
@@ -48,9 +48,11 @@ async function montar(t: TestContext, { pasos, staticDir, tapeHeadMs }: { pasos:
   const estaticos = staticDir ?? join(dir, 'client');
   if (!staticDir) {
     mkdirSync(join(estaticos, 'assets'), { recursive: true });
-    writeFileSync(join(estaticos, 'index.html'), `<!doctype html><html><head><meta charset="UTF-8"><meta name="description" content="${'v33 '.repeat(100)}"><title>v33</title></head><body><div id="app"></div></body></html>`);
+    writeFileSync(join(estaticos, 'index.html'), `<!doctype html><html><head><meta charset="UTF-8"><link rel="modulepreload" href="/assets/chunk-abcdefgh.js"><meta name="description" content="${'v33 '.repeat(100)}"><title>v33</title></head><body><div id="app"></div></body></html>`);
     writeFileSync(join(estaticos, 'assets', 'index-AbCd1234.js'), `console.log("v33");\n${'// relleno\n'.repeat(400)}`);
     writeFileSync(join(estaticos, 'assets', 'index-ZyXw9876.css'), `body{margin:0}\n${'/* relleno */\n'.repeat(400)}`);
+    // Sin hash de Vite: nombres descriptivos y un fragmento de 8 minúsculas (inmutable solo si el index lo cita).
+    for (const nombre of ['manual-larguisimo.js', 'mi-foto-grande.png', 'chunk-abcdefgh.js', 'otro-abcdefgh.js']) writeFileSync(join(estaticos, 'assets', nombre), `// ${nombre}\n${'// relleno\n'.repeat(400)}`);
     writeFileSync(join(estaticos, 'assets', 'logo.svg'), `<svg xmlns="http://www.w3.org/2000/svg">${' '.repeat(800)}</svg>`);
   }
   const store = new Store(join(dir, 'mundo.sqlite'));
@@ -70,7 +72,7 @@ async function montar(t: TestContext, { pasos, staticDir, tapeHeadMs }: { pasos:
           const partes: Buffer[] = [];
           res.on('data', p => partes.push(p));
           res.on('end', () => {
-            const bruto = Buffer.concat(partes), cuerpoPlano = res.headers['content-encoding'] === 'gzip' ? gunzipSync(bruto) : bruto, texto = cuerpoPlano.toString('utf8');
+            const bruto = Buffer.concat(partes), cuerpoPlano = res.headers['content-encoding'] === 'gzip' && bruto.length ? gunzipSync(bruto) : bruto, texto = cuerpoPlano.toString('utf8');
             ok({ status: res.statusCode!, headers: res.headers, bruto, texto, json: () => JSON.parse(texto) });
           });
         });
@@ -103,7 +105,9 @@ test('V33 HTTP: activos con hash immutable + ETag + 304; index privado con boots
   const m = await montar(t, { pasos: 120 });
 
   // El patrón reconoce los activos de Vite y deja fuera lo que no lleva hash.
-  assert.ok(ASSET_CON_HASH.test('/assets/index-C1sc65Vg.js') && ASSET_CON_HASH.test('/assets/vendor-Abc_123-x.css'));
+  assert.ok(ASSET_CON_HASH.test('/assets/index-C1sc65Vg.js') && ASSET_CON_HASH.test('/assets/vendor-Abc_1234.css') && ASSET_CON_HASH.test('/assets/index-BONNvzxZ.js'));
+  assert.ok(!ASSET_CON_HASH.test('/assets/vendor-Abc_123-x.css'), 'el hash de Vite son exactamente 8 caracteres tras el último guion');
+  assert.ok(!ASSET_CON_HASH.test('/assets/manual-larguisimo.js') && !ASSET_CON_HASH.test('/assets/mi-foto-grande.png') && !ASSET_CON_HASH.test('/assets/otro-abcdefgh.js'));
   assert.ok(!ASSET_CON_HASH.test('/assets/logo.svg') && !ASSET_CON_HASH.test('/index.html') && !ASSET_CON_HASH.test('/assets/a-b.js'));
 
   for (const [ruta, tipo] of [['/assets/index-AbCd1234.js', 'text/javascript'], ['/assets/index-ZyXw9876.css', 'text/css']] as const) {
@@ -120,6 +124,12 @@ test('V33 HTTP: activos con hash immutable + ETag + 304; index privado con boots
     const igual = await m.http(ruta, { sesion: false, cabeceras: { 'If-None-Match': etag } });
     assert.equal(igual.status, 304); assert.equal(igual.bruto.length, 0);
     assert.equal(igual.headers['cache-control'], 'public, max-age=31536000, immutable'); assert.equal(igual.headers.etag, etag);
+    // HEAD: mismas cabeceras (también Content-Length en la rama sin gzip) y sin cuerpo.
+    const cabeza = await m.http(ruta, { metodo: 'HEAD', sesion: false });
+    assert.equal(cabeza.status, 200); assert.equal(cabeza.bruto.length, 0);
+    assert.equal(cabeza.headers['content-length'], String(a.bruto.length)); assert.equal(cabeza.headers['cache-control'], 'public, max-age=31536000, immutable');
+    const cabezaGzip = await m.http(ruta, { metodo: 'HEAD', sesion: false, cabeceras: { 'Accept-Encoding': 'gzip' } });
+    assert.equal(cabezaGzip.headers['content-length'], String(comprimido.bruto.length)); assert.equal(cabezaGzip.bruto.length, 0);
     const lista = await m.http(ruta, { sesion: false, cabeceras: { 'If-None-Match': `"otro", W/"distinto", ${etag}` } });
     assert.equal(lista.status, 304);
     const distinto = await m.http(ruta, { sesion: false, cabeceras: { 'If-None-Match': '"otro"' } });
@@ -127,6 +137,15 @@ test('V33 HTTP: activos con hash immutable + ETag + 304; index privado con boots
   }
   // Sin hash en el nombre, o en /api/: nada de caché.
   assert.equal((await m.http('/assets/logo.svg', { sesion: false })).headers['cache-control'], 'no-store');
+  // Nombres descriptivos sin hash de Vite: nada de `immutable`, ni aunque el hueco tras el guion mida 8.
+  for (const ruta of ['/assets/manual-larguisimo.js', '/assets/mi-foto-grande.png', '/assets/otro-abcdefgh.js']) {
+    const r = await m.http(ruta, { sesion: false });
+    assert.equal(r.status, 200, ruta); assert.equal(r.headers['cache-control'], 'no-store', ruta); assert.equal(r.headers.etag, undefined, ruta);
+  }
+  // …pero un activo citado como /assets/... por el index.html compilado sí es inmutable aunque su hash sea de 8 minúsculas.
+  const citado = await m.http('/assets/chunk-abcdefgh.js', { sesion: false });
+  assert.equal(citado.status, 200); assert.equal(citado.headers['cache-control'], 'public, max-age=31536000, immutable');
+  assert.equal((await m.http('/assets/chunk-abcdefgh.js', { sesion: false, cabeceras: { 'If-None-Match': String(citado.headers.etag) } })).status, 304);
   assert.equal((await m.http('/api/session', { sesion: false })).headers['cache-control'], 'no-store');
 
   // `/` sin sesión: HTML privado, sin datos de la cinta.
@@ -170,6 +189,12 @@ test('V33 HTTP: activos con hash immutable + ETag + 304; index privado con boots
   assert.equal(sinPerfil.marcadores, undefined, 'sin la cookie atlas_perfil no hay marcadores');
   const perfilMalo = extraerBootstrap((await m.http('/', { cabeceras: { Cookie: `${m.cookie}; atlas_perfil=no-es-un-uuid` } })).texto);
   assert.equal(perfilMalo.marcadores, undefined);
+  // Cookie repetida: una `atlas_perfil` inválida previa no tapa a la válida (espacios admitidos alrededor del nombre y del valor).
+  for (const cookie of [`${m.cookie}; atlas_perfil=malo; atlas_perfil=${PERFIL}`, `${m.cookie};atlas_perfil=;  atlas_perfil = ${PERFIL} ; otra=1`]) {
+    let repetida = extraerBootstrap((await m.http('/', { cabeceras: { Cookie: cookie } })).texto);
+    for (let i = 0; i < 40 && !repetida.marcadores; i++) { await esperar(50); repetida = extraerBootstrap((await m.http('/', { cabeceras: { Cookie: cookie } })).texto); }
+    assert.equal(repetida.marcadores?.length, 1, `cookie repetida: ${cookie}`);
+  }
 
   // CSP: sin script en línea ni 'unsafe-inline' en script-src.
   const csp = String(conPerfil.headers['content-security-policy']);
@@ -331,6 +356,17 @@ test('V33 DvrPlayer: ninguna petición del arranque ni de la reproducción sale 
   const precargas = ancha.trozos.slice(1);
   assert.ok(precargas.length >= 1 && precargas.every(r => r.n >= 30 && r.n <= 45), `precargas anchas: ${precargas.map(r => r.n)}`);
   assert.ok(cinta.trozos.some(r => r.n === DVR_LIMITS.chunkCount) && cinta.trozos.every(r => r.n === 1 || r.n === DVR_LIMITS.chunkCount), 'ventana estrecha: el trozo de siempre');
+});
+
+test('V33 normalizeViewport: al acotar el tamaño conserva el centro de la ventana pedida', () => {
+  // Pedida enorme: el centro original (0, 7000) queda dentro de la ventana devuelta.
+  const grande = normalizeViewport({ x: -5000, y: 2000, width: 10000, height: 10000 })!;
+  assert.deepEqual(grande, { x: -160, y: 6898, width: 320, height: 204 });
+  assert.ok(grande.x <= 0 && 0 < grande.x + grande.width && grande.y <= 7000 && 7000 < grande.y + grande.height);
+  // Por área (320×240 → 320×204): se recorta alto por igual arriba y abajo.
+  assert.deepEqual(normalizeViewport({ x: 0, y: 0, width: 320, height: 240 }), { x: 0, y: 18, width: 320, height: 204 });
+  // Dentro de los límites no se mueve nada.
+  assert.deepEqual(normalizeViewport({ x: 3, y: -4, width: 96, height: 64 }), { x: 3, y: -4, width: 96, height: 64 });
 });
 
 test('V33 ventanaInicialCinta: alineada a 16, con margen, ≥ 96×64 y acotada a 320×240 / 65 536', () => {

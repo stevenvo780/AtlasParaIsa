@@ -1008,9 +1008,9 @@ test('setViewport antes de start: el primer trozo ya sale con esa cámara y no s
 });
 
 test('normalizeViewport: enteros, tamaño acotado y rechazo de NaN', () => {
-  assert.deepEqual(normalizeViewport({ x: 1.9, y: -2.1, width: 400.2, height: 0 }), { x: 1, y: -3, width: DVR_LIMITS.camaraMaxAncho, height: 1 });
+  assert.deepEqual(normalizeViewport({ x: 1.9, y: -2.1, width: 400.2, height: 0 }), { x: 42, y: -3, width: DVR_LIMITS.camaraMaxAncho, height: 1 });
   // V33: la ventana de cinta admite hasta 320×240 y 65 536 teselas.
-  assert.deepEqual(normalizeViewport({ x: 0, y: 0, width: 320, height: 240 }), { x: 0, y: 0, width: 320, height: 204 });
+  assert.deepEqual(normalizeViewport({ x: 0, y: 0, width: 320, height: 240 }), { x: 0, y: 18, width: 320, height: 204 });
   assert.deepEqual(normalizeViewport({ x: 0, y: 0, width: 256, height: 240 }), { x: 0, y: 0, width: 256, height: 240 });
   assert.equal(normalizeViewport({ x: NaN, y: 0, width: 1, height: 1 }), null);
 });

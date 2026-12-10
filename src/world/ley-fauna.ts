@@ -34,7 +34,7 @@ import {
 } from './materia/cuerpo.js';
 import {
   aguaAbiertaDeCelda, aguaPotableDeCelda, energiaPastoDeCelda, lotesDeCelda,
-  masaPastoDeCelda, pastarEnCelda, sustanciasDe, type LotesCelda,
+  columnasPastoPropio, pastarEnCelda, sustanciasDe, type LotesCelda,
 } from './materia/ley-mundo.js';
 import { Parte, Rol, type Cuerpo, type Kappa, type LoteRef, type Plantilla, type VistaCuerpo } from './materia/tipos.js';
 import { ctxMateriaDe, type Aplicado, type CtxLey, type CtxLeyMateria, type Ley } from './motor/acceso.js';
@@ -108,7 +108,7 @@ interface Fila {
   huellaContada: number;
   carneComida: number;
 }
-interface Campos { terreno: Col | null; pasto: Col | null; agua: Col | null; humedad: Col | null }
+interface Campos { terreno: Col | null; pasto: Col | null; pastoLocal: ReturnType<typeof columnasPastoPropio>; agua: Col | null; humedad: Col | null }
 interface Estado {
   filas: Map<Animal, Fila>;
   muertes: MuertesFauna;
@@ -116,7 +116,6 @@ interface Estado {
   plantillas: Map<string, Plantilla>;
   /** J de oxidación por kg de pasto en esas mismas celdas. */
   jPorKgPasto: number;
-  pastoLocal: Map<number, number>;
   /** m² ocupados por celda propia (Σ huellas de los animales de este dueño). */
   ocupacion: Map<number, number>;
   /** Agua bebible desde una celda de tierra por tener una vecina de agua, por tick. */
@@ -137,7 +136,7 @@ const estados = new WeakMap<World, Estado>();
 function estado(c: CtxLey): Estado {
   let e = estados.get(c.mundo);
   if (!e) estados.set(c.mundo, e = {
-    filas: new Map(), muertes: muertesFaunaVacias(), porSlot: new Map(), plantillas: new Map(), jPorKgPasto: 0, pastoLocal: new Map(), ocupacion: new Map(), aguaVecina: new Map(),
+    filas: new Map(), muertes: muertesFaunaVacias(), porSlot: new Map(), plantillas: new Map(), jPorKgPasto: 0, ocupacion: new Map(), aguaVecina: new Map(),
     aguaPotable: new Map(), aguaAbierta: new Map(), carrona: new Map(), partos: [], mordiscos: [], cruces: [], paginasFauna: new Set(), orden: [],
     lotes: { suelo: REF_NULA, agua: REF_NULA, vida: REF_NULA, aire: REF_NULA },
     buf: new Float64Array(16), campos: null,
@@ -153,7 +152,7 @@ function campos(c: CtxLey, e: Estado): Campos {
   const col = (n: string): Col | null => nombres.includes(n) ? c.terreno.campo(n) : null;
   // Los campos del terreno pueden registrarse tarde (al encender una ley): se resuelven de nuevo si cambió su número.
   if (!e.campos || (e.campos.terreno === null && nombres.includes('terreno'))) {
-    e.campos = { terreno: col('terreno'), pasto: col('pasto'), agua: col('aguaPotable'), humedad: col('humedad') };
+    e.campos = { terreno: col('terreno'), pasto: col('pasto'), pastoLocal: columnasPastoPropio(c), agua: col('aguaPotable'), humedad: col('humedad') };
   }
   return e.campos;
 }
@@ -169,7 +168,7 @@ function marcarFauna(c: CtxLey, e: Estado, celda: number): void {
 }
 
 const vistaVacia = (): VistaCuerpo => ({ hambre: 0, sed: 0, energia: 0, salud: 0, masa: 0, carga: 0, T: 0 });
-const percepcionVacia = (): PercepcionFaunaV23 => ({ agentes: [], nAgentes: 0, celdas: [], nCeldas: 0, alarma: 0, jPorComida: 0,
+const percepcionVacia = (): PercepcionFaunaV23 => ({ agentes: [], nAgentes: 0, celdas: [], nCeldas: 0, alarma: 0,
   jPorKgPasto: 0, carronaJ: 0 });
 const yoVacio = (): YoFauna => ({ uid: 0, x: 0, y: 0, masa: 0, genoma: [], hambre: 0, sed: 0, reservaRel: 0, reservaJ: 0,
   habituacion: 0, sobresalto: 0, fertil: false, jPorKgCarne: 0 });
@@ -383,14 +382,8 @@ function aguaAbierta(c: CtxLeyMateria, e: Estado, celda: number): number {
   e.aguaAbierta.set(celda, hay);
   return hay;
 }
-function pastoEn(c: CtxLeyMateria, cols: Campos, e: Estado, celda: number): number {
-  if (!propia(c, celda)) return cols.pasto?.[celda] ?? 0;
-  let kg = e.pastoLocal.get(celda);
-  if (kg === undefined) {
-    kg = masaPastoDeCelda(c, celda);
-    e.pastoLocal.set(celda, kg);
-  }
-  return kg;
+function pastoEn(cols: Campos, celda: number): number {
+  return cols.pastoLocal[celda >> 8]?.[celda & 255] ?? cols.pasto?.[celda] ?? 0;
 }
 
 function energiaCarrona(c: CtxLeyMateria, e: Estado, celda: number): number {
@@ -461,7 +454,7 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
     p.nCeldas++;
     cv.celda = celda; cv.x = x; cv.y = y; cv.d = d;
     cv.habitable = habitableEn(codigo, acuatico);
-    cv.comida = pastoEn(c, cols, e, celda);
+    cv.comida = pastoEn(cols, celda);
     cv.humedad = sat01(cols.humedad?.[celda] ?? 0);
     cv.carronaJ = buscaCarrona && d > 0 && cv.habitable ? energiaCarrona(c, e, celda) : 0;
     cv.agua = cv.habitable ? Math.max(aguaPotable(c, e, cols, celda), aguaVecina(c, e, cols, x, y, celda)) : 0;
@@ -469,7 +462,7 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
     cv.libre = AREA_CELDA - (e.ocupacion.get(celda) ?? 0) + (celda === miCelda ? miHuella : 0);
   }
   p.alarma = alarmaEn(c, miCelda);
-  p.jPorComida = e.jPorKgPasto; p.jPorKgPasto = e.jPorKgPasto;
+  p.jPorKgPasto = e.jPorKgPasto;
   p.carronaJ = energiaCarrona(c, e, miCelda);
 }
 const agenteVacio = (): AgenteVisto => ({ ref: REF_NULA, uid: 0, persona: false, x: 0, y: 0, d: 0, masa: 0, carnivoria: 0,
@@ -479,14 +472,13 @@ const celdaVacia = (): CeldaVista => ({ celda: -1, x: 0, y: 0, d: 0, comida: 0, 
 /** J de oxidación por kg de hoja y fruto accesibles, muestreados en celdas ocupadas. */
 function medirPasto(c: CtxLeyMateria, e: Estado): void {
   const cols = campos(c, e);
-  e.pastoLocal.clear();
   let j = 0, kg = 0;
   const vistas = new Set<number>();
   for (const f of e.filas.values()) {
     const celda = c.terreno.celda(f.animal.x, f.animal.y);
     if (vistas.has(celda) || !propia(c, celda)) continue;
     vistas.add(celda);
-    const masa = pastoEn(c, cols, e, celda);
+    const masa = pastoEn(cols, celda);
     if (!(masa > 0)) continue;
     j += energiaPastoDeCelda(c, celda); kg += masa;
   }
@@ -583,7 +575,7 @@ function comer(c: CtxLeyMateria, e: Estado, f: Fila, celda: number, rol: Rol, to
     const { vida, suelo } = lotesDeCelda(c, celda, e.lotes);
     if (vida === REF_NULA) return 0;
     // Respuesta funcional: el bocado abarca un área fija y arranca la biomasa que hay en ella.
-    const densidad = masaPastoDeCelda(c, celda) / AREA_CELDA;
+    const densidad = pastoEn(campos(c, e), celda) / AREA_CELDA;
     boca *= densidad / (densidad + DENSIDAD_MEDIA_PASTO);
     // La humedad del forraje sale de la misma zona radicular que sostiene la biomasa seca.
     const humedad = suelo !== REF_NULA ? AGUA_FORRAJE_POR_SECO * sat01(campos(c, e).humedad?.[celda] ?? 0) : 0;
@@ -1063,7 +1055,7 @@ function loteFaunaGpu(c: CtxLeyMateria, e: Estado, gpu: PercepcionGpu): LoteFaun
   let derivados = camposGpu.get(e);
   if (!derivados) { derivados = new CamposDerivados(); camposGpu.set(e, derivados); }
   const lectura: LecturaFauna = {
-    tick: c.tick, semilla: c.mundo.seed, frente: fr, terreno, dueno: c.hilo, jComida: e.jPorKgPasto, jPasto: e.jPorKgPasto, campos: derivados,
+    tick: c.tick, semilla: c.mundo.seed, frente: fr, terreno, dueno: c.hilo, jPorKgPasto: e.jPorKgPasto, campos: derivados,
     ocupacion: e.ocupacion,
     carronaDe(paginas) {
       const mapa = new Map<number, number>();
@@ -1087,7 +1079,7 @@ function loteFaunaGpu(c: CtxLeyMateria, e: Estado, gpu: PercepcionGpu): LoteFaun
       out[0] = cols.terreno?.[celda] ?? 0;
       out[1] = cols.humedad?.[celda] ?? 0;
       out[3] = terreno.duenoChunk[celda >> 8]!;
-      out[6] = pastoEn(c, cols, e, celda);
+      out[6] = pastoEn(cols, celda);
     },
     leer(celda, out) {
       const p = celda >> 8;
@@ -1097,7 +1089,7 @@ function loteFaunaGpu(c: CtxLeyMateria, e: Estado, gpu: PercepcionGpu): LoteFaun
       out[3] = terreno.duenoChunk[p]!;
       out[4] = t === T_AGUA ? aguaAbierta(c, e, celda) : 0;
       out[5] = t ? energiaCarrona(c, e, celda) : 0;
-      out[6] = pastoEn(c, cols, e, celda);
+      out[6] = pastoEn(cols, celda);
       out[7] = e.ocupacion.get(celda) ?? 0;
     },
   };

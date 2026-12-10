@@ -419,6 +419,7 @@ function deMundo(world: WorldView, marca: MarcaFuente, partes: string[]): Contra
     case 'performance.tiempoBarreraMs': return finito(dato) ? exacto(dato, `Espera de barrera: ${resolucion(dato, 2, 'ms')}.`) : { dato: undefined };
     case 'stats.inventionDynamics.foodStored':
     case 'stats.inventionDynamics.foodTaken': return datoNumerico(dato, 2);
+    case 'stats.wildlife': return esRegistro(dato) ? datoNumerico(suma(Object.values(dato).filter(finito))) : { dato: undefined };
     case 'stats.census.lifeStage.adult': return finito(dato) ? exacto(dato, `En edad de criar: ${numero(dato)}`) : { dato: undefined };
     case 'stats.totals.births': return finito(dato) ? exacto(dato, `Nacimientos acumulados: ${numero(dato)}`) : { dato: undefined };
     case 'tecnicaMundo.recetasRecordadas': {

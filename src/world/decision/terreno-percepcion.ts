@@ -253,8 +253,10 @@ export class TerrenoPercepcion extends ArenaTerreno implements DestinoBarrera {
     this.publicarVegetacion(chunk, 0, this.#hilo);
     const base = chunk << 8;
     for (const valores of this.valores) valores.fill(0, base, base + CELDAS_PAGINA);
+    const escritura = this.#escritura();
+    if (escritura.campos.includes('pasto')) escritura.escribible('pasto', chunk).fill(0);
     this.#vistasLocales[chunk] = undefined;
-    this.#escritura().marcar(chunk, true);
+    escritura.marcar(chunk, true);
   }
 
   #alta(px: number, py: number): ChunkId {

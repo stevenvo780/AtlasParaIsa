@@ -6,7 +6,7 @@ import { choose } from '../../src/world/decision/personas.js';
 import { comerDeCarga } from '../../src/world/actuar/recursos.js';
 import { createWorld, stepWorld } from '../../src/world/index.js';
 import {
-  beber, concebir, crecer, entorno, fundarCuerpo, gestar, hambreDeTejido, ingerirSelecto, masaLote, metabolizar,
+  beber, concebir, crecer, energiaAlimento, entorno, fundarCuerpo, gestar, hambreDeTejido, ingerirSelecto, masaLote, metabolizar,
   plantillaHumana, provecho,
 } from '../../src/world/materia/cuerpo.js';
 import { conservacion, lotesDeCelda, sustanciasDe } from '../../src/world/materia/ley-mundo.js';
@@ -19,34 +19,55 @@ import { azarSembrado, materiaReal } from '../lib/materia-real.js';
 
 const SEMILLA = 51926;
 
-function cajaNutricion(t: TestContext) {
+function cajaNutricion(t: TestContext, ambiente = T_CUERPO, semilla = SEMILLA) {
   const m = materiaReal({ capacidad: 16_384 });
   t.after(() => m.cerrar());
   const c = {
-    tick: 0, hilo: 0, materia: m.arena, quimica: m.quimica, libro: m.libro, azar: azarSembrado(SEMILLA),
+    tick: 0, hilo: 0, materia: m.arena, quimica: m.quimica, libro: m.libro, azar: azarSembrado(semilla),
     globales: { registro: new RegistroContenido(1) },
   } as unknown as CtxLeyMateria & { tick: number };
   // Columna finita de una página material. El 0,96 % restante es vapor de agua.
   const aire = m.lote({
     N2: 7_800_000 * PAGE_CELLS, O2: 2_100_000 * PAGE_CELLS,
     CO2: 4_000 * PAGE_CELLS, H2O: 96_000 * PAGE_CELLS,
-  }, T_CUERPO, Rol.Aire);
-  const suelo = m.lote({ SiO2: 100_000 }, T_CUERPO, Rol.Suelo);
+  }, ambiente, Rol.Aire);
+  const suelo = m.lote({ SiO2: 100_000 }, ambiente, Rol.Suelo);
   t.mock.method(entorno, 'sustancias', () => m.S);
   t.mock.method(entorno, 'lotes', (_c: unknown, _celda: number, out: ReturnType<typeof entorno.lotes>) => {
     out.suelo = suelo; out.aire = aire; out.agua = -1; out.vida = -1;
     return out;
   });
-  t.mock.method(entorno, 'temperatura', () => T_CUERPO);
+  t.mock.method(entorno, 'temperatura', () => ambiente);
   const exacto = () => assert.deepEqual(Array.from(m.arena.saldo(), v => BigInt(v)), m.esperado());
   return { m, c, exacto, aire };
 }
 
-test('V35 P4: la carne con CaHPO₄ permite madurar y gestar con 21 % de O₂', t => {
-  const { m, c, exacto, aire } = cajaNutricion(t), S = m.S, p = plantillaHumana(c);
+test('V35 P4: una ración adulta de 0,1 kg conserva los julios de la carne', t => {
+  const { m, c, exacto } = cajaNutricion(t, T_CUERPO, 1), S = m.S, p = plantillaHumana(c);
+  const adulto = fundarCuerpo(c, p.id, p.masaAdulta, 1, 1);
+  const tejido = { H2O: 25_000_000, CH2: 5_000_000, proteina: 5_000_000 };
+  const carne = m.lote({ ...tejido, CaHPO4: 500_000 }, T_CUERPO, Rol.Cadaver);
+  const control = m.lote(tejido, T_CUERPO, Rol.Cadaver);
+  const previsto = energiaAlimento(c, adulto, carne, 0.1);
+  assert.equal(previsto, energiaAlimento(c, adulto, control, 0.1));
+  assert.equal(provecho(c, p, S.CaHPO4, adulto), 0);
+  ingerirSelecto(c, adulto, carne, 0.1);
+  assert.equal(c.materia.cuantos(adulto.digestivo, S.CaHPO4), 0);
+  const ingerido = [S.CH2, S.proteina].reduce((j, id) =>
+    j + c.materia.cuantos(adulto.digestivo, id) * c.quimica.sustancia(id).prop.qOxidacion, 0);
+  assert.equal(ingerido, 1_982_988);
+  const cria = fundarCuerpo(c, p.id, p.m0, 1, 1);
+  c.materia.fuente(cria.digestivo, Float64Array.of(S.orgP, 40_000), c.libro);
+  assert.equal(provecho(c, p, S.CaHPO4, cria), 0);
+  exacto();
+  t.diagnostic(`${ingerido} J ingeridos, ${previsto} J previstos y 0 cuantos de CaHPO₄`);
+});
+
+test('V35 P4: la carne con CaHPO₄ permite madurar y gestar a 298 K con 21 % de O₂', t => {
+  const { m, c, exacto, aire } = cajaNutricion(t, 298), S = m.S, p = plantillaHumana(c);
   const cria = fundarCuerpo(c, p.id, p.m0, 1, 1);
   const carne = m.lote({ H2O: 25_000_000, CH2: 5_000_000, proteina: 5_000_000, CaHPO4: 500_000 }, T_CUERPO, Rol.Cadaver);
-  assert.equal(provecho(c, p, S.CaHPO4), 1);
+  assert.equal(provecho(c, p, S.CaHPO4, cria), 1);
   assert.equal(c.materia.cuantos(carne, S.orgP), 0);
   assert.ok(ingerirSelecto(c, cria, carne, 0.1) > 0);
   assert.ok(c.materia.cuantos(cria.digestivo, S.CaHPO4) > 0);
@@ -94,7 +115,8 @@ test('V35 P4: un solo presupuesto de síntesis con prioridad orgánica y ΔH min
   const embrion = madre.gestacion!.embrion, a = c.materia;
   const grano = p.partes.reduce((kg, t) => kg + t.nu * c.quimica.sustancia(t.id).masa, 0) * 1e-6;
   const dt = 4 * grano / (G_SINTESIS * p.m0);
-  a.fuente(madre.digestivo, Float64Array.of(S.orgP, 2, S.CaHPO4, 10, S.proteina, 28, S.H2O, 160, S.CH2, 48, S.CO2, 4), c.libro);
+  a.fuente(madre.digestivo, Float64Array.of(S.orgP, 2, S.CaHPO4, 10, S.proteina, 28, S.H2O, 160, S.CH2, 48), c.libro);
+  const oxigeno = a.cuantos(madre.reserva, S.O2);
   const quemar = a.aplicar.bind(a);
   let calorSintesis = 0, calorOxidacion = 0;
   t.mock.method(a, 'aplicar', (...args: Parameters<typeof quemar>) => {
@@ -109,10 +131,11 @@ test('V35 P4: un solo presupuesto de síntesis con prioridad orgánica y ΔH min
   assert.equal(a.cuantos(madre.digestivo, S.CaHPO4), 8);
   assert.equal(a.cuantos(madre.digestivo, S.CO2), 0);
   assert.equal(a.cuantos(madre.digestivo, S.CaCO3), 2);
-  assert.equal(a.cuantos(madre.digestivo, S.O2), 2);
+  assert.equal(a.cuantos(madre.digestivo, S.O2), 0);
   assert.equal(calorSintesis, 2 * 343);
   const bloque = 2 * c.quimica.sustancia(S.CH2).prop.qOxidacion;
   assert.equal(calorOxidacion, Math.ceil(calorSintesis / ETA / bloque) * bloque);
+  assert.equal(a.cuantos(madre.reserva, S.O2), oxigeno - 3 * calorOxidacion / bloque + 2);
   exacto();
   t.diagnostic(`4 unidades, 2 de cada variante, ΔH ${calorSintesis} J, combustible liberó ${calorOxidacion} J`);
 });
@@ -165,10 +188,12 @@ for (const nutriente of ['P', 'proteina'] as const) {
     assert.equal(persona.action, 'eat');
     assert.deepEqual(persona.target, { x: xNutriente, y: centro.y });
 
-    persona.hunger = 1;
-    choose(mundo, persona);
-    assert.equal(persona.action, 'eat');
-    assert.deepEqual(persona.target, { x: xCalorias, y: centro.y });
+    for (const hambre of [0.85, 0.95, 1]) {
+      persona.hunger = hambre;
+      choose(mundo, persona);
+      assert.equal(persona.action, 'eat');
+      assert.deepEqual(persona.target, { x: xCalorias, y: centro.y }, `hambre ${hambre}`);
+    }
 
     if (nutriente === 'P') {
       const carga = a.nuevo(Rol.Objeto, -1, 0);

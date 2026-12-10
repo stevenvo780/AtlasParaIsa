@@ -240,6 +240,11 @@ export function renderLandTelemetry(world: WorldView, nivel: Nivel | null = null
   const speciesLabels: Record<string, string> = { hare: 'Liebres', deer: 'Venados', boar: 'Jabalíes', fish: 'Peces', fox: 'Zorros', wolf: 'Lobos' };
   const predators = wildlife ? count(wildlife.fox) + count(wildlife.wolf) : undefined;
   const total = wildlife ? sum(Object.values(wildlife)) : undefined;
+  const census: [string, string, string?][] = [];
+  if (total !== undefined) census.push(['Fauna activa', number(total), 'world.stats.wildlife']);
+  const archived = world.stats?.faunaArchivada, global = world.stats?.faunaTotal;
+  if (archived !== undefined) census.push(['Fauna archivada', number(archived), 'world.stats.faunaArchivada']);
+  if (global !== undefined) census.push(['Fauna total', number(global), 'world.stats.faunaTotal']);
   const ratio = (n: number | undefined) => dynamics && dynamics.deaths > 0 && n !== undefined ? porcentajeConResolucion(n / dynamics.deaths) : '—';
   return section('Cultivos por estado en esta vista', facts(Object.entries(stages).map(([key, value]) => [cropLabels[key as CropStage], number(cultivationMeasured ? value : undefined)])),
     !cultivationMeasured ? 'No se recibieron datos de cultivo para esta cámara.' : nivel === 1 ? 'Estimación para las casillas recibidas. La grabación redondea el avance.' : 'Casillas recibidas de esta cámara. Los cultivos se clasifican por su avance.')
@@ -254,11 +259,12 @@ export function renderLandTelemetry(world: WorldView, nivel: Nivel | null = null
     ].filter(([, valor]) => valor !== '—') as [string, string, string?][]), 'Existencias y obras según los campos recibidos; el dato que el servidor no manda no se dibuja.')
     + renderRoadsAndBuildingsRollup(world, nivel)
     + section('Fauna por especie y depredadores', facts([
+      ...census,
       ['Herbívoros y otros no depredadores', number(total === undefined || predators === undefined ? undefined : total - predators)], ['Carnívoros · zorros y lobos', number(predators)],
       ...Object.entries(wildlife ?? {}).map(([key, value]): [string, string] => [speciesLabels[key] ?? key, number(value)]),
       ['Nacimientos / muertes', dynamics && dynamics.deaths > 0 ? number(dynamics.births / dynamics.deaths, 2) : '—'],
       ['Depredación / muertes', ratio(dynamics?.predations)], ['Caza humana / muertes', ratio(dynamics?.humanHunts)],
-    ]), 'Censo de regiones activas. Ratios acumulados de fauna; sin muertes el cociente no está definido.');
+    ]), 'El desglose por especie cuenta regiones activas. Las razones acumuladas se calculan cuando hay muertes.');
 }
 export function renderCommunityTelemetry(communities?: CommunityView[]): string {
   const c = communitySummary(communities);

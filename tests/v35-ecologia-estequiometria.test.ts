@@ -8,7 +8,7 @@ import { digestoCanonico } from '../src/world/digesto.js';
 import { createWorld, stepWorld } from '../src/world/index.js';
 import { comprobarInvariantes, comprobarLeyes } from '../src/world/invariantes.js';
 import { leyFauna } from '../src/world/ley-fauna.js';
-import { lotesDeCelda, masaPastoDeCelda, pastarEnCelda, sustanciasDe } from '../src/world/materia/ley-mundo.js';
+import { columnasPastoPropio, leyMundo, lotesDeCelda, masaPastoDeCelda, pastarEnCelda, sustanciasDe } from '../src/world/materia/ley-mundo.js';
 import { organosDe } from '../src/world/materia/mundo.js';
 import { Parte, Rol } from '../src/world/materia/tipos.js';
 import { unidadesVacias, unidadesVida } from '../src/world/materia/vistas.js';
@@ -46,6 +46,12 @@ for (const especie of ['boar', 'deer', 'hare'] as const) {
     const { vida } = lotesDeCelda(c, celda, { suelo: -1, agua: -1, vida: -1, aire: -1 });
     const cu = animal.cuerpo;
     assert.ok(cu && vida >= 0);
+    const p = celda >> 8, o = celda & 255, pasto = c.terreno.campo('pasto');
+    const local = columnasPastoPropio(c)[p]!;
+    const pastoInicial = masaPastoDeCelda(c, celda);
+    assert.ok(pastoInicial > 0);
+    assert.equal(local[o], pastoInicial);
+    assert.equal(pasto[celda], pastoInicial);
     const leer = () => unidadesVida((l, id) => a.cuantos(l, id), vida, organosDe(S), unidadesVacias());
     const antes = leer(), plantConsumed = mundo.animalDynamics.plantConsumed, waterConsumed = mundo.animalDynamics.waterConsumed;
     const humedad = Math.min(1, Math.max(0, c.terreno.campo('humedad')[celda]!));
@@ -54,6 +60,7 @@ for (const especie of ['boar', 'deer', 'hare'] as const) {
     for (let i = 0; i < 24; i++) {
       mundo.tick++;
       leyFauna.F2!(c); leyFauna.F3!(c); leyFauna.F4!(c); leyFauna.F5!(c);
+      assert.equal(local[o], masaPastoDeCelda(c, celda));
       assert.equal(animal.x, x);
       assert.equal(animal.y, y);
     }
@@ -75,6 +82,9 @@ for (const especie of ['boar', 'deer', 'hare'] as const) {
     assert.equal(madera - a.cuantos(vida, S.madera), 20 * (despues.hoja - final.hoja));
     assert.equal(a.cuantos(cu.digestivo, S.madera) - maderaDigestivo, 20 * (despues.hoja - final.hoja));
     assert.equal(masaPastoDeCelda(c, celda), 0);
+    assert.equal(local[o], 0);
+    leyMundo.F6!(c);
+    assert.equal(pasto[celda], 0);
     assert.equal(pastarEnCelda(c, celda, cu.digestivo, Infinity, Infinity), 0);
     assert.deepEqual(balanceConservacion(mundo)?.diferencias, {});
     t.diagnostic(`${antes.hoja - despues.hoja} hojas, ${antes.fruto - despues.fruto} frutos y 0 troncos en 24 ticks. Residuo: ${final.hoja} hojas.`);
@@ -102,4 +112,17 @@ test('A8/A9: dos trayectorias materiales h=1 reproducen el digesto sin cargar CU
   assert.equal(correr(), primero);
   assert.doesNotMatch(readFileSync('/proc/self/maps', 'utf8'), /atlas_gpu\.node|libcuda\.so/);
   t.diagnostic(`Semilla ${semilla}, 2 × ${pasos} ticks, ${primero}, 0 violaciones.`);
+});
+
+test('el pasto publicado coincide bit a bit con Vida después de materializar y de cada paso ecológico', () => {
+  const mundo = createWorld(42, paramsDeEncender({ regimen: 'abierto', hasta: 'intentos' }));
+  for (let tick = 0; tick < 12; tick++) {
+    stepWorld(mundo);
+    const c = ctxMateriaDe(mundo), pasto = c.terreno.campo('pasto'), propio = columnasPastoPropio(c);
+    for (const tile of mundo.tiles) {
+      const celda = c.terreno.celda(tile.x, tile.y), masa = masaPastoDeCelda(c, celda);
+      assert.equal(propio[celda >> 8]?.[celda & 255], masa);
+      assert.equal(pasto[celda], masa);
+    }
+  }
 });

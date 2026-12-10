@@ -915,7 +915,7 @@ function sintetizar(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, destino: Lot
 /** La síntesis humana incorpora nutrientes ya formados del tubo. Solo puede usar grasa y agua libres por encima del
  * mantenimiento de un día. El alimento en tránsito cuenta en ese balance: también puede abastecer el mantenimiento. */
 function sintetizarTejidoHumano(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, destino: LoteRef, maxUnidades: number): number {
-  const a = c.materia, q = c.quimica, { H2O, CH2, CaHPO4, O2 } = entorno.sustancias(c);
+  const a = c.materia, q = c.quimica, { H2O, CH2, CaHPO4, CO2, O2 } = entorno.sustancias(c);
   const { digestivo, reserva } = cuerpo;
   let n = entero(maxUnidades, pasoDe(c).azar);
   if (n <= 0) return 0;
@@ -931,22 +931,42 @@ function sintetizarTejidoHumano(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, 
 
   const mineral = plantillaHumanaMineral(c, p), dH = mineral.sintesis.dH, coste = dH / ETA;
   const margen = reservaJ(c, cuerpo) - basalJ(c, cuerpo, DEMOGRAPHY_TICKS_PER_DAY);
-  n = Math.min(n, Math.floor(margen / coste));
+  const oxidacion = reaccionOxidativa(q, CH2, O2, temperaturaLote(c, reserva));
+  if (!oxidacion || margen <= 0) return organicas;
+  const jBloque = -oxidacion.reaccion.dH;
+  const bloquesMax = Math.min(Math.floor(margen / jBloque), Math.floor(a.cuantos(reserva, O2) / oxidacion.oxigeno),
+    Math.floor(a.cuantos(reserva, CH2) / oxidacion.combustible));
+  n = Math.min(n, Math.floor(bloquesMax * jBloque / coste));
+  const grasa = grasaTrasBasal(c, cuerpo, CH2), carbono = cuantosEnCuerpo(a, cuerpo, CO2);
+  const co2PorBloque = oxidacion.reaccion.salidas.find(t => t.id === CO2)?.nu ?? 0;
+  const grasaPorUnidad = mineral.sintesis.entradas.find(t => t.id === CH2)!.nu;
+  const co2PorUnidad = mineral.sintesis.entradas.find(t => t.id === CO2)!.nu;
   for (const { id, nu } of mineral.sintesis.entradas) {
-    n = Math.min(n, Math.floor(cuantosEnCuerpo(a, cuerpo, id) / nu));
+    if (id !== CO2 && id !== CH2) n = Math.min(n, Math.floor(cuantosEnCuerpo(a, cuerpo, id) / nu));
     if (id === H2O) n = Math.min(n, Math.floor(aguaTrasBasal(c, cuerpo, id) / nu));
-    if (id === CH2) {
-      const j = q.sustancia(id).prop.qOxidacion;
-      n = Math.min(n, Math.floor((a.cuantos(digestivo, id) * j + margen) / (nu * j + coste)));
-    }
   }
   if (n <= 0) return organicas;
-  const quemado = quemar(a, q, reserva, O2, n * coste);
-  const grasaPorUnidad = mineral.sintesis.entradas.find(t => t.id === CH2)!.nu;
-  n = Math.min(n, Math.floor(quemado * ETA / dH), Math.floor(grasaTrasBasal(c, cuerpo, CH2) / grasaPorUnidad));
+  const bloquesPara = (unidades: number) => Math.ceil(unidades * coste / jBloque);
+  const alcanza = (unidades: number) => {
+    const bloques = bloquesPara(unidades);
+    return unidades * co2PorUnidad <= carbono + bloques * co2PorBloque
+      && unidades * grasaPorUnidad + bloques * oxidacion.combustible <= grasa;
+  };
+  if (!alcanza(n)) {
+    // Una unidad adicional consume al menos tanto CO₂ como puede añadir el redondeo de su oxidación de CH₂.
+    let si = 0, no = n;
+    while (no - si > 1) {
+      const medio = si + Math.floor((no - si) / 2);
+      if (alcanza(medio)) si = medio; else no = medio;
+    }
+    n = si;
+  }
+  if (n <= 0) return organicas;
+  const bloques = a.aplicar(reserva, oxidacion.reaccion, bloquesPara(n));
+  n = Math.min(n, Math.floor(bloques * jBloque / coste));
   if (n <= 0) return organicas;
   const energia = a.moverCalor(reserva, destino, n * dH);
-  return organicas + copiar(a, q, mineral, destino, fuentes, digestivo, energia, n);
+  return organicas + copiar(a, q, mineral, destino, fuentes, digestivo, energia, n, { id: O2, lote: reserva });
 }
 
 function cuantosEnCuerpo(a: ArenaMateria, cuerpo: Cuerpo, id: SustanciaId): number {
@@ -1112,11 +1132,13 @@ export function ingerir(c: CtxLeyMateria, cuerpo: Cuerpo, de: LoteRef, pedido: P
 
 /** Fracción de un cuanto de `id` que este cuerpo aprovecha si lo come: 1 si es una entrada de su síntesis (tejido), y si
  * no, lo que su tubo llega a absorber o a transformar antes de que el tránsito lo saque, k/(k + 1/TRANSITO_TICKS). */
-export function provecho(c: CtxLeyMateria, p: Plantilla, id: SustanciaId): number {
+export function provecho(c: CtxLeyMateria, p: Plantilla, id: SustanciaId, cuerpo?: Cuerpo): number {
   const q = c.quimica, S = entorno.sustancias(c);
   if (id === S.H2O || id === S.O2) return 0;
   for (const t of p.sintesis.entradas) if (t.id === id) return 1;
-  if (id === S.CaHPO4 && p === humanas.get(c.globales.registro)) return 1;
+  if (id === S.CaHPO4 && p === humanas.get(c.globales.registro)) {
+    return Number(!!cuerpo && cuantosEnCuerpo(c.materia, cuerpo, S.orgP) < unidadesEnTransito(c, cuerpo, p) * UNIDAD_HUMANA.orgP);
+  }
   let k = tasaAbsorcion(q, p.kappa, id, S.O2, T_CUERPO);
   const sola = q.reaccion(id, 0, nivelDeLote(T_CUERPO, p.kappa));
   if (sola && sola.dH < 0) k += NU * Math.exp(-barreraEfectiva(sola, p.kappa) / (R * T_CUERPO));
@@ -1125,7 +1147,7 @@ export function provecho(c: CtxLeyMateria, p: Plantilla, id: SustanciaId): numbe
 
 /** Energía comestible y masa de la ración prevista, usando la misma selección que la boca. */
 export function energiaAlimento(c: CtxLeyMateria, cuerpo: Cuerpo, lote: LoteRef, kg: number): number {
-  return rendimientoDeLote(c, plantillaDe(c, cuerpo), lote, kg);
+  return rendimientoDeLote(c, cuerpo, plantillaDe(c, cuerpo), lote, kg);
 }
 
 export type EvaluarAlimento = (lote: LoteRef, kg: number) => number;
@@ -1139,17 +1161,17 @@ export function evaluadorAlimento(c: CtxLeyMateria, cuerpo: Cuerpo, nutriente?: 
   const S = nutriente ? entorno.sustancias(c) : undefined;
   const aportaNutriente = S && (nutriente === 'P' ? (id: SustanciaId) => id === S.orgP || id === S.CaHPO4
     : (id: SustanciaId) => id === S.proteina);
-  return (lote, kg) => rendimientoDeLote(c, plantilla ??= plantillaDe(c, cuerpo), lote, kg, especies ??= new Map(), aportaNutriente);
+  return (lote, kg) => rendimientoDeLote(c, cuerpo, plantilla ??= plantillaDe(c, cuerpo), lote, kg, especies ??= new Map(), aportaNutriente);
 }
 
-function rendimientoDeLote(c: CtxLeyMateria, p: Plantilla, lote: LoteRef, kg: number,
+function rendimientoDeLote(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, lote: LoteRef, kg: number,
   especies?: Map<SustanciaId, EspecieAlimento>, aportaNutriente?: (id: SustanciaId) => boolean): number {
   const n = leer(c.materia, lote, true);
   let aporte = 0, masa = 0;
   for (let i = 0; i < n; i++) {
     const id = IDS[i]!, guardada = especies?.get(id);
     const sustancia = guardada?.sustancia ?? c.quimica.sustancia(id);
-    const fraccion = guardada?.fraccion ?? provecho(c, p, id);
+    const fraccion = guardada?.fraccion ?? provecho(c, p, id, cuerpo);
     if (!guardada) especies?.set(id, { sustancia, fraccion });
     const cuantos = CUANTOS[i]! * fraccion;
     masa += cuantos * sustancia.masa * MG;
@@ -1194,7 +1216,7 @@ export function trasladarAlimento(c: CtxLeyMateria, cuerpo: Cuerpo, de: LoteRef,
   let ofrecido = 0;
   for (let i = 0; i < nEspecies; i++) {
     const id = ids[i]!;
-    partes[i] = partes[i]! * provecho(c, p, id);
+    partes[i] = partes[i]! * provecho(c, p, id, cuerpo);
     ofrecido += partes[i]! * q.sustancia(id).masa * MG;
   }
   if (!(ofrecido > 0)) return 0;

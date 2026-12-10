@@ -69,8 +69,7 @@ test('un lote que se vacía (todo comido y bebido) sigue siendo un lote válido 
   for (let i = 0; i < x.m.n; i++) { for (const o of ['hoja', 'fruto', 'tronco'] as const) x.m.extraer(i, o, 1e9); x.m.beber(i, 1e12); }
   x.m.plegar(x.tot);
   assert.ok(x.cuadra());
-  // La noche publica la cobertura vaciada antes del primer paso con fotosíntesis.
-  for (let k = 0; k < 12; k++) { x.paso(CLIMA[(k + 2) % 3]!); assert.ok(x.cuadra(), `paso ${k}`); }
+  for (let k = 0; k < 12; k++) { x.paso(CLIMA[k % 3]!); assert.ok(x.cuadra(), `paso ${k}`); }
   for (let i = 0; i < x.m.n; i++) {
     x.m.vista(i, v);
     for (const c of Object.values(v)) assert.ok(Number.isFinite(c) && c >= 0);

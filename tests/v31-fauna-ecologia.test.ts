@@ -28,7 +28,7 @@ function decidir(linaje: number, ajustes: Partial<YoFauna>, celdas: CeldaVista[]
     hambre: 0.8, sed: 0, reservaRel: 0.85, reservaJ: 1e6, habituacion: 0, sobresalto: 0, fertil: false,
     jPorKgCarne: 7.5e6, ...ajustes };
   const percibido: PercepcionFaunaV23 = { agentes, nAgentes: agentes.length, celdas, nCeldas: celdas.length,
-    alarma: 0, jPorComida: 1e6, jPorKgPasto: 1e7, carronaJ };
+    alarma: 0, jPorKgPasto: 1e6, carronaJ };
   return elegirFaunaV23(yo, percibido, () => 0.25, decisionVacia());
 }
 
@@ -106,7 +106,7 @@ test('hidratarse de una carroña no reduce la carne que aún puede tragar al mor
   mundo.animals = [lobo, presa, donante];
   syncFauna(mundo.tiles, mundo.animals);
   stepWorld(mundo);
-  const c = ctxMateriaDe(mundo), { H2O, proteina } = sustanciasDe(c);
+  const c = ctxMateriaDe(mundo), { CH2, H2O, O2, proteina } = sustanciasDe(c);
   Object.assign(lobo, { x: sitio.x, y: sitio.y });
   Object.assign(presa, { x: sitio.x + 1, y: sitio.y });
   const celdaLobo = c.terreno.celda(lobo.x, lobo.y);
@@ -127,6 +127,11 @@ test('hidratarse de una carroña no reduce la carne que aún puede tragar al mor
   assert.ok(kgSolido > 0 && kgAgua > 0, `la carroña aportó ${kgSolido} kg sólidos y ${kgAgua} kg de agua`);
   Object.assign(presa, { x: lobo.x + 1, y: lobo.y });
   const digestivoAntes = c.materia.vista(lobo.cuerpo!.digestivo).masa;
+  // El lobo se fundó con hambre 1: aporta el combustible del mordisco una vez medida la carroña.
+  assert.equal(c.materia.moverParte(donante.cuerpo!.reserva, lobo.cuerpo!.reserva,
+    { parte: Parte.Exacta, esp: CH2, cuantos: 300, kappa: null }), 300);
+  const { aire } = lotesDeCelda(c, c.terreno.celda(lobo.x, lobo.y), { suelo: -1, agua: -1, vida: -1, aire: -1 });
+  assert.ok(c.materia.moverParte(aire, lobo.cuerpo!.reserva, { parte: Parte.Exacta, esp: O2, cuantos: 300, kappa: null }) > 0);
   morder(c, lobo, masaDe(c, lobo.cuerpo!), c.ref(presa.uid!), true);
   leyFauna.F5!(c);
   const tragado = c.materia.vista(lobo.cuerpo!.digestivo).masa - digestivoAntes;
@@ -245,7 +250,7 @@ test('pastorear sin charca incorpora agua del suelo al tubo y la debita cuanto p
   let aguaDeSuelo = 0;
   t.mock.method(c.materia, 'moverParte', (...args: Parameters<typeof mover>) => {
     const [origen, destino, pedido] = args;
-    if (destino !== digestivo || pedido.parte !== Parte.Agua) return mover(...args);
+    if (destino !== digestivo || pedido.parte !== Parte.Exacta || pedido.esp !== H2O) return mover(...args);
     const actual = c.terreno.celda(animal.x, animal.y);
     const local = lotesDeCelda(c, actual, { suelo: -1, agua: -1, vida: -1, aire: -1 }).suelo;
     if (origen !== local) return mover(...args);

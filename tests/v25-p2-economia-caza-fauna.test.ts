@@ -818,7 +818,7 @@ const agente = (o: Partial<AgenteVisto>): AgenteVisto => ({ ref: 1, uid: 2, pers
 const celda = (o: Partial<CeldaVista>): CeldaVista => ({ celda: 0, x: 0, y: 0, d: 0, comida: 0, agua: 0, habitable: true,
   libre: AREA_CELDA, ...o });
 const percepcion = (agentes: AgenteVisto[], celdas: CeldaVista[]): PercepcionFaunaV23 =>
-  ({ agentes, nAgentes: agentes.length, celdas, nCeldas: celdas.length, alarma: 0, jPorComida: 1e5, jPorKgPasto: 1e7, carronaJ: 0 });
+  ({ agentes, nAgentes: agentes.length, celdas, nCeldas: celdas.length, alarma: 0, jPorKgPasto: 1e5, carronaJ: 0 });
 const yo = (o: Partial<YoFauna> = {}): YoFauna => ({ uid: 1, x: 0, y: 0, masa: FUNDADORES[0]!.masa, genoma: genomaFundador(0),
   hambre: 0, sed: 0, reservaRel: 0.6, reservaJ: 1e6, habituacion: 0, sobresalto: 0, fertil: false, jPorKgCarne: 5e6, ...o });
 const vecinas = (): CeldaVista[] => [celda({}), celda({ x: 1, d: 1, celda: 1 }), celda({ x: -1, d: 1, celda: 2 }),

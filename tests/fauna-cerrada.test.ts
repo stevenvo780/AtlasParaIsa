@@ -28,7 +28,7 @@ const celda = (o: Partial<CeldaVista>): CeldaVista => ({ celda: 0, x: 0, y: 0, d
 // J/kg medidos en la V23: el pasto de las celdas ronda 10 MJ/kg y el tejido animal 7,5 MJ/kg.
 const J_PASTO = 1e7, J_CARNE = 7.5e6;
 const percepcion = (agentes: AgenteVisto[], celdas: CeldaVista[]): PercepcionFaunaV23 =>
-  ({ agentes, nAgentes: agentes.length, celdas, nCeldas: celdas.length, alarma: 0, jPorComida: 5e7, jPorKgPasto: J_PASTO, carronaJ: 0 });
+  ({ agentes, nAgentes: agentes.length, celdas, nCeldas: celdas.length, alarma: 0, jPorKgPasto: 5e7, carronaJ: 0 });
 const yo = (k: number, o: Partial<YoFauna> = {}): YoFauna => ({ uid: 1, x: 0, y: 0, masa: FUNDADORES[k]!.masa,
   genoma: genomaFundador(k), hambre: 0.8, sed: 0, reservaRel: 0.9, reservaJ: 1e7, habituacion: 0, sobresalto: 0,
   fertil: false, jPorKgCarne: J_CARNE, ...o });

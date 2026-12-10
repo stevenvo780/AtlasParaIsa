@@ -23,6 +23,7 @@ import { tecnicaGrabada } from '../src/client/tecnica-grabada.js';
 import * as technologyArt from '../src/client/technology-art.js';
 import * as inspector from '../src/client/inspector-view.js';
 import { renderLandTelemetry, renderRoadsAndBuildingsRollup, structureRollup, type StructureTelemetry } from '../src/client/telemetry-hud.js';
+import { auditarFuentes, type EvidenciaUI } from '../scripts/ops/verdad-ui-oraculo-v34.mjs';
 
 /* ------------------------------ fixtures ------------------------------ */
 
@@ -45,6 +46,24 @@ const runtimeMotor = (c: Partial<RuntimeStats> = {}): RuntimeStats => ({ stepMs:
 const panelMotor = (v: VistaMotor): string => renderPanelMotor(v, luzMotor(v));
 const metricas = (html: string): string[] => [...html.matchAll(/data-metrica="([^"]+)"/g)].map(m => m[1]!);
 const sinFalsos = (html: string): void => { assert.doesNotMatch(html, /\b0 ms\b|\bNaN\b|\bundefined\b|\bInfinity\b/); };
+
+test('el panel de fauna muestra el total y el archivo del censo cuando llegan', () => {
+  const world = base();
+  world.stats = { wildlife: { deer: 32 }, faunaArchivada: 2, faunaTotal: 34 } as unknown as WorldView['stats'];
+  const html = renderLandTelemetry(world);
+  assert.match(html, /Fauna activa<strong>32<\/strong>/);
+  assert.match(html, /Fauna archivada<strong>2<\/strong>/);
+  assert.match(html, /Fauna total<strong>34<\/strong>/);
+  const marcas = Array.from(html.matchAll(/data-fuente="(world\.stats\.[^"]+)"[^>]*>(Fauna [^<]+)<strong>(\d+)<\/strong>/g),
+    ([, fuente, etiqueta, valor]) => ({ fuente: fuente!, texto: etiqueta! + valor, valor, cero: false, vivo: false }));
+  const evidencia = { world, health: {}, motor: null, cinta: null, whispers: {} } as EvidenciaUI;
+  const objetivo = auditarFuentes(marcas, evidencia, evidencia, { fotograma: world, historico: true });
+  assert.deepEqual(objetivo.errores, []);
+  assert.deepEqual(objetivo.observados, ['world.stats.faunaArchivada', 'world.stats.faunaTotal', 'world.stats.wildlife']);
+  delete world.stats!.faunaArchivada;
+  delete world.stats!.faunaTotal;
+  assert.doesNotMatch(renderLandTelemetry(world), /Fauna archivada|Fauna total/);
+});
 
 /* ----------------------- 1 · Rendimiento / Motor / Salud ----------------------- */
 

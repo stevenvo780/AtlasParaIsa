@@ -299,8 +299,6 @@ export interface PercepcionFaunaV23 {
   agentes: AgenteVisto[]; nAgentes: number;
   celdas: CeldaVista[]; nCeldas: number;
   alarma: number;
-  /** J digeribles con su κ por unidad del campo `comida` (lo mide el dueño en las celdas propias donde come). */
-  jPorComida: number;
   /** J químicos por kg del pasto de esas mismas celdas (hoja y fruto). */
   jPorKgPasto: number;
   /** J digeribles en carne y cadáveres de su celda (solo celdas propias). */
@@ -449,7 +447,7 @@ export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => n
   for (let i = 0; i < p.nCeldas; i++) {
     const cv = p.celdas[i]!;
     if (!cv.habitable || !(cv.comida > 0) || cv.d > 0 && cv.libre < miHuella) continue;
-    const j = Math.min(racionPasto, cv.comida * p.jPorComida) * (1 - carn) - C_MOVER * yo.masa * cv.d;
+    const j = Math.min(racionPasto, cv.comida * p.jPorKgPasto) * (1 - carn) - C_MOVER * yo.masa * cv.d;
     if (j > jPasto || j === jPasto && pasto >= 0 && azar() < 0.5) { jPasto = j; pasto = i; }
   }
   // Solo quien digiere mejor la carne que el pasto caza o antepone la carroña al pasto que ve.
@@ -531,25 +529,6 @@ function explorar(yo: YoFauna, p: PercepcionFaunaV23, miHuella: number, azar: ()
   }
   out.accion = 'roam';
   out.razon = 'Explora las celdas vecinas.';
-}
-
-/**
- * Plan de percepción de la fauna V23 para el percibidor del motor (CPU en lote o GPU): mejor pasto y mejor agua de la
- * ventana, y el organismo más cercano de cualquier clase. Es el contrato del despacho; la ley calcula hoy lo mismo en
- * CPU (`ley-fauna.ts`, F2) con las amenazas completas, y lo cambiará por este lote cuando el despacho lo acepte.
- * `campos` son los nombres de `Terreno.campos` de quien percibe.
- */
-export function planFaunaV23(campos: readonly string[], id: number, acuatico: boolean): Plan {
-  const i = (n: string): number => campos.indexOf(n);
-  const terreno = i('terreno'), comida = i('comida'), agua = i('aguaPotable');
-  // Códigos de `terreno`: 1 agua, 2 suelo, 3 pradera, 4 refugio (`decision/planes.ts`).
-  const medio = acuatico ? Float32Array.of(terreno, 1, 1) : Float32Array.of(terreno, 2, 3);
-  const celda = (campo: number): Consulta => ({ campos: Int32Array.of(campo), pesos: Float32Array.of(-1), pesoDist: 0,
-    pesoPasos: 0, filtros: Float32Array.of(campo, 0, Infinity), alcanzable: true });
-  const organismo: ConsultaOrganismo = { radio: RADIO_VISTA_MIN + RADIO_VISTA_GEN, clase: 0, filtros: new Float32Array(0),
-    criterio: 0, columna: 0, componente: 0 };
-  return { id, transitable: terreno < 0 ? new Float32Array(0) : medio,
-    celdas: comida < 0 || agua < 0 ? [] : [celda(comida), celda(agua)], organismos: [organismo], acciones: 0, w: null };
 }
 
 const ACCIONES_GPU = ['rest', 'flee', 'drink', 'graze', 'hunt', 'roam'] as const;

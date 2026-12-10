@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { encodeArchivedChunk } from '../../src/server/snapshot.js';
 import { Store } from '../../src/server/store.js';
 import { materializeAnimals, syncFauna } from '../../src/world/animals.js';
 import { bindWorldContext, createWorld } from '../../src/world/index.js';
@@ -54,4 +60,81 @@ test('V35 P6 conserva el total al archivar, guardar y despertar fauna', t => {
 
   assert.equal(worldStatistics(store.load()!.world).faunaTotal, activos + 1);
   assert.equal(store.context.censoFaunaArchivada!(0).porChunk.get(chunk.key), 2);
+});
+
+test('V35 P6: el escritor WAL avanza el censo sin volver a leer los chunks antiguos', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'carta-v35-censo-')), archivo = join(dir, 'world.sqlite');
+  const store = new Store(archivo), escritor = new DatabaseSync(archivo);
+  t.after(() => { escritor.close(); store.close(); rmSync(dir, { recursive: true }); });
+  const insertar = escritor.prepare('INSERT OR REPLACE INTO chunks VALUES (?,?,?,?)');
+  const archivar = (x: number, tick: number, fauna: number) => {
+    const chunk = generateChunk(42, x, 0);
+    for (const tile of chunk.tiles) tile.fauna = 0;
+    const claro = chunk.tiles[0]!;
+    claro.terrain = 'meadow';
+    claro.fauna = fauna;
+    claro.species = 'deer';
+    chunk.animals = materializeAnimals(42, chunk.tiles, tick);
+    assert.equal(chunk.animals.length, fauna);
+    const body = encodeArchivedChunk(chunk);
+    insertar.run(chunk.key, tick, body, createHash('sha256').update(body).digest('hex'));
+  };
+  const version = () => Number(store.db.prepare('PRAGMA data_version').get()!.data_version);
+  const censo = store.context.censoFaunaArchivada!, n = 420;
+  escritor.exec('BEGIN');
+  archivar(500, 0, 2);
+  for (let i = 1; i < n; i++) archivar(500 + i, 100 + i, 1);
+  escritor.exec('COMMIT');
+  assert.deepEqual([censo(519).total, censo(519).porChunk.size], [421, 420]);
+  const sello = version();
+  escritor.exec('BEGIN');
+  archivar(919, 519, 2);
+  archivar(501, 600, 0);
+  archivar(920, 601, 3);
+  archivar(920, 602, 4);
+  escritor.exec('COMMIT');
+  assert.notEqual(version(), sello);
+
+  const parse = JSON.parse, vistos: string[] = [];
+  t.mock.method(JSON, 'parse', (body: string) => {
+    const resultado = parse(body);
+    if (resultado?.tileEncoding) vistos.push(resultado.key);
+    return resultado;
+  });
+  const ahora = censo(602);
+  assert.deepEqual(vistos.sort(), ['501,0', '919,0', '920,0']);
+  assert.equal(ahora.total, 425);
+  assert.equal(ahora.porChunk.get('919,0'), 2);
+  assert.equal(ahora.porChunk.get('920,0'), 4);
+  assert.equal(ahora.porChunk.has('501,0'), false);
+  for (let i = 0; i < 5; i++) {
+    vistos.length = 0;
+    assert.equal(censo(0).total, 2);
+    assert.deepEqual(vistos, ['500,0']);
+    assert.equal(censo(602), ahora);
+    assert.deepEqual(vistos, ['500,0']);
+  }
+
+  // El COMMIT concurrente entre el sello y max(tick) se verá en la lectura siguiente.
+  escritor.exec('BEGIN');
+  archivar(921, 603, 1);
+  escritor.exec('COMMIT');
+  const preparar = store.db.prepare.bind(store.db);
+  let intercalado = false;
+  t.mock.method(store.db, 'prepare', (sql: string) => {
+    if (!intercalado && sql.includes('SELECT max(tick)')) {
+      intercalado = true;
+      archivar(922, 604, 2);
+    }
+    return preparar(sql);
+  });
+  assert.equal(censo(604).total, 426);
+  assert.ok(intercalado);
+  assert.equal(censo(604).total, 428);
+
+  escritor.exec('DELETE FROM chunks WHERE tick > 519');
+  assert.equal(censo(604).total, 422);
+  escritor.exec("UPDATE chunks SET digest='mal' WHERE key='500,0'");
+  assert.equal(censo(0).total, 2);
+  assert.throws(() => store.loadChunk('500,0'), /checksum/);
 });

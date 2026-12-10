@@ -106,7 +106,8 @@ export function crearPlantilla(q: ServicioQuimico, registro: Registro, d: DatosP
  * del mismo dueño. Devuelve n.
  */
 export function copiar(arena: ArenaMateria, q: ServicioQuimico, p: Plantilla, destino: LoteRef,
-  fuentes: readonly LoteRef[], residuo: LoteRef, energia: number, maxUnidades: number): number {
+  fuentes: readonly LoteRef[], residuo: LoteRef, energia: number, maxUnidades: number,
+  desvio?: { id: SustanciaId; lote: LoteRef }): number {
   const e = p.sintesis, sobras = sobrasDe(q, p);
   if (!sobras) return 0;
   // Cuántas veces caben `por` más en algo que ya tiene `ya`: ningún estado intermedio puede pasar de 2⁵³ (I3).
@@ -122,7 +123,7 @@ export function copiar(arena: ArenaMateria, q: ServicioQuimico, p: Plantilla, de
   for (let k = 0; k < e.salidas.length; k++) {
     const t = e.salidas[k]!;
     n = Math.min(n, cabe(arena.cuantos(destino, t.id), t.nu));
-    if (sobras[k]! > 0) n = Math.min(n, cabe(arena.cuantos(residuo, t.id), sobras[k]!));
+    if (sobras[k]! > 0) n = Math.min(n, cabe(arena.cuantos(desvio?.id === t.id ? desvio.lote : residuo, t.id), sobras[k]!));
   }
   if (!(n > 0)) return 0;
   // Calor (revisión de la enmienda 3, hallazgo 1): las entradas traen su parte del calor de cada fuente y los
@@ -130,15 +131,16 @@ export function copiar(arena: ArenaMateria, q: ServicioQuimico, p: Plantilla, de
   // intermedio puede pasarse; si llega, n se recorta a lo que cabe con la operación entera simulada al julio (`cabeCalor`),
   // así que copiar nunca falla a medias (antes, con el destino a 2⁵³ − 6 J, movía una entrada y fallaba en la segunda).
   let enJuego = arena.calor(destino) + arena.calor(residuo) + n * Math.max(0, -e.dH);
+  if (desvio && desvio.lote !== residuo && !fuentes.includes(desvio.lote)) enJuego += arena.calor(desvio.lote);
   for (let k = 0; k < fuentes.length; k++) {
     const f = fuentes[k]!;
     if (f !== residuo && fuentes.indexOf(f) === k) enJuego += arena.calor(f); // cada fuente una vez
   }
-  if (!(enJuego <= MAX) && !cabeCalor(arena, q, p, destino, fuentes, residuo, n)) {
+  if (!(enJuego <= MAX) && !cabeCalor(arena, q, p, destino, fuentes, residuo, n, desvio)) {
     let si = 0, no = n;
     while (no - si > 1) {
       const medio = si + Math.floor((no - si) / 2);
-      if (cabeCalor(arena, q, p, destino, fuentes, residuo, medio)) si = medio; else no = medio;
+      if (cabeCalor(arena, q, p, destino, fuentes, residuo, medio, desvio)) si = medio; else no = medio;
     }
     n = si;
     if (!(n > 0)) return 0;
@@ -149,7 +151,8 @@ export function copiar(arena: ArenaMateria, q: ServicioQuimico, p: Plantilla, de
   }
   const hechas = arena.aplicar(destino, e, n);
   for (let k = 0; k < e.salidas.length; k++) {
-    if (sobras[k]! > 0 && hechas > 0) arena.moverParte(destino, residuo, exacta(e.salidas[k]!.id, hechas * sobras[k]!));
+    const { id } = e.salidas[k]!;
+    if (sobras[k]! > 0 && hechas > 0) arena.moverParte(destino, desvio?.id === id ? desvio.lote : residuo, exacta(id, hechas * sobras[k]!));
   }
   return hechas;
 }
@@ -182,7 +185,7 @@ const porId = (a: Termino, b: Termino) => a.id - b.id;
  * al residuo. Solo corre cuando el calor en juego roza 2⁵³ (las cantidades ya las recorta `cabe`).
  */
 function cabeCalor(arena: ArenaMateria, q: ServicioQuimico, p: Plantilla, destino: LoteRef,
-  fuentes: readonly LoteRef[], residuo: LoteRef, n: number): boolean {
+  fuentes: readonly LoteRef[], residuo: LoteRef, n: number, desvio?: { id: SustanciaId; lote: LoteRef }): boolean {
   const TOPE = BigInt(MAX), N = BigInt(n);
   const porCuanto = (id: SustanciaId) => BigInt(q.sustancia(id).atomos.reduce((s, v) => s + v, 0));
   type Estado = { atomos: bigint; calor: bigint; cant: Map<SustanciaId, bigint> };
@@ -231,7 +234,7 @@ function cabeCalor(arena: ArenaMateria, q: ServicioQuimico, p: Plantilla, destin
     }
     for (const t of e.salidas) {
       const sobra = t.nu - (enPartes.get(t.id) ?? 0);
-      if (sobra > 0) mover(destino, residuo, t.id, N * BigInt(sobra));
+      if (sobra > 0) mover(destino, desvio?.id === t.id ? desvio.lote : residuo, t.id, N * BigInt(sobra));
     }
     return true;
   } catch (x) {

@@ -12,79 +12,75 @@
 
 ## V35 · T02 — física ecológica y estequiometría
 
-Comprobaciones del candidato sobre `00d5d9ba`, ejecutadas en un worktree aislado antes del panel T03.
-El libro cerró con diferencia exacta 0 en sus nueve posiciones en las cajas y corridas materiales comprobadas.
+Cierre de la revisión cruzada sobre `eb056f11`. Las cajas y corridas materiales
+comprobadas cerraron con diferencia exacta cero en las nueve posiciones del libro.
 
 - **P1.** LAI residual 0,3 sobre LAI 4. Son 300 de 4.000 unidades de hoja. El parámetro
   `recursos.indiceFoliarResidual` permite barrer 0,15, 0,3 y 0,6. El bocado medio usa
-  `boca × densidad / (densidad + 0,02)`, con `densidad = kg accesibles / 100 m²`.
-  Con semilla 71002 y 24 ticks, el jabalí tomó 69 hojas y 491 frutos, el ciervo 66 y 454, y la
-  liebre 7 y 51. Los tres movieron cero troncos. Al agotar el forraje quedaron 300 hojas.
-- **P2.** La cobertura para semillas es `(1 − 60/256) × propia + (60/256) × media cardinal viva`,
-  con cobertura propia si falta una vecina viva o duerme la página. La dispersión multiplica esa
-  mezcla por 0,01. Con semilla 71 y tres ventanas de 960 ticks, la página pelada formó una hoja con ambos
-  órdenes de paso. Los controles con vecina pelada o dormida quedaron en cero. En el motor, tres
-  réplicas de 60 ticks con dos dueños recuperaron tres teselas cada una en la frontera `(2,0) → (1,0)`.
-- **P3.** El bosque puede establecer tronco con 480 hojas (12 % del dosel), sin refugio y con cultivo 0.
-  Conserva la reacción `CO₂ + H₂O → madera + O₂`, con 280 J solares por unidad sintetizada.
-  Con semilla 71 y 240 ticks, produjo 1.869 unidades de tronco y la caja asentó 33.676.090 J solares.
-  Pradera, desierto, refugio, cultivo y bosque por debajo del umbral quedaron en cero.
-- **P4.** La ruta mineral sintetiza una unidad humana con `40 H₂O + 12 CH₂ + 7 proteína + CaHPO₄ + 2 CO₂`
-  y devuelve `CaCO₃ + O₂`. Fija 343 J por unidad. La combustión solicita `343 / 0,5 = 686 J` por unidad
-  y redondea por reacción entera. Con semilla 51926 y aire inicial enriquecido a 89,82 % de O₂, la cría
-  alimentada e hidratada con carne alcanzó 60,000266736 kg a los 15.834 ticks y gestó 3,000783072 kg
-  en 1.198 ticks. Con 21 % de O₂, un control complementario de 180.000 ticks alcanzó 4,889594832 kg
-  y se estancó con 0–2 cuantos de O₂ disponibles tras el metabolismo.
-- **P5.** Con semilla 51926, los controles de P y proteína eligieron la fuente con el nutriente requerido
-  y volvieron a la fuente calórica cuando dominó el hambre. La puntuación usa cuantos aprovechables por
-  tiempo de acceso en la decisión material del dueño, común a las ventanas CPU y CUDA.
-- **P6.** Con semilla 42 el censo pasó de 32 activos y 2 archivados a 34 activos y 0 archivados al
-  despertar la página. Tras rearchivarla con un animal, registró 32 activos, 1 archivado y total 33.
-  El corte anterior siguió mostrando 2 archivados.
+  `boca × densidad / (densidad + 0,02)`, con densidad en kg accesibles por 100 m².
+  Con semilla 71002 y 24 ticks, el jabalí tomó 71 hojas y 488 frutos, el ciervo 63 y 453,
+  y la liebre 6 y 53. Los tres movieron cero troncos y quedaron 300 hojas al agotar el forraje.
+  Las columnas de pasto coinciden exactamente con la masa de Vida al materializar,
+  tras el paso ecológico y después de pastar.
+- **P2.** La cobertura es el promedio de unidades foliares por tesela dividido por
+  la escala de vegetación. La dispersión usa `0,01 × [(1 − 60/256) × propia +
+  (60/256) × media cardinal viva]`. Si no hay vecinas vivas, usa solo la cobertura
+  propia. Con semilla 71 y tres ventanas de 960 ticks en laboratorio, la página pelada
+  formó una hoja en ambos órdenes de paso. El motor con dos dueños recuperó seis
+  teselas en cada una de tres réplicas de 60 ticks en la frontera `(2,0) → (1,0)`.
+  Con la vecina dormida, el laboratorio y el motor registraron cero rebrote.
+  El lote vaciado también quedó con vegetación y comida cero en doce pasos empezando de día.
+- **P3.** Con 480 hojas (12 % del dosel), sin refugio y con cultivo 0, el bosque
+  establece tronco mediante `CO₂ + H₂O → madera + O₂`, a 280 J solares por unidad.
+  Con semilla 71 y 240 ticks, produjo 1.869 unidades de tronco y la caja asentó
+  33.676.090 J solares. Pradera, desierto, refugio, cultivo y bosque por debajo
+  del umbral quedaron en cero.
+- **P4.** La ruta mineral forma una unidad de tejido con `40 H₂O + 12 CH₂ + 7
+  proteína + CaHPO₄ + 2 CO₂`. Fija 343 J y devuelve CaCO₃ al tubo y O₂ a la reserva.
+  La quema aporta CO₂ al mismo presupuesto de síntesis. Con cero CO₂ inicial,
+  se formaron dos unidades orgánicas y dos minerales. La quema liberó 1.548 J
+  y 686 J quedaron fijados. Sin oxidante la síntesis mineral del embrión dio cero.
+  Una ración adulta de 0,1 kg con semilla 1 pasó de 1.506.923 a 1.982.988 J
+  ingeridos. El CaHPO₄ ingerido pasó de 176 a 0 cuantos. La previsión pasó de
+  1.506.847,8648283363 a 1.982.864,7054726142 J y coincide con la del lote sin mineral.
+  Con semilla 51926, aire a 298 K con 21 % de O₂ y solo carne sin orgP como
+  alimento y fuente de agua, la cría llegó a madurez 1 y 60,000266736 kg en
+  9.541 ticks. Formó un embrión de 3,000783072 kg en 1.199 ticks. El O₂ atmosférico
+  pasó de 537.600.000 a 537.431.660 cuantos con saldo exacto.
+- **P5.** Con semilla 51926, la cría eligió el nutriente limitante con hambre
+  0,20 y las calorías con hambre 0,85, 0,95 y 1. La regresión V30.1 registró
+  1.029 de 1.200 ticks de alimentación (85,75 %) y cero de oficio. El tejido
+  pasó de 2,999598864 a 4,010912496 kg.
+- **P6.** El censo con semilla 42 pasó de 32 activos y 2 archivados a 34 activos
+  y 0 archivados al despertar la página. Tras rearchivarla con un animal se
+  observaron 32 activos, 1 archivado y 33 en total. El corte original mantuvo
+  2 archivados. El banco en disco usó dos conexiones y la mediana de cinco
+  commits WAL tras calentar el censo. Con 1.000 chunks pasó de 176,098672 a
+  0,326004 ms y con 3.000 de 500,605735 a 0,439615 ms. Cada refresco decodificó
+  dos filas, la del tick de frontera y la nueva. Cinco alternancias con el
+  corte cero dejaron intacta la caché del presente en la prueba con 420
+  chunks. El oráculo V34 contrastó los tres recuentos en escritorio y móvil.
 
-En `h=1`, dos corridas materiales de 120 ticks con semilla 51926 dieron
-`9533e40a70df580f9fd15ab7fa35e0df8e84c32967f37f3977a729bf2562c871`, con cero violaciones y sin
-mapear `atlas_gpu` ni `libcuda`. GPU 0 (RTX 5070 Ti) coincidió mediante `deepEqual` en las
-990 decisiones de fauna y 192 filas humanas de los lotes de cuatro semillas (7, 42, 51926 y 19104).
-La regresión V30.1 (semilla 51926, 1.200 ticks) midió 311 ticks de alimentación en los primeros 400,
-354 en total y cero ticks de oficio. El tejido pasó de 2,999598864 a 3,300387696 kg. La prueba de
-lote vacío publica la cobertura cero durante la noche antes de dar luz al escenario sin aporte de semillas.
-Pasaron las 333 pruebas de la batería requerida, incluidas las tres pruebas CUDA de materia
-ejecutadas con NVRTC. También pasaron `typecheck`, `build` y la compilación local del addon nativo.
+En el banco del motor `h=1` (semilla 42, tres réplicas de 960 ticks), la
+mediana de F2 pasó de 0,052057483 a 0,039642885 ms por animal y tick
+(−23,85 %). El gancho material de F6 pasó de 4,740993998 a 0,890915880 µs por
+página y tick (−81,21 %). La fase F6 completa pasó de 28,883309024 a
+26,491732431 µs por página y tick (−8,28 %). Cada réplica de la referencia
+acumuló 9.996 páginas·tick y 39.486 animales·tick. Cada réplica candidata
+acumuló 9.534 y 46.785, respectivamente. Las tres réplicas candidatas
+produjeron el digesto
+`7ff66b606d73366a00c4e29f11b61a9aef3341ad90faf1c6eab18af3462ce250`
+y saldo exacto. El control de dos corridas de 120 ticks con semilla 51926
+produjo `63286b322ba86fd4ec257f870cab146f854bddce03ffbf4259b1ec5ad2190ac8`,
+sin divergencias ni carga de CUDA.
 
-### V35 · T02 — P4 con aire de referencia
-
-El control de `c04e3c74` con semilla 51926 y una columna de aire de 256 teselas
-(21 % O₂, 78 % N₂, 0,04 % CO₂ y 0,96 % de vapor) volvió a dar 4,889594832 kg tras
-30.000 ticks. En un control adicional de 180.000 ticks con 21 % de O₂ inicial,
-quedaron entre 0 y 2 cuantos de O₂ en la reserva antes de sintetizar durante los
-150.000 ticks observados. En el tick 30.000 de la columna de referencia, había
-537.385.054 cuantos de O₂ en el aire. El pulmón cargó 9, el basal gastó 3 y
-la termorregulación gastó 6 tras evaporar 71 cuantos de H₂O. Antes de la
-síntesis quedaban 0 cuantos de O₂ en la reserva, junto con 10 de CO₂ y 510.394
-de CH₂. El digestivo aún tenía 15.955 cuantos de proteína y 1.619 de CaHPO₄,
-con 0 de CaCO₃. La oxidación de 2 CH₂ necesita un bloque de 3 O₂.
-
-Al evaporar, `moverParte` ya retira el agua y su calor sensible. El termostato
-conservaba esos átomos en su cálculo de capacidad y quemaba combustible para
-calentarlos. La corrección descuenta los átomos transferidos antes de recalcular
-temperatura y demanda de calor. La transferencia de calor latente se sigue
-asentando por separado. Al cambiar solo esa ley en el tick 30.000 del control,
-la respiración y el basal siguieron moviendo 9 y 3 cuantos de O₂. La
-termorregulación gastó 3 y los 3 restantes permitieron sintetizar una unidad.
-La masa pasó de 4,889594832 a 4,89077904 kg con saldo exacto.
-
-Con la columna de 256 teselas a 310 K y solo carne sin `orgP`, la cría alcanzó
-madurez 1 y 60,000266736 kg en 10.383 ticks. Luego formó un embrión de
-3,000783072 kg en 1.204 ticks. El O₂ del aire pasó de 537.600.000 a 537.366.448
-cuantos, con diferencia cero en las nueve posiciones del libro. El control
-sin O₂ mantuvo en cero la síntesis mineral del embrión.
-
-Pasaron 334 pruebas sin omisiones, la compilación del addon, `typecheck` y `build`.
-GPU 0 volvió a coincidir con CPU en las 1.182 salidas de los lotes de percepción.
-Dos corridas `h=1` de 120 ticks con semilla 51926 dieron
-`c8b1a5ff07e9554cc20718c70f173749ea907d1f34e96e8b946c662137a6911b`, sin
-violaciones de invariantes ni carga de CUDA.
+Pasaron `typecheck`, `build` y 609 casos de CPU, incluido el microbenchmark
+de química densa en su repetición aislada. Tres casos optativos conservaron
+su condición de omisión. La pasada breve de GPU 0 completó 12 casos, con
+igualdad exacta en 990 decisiones de fauna, 192 filas humanas y 24.576
+lecturas de pasto para percepción. El contraste del censo en Chromium usó
+un servidor local con CPU. Las dos pruebas adicionales de cinta turbo y
+espejo de crónica reprodujeron sus fallos en `eb056f11`.
 
 ## 10 de diciembre de 2026 — publicación V34 (`83059a49`, Modo Consola entre barras, 100 % verdad de datos UI y puerta automatizada V34 continuando mundo V33)
 

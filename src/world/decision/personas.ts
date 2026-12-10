@@ -158,12 +158,14 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   const tramo = 30;
   const carga = person.carga ?? [];
   const evaluarAlimento = cuerpo && materia ? evaluadorAlimento(materia, cuerpo) : undefined;
-  const evaluarNutriente = cuerpo && materia && tejido?.nutriente && tejido.apetito > person.hunger
-    ? evaluadorAlimento(materia, cuerpo, tejido.nutriente) : undefined;
   const escala = cuerpo && materia ? escalaBocado(materia, cuerpo) : 0;
   const basal = cuerpo && materia ? basalJ(materia, cuerpo, 1) : 0;
   const reserva = cuerpo && materia ? reservaJ(materia, cuerpo) : 0;
   const masa = cuerpo && materia ? masaLote(materia, cuerpo.tejido) : 0;
+  const supervivencia = basal * TICKS_PER_DAY;
+  const evaluarNutriente = cuerpo && materia && tejido?.nutriente && tejido.apetito > person.hunger
+    && Math.min(reserva, (1 - person.hunger) * RESERVA_OBJETIVO_J_KG * masa) >= supervivencia
+    ? evaluadorAlimento(materia, cuerpo, tejido.nutriente) : undefined;
   const sed = cuerpo && materia && masa > 0
     ? Math.max(person.thirst, clamp(aguaParaTejido(materia, cuerpo) / (AGUA_OBJETIVO_KG_KG * masa))) : person.thirst;
   const pasoJ = cuerpo && materia ? C_MOVER * (masaDe(materia, cuerpo) + cargaKg(materia, carga)) : 0;
@@ -282,7 +284,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     }
   }
   if (food || (!cuerpo && (person.inventory > 0.01 || foodAvailable(world,person)>0))) candidates.push({ action: 'eat', target: food ?? person, score: Math.max(0, apetito - 0.22) * 2.5 - (food ? distance(person, food) * 0.02 : 0),
-    reason: apetito > person.hunger ? 'Busca los nutrientes que le faltan para formar tejido.' : 'El hambre orienta su camino hacia alimento que puede percibir.' });
+    reason: evaluarNutriente ? 'Busca los nutrientes que le faltan para formar tejido.' : 'El hambre orienta su camino hacia alimento que puede percibir.' });
   const body = copyBody(person, own ? chooseBody : { hunger: 0, thirst: 0, fatigue: 0, energy: 0 });
   const forecastBody = own ? chooseForecast : { hunger: 0, thirst: 0, fatigue: 0, energy: 0 };
   const protection = bodilyShelter(world, person, tileIn, fast), damage = bodilyDamage(world, person, body, protection), meal = cuerpo ? 0 : immediateMeal(world, person, tileIn, fast);

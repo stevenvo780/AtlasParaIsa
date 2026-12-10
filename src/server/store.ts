@@ -391,7 +391,7 @@ export class Store {
   private verifiedCatalogue: CatalogoVerificado | null = null;
   private technologyReads: { limit: number; recipes: Map<string, TechnologyRecipe>; warmMemo: ArchivedRecipeMemo | null } | null = null;
   private replayCache: { digest: string; world: World; stamp: ChronicleStamp } | null = null;
-  private archivoFauna?: { version: number; ultimoTick: number; tick: number;
+  private archivoFauna?: { version: number; ultimoTick: number;
     total: number; porChunk: ReadonlyMap<string, number> };
   private versionArchivoFauna?: StatementSync;
   private readonly replayFloors = new Map<string, number>();
@@ -509,6 +509,7 @@ export class Store {
             throw error;
           }
         }
+        this.db.exec('CREATE INDEX IF NOT EXISTS chunks_by_tick ON chunks(tick, key);');
       }
       this.autoVacuumIncremental = !this.readOnly
         && Number((this.db.prepare('PRAGMA auto_vacuum').get() as { auto_vacuum: number }).auto_vacuum) === 2;
@@ -1460,32 +1461,52 @@ export class Store {
     return chunk;
   }
 
-  /** Un censo por versión durable del archivo. Los cortes históricos omiten versiones futuras. */
-  private censoFaunaArchivada(atTick: number): NonNullable<Store['archivoFauna']> {
-    const version = Number((this.versionArchivoFauna ??= this.db.prepare('PRAGMA data_version')).get()!.data_version);
-    const previo = this.archivoFauna?.version === version ? this.archivoFauna : undefined;
-    const ultimoTick = previo?.ultimoTick ?? Number(this.db.prepare('SELECT max(tick) AS tick FROM chunks').get()!.tick ?? 0);
-    const tick = Math.min(atTick, ultimoTick);
-    if (previo?.tick === tick) return previo;
-    const porChunk = new Map<string, number>();
-    let total = 0;
-    const filas = this.db.prepare(`SELECT c.key, c.body, c.digest FROM chunks c JOIN (
-      SELECT key, max(tick) AS tick FROM chunks WHERE tick <= ? GROUP BY key
-    ) v USING (key, tick)`);
-    for (const { key, body, digest } of filas.iterate(tick) as Iterable<{ key: string; body: string; digest: string }>) {
-      if (checksum(body) !== digest) throw new Error('Archived chunk checksum mismatch. Explicit recovery required.');
-      const chunk = JSON.parse(body) as Chunk;
-      const cantidad = chunk.animals?.length ?? contarFaunaChunk(decodeArchivedChunk(body));
-      if (cantidad > 0) porChunk.set(key, cantidad);
-      total += cantidad;
+  /** Un censo del presente y lecturas históricas independientes, cada uno sobre un snapshot SQLite. */
+  private censoFaunaArchivada(atTick: number): Pick<NonNullable<Store['archivoFauna']>, 'total' | 'porChunk'> {
+    const propia = !this.db.isTransaction;
+    if (propia) this.db.exec('BEGIN DEFERRED');
+    try {
+      const version = Number((this.versionArchivoFauna ??= this.db.prepare('PRAGMA data_version')).get()!.data_version);
+      const previo = propia ? this.archivoFauna : undefined;
+      const vigente = previo?.version === version ? previo : undefined;
+      const ultimoTick = vigente?.ultimoTick ?? Number(this.db.prepare('SELECT max(tick) AS tick FROM chunks').get()!.tick ?? -1);
+      const presente = atTick >= ultimoTick;
+      if (presente && vigente) {
+        if (propia) this.db.exec('COMMIT');
+        return vigente;
+      }
+      // El escritor añade versiones en orden de tick y solo poda versiones antiguas de una clave reemplazada.
+      const base = presente && previo && ultimoTick >= previo.ultimoTick ? previo : undefined;
+      const filas = this.db.prepare(`SELECT c.key, c.body FROM chunks c JOIN (
+        SELECT key, max(tick) AS tick FROM chunks WHERE tick BETWEEN ? AND ? GROUP BY key
+      ) v USING (key, tick)`);
+      let porChunk: ReadonlyMap<string, number> = base?.porChunk ?? new Map();
+      let cambios: Map<string, number> | undefined, total = base?.total ?? 0;
+      for (const { key, body } of filas.iterate(base?.ultimoTick ?? 0, Math.min(atTick, ultimoTick)) as Iterable<{ key: string; body: string }>) {
+        const chunk = JSON.parse(body) as Chunk;
+        const cantidad = chunk.animals?.length ?? contarFaunaChunk(decodeArchivedChunk(body));
+        const anterior = porChunk.get(key) ?? 0;
+        if (cantidad === anterior) continue;
+        cambios ??= new Map(porChunk);
+        if (cantidad > 0) cambios.set(key, cantidad);
+        else cambios.delete(key);
+        total += cantidad - anterior;
+      }
+      porChunk = cambios ?? porChunk;
+      if (propia) this.db.exec('COMMIT');
+      const censo = { version, ultimoTick, total, porChunk };
+      if (propia && presente) this.archivoFauna = censo;
+      return censo;
+    } catch (error) {
+      if (propia && this.db.isTransaction) this.db.exec('ROLLBACK');
+      throw error;
     }
-    return this.archivoFauna = { version, ultimoTick, tick, total, porChunk };
   }
 
   private actualizarCensoFauna(chunks: readonly Chunk[], tick: number, version: number | undefined): void {
     const previo = this.archivoFauna;
     this.archivoFauna = undefined;
-    if (!previo || previo.version !== version || previo.tick !== previo.ultimoTick || tick < previo.ultimoTick) return;
+    if (!previo || previo.version !== version || tick < previo.ultimoTick) return;
     const porChunk = new Map(previo.porChunk);
     let total = previo.total;
     for (const chunk of chunks) {
@@ -1494,7 +1515,7 @@ export class Store {
       if (cantidad) porChunk.set(chunk.key, cantidad);
       else porChunk.delete(chunk.key);
     }
-    this.archivoFauna = { version, ultimoTick: tick, tick, total, porChunk };
+    this.archivoFauna = { version, ultimoTick: tick, total, porChunk };
   }
 
   private dataVersion(): number { return Number(this.db.prepare('PRAGMA data_version').get()!.data_version); }

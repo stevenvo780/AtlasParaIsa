@@ -101,6 +101,9 @@ interface Estado {
   /** `Tile` de cada tesela del mundo material (por su índice), mientras su página está despierta. */
   teselas: (Tile | undefined)[];
   cambiosCobertura: Set<ChunkId>;
+  /** El dueño lee el pasto actual. Los demás leen el frente publicado en F6. */
+  pastoLocal: (Float64Array | undefined)[];
+  vidaModificada: Map<ChunkId, Set<number>>;
   /** null indica que se publica el forraje de toda la página. */
   cambiosPasto: Map<ChunkId, Set<number> | null>;
   /** Por página: tick de su último paso. */
@@ -166,6 +169,12 @@ function crear(c0: CtxLeyMateria): Estado {
       const t = caja.c.terreno;
       return t instanceof ArenaTerreno ? t.vegetation[q]! : 0;
     },
+    cambioVida(i, p) {
+      if (!caja.c.params.v23.fauna) return;
+      let cambios = e.vidaModificada.get(p);
+      if (!cambios) e.vidaModificada.set(p, cambios = new Set());
+      cambios.add(i);
+    },
     paginaVecina(p, dir) {
       const t = caja.c.terreno;
       return t instanceof ArenaTerreno ? t.paginaIndexada(t.paginaX[p]! + DX[dir]!, t.paginaY[p]! + DY[dir]!) : -1;
@@ -200,7 +209,7 @@ function crear(c0: CtxLeyMateria): Estado {
     },
   });
   const e: Estado = {
-    caja, m, teselas, cambiosCobertura: new Set(), cambiosPasto: new Map(),
+    caja, m, teselas, cambiosCobertura: new Set(), pastoLocal: [], vidaModificada: new Map(), cambiosPasto: new Map(),
     ultimo: new Float64Array(0), pendientes: new Map(), asientoPagina: 0,
     continuidad: { puestasAlDia: 0, ticksIntegrados: 0 }, alDiaAlDespertar: new Set(),
     fuegos: new Map(), cuentas: Array<bigint>(N_CUENTAS).fill(0n),
@@ -231,8 +240,8 @@ function puenteDe(e: Estado): PuenteMaterial {
     pisar(tile, vegetacion) {
       const i = mia(tile);
       if (i < 0) return false;
-      e.m.pisar(i, Math.round(vegetacion * e.m.params.escalas.vegetacion));
-      escribirTesela(e, i, tile);
+      if (e.m.pisar(i, Math.round(vegetacion * e.m.params.escalas.vegetacion)) > 0) refrescarVida(e, i);
+      else escribirTesela(e, i, tile);
       return true;
     },
     // cultivarTile ya asentó la preparación. La siguiente ventana de luz la usa al sintetizar.
@@ -326,7 +335,12 @@ function activar(e: Estado, chunk: ChunkId, cedido: boolean, reactivar: boolean,
   }
   if (adoptada || dormida) escribirVistas(e, chunk, 0);
   e.cambiosCobertura.add(chunk);
-  if (c.params.v23.fauna) e.cambiosPasto.set(chunk, null);
+  if (c.params.v23.fauna) {
+    const pasto = e.pastoLocal[chunk] = new Float64Array(256);
+    for (let i = i0; i < m.fin[chunk]!; i++) pasto[m.celda[i]! & 255] = m.masaPasto(i);
+    e.vidaModificada.delete(chunk);
+    e.cambiosPasto.set(chunk, null);
+  }
   anotarAire(e, chunk);
   e.aireVista = null;
   return true;
@@ -377,6 +391,11 @@ function alRetirar(c: CtxLey, chunk: ChunkId): void {
     for (let i = m.inicio[chunk]!, fin = m.fin[chunk]!; i < fin; i++) e.fuegos.delete(m.celda[i]!);
   }
   m.dormir(chunk);
+  e.pastoLocal[chunk] = undefined;
+  e.vidaModificada.delete(chunk);
+  e.cambiosPasto.delete(chunk);
+  e.cambiosCobertura.delete(chunk);
+  if (c.terreno instanceof ArenaTerreno) c.terreno.publicarVegetacion(chunk, 0, c.hilo);
   limpiarTeselas(e, chunk);
   e.aire.delete(chunk);
   e.aireVista = null;
@@ -423,14 +442,9 @@ function publicarVegetacion(e: Estado): void {
   const c = e.caja.c, t = c.terreno, m = e.m;
   if (t instanceof ArenaTerreno) for (const p of e.cambiosCobertura) {
     if (m.activa[p] !== 1) continue;
-    const inicio = m.inicio[p]!, fin = m.fin[p]!;
-    let total = 0;
-    for (let i = inicio; i < fin; i++) total += e.teselas[i]!.vegetation;
-    const media = total / (fin - inicio);
-    m.cobertura[p] = media;
-    t.publicarVegetacion(p, media, c.hilo);
-    publicarPasto(e, p);
+    t.publicarVegetacion(p, m.cobertura[p]!, c.hilo);
   }
+  for (const [p, cambios] of e.cambiosPasto) publicarPasto(e, p, cambios);
   e.cambiosCobertura.clear();
   e.cambiosPasto.clear();
 }
@@ -598,6 +612,11 @@ function eco(c: CtxLey): void {
       m.pasarDespues(p, f, charcasHechas);
       e.ultimo[p] = tick;
       escribirVistas(e, p, f.dt);
+      const cambios = e.vidaModificada.get(p);
+      if (cambios) {
+        for (const i of cambios) actualizarPasto(e, p, i);
+        e.vidaModificada.delete(p);
+      }
       anotarAire(e, p);
     }
     cerrarPerfil?.(tocan.length, paginasCpu, e.gpu.fallos - fallosAntes);
@@ -754,13 +773,6 @@ function escribirTesela(e: Estado, i: number, t: Tile): void {
   if (t.growth !== undefined || v.vegetation > 0) t.growth = unidad(v.vegetation);
   const fertilidad = unidad(e.m.fertilidad(i));
   if (t.fertility !== undefined || fertilidad > 0) t.fertility = fertilidad;
-  const p = e.m.paginaDe(i);
-  e.cambiosCobertura.add(p);
-  if (e.caja.c.params.v23.fauna) {
-    let cambios = e.cambiosPasto.get(p);
-    if (cambios === undefined) e.cambiosPasto.set(p, cambios = new Set());
-    cambios?.add(i);
-  }
   marcarTesela(t);
 }
 
@@ -774,7 +786,7 @@ const CAMPOS_VISTA = ['food', 'moisture', 'vegetation', 'drinkingWater', 'wood',
  */
 function escribirVistas(e: Estado, p: number, dt: number): void {
   const c = e.caja.c, m = e.m, caminos = c.params.terreno.caminosFisicos, campos = c.propio.campos;
-  if (c.params.v23.fauna) e.cambiosPasto.set(p, null);
+  e.cambiosCobertura.add(p);
   for (let i = m.inicio[p]!, i1 = m.fin[p]!; i < i1; i++) {
     const t = e.teselas[i];
     if (!t) continue;
@@ -877,15 +889,30 @@ export function aguaPotableDeCelda(c: CtxLeyMateria, celda: number): number {
   return agua >= 0 ? Math.min(1, c.materia.cuantos(agua, m.S.H2O) / m.params.escalas.agua) : 0;
 }
 
-function publicarPasto(e: Estado, p: number): void {
-  const c = e.caja.c, m = e.m, cambios = e.cambiosPasto.get(p);
-  if (cambios === undefined || !c.propio.campos.includes('pasto')) return;
+function publicarPasto(e: Estado, p: number, cambios: Set<number> | null): void {
+  const c = e.caja.c, pasto = e.pastoLocal[p];
+  if (!pasto || !c.propio.campos.includes('pasto')) return;
   const columna = c.propio.escribible('pasto', p);
   if (cambios) {
-    for (const i of cambios) columna[m.celda[i]! & 255] = m.masaPasto(i);
+    for (const o of cambios) columna[o] = pasto[o]!;
   } else {
-    for (let i = m.inicio[p]!; i < m.fin[p]!; i++) columna[m.celda[i]! & 255] = m.masaPasto(i);
+    columna.set(pasto);
   }
+}
+
+function actualizarPasto(e: Estado, p: number, i: number): void {
+  const pasto = e.pastoLocal[p];
+  if (!pasto) return;
+  const o = e.m.celda[i]! & 255, kg = e.m.masaPasto(i);
+  if (pasto[o] === kg) return;
+  pasto[o] = kg;
+  let cambios = e.cambiosPasto.get(p);
+  if (cambios === undefined) e.cambiosPasto.set(p, cambios = new Set());
+  cambios?.add(o);
+}
+
+export function columnasPastoPropio(c: CtxLey): readonly (Float64Array | undefined)[] {
+  return estado(c).pastoLocal;
 }
 
 /** kg accesibles y J de oxidación del forraje de una celda propia. */
@@ -903,7 +930,7 @@ export function pastarEnCelda(c: CtxLeyMateria, celda: number, destino: LoteRef,
   const e = estado(c), i = e.m.indiceDe(celda);
   if (i < 0) return 0;
   const comido = e.m.pastorear(i, destino, kg, espacio, () => c.azar());
-  if (comido > 0) refrescar(e, i);
+  if (comido > 0) refrescarVida(e, i);
   return comido;
 }
 
@@ -1049,9 +1076,18 @@ function refrescar(e: Estado, i: number): void {
   if (t) escribirTesela(e, i, t);
 }
 
-export function refrescarCeldaMaterial(c: CtxLeyMateria, celda: number): void {
+function refrescarVida(e: Estado, i: number): void {
+  const p = e.m.paginaDe(i);
+  actualizarPasto(e, p, i);
+  e.cambiosCobertura.add(p);
+  refrescar(e, i);
+}
+
+export function refrescarCeldaMaterial(c: CtxLeyMateria, celda: number, loteVida?: LoteRef): void {
   const e = estado(c), i = e.m.indiceDe(celda);
-  if (i >= 0) refrescar(e, i);
+  if (i < 0 || (loteVida !== undefined && loteVida !== e.m.vida[i])) return;
+  e.m.recalcularCobertura(e.m.paginaDe(i));
+  refrescarVida(e, i);
 }
 
 function sacar(e: Estado, i: number, recurso: RecursoEscalar, cantidad: number): number {
@@ -1065,6 +1101,7 @@ function sacar(e: Estado, i: number, recurso: RecursoEscalar, cantidad: number):
     case 'madera': hecho = m.extraer(i, 'tronco', Math.round(cantidad * es.madera)) / es.madera; break;
     case 'piedra': hecho = m.moverLatente(i, Math.round(cantidad * es.piedra)) / es.piedra; break;
   }
+  if (hecho && (recurso === 'comida' || recurso === 'madera')) actualizarPasto(e, m.paginaDe(i), i);
   refrescar(e, i);
   return hecho;
 }
@@ -1092,6 +1129,7 @@ export function aportarEscalar(c: CtxLeyMateria, celda: number, recurso: Recurso
     case 'madera': hecho = m.aportar(i, 'tronco', Math.round(cantidad * es.madera)) / es.madera; break;
     case 'piedra': hecho = -m.moverLatente(i, -Math.round(cantidad * es.piedra)) / es.piedra; break;
   }
+  if (hecho && (recurso === 'comida' || recurso === 'madera')) actualizarPasto(e, m.paginaDe(i), i);
   refrescar(e, i);
   return hecho;
 }

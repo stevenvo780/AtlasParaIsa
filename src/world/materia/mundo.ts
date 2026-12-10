@@ -577,6 +577,7 @@ export interface AnfitrionMotor {
   esLenosa?(i: number): boolean;
   /** Cobertura publicada de una página vecina. Cero si no está activa o no tiene dosel. */
   coberturaVecina?(q: number): number;
+  cambioVida?(i: number, p: number): void;
   /** Topología estable durante eco, cuando el terreno percibido puede estar siendo escrito por otro dueño. */
   paginaVecina?(p: number, dir: number): number;
   enCuenca?(t: Tile): boolean;
@@ -1218,6 +1219,7 @@ export class MundoMaterial {
       const n = Math.min(entero(u[o] * fraccion, azar), Math.floor((espacio - comido) / masas[o]));
       if (n <= 0) continue;
       this.moverUnidades(vida, destino, o, n);
+      if (o === 'hoja') this.restarHojas(i, n);
       comido += n * masas[o];
     }
     return comido;
@@ -1392,8 +1394,8 @@ export class MundoMaterial {
     const semillas = luz > 0 ? this.lluviaSemillas(p, dormida) : 0;
     let hojas = 0;
     for (let i = i0; i < i1; i++) {
-      this.crecer(i, p, a, luz * (f.growthScale ?? 1), dt, transpiracion, dormida, semillas);
-      hojas += this.caer(i, dt);
+      const crecio = this.crecer(i, p, a, luz * (f.growthScale ?? 1), dt, transpiracion, dormida, semillas);
+      hojas += this.caer(i, p, dt, crecio);
     }
     if (i1 > i0) this.cobertura[p] = hojas / (i1 - i0) / this.params.escalas.vegetacion;
   }
@@ -1434,12 +1436,12 @@ export class MundoMaterial {
    * fija la reacción y la que sube por los estomas al aire. Solo se transpira por la síntesis que ocurrió.
    */
   private crecer(i: number, p: number, aire: LoteRef, luz: number, dt: number, transpiracion = 0, dormida = false,
-    semillas = this.lluviaSemillas(p, dormida)): void {
-    if (!(luz > 0)) return;
+    semillas = this.lluviaSemillas(p, dormida)): boolean {
+    if (!(luz > 0)) return false;
     const u = this.unidades(i, this.u);
     const e = this.params.escalas, fi = this.params.fisica, G = this.params.crecimiento;
     const dosel = u.hoja / e.vegetacion + fi.dispersionSemillas * semillas;
-    if (!(dosel > 0)) return;
+    if (!(dosel > 0)) return false;
     const vida = this.vida[i]!, suelo = this.suelo[i]!, H2O = this.S.H2O;
     let aguaRaiz = this.arena.cuantos(suelo, H2O);
     const riego = Math.min(1, aguaRaiz / e.humedad);
@@ -1469,10 +1471,11 @@ export class MundoMaterial {
       if (!dormida) sol += (conSuelo[o] + conFijacion[o]) * this.plantillas.dHMax[o];
     }
     if (!dormida) {
-      if (sol <= 0) return;
+      if (sol <= 0) return false;
       this.captarSol(vida, Math.ceil(sol));
     }
     const fuentes = [suelo, aire];
+    let cambio = false;
     for (const o of ORGANOS) {
       let delSuelo = conSuelo[o], fijado = conFijacion[o];
       for (const v of this.plantillas[o]) {
@@ -1488,6 +1491,7 @@ export class MundoMaterial {
         const energia = max * Math.max(0, v.p.sintesis.dH);
         if (dormida && energia > 0) this.captarSol(vida, energia);
         const n = copiar(this.arena, this.quimica, v.p, vida, fuentes, aire, energia, max);
+        cambio ||= n > 0;
         const movido = n && porUnidad ? this.arena.moverParte(suelo, aire, this.pide(H2O, n * porUnidad)) : 0;
         this.cuentas[TRANSPIRACION]! += movido;
         aguaRaiz -= n * v.agua + movido;
@@ -1495,6 +1499,7 @@ export class MundoMaterial {
         if (v.fija) fijado -= hecho; else delSuelo -= hecho;
       }
     }
+    return cambio;
   }
 
   private captarSol(vida: LoteRef, julios: number): void {
@@ -1504,14 +1509,15 @@ export class MundoMaterial {
 
   /** Caída al suelo (hojarasca, frutos, troncos muertos): binomial de las unidades de cada órgano, por unidades enteras.
    * Es la senescencia proporcional a la biomasa, y por ella vuelven al suelo el N y el P. */
-  private caer(i: number, dt: number): number {
+  private caer(i: number, p: number, dt: number, cambio: boolean): number {
     const u = this.unidades(i, this.u), vida = this.vida[i]!, suelo = this.suelo[i]!, d = this.params.caida;
     let hojas = u.hoja;
     for (const o of ORGANOS) {
       const k = binomial(u[o], -Math.expm1(-d[o] * dt), this.ctx.azar);
-      if (k > 0) { this.moverUnidades(vida, suelo, o, k); this.cuentas[CAIDA]! += k * NU_ORGANO[o]; }
+      if (k > 0) { this.moverUnidades(vida, suelo, o, k); this.cuentas[CAIDA]! += k * NU_ORGANO[o]; cambio = true; }
       if (o === 'hoja') hojas -= k;
     }
+    if (cambio && this.activa[p] === 1) this.motor?.cambioVida?.(i, p);
     return hojas;
   }
 
@@ -1870,7 +1876,24 @@ export class MundoMaterial {
     k = Math.min(Math.floor(k), this.unidades(i, this.u)[o]);
     if (!(k > 0)) return 0;
     this.declarar(this.vida[i]!, this.conCalor(this.unidadesDe(o, k), this.temperaturaLote(this.vida[i]!)), false, USO_J, USO_AT, true);
+    if (o === 'hoja') this.recalcularCobertura(this.paginaDe(i));
     return k;
+  }
+
+  /** Cambios de Vida fuera del barrido ecológico se hacen visibles antes del siguiente paso con luz. */
+  recalcularCobertura(p: number): void {
+    const inicio = this.inicio[p]!, fin = this.fin[p]!;
+    let hojas = 0;
+    for (let i = inicio; i < fin; i++) hojas += this.unidades(i, this.u).hoja;
+    this.cobertura[p] = fin > inicio ? hojas / (fin - inicio) / this.params.escalas.vegetacion : 0;
+    if (this.coberturaPrevia) this.coberturaPrevia[p] = this.cobertura[p]!;
+  }
+
+  private restarHojas(i: number, n: number): void {
+    const p = this.paginaDe(i), celdas = this.fin[p]! - this.inicio[p]!, escala = this.params.escalas.vegetacion;
+    const hojas = Math.round(this.cobertura[p]! * escala * celdas) - n;
+    this.cobertura[p] = hojas / celdas / escala;
+    if (this.coberturaPrevia) this.coberturaPrevia[p] = this.cobertura[p]!;
   }
 
   /** Saca `cuantos` de agua de la charca (o del suelo si no hay) de la tesela i hacia el sumidero «uso heredado» (beber). */
@@ -1888,6 +1911,7 @@ export class MundoMaterial {
     k = Math.floor(k);
     if (!(k > 0)) return 0;
     this.declarar(this.vida[i]!, this.conCalor(this.unidadesDe(o, k), this.temperaturaLote(this.suelo[i]!)), true, APORTE_J, APORTE_AT, true);
+    if (o === 'hoja') this.recalcularCobertura(this.paginaDe(i));
     return k;
   }
 
@@ -1929,6 +1953,7 @@ export class MundoMaterial {
     if (!(k > 0)) return 0;
     this.moverUnidades(this.vida[i]!, this.suelo[i]!, 'hoja', k);
     this.cuentas[CAIDA]! += k * NU_ORGANO.hoja;
+    this.restarHojas(i, k);
     return k;
   }
 

@@ -4,6 +4,7 @@ import { paramsDeEncender, balanceConservacion } from '../scripts/lab/encender.m
 import { createWorld, stepWorld } from '../src/world/index.js';
 import { ctxMateriaDe } from '../src/world/motor/acceso.js';
 import { capturaFaunaV32, leyFauna } from '../src/world/ley-fauna.js';
+import { masaPastoDeCelda } from '../src/world/materia/ley-mundo.js';
 import { lanzarFauna, recibirFauna } from '../src/world/gpu-nativo/fauna.js';
 import { lanzarPersonas, recibirPersonas } from '../src/world/gpu-nativo/personas.js';
 import { PaquetePercepcion, PercepcionGpu, validarIndicesParches } from '../src/world/gpu-nativo/percepcion.js';
@@ -22,7 +23,7 @@ test('Philox4x32-10 reproduce el vector de referencia con contador y clave cero'
 });
 
 test('GPU 0 y CPU coinciden en decisiones de lotes capturados del mundo', () => {
-  let fauna = 0, personas = 0, esperas = 0;
+  let fauna = 0, personas = 0, esperas = 0, celdasPasto = 0;
   for (const semilla of [7, 42, 51926, 19104]) {
     const gpu = new PercepcionGpu(2, semilla, true);
     assert.ok(gpu.abrir(), gpu.ultimoError);
@@ -35,6 +36,15 @@ test('GPU 0 y CPU coinciden en decisiones de lotes capturados del mundo', () => 
         leyFauna.F2!(c);
         const f = capturaFaunaV32(c, gpu);
         assert.ok(f.actores.length);
+        const completa = new Float64Array(8), estatica = new Float64Array(8);
+        for (const tesela of mundo.tiles) {
+          const celda = c.terreno.celda(tesela.x, tesela.y);
+          f.lectura.leer(celda, completa);
+          f.lectura.leerEstaticas(celda, estatica);
+          assert.equal(completa[6], masaPastoDeCelda(c, celda));
+          assert.equal(estatica[6], completa[6]);
+          celdasPasto++;
+        }
         const esperado = f.cpu();
         const fp = lanzarFauna(gpu, 10 * semilla + i, f.actores, f.lectura);
         const { vista, planes } = percepcionDe(mundo);
@@ -74,7 +84,7 @@ test('GPU 0 y CPU coinciden en decisiones de lotes capturados del mundo', () => 
     } finally { gpu.cerrar(); }
   }
   assert.equal(esperas, 12);
-  console.log(JSON.stringify({ fauna, personas, iguales: fauna + personas, esperas }));
+  console.log(JSON.stringify({ fauna, personas, iguales: fauna + personas, celdasPasto, esperas }));
 });
 
 test('R_CER: un slot reciclado con la misma revision y otra generacion re-sube sus pesos', () => {

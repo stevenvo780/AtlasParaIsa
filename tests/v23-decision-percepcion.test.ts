@@ -444,8 +444,12 @@ test('las páginas históricas no conservan bloques de percepción local', () =>
   assert.equal(terreno.celda(tile.x, tile.y), c, 'la cesión conserva los valores compartidos');
   vecino.sincronizarPagina(p, tileIn, fast);
   assert.equal(vecino.vistaLocal(p)?.teselas[local], tile);
+  vecino.escritura(1).escribible('pasto', p)[local] = 0.125;
+  vecino.publicarVegetacion(p, 0.75, 1);
   vecino.vaciarPagina(p);
   assert.equal(vecino.vistaLocal(p), undefined);
+  assert.equal(terreno.campo('pasto')[c], 0);
+  assert.equal(terreno.vegetation[p], 0);
   assert.equal(terreno.celda(tile.x, tile.y), -1);
   assert.equal(terreno.valores, campos);
   assert.equal(terreno.versionPagina, versiones);

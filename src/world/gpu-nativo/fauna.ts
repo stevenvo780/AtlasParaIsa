@@ -21,8 +21,7 @@ export interface LecturaFauna {
   terreno: TerrenoPercepcion;
   frente: FrentePublico;
   dueno: number;
-  jComida: number;
-  jPasto: number;
+  jPorKgPasto: number;
   campos: CamposDerivados;
   leer: (celda: number, salida: Float64Array) => void;
   /** Ocupacion actual por celda (O(N animales), fuente dinamica de R_DER). */
@@ -102,8 +101,9 @@ export function lanzarFauna(gpu: PercepcionGpu, despacho: number, actores: reado
     p[desde + 13] = a.hambreVital ?? a.hambre; p[desde + 14] = a.sed; p[desde + 15] = a.reservaRel; p[desde + 16] = a.reservaJ;
     p[desde + 17] = a.habituacion; p[desde + 18] = a.sobresalto; p[desde + 19] = a.jPorKgCarne;
     p[desde + 20] = a.huecoDigestivo ?? CAPACIDAD_DIGESTIVO * a.masa; p[desde + 21] = sat(a.saciedad ?? 0);
-    p[desde + 22] = l.jComida; p[desde + 23] = l.jPasto;
-    p[desde + 24] = l.jPasto * TASA_PASTOREO * a.masa ** EXPONENTE_PASTOREO * TRANSITO_TICKS;
+    // El kernel lee el mismo J/kg en las dos ranuras de la ABI vigente.
+    p[desde + 22] = l.jPorKgPasto; p[desde + 23] = l.jPorKgPasto;
+    p[desde + 24] = l.jPorKgPasto * TASA_PASTOREO * a.masa ** EXPONENTE_PASTOREO * TRANSITO_TICKS;
     p[desde + 25] = a.jPorKgCarne * carn * Math.min(CAPACIDAD_DIGESTIVO * a.masa, TASA_INGESTA * a.masa ** 0.75 * TRANSITO_TICKS);
     p[desde + 26] = alarma; p[desde + 27] = +!!a.aguaRecordada; p[desde + 28] = a.aguaRecordada?.x ?? 0; p[desde + 29] = a.aguaRecordada?.y ?? 0;
     p[desde + 30] = +!!a.rumbo; p[desde + 31] = a.rumbo?.x ?? 0; p[desde + 32] = a.rumbo?.y ?? 0;

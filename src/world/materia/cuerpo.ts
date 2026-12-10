@@ -1061,7 +1061,9 @@ function unidadesEnTransito(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, ritm
   const crecerKg = Math.max(0, Math.min(p.masaAdulta - masa, ritmo * masa * TRANSITO_TICKS));
   const g = cuerpo.gestacion;
   const gestarKg = g ? Math.max(0, Math.min(p.m0 - masaLote(c, g.embrion), gestacion * p.m0 * TRANSITO_TICKS)) : 0;
-  return Math.floor((crecerKg + gestarKg) / (datosDe(c, p).masaMg * MG));
+  const faltanteKg = crecerKg + gestarKg, unidadKg = datosDe(c, p).masaMg * MG;
+  // La síntesis redondea estocásticamente y puede consumir una unidad aunque falte una fracción.
+  return faltanteKg > 0 ? Math.ceil(faltanteKg / unidadKg) : 0;
 }
 
 /** Hambre de proteína para el tejido y el embrión que pueden crecer durante un tránsito. */

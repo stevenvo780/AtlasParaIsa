@@ -1476,8 +1476,10 @@ export class Store {
         return vigente;
       }
       const ultimoRowid = Number(this.db.prepare('SELECT max(rowid) AS id FROM chunks').get()!.id ?? 0);
-      // save() archiva en ticks no decrecientes, incluido el mismo tick. INSERT OR REPLACE
-      // asigna un rowid nuevo y la poda solo quita versiones anteriores de esa clave.
+      // En el archivo en uso, save() escribe en ticks no decrecientes. Cada fila
+      // nueva o reemplazada eleva max(rowid), incluso en el mismo tick. La poda
+      // solo quita versiones anteriores de esa clave, de modo que si ambos máximos
+      // coinciden, el censo vigente es el mismo. La recuperación poda sobre una copia.
       const base = presente && previo && ultimoTick >= previo.ultimoTick && ultimoRowid >= previo.ultimoRowid ? previo : undefined;
       if (base && ultimoTick === base.ultimoTick && ultimoRowid === base.ultimoRowid) {
         if (propia) this.db.exec('COMMIT');

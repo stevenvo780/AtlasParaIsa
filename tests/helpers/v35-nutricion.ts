@@ -45,6 +45,9 @@ function cajaNutricion(t: TestContext, ambiente = T_CUERPO, semilla = SEMILLA) {
 test('V35 P4: una ración adulta de 0,1 kg conserva los julios de la carne', t => {
   const { m, c, exacto } = cajaNutricion(t, T_CUERPO, 1), S = m.S, p = plantillaHumana(c);
   const adulto = fundarCuerpo(c, p.id, p.masaAdulta, 1, 1);
+  assert.ok(masaLote(c, adulto.tejido) >= p.masaAdulta);
+  assert.equal(adulto.gestacion, undefined);
+  assert.deepEqual(hambreDeTejido(c, adulto), { apetito: 0, nutriente: null });
   const tejido = { H2O: 25_000_000, CH2: 5_000_000, proteina: 5_000_000 };
   const carne = m.lote({ ...tejido, CaHPO4: 500_000 }, T_CUERPO, Rol.Cadaver);
   const control = m.lote(tejido, T_CUERPO, Rol.Cadaver);
@@ -63,11 +66,24 @@ test('V35 P4: una ración adulta de 0,1 kg conserva los julios de la carne', t =
   t.diagnostic(`${ingerido} J ingeridos, ${previsto} J previstos y 0 cuantos de CaHPO₄`);
 });
 
+test('V35 P4: la última fracción de tejido pide exactamente una unidad de fósforo', t => {
+  const { m, c, exacto } = cajaNutricion(t, 298), S = m.S, p = plantillaHumana(c);
+  const unidadKg = p.partes.reduce((kg, parte) => kg + parte.nu * c.quimica.sustancia(parte.id).masa, 0) * 1e-6;
+  const cria = fundarCuerpo(c, p.id, p.masaAdulta - unidadKg, 1, 1);
+  const faltante = (p.masaAdulta - masaLote(c, cria.tejido)) / unidadKg;
+  assert.equal(Math.round(faltante * 1_000), 775, `fracción faltante: ${faltante}`);
+  assert.deepEqual(hambreDeTejido(c, cria), { apetito: 1, nutriente: 'P' });
+  assert.equal(provecho(c, p, S.CaHPO4, cria), 1);
+  c.materia.fuente(cria.digestivo, Float64Array.of(S.CaHPO4, UNIDAD_HUMANA.orgP), c.libro);
+  assert.equal(provecho(c, p, S.CaHPO4, cria), 0);
+  exacto();
+});
+
 test('V35 P4: una cría con fósforo suficiente en el tubo conserva todos los julios del bocado', t => {
   const { m, c, exacto } = cajaNutricion(t, T_CUERPO, 1), S = m.S, p = plantillaHumana(c), a = c.materia;
   const cria = fundarCuerpo(c, p.id, 10, 1, 1);
   const unidades = a.cuantos(cria.tejido, S.orgP) / UNIDAD_HUMANA.orgP;
-  const demanda = Math.floor(unidades * G_SINTESIS * TRANSITO_TICKS) * UNIDAD_HUMANA.orgP;
+  const demanda = Math.ceil(unidades * G_SINTESIS * TRANSITO_TICKS) * UNIDAD_HUMANA.orgP;
   a.fuente(cria.digestivo, Float64Array.of(S.orgP, demanda - 1), c.libro);
   assert.equal(provecho(c, p, S.CaHPO4, cria), 1);
   a.fuente(cria.digestivo, Float64Array.of(S.CaHPO4, 1), c.libro);
@@ -86,50 +102,61 @@ test('V35 P4: una cría con fósforo suficiente en el tubo conserva todos los ju
   t.diagnostic(`Demanda ${demanda}: ${demanda - 1} orgP + 1 CaHPO₄, 0 CaHPO₄ extra y ${julios} J en 0,1 kg.`);
 });
 
-test('V35 P4: la carne con CaHPO₄ permite madurar y gestar a 298 K con 21 % de O₂', t => {
-  const { m, c, exacto, aire } = cajaNutricion(t, 298), S = m.S, p = plantillaHumana(c);
-  const cria = fundarCuerpo(c, p.id, p.m0, 1, 1);
-  const carne = m.lote({ H2O: 25_000_000, CH2: 5_000_000, proteina: 5_000_000, CaHPO4: 500_000 }, T_CUERPO, Rol.Cadaver);
-  assert.equal(provecho(c, p, S.CaHPO4, cria), 1);
-  assert.equal(c.materia.cuantos(carne, S.orgP), 0);
-  assert.ok(ingerirSelecto(c, cria, carne, 0.1) > 0);
-  assert.ok(c.materia.cuantos(cria.digestivo, S.CaHPO4) > 0);
-  assert.ok(c.materia.cuantos(cria.digestivo, S.proteina) > 0);
-  assert.equal(c.materia.cuantos(cria.digestivo, S.orgP), 0);
-  exacto();
+for (const semilla of [1, 2, 3, 4, SEMILLA]) {
+  test(`V35 P4: la cría madura con solo carne a 298 K y 21 % de O₂ (semilla ${semilla})`, t => {
+    const { m, c, exacto, aire } = cajaNutricion(t, 298, semilla), S = m.S, p = plantillaHumana(c);
+    const cria = fundarCuerpo(c, p.id, p.m0, 1, 1);
+    const escalaLote = semilla === SEMILLA ? 10 : 1;
+    const carne = m.lote({
+      H2O: 25_000_000 * escalaLote, CH2: 5_000_000 * escalaLote,
+      proteina: 5_000_000 * escalaLote, CaHPO4: 500_000 * escalaLote,
+    }, T_CUERPO, Rol.Cadaver);
+    assert.equal(provecho(c, p, S.CaHPO4, cria), 1);
+    assert.equal(c.materia.cuantos(carne, S.orgP), 0);
+    assert.ok(ingerirSelecto(c, cria, carne, 0.1) > 0);
+    assert.ok(c.materia.cuantos(cria.digestivo, S.CaHPO4) > 0);
+    assert.ok(c.materia.cuantos(cria.digestivo, S.proteina) > 0);
+    assert.equal(c.materia.cuantos(cria.digestivo, S.orgP), 0);
+    exacto();
 
-  const oxigenoInicial = c.materia.cuantos(aire, S.O2);
-  const alimentar = () => {
-    const escala = (masaLote(c, cria.tejido) / p.masaAdulta) ** EXPONENTE_BOCADO;
-    ingerirSelecto(c, cria, carne, BOCADO_KG * escala);
-    beber(c, cria, carne, 0.03 * escala);
-    metabolizar(c, cria, 0, 1);
-    c.tick++;
-  };
-  const pInicial = c.materia.cuantos(cria.tejido, S.orgP);
-  for (; c.tick < 30_000 && masaLote(c, cria.tejido) < p.masaAdulta;) {
-    alimentar();
-    crecer(c, cria, 1, false);
-  }
-  const masa = masaLote(c, cria.tejido), madurez = Math.min(1, masa / p.masaAdulta), maduroEn = c.tick;
-  exacto();
-  assert.equal(madurez, 1, `madurez al tick ${c.tick}: ${madurez}, masa=${masa}`);
-  assert.ok(c.materia.cuantos(cria.tejido, S.orgP) > pInicial);
-  assert.equal(c.materia.cuantos(cria.digestivo, S.orgP), 0);
+    const oxigenoInicial = c.materia.cuantos(aire, S.O2);
+    const alimentar = () => {
+      const escala = (masaLote(c, cria.tejido) / p.masaAdulta) ** EXPONENTE_BOCADO;
+      ingerirSelecto(c, cria, carne, BOCADO_KG * escala);
+      beber(c, cria, carne, 0.03 * escala);
+      metabolizar(c, cria, 0, 1);
+      c.tick++;
+    };
+    const pInicial = c.materia.cuantos(cria.tejido, S.orgP);
+    for (; c.tick < 30_000 && masaLote(c, cria.tejido) < p.masaAdulta;) {
+      alimentar();
+      crecer(c, cria, 1, false);
+    }
+    const masa = masaLote(c, cria.tejido), madurez = Math.min(1, masa / p.masaAdulta), maduroEn = c.tick;
+    exacto();
+    assert.equal(madurez, 1, `madurez al tick ${c.tick}: ${madurez}, masa=${masa}`);
+    assert.ok(masa >= p.masaAdulta);
+    assert.ok(c.materia.cuantos(cria.tejido, S.orgP) > pInicial);
+    assert.equal(c.materia.cuantos(cria.digestivo, S.orgP), 0);
+    const oxigenoMadurez = c.materia.cuantos(aire, S.O2);
+    assert.ok(oxigenoMadurez < oxigenoInicial && oxigenoMadurez > 0);
+    t.diagnostic(`semilla ${semilla}, madurez ${madurez} a ${maduroEn} ticks, masa ${masa} kg, balance 0 exacto`);
 
-  concebir(c, cria, { inicio: c.tick, otro: 0, genoma: [], politica: [] });
-  let embrion = 0;
-  for (; c.tick < maduroEn + 6_000 && embrion < p.m0;) {
-    alimentar();
-    embrion = gestar(c, cria, 1);
-  }
-  assert.ok(embrion >= p.m0, `embrión tras ${c.tick - maduroEn} ticks: ${embrion} kg`);
-  assert.ok(c.materia.cuantos(cria.gestacion!.embrion, S.orgP) > 0);
-  exacto();
-  const oxigenoFinal = c.materia.cuantos(aire, S.O2);
-  assert.ok(oxigenoFinal < oxigenoInicial && oxigenoFinal > 0);
-  t.diagnostic(`semilla ${SEMILLA}, aire inicial 21 % O₂, 78 % N₂ y 0,04 % CO₂, madurez ${madurez} a ${maduroEn} ticks (${masa} kg), embrión de ${embrion} kg en ${c.tick - maduroEn} ticks, O₂ en el aire ${oxigenoInicial} → ${oxigenoFinal} cuantos`);
-});
+    if (semilla !== SEMILLA) return;
+    concebir(c, cria, { inicio: c.tick, otro: 0, genoma: [], politica: [] });
+    let embrion = 0;
+    for (; c.tick < maduroEn + 6_000 && embrion < p.m0;) {
+      alimentar();
+      embrion = gestar(c, cria, 1);
+    }
+    assert.ok(embrion >= p.m0, `embrión tras ${c.tick - maduroEn} ticks: ${embrion} kg`);
+    assert.ok(c.materia.cuantos(cria.gestacion!.embrion, S.orgP) > 0);
+    exacto();
+    const oxigenoFinal = c.materia.cuantos(aire, S.O2);
+    assert.ok(oxigenoFinal < oxigenoInicial && oxigenoFinal > 0);
+    t.diagnostic(`embrión de ${embrion} kg en ${c.tick - maduroEn} ticks, O₂ en el aire ${oxigenoInicial} → ${oxigenoFinal} cuantos`);
+  });
+}
 
 test('V35 P4: un solo presupuesto de síntesis con prioridad orgánica y ΔH mineral pagado', t => {
   const { m, c, exacto } = cajaNutricion(t), S = m.S, p = plantillaHumana(c);

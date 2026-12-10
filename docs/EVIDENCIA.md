@@ -43,10 +43,12 @@ comprobadas cerraron con diferencia exacta cero en las nueve posiciones del libr
   Una ración adulta de 0,1 kg con semilla 1 pasó de 1.506.923 a 1.982.988 J
   ingeridos. El CaHPO₄ ingerido pasó de 176 a 0 cuantos. La previsión pasó de
   1.506.847,8648283363 a 1.982.864,7054726142 J y coincide con la del lote sin mineral.
-  Con semilla 51926, aire a 298 K con 21 % de O₂ y solo carne sin orgP como
-  alimento y fuente de agua, la cría llegó a madurez 1 y 60,000266736 kg en
-  9.541 ticks. Formó un embrión de 3,000783072 kg en 1.199 ticks. El O₂ atmosférico
-  pasó de 537.600.000 a 537.431.660 cuantos con saldo exacto.
+  Con aire a 298 K, 21 % de O₂ y solo carne sin orgP como alimento y fuente
+  de agua, las cinco crías llegaron a madurez 1 y 60,000266736 kg con saldo
+  exacto. Las semillas 1, 2, 3, 4 y 51926 tardaron 9.502, 9.480, 9.493, 9.518
+  y 9.483 ticks, respectivamente. La semilla 51926 usó un lote de carne diez
+  veces mayor y formó un embrión de 3,0007830720000004 kg en 1.193 ticks. El O₂
+  atmosférico pasó de 537.600.000 a 537.432.909 cuantos con saldo exacto.
 - **P5.** Con semilla 51926, la cría eligió el nutriente limitante con hambre
   0,20 y las calorías con hambre 0,85, 0,95 y 1. La regresión V30.1 registró
   1.029 de 1.200 ticks de alimentación (85,75 %) y cero de oficio. El tejido

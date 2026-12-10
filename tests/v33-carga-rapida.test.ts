@@ -520,3 +520,71 @@ test('V33 V4: arranque en Chromium a 440 ms RTT y 450 KB/s (visita fría y visit
   assert.equal(new URL(primero2.url, m.origin).searchParams.get('t'), String(tMarcador), 'retoma en el marcador, sin consultarlo');
   assert.ok(r2.mapaVisibleMs < r1.mapaVisibleMs, `la visita repetida (${r2.mapaVisibleMs} ms) debe ser más rápida que la fría (${r1.mapaVisibleMs} ms)`);
 });
+
+/* ------------------------------------------------------------------ */
+/* 4 · Reanudar un marcador donde S estaba lejos de donde está ahora    */
+/* ------------------------------------------------------------------ */
+
+test('V33 V5: reanudar un marcador donde S estaba en otra posición baja UNA sola cámara (sin segunda descarga ni segunda precarga), con y sin cámara guardada', { timeout: 420_000, skip: SIN_NAVEGADOR && 'V33_SIN_NAVEGADOR=1' }, async t => {
+  const dist = join(RAIZ, 'dist', 'client');
+  if (!existsSync(join(dist, 'index.html'))) execFileSync('npx', ['vite', 'build'], { cwd: RAIZ, stdio: 'inherit' });
+  const { chromium } = await import('@playwright/test');
+  let navegador: Awaited<ReturnType<typeof chromium.launch>>;
+  try { navegador = await chromium.launch(); } catch (error) { t.skip(`Chromium no disponible: ${(error as Error).message}`); return; }
+  t.after(() => navegador.close());
+
+  // 2 400 ticks: S sale de (17, 13) y hacia el tick 2 300 está en (56, 16); el foco del HTML (la vista en caché del servidor,
+  // que en un mundo manual no avanza) sigue en su sitio de arranque: S del marcador y foco quedan a ≈ 40 teselas.
+  const m = await montar(t, { pasos: 2400, staticDir: dist });
+  const cookie = (await m.login()).split('=')[1]!;
+  let foco: { x: number; y: number } | undefined;
+  for (let i = 0; i < 60 && !(foco = extraerBootstrap((await m.http('/')).texto).foco); i++) await esperar(50);
+  assert.ok(foco, 'el HTML trae el foco del presente');
+  const meta = (await m.http('/api/cinta/meta')).json() as CintaMeta;
+  const tMarcador = 2300;
+  assert.ok(meta.t0 <= tMarcador && tMarcador < meta.t1, `el tick ${tMarcador} está dentro de la cinta (${meta.t0}…${meta.t1})`);
+  const historico = (await m.http(`/api/cinta/chunk?t=${tMarcador}&n=1&nivel=0&x=${foco.x - 160}&y=${foco.y - 96}&w=320&h=192`)).json() as ChunkResp;
+  const s = historico.baseFrame?.people.find(p => p.role === 'S');
+  assert.ok(s, 'S está en la ventana ancha del tick del marcador');
+  const distancia = Math.hypot(s.x - foco.x, s.y - foco.y);
+  t.diagnostic(`S en el marcador (t=${tMarcador}): (${s.x}, ${s.y}); foco del presente: (${foco.x}, ${foco.y}); distancia ${distancia.toFixed(1)} teselas`);
+  assert.ok(distancia >= 30, `S cambió de sitio entre el marcador y el presente (${distancia.toFixed(1)} teselas)`);
+  assert.equal((await m.http('/api/cinta/marcador', { metodo: 'PUT', cuerpo: { perfil: PERFIL, epoca: meta.epoca, t: tMarcador, nivel: 0, velocidad: 1, en: Date.now() } })).status, 200);
+
+  const contexto = await navegador.newContext({ viewport: { width: 2200, height: 900 } }); // ≈ 69×28 teselas a 32 px
+  await contexto.addCookies([{ name: 'carta_session', value: cookie, url: m.origin, httpOnly: true }, { name: 'atlas_perfil', value: PERFIL, url: m.origin }]);
+  await contexto.addInitScript(perfil => { if (!localStorage.getItem('carta.cinta.perfil')) localStorage.setItem('carta.cinta.perfil', perfil); }, PERFIL);
+
+  async function visitar(): Promise<{ camaras: string[]; precargas: number; primero: string; guardada: string | null }> {
+    const pagina = await contexto.newPage();
+    const chunks: string[] = [];
+    pagina.on('request', r => { if (new URL(r.url()).pathname === '/api/cinta/chunk') chunks.push(r.url()); });
+    await pagina.goto(`${m.origin}/`, { waitUntil: 'commit' });
+    await pagina.waitForFunction(() => document.getElementById('map-loading')?.hidden === true, undefined, { timeout: 90_000, polling: 50 });
+    const q = (u: string) => new URL(u).searchParams;
+    // La precarga (n > 1) llega y, tras ella, se deja tiempo de sobra para una segunda cámara (fusión de 200 ms + viaje).
+    for (let i = 0; i < 400 && !chunks.some(u => Number(q(u).get('n')) > 1); i++) await esperar(50);
+    await esperar(2500);
+    const guardada = await pagina.evaluate(() => Object.entries(localStorage).find(([k]) => k.startsWith('carta.cinta.camara.'))?.[1] ?? null);
+    await pagina.goto('about:blank'); // `pagehide`: el paisaje recuerda su cámara
+    await pagina.close();
+    const camaras = [...new Set(chunks.map(u => ['x', 'y', 'w', 'h'].map(k => q(u).get(k)).join(',')))];
+    return { camaras, precargas: chunks.filter(u => Number(q(u).get('n')) > 1 && q(u).get('t') !== null).length, primero: chunks[0] ?? '', guardada };
+  }
+
+  // Visita 1: navegador sin cámara guardada. El paisaje arranca en el foco del presente, no en la S histórica.
+  const limpia = await visitar();
+  t.diagnostic(`visita sin cámara guardada: cámaras ${JSON.stringify(limpia.camaras)}, precargas ${limpia.precargas}`);
+  assert.equal(new URL(limpia.primero).searchParams.get('t'), String(tMarcador), 'retoma en el marcador');
+  assert.equal(limpia.camaras.length, 1, `una sola cámara descargada, sin cámara guardada: ${limpia.camaras}`);
+  const camara = JSON.parse(limpia.guardada ?? 'null') as { x: number; y: number; zoom: number } | null;
+  assert.ok(camara && Number.isFinite(camara.x) && Number.isFinite(camara.y) && camara.zoom > 0, `el paisaje guardó su cámara: ${limpia.guardada}`);
+  assert.ok(Math.hypot(camara.x - (foco.x + 0.5), camara.y - (foco.y + 0.5)) < 1, 'sin cámara guardada arranca en el foco del presente');
+  // Visita 2: ahora el perfil recuerda la cámara de la anterior.
+  const recordada = await visitar();
+  t.diagnostic(`visita con cámara guardada: cámaras ${JSON.stringify(recordada.camaras)}, precargas ${recordada.precargas}`);
+  assert.equal(recordada.camaras.length, 1, `una sola cámara descargada, con cámara guardada: ${recordada.camaras}`);
+  // La visita 1 dejó su propio marcador al salir (el tick en que estaba, un poco antes del original): se retoma ahí.
+  const tRetomado = Number(new URL(recordada.primero).searchParams.get('t'));
+  assert.ok(tRetomado <= tMarcador && tRetomado >= tMarcador - 64, `retoma en el marcador que dejó la visita anterior (${tRetomado})`);
+});

@@ -1204,10 +1204,24 @@ export class DvrPlayer {
       ({ chunk, viewport } = await this.fetchSalto(this.maxTick, 1, gen, ventanaEscena));
       if (gen !== this.generacion) return false;
     }
+    // V33: con `fmt=col` y n > 1 el tramo arranca en el primer fotograma ≥ t (sin reenviar los anteriores). Si t cae entre dos
+    // fotogramas, el aterrizaje ≤ t se pide aparte (n = 1: el último fotograma ≤ t) y el tramo queda como cola.
+    let previo: QueuedFrame | undefined;
+    if (chunk && n > 1 && !tramo && !alPresente && !ventanaEscena) {
+      const primero = chunk.baseFrame?.tick ?? chunk.deltas?.[0]?.tick;
+      if (primero !== undefined && primero > target) {
+        const exacto = await this.fetchSalto(target, 1, gen, ventanaEscena);
+        if (gen !== this.generacion) return false;
+        const entrada = exacto.chunk && exacto.chunk.epoca === chunk.epoca && exacto.chunk.nivel === chunk.nivel
+          ? DvrPlayer.ordered(exacto.chunk, Number.NEGATIVE_INFINITY, exacto.viewport)[0] : undefined;
+        if (entrada && entrada.tick <= target) previo = entrada;
+      }
+    }
     this.terminarSalto();
     if (!chunk) { this.notify(); return false; }
     this.applyChunkBounds(chunk); this.error = null;
     const list = DvrPlayer.ordered(chunk, Number.NEGATIVE_INFINITY, viewport);
+    if (previo && list.length) list.unshift(previo);
     if (!list.length) { // nada en ese punto (podado o fuera de lo grabado): se queda donde estaba
       if (reason === 'seek' || reason === 'step') this.options.onAviso?.('No hay cinta en ese punto.');
       this.notify(); return false;
@@ -1341,6 +1355,31 @@ function uuidV4(): string {
 
 function almacenDelNavegador(): AlmacenLocal | null {
   try { return (globalThis as { localStorage?: AlmacenLocal }).localStorage ?? null; } catch { return null; }
+}
+
+/**
+ * V33 · Última cámara del paisaje en modo cinta, por perfil: `{ x, y, zoom }` (centro en teselas, px/tesela) y, si se
+ * conoce, la instancia del mundo. Al reanudar un marcador el paisaje arranca ahí en vez de centrarse en la persona `S`
+ * del fotograma histórico (que puede estar lejos del foco del presente y costaría una segunda descarga de cámara).
+ */
+export interface CamaraGuardada { x: number; y: number; zoom: number; instanceId?: string }
+const CLAVE_CAMARA = 'carta.cinta.camara';
+
+export function leerCamaraGuardada(perfil: string, almacen: AlmacenLocal | null = almacenDelNavegador()): CamaraGuardada | null {
+  try {
+    const crudo = almacen?.getItem(`${CLAVE_CAMARA}.${perfil}`);
+    const c = crudo ? JSON.parse(crudo) as Partial<CamaraGuardada> | null : null;
+    if (!c || typeof c !== 'object' || !Number.isFinite(c.x) || !Number.isFinite(c.y) || !Number.isFinite(c.zoom) || c.zoom! <= 0) return null;
+    return { x: c.x!, y: c.y!, zoom: c.zoom!, ...(typeof c.instanceId === 'string' && c.instanceId ? { instanceId: c.instanceId } : {}) };
+  } catch { return null; }
+}
+
+export function guardarCamara(perfil: string, camara: CamaraGuardada, almacen: AlmacenLocal | null = almacenDelNavegador()): void {
+  if (![camara.x, camara.y, camara.zoom].every(Number.isFinite) || camara.zoom <= 0) return;
+  try {
+    almacen?.setItem(`${CLAVE_CAMARA}.${perfil}`, JSON.stringify({ x: Math.round(camara.x * 100) / 100, y: Math.round(camara.y * 100) / 100,
+      zoom: Math.round(camara.zoom * 100) / 100, ...(camara.instanceId ? { instanceId: camara.instanceId } : {}) }));
+  } catch { /* sin almacén o lleno: la cámara no se recuerda */ }
 }
 
 /**

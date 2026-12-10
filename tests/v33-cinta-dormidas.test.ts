@@ -3,6 +3,7 @@
  * columnar y cancelación cooperativa de los hilos lectores.
  */
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -358,7 +359,18 @@ test('formato col: el tramo decodificado es el mismo que el JSON clásico, con y
     const col = JSON.parse(lector.chunk({ ...req, formato: 'col' }, CENTINELA)) as ChunkResp;
     assert.ok(!('tiles' in col.baseFrame!) && 'tilesCol' in col.baseFrame!, `la base col no lleva tiles (${JSON.stringify(req)})`);
     assert.ok(col.deltas.every(d => !d.tilesPatch), 'ni las deltas tilesPatch');
-    assert.deepEqual(reproducir(col), reproducir(json), `mismo tramo ${JSON.stringify(req)}`);
+    // V33: con `fmt=col` y n > 1 el tramo arranca en el primer fotograma ≥ t (el JSON clásico, en el fotograma clave del
+    // bloque): cada fotograma ≥ t del JSON existe en el tramo col, idéntico. Se compara fotograma a fotograma y con un
+    // mensaje corto: un `deepEqual` sobre arrays de `WorldView` enormes, al fallar, genera un diff de gigas de memoria.
+    if (req.n > 1) assert.ok(col.t0 >= req.t, `col no envía fotogramas anteriores a t (${JSON.stringify(req)}): t0=${col.t0}`);
+    const deCol = new Map(reproducir(col).map(v => [v.tick, v] as const));
+    const deJson = reproducir(json).filter(v => req.n === 1 || v.tick >= req.t); // n = 1: el último fotograma ≤ t, igual en ambos
+    assert.ok(deJson.length >= 1 && deCol.size >= 1, `hay fotogramas ≥ t (${JSON.stringify(req)})`);
+    assert.equal(Math.min(...deCol.keys()), deJson[0]!.tick, `col arranca en el mismo fotograma que el JSON a partir de ${req.t}`);
+    for (const v of deJson) {
+      const otro = deCol.get(v.tick);
+      assert.ok(otro !== undefined && isDeepStrictEqual(otro, v), `tick ${v.tick} difiere (${JSON.stringify(req)})`);
+    }
   }
   const completa = lector.meta(), ligera = lector.meta({ sinSerie: true });
   assert.ok(completa.serie.length > 0);

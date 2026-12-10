@@ -27,15 +27,17 @@ import { createApp } from '../src/server/app.js';
 import { INDICE_CINTA, teselasDormida } from '../src/server/cinta/catalogo.js';
 import { EscritorCinta } from '../src/server/cinta/escritor.js';
 import { cuantizarTeselaCinta } from '../src/server/cinta/reducir.js';
-import { LectorCinta, type Fondo } from '../src/server/cinta/lector.js';
+import { LectorCinta, TOPE_RESPUESTA, type Fondo } from '../src/server/cinta/lector.js';
 import { LectoresCinta, type PeticionCinta } from '../src/server/cinta/lector-worker.js';
 import { Store } from '../src/server/store.js';
-import { CAMARA_CINTA_MAX, type ChunkResp, type CintaMeta } from '../src/shared/cinta.js';
+import { CAMARA_CINTA_MAX, type ChunkResp, type CintaMeta, type Corte } from '../src/shared/cinta.js';
 import { escalon } from '../src/shared/interruptores.js';
 import { applyClientTapeDelta, decodificarTeselasBase, type TilesColumnar } from '../src/shared/tape-delta.js';
 import { decodeTilesCol, encodeTilesCol } from '../src/shared/tape-tiles-col.js';
 import type { Tile, WorldView } from '../src/shared/types.js';
 import { parseParams } from '../src/world/params.js';
+import { projectMirrorWorld } from '../src/server/sim-worker.js';
+import { createWorld } from '../src/world/index.js';
 
 const PASSWORD = 'v33-integracion-laboratorio';
 const PARAMS = parseParams({ v23: escalon('duenos'), persistencia: { cadaTicks: 200, ventanaEventosTicks: 400 } });
@@ -479,11 +481,24 @@ test('V33 e2e 4: no finitos sin enmascarar, siembra que descarta solo el grupo m
       [{ clave: '-2,5', t: 90, teselas: teselas(-2, 5) }],
     ]);
     assert.equal(nuevas, 2, 'los dos grupos válidos (0,0 y -2,5) se siembran');
+    // Un grupo con `teselas: null` (o una entrada que no es objeto, o un grupo que no es lista) se descarta sin TypeError
+    // y sin abortar a sus vecinos válidos, que se siembran.
+    const malformados = [
+      [{ clave: '5,5', t: 10, teselas: teselas(5, 5) }],
+      [{ clave: '6,5', t: 10, teselas: null }],
+      [null],
+      [{ clave: '8,5', t: 10, teselas: teselas(8, 5) }, null],
+      null,
+      [{ clave: '7,5', t: 10, teselas: teselas(7, 5) }],
+    ] as unknown as Parameters<typeof escritor.sembrarDormidas>[0];
+    assert.doesNotThrow(() => escritor.sembrarDormidas([[]]));
+    assert.equal(escritor.sembrarDormidas(malformados), 2, 'los grupos 5,5 y 7,5 se siembran; los malformados se descartan');
   } finally { console.warn = warn; escritor.close(); }
   const filas = consultaIndice<{ clave: string }>(join(dir, 'cinta', INDICE_CINTA), 'SELECT clave FROM paginas_dormidas ORDER BY clave');
-  assert.deepEqual(filas.map(f => f.clave), ['-2,5', '0,0']);
-  assert.equal(avisos.length, 1, `un solo aviso con el recuento: ${avisos}`);
+  assert.deepEqual(filas.map(f => f.clave), ['-2,5', '0,0', '5,5', '7,5']);
+  assert.equal(avisos.length, 2, `un aviso por siembra con descartes: ${avisos}`);
   assert.match(avisos[0]!, /descartó 3 grupo/);
+  assert.match(avisos[1]!, /descartó 3 grupo/); // `teselas: null`, `[null]` y `[válida, null]`; el grupo `null` ni se mira
 
   // c) Columnas: ida y vuelta exacta tras JSON; una clave con `undefined` explícito se omite como en `JSON.stringify`.
   const conHuecos = [{ x: -3, y: 7, terrain: 'meadow', feature: undefined, moisture: 0.5 }, { x: -2, y: 7, terrain: 'soil', moisture: 0.30000000000000004 }] as unknown as Tile[];
@@ -502,4 +517,95 @@ test('V33 e2e 4: no finitos sin enmascarar, siembra que descarta solo el grupo m
     assert.equal((JSON.parse(r.cuerpo.toString('utf8')) as CintaMeta).version, 3);
   }
   assert.equal((lectores as unknown as { siguiente: number }).siguiente, 2, '0x7ffffffe → 0x7fffffff → 1 → 2');
+});
+
+/* ------------------------------------------------------------------ */
+/* 5 · fmt=col no reenvía fotogramas anteriores a `t`                    */
+/* ------------------------------------------------------------------ */
+
+test('V33 e2e 5: con fmt=col el tramo empieza en el primer fotograma ≥ t (bloques L0 = 16, 288×192, deltas densos) y respeta TOPE_RESPUESTA', { timeout: 300_000 }, async t => {
+  const params = parseParams('motor.hilos=1,persistencia.cadaTicks=200');
+  const plantilla = JSON.parse(JSON.stringify(projectMirrorWorld(createWorld(42, params)))) as WorldView;
+  const AN = 288, AL = 192, PASO = 4, FOTOGRAMAS = 40;
+  const dir = mkdtempSync(join(raizTmp, 'denso-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const escritor = new EscritorCinta({ directorio: join(dir, 'cinta'), fotogramasBloqueL0: 16 });
+  escritor.abrir({ instanciaId: 'denso', epoca: 0, tMundo: 0, motivo: 'reinicio' });
+  // Cada fotograma cambia todas las teselas de la cámara (deltas densas, ≈ 1 MB cada una en columnas).
+  const valor = (x: number, y: number, i: number, k: number): number => ((x * 31 + y * 17 + i * 101 + k * 7) % 100) / 100;
+  const teselasDe = (i: number): Tile[] => {
+    const out: Tile[] = [];
+    for (let y = 0; y < AL; y++) for (let x = 0; x < AN; x++) {
+      out.push({ x, y, terrain: 'meadow', moisture: valor(x, y, i, 1), vegetation: valor(x, y, i, 2), food: valor(x, y, i, 3) } as Tile);
+    }
+    return out;
+  };
+  let seq = 0;
+  for (let i = 0; i < FOTOGRAMAS; i++) {
+    const tick = i * PASO, tiles = teselasDe(i);
+    const vista = JSON.parse(JSON.stringify(plantilla)) as WorldView;
+    Object.assign(vista, { tick, sequence: tick, day: 1, tiles: i === 0 ? tiles : [] });
+    const corte: Corte = { seq: ++seq, epoca: 0, t: tick, vista, tilesCambiadas: i === 0 ? 'todas' : tiles, hitos: [], catalogo: [], hz: 50,
+      serie: { poblacion: vista.people.length, nacimientos: 0, muertes: 0, fauna: 0, estructuras: 0, sustancias: 0, hz: 50 } };
+    escritor.registrar(corte);
+  }
+  escritor.flush();
+  escritor.close();
+
+  const lector = new LectorCinta(join(dir, 'cinta'));
+  t.after(() => lector.close());
+  const cam = { x: 0, y: 0, w: AN, h: AL };
+  const pedir = (tick: number, n: number, formato: 'col' | 'json' = 'col') => {
+    const crudo = lector.chunk({ t: tick, n, nivel: 0, ...cam, formato }, CENTINELA);
+    return { crudo, bytes: Buffer.byteLength(crudo), r: JSON.parse(crudo) as ChunkResp & { baseFrame?: Record<string, unknown> } };
+  };
+  const ticks = (r: ChunkResp): number[] => [...(r.baseFrame ? [r.baseFrame.tick as number] : []), ...r.deltas.map(d => d.tick)];
+
+  // a) Salto a t=32 (el fotograma 8, a media altura del primer bloque de 16) con n=32.
+  const salto = pedir(32, 32);
+  const ts = ticks(salto.r);
+  t.diagnostic(`salto t=32 n=32: ${ts.length} fotogramas [${ts[0]}…${ts.at(-1)}], ${salto.bytes} B`);
+  assert.equal(ts[0], 32, 'la base es el fotograma 32: nada anterior al salto');
+  assert.ok(ts.every(x => x >= 32), 'ningún fotograma < t');
+  assert.ok(ts.length >= 2, `trae fotogramas posteriores al salto (${ts.length})`);
+  assert.ok(salto.bytes <= TOPE_RESPUESTA, `salto: ${salto.bytes} B ≤ ${TOPE_RESPUESTA}`);
+  assert.deepEqual(ts, ts.map((_, i) => 32 + i * PASO), 'fotogramas consecutivos, sin huecos');
+
+  // b) Precarga desde t=33 (cargado = 32, el cliente pide cargado + 1): primer fotograma ≥ 33 = 36, sin arrastrar el 0…32.
+  const precarga = pedir(33, 32);
+  const tp = ticks(precarga.r);
+  t.diagnostic(`precarga t=33 n=32: ${tp.length} fotogramas [${tp[0]}…${tp.at(-1)}], ${precarga.bytes} B`);
+  assert.ok((precarga.r.baseFrame!.tick as number) >= 33 && tp[0] === 36, `baseFrame.tick ≥ desde: ${tp[0]}`);
+  assert.ok(tp.length >= 2, `trae fotogramas útiles (${tp.length})`);
+  assert.ok(precarga.bytes <= TOPE_RESPUESTA, `precarga: ${precarga.bytes} B ≤ ${TOPE_RESPUESTA} (8 MiB)`);
+  assert.ok(precarga.r.hayMas, 'queda cinta por delante');
+  // La base en columnas decodificada es la misma que sirve el camino n=1 en JSON para ese tick.
+  const base = decodificarTeselasBase(precarga.r.baseFrame as unknown as WorldView & { tilesCol?: TilesColumnar });
+  const exacta = pedir(36, 1, 'json').r.baseFrame as unknown as WorldView;
+  assert.deepEqual([...base.tiles].sort((a, b) => a.y - b.y || a.x - b.x), [...exacta.tiles].sort((a, b) => a.y - b.y || a.x - b.x));
+  // c) El formato clásico conserva el fotograma clave (compatibilidad con V23): arranca en el primer fotograma del bloque.
+  const clasico = pedir(33, 32, 'json');
+  assert.equal(clasico.r.baseFrame!.tick, 0, 'fmt=json: la base sigue siendo el fotograma clave del bloque');
+
+  // d) El reproductor aterriza en el último fotograma ≤ t aunque el tramo `col` empiece en el primero ≥ t: t = 34 cae entre
+  // el 32 y el 36 (otro viaje, n = 1) y la cola sigue en el 36 sin reenviar nada anterior.
+  const cliente = clienteDeCinta();
+  const peticiones: { t: number; n: number }[] = [];
+  const jugador = new DvrPlayer({ metaPollMs: 0, fetchMeta: async () => lector.meta(), viewportInicial: { x: 0, y: 0, width: AN, height: AL },
+    fetchChunk: async ({ signal: _s, ...req }) => { peticiones.push({ t: req.t, n: req.n }); return JSON.parse(lector.chunk(req, CENTINELA)) as ChunkResp; },
+    onFrame: cliente.onFrame });
+  t.after(() => jugador.stop());
+  assert.equal(await jugador.start(), true);
+  jugador.setPlaying(false);
+  peticiones.length = 0;
+  await jugador.seek(34);
+  assert.equal(cliente.fotogramas.at(-1)!.frame.tick, 32, 'aterriza en el último fotograma ≤ 34');
+  assert.deepEqual(peticiones.slice(0, 2).map(p => p.t), [34, 34], 'un tramo (n > 1) y el aterrizaje exacto (n = 1); lo demás es precarga');
+  assert.ok(peticiones[0]!.n > 1 && peticiones[1]!.n === 1);
+  await jugador.step(1);
+  assert.equal(cliente.fotogramas.at(-1)!.frame.tick, 36, 'el siguiente paso es el fotograma 36 del tramo');
+  peticiones.length = 0;
+  await jugador.seek(36); // justo en un fotograma: sin viaje extra
+  assert.equal(cliente.fotogramas.at(-1)!.frame.tick, 36);
+  assert.ok(peticiones[0]!.n > 1 && peticiones.every(p => p.t !== 36 || p.n > 1), 'sobre un fotograma basta un viaje (sin aterrizaje n = 1)');
 });

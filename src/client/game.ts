@@ -10,14 +10,14 @@ import type { WorldMapResponse, WorldDirectoryResponse, DivineWhisper, DivineWhi
 import type { AnimalView, ChronicleEvent, Gesture, Order, PersonDetail, PersonView, TechnologyRecipe, Tile, Viewport, WorldView } from '../shared/types.js';
 import { validWorldInstanceId } from '../shared/world-instance.js';
 import { Connection, type ConnectionStatus } from './connection.js';
-import { Landscape, computeTapeRequestWindow, type Selection, type VinculoMapa } from './landscape.js';
+import { Landscape, MAX_ZOOM, computeTapeRequestWindow, type Selection, type VinculoMapa } from './landscape.js';
 import { footprintCells } from './structure-art.js';
 import { ClientTileCache } from './tile-cache.js';
 import { actions, phases, terrains, biomes, deathCauses, icon, esc, number, percentage } from './ui-catalog.js';
 import { aPaleta, rgbDeEntero } from './terrain-field.js';
 import { meter, deathHistory, animalSilhouette, blueprintCard, personBlueprint, structureCard, structureName, resourceQuantity, inheritedAndLearned, destinationLink, faunaFicha, materiaTeselaFicha, lotesFicha, lotesDeCelda, fichaMateriales, necesidadesPersona, necesidadesAnimal, lineaNivel, formulaDe, datoAusente } from './inspector-view.js';
 import { applyObserverOnly, OBSERVER_NOTE, worldShell } from './world-shell.js';
-import { DvrPlayer, PerfilCinta, crearRedCinta, leerEscenaArchivo, ventanaArranqueQueCubre, ventanaInicialCinta, type DvrFrameInfo, type DvrState } from './dvr-player.js';
+import { DvrPlayer, PerfilCinta, crearRedCinta, guardarCamara, leerCamaraGuardada, leerEscenaArchivo, type CamaraGuardada, type DvrFrameInfo, type DvrState } from './dvr-player.js';
 import { DetalleCinta, personaDeDetalleExactoParaContexto, personaYaCompleta, sePuedePedir, type ContextoDetalle } from './detalle-cinta.js';
 import { mountDvrBar, type DvrBarController } from './dvr-bar.js';
 import { telemetryKpis, viewportCensusText, renderLifeTelemetry, renderLandTelemetry, renderCommunityTelemetry, renderPersonTelemetry, renderAnimalTelemetry, renderTileTelemetry, renderChemistryTelemetry, luzMundo, datosGrafo, grafoComunidades, histogramaTamanos, type GrafoDibujado, type HudNav } from './telemetry-hud.js';
@@ -74,6 +74,12 @@ let dvrRaf = 0;
 let tapeRetry: ReturnType<typeof setTimeout> | null = null;
 let tapeStartup: 'idle' | 'loading' | 'unavailable' = 'idle';
 let tapeViewport: Viewport | null = null;
+/** V33: perfil de cinta activo, la cámara con la que arrancó el paisaje y lo último que se guardó (sin repetir escrituras). */
+let perfilCinta: PerfilCinta | null = null;
+let camaraRestaurada: CamaraGuardada | null = null;
+let ultimaCamaraGuardada = '';
+let ultimaCamaraEn = -Infinity;
+let camaraLista = false; // el paisaje ya se hidrató con un fotograma de la cinta: su cámara vale la pena recordarla
 let lastTapeHudAt = 0;
 /** V21: el servidor sólo deja observar (sin órdenes ni gestos): la UI de dirección e intervención no existe. */
 let observerOnly = false;
@@ -274,6 +280,7 @@ function enterWorld(flags: SessionFlags = {}): void {
     tapeViewport = viewport;
     connection?.setViewport(viewport);
     dvr?.setViewport(viewport);
+    recordarCamaraDeCinta();
   }, () => { following = false; renderControls(); }, { modo });
   landscape.setTileCache(tileCache);
   // T036(a): en observador el mundo llega cada 5 s (el servidor acota a 1000 ms) y el terreno se
@@ -307,6 +314,19 @@ function refrescarAmbitoTemporal(): void {
   renderInspector(); renderStatus();
 }
 
+/** V33: recuerda la cámara del paisaje en cinta, como mucho cada 2 s y solo si cambió (`ya`: al salir, sin esperar). Antes
+ * de que el primer fotograma hidrate el paisaje su cámara no es la del usuario y no se guarda. */
+function recordarCamaraDeCinta(ya = false): void {
+  if (!camaraLista || !perfilCinta || !dvr || !landscape || sessionFlags.archiveMode) return;
+  const ahora = performance.now();
+  if (!ya && ahora - ultimaCamaraEn < 2000) return;
+  ultimaCamaraEn = ahora;
+  const c = landscape.getCamera(), firma = `${c.x.toFixed(1)},${c.y.toFixed(1)},${c.zoom.toFixed(1)}`;
+  if (firma === ultimaCamaraGuardada) return;
+  ultimaCamaraGuardada = firma;
+  guardarCamara(perfilCinta.perfil, { ...c, ...(world?.instanceId ? { instanceId: world.instanceId } : {}) });
+}
+
 function receiveTapeFrame(frame: WorldView, info: DvrFrameInfo): void {
   const now = performance.now();
   const corte = info.discontinuity || info.reason === 'start';
@@ -334,6 +354,12 @@ function receiveTapeFrame(frame: WorldView, info: DvrFrameInfo): void {
     acumularCronica(frame.events);
   }
   if (info.presente) registrarVisitaPresente(frame);
+  if (!camaraLista) {
+    camaraLista = true;
+    // Otra instancia del mundo: la cámara guardada apunta a un mapa que ya no es este; se encuadra a la persona S.
+    if (camaraRestaurada?.instanceId && frame.instanceId && camaraRestaurada.instanceId !== frame.instanceId) landscape?.fit();
+  }
+  recordarCamaraDeCinta();
   refrescarDetalleCinta();
   if (desplazamiento && dvr && !dvr.tramo && dvr.modoReloj !== 'borde-vivo'
     && selected.kind === 'person' && selected.id === personaInspeccionada
@@ -367,13 +393,21 @@ function startTape(retryOnFailure = false): void {
     if (inicio?.marcadores) perfil.fijarIniciales(inicio.marcadores);
     else if (perfil.esNuevo) perfil.fijarIniciales([]); // perfil estrenado: el servidor no puede tener nada suyo
   }
-  // V33: la cámara de arranque cubre la ventana que el paisaje pedirá al hidratarse (mismo cálculo, zoom inicial y foco
-  // en el centro de la tesela, como `fitWorld`): su primer informe cae dentro y no provoca un refresco inmediato.
-  const pantalla = { ancho: window.innerWidth, alto: window.innerHeight };
-  const zoomInicial = Math.max(graphicsSettings.minZoom, pantalla.ancho < 600 ? 24 : 32);
+  // V33: la cámara de arranque es EXACTAMENTE la ventana que el paisaje pedirá al hidratarse (`computeTapeRequestWindow`),
+  // para que su primer informe sea la misma y no cueste otro viaje. Esa cámara es la guardada del perfil o, si no hay, el
+  // foco del presente: el paisaje arranca en ella (`setInitialCamera`) en vez de centrarse en la persona `S` del primer
+  // fotograma. Al reanudar un marcador esa `S` histórica puede estar lejos del foco y centrarse en ella pediría otra
+  // cámara (y otra precarga); sin foco ni cámara guardada, el encuadre es el de siempre.
+  const lienzo = document.getElementById('landscape');
+  const pantalla = { ancho: lienzo?.clientWidth || window.innerWidth, alto: lienzo?.clientHeight || window.innerHeight };
+  const camaraGuardada = perfil ? leerCamaraGuardada(perfil.perfil) : null;
+  perfilCinta = perfil; camaraRestaurada = camaraGuardada; ultimaCamaraGuardada = ''; ultimaCamaraEn = -Infinity;
   const focoInicial = inicio?.foco ?? null;
-  const viewportInicial = ventanaArranqueQueCubre(ventanaInicialCinta(pantalla, focoInicial, zoomInicial),
-    computeTapeRequestWindow((focoInicial?.x ?? 0) + 0.5, (focoInicial?.y ?? 0) + 0.5, pantalla.ancho, pantalla.alto, zoomInicial));
+  const zoomBase = Math.max(graphicsSettings.minZoom, pantalla.ancho < 600 ? 24 : 32);
+  const camaraInicial = camaraGuardada ? { x: camaraGuardada.x, y: camaraGuardada.y, zoom: Math.min(MAX_ZOOM, Math.max(graphicsSettings.minZoom, camaraGuardada.zoom)) }
+    : { x: (focoInicial?.x ?? 0) + 0.5, y: (focoInicial?.y ?? 0) + 0.5, zoom: zoomBase };
+  landscape?.setInitialCamera(camaraGuardada || focoInicial ? camaraInicial : null);
+  const viewportInicial = computeTapeRequestWindow(camaraInicial.x, camaraInicial.y, pantalla.ancho, pantalla.alto, camaraInicial.zoom);
   const player: DvrPlayer = new DvrPlayer({
     ...(inicio?.meta ? { metaInicial: inicio.meta } : {}),
     viewportInicial,
@@ -428,6 +462,7 @@ function startTape(retryOnFailure = false): void {
 
 function stopTape(): void {
   ambitoHistorico = false;
+  perfilCinta = null; camaraRestaurada = null; camaraLista = false; landscape?.setInitialCamera(null);
   if (tapeRetry !== null) clearTimeout(tapeRetry);
   tapeRetry = null;
   tapeStartup = 'idle';
@@ -1569,11 +1604,11 @@ function renderStatsContent(tecnica: string | null): void {
 }
 document.addEventListener('keydown', tapeShortcut); // una sola vez: `wire()` corre en cada entrada al mundo
 window.addEventListener('pagehide', saveVisit);
-window.addEventListener('pagehide', () => { dvr?.setPaginaVisible(false); dvr?.guardarAlSalir(); });
+window.addEventListener('pagehide', () => { dvr?.setPaginaVisible(false); dvr?.guardarAlSalir(); recordarCamaraDeCinta(true); });
 document.addEventListener('visibilitychange', () => {
   dvr?.setPaginaVisible(!document.hidden);
   soundscape.setHidden(document.hidden);
-  if (document.hidden) saveVisit();
+  if (document.hidden) { saveVisit(); recordarCamaraDeCinta(true); }
   else if (uiSession) {
     void refreshMap();
     void refreshSalud();

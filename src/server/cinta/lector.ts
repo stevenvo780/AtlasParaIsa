@@ -865,7 +865,7 @@ export class LectorCinta {
         const cambio = this.cambioNivel(e, nivel, iv, desde, niveles, todo);
         const hasta = Math.min(fin, cambio), { bloques } = this.pista(e.id, nivel);
         const i = Math.max(iv.i0, ultimoHasta(bloques, desde, b => b.t0));
-        const tramo = this.tramo(e, nivel, i, iv.i1, desde, { clave: true, n, hasta, camara, fondo: fondoDe(nivel, fondo), col, cancelado });
+        const tramo = this.tramo(e, nivel, i, iv.i1, desde, { clave: !col, n, hasta, camara, fondo: fondoDe(nivel, fondo), col, cancelado });
         if (!tramo.contados) {
           if (hasta === Infinity || hasta <= t) return vacio(t, e.id);
           t = hasta;

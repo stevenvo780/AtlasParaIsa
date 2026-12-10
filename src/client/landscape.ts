@@ -125,7 +125,7 @@ const CHUNK_ART_TILES = 8;
  * expulsaba trozos aún visibles (lienzos de 0×0) y el bucle de dibujo moría al alejar. */
 const TERRAIN_CACHE_LIMIT = 1100;
 const SPRITE_CACHE_LIMIT = 320; // At most 1.875 MiB of 32 × 48 RGBA sprites.
-const MAX_ZOOM = 84;
+export const MAX_ZOOM = 84;
 /** Radio de acierto al tocar una persona, en tiles. */
 const PERSON_HIT = 0.65;
 const FOCUS_MS = 380;
@@ -1521,7 +1521,7 @@ export class Landscape {
   }
 
   /** Extra pequeño: permite que la barra lateral resalte a quien se elige en una tarjeta. */
-  fit(): void { this.fitWorld(); }
+  fit(): void { this.initialCamera = null; this.fitWorld(); }
 
   /** M3: última posición conocida de S (en cuadro, o la que trajo su ficha a demanda). `fit()` y la tecla
    * Inicio vuelven a ella aunque S no esté en `people`, que llega recortado a la cámara. */
@@ -2556,9 +2556,27 @@ export class Landscape {
     this.minZoom = this.graphicsSettings.minZoom;
   }
 
+  /** V33: cámara con la que arranca el paisaje en cinta (la última del perfil): `fitWorld` la usa una vez, en vez de centrar
+   * en la persona `S` del primer fotograma, que en un marcador histórico puede estar lejos y pediría otra cámara. */
+  private initialCamera: Camera | null = null;
+  setInitialCamera(camera: Camera | null): void {
+    this.initialCamera = camera && Number.isFinite(camera.x) && Number.isFinite(camera.y) && Number.isFinite(camera.zoom) && camera.zoom > 0
+      ? { x: camera.x, y: camera.y, zoom: camera.zoom } : null;
+  }
+  /** Cámara actual (centro en teselas y px/tesela), para recordarla entre visitas. */
+  getCamera(): Camera { return { x: this.cam.x, y: this.cam.y, zoom: this.cam.zoom }; }
+
   /** Encuadre inicial: llena el panel y, aun así, cabe la isla entera. */
   private fitWorld(): void {
     this.recomputeMinZoom();
+    const previa = this.initialCamera;
+    this.initialCamera = null;
+    if (previa) {
+      this.cam.zoom = clamp(previa.zoom, this.minZoom, MAX_ZOOM);
+      this.cam.x = previa.x; this.cam.y = previa.y;
+      this.clampCamera();
+      return;
+    }
     this.cam.zoom = Math.max(this.minZoom, this.cssW < 600 ? 24 : 32);
     const person = this.curr?.people.find(p => p.role === 'S') ?? this.home;
     this.cam.x = person ? person.x + 0.5 : this.originX + this.worldW / 2;

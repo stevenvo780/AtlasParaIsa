@@ -48,6 +48,7 @@ function motivoGrupoDormidoInvalido(grupo: readonly PaginaDormida[], tMundo: num
   const clave = grupo[0]?.clave;
   if (typeof clave !== 'string' || !CLAVE_CHUNK.test(clave)) return `clave inválida ${String(clave)}`;
   for (const p of grupo) {
+    if (p === null || typeof p !== 'object') return `página inválida en el grupo ${clave}`;
     if (p.clave !== clave) return `claves mezcladas en el grupo ${clave}`;
     if (!Number.isSafeInteger(p.t) || p.t < 0 || p.t > tMundo) return `${clave}@${p.t} fuera de [0, ${tMundo}]`;
     if (!Array.isArray(p.teselas)) return `${clave}@${p.t} sin teselas`;

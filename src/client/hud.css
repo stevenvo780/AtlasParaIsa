@@ -42,7 +42,7 @@
 #game .hud-band .hud-kpi:hover { background: #ebe7d6; }
 #game .hud-band .hud-kpi > span { font-size: 9px; letter-spacing: .3px; color: var(--hud-suave); }
 #game .hud-band .hud-kpi > strong { margin-top: 2px; font-size: 12px; font-weight: 650; color: var(--hud-tinta); font-variant-numeric: tabular-nums; }
-#game .hud-band .hud-kpi small, #game .hud-band [data-hud-nav="performance"] { display: none; }
+#game .hud-band .hud-kpi small { display: none; }
 #game .salud-indicador { grid-area: salud; position: static; display: flex; align-items: center; gap: 4px; padding: 0 6px; }
 #game .salud-indicador .salud-luz, #game .salud-indicador .salud-chip { position: static; min-height: 34px; box-shadow: none; }
 #game .salud-indicador .salud-luz { padding: 2px 10px 2px 8px; }
@@ -211,3 +211,158 @@
 #game #heat-legend .sustancias-leyenda small { flex-basis: 100%; font-size: 10px; color: var(--hud-suave); }
 #game #heat-legend .sustancia-chip { background: #2d4a3b; }
 #game #map-loading { background: radial-gradient(ellipse at 50% 45%, #4a5340, #3b4233 70%); color: #efe6cf; }
+
+/* ═══ V34 — Modo Consola entre barras ═══════════════════════════════════════════════════════════════════
+ * En escritorio (> 760 px) una consola maximizada ocupa la fila 2 a todo el ancho (`grid-column: 1 / -1`), entre la barra
+ * superior (reloj, KPIs, luces) y la cinta + cuaderno de abajo, que siguen a la vista y operables. El lienzo NUNCA se oculta:
+ * el paisaje, la cinta y la caché siguen vivos debajo. El estado inicial es siempre `dock` (nada se recuerda entre visitas).
+ * `Notebook` pone `.consola-max` en `#game` y `.is-consola-active` en la ventana de arriba; `PanelManager` le quita los
+ * estilos en línea y la marca `.panel-maximized`.
+ *
+ * Contrato de maquetación (para las tarjetas de Mundo): `#stats-content[data-stats-tab="<pestaña>"]` en modo consola.
+ *   · performance  → rejilla de 3 columnas (≥ 1200 px; 2 en 900–1199; 1 por debajo). Cada hijo directo de `#stats-content`
+ *                    ocupa una columna; ocupan toda la fila `.consola-ancho`, `.stats-scope`, `.stats-note`, `.stats-empty`
+ *                    y los `h3.detail-subtitle`; `.consola-doble` ocupa dos. `#mundo-deep-stats` se disuelve (`display: contents`).
+ *                    `#panel-salud` (fuera del área que se desplaza) se mantiene como franja de ancho completo sobre las columnas.
+ *   · life         → `.stats-grid` (tarjetas KPI) en 4 columnas y `.stats-chart-grid` / `.stats-two-columns` en paralelo.
+ *   · materia      → `.materia-panel` en 2 columnas; `[data-materia-tabla]` y la cabecera ocupan toda la fila (sin scroll horizontal).
+ *   · communities  → grafo `[data-grafo]` ampliado, `.community-card` en rejilla auto-fill y el resto a toda la fila.
+ *   · `#inhabitant-card[data-columnas="3"]` → Ahora | Equipo | Historia a la vez.
+ * ═══════════════════════════════════════════════════════════════════════════════════════════════════════════ */
+/* Cabecera de cada consola: Ver en el mapa + Maximizar / Restaurar (solo escritorio). */
+#game .consola-acciones { display: inline-flex; align-items: center; gap: 6px; margin: -7px 6px 0 auto; flex: 0 0 auto; }
+#game .consola-max-toggle, #game .consola-ver-mapa { display: inline-flex; align-items: center; gap: 6px; width: auto; min-height: 44px; padding: 0 10px; margin: 0; border: 1px solid #d5dcc6; border-radius: 8px; background: #f6f7ec; color: #4c6342; font-size: 12px; font-weight: 600; }
+#game .consola-max-toggle svg, #game .consola-ver-mapa svg { width: 17px; height: 17px; flex: 0 0 auto; }
+/* En dock el botón es solo el icono (el título y el aria-label dicen «Maximizar (F)»): la cabecera queda como estaba. */
+#game .consola-max-toggle { width: 44px; padding: 0; justify-content: center; }
+#game .consola-max-label { display: none; }
+#game.consola-max .consola-max-toggle { width: auto; padding: 0 12px; }
+#game.consola-max .consola-max-label { display: inline; }
+#game .consola-max-toggle[aria-pressed="true"] { background: #294a3a; border-color: #294a3a; color: #fffbe9; }
+#game .consola-ver-mapa { display: none; }
+#game.consola-max .consola-ver-mapa { display: inline-flex; }
+#game .chronicle-dialog > .consola-acciones { position: absolute; top: 12px; right: 52px; margin: 0; }
+/* Segunda fila de la cabecera: salta entre consolas sin salir del modo. */
+#game .consola-barra { display: none; }
+#game.consola-max .is-consola-active > .consola-barra { display: flex; flex: 0 0 auto; gap: 4px; margin: 0 0 12px; padding: 4px; border: 1px solid #d9e2c9; border-radius: 10px; background: #e8eddc; overflow-x: auto; scrollbar-width: none; }
+#game .consola-barra button { flex: 0 0 auto; min-width: 44px; min-height: 44px; padding: 0 16px; border-radius: 7px; font-size: 13px; color: #56684e; white-space: nowrap; }
+#game .consola-barra button:hover { background: #f7f8eb; }
+#game .consola-barra button[aria-current="page"] { background: #fdfcf0; color: #294638; font-weight: 650; box-shadow: 0 1px 5px #32462a24; }
+/* Banda Historia / Presente: la de Historia siempre; la de Presente, solo como contexto de la consola maximizada. */
+#game .modo-banda { display: none; flex: 0 0 auto; margin: 0 0 10px; padding: 7px 12px; border-radius: 7px; font-size: 12px; line-height: 1.4; }
+#game .modo-banda[data-modo="historia"] { display: block; background: #f3e6c4; border-left: 3px solid #b0823e; color: #5d4417; font-weight: 600; }
+#game.consola-max .is-consola-active > .modo-banda[data-modo="presente"] { display: block; background: none; padding: 0 2px; color: var(--hud-suave); font-size: 11px; }
+/* Chips de ancla al tope de las pestañas largas. */
+#game .anclas-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 0 0 auto; margin: 0 0 10px; }
+#game .anclas-chips::before { content: "Ir a"; font-size: 10px; letter-spacing: .6px; text-transform: uppercase; color: var(--hud-suave); }
+#game .anclas-chips button { min-height: 32px; padding: 0 12px; border: 1px solid #d5dcc6; border-radius: 999px; background: #f6f7ec; color: #4c6342; font-size: 12px; }
+#game .anclas-chips button:hover { background: #e9eeda; border-color: #adbe94; }
+#game [data-ancla-destacada] { outline: 2px solid #a26926; outline-offset: 3px; border-radius: 6px; }
+@media (prefers-reduced-motion: no-preference) { #game [data-ancla-destacada] { transition: outline-color .4s; } }
+/* Atajos (diálogo ligero). */
+.atajos-dialog { width: min(520px, calc(100vw - 32px)); padding: 34px 32px 28px; }
+.atajos-dialog h2 { margin: 6px 0 14px; font-size: 30px; }
+.atajos-lista { display: grid; gap: 4px; margin: 0; }
+.atajos-lista > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 14px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid #e0e4d5; }
+.atajos-lista dt, .atajos-lista dd { margin: 0; }
+.atajos-lista dd { font-size: 13px; line-height: 1.5; color: #4c5f45; }
+.atajos-lista kbd { display: inline-block; min-width: 26px; padding: 2px 7px; border: 1px solid #c9d1b6; border-bottom-width: 2px; border-radius: 5px; background: #f6f7ec; font: 600 12px/1.4 inherit; text-align: center; color: #294638; }
+
+@media (min-width: 761px) {
+  /* Una consola maximizada: las demás ventanas esperan sin cerrarse; el minimapa se oculta mientras dure el modo. */
+  #game.consola-max > .hud-dock { display: contents; }
+  #game.consola-max .hud-dock > .game-drawer:not(.is-consola-active), #game.consola-max > .chronicle-dialog:not(.is-consola-active) { display: none; }
+  #game.consola-max #world-minimap { display: none; }
+  #game.consola-max .game-message-stack { z-index: 28; }
+  #game.consola-max #layers-popover { z-index: 29; }
+  #game.consola-max .hud-dock > :is(.game-drawer, #stats-drawer, #inspector-drawer).is-consola-active,
+  #game.consola-max > .chronicle-dialog.is-consola-active {
+    position: relative; inset: auto; transform: none; z-index: 27; pointer-events: auto; display: flex; flex-direction: column;
+    grid-row: 2; grid-column: 1 / -1; align-self: stretch; justify-self: stretch;
+    flex: none; width: auto; min-width: 0; max-width: none; height: auto; min-height: 0; max-height: none; margin: 0; padding: 18px 24px 16px; overflow: hidden;
+  }
+  #game.consola-max .is-consola-active > header { margin-bottom: 12px; padding-bottom: 12px; }
+  #game.consola-max .is-consola-active h2 { font-size: 26px; }
+  /* Las ventanas que no tienen un área propia que se desplace lo hacen enteras, con una lectura centrada. */
+  #game.consola-max :is(#whisper-drawer, #settings-drawer).is-consola-active { overflow: auto; }
+  #game.consola-max :is(#whisper-drawer, #settings-drawer).is-consola-active > :not(header):not(.consola-barra):not(.modo-banda) { width: 100%; max-width: 980px; margin-left: auto; margin-right: auto; }
+  #game.consola-max #settings-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); gap: 6px 36px; align-content: start; }
+  #game.consola-max #settings-body > :is(.settings-header, header, h3, p, .preset-pills) { grid-column: 1 / -1; }
+
+  /* ── Vidas: búsqueda y filtros fijos arriba, lista en 2 columnas ── */
+  #game.consola-max #population-drawer.is-consola-active > :is(.vidas-si-bar, .population-tabs, .search-label, #species-filter-label, #tame-filter-label, #species-legend) { flex: 0 0 auto; }
+  #game.consola-max #population-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 18px; align-content: start; margin: 12px -6px 0; padding-bottom: 8px; }
+  #game.consola-max #population-list > :not(.population-person) { grid-column: 1 / -1; }
+  #game.consola-max #population-drawer .search-label { max-width: 520px; }
+
+  /* ── Mundo: pestañas y anclas fijas, el contenido se reparte en columnas ── */
+  #game.consola-max #stats-drawer.is-consola-active > :is(.stats-tabs, .anclas-chips, #panel-salud) { flex: 0 0 auto; }
+  #game.consola-max #stats-content { display: block; padding-right: 8px; }
+  #game.consola-max #mundo-deep-stats { display: contents; }
+  /* Vida: tarjetas KPI en 4 columnas y las gráficas, en paralelo. */
+  #game.consola-max #stats-content[data-stats-tab="life"] .stats-grid, #game.consola-max #stats-content[data-stats-tab="life"] .telemetry-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #game.consola-max #stats-content[data-stats-tab="life"] :is(.stats-chart-grid, .stats-two-columns) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  /* Paisaje y Oficios: lo mismo con menos columnas. */
+  #game.consola-max #stats-content:is([data-stats-tab="land"], [data-stats-tab="technology"]) .stats-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #game.consola-max #stats-content:is([data-stats-tab="land"], [data-stats-tab="technology"]) :is(.stats-chart-grid, .stats-two-columns) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Materia: la tabla completa a ancho completo (sin scroll horizontal) y el reparto junto al ciclo. */
+  #game.consola-max #stats-content[data-stats-tab="materia"] .materia-panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 32px; align-items: start; }
+  #game.consola-max #stats-content[data-stats-tab="materia"] .materia-panel > :is(.stats-section-heading, .materia-luz, [data-materia-tabla], [data-materia-cuentas], [data-materia-sustancias], [data-ultimas-reacciones], .stats-note, .stats-empty) { grid-column: 1 / -1; }
+  #game.consola-max #stats-content[data-stats-tab="materia"] .materia-tabla { overflow-x: visible; }
+  #game.consola-max #stats-content[data-stats-tab="materia"] .materia-tabla table { width: 100%; font-size: 12px; }
+  #game.consola-max #stats-content[data-stats-tab="materia"] .materia-tabla :is(th, td) { padding: 7px 10px; }
+  #game.consola-max #stats-content[data-stats-tab="materia"] .materia-sustancias { columns: 2; column-gap: 32px; }
+  #game.consola-max #stats-content[data-stats-tab="materia"] .materia-sustancias li { break-inside: avoid; }
+  /* Comunidades: el grafo SVG ampliado, las tarjetas en rejilla y la cultura debajo. */
+  #game.consola-max #stats-content[data-stats-tab="communities"] { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); grid-auto-flow: row dense; gap: 0 20px; align-content: start; }
+  #game.consola-max #stats-content[data-stats-tab="communities"] > :not(.community-card) { grid-column: 1 / -1; }
+  #game.consola-max #stats-content[data-stats-tab="communities"] .community-card { margin-top: 0; align-self: start; }
+  #game.consola-max #stats-content[data-stats-tab="communities"] [data-grafo] svg { display: block; width: 100%; height: auto; min-height: 420px; max-height: 62dvh; }
+  /* Rendimiento: 3 columnas en escritorio ancho, 2 en 900–1199 px, 1 por debajo. */
+  #game.consola-max #stats-content[data-stats-tab="performance"] { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: row dense; gap: 0 22px; align-content: start; }
+  #game.consola-max #stats-content[data-stats-tab="performance"] > :is(.stats-scope, .stats-note, .stats-empty, h3.detail-subtitle, .consola-ancho) { grid-column: 1 / -1; }
+  #game.consola-max #stats-content[data-stats-tab="performance"] > .consola-doble { grid-column: span 2; }
+  #game.consola-max #stats-content[data-stats-tab="performance"] > .stats-section { margin-top: 12px; min-width: 0; }
+  #game.consola-max #panel-salud { margin: 0 0 6px; }
+  #game.consola-max #panel-salud [data-panel-salud] { margin-top: 0; }
+  #game.consola-max #panel-salud .stats-facts { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 18px; }
+
+  /* ── Inspector: Ahora | Equipo | Historia a la vez ── */
+  #game.consola-max #inspector-drawer.is-consola-active #inspector-tabs { display: none; }
+  #game.consola-max #inspector-drawer.is-consola-active > :is(#person-primary, .anclas-chips, #person-controls) { flex: 0 0 auto; }
+  #game.consola-max #inhabitant-card[data-columnas="3"] { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 32px; align-content: start; align-items: start; }
+  #game.consola-max #inhabitant-card[data-columnas="3"] > [role="tabpanel"] { min-width: 0; padding-top: 4px; }
+  #game.consola-max #inhabitant-card[data-columnas="3"] > :not([role="tabpanel"]) { grid-column: 1 / -1; }
+  #game.consola-max #inhabitant-card[data-columnas="3"] > [role="tabpanel"] + [role="tabpanel"] { border-left: 1px solid var(--line); padding-left: 24px; }
+
+  /* ── Crónica: filtros fijos y una columna de lectura cómoda ── */
+  #game.consola-max > .chronicle-dialog.is-consola-active { background: var(--paper); border: 1px solid #e1dfcb; border-radius: 12px; box-shadow: 0 10px 34px #16292040; color: var(--ink); }
+  #game.consola-max > .chronicle-dialog.is-consola-active > :is(.eyebrow, h2, .journal-intro) { display: none; }
+  #game.consola-max > .chronicle-dialog.is-consola-active > .dialog-close { top: 18px; right: 18px; }
+  #game.consola-max > .chronicle-dialog.is-consola-active > .consola-acciones { top: 18px; right: 66px; }
+  #game.consola-max > .chronicle-dialog.is-consola-active > .consola-barra { margin-right: 220px; }
+  #game.consola-max > .chronicle-dialog.is-consola-active > :is(.journal-filters, .journal-note) { flex: 0 0 auto; width: 100%; max-width: 900px; margin-left: auto; margin-right: auto; }
+  #game.consola-max > .chronicle-dialog.is-consola-active > #journal-events { flex: 1 1 auto; min-height: 0; overflow: auto; width: 100%; max-width: 900px; margin: 0 auto; padding: 0 12px 20px; overscroll-behavior: contain; scrollbar-width: thin; }
+  #game.consola-max > .chronicle-dialog.is-consola-active .chronicle-event > p { font-size: 16px; line-height: 1.65; }
+}
+@media (min-width: 761px) and (max-width: 1199px) {
+  #game.consola-max #stats-content[data-stats-tab="life"] .stats-grid, #game.consola-max #stats-content[data-stats-tab="life"] .telemetry-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #game.consola-max #stats-content[data-stats-tab="life"] :is(.stats-chart-grid, .stats-two-columns) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #game.consola-max #inhabitant-card[data-columnas="3"] { gap: 0 20px; }
+}
+@media (min-width: 900px) {
+  #game.consola-max #stats-content[data-stats-tab="performance"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1200px) {
+  #game.consola-max #stats-content[data-stats-tab="performance"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 761px) and (max-width: 900px) {
+  #game.consola-max #inhabitant-card[data-columnas="3"] { grid-template-columns: minmax(0, 1fr); }
+  #game.consola-max #inhabitant-card[data-columnas="3"] > [role="tabpanel"] + [role="tabpanel"] { border-left: 0; padding-left: 0; }
+  #game.consola-max #population-list { grid-template-columns: minmax(0, 1fr); }
+}
+/* Móvil: sin modo consola (la hoja ya ocupa casi toda la pantalla). Ni botón, ni pestañas, ni «Ver en el mapa». */
+@media (max-width: 760px) {
+  #game .consola-acciones, #game .consola-barra, #game .consola-ver-mapa, #game #shortcuts-button { display: none !important; }
+  #game .anclas-chips { margin-bottom: 8px; }
+}

@@ -20,6 +20,11 @@ export const icon = { ...icons,
   /** M2: modo ligero (pluma), distinto del icono de capas de Explorar. */
   light: svg('<path d="M20 4C11 4 6 9 5 19"/><path d="M20 4c0 8-5 13-12 13"/><path d="M9 15l5-5"/>'),
   logout: svg('<path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4M6 12h10"/>'),
+  /** V34: Modo Consola: esquinas hacia fuera (maximizar) y hacia dentro (restaurar), y el «?» de los atajos. */
+  maximize: svg('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+  minimize: svg('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>'),
+  help: svg('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8M12 17h.01"/>'),
+  map: svg('<path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2V6Zm6-2v14m6-12v14"/>'),
 };
 export const actions: Record<PersonView['action'], string> = { explore: 'Explorando', eat: 'Buscando alimento', forage: 'Cosechando alimento', drink: 'Buscando agua', hunt: 'Cazando', rest: 'Descansando', approach: 'Acercándose', accompany: 'Acompañando', retreat: 'Buscando espacio', share: 'Compartiendo', gather: 'Recolectando', farm: 'Cultivando', build: 'Construyendo', cooperate: 'Cooperando', invent: 'Investigando un proyecto', repair: 'Reparando', research: 'Probando materiales', craft: 'Fabricando un producto' };
 export const phases = { dawn: 'Amanecer', day: 'Día', dusk: 'Atardecer', night: 'Noche' };

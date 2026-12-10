@@ -1387,10 +1387,15 @@ export class Landscape {
     this.destination = position ? { x: position.x, y: position.y, id: personId, bornAt: performance.now() } : null;
   }
 
-  /** Centra la cámara en una coordenada del mundo (en tiles). */
-  focus(x: number, y: number): void {
+  /**
+   * Centra la cámara en una coordenada del mundo (en tiles). `offsetX` (V34, px de pantalla, por defecto 0) desplaza el
+   * encuadre para que el objetivo quede en el centro del área visible y no del lienzo entero (un cajón abierto tapa parte).
+   * Con 0 la cuenta es exactamente la de siempre.
+   */
+  focus(x: number, y: number, offsetX = 0): void {
     if (this.destroyed) return;
-    const tx = clamp(x + 0.5, -9_999_950, 9_999_950);
+    const corrimiento = offsetX !== 0 && Number.isFinite(offsetX) ? offsetX / this.cam.zoom : 0;
+    const tx = clamp(corrimiento === 0 ? x + 0.5 : x + 0.5 - corrimiento, -9_999_950, 9_999_950);
     const ty = clamp(y + 0.5, -9_999_950, 9_999_950);
     if (this.reduceMotion) {
       this.cam.x = tx;
@@ -1427,9 +1432,9 @@ export class Landscape {
 
   setOverlay(layer: OverlayLayer): void { this.setLayer(layer); }
   setHeatMode(capa: Capa | null): void { this.setCapaCalor(capa); }
-  focusTile(x: number, y: number): void {
+  focusTile(x: number, y: number, offsetX = 0): void {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-    this.follow(null); this.focus(x, y);
+    this.follow(null); this.focus(x, y, offsetX);
   }
   getViewportBounds(): { minX: number; minY: number; maxX: number; maxY: number } {
     const halfW = this.cssW / this.cam.zoom / 2, halfH = this.cssH / this.cam.zoom / 2;

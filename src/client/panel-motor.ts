@@ -152,23 +152,33 @@ function ritmo(v: VistaMotor): string {
 }
 
 function hilos(v: VistaMotor): string {
+  const porcentaje = (o: number): string => cifraConResolucion(o * 100, 0, '%');
+  const porcentajeHtml = (o: number): string => o === 0 ? '<span data-cero-legitimo="true">0 %</span>' : esc(porcentaje(o));
+  const espera = v.esperaBarreraMs === null ? null : esc(cifraConResolucion(v.esperaBarreraMs, 2, 'ms'));
+  const ceroEspera = v.esperaBarreraMs === 0 ? ' data-cero-legitimo="true"' : '';
   if (!v.ocupacion?.length) {
-    return `<div class="motor-bloque" data-motor-hilos="media"><h4 class="detail-subtitle">Hilos</h4><p class="stats-note">${v.ocupacionMedia === null ? `Ocupación por hilo ${sinDato}: el servidor aún no publica la telemetría del motor.` : `<span data-fuente="world.performance.ocupacionWorkers" data-vivo="true">Ocupación media de los hilos de trabajo: <strong>${esc(number(v.ocupacionMedia * 100))} %</strong>.</span> El reparto por hilo llega con la telemetría del motor.`}${v.esperaBarreraMs === null ? '' : ` <span data-fuente="world.performance.tiempoBarreraMs" data-vivo="true">Espera de barrera: ${esc(number(v.esperaBarreraMs, 2))} ms.</span>`}</p></div>`;
+    return `<div class="motor-bloque" data-motor-hilos="media"><h4 class="detail-subtitle">Hilos</h4><p class="stats-note">${v.ocupacionMedia === null ? 'El servidor aún no publica la ocupación por hilo.' : `<span data-fuente="world.performance.ocupacionWorkers" data-vivo="true">Ocupación media de los hilos de trabajo: <strong>${porcentajeHtml(v.ocupacionMedia)}</strong>.</span> El reparto por hilo llega con la telemetría del motor.`}${espera === null ? '' : ` <span data-fuente="world.performance.tiempoBarreraMs" data-vivo="true"${ceroEspera}>Espera de barrera: ${espera}.</span>`}</p></div>`;
   }
   const ocupacion = v.ocupacion, media = v.ocupacionMedia ?? 0;
   const min = ocupacion.reduce((a, b) => Math.min(a, b), Infinity), max = ocupacion.reduce((a, b) => Math.max(a, b), -Infinity);
-  const barras = ocupacion.map((o, i) => `<span class="motor-hilo" style="--o:${escalon(o)}" title="Hilo ${i} · ${esc(number(o * 100))} %"></span>`).join('');
-  return `<div class="motor-bloque" data-motor-hilos="${ocupacion.length}"><h4 class="detail-subtitle">${esc(number(v.hilos ?? ocupacion.length))} hilos</h4><div class="motor-hilos" data-fuente="motor.ocupacion" data-vivo="true" role="img" aria-label="${esc(`Ocupación de ${ocupacion.length} hilos: media ${number(media * 100)} %, de ${number(min * 100)} a ${number(max * 100)} %`)}">${barras}</div><p class="stats-note"><span data-fuente="motor.ocupacion" data-vivo="true">Media ${esc(number(media * 100))} % · de ${esc(number(min * 100))} a ${esc(number(max * 100))} %</span> · <span data-fuente="motor.desequilibrio" data-vivo="true">desequilibrio ${cifra(v.desequilibrio, 2)}</span> · <span data-fuente="motor.esperaBarreraMs" data-vivo="true">espera de barrera ${cifra(v.esperaBarreraMs, 2, ' ms')}</span>.</p></div>`;
+  const barras = ocupacion.map((o, i) => `<span class="motor-hilo" style="--o:${escalon(o)}" title="Hilo ${i} · ${esc(porcentaje(o))}"></span>`).join('');
+  const escala = `Ocupación de ${ocupacion.length} hilos: media ${porcentaje(media)}, de ${porcentaje(min)} a ${porcentaje(max)}`;
+  return `<div class="motor-bloque" data-motor-hilos="${ocupacion.length}"><h4 class="detail-subtitle">${esc(number(v.hilos ?? ocupacion.length))} hilos</h4><div class="motor-hilos" data-fuente="motor.ocupacion" data-vivo="true" role="img" aria-label="${esc(escala)}">${barras}</div><p class="stats-note"><span data-fuente="motor.ocupacion" data-vivo="true">Media ${porcentajeHtml(media)} · de ${porcentajeHtml(min)} a ${porcentajeHtml(max)}</span> · <span data-fuente="motor.desequilibrio" data-vivo="true">desequilibrio ${cifra(v.desequilibrio, 2)}</span>${espera === null ? '' : ` · <span data-fuente="motor.esperaBarreraMs" data-vivo="true"${ceroEspera}>espera de barrera ${espera}</span>`}.</p></div>`;
 }
 
 function fases(v: VistaMotor): string {
   const total = v.fases.reduce((a, f) => a + f.ms, 0);
-  if (!v.fases.length) return `<div class="motor-bloque" data-motor-fases="0"><h4 class="detail-subtitle">Coste por fase</h4><p class="stats-note">Desglose por fase ${sinDato}.</p></div>`;
+  if (!v.fases.length) return '<div class="motor-bloque" data-motor-fases="0"><h4 class="detail-subtitle">Coste por fase</h4><p class="stats-note">El servidor todavía no informó el coste por fase.</p></div>';
   const parte = (ms: number): number => total > 0 ? ms / total : 0;
   const base = v.fuente === 'motor' ? 'motor.faseMs' : 'world.performance.fases';
-  const barra = v.fases.map((f, i) => `<span style="flex:${parte(f.ms).toFixed(4)} 1 0;background:${COLORES_FASE[i % COLORES_FASE.length]}" title="${esc(`${f.etiqueta} · ${number(f.ms, 2)} ms`)}"></span>`).join('');
-  const filas = v.fases.map((f, i) => `<li data-fase="${esc(f.clave)}" data-fuente="${esc(`${base}.${f.clave}`)}" data-vivo="true"><i style="background:${COLORES_FASE[i % COLORES_FASE.length]}" aria-hidden="true"></i>${esc(f.etiqueta)}<strong>${esc(number(f.ms, 2))} ms</strong><small>${esc(number(parte(f.ms) * 100))} %</small></li>`).join('');
-  return `<div class="motor-bloque" data-motor-fases="${v.fases.length}"><h4 class="detail-subtitle">Coste por fase · ${esc(number(total, 2))} ms</h4><div class="motor-fases-barra" role="img" aria-label="${esc(v.fases.map(f => `${f.etiqueta} ${number(parte(f.ms) * 100)} %`).join(' · '))}">${barra}</div><ul class="motor-fases">${filas}</ul></div>`;
+  const tiempo = (ms: number): string => cifraConResolucion(ms, 2, 'ms');
+  const cuota = (ms: number): string => cifraConResolucion(parte(ms) * 100, 0, '%');
+  const barra = v.fases.map((f, i) => `<span style="flex:${parte(f.ms).toFixed(4)} 1 0;background:${COLORES_FASE[i % COLORES_FASE.length]}" title="${esc(`${f.etiqueta} · ${tiempo(f.ms)}`)}"></span>`).join('');
+  const filas = v.fases.map((f, i) => {
+    const cero = f.ms === 0 ? ' data-cero-legitimo="true"' : '';
+    return `<li data-fase="${esc(f.clave)}" data-fuente="${esc(`${base}.${f.clave}`)}" data-vivo="true"><i style="background:${COLORES_FASE[i % COLORES_FASE.length]}" aria-hidden="true"></i>${esc(f.etiqueta)}<strong${cero}>${esc(tiempo(f.ms))}</strong>${total > 0 ? `<small${cero}>${esc(cuota(f.ms))}</small>` : ''}</li>`;
+  }).join('');
+  return `<div class="motor-bloque" data-motor-fases="${v.fases.length}"><h4 class="detail-subtitle">Coste por fase${total > 0 ? ` · ${esc(tiempo(total))}` : ''}</h4>${total > 0 ? `<div class="motor-fases-barra" role="img" aria-label="${esc(v.fases.map(f => `${f.etiqueta} ${cuota(f.ms)}`).join(' · '))}">${barra}</div>` : ''}<ul class="motor-fases">${filas}</ul></div>`;
 }
 
 const estadosTarjeta: Record<TarjetaMotor['estado'], string> = { ok: 'Activa', cpu: 'Caída a CPU', sin: 'No disponible' };
@@ -202,17 +212,25 @@ function gpuNativa(v: VistaMotor): string {
   return `<div class="motor-bloque" data-motor-gpu-percepcion data-estado="${esc(g.estado)}"><h4 class="detail-subtitle">Percepción GPU nativa (V32)</h4><article class="motor-tarjeta" data-estado="${esc(g.estado)}" data-fuente="${base}.estado" data-vivo="true"><strong>GPU ${esc(number(g.dispositivo))}</strong><span class="detail-badge">${esc(textoGpuPercepcion(g))}</span></article><div class="telemetry-facts">${filas}</div>${sinDespachos}</div>`;
 }
 
+function frasesReparto(v: Pick<VistaMotor, 'desequilibrio' | 'migraciones' | 'intentos' | 'rechazados'>): { texto: string; cero?: boolean }[] {
+  const partes: { texto: string; cero?: boolean }[] = [];
+  if (v.desequilibrio !== null) partes.push({ texto: v.desequilibrio < .1 ? 'Los hilos trabajan casi por igual.' : `El hilo más cargado pasa un ${number(v.desequilibrio * 100)} % de la media: el reparto por tiempo de pared aún no lo iguala.` });
+  if (v.migraciones !== null) partes.push({ texto: v.migraciones === 0 ? 'Ninguna página cambió de dueño.' : `${number(v.migraciones)} ${v.migraciones === 1 ? 'página cambió' : 'páginas cambiaron'} de dueño para repartir la carga.` });
+  if (v.intentos !== null && v.rechazados !== null) partes.push(v.intentos === 0 ? { texto: 'Aún no hubo intentos entre dueños.' } : {
+    texto: `${number(v.rechazados)} de ${number(v.intentos)} intentos entre dueños fueron rechazados (${cifraConResolucion(v.rechazados / v.intentos * 100, 1, '%')}).`,
+    cero: v.rechazados === 0,
+  });
+  return partes;
+}
+
 /** Qué dicen en claro el desequilibrio, las migraciones y los intentos; null si el motor no los informa. */
 export function lecturaReparto(v: Pick<VistaMotor, 'desequilibrio' | 'migraciones' | 'intentos' | 'rechazados'>): string | null {
-  const partes: string[] = [];
-  if (v.desequilibrio !== null) partes.push(v.desequilibrio < .1 ? 'Los hilos trabajan casi por igual.' : `El hilo más cargado pasa un ${number(v.desequilibrio * 100)} % de la media: el reparto por tiempo de pared aún no lo iguala.`);
-  if (v.migraciones !== null) partes.push(v.migraciones === 0 ? 'Ninguna página cambió de dueño.' : `${number(v.migraciones)} ${v.migraciones === 1 ? 'página cambió' : 'páginas cambiaron'} de dueño para repartir la carga.`);
-  if (v.intentos !== null && v.rechazados !== null) partes.push(v.intentos === 0 ? 'Aún no hubo intentos entre dueños.' : `${number(v.rechazados)} de ${number(v.intentos)} intentos entre dueños fueron rechazados (${number(v.rechazados / v.intentos * 100, 1)} %).`);
-  return partes.length ? partes.join(' ') : null;
+  return frasesReparto(v).map(p => p.texto).join(' ') || null;
 }
 
 function trafico(v: VistaMotor): string {
-  const rechazo = v.intentos && v.rechazados !== null ? ` <small>(${esc(number(v.rechazados / v.intentos * 100, 1))} %)</small>` : '';
+  const rechazo = v.intentos && v.rechazados !== null ? ` <small>(${esc(cifraConResolucion(v.rechazados / v.intentos * 100, 1, '%'))})</small>` : '';
+  const lectura = frasesReparto(v).map(({ texto, cero }) => cero ? `<span data-cero-legitimo="true">${esc(texto)}</span>` : esc(texto)).join(' ');
   const enCpu = v.tarjetas.filter(t => t.estado === 'cpu').length;
   // Un contador que puede valer 0 en un servidor sano lo dice (`data-cero-legitimo`); lo que el servidor no informa no se dibuja.
   const cero = (n: number | null): string => n === 0 ? ' data-cero-legitimo="true"' : '';
@@ -224,7 +242,7 @@ function trafico(v: VistaMotor): string {
     + dato(fuente && v.migraciones !== null, `<span data-fuente="motor.migraciones" data-vivo="true"${cero(v.migraciones)}>Migraciones<strong>${cifra(v.migraciones)}</strong></span>`)
     + dato(fuente && v.saltados !== null, `<span data-motor-saltados data-fuente="motor.fotogramasSaltados" data-vivo="true"${cero(v.saltados)}>Fotogramas saltados<strong>${cifra(v.saltados)}</strong></span>`)
     + dato(v.tarjetas.length > 0, `<span data-fuente="${fuente ? 'motor.gpuEstado' : 'health.gpu'}"${cero(enCpu)}>Tarjetas en respaldo de CPU<strong>${esc(number(enCpu))}</strong></span>`)
-    + '</div>' + (lecturaReparto(v) ? `<p class="stats-note" data-motor-lectura${cero(v.rechazados)}>${esc(lecturaReparto(v)!)}</p>` : '') + '<p class="stats-note">Un fallo de tarjeta se recalcula en CPU en el mismo paso; un fallo del paso recarga el último guardado y el mundo sigue.</p></div>';
+    + '</div>' + (lectura ? `<p class="stats-note" data-motor-lectura>${lectura}</p>` : '') + '<p class="stats-note">Un fallo de tarjeta se recalcula en CPU en el mismo paso; un fallo del paso recarga el último guardado y el mundo sigue.</p></div>';
 }
 
 /** El panel «Motor». En Modo Consola ocupa dos columnas de Rendimiento y dentro se parte en dos: a la izquierda el ritmo y el coste real

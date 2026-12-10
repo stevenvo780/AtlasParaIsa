@@ -60,7 +60,7 @@ test('ceros grabados se ven y no disparan la nota de grabación resumida', () =>
   assert.doesNotMatch(html, /data-grabacion="resumida"|data-meter="no-grabado"|no grabado/);
   for (const texto of ['Energía', 'Hambre', 'Sed', 'Cansancio', 'Salud', 'Vitalidad', '0 pasos', 'G0', '0 / 0', 'Cultivo', 'Compartir', 'Cuidado', 'Apertura']) assert.match(html, new RegExp(texto));
   assert.ok(html.includes('>0%<') || html.includes('>0%</'), html);
-  assert.match(html, /Trabajo en curso <strong>0%/);
+  assert.match(html, /Trabajo en curso <strong data-cero-legitimo="true">0%/);
   assert.match(inheritedAndLearned(p, mundo([p])).kit, /data-detail="skills"[\s\S]*0%/);
 });
 
@@ -77,7 +77,7 @@ test('un cero no rellena el campo vecino ausente, y la reserva a medias nombra s
   assert.match(renderPersonTelemetry(soloTope), /Capacidad de reserva<strong>4/);
   assert.doesNotMatch(renderPersonTelemetry(soloTope), /sin dato|\/ sin dato|sin dato \//);
   const decision = decisionFicha(p, mundo([p]));
-  assert.match(decision, /Hambre · 0%/);
+  assert.match(decision, /Hambre · <span data-cero-legitimo="true">0%<\/span>/);
   assert.doesNotMatch(decision, /Sed ·|no llegó completo/);
 });
 
@@ -127,7 +127,7 @@ test('instante con necesidades y sin escucha ni cuerpo no resume ni acusa al mun
   assert.equal(cuerpoPersonaFicha(p, mundo([p])), '');
   const cuerpoAusente = cuerpoFicha(undefined);
   assert.match(cuerpoAusente, /data-cuerpo-ficha="sin-dato"/);
-  assert.match(cuerpoAusente, /sin dato/i);
+  assert.match(cuerpoAusente, /Este instante no trae la ficha del cuerpo/);
   assert.doesNotMatch(cuerpoAusente, /no trae cuerpos|carece de cuerpos/);
 });
 
@@ -158,9 +158,9 @@ test('persona: el cuerpo L0 muestra lo registrado, cero incluido, y no rellena r
   assert.match(inheritedAndLearned(p, view, undefined, null).story, /sin progenitores registrados/);
   const legado = cuerpoFicha(parcial, [agua]);
   for (const campo of ['Reserva de energía', 'Agua del tejido']) {
-    assert.ok(legado.includes(`${campo}</span><em class="sin-dato" data-dato-ausente="no-grabado">Sin dato para «${campo}»: este fotograma no lo grabó.</em></div>`));
+    assert.ok(legado.includes(`${campo}</span><em class="sin-dato" data-dato-ausente="no-grabado">«${campo}» no disponible: este fotograma no lo grabó.</em></div>`));
   }
-  assert.match(legado, /En el tubo digestivo<\/span><strong><em class="sin-dato" data-dato-ausente="no-grabado">Sin dato para «En el tubo digestivo»: este fotograma no lo grabó\.<\/em><\/strong>/);
+  assert.match(legado, /En el tubo digestivo<\/span><strong><em class="sin-dato" data-dato-ausente="no-grabado">«En el tubo digestivo» no disponible: este fotograma no lo grabó\.<\/em><\/strong>/);
   assert.match(legado, /62 kg/);
   assert.match(legado, /H₂O/);
 });
@@ -169,7 +169,7 @@ test('etapa ausente sigue en sin dato y la edad no la inventa', () => {
   const p = persona({ energy: 0.5, hunger: 0.2, fatigue: 0.1, age: 999999 });
   delete (p as { lifeStage?: string }).lifeStage;
   const html = inheritedAndLearned(p, mundo([p])).now;
-  assert.match(html, /Etapa del modelo<\/span><strong><em class="sin-dato" data-dato-ausente="no-grabado">Sin dato para «Etapa del modelo»: este fotograma no lo grabó\.<\/em><\/strong>/);
+  assert.match(html, /Etapa del modelo<\/span><strong><em class="sin-dato" data-dato-ausente="no-grabado">«Etapa del modelo» no disponible: este fotograma no lo grabó\.<\/em><\/strong>/);
   assert.doesNotMatch(html, /<strong>Vejez|<strong>Edad de crianza|<strong>Mayor/);
   assert.doesNotMatch(html, /data-grabacion="resumida"/);
   assert.doesNotMatch(renderPersonTelemetry(p), /Etapa<strong>/);

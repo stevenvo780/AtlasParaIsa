@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import type { ChunkResp, Nivel } from '../../src/shared/cinta.js';
 import type { AnimalView, SaludServidor, Viewport } from '../../src/shared/types.js';
 import { conServidorTemporal } from './servidor-temporal-v34.mjs';
-import { auditarFuentes, cerrarCobertura, leerEvidencia, leerFotograma, type EvidenciaUI,
+import { auditarFuentes, cerrarCobertura, FRESCURA_ORACULO, leerEvidencia, leerFotograma, type EvidenciaUI,
   type MarcaFuente, type MuestraCliente } from './verdad-ui-oraculo-v34.mjs';
 
 const METRICAS = ['hz', 'paso', 'p95', 'proyeccion', 'rss', 'instantanea', 'guardado', 'tick', 'recargas'];
@@ -22,7 +22,12 @@ const VISTAS = [
 ] as const;
 const MUERTOS = /El servidor todavía no envió el resumen de fertilidad|Química algebraica universal|Contador legado|El servidor no envió el desglose por fases con este estado|El servidor informó cero tarjetas|Colas del buzón/i;
 const FASES_LEGADAS = /^(maintainRegions|ecologia|kernel|fauna|personas|encuentros|demografia|comunidades|reproduccion|checkpoint|muestreo|save|broadcast)(?:\s+\d[\d,.]*\s*ms)?$/;
-const MEDIDAS_FALSAS = /(?<![\d.,<])0(?:[,.]0+)?\s*(?:ms\b|Hz\b|%)|\bsin datos?\b|(?:^|[\s(])—(?=$|[\s)])/i;
+const MEDIDAS_FALSAS = {
+  cero: /(?<![\d.,<])0(?:[,.]0+)?\s*(?:ms\b|Hz\b|%)/i,
+  sinDato: /\bsin datos?\b/i,
+  guion: /(?:^|[\s(])—(?=$|[\s).,;:!?])/,
+};
+const VISTAS_ESPERADAS = 60;
 type PulsoDvr = { en: number; cabeza: number; fotograma: number };
 
 /** Las trazas detalladas de Playwright pueden contener la cookie de sesión temporal. */
@@ -115,12 +120,14 @@ async function leerDOM(page: Page, selector: string) {
       vivo: el.dataset.vivo === 'true',
       atributos: Object.fromEntries([...el.attributes].filter(a => a.name.startsWith('data-') || a.name === 'aria-label').map(a => [a.name, a.value])),
     }));
-    const textos: Array<{ texto: string; cero: boolean }> = [];
+    const textos: Array<{ texto: string; contexto?: string; cero: boolean; noAplica: boolean }> = [];
     const recorrido = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     while (recorrido.nextNode()) {
       const el = recorrido.currentNode.parentElement;
       const texto = recorrido.currentNode.textContent?.trim();
-      if (el && texto && visible(el)) textos.push({ texto, cero: !!el.closest('[data-cero-legitimo="true"]') });
+      if (el && texto && visible(el)) textos.push({ texto,
+        contexto: el.parentElement?.firstChild?.textContent?.trim().slice(0, 100),
+        cero: !!el.closest('[data-cero-legitimo="true"]'), noAplica: !!el.closest('[data-no-aplica="true"]') });
     }
     const sello = root.querySelector<HTMLElement>('.stats-scope');
     const paso = /paso ([\d.\s]+)/i.exec(sello?.textContent ?? '')?.[1]?.replace(/\D/g, '');
@@ -239,6 +246,7 @@ function registrarGPU(dom: Awaited<ReturnType<typeof leerDOM>>, api: EvidenciaUI
 
 async function auditarVista(page: Page, url: string, red: Red, selector: string, etiqueta: string, historico: boolean) {
   const [antes, dom] = await Promise.all([leerEvidencia(page.request, url), leerDOM(page, selector)]);
+  if (!dom.textos.length) throw new Error(`${etiqueta} no tiene texto visible para auditar.`);
   const despues = await leerEvidencia(page.request, url);
   const marco: { camara?: Viewport | null; nivel?: Nivel | null; epoca?: number | null } = dom.fotograma ? JSON.parse(dom.fotograma) : {};
   const fotograma = dom.tick !== null && dom.marcas.some(m => m.fuente.startsWith('world.'))
@@ -251,7 +259,9 @@ async function auditarVista(page: Page, url: string, red: Red, selector: string,
   const rendimiento = selector === '#stats-scroll';
   const hallazgos = [
     ...(dom.textoVisible.match(new RegExp(MUERTOS, 'gi')) ?? []),
-    ...(rendimiento ? dom.textos.filter(t => FASES_LEGADAS.test(t.texto) || !t.cero && MEDIDAS_FALSAS.test(t.texto)).map(t => t.texto) : []),
+    ...dom.textos.filter(({ texto, cero, noAplica }) => MEDIDAS_FALSAS.sinDato.test(texto)
+      || (!cero && MEDIDAS_FALSAS.cero.test(texto)) || (!noAplica && MEDIDAS_FALSAS.guion.test(texto))
+      || (rendimiento && FASES_LEGADAS.test(texto))).map(({ texto, contexto }) => contexto && contexto !== texto ? `${texto} [${contexto}]` : texto),
   ];
   const metricas = Object.fromEntries(METRICAS.map(m => [m, dom.metricas.filter(actual => actual === m).length]));
   const duplicadas = rendimiento ? Object.keys(metricas).filter(m => metricas[m]! > 1) : [];
@@ -389,7 +399,7 @@ async function recorrer(page: Page, url: string, red: Red, historico: boolean, m
     if (await page.locator('[data-close="population"]').isVisible()) await page.locator('[data-close="population"]').click();
     await page.locator('[data-dvr-mas]').click();
     await page.locator('[data-dvr-cinta] [data-cinta-tamano]').waitFor();
-    await auditar('#dvr-bar .dvr-engine', 'DVR ⋯ Telemetría');
+    await auditar('#dvr-popover', 'DVR ⋯');
     const cobertura = cerrarCobertura(vistas.map(v => v.oraculo));
     const observadas = new Set(cobertura.observados);
     for (const fuente of FUENTES_POR_RECORRIDO) {
@@ -462,12 +472,16 @@ export async function puertaVerdadUI({ puerto, loteMinimo }: Pick<ReturnType<typ
   } catch (e) { fallos.push(mensajeError(e)); }
   const cobertura = cerrarCobertura(recorridos.flatMap(r => r.vistas.map(v => v.oraculo)));
   fallos.push(...cobertura.errores);
+  const vistasListaNegra = { auditadas: recorridos.reduce((n, r) => n + r.vistas.length, 0), esperadas: VISTAS_ESPERADAS };
+  if (vistasListaNegra.auditadas !== vistasListaNegra.esperadas)
+    fallos.push(`Lista negra: se auditaron ${vistasListaNegra.auditadas}/${vistasListaNegra.esperadas} vistas.`);
   const hallazgosListaNegra = recorridos.reduce((n, r) => n + r.vistas.reduce((m, v) => m + v.hallazgos.length, 0), 0);
   const detalle = recorridos.map(r => ({ ...r, vistas: r.vistas.map(v => ({
     ...v, oraculo: { observados: v.oraculo.observados, errores: v.oraculo.errores },
   })) }));
   return { fecha: new Date().toISOString(), perfil: 'v24 + v32, 16 dueños, GPU 0, almacenamiento temporal',
-    loteMinimo, chromiumVersion, arranque, recorridos: detalle, cobertura, hallazgosListaNegra, pasa: fallos.length === 0, fallos };
+    loteMinimo, chromiumVersion, arranque, frescuraOraculo: FRESCURA_ORACULO, recorridos: detalle, cobertura,
+    vistasListaNegra, hallazgosListaNegra, pasa: fallos.length === 0, fallos };
 }
 
 async function main() {

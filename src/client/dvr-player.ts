@@ -1628,7 +1628,7 @@ export function crearRedCinta(opciones: OpcionesRedCinta = {}): RedCinta {
         });
         if (respuesta.status === 404) return false;
         if (!respuesta.ok) throw new Error('El marcador no se guardó.');
-        await respuesta.arrayBuffer();
+        await respuesta.arrayBuffer().catch(() => undefined);
         return true;
       },
     },

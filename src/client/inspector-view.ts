@@ -13,7 +13,7 @@ import { enClaro } from './textos.js';
 import { edadFicha, genealogiaFicha } from './linaje-view.js';
 import { componentNames, componentPurpose } from './life-art.js';
 import { carriedWaterCard, recipeLabel } from './technology-art.js';
-import { esc, svg, icon, number, percentage, COLOR_ELEMENTO, NOMBRE_ELEMENTO, datoAusente } from './ui-catalog.js';
+import { CERO_LEGITIMO, cifraConResolucion, esc, svg, icon, NO_APLICA, number, percentage, porcentajeConResolucion, porcentajeMarcado, COLOR_ELEMENTO, NOMBRE_ELEMENTO, datoAusente } from './ui-catalog.js';
 import { DESCRIPCION_NIVEL } from '../shared/cinta.js';
 export { datoAusente, TEXTO_CAUSA_AUSENCIA } from './ui-catalog.js';
 import { nombreConocido } from './vistos.js';
@@ -41,8 +41,10 @@ export function destinationLink(person: PersonView): string {
 
 export function meter(label: string, value: number, ausencia: CausaAusencia = 'no-grabado'): string {
   if (!numeroFinito(value)) return `<div class="game-need" data-meter="no-grabado"><span>${esc(label)}</span>${datoAusente(ausencia, label)}</div>`;
-  const v = Math.max(0, Math.min(100, Math.round(value * 100)));
-  return `<div class="game-need"><span>${esc(label)}</span><meter min="0" max="100" value="${v}" aria-label="${esc(label)}">${v}%</meter><span>${v}%</span></div>`;
+  const fraccion = Math.max(0, Math.min(1, value));
+  const texto = esc(porcentajeConResolucion(fraccion));
+  const cero = fraccion === 0 ? CERO_LEGITIMO : '';
+  return `<div class="game-need"><span>${esc(label)}</span><meter min="0" max="100" value="${Math.round(fraccion * 100)}" aria-label="${esc(label)}"${cero}>${texto}</meter><span${cero}>${texto}</span></div>`;
 }
 
 const numeroFinito = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -104,7 +106,7 @@ export function animalSilhouette(species: AnimalView['species']): string {
 export function blueprintCard(blueprint: BlueprintView, world: WorldView | null): string {
   const parts = [...new Set(blueprint.components)].map(part => ({ part, count: blueprint.components.filter(c => c === part).length }));
   const author = blueprint.inventorId ? nombreConocido(blueprint.inventorId, world) ?? 'Habitante fuera de esta vista' : 'Proyecto inicial';
-  return `<article class="blueprint-card" data-blueprint="${esc(blueprint.id)}"><p class="eyebrow">PROYECTO · GENERACIÓN ${esc(blueprint.generation)}</p><h4>${esc(blueprint.name)}</h4><ul class="component-list">${parts.map(({ part, count }) => `<li><strong>${componentNames[part]}${count > 1 ? ` ×${count}` : ''}</strong><span>${componentPurpose[part]}</span></li>`).join('')}</ul><div class="blueprint-cost"><span><strong>${number(blueprint.cost.wood)}</strong> madera</span><span><strong>${number(blueprint.cost.stone)}</strong> piedra</span><span><strong>${number(blueprint.cost.work)}</strong> trabajo</span></div><p>Autor: ${esc(author)} · paso ${esc(blueprint.tick)}</p><p>Antecesores: ${blueprint.parents.length ? blueprint.parents.map(id => esc(world?.blueprints?.find(b => b.id === id)?.name ?? id)).join(' · ') : 'Primer diseño de su línea'}</p><div class="tile-facts"><span>Usos observados<strong>${number(blueprint.uses)}</strong></span><span>Utilidad aprendida<strong>${percentage(blueprint.usefulness)}</strong></span></div><small>La utilidad procede del uso; un proyecto nuevo todavía debe probarse.</small></article>`;
+  return `<article class="blueprint-card" data-blueprint="${esc(blueprint.id)}"><p class="eyebrow">PROYECTO · GENERACIÓN ${esc(blueprint.generation)}</p><h4>${esc(blueprint.name)}</h4><ul class="component-list">${parts.map(({ part, count }) => `<li><strong>${componentNames[part]}${count > 1 ? ` ×${count}` : ''}</strong><span>${componentPurpose[part]}</span></li>`).join('')}</ul><div class="blueprint-cost"><span><strong>${number(blueprint.cost.wood)}</strong> madera</span><span><strong>${number(blueprint.cost.stone)}</strong> piedra</span><span><strong>${number(blueprint.cost.work)}</strong> trabajo</span></div><p>Autor: ${esc(author)} · paso ${esc(blueprint.tick)}</p><p>Antecesores: ${blueprint.parents.length ? blueprint.parents.map(id => esc(world?.blueprints?.find(b => b.id === id)?.name ?? id)).join(' · ') : 'Primer diseño de su línea'}</p><div class="tile-facts"><span>Usos observados<strong>${number(blueprint.uses)}</strong></span><span>Utilidad aprendida<strong>${porcentajeMarcado(blueprint.usefulness)}</strong></span></div><small>La utilidad procede del uso; un proyecto nuevo todavía debe probarse.</small></article>`;
 }
 export function personBlueprint(person: PersonView, world: WorldView | null): BlueprintView | undefined {
   return world?.blueprints?.find(blueprint => blueprint.id === person.blueprintId);
@@ -332,7 +334,7 @@ export function lecturaDecision(p: CuerpoDecision): LecturaDecision {
 export function decisionFicha(p: PersonView, world: WorldView): string {
   const d = lecturaDecision(p);
   const presion = d.presionCorporal
-    ? `<div class="skill-row"><span>Lo que más aprieta en su cuerpo</span><strong>${esc(d.presionCorporal.etiqueta)} · ${esc(percentage(d.presionCorporal.valor))}</strong></div>`
+    ? `<div class="skill-row"><span>Lo que más aprieta en su cuerpo</span><strong>${esc(d.presionCorporal.etiqueta)} · ${porcentajeMarcado(d.presionCorporal.valor)}</strong></div>`
     : '';
   const base = d.razonBase ? `<p><strong>Cuerpo y cercanía.</strong> ${esc(enClaro(d.razonBase, { world }))}</p>` : '';
   const estrategia = d.inclinadaPorPolitica
@@ -411,7 +413,7 @@ export function escuchaFicha(p: PersonView, world: Pick<WorldView, 'people' | 'd
       return padre ? barraEscucha(nombre, escuchaDe(padre as ConEscucha), ' escucha-padre') : `<div class="escucha-fila escucha-padre"><span>${esc(nombre)}</span><em class="sin-dato">fuera de esta vista</em></div>`;
     }).join('');
   const calma = [p.hunger, p.thirst, p.fatigue].every(v => typeof v === 'number' && Number.isFinite(v)) ? (1 - p.hunger) * (1 - p.thirst!) * (1 - p.fatigue) : null;
-  const ahora = calma === null ? '' : `<p class="drawer-note" data-escucha-ahora>Con su calma de ahora (${esc(percentage(calma))}), la ley le da una probabilidad de oír un susurro audible proporcional a escucha² · calma = <strong>${esc(number(propia * propia * calma, 3))}</strong>.</p>`;
+  const ahora = calma === null ? '' : `<p class="drawer-note" data-escucha-ahora>Con su calma de ahora (${porcentajeMarcado(calma)}), la ley le da una probabilidad de oír un susurro audible proporcional a escucha² · calma = <strong>${esc(number(propia * propia * calma, 3))}</strong>.</p>`;
   const generacion = p.genome?.generation;
   const pares = generacion === undefined ? [] : world.people.filter(q => q.genome?.generation === generacion).map(q => escuchaDe(q as ConEscucha)).filter((e): e is number => e !== null);
   const media = pares.length ? `<p class="drawer-note" data-escucha-generacion>Media de la generación G${esc(generacion!)} en esta vista: <strong>${esc(number(pares.reduce((a, b) => a + b, 0) / pares.length, 2))}</strong> (${esc(number(pares.length))} ${pares.length === 1 ? 'vida' : 'vidas'}).</p>` : '';
@@ -439,12 +441,12 @@ export function inheritedAndLearned(p: PersonView, world: WorldView, recipeIds?:
   const descendants = world.people.filter(other=>other.genome?.parents.includes(p.id));
   // M8: con la ficha a demanda, la familia se nombra en todo el mundo (vivos y difuntos registrados).
   const familia = genealogiaFicha(p, world, extra);
-  const genetics = genome ? `<details class="person-detail" data-detail="genome"><summary>Herencia y genealogía <span class="detail-badge">G${esc(genome.generation)}</span></summary><p>Parámetros heredados y fijados al nacer. No cambian durante esta vida; no describen una biografía real.</p><div class="gene-chips"><span>Generación <strong>${esc(genome.generation)}</strong></span><span>Mutaciones <strong>${esc(genome.mutations)}</strong></span></div>${familia.progenitores ? `<div class="lineage"><h4>Progenitores</h4>${familia.progenitores}</div><div class="lineage"><h4>Descendencia</h4>${familia.descendencia}</div>` : `<div class="lineage"><h4>Progenitores</h4>${parentMarkup}</div><div class="lineage"><h4>Descendencia en esta vista</h4>${descendants.length ? descendants.map(child=>`<button class="lineage-person" data-parent="${esc(child.id)}">${esc(child.name)} · G${esc(child.genome?.generation ?? 'sin dato')} ${icon.arrow}</button>`).join('') : '<span class="lineage-absent">No hay descendientes en esta vista.</span>'}${!enCinta && extra === null ? '<p class="drawer-note" data-loading="family">Cargando su familia en todo el mundo…</p>' : ''}</div>`}<div class="skill-row"><span>Ritmo de aprendizaje</span><strong>${number(genome.learningRate, 2)}</strong></div>${meter('Cooperación heredada', genome.cooperation)}${edadFicha(p, extra)}<p>El ritmo heredado regula cuánto aprende de sus experiencias; no garantiza una conducta.</p></details>` : '';
-  const learned = skills.length || p.traits ? `<details class="person-detail" data-detail="skills"><summary>Habilidades y carácter</summary>${skills.map(([name, value]) => `<div class="skill-row"><span>${esc(skillNames[name] ?? name)}</span><strong>${percentage(value)}</strong></div>`).join('')}${p.traits ? `<div class="trait-list">${Object.entries(p.traits).map(([name, value]) => `<span>${esc(traitNames[name] ?? name)} <strong>${percentage(value)}</strong></span>`).join('')}</div>` : ''}<p>Las habilidades cambian con la práctica y la experiencia. Los rasgos heredados orientan sus preferencias.</p></details>` : '';
+  const genetics = genome ? `<details class="person-detail" data-detail="genome"><summary>Herencia y genealogía <span class="detail-badge">G${esc(genome.generation)}</span></summary><p>Parámetros heredados y fijados al nacer. No cambian durante esta vida; no describen una biografía real.</p><div class="gene-chips"><span>Generación <strong>${esc(genome.generation)}</strong></span><span>Mutaciones <strong>${esc(genome.mutations)}</strong></span></div>${familia.progenitores ? `<div class="lineage"><h4>Progenitores</h4>${familia.progenitores}</div><div class="lineage"><h4>Descendencia</h4>${familia.descendencia}</div>` : `<div class="lineage"><h4>Progenitores</h4>${parentMarkup}</div><div class="lineage"><h4>Descendencia en esta vista</h4>${descendants.length ? descendants.map(child=>`<button class="lineage-person" data-parent="${esc(child.id)}">${esc(child.name)} · G${esc(child.genome?.generation ?? 'desconocida')} ${icon.arrow}</button>`).join('') : '<span class="lineage-absent">No hay descendientes en esta vista.</span>'}${!enCinta && extra === null ? '<p class="drawer-note" data-loading="family">Cargando su familia en todo el mundo…</p>' : ''}</div>`}<div class="skill-row"><span>Ritmo de aprendizaje</span><strong>${number(genome.learningRate, 2)}</strong></div>${meter('Cooperación heredada', genome.cooperation)}${edadFicha(p, extra)}<p>El ritmo heredado regula cuánto aprende de sus experiencias; no garantiza una conducta.</p></details>` : '';
+  const learned = skills.length || p.traits ? `<details class="person-detail" data-detail="skills"><summary>Habilidades y carácter</summary>${skills.map(([name, value]) => `<div class="skill-row"><span>${esc(skillNames[name] ?? name)}</span><strong>${porcentajeMarcado(value)}</strong></div>`).join('')}${p.traits ? `<div class="trait-list">${Object.entries(p.traits).map(([name, value]) => `<span>${esc(traitNames[name] ?? name)} <strong>${numeroFinito(value) ? porcentajeMarcado(value) : datoAusente('no-grabado', traitNames[name] ?? name)}</strong></span>`).join('')}</div>` : ''}<p>Las habilidades cambian con la práctica y la experiencia. Los rasgos heredados orientan sus preferencias.</p></details>` : '';
   const community = world?.communities?.find(group => group.id === p.communityId);
   const ejePropio = ejeDominante(p.culture), ejeComunidad = community ? ejeDominante(community.culture) : null;
-  const culturaLineas = `${ejePropio ? `<p data-culture-dominant>Su eje más alto en esta vista: <strong>${esc(ejePropio.etiqueta)} (${esc(percentage(ejePropio.valor!))})</strong>. ${esc(ejePropio.lectura)}</p>` : ''}${ejeComunidad && community ? `<p>El eje más alto de ${esc(community.name)} es ${esc(ejeComunidad.etiqueta.toLocaleLowerCase('es'))} (${esc(percentage(ejeComunidad.valor!))}), como promedio de sus miembros vivos.</p>` : ''}`;
-  const social = p.culture || p.trust?.length || community ? `<details class="person-detail" data-detail="community"><summary>Cultura y vínculos</summary><div class="person-community"><small>COMUNIDAD ACTUAL</small>${community ? `<button class="entity-link" data-community="${esc(community.id)}">${esc(community.name)} ${icon.arrow}</button>` : '<strong>Sin comunidad</strong> <small>(pertenecer a una es opcional)</small>'}</div>${p.culture ? ejesCultura(p.culture).map(eje => eje.valor === null ? '' : meter(eje.etiqueta, eje.valor)).join('') || '<p>Cultura sin dato en esta vista.</p>' : '<p>Cultura sin dato en esta vista.</p>'}${culturaLineas}<p>Costumbres aprendidas en las interacciones. Pertenecer a otro grupo no implica hostilidad.</p>${p.trust === undefined ? (enCinta ? '' : '<p class="drawer-note" data-loading="trust">Cargando sus vínculos…</p>') : p.trust.length ? `<h4 class="detail-subtitle">Confianza registrada</h4><div class="trust-list">${[...p.trust].sort((a, b) => b.value - a.value).slice(0, 6).map(t => `<span><button class="entity-link" data-parent="${esc(t.id)}">${esc(nombreConocido(t.id, world) ?? 'Alguien')}${world!.people.some(other=>other.id===t.id) ? '' : ' · fuera de esta vista'}</button><strong>${number(t.value, 2)}</strong></span>`).join('')}</div><p>Valores del modelo, no una medida de afecto real.</p>` : '<p>Todavía no hay vínculos de confianza registrados.</p>'}</details>` : '';
+  const culturaLineas = `${ejePropio ? `<p data-culture-dominant>Su eje más alto en esta vista: <strong>${esc(ejePropio.etiqueta)} (${porcentajeMarcado(ejePropio.valor!)})</strong>. ${esc(ejePropio.lectura)}</p>` : ''}${ejeComunidad && community ? `<p>El eje más alto de ${esc(community.name)} es ${esc(ejeComunidad.etiqueta.toLocaleLowerCase('es'))} (${porcentajeMarcado(ejeComunidad.valor!)}), como promedio de sus miembros vivos.</p>` : ''}`;
+  const social = p.culture || p.trust?.length || community ? `<details class="person-detail" data-detail="community"><summary>Cultura y vínculos</summary><div class="person-community"><small>COMUNIDAD ACTUAL</small>${community ? `<button class="entity-link" data-community="${esc(community.id)}">${esc(community.name)} ${icon.arrow}</button>` : '<strong>Sin comunidad</strong> <small>(pertenecer a una es opcional)</small>'}</div>${p.culture ? ejesCultura(p.culture).map(eje => eje.valor === null ? '' : meter(eje.etiqueta, eje.valor)).join('') || '<p>Esta vista no trae la cultura.</p>' : '<p>Esta vista no trae la cultura.</p>'}${culturaLineas}<p>Costumbres aprendidas en las interacciones. Pertenecer a otro grupo no implica hostilidad.</p>${p.trust === undefined ? (enCinta ? '' : '<p class="drawer-note" data-loading="trust">Cargando sus vínculos…</p>') : p.trust.length ? `<h4 class="detail-subtitle">Confianza registrada</h4><div class="trust-list">${[...p.trust].sort((a, b) => b.value - a.value).slice(0, 6).map(t => `<span><button class="entity-link" data-parent="${esc(t.id)}">${esc(nombreConocido(t.id, world) ?? 'Alguien')}${world!.people.some(other=>other.id===t.id) ? '' : ' · fuera de esta vista'}</button><strong>${number(t.value, 2)}</strong></span>`).join('')}</div><p>Valores del modelo, no una medida de afecto real.</p>` : '<p>Todavía no hay vínculos de confianza registrados.</p>'}</details>` : '';
   const experiences = `<details class="person-detail" data-detail="experiences"><summary>Últimas experiencias${p.experiences === undefined ? '' : ` <span class="detail-badge">${Math.min(8, p.experiences.length)}</span>`}</summary><p>Registro reciente de esta vida simulada. Conserva el momento y el episodio que lo originó.</p>${p.experiences === undefined ? (enCinta ? '<p class="drawer-note" data-experiences="no-grabado">Las experiencias individuales requieren un registro que las incluya.</p>' : '<p class="drawer-note" data-loading="experiences">Cargando sus últimas experiencias…</p>') : p.experiences.length ? `<ol class="experience-list">${p.experiences.slice(-8).reverse().map(experience => { const cause = buscarEpisodio(experience.causeId); return `<li><span class="experience-tick">${esc(momento(experience.tick).toLocaleUpperCase('es'))}</span><p>${esc(textoDeExperiencia(experience.text, cause, world))}</p><small><strong>Qué influyó:</strong> ${esc(cause ? enClaro(cause.cause, { world }) : 'El episodio que lo causó no está entre los que recibió este navegador.')}</small></li>`; }).join('')}</ol>` : '<p>Aún no hay experiencias registradas.</p>'}</details>`;
   const technology = world?.technology;
   const knowledge = recipeIds ?? technology?.knowledge?.find(entry => entry.actorId === p.id)?.recipeIds;
@@ -473,10 +475,10 @@ const finitoV23 = (v: unknown): v is number => typeof v === 'number' && Number.i
 const fraccion = (v: number): number => Math.max(0, Math.min(1, v));
 /** Barra de 16 píxeles, como la de escucha: se lee de un vistazo y el HTML no cambia con el ruido de una lectura. */
 const barraPixeles = (etiqueta: string, v: unknown, texto?: string): string => finitoV23(v)
-  ? `<div class="cuerpo-fila"><span>${esc(etiqueta)}</span><span class="cuerpo-barra" style="--e:${Math.round(fraccion(v) * 16)}" role="meter" aria-label="${esc(etiqueta)}" aria-valuemin="0" aria-valuemax="1" aria-valuenow="${fraccion(v).toFixed(2)}"></span><strong>${esc(texto ?? percentage(fraccion(v)))}</strong></div>`
+  ? `<div class="cuerpo-fila"><span>${esc(etiqueta)}</span><span class="cuerpo-barra" style="--e:${Math.round(fraccion(v) * 16)}" role="meter" aria-label="${esc(etiqueta)}" aria-valuemin="0" aria-valuemax="1" aria-valuenow="${fraccion(v).toFixed(2)}"></span><strong${v === 0 ? CERO_LEGITIMO : ''}>${esc(texto ?? porcentajeConResolucion(fraccion(v)))}</strong></div>`
   : `<div class="cuerpo-fila"><span>${esc(etiqueta)}</span>${datoAusente('no-grabado', etiqueta)}</div>`;
 const dato = (etiqueta: string, valor: string | null, clave: string): string =>
-  `<div class="skill-row" data-cuerpo="${esc(clave)}"><span>${esc(etiqueta)}</span><strong>${valor === null ? datoAusente('no-grabado', etiqueta) : esc(valor)}</strong></div>`;
+  `<div class="skill-row" data-cuerpo="${esc(clave)}"><span>${esc(etiqueta)}</span><strong${valor === '—' ? NO_APLICA : ''}>${valor === null ? datoAusente('no-grabado', etiqueta) : esc(valor)}</strong></div>`;
 const kg = (v: unknown): string | null => finitoV23(v) ? `${number(v, v < 1 ? 3 : 2)} kg` : null;
 const hex = (color: number): string => `#${(Math.max(0, Math.min(0xffffff, Math.floor(color))) >>> 0).toString(16).padStart(6, '0')}`;
 
@@ -495,6 +497,12 @@ export function formulaDe(atomos: readonly number[] | undefined): string {
   const rango = (s: string): number => hill ? (s === 'C' ? 0 : s === 'H' ? 1 : 2) : 2;
   partes.sort((a, b) => rango(a.simbolo) - rango(b.simbolo) || a.simbolo.localeCompare(b.simbolo));
   return partes.map(e => e.simbolo + (e.n === 1 ? '' : String(Math.round(e.n)).split('').map(d => SUBINDICES[Number(d)] ?? d).join(''))).join('');
+}
+
+/** Fórmula en HTML con ausencia explícita en la propia cifra. */
+export function formulaMarcada(atomos: readonly number[] | undefined): string {
+  const formula = formulaDe(atomos);
+  return formula === '—' ? `<span${NO_APLICA}>—</span>` : esc(formula);
 }
 
 /** Nombre del tipo de enlace de `TIPOS`: «C–O», «C=O», «C≡N». */
@@ -566,13 +574,14 @@ export function sustanciaFicha(s: SustanciaVista | undefined, id: number, T?: nu
     dato('Coordinación media', medida(p.r, '', 2), 'coordinacion'),
   ].join('');
   const rasgos = [barraPixeles('Dureza', p.dureza), barraPixeles('Tenacidad', p.tenacidad), barraPixeles('Flexibilidad', p.flexibilidad), barraPixeles('Polaridad', p.polaridad)].join('');
-  return `<details class="person-detail sustancia-ficha" data-sustancia="${esc(s.id)}"><summary>${finitoV23(p.color) ? `<i class="chem-swatch" style="background:${hex(p.color)}" aria-hidden="true"></i> ` : ''}${esc(formulaDe(s.atomos))} <small>${esc(nombreDerivado(s))}</small></summary>${barraAtomos(s.atomos)}${filas}<div class="cuerpo-rasgos">${rasgos}</div></details>`;
+  return `<details class="person-detail sustancia-ficha" data-sustancia="${esc(s.id)}"><summary>${finitoV23(p.color) ? `<i class="chem-swatch" style="background:${hex(p.color)}" aria-hidden="true"></i> ` : ''}${formulaMarcada(s.atomos)} <small>${esc(nombreDerivado(s))}</small></summary>${barraAtomos(s.atomos)}${filas}<div class="cuerpo-rasgos">${rasgos}</div></details>`;
 }
 
 /** Cuenta en el catálogo recibido (`world.sustancias`) o dice que falta. */
 function nombreCorto(lista: SustanciasVisibles | undefined, id: number): string {
   const s = sustanciaPorId(lista, id);
-  return s ? formulaDe(s.atomos) : `sustancia nº ${id}`;
+  const formula = formulaDe(s?.atomos);
+  return formula === '—' ? `sustancia nº ${id}` : formula;
 }
 
 /** Ficha › Suelo: de qué está hecha la superficie de la casilla (hasta 3 sustancias) y la ficha de cada una. */
@@ -582,7 +591,7 @@ export function materiaTeselaFicha(tile: Pick<Tile, 'mat' | 'T'>, sustancias: Su
   const filas = tile.mat.map(([id, f]) => {
     const s = sustanciaPorId(sustancias, id);
     const parte = total > 0 && finitoV23(f) ? f / total : null;
-    return `<div class="cuerpo-fila" data-mat="${esc(id)}"><span>${s && finitoV23(s.prop.color) ? `<i class="chem-swatch" style="background:${hex(s.prop.color)}" aria-hidden="true"></i>` : ''}${esc(nombreCorto(sustancias, id))}</span>${parte === null ? datoAusente('no-grabado', 'Proporción') : `<span class="cuerpo-barra" style="--e:${Math.round(parte * 16)}" aria-hidden="true"></span><strong>${esc(percentage(parte))}</strong>`}</div>`;
+    return `<div class="cuerpo-fila" data-mat="${esc(id)}"><span>${s && finitoV23(s.prop.color) ? `<i class="chem-swatch" style="background:${hex(s.prop.color)}" aria-hidden="true"></i>` : ''}${esc(nombreCorto(sustancias, id))}</span>${parte === null ? datoAusente('no-grabado', 'Proporción') : `<span class="cuerpo-barra" style="--e:${Math.round(parte * 16)}" aria-hidden="true"></span><strong>${porcentajeMarcado(parte)}</strong>`}</div>`;
   }).join('');
   const T = tile.T;
   const fichas = tile.mat.map(([id]) => sustanciaFicha(sustanciaPorId(sustancias, id), id, T)).join('');
@@ -607,7 +616,7 @@ function piezasObra(structure: StructureView, world: WorldView | null): string {
   if (!structure.piezas.length) return '<p class="drawer-note" data-piezas="ninguna">Ninguna pieza física observada en esta obra en este paso.</p>';
   const filas = structure.piezas.map(l => {
     const s = sustanciaPorId(world?.sustancias, l.principal);
-    const nombre = s ? `${formulaDe(s.atomos)} · ${nombreDerivado(s)}` : (finitoV23(l.principal) && l.principal > 0 ? `sustancia nº ${l.principal} (su estructura no vino en esta vista)` : 'sustancia no grabada');
+    const nombre = s ? `${nombreCorto(world?.sustancias, s.id)} · ${nombreDerivado(s)}` : (finitoV23(l.principal) && l.principal > 0 ? `sustancia nº ${l.principal} (su estructura no vino en esta vista)` : 'sustancia no grabada');
     const color = finitoV23(s?.prop.color) ? swatch(hex(s.prop.color)) : '';
     const area = finitoV23(l.areaPortante) ? ` · ${resourceQuantity(l.areaPortante)} m² portantes` : '';
     return `<li data-pieza="${esc(l.principal)}">${color}${esc(nombre)} · ${esc(kg(l.masa) ?? 'masa no grabada')}${area} · ${esc(temperaturaTexto(l.T) ?? 'temperatura no grabada')}</li>`;
@@ -621,7 +630,7 @@ function piezasObra(structure: StructureView, world: WorldView | null): string {
  * Persona (`persona`): sólo magnitudes registradas, cero real incluido; no se inventa un hueco.
  */
 export function cuerpoFicha(c: CuerpoVisible | undefined, sustancias?: SustanciasVisibles, persona = false): string {
-  if (!c) return '<section class="cuerpo-ficha" data-cuerpo-ficha="sin-dato"><h4 class="detail-subtitle">Cuerpo</h4><p class="drawer-note">Sin dato: este instante no trae el cuerpo. No es un cuerpo en cero.</p></section>';
+  if (!c) return '<section class="cuerpo-ficha" data-cuerpo-ficha="sin-dato"><h4 class="detail-subtitle">Cuerpo</h4><p class="drawer-note">Este instante no trae la ficha del cuerpo.</p></section>';
   const adulta = finitoV23(c.masaAdulta) && c.masaAdulta > 0 && finitoV23(c.masa) ? c.masa / c.masaAdulta : null;
   const carga = finitoV23(c.carga) && finitoV23(c.masa) && c.masa > 0 ? c.carga / c.masa : null;
   const principal = finitoV23(c.principal) ? sustanciaPorId(sustancias, c.principal) : undefined;
@@ -629,25 +638,25 @@ export function cuerpoFicha(c: CuerpoVisible | undefined, sustancias?: Sustancia
   const barra = (etiqueta: string, v: unknown, texto?: string): string => persona && !finitoV23(v) ? '' : barraPixeles(etiqueta, v, texto);
   const campo = (etiqueta: string, valor: string | null, clave: string, origen: unknown): string => persona && !finitoV23(origen) ? '' : dato(etiqueta, valor, clave);
   return `<section class="cuerpo-ficha" data-cuerpo-ficha="ok"><h4 class="detail-subtitle">Cuerpo</h4>`
-    + campo('Masa', kg(c.masa), 'masa', c.masa) + (adulta === null ? '' : barraPixeles('Sobre su masa adulta', adulta, `${number(adulta * 100)} %`))
+    + campo('Masa', kg(c.masa), 'masa', c.masa) + (adulta === null ? '' : barraPixeles('Sobre su masa adulta', adulta, cifraConResolucion(adulta * 100, 0, '%')))
     + barra('Reserva de energía', c.reserva) + barra('Agua del tejido', c.agua)
     + campo('En el tubo digestivo', kg(c.digestivo), 'digestivo', c.digestivo) + campo('Carga a cuestas', kg(c.carga), 'carga', c.carga) + (carga === null ? '' : barraPixeles('Peso de la carga', carga))
     + campo('Temperatura', temperaturaTexto(c.T), 'temperatura', c.T)
-    + (principal ? dato('Tejido principal', `${formulaDe(principal.atomos)} · ${nombreDerivado(principal)}`, 'principal') : '')
+    + (principal ? dato('Tejido principal', `${nombreCorto(sustancias, principal.id)} · ${nombreDerivado(principal)}`, 'principal') : '')
     + embrion + '</section>';
 }
 
 /** Gestación en curso: masa del embrión sobre la que tendrá al nacer y la pareja que aportó su genoma (uid). */
 export function gestacionFicha(e: NonNullable<CuerpoVisible['embrion']>): string {
   const avance = finitoV23(e.masa) && finitoV23(e.m0) && e.m0 > 0 ? e.masa / e.m0 : null;
-  return `<div class="gestacion-ficha" data-embrion><h4 class="detail-subtitle">Gestación</h4>${barraPixeles('Avance del embrión', avance, avance === null ? undefined : `${number(fraccion(avance) * 100)} %`)}${dato('Masa del embrión', kg(e.masa), 'embrion-masa')}${dato('Pesará al nacer', kg(e.m0), 'embrion-m0')}${dato('Genoma aportado por', finitoV23(e.otro) ? `el individuo nº ${number(e.otro)}` : null, 'embrion-otro')}</div>`;
+  return `<div class="gestacion-ficha" data-embrion><h4 class="detail-subtitle">Gestación</h4>${barraPixeles('Avance del embrión', avance, avance === null ? undefined : cifraConResolucion(fraccion(avance) * 100, 0, '%'))}${dato('Masa del embrión', kg(e.masa), 'embrion-masa')}${dato('Pesará al nacer', kg(e.m0), 'embrion-m0')}${dato('Genoma aportado por', finitoV23(e.otro) ? `el individuo nº ${number(e.otro)}` : null, 'embrion-otro')}</div>`;
 }
 
 /** Cría que aún depende de quienes la cuidan: quiénes son y cuánto le falta para su masa adulta. */
 export function crianzaFicha(c: CrianzaVisible | undefined, world: WorldView): string {
   if (!c) return '';
   const cuidadores = Array.isArray(c.cuidadores) ? c.cuidadores : null;
-  return `<section class="crianza-ficha" data-crianza><h4 class="detail-subtitle">Crianza</h4>${barraPixeles('Madurez', c.madurez, finitoV23(c.madurez) ? `${number(fraccion(c.madurez) * 100)} % de su masa adulta` : undefined)}<p class="drawer-note" data-cuidadores>${cuidadores === null ? datoAusente('no-grabado', 'Cuidadores') : cuidadores.length ? `La cuidan: ${cuidadores.map(id => personLink(world, id)).join(' ')}` : 'Nadie la cuida ahora.'}</p></section>`;
+  return `<section class="crianza-ficha" data-crianza><h4 class="detail-subtitle">Crianza</h4>${barraPixeles('Madurez', c.madurez, finitoV23(c.madurez) ? `${cifraConResolucion(fraccion(c.madurez) * 100, 0, '%')} de su masa adulta` : undefined)}<p class="drawer-note" data-cuidadores>${cuidadores === null ? datoAusente('no-grabado', 'Cuidadores') : cuidadores.length ? `La cuidan: ${cuidadores.map(id => personLink(world, id)).join(' ')}` : 'Nadie la cuida ahora.'}</p></section>`;
 }
 
 /** Ficha de persona: cuerpo (sólo lo registrado) y, si es cría o está gestando, su crianza. */

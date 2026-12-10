@@ -45,8 +45,8 @@ test('sin censo no se cuenta la cámara como si fuera el mundo', () => {
   delete view.stats!.census;
   assert.equal(censoDe(view), null);
   const html = demographicSummary(view);
-  assert.match(html, /Vecinos vivos<\/span><strong>—</);
-  assert.match(html, /S\/I protegidos<\/span><strong>—</);
+  assert.match(html, /Vecinos vivos<\/span><strong data-no-aplica="true">—</);
+  assert.match(html, /S\/I protegidos<\/span><strong data-no-aplica="true">—</);
   assert.match(html, /censo no recibido/);
   assert.doesNotMatch(html, /vidas en el mundo/);
   assert.equal(rotuloRecuento(view), `${view.people.length} en esta vista`);

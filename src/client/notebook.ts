@@ -194,7 +194,7 @@ export function resolverEsc(capas: CapasEsc): AccionEsc {
 /* ── Historia / Presente ───────────────────────────────────────────────────────────────────────────── */
 export function textoBandaModo(historia: boolean): { modo: 'historia' | 'presente'; texto: string } {
   return historia
-    ? { modo: 'historia', texto: 'Viendo Historia · cinta — las listas reflejan la cámara del momento' }
+    ? { modo: 'historia', texto: 'Viendo Historia · cinta. Las listas reflejan la cámara del momento' }
     : { modo: 'presente', texto: 'En vivo · Presente' };
 }
 

@@ -10,6 +10,18 @@ export type RutaOraculo = '/health' | '/api/motor' | '/api/cinta/meta' | '/api/w
 type EstadoSusurro = DivineWhisper['status'];
 type ConteoSusurros = { tick: number; conteos: Record<EstadoSusurro | 'total', number> };
 const ESTADOS_SUSURRO = ['latent', 'heard', 'fulfilled', 'faded'] as const satisfies readonly EstadoSusurro[];
+export const FRESCURA_ORACULO = {
+  // Edad máxima respecto de capturaEn, también en las marcas data-vivo="true".
+  muestrasNavegadorMs: {
+    '/health': 15_000,
+    '/api/motor': 15_000,
+    '/api/cinta/meta': 18_000,
+    '/api/world': 15_000,
+    '/api/whispers': null,
+  } satisfies Record<RutaOraculo, number | null>,
+  pulsosDvrMs: 2_500,
+  marcasVivas: 'Las muestras deben preceder a capturaEn y cumplir la ventana de su ruta. También se contrastan las peticiones independientes que enmarcan la captura. Proyección exige la respuesta recibida por el navegador; Susurros conserva el registro con su propio paso, sin límite de edad.',
+};
 
 export interface MarcaFuente {
   fuente: string;
@@ -159,9 +171,10 @@ const IGNORADOS_DOM: Readonly<Record<string, string>> = {
 
 function muestrasDe(antes: EvidenciaUI, despues: EvidenciaUI, contexto: ContextoOraculo): FuenteDatos {
   const limite = contexto.capturadaEn ?? despues.tomadaDesde;
-  // El registro de susurros incluye el tick de su lectura y persiste al cambiar de pestaña.
-  const muestras = (contexto.muestras ?? []).filter(m => m.en <= limite &&
-    (m.ruta === '/api/whispers' || m.en >= limite - (m.ruta === '/api/cinta/meta' ? 18_000 : 15_000))).sort((a, b) => b.en - a.en);
+  const muestras = (contexto.muestras ?? []).filter(m => {
+    const ventana = FRESCURA_ORACULO.muestrasNavegadorMs[m.ruta];
+    return m.en <= limite && (ventana === null || m.en >= limite - ventana);
+  }).sort((a, b) => b.en - a.en);
   const de = (fuente: FuenteApi): unknown[] => muestras.filter(m => m.ruta === FUENTE_RUTA[fuente]).map(m => m.cuerpo);
   return {
     health: [...de('health'), antes.health, despues.health],
@@ -273,24 +286,25 @@ function deMotor(motor: MotorJson, marca: MarcaFuente, partes: string[]): Contra
     case 'hz': return datoNumerico(dato, 1);
     case 'diasPorMinuto': return datoNumerico(dato, 2);
     case 'desequilibrio': return finito(dato) ? exacto(dato, `desequilibrio ${numero(dato, 2)}`) : { dato: undefined };
-    case 'esperaBarreraMs': return finito(dato) ? exacto(dato, `espera de barrera ${numero(dato, 2)} ms`) : { dato: undefined };
+    case 'esperaBarreraMs': return finito(dato) ? exacto(dato, `espera de barrera ${resolucion(dato, 2, 'ms')}`) : { dato: undefined };
     case 'rechazados': {
       if (!natural(dato)) return { dato: undefined };
-      return exacto(dato, numero(dato) + (motor.intentos > 0 ? ` (${numero(dato / motor.intentos * 100, 1)} %)` : ''));
+      return exacto(dato, numero(dato) + (motor.intentos > 0 ? ` (${resolucion(dato / motor.intentos * 100, 1, '%')})` : ''));
     }
     case 'gpuEstado': return Array.isArray(motor.gpuEstado) ? datoNumerico(motor.gpuEstado.filter(estado => estado === 'cpu').length) : { dato: undefined };
     case 'ocupacion': {
       const ocupacion = motor.ocupacion;
       if (!Array.isArray(ocupacion) || !ocupacion.length || !ocupacion.every(finito)) return { dato: undefined };
-      const media = numero(suma(ocupacion) * 100 / ocupacion.length);
-      const min = numero(Math.min(...ocupacion) * 100), max = numero(Math.max(...ocupacion) * 100);
+      const porcentaje = (o: number): string => resolucion(o * 100, 0, '%');
+      const media = porcentaje(suma(ocupacion) / ocupacion.length);
+      const min = porcentaje(Math.min(...ocupacion)), max = porcentaje(Math.max(...ocupacion));
       return exacto(ocupacion, marca.atributos?.['aria-label'] !== undefined
-        ? `Ocupación de ${ocupacion.length} hilos: media ${media} %, de ${min} a ${max} %`
-        : `Media ${media} % · de ${min} a ${max} %`);
+        ? `Ocupación de ${ocupacion.length} hilos: media ${media}, de ${min} a ${max}`
+        : `Media ${media} · de ${min} a ${max}`);
     }
     default:
       if (partes[0] === 'gpuPercepcion') return deGpu(motor.gpuPercepcion, partes[1]!, marca);
-      if (partes[0] === 'faseMs') return datoNumerico(dato, 2, ' ms');
+      if (partes[0] === 'faseMs') return finito(dato) ? exacto(dato, resolucion(dato, 2, 'ms')) : { dato: undefined };
       return datoNumerico(dato);
   }
 }
@@ -335,7 +349,7 @@ function dePersonas(world: WorldView, marca: MarcaFuente, campo: string): Contra
       const reservas = cuerpos.flatMap(p => p.lifeStage === 'adult' && finito(p.cuerpoVisto?.reserva) ? [p.cuerpoVisto.reserva] : []);
       return marca.atributos?.['data-reserva-pocos'] !== undefined
         ? exacto(reservas, `${numero(reservas.filter(r => r < .5).length)} de ${numero(reservas.length)}`)
-        : exacto(reservas, reservas.length ? `${numero(suma(reservas) * 100 / reservas.length)} %` : 'sin dato');
+        : exacto(reservas, reservas.length ? resolucion(suma(reservas) / reservas.length * 100, 0, '%') : 'Reserva de adultos no recibida');
     }
     default: return { dato: undefined };
   }
@@ -400,9 +414,9 @@ function deMundo(world: WorldView, marca: MarcaFuente, partes: string[]): Contra
     case 'performance.tickHz': return datoNumerico(marca.atributos?.['data-motor-dias'] !== undefined && finito(dato) ? dato / 40 : dato, marca.atributos?.['data-motor-dias'] !== undefined ? 2 : 1);
     case 'performance.turbo': return dato === true ? exacto(dato, 'Sin tope · turbo') : { dato: undefined };
     case 'performance.tickHzObjetivo': return finito(dato) && dato > 0 ? exacto(dato, `Objetivo ${numero(dato, 1)} Hz`) : { dato: undefined };
-    case 'performance.ocupacionWorkers': return datoNumerico(finito(dato) ? dato * 100 : dato, 0, ' %');
-    case 'performance.tiempoBarreraMs': return finito(dato) ? exacto(dato, `Espera de barrera: ${numero(dato, 2)} ms.`) : { dato: undefined };
-    case 'stats.diversidad.oficios': return datoNumerico(finito(dato) ? dato * 100 : dato, 0, ' %');
+    case 'performance.ocupacionWorkers':
+    case 'stats.diversidad.oficios': return finito(dato) ? exacto(dato, resolucion(dato * 100, 0, '%')) : { dato: undefined };
+    case 'performance.tiempoBarreraMs': return finito(dato) ? exacto(dato, `Espera de barrera: ${resolucion(dato, 2, 'ms')}.`) : { dato: undefined };
     case 'stats.inventionDynamics.foodStored':
     case 'stats.inventionDynamics.foodTaken': return datoNumerico(dato, 2);
     case 'stats.census.lifeStage.adult': return finito(dato) ? exacto(dato, `En edad de criar: ${numero(dato)}`) : { dato: undefined };
@@ -567,7 +581,8 @@ export function auditarFuentes(marcas: readonly MarcaFuente[], antes: EvidenciaU
         if (contexto.historico) { error(marca, 'la proyección actual no pertenece al fotograma de Historia.'); continue; }
         // Cada cámara y cada lectura tienen su propio coste. Solo la respuesta que recibió el visor sirve para la cifra exacta.
         contrastes = (contexto.muestras ?? [])
-          .filter(m => m.ruta === '/api/world' && m.en <= capturadaEn && m.en >= capturadaEn - 15_000 && esRegistro(m.cuerpo))
+          .filter(m => m.ruta === '/api/world' && m.en <= capturadaEn
+            && m.en >= capturadaEn - FRESCURA_ORACULO.muestrasNavegadorMs['/api/world'] && esRegistro(m.cuerpo))
           .filter(m => ruta(m.cuerpo, ['performance', 'projectionMs']) === Number(marca.atributos?.['data-proyeccion-ms']))
           .map(m => deMundo(m.cuerpo as WorldView, marca, partes.slice(1)));
         if (!contrastes.length) {
@@ -586,7 +601,7 @@ export function auditarFuentes(marcas: readonly MarcaFuente[], antes: EvidenciaU
           const margen = paso + 2 * Math.max(antes.motor?.hz ?? 0, despues.motor?.hz ?? 0) + 1;
           const diferencias = cabezas.filter(natural).map(c => Math.max(0, c - reproductor));
           for (const pulso of contexto.pulsosDvr ?? []) {
-            if (pulso.en <= capturadaEn && pulso.en >= capturadaEn - 2500
+            if (pulso.en <= capturadaEn && pulso.en >= capturadaEn - FRESCURA_ORACULO.pulsosDvrMs
                 && natural(pulso.cabeza) && finito(pulso.fotograma))
               diferencias.push(Math.max(0, pulso.cabeza - pulso.fotograma));
           }

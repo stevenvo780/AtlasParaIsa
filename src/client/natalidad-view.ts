@@ -5,7 +5,7 @@
  * si un dato no llegó, se dice.
  */
 import type { PersonDetail, PersonView, WorldView } from '../shared/types.js';
-import { esc, number } from './ui-catalog.js';
+import { cifraConResolucion, esc, number } from './ui-catalog.js';
 import { sparkline } from './charts.js';
 import { censoDe } from './censo-view.js';
 import { personLink } from './world-evidence.js';
@@ -151,7 +151,8 @@ export function leyPagadaTexto(ley: Ley | undefined, view: Pick<WorldView, 'peop
 export function seccionReservaV23(view: WorldView): string {
   if (!esMundoV23(view)) return '';
   const c = cuerposDeCriar(view.people);
-  if (!c.conCuerpo) return '<section class="stats-section" data-natality-reserva="sin-dato"><div class="stats-section-heading"><h3>Reserva y gestación</h3><span>sin dato</span></div><p class="stats-note">Esta vista no trae cuerpos de átomos: no se puede decir quién puede pagar una gestación.</p></section>';
-  const reserva = c.reservaAdultos === null ? '<em class="sin-dato">sin dato</em>' : `${number(c.reservaAdultos * 100)} %`;
-  return `<section class="stats-section" data-natality-reserva="ok"><div class="stats-section-heading"><h3>Reserva y gestación</h3><span>${esc(number(c.conCuerpo))} cuerpos en esta vista</span></div><div class="stats-facts"><span data-reserva-adultos data-fuente="world.people.cuerpoVisto.reserva" data-vivo="true">Reserva media de los adultos<strong>${reserva}</strong></span><span data-reserva-pocos data-fuente="world.people.cuerpoVisto.reserva" data-vivo="true">Adultos con menos de la mitad<strong>${esc(number(c.adultosConPocaReserva))} de ${esc(number(c.adultos))}</strong></span><span data-gestando data-fuente="world.people.cuerpoVisto.embrion" data-vivo="true"${c.gestando === 0 ? ' data-cero-legitimo="true"' : ''}>Gestando ahora<strong>${esc(number(c.gestando))}</strong></span><span data-crias data-fuente="world.people.crianza" data-vivo="true"${c.crias === 0 ? ' data-cero-legitimo="true"' : ''}>Crías con cuidadores<strong>${esc(number(c.crias))}</strong></span></div><p class="stats-note">Solo cuenta a las personas de la cámara con dato de cuerpo; el resto del mundo no se supone.</p></section>`;
+  if (!c.conCuerpo) return '<section class="stats-section" data-natality-reserva="sin-dato"><div class="stats-section-heading"><h3>Reserva y gestación</h3><span>Sin cuerpos registrados</span></div><p class="stats-note">Esta vista no trae cuerpos de átomos: no se puede decir quién puede pagar una gestación.</p></section>';
+  const reserva = c.reservaAdultos === null ? '<em class="sin-dato">Reserva de adultos no recibida</em>'
+    : esc(cifraConResolucion(c.reservaAdultos * 100, 0, '%'));
+  return `<section class="stats-section" data-natality-reserva="ok"><div class="stats-section-heading"><h3>Reserva y gestación</h3><span>${esc(number(c.conCuerpo))} cuerpos en esta vista</span></div><div class="stats-facts"><span data-reserva-adultos data-fuente="world.people.cuerpoVisto.reserva" data-vivo="true"${c.reservaAdultos === 0 ? ' data-cero-legitimo="true"' : ''}>Reserva media de los adultos<strong>${reserva}</strong></span><span data-reserva-pocos data-fuente="world.people.cuerpoVisto.reserva" data-vivo="true">Adultos con menos de la mitad<strong>${esc(number(c.adultosConPocaReserva))} de ${esc(number(c.adultos))}</strong></span><span data-gestando data-fuente="world.people.cuerpoVisto.embrion" data-vivo="true"${c.gestando === 0 ? ' data-cero-legitimo="true"' : ''}>Gestando ahora<strong>${esc(number(c.gestando))}</strong></span><span data-crias data-fuente="world.people.crianza" data-vivo="true"${c.crias === 0 ? ' data-cero-legitimo="true"' : ''}>Crías con cuidadores<strong>${esc(number(c.crias))}</strong></span></div><p class="stats-note">Solo cuenta a las personas de la cámara con dato de cuerpo; el resto del mundo no se supone.</p></section>`;
 }

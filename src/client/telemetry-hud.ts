@@ -2,7 +2,7 @@
 import type { Nivel } from '../shared/cinta.js';
 import type { AnimalView, CommunityView, PersonView, StructureView, WorldStats, WorldView } from '../shared/types.js';
 import type { TecnicaVisible } from '../shared/tecnica-visible.js';
-import { datoAusente, esc, number, percentage } from './ui-catalog.js';
+import { CERO_LEGITIMO, datoAusente, esc, NO_APLICA, number, percentage, porcentajeConResolucion, porcentajeMarcado } from './ui-catalog.js';
 import type { CausaAusencia } from '../shared/types.js';
 import { censoDe } from './censo-view.js';
 import type { WorldDirectoryResponse } from '../shared/worldmap.js';
@@ -156,9 +156,12 @@ export function renderTelemetry(world: WorldView | null): string {
     + `<div class="hud-band">${kpis.filter(kpi => kpi.nav !== 'people').map(boton).join('')}</div>`;
 }
 
-/** `entries`: [etiqueta, valor, ruta del dato]. Con ruta (V34) el hecho lleva `data-fuente`, y un «0» queda marcado como cero legítimo. */
-function facts(entries: [string, string | undefined, string?][], ausencia: CausaAusencia = 'no-grabado'): string {
-  return `<div class="telemetry-facts">${entries.map(([label, value, fuente]) => `<span${fuente ? ` data-fuente="${esc(fuente)}"${value === '0' ? ' data-cero-legitimo="true"' : ''}` : ''}>${esc(label)}<strong>${value === undefined ? datoAusente(ausencia, label) : esc(value)}</strong></span>`).join('')}</div>`;
+/** Con ruta (V34) el hecho lleva `data-fuente` y mantiene la marca de cero del oráculo. */
+function facts(entries: [string, string | undefined, string?, boolean?][], ausencia: CausaAusencia = 'no-grabado'): string {
+  return `<div class="telemetry-facts">${entries.map(([label, value, fuente, cero]) => {
+    const marca = value === '—' ? NO_APLICA : cero || value === '0%' ? CERO_LEGITIMO : '';
+    return `<span${fuente ? ` data-fuente="${esc(fuente)}"${value === '0' ? CERO_LEGITIMO : ''}` : ''}>${esc(label)}<strong${marca}>${value === undefined ? datoAusente(ausencia, label) : esc(value)}</strong></span>`;
+  }).join('')}</div>`;
 }
 function section(title: string, body: string, scope?: string): string {
   return `<section class="stats-section telemetry-section"><h3 class="section-title">${esc(title)}</h3>${scope ? `<p class="stats-note">${esc(scope)}</p>` : ''}${body}</section>`;
@@ -166,14 +169,14 @@ function section(title: string, body: string, scope?: string): string {
 export function renderLifeTelemetry(stats: WorldStats): string {
   const a = activitySplit(stats.actions);
   return section('Actividad vs descanso', facts([
-    ['Faena', percentage(a.working)], ['Descanso', percentage(a.resting)], ['Movimiento / exploración', percentage(a.moving)],
-    ['Supervivencia · comer / beber', percentage(a.survival)], ...(a.other ? [['Otras acciones', percentage(a.other)] as [string, string]] : []),
+    ['Faena', porcentajeConResolucion(a.working)], ['Descanso', porcentajeConResolucion(a.resting)], ['Movimiento / exploración', porcentajeConResolucion(a.moving)],
+    ['Supervivencia · comer / beber', porcentajeConResolucion(a.survival)], ...(a.other ? [['Otras acciones', porcentajeConResolucion(a.other)] as [string, string]] : []),
   ]), 'Distribución actual de todas las acciones del mundo; faena incluye cooperación y compartir.')
     + section('Diversidad y acceso a recursos', facts([
-      ['Diversidad de conducta', percentage(stats.diversidad?.conducta)], ['Diversidad de oficios', percentage(stats.diversidad?.oficios)],
-      ['Diversidad total', percentage(stats.diversidad?.total)], ['Desigualdad regional de recursos · Gini', number(stats.giniRecursosPorRegion, 3)],
-      ['Terreno con alimento', percentage(stats.fraccionCeldasConComida)], ['Distancia media al agua potable', stats.distanciaMediaAgua === -1 ? 'Sin fuente potable' : `${number(stats.distanciaMediaAgua, 1)} celdas`],
-      ['Regiones secas', percentage(stats.regionesSinAgua)],
+      ['Diversidad de conducta', porcentajeConResolucion(stats.diversidad?.conducta)], ['Diversidad de oficios', porcentajeConResolucion(stats.diversidad?.oficios)],
+      ['Diversidad total', porcentajeConResolucion(stats.diversidad?.total)], ['Desigualdad regional de recursos · Gini', number(stats.giniRecursosPorRegion, 3)],
+      ['Terreno con alimento', porcentajeConResolucion(stats.fraccionCeldasConComida)], ['Distancia media al agua potable', stats.distanciaMediaAgua === -1 ? 'Sin fuente potable' : finite(stats.distanciaMediaAgua) ? `${number(stats.distanciaMediaAgua, 1)} celdas` : undefined],
+      ['Regiones secas', porcentajeConResolucion(stats.regionesSinAgua)],
     ]), `Diversidad: población viva. Recursos: regiones activas. Medición: ${stats.statsTick === undefined ? 'paso no informado' : `paso ${number(stats.statsTick)}`}.`);
 }
 
@@ -237,7 +240,7 @@ export function renderLandTelemetry(world: WorldView, nivel: Nivel | null = null
   const speciesLabels: Record<string, string> = { hare: 'Liebres', deer: 'Venados', boar: 'Jabalíes', fish: 'Peces', fox: 'Zorros', wolf: 'Lobos' };
   const predators = wildlife ? count(wildlife.fox) + count(wildlife.wolf) : undefined;
   const total = wildlife ? sum(Object.values(wildlife)) : undefined;
-  const ratio = (n: number | undefined) => dynamics && dynamics.deaths > 0 && n !== undefined ? percentage(n / dynamics.deaths) : '—';
+  const ratio = (n: number | undefined) => dynamics && dynamics.deaths > 0 && n !== undefined ? porcentajeConResolucion(n / dynamics.deaths) : '—';
   return section('Cultivos por estado en esta vista', facts(Object.entries(stages).map(([key, value]) => [cropLabels[key as CropStage], number(cultivationMeasured ? value : undefined)])),
     !cultivationMeasured ? 'No se recibieron datos de cultivo para esta cámara.' : nivel === 1 ? 'Estimación para las casillas recibidas. La grabación redondea el avance.' : 'Casillas recibidas de esta cámara. Los cultivos se clasifican por su avance.')
     + section('Almacenes y obras en esta vista', facts([
@@ -261,31 +264,34 @@ export function renderCommunityTelemetry(communities?: CommunityView[]): string 
   const c = communitySummary(communities);
   return section('Sociedad y divergencia cultural', facts([
     ['Comunidades', number(c.total)], ['Cooperaciones', number(c.cooperation)], ['Desacuerdos', number(c.disputes)],
-    ...c.cultures.map(axis => [axis.label, `${percentage(axis.mean)} · ${percentage(axis.min)}–${percentage(axis.max)}`] as [string, string]),
+    ...c.cultures.map(({ label, mean, min, max }): [string, string | undefined, undefined, boolean] => [
+      label, mean === undefined ? undefined : `${porcentajeConResolucion(mean)} · ${porcentajeConResolucion(min)}–${porcentajeConResolucion(max)}`,
+      undefined, mean === 0 || min === 0 || max === 0,
+    ]),
   ]), 'Todas las comunidades. Cultura: media por comunidad · mínimo–máximo; no ponderada por población.');
 }
 
 export function renderPersonTelemetry(p: PersonView): string {
   const stage = p.lifeStage ? { juvenile: 'Joven', adult: 'Adulto', senescent: 'Mayor' }[p.lifeStage] : undefined;
-  const progress = finite(p.workProgress) && (p.working || p.workProgress > 0) ? `<div class="telemetry-work"><span>Trabajo en curso <strong>${percentage(p.workProgress)}</strong></span><meter aria-label="Progreso de la tarea" min="0" max="100" value="${esc(Math.round(Math.min(1, Math.max(0, p.workProgress)) * 100))}"></meter></div>` : '';
+  const progress = finite(p.workProgress) && (p.working || p.workProgress > 0) ? `<div class="telemetry-work"><span>Trabajo en curso <strong${p.workProgress === 0 ? CERO_LEGITIMO : ''}>${esc(porcentajeConResolucion(p.workProgress))}</strong></span><meter aria-label="Progreso de la tarea" min="0" max="100" value="${esc(Math.round(Math.min(1, Math.max(0, p.workProgress)) * 100))}"></meter></div>` : '';
   const skillLabels: Record<string, string> = { gather: 'Recolección', gathering: 'Recolección', forage: 'Cosecha', farm: 'Cultivo', farming: 'Cultivo', build: 'Construcción', building: 'Construcción', explore: 'Exploración', exploration: 'Exploración', care: 'Cuidado', cooperate: 'Cooperación', hunt: 'Caza', drink: 'Agua', research: 'Investigación', share: 'Compartir', craft: 'Fabricación', technology: 'Técnica', invent: 'Invención', repair: 'Reparación', eat: 'Alimentarse', rest: 'Descanso', approach: 'Acercarse', accompany: 'Compañía', retreat: 'Buscar espacio' };
   const practiced = p.skills
     ? Object.entries(p.skills).filter((entry): entry is [string, number] => finite(entry[1])).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3)
     : null;
   const skillsHtml = practiced === null ? '' : practiced.length
-    ? facts(practiced.map(([key, value]) => [skillLabels[key] ?? key, percentage(value)]))
+    ? facts(practiced.map(([key, value]) => [skillLabels[key] ?? key, porcentajeConResolucion(value)]))
     : '<p class="stats-note">Ninguna habilidad en este instante.</p>';
   const cultureRows: [string, string][] = [];
   if (p.culture) for (const [key, label] of Object.entries(axes) as [keyof typeof axes, string][]) {
     const value = p.culture[key];
-    if (finite(value)) cultureRows.push([label, percentage(value)]);
+    if (finite(value)) cultureRows.push([label, porcentajeConResolucion(value)]);
   }
   const generacion = p.genome?.generation;
   const madera = p.materials?.wood;
   const piedra = p.materials?.stone;
   const vital: [string, string][] = [];
-  if (finite(p.health)) vital.push(['Salud', percentage(p.health)]);
-  if (finite(p.vitality)) vital.push(['Vitalidad', percentage(p.vitality)]);
+  if (finite(p.health)) vital.push(['Salud', porcentajeConResolucion(p.health)]);
+  if (finite(p.vitality)) vital.push(['Vitalidad', porcentajeConResolucion(p.vitality)]);
   if (stage) vital.push(['Etapa', stage]);
   if (finite(p.age)) vital.push(['Edad', `${number(p.age)} pasos`]);
   if (finite(generacion)) vital.push(['Gen', `G${number(generacion)}`]);
@@ -297,9 +303,9 @@ export function renderPersonTelemetry(p: PersonView): string {
   const habilidades = skillsHtml || cultureRows.length ? section('Habilidades y cultura personal', `${skillsHtml}${cultureRows.length ? facts(cultureRows) : ''}`) : '';
   const perfil = p.perfilActividad;
   const actividad = perfil ? section('Actividad practicada', facts([
-    ['Concentración', percentage(perfil.concentracion)],
+    ['Concentración', porcentajeConResolucion(perfil.concentracion)],
     ...Object.entries(perfil.reparto).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([accion, cuota]): [string, string] => [skillLabels[accion] ?? accion, percentage(cuota)]),
+      .map(([accion, cuota]): [string, string] => [skillLabels[accion] ?? accion, porcentajeConResolucion(cuota)]),
   ]), 'Acciones útiles registradas, sin comer, beber ni descansar.') : '';
   return progress + (vital.length ? section('Estado vital y etapa', facts(vital)) : '')
     + (p.craftFocus || p.craftTint ? section('Oficio emergente', `${swatch(p.craftTint)}<strong>${esc(p.craftFocus ?? 'Práctica material')}</strong>`) : '')
@@ -308,7 +314,7 @@ export function renderPersonTelemetry(p: PersonView): string {
 export function renderAnimalTelemetry(animal: AnimalView & { reproductiveReserve?: number }, causaAusencia: CausaAusencia = 'no-grabado'): string {
   const reserve = animal.reproReserve ?? animal.reproductiveReserve;
   const decimal = (valor: number | undefined) => finite(valor) ? number(valor, 2) : undefined;
-  const fraccion = (valor: number | undefined) => finite(valor) ? percentage(valor) : undefined;
+  const fraccion = (valor: number | undefined) => finite(valor) ? porcentajeConResolucion(valor) : undefined;
   return section('Genética y estado', facts([
     ['Velocidad', decimal(animal.genes?.speed)], ['Percepción', decimal(animal.genes?.perception)], ['Metabolismo', decimal(animal.genes?.metabolism)],
     ['Carnivoría', decimal(animal.genes?.carnivory)], ['Agua · eficiencia', decimal(animal.genes?.waterEfficiency)], ['Camuflaje', decimal(animal.genes?.camouflage)],
@@ -320,13 +326,13 @@ export function renderAnimalTelemetry(animal: AnimalView & { reproductiveReserve
     ['Pelaje', fraccion(animal.morphology.coat)], ['Defensa', fraccion(animal.morphology.defense)],
   ], causaAusencia)) : '') + section('Habituación / Mansedumbre',
     facts([['Estado', finite(animal.habituation) ? animal.habituation >= .75 ? 'Manso · aprovechable sin caza' : animal.habituation >= .45 ? 'Habituándose' : 'Salvaje' : undefined], ['Cuidados', finite(animal.tends) ? number(animal.tends) : undefined]], causaAusencia)
-    + (finite(animal.habituation) ? `<meter aria-label="Habituación / Mansedumbre" min="0" max="1" value="${Math.max(0, Math.min(1, animal.habituation))}">${esc(percentage(animal.habituation))}</meter>` : ''), 'Habituación aprendida en vida; la morfología es heredable.');
+    + (finite(animal.habituation) ? `<meter aria-label="Habituación / Mansedumbre" min="0" max="1" value="${Math.max(0, Math.min(1, animal.habituation))}"${animal.habituation === 0 ? CERO_LEGITIMO : ''}>${esc(porcentajeConResolucion(animal.habituation))}</meter>` : ''), 'Habituación aprendida en vida; la morfología es heredable.');
 }
 export function renderTileTelemetry(tile: WorldView['tiles'][number], seed?: number, causaAusencia: CausaAusencia = 'no-grabado'): string {
   const resumida = causaAusencia === 'nivel-resumido';
   const cultivo = resumida && !finite(tile.cultivation) ? undefined : cropLabels[cropStage(tile.cultivation)];
   const camino = resumida && !finite(tile.traffic) && !finite(tile.paved) ? facts([['Camino', undefined]], causaAusencia) : roadSection(tile);
-  return facts([['Estado del cultivo', cultivo], ['Crecimiento', finite(tile.growth) ? percentage(tile.growth) : undefined]], causaAusencia) + camino + geologySection(tile, seed);
+  return facts([['Estado del cultivo', cultivo], ['Crecimiento', finite(tile.growth) ? porcentajeConResolucion(tile.growth) : undefined]], causaAusencia) + camino + geologySection(tile, seed);
 }
 
 /* ------------------------------------------------------------------ */
@@ -339,7 +345,7 @@ export const elementNames: Record<ElementSymbol, string> = { C: 'Carbono', Si: '
 /** Color propio de cada elemento en barras e insignias (carbón, pizarra, cal, óxido, azufre, agua). */
 export const elementColors: Record<ElementSymbol, string> = { C: '#4a4743', Si: '#8d9bab', Ca: '#e1dccb', Fe: '#b5532e', S: '#e0cf5a', H: '#5fb2d6' };
 const safeColor = (hex: string | undefined, fallback = '#a29484'): string => typeof hex === 'string' && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(hex) ? hex : fallback;
-const pct = (v: number | undefined): string => percentage(finite(v) ? Math.max(0, Math.min(1, v)) : undefined);
+const pct = (v: number | undefined): string => porcentajeConResolucion(finite(v) ? Math.max(0, Math.min(1, v)) : undefined);
 
 export function swatch(color: string | undefined): string { return `<i class="chem-swatch" style="background:${esc(safeColor(color))}" aria-hidden="true"></i>`; }
 
@@ -369,7 +375,7 @@ function pavingFact(paved: number | undefined): string {
 }
 export function roadSection(tile: { traffic?: number; paved?: number; terrain?: string }): string {
   const state = roadState(tile), relief = roadEffortRelief(tile);
-  return `<div class="telemetry-facts" data-tile-road="${state}"><span>Camino<strong>${esc(roadLabels[state])}</strong></span><span>Alivio de esfuerzo<strong>${esc(percentage(relief))}</strong></span>${pavingFact(tile.paved)}${tile.traffic !== undefined ? `<span>Huellas de paso<strong>${esc(number(tile.traffic, 2))}</strong></span>` : ''}</div>`;
+  return `<div class="telemetry-facts" data-tile-road="${state}"><span>Camino<strong>${esc(roadLabels[state])}</strong></span><span>Alivio de esfuerzo<strong>${esc(porcentajeConResolucion(relief))}</strong></span>${pavingFact(tile.paved)}${tile.traffic !== undefined ? `<span>Huellas de paso<strong>${esc(number(tile.traffic, 2))}</strong></span>` : ''}</div>`;
 }
 
 /** Insignias compactas de cada elemento; la veta que aflora en el mapa (Fe ≥ 24 %, Ca ≥ 28 %, S ≥ 22 %) se marca. */
@@ -422,7 +428,7 @@ export function renderRoadsAndBuildingsRollup(world: WorldView, nivel: Nivel | n
     ['Sendas y calzadas en vista', roadsMeasured ? `${number(trails)} · ${number(paved)}` : '—'],
     ['Poliominós en vista', number(footprints.length || sinObras ? footprints.filter(n => n > 1).length : undefined)],
     ['Muros compartidos en vista', number(edges.length || sinObras ? sum(edges) : undefined)],
-  ].filter(([, valor]) => valor !== '—') as [string, string][]), 'Las cifras globales cuentan regiones activas; las de «en vista» solo lo que llegó a esta cámara. — indica un campo aún no proyectado.');
+  ].filter(([, valor]) => valor !== '—') as [string, string][]), 'Las cifras globales cuentan regiones activas; las de «en vista» solo lo que llegó a esta cámara.');
 }
 
 
@@ -432,7 +438,7 @@ const materialProperties = [['Dureza', 'hardness'], ['Tenacidad', 'toughness'], 
 export function materialPropertiesMarkup(properties: Partial<CompoundLot['properties']> | undefined): string {
   return `<div class="chem-props">${materialProperties.map(([label, key]) => {
     const raw = properties?.[key], v = finite(raw) ? Math.max(0, Math.min(1, raw)) : undefined;
-    return `<span>${label}${v === undefined ? '' : `<meter aria-label="${label}" min="0" max="1" value="${v}"></meter>`}<small>${esc(percentage(v))}</small></span>`;
+    return `<span>${label}${v === undefined ? `<small${NO_APLICA}>—</small>` : `<meter aria-label="${label}" min="0" max="1" value="${v}"></meter><small>${porcentajeMarcado(v)}</small>`}</span>`;
   }).join('')}</div>`;
 }
 export function habituatedFauna(animals?: readonly AnimalView[]) {

@@ -1,8 +1,11 @@
 /** Piezas de dibujo compartidas por las vistas del cuaderno (tarjetas, curvas y barras). Puras: reciben
  * datos del estado y devuelven HTML escapado. Las curvas usan los pasos de las muestras del servidor. */
-import { esc, number } from './ui-catalog.js';
+import { CERO_LEGITIMO, esc, NO_APLICA, number } from './ui-catalog.js';
 
-export function statCard(label: string, value: string, note: string, accent = ''): string { return `<article class="stat-card ${accent}"><span>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(note)}</small></article>`; }
+export function statCard(label: string, value: string, note: string, accent = '', ceroExacto = false): string {
+  const marca = value === '—' ? NO_APLICA : ceroExacto ? CERO_LEGITIMO : '';
+  return `<article class="stat-card ${accent}"><span>${esc(label)}</span><strong${marca}>${esc(value)}</strong><small>${esc(note)}</small></article>`;
+}
 
 /** Charts use the server's sample ticks, not evenly spaced invented timestamps. */
 export function sparkline(points: { tick: number; value: number }[], title: string, unit: string, fixedRange?: [number, number]): string {

@@ -47,7 +47,7 @@ export function carriedWaterCard(item: TechnologyView['items'][number]): string 
     <div><span>Contenido</span><strong>${amount} u. de agua</strong></div>
     <div><span>Capacidad actual</span><strong>${capacity} u. de agua</strong></div>
     <meter min="0" max="${water.capacityQuanta}" value="${water.quanta}" aria-label="Agua transportada: ${amount} de ${capacity} unidades">${amount} / ${capacity}</meter>
-    <p>Fuga prevista: ${rate} % por paso.</p>
+    <p${water.leakageNumerator === 0 ? ' data-cero-legitimo="true"' : ''}>Fuga prevista: ${rate} % por paso.</p>
   </section>`;
 }
 /** The server names an unnamed procedure after its operations; only that pattern is translated. */

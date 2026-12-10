@@ -11,7 +11,7 @@ import type { SustanciaVista } from '../shared/materia.js';
 import { ELEMENTOS, NE } from '../shared/naturaleza.js';
 import type { LuzSalud } from './panel-motor.js';
 import { sparkline } from './charts.js';
-import { fichaReaccion, formulaDe, nombreDerivado, sustanciaPorId } from './inspector-view.js';
+import { fichaReaccion, formulaMarcada, nombreDerivado, sustanciaPorId } from './inspector-view.js';
 import type { ReaccionObservada } from '../shared/reaccion-observada.js';
 import { COLOR_ELEMENTO, NOMBRE_ELEMENTO, esc, number } from './ui-catalog.js';
 
@@ -100,7 +100,7 @@ export function energiaTotal(v: VistaMateria): { total: bigint; completa: boolea
 
 /** Luz del libro: sana si cuadra (I1, I2), grave si no. Sin materia, «sin dato». */
 export function luzMateria(v: VistaMateria | null): LuzSalud {
-  if (!v) return { estado: 'sin-dato', valor: 'sin dato', motivo: 'Este mundo no trae el libro de la materia.' };
+  if (!v) return { estado: 'sin-dato', valor: 'sin libro', motivo: 'Este mundo no trae el libro de la materia.' };
   return v.conserva
     ? { estado: 'sano', valor: 'cuadra', motivo: 'El libro cuadra: los átomos de los lotes y los que van en vuelo suman lo inicial más las fuentes menos los sumideros.' }
     : { estado: 'grave', valor: 'no cuadra', motivo: 'El libro no cuadra: se creó o se perdió materia fuera de una fuente o un sumidero declarados.' };
@@ -135,7 +135,7 @@ export function compartimentoQueSeMueve(c: CicloMateria, e: number): { compartim
   return { compartimento: c.compartimentos[mejor]!, rango: mejorRango, serie: c.ticks.map((tick, i) => ({ tick, value: c.reparto[i]![e]![mejor]! })) };
 }
 
-const sinDato = '<em class="sin-dato">sin dato</em>';
+const sinDato = '<em class="sin-dato">no registrada</em>';
 const colorDe = (i: number): string => COLORES_COMPARTIMENTO[i % COLORES_COMPARTIMENTO.length]!;
 const dias = (pasos: number): string => `${number(pasos / TICKS_POR_DIA, 1)} ${Math.abs(pasos / TICKS_POR_DIA - 1) < .05 ? 'día' : 'días'}`;
 
@@ -175,7 +175,7 @@ function sustanciasMarkup(v: VistaMateria, catalogo: SustanciasVisibles | undefi
   if (!v.sustancias.length) return `<div class="materia-bloque" data-materia-sustancias="0"><h4 class="detail-subtitle">Sustancias aparecidas</h4><p class="stats-note">Todavía no hay sustancias en ningún lote.</p></div>`;
   const filas = v.sustancias.map(s => {
     const ficha: SustanciaVista | undefined = sustanciaPorId(catalogo, s.id);
-    const nombre = ficha ? `${formulaDe(ficha.atomos)} <small>${esc(nombreDerivado(ficha))}</small>` : `sustancia nº ${esc(s.id)} <small>${sinDato} su estructura no viaja en esta vista</small>`;
+    const nombre = ficha ? `${formulaMarcada(ficha.atomos)} <small>${esc(nombreDerivado(ficha))}</small>` : `sustancia nº ${esc(s.id)} <small>su estructura no viaja en esta vista</small>`;
     return `<li data-sustancia="${esc(s.id)}"><strong>${nombre}</strong><span>${esc(number(s.masa, s.masa < 1 ? 4 : 2))} kg</span><small>${s.desde > tick ? 'recién aparecida' : `desde hace ${esc(dias(tick - s.desde))} · paso ${esc(number(s.desde))}`}</small></li>`;
   }).join('');
   return `<div class="materia-bloque" data-materia-sustancias="${v.sustancias.length}"><h4 class="detail-subtitle">Sustancias aparecidas · ${esc(number(v.sustancias.length))}</h4><ul class="materia-sustancias">${filas}</ul></div>`;
@@ -183,7 +183,7 @@ function sustanciasMarkup(v: VistaMateria, catalogo: SustanciasVisibles | undefi
 
 function catalogoSinLibro(catalogo: SustanciasVisibles): string {
   const fichas = catalogo.slice(0, 48);
-  const filas = fichas.map(s => `<li data-sustancia="${esc(s.id)}"><strong>${formulaDe(s.atomos)} <small>${esc(nombreDerivado(s))}</small></strong></li>`).join('');
+  const filas = fichas.map(s => `<li data-sustancia="${esc(s.id)}"><strong>${formulaMarcada(s.atomos)} <small>${esc(nombreDerivado(s))}</small></strong></li>`).join('');
   const limite = fichas.length < catalogo.length ? ` Se muestran ${number(fichas.length)} de ${number(catalogo.length)} fichas recibidas.` : '';
   return `<div class="materia-bloque" data-materia-sustancias="${fichas.length}"><h4 class="detail-subtitle">Sustancias del catálogo recibido</h4><p class="stats-note">La cantidad presente y el paso de aparición no se recibieron.${esc(limite)}</p><ul class="materia-sustancias">${filas}</ul></div>`;
 }

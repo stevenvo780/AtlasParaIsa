@@ -121,11 +121,13 @@ function directory(world = rich()): WorldDirectoryResponse {
 
 // Assert the displayed value, rather than merely finding its digits somewhere in the HTML.
 function card(html: string, label: string, value: string): void {
-  assert.ok(html.includes(`<span>${label}</span><strong>${value}</strong>`), `${label}: expected ${value}`);
+  const marca = value === '—' ? ' data-no-aplica="true"' : '';
+  assert.ok(html.includes(`<span>${label}</span><strong${marca}>${value}</strong>`), `${label}: expected ${value}`);
 }
 function fact(html: string, label: string, value: string): void {
-  const plain = `<span>${label}<strong>${value}</strong></span>`;
-  const wrapping = `<span style="flex-wrap:wrap">${label}<strong style="white-space:normal;overflow-wrap:anywhere">${value}</strong></span>`;
+  const marca = value === '—' ? ' data-no-aplica="true"' : '';
+  const plain = `<span>${label}<strong${marca}>${value}</strong></span>`;
+  const wrapping = `<span style="flex-wrap:wrap">${label}<strong style="white-space:normal;overflow-wrap:anywhere"${marca}>${value}</strong></span>`;
   assert.ok(html.includes(plain) || html.includes(wrapping), `${label}: expected ${value}`);
 }
 function clean(html: string): void {

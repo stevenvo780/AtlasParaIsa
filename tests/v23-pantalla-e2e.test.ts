@@ -187,7 +187,7 @@ test('panel «Motor»: hilos, tarjetas, ritmo, coste por fase, colas y fallos re
   await abrirMundo(page, 'performance');
   const panel = page.locator('[data-panel-motor]');
   await expect(panel).toHaveAttribute('data-fuente', 'paso');
-  await expect(panel.locator('[data-motor-hilos="media"]')).toContainText('sin dato');
+  await expect(panel.locator('[data-motor-hilos="media"]')).toContainText('El servidor aún no publica la ocupación por hilo.');
   await expect(panel.locator('[data-fase]')).toHaveCount(13); // las 13 fases medidas del paso, también la que costó 0
   await expect(panel.locator('.motor-tarjeta')).toHaveCount(2);
   await capturar(page, 'motor-sin-ruta-escritorio', '#stats-drawer');

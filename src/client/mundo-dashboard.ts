@@ -3,7 +3,7 @@ import type { Nivel } from '../shared/cinta.js';
 import type { CommunityView, WorldView } from '../shared/types.js';
 import type { DivineWhisper, WorldDirectoryResponse } from '../shared/worldmap.js';
 import { DEMOGRAPHY_TICKS_PER_DAY } from '../shared/demography.js';
-import { esc, number, percentage } from './ui-catalog.js';
+import { CERO_LEGITIMO, esc, NO_APLICA, number, porcentajeConResolucion as percentage } from './ui-catalog.js';
 
 export type MundoTab = 'life' | 'land' | 'communities' | 'technology' | 'materia' | 'performance';
 
@@ -25,13 +25,14 @@ const measuredSum = (ns?: readonly (number | undefined)[]): number | undefined =
 const note = (s: string): string => `<p class="stats-note">${esc(s)}</p>`;
 const section = (title: string, body: string, scope?: string): string =>
   `<section class="stats-section"><div class="stats-section-heading"><h3>${esc(title)}</h3></div>${body}${scope ? note(scope) : ''}</section>`;
-type Fact = readonly [string, string];
-const facts = (rows: readonly Fact[]): string => `<div class="stats-facts">${rows.map(([k, v]) =>
-  `<span style="flex-wrap:wrap">${esc(k)}<strong style="white-space:normal;overflow-wrap:anywhere">${esc(v)}</strong></span>`).join('')}</div>`;
+type Fact = readonly [string, string, cero?: boolean];
+const marcaValor = (v: string, cero = false): string => v === '—' ? NO_APLICA : cero || v === '0%' ? CERO_LEGITIMO : '';
+const facts = (rows: readonly Fact[]): string => `<div class="stats-facts">${rows.map(([k, v, cero]) =>
+  `<span style="flex-wrap:wrap">${esc(k)}<strong style="white-space:normal;overflow-wrap:anywhere"${marcaValor(v, cero)}>${esc(v)}</strong></span>`).join('')}</div>`;
 // Container-responsive even when the floating panel is resized without a viewport resize.
 const grid = (body: string, columns = false): string => `<div class="${columns ? 'stats-two-columns' : 'stats-grid'}" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,max(160px,calc((100% - 36px)/4))),1fr));gap:12px">${body}</div>`;
 const cards = (rows: readonly Fact[]): string => grid(rows.map(([k, v]) =>
-  `<article class="stat-card"><span>${esc(k)}</span><strong>${esc(v)}</strong></article>`).join(''));
+  `<article class="stat-card"><span>${esc(k)}</span><strong${marcaValor(v)}>${esc(v)}</strong></article>`).join(''));
 const swatch = (color?: string): string => `<i class="chem-swatch" style="background:${esc(typeof color === 'string' && /^#[0-9a-f]{3,8}$/i.test(color) ? color : '#7a8c67')}" aria-hidden="true"></i>`;
 const jump = (x: number, y: number, label = 'Ver lugar'): string => finite(x) && finite(y)
   ? `<button type="button" class="entity-link" data-place-x="${esc(x)}" data-place-y="${esc(y)}">${esc(label)}</button>` : '';
@@ -135,7 +136,7 @@ function life(world: WorldView, directory: WorldDirectoryResponse | null | undef
       ['Habituados / mansos en vista (≥ 0,45)', number(animals && animals.every(a => finite(a.habituation)) ? summary.tameCount : undefined)],
       ['Cuidados no letales en vista', number(measuredSum(animals?.map(a => a.tends)))],
       ['Caza humana acumulada', number(s?.animalDynamics?.humanHunts)], ['Depredaciones acumuladas', number(s?.animalDynamics?.predations)],
-    ]), 'Morfología: medias por especie de los individuos recibidos. Habituación y cuidados: cámara actual; campos ausentes = —.');
+    ]), 'Morfología: medias por especie de los individuos recibidos. Habituación y cuidados: solo los datos de la cámara actual.');
 
   const whisperHtml = whisperSection(extras.whispers !== undefined ? extras.whispers : world.whispers ?? null, extras.whispersAusencia, extras);
   return censusHtml + animalHtml + whisperHtml;
@@ -208,7 +209,7 @@ function communities(world: WorldView, directory: WorldDirectoryResponse | null 
       const elapsed = (directory?.tick ?? world.tick) - (c.formedAt ?? NaN);
       return `<article class="stat-card" data-community="${esc(c.id)}"><header style="overflow-wrap:anywhere">${swatch(c.color)}${esc(index + 1)}. ${esc(c.name)}</header>${facts([
         ['Miembros', number(c.memberCount)], ['Edad', finite(elapsed) && elapsed >= 0 ? ageLabel(elapsed) : '—'],
-        ['Eje cultural dominante', dominant], ['Cooperaciones', number(c.cooperation)], ['Disputas', number(c.disputes)],
+        ['Eje cultural dominante', dominant, max === 0], ['Cooperaciones', number(c.cooperation)], ['Disputas', number(c.disputes)],
         ['Cooperación / disputa', finite(c.cooperation) && finite(c.disputes) && c.disputes > 0 ? number(c.cooperation / c.disputes, 3) : '—'],
       ])}${jump(c.x, c.y)}</article>`;
     }).join(''), true) : note('No hay comunidades en el registro recibido.') : note('Comunidades no recibidas.'),

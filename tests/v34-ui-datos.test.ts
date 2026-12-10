@@ -109,7 +109,11 @@ test('pantalla de Rendimiento con motorActivo: cada data-metrica una sola vez y 
   assert.match(todo, /data-fuente="motor\.hz"/);
   assert.match(todo, /data-fuente="motor\.faseMs\.eco"[^>]*data-vivo="true"/);
   assert.match(todo, /data-fuente="motor\.esperaBarreraMs"/);
-  assert.match(todo, /data-motor-lectura data-cero-legitimo="true">[^<]*\(0 %\)/);
+  assert.doesNotMatch(todo, /data-motor-lectura[^>]+data-cero-legitimo/);
+  assert.match(todo, /data-motor-lectura>[^<]*<span data-cero-legitimo="true">[^<]*\(0 %\)\.<\/span>/);
+  const rechazoMinimo = panelMotor(vistaMotor(telemetria({ intentos: 10_000, rechazados: 1 }), s, r));
+  assert.match(rechazoMinimo, /Rechazados<strong>1 <small>\(&lt;0,1 %\)<\/small>/);
+  assert.match(rechazoMinimo, /1 de 10\.000 intentos entre dueños fueron rechazados \(&lt;0,1 %\)/);
 });
 
 const estadosGpu: [TelemetriaGpuPercepcion['estado'], RegExp][] = [

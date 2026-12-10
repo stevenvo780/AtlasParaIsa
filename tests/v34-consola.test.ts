@@ -324,7 +324,7 @@ test('el botón «?» abre los atajos reales y existe el diálogo', () => {
 });
 
 test('la banda de modo dice Historia o Presente con el mismo texto que ve el usuario', () => {
-  assert.deepEqual(textoBandaModo(true), { modo: 'historia', texto: 'Viendo Historia · cinta — las listas reflejan la cámara del momento' });
+  assert.deepEqual(textoBandaModo(true), { modo: 'historia', texto: 'Viendo Historia · cinta. Las listas reflejan la cámara del momento' });
   assert.deepEqual(textoBandaModo(false), { modo: 'presente', texto: 'En vivo · Presente' });
   const game = fuente('game.ts');
   assert.match(game, /function actualizarBandaModo\(\)[\s\S]*?textoBandaModo\(esHistoria\(\)\)/);

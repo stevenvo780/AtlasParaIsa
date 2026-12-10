@@ -1,7 +1,7 @@
 {
   "base": "a0d4e801",
   "addon": {
-    "comando": "bash scripts/ops/compilar-addon.sh",
+    "comando": "./scripts/ops/compilar-addon.sh",
     "salida": 0,
     "nodeVersion": "22.22.3",
     "nodeModuleVersion": 127
@@ -208,6 +208,80 @@
         }
       ],
       "intervencion": "Chromium del caso anterior Esc quedó abierto tras el plazo interno. Se cerró solo ese Chromium para liberar el runner de la suite."
+    },
+    {
+      "estadoCodigo": "código final del commit de cierre sobre 69c24fd5",
+      "comando": "npm test",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "comandoCompleto": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19 npm test",
+      "cargaInicial": "08:32:04 up 9 days, 18:53,  0 user,  load average: 17.00, 33.71, 28.37",
+      "salida": 1,
+      "tests": 3912,
+      "suites": 0,
+      "pass": 3821,
+      "fail": 7,
+      "cancelled": 0,
+      "skipped": 84,
+      "todo": 0,
+      "duration_ms": 365706.283484,
+      "fallos": [
+        {
+          "numero": 2759,
+          "prueba": "Landscape 60 fps: caches estáticas, LOD lejano, rejilla espacial de behind(), salones cacheados y modo DVR",
+          "error": "con la misma rejilla y el mismo zoom ninguna copa se rehace\n\n40 !== 0",
+          "tipoFallo": "testCodeFailure",
+          "duracionMs": 5419.762495,
+          "archivo": "tests/v22-client-60fps.test.ts:77:1"
+        },
+        {
+          "numero": 2765,
+          "prueba": "el hilo por puerto devuelve créditos, revoca el enlace al fallar y reabre con uno nuevo",
+          "error": "el reloj de 1 s cierra L0\n\n0 !== 1",
+          "tipoFallo": "testCodeFailure",
+          "duracionMs": 1951.796207,
+          "archivo": "tests/v22-tape-worker.test.ts:21:1"
+        },
+        {
+          "numero": 3184,
+          "prueba": "vencer en cola o tras reclamar el envío permite que ambos dueños recuperen sus ranuras",
+          "error": "Expected values to be strictly equal:\n\n0 !== 1",
+          "tipoFallo": "testCodeFailure",
+          "duracionMs": 980.629605,
+          "archivo": "tests/v24-gpu-duenos.test.ts:100:1"
+        },
+        {
+          "numero": 3186,
+          "prueba": "dos dueños despachan por un corredor y una generación nueva descarta la anterior",
+          "error": "El corredor no confirmó el despacho de este dueño y generación.",
+          "tipoFallo": "testCodeFailure",
+          "duracionMs": 687.34557,
+          "archivo": "tests/v24-gpu-duenos.test.ts:210:1"
+        },
+        {
+          "numero": 3195,
+          "prueba": "el motor distribuye los grupos CUDA y conserva los modos compartido y dual de dos dueños",
+          "error": "The expression evaluated to a falsy value:\n\n  assert.ok(gpu0.aceptadas[0] > 0)",
+          "tipoFallo": "testCodeFailure",
+          "duracionMs": 4867.668984,
+          "archivo": "tests/v24-gpu-duenos.test.ts:394:1"
+        },
+        {
+          "numero": 3483,
+          "prueba": "30 días se integran en menos de 50 ms por página y repiten los mismos bytes (h=1)",
+          "error": "The expression evaluated to a falsy value:\n\n  assert.ok(Math.max(ms, repetida) < 50)",
+          "tipoFallo": "testCodeFailure",
+          "duracionMs": 2278.29863,
+          "archivo": "tests/v26-continuidad-multiescala.test.ts:215:1"
+        },
+        {
+          "numero": 3555,
+          "prueba": "V31: entrada en frío lejos y en el mapa: primer terreno pronto, progreso visible y fotogramas acotados",
+          "error": "z5: primer terreno en el fotograma 13 (≤ 10)",
+          "tipoFallo": "testCodeFailure",
+          "duracionMs": 20306.546503,
+          "archivo": "tests/v27-continuidad-visual.test.ts:149:1"
+        }
+      ]
     }
   ],
   "archivosAislados": [
@@ -432,6 +506,111 @@
       "todo": 0,
       "duration_ms": 2213.725437,
       "fallos": []
+    },
+    {
+      "archivo": "tests/v22-client-60fps.test.ts",
+      "pasada": "aislado-cierre-v22-client-60fps",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "comando": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19 ./node_modules/.bin/tsx --test --test-timeout=600000 tests/v22-client-60fps.test.ts",
+      "salida": 0,
+      "tests": 3,
+      "suites": 0,
+      "pass": 3,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 2139.625879,
+      "fallos": []
+    },
+    {
+      "archivo": "tests/v22-tape-worker.test.ts",
+      "pasada": "aislado-cierre-v22-tape-worker",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "comando": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19 ./node_modules/.bin/tsx --test --test-timeout=600000 tests/v22-tape-worker.test.ts",
+      "salida": 0,
+      "tests": 1,
+      "suites": 0,
+      "pass": 1,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 1781.887418,
+      "fallos": []
+    },
+    {
+      "archivo": "tests/v24-gpu-duenos.test.ts",
+      "pasada": "aislado-cierre-v24-gpu-duenos",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "comando": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19 ./node_modules/.bin/tsx --test --test-timeout=600000 tests/v24-gpu-duenos.test.ts",
+      "salida": 0,
+      "tests": 17,
+      "suites": 0,
+      "pass": 15,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 2,
+      "todo": 0,
+      "duration_ms": 5784.753218,
+      "fallos": []
+    },
+    {
+      "archivo": "tests/v24-server-endpoints.test.ts",
+      "pasada": "aislado-cierre-v24-server-endpoints",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "comando": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19 ./node_modules/.bin/tsx --test --test-timeout=600000 tests/v24-server-endpoints.test.ts",
+      "salida": 1,
+      "tests": 9,
+      "suites": 0,
+      "pass": 8,
+      "fail": 1,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 9536.428238,
+      "fallos": [
+        {
+          "numero": 4,
+          "prueba": "sim-worker gateway: worldmap, global directory and whispers via RPC, allowed in observer-only turbo",
+          "error": "chronicle event reaches the live mirror",
+          "tipoFallo": "testCodeFailure",
+          "duracionMs": 5687.71447,
+          "archivo": "tests/v24-server-endpoints.test.ts:314:1"
+        }
+      ]
+    },
+    {
+      "archivo": "tests/v26-continuidad-multiescala.test.ts",
+      "pasada": "aislado-cierre-v26-continuidad-multiescala",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "comando": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19 ./node_modules/.bin/tsx --test --test-timeout=600000 tests/v26-continuidad-multiescala.test.ts",
+      "salida": 0,
+      "tests": 8,
+      "suites": 0,
+      "pass": 8,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 3021.369536,
+      "fallos": []
+    },
+    {
+      "archivo": "tests/v27-continuidad-visual.test.ts",
+      "pasada": "aislado-cierre-v27-continuidad-visual",
+      "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+      "comando": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19 ./node_modules/.bin/tsx --test --test-timeout=600000 tests/v27-continuidad-visual.test.ts",
+      "salida": 0,
+      "tests": 2,
+      "suites": 0,
+      "pass": 2,
+      "fail": 0,
+      "cancelled": 0,
+      "skipped": 0,
+      "todo": 0,
+      "duration_ms": 4520.271954,
+      "fallos": []
     }
   ],
   "controlesV33": [
@@ -486,15 +665,41 @@
   ],
   "regresionCliente": {
     "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+    "comando": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19 ./node_modules/.bin/tsx --test --test-timeout=600000 tests/censo-view.test.ts tests/ficha-instante.test.ts tests/ola-cintacli-marcadores.test.ts tests/ola-vfichas-fichas.test.ts tests/render-contained-water.test.ts tests/render-demographic-scope.test.ts tests/render-inspector.test.ts tests/v23-pantalla.test.ts tests/v24-mundo-dashboard.test.ts tests/v34-consola.test.ts tests/v34-rendimiento-cinta-e2e.test.ts tests/v34-ui-datos.test.ts",
     "salida": 0,
-    "tests": 56,
+    "tests": 144,
     "suites": 0,
-    "pass": 56,
+    "pass": 144,
     "fail": 0,
     "cancelled": 0,
     "skipped": 0,
     "todo": 0,
-    "duration_ms": 137480.038321,
+    "duration_ms": 133869.194815,
+    "fallos": []
+  },
+  "arbolesValidacionFinal": {
+    "index.html": "823d598f0c3042f6606e3c8ac4f6c678b10b2946",
+    "package-lock.json": "32b70d00402e0731503568a791147185d7a5f3c0",
+    "package.json": "e48f51b0473e5130b53598446b117eb572332da0",
+    "scripts": "3d27693b58fa0f386d0638592de3c78f9cc05387",
+    "src": "f75bff58a6d0b750d96462f1d6c8e85ddab82a7a",
+    "tests": "adb399dcdab4845731e84b88e2ea93bfb692ee2d",
+    "tsconfig.json": "0ddc43849caca8cc8c94f729b79d0487830e7799",
+    "tsconfig.server.json": "572df8a4fa0048ec9a3188da3b8e720a43851475",
+    "vite.config.ts": "a6ce52117854c688747d4084079ce7f5d4395664"
+  },
+  "regresionContratos": {
+    "comandoBase": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19",
+    "comando": "timeout 1200 env NODE_OPTIONS=--max-old-space-size=4096 nice -n 19 ./node_modules/.bin/tsx --test --test-timeout=600000 tests/v19-ui-telemetry.test.ts tests/v23-pantalla-e2e.test.ts tests/v23-visuals-ui.test.ts",
+    "salida": 0,
+    "tests": 44,
+    "suites": 0,
+    "pass": 44,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0,
+    "duration_ms": 26211.192816,
     "fallos": []
   }
 }

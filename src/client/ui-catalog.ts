@@ -51,6 +51,17 @@ export const cifraConResolucion = (value: number | undefined, digits = 1, unidad
   return value > 0 && value < minimo / 2 ? `<${number(minimo, digits)}${sufijo}` : `${number(value, digits)}${sufijo}`;
 };
 export const percentage = (value: number | undefined): string => value !== undefined && Number.isFinite(value) ? `${number(value * 100)}%` : '—';
+export const porcentajeConResolucion = (value: number | undefined): string =>
+  value !== undefined && Number.isFinite(value) ? `${cifraConResolucion(value * 100, 0)}%` : '—';
+
+export const CERO_LEGITIMO = ' data-cero-legitimo="true"';
+export const NO_APLICA = ' data-no-aplica="true"';
+
+/** Marca únicamente la cifra de un porcentaje cuyo valor recibido es cero. */
+export function porcentajeMarcado(value: number): string {
+  const texto = esc(porcentajeConResolucion(value));
+  return value === 0 ? `<span${CERO_LEGITIMO}>${texto}</span>` : texto;
+}
 
 /** Vocabulario único de ausencia: la causa se dice, nunca se disfraza de cero ni de un guión ambiguo. */
 export const TEXTO_CAUSA_AUSENCIA: Record<CausaAusencia, string> = {
@@ -61,7 +72,7 @@ export const TEXTO_CAUSA_AUSENCIA: Record<CausaAusencia, string> = {
   'no-grabado': 'este fotograma no lo grabó',
 };
 export function datoAusente(causa: CausaAusencia, que = 'Este dato'): string {
-  return `<em class="sin-dato" data-dato-ausente="${causa}">Sin dato para «${esc(que)}»: ${TEXTO_CAUSA_AUSENCIA[causa]}.</em>`;
+  return `<em class="sin-dato" data-dato-ausente="${causa}">«${esc(que)}» no disponible: ${TEXTO_CAUSA_AUSENCIA[causa]}.</em>`;
 }
 
 /** V23: color de cada uno de los 8 elementos (mismo orden que `ELEMENTOS`) en barras de átomos y del panel «Materia». Es solo paleta. */

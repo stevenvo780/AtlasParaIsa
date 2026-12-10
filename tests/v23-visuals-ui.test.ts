@@ -109,7 +109,7 @@ test('animal inspector: inherited morphology, learned habituation meter, tending
   assert.match(renderAnimalTelemetry({ ...a, habituation: .45 }), /Habituándose/);
   assert.match(renderAnimalTelemetry({ ...a, habituation: .44 }), /Salvaje/);
   const legacy = renderAnimalTelemetry(animal());
-  assert.match(legacy, /Sin dato/); assert.ok(!legacy.includes('Morfología evolutiva'));
+  assert.match(legacy, /data-dato-ausente="[^"]+">[^<]+no disponible/); assert.ok(!legacy.includes('Morfología evolutiva'));
   assert.ok(!renderAnimalTelemetry({ ...a, habituation: NaN }).includes('value="NaN"'));
 });
 

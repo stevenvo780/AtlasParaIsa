@@ -84,7 +84,7 @@ test('un recorte de cinta distingue recuentos omitidos y ceros medidos', () => {
   assert.equal(viewportCensus(world, 0).crops, 0);
   assert.match(viewportCensusText(world, 1), /≈0 cultivos/);
   assert.match(viewportCensusText(world, 2), /— cultivos/);
-  assert.match(renderLandTelemetry(world, 2), /Sin arar<strong>—<\/strong>/);
+  assert.match(renderLandTelemetry(world, 2), /Sin arar<strong data-no-aplica="true">—<\/strong>/);
 
   delete world.stats;
   delete world.animals;

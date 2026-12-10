@@ -1,11 +1,11 @@
 import type { Salud } from '../shared/salud.js';
 import type { SaludServidor } from '../shared/types.js';
 import { leerGpuPercepcion } from './panel-motor.js';
-import { esc, number } from './ui-catalog.js';
+import { cifraConResolucion, esc, number } from './ui-catalog.js';
 
 /** Lo que el cliente exige de `/health` para pintar nada, más lo opcional que se pinta solo si llegó bien formado. */
 export type SaludVisible = Pick<Salud, 'estado' | 'tick' | 'ticksPorSegundo' | 'gpu' | 'recargas'>
-  & Partial<Pick<SaludServidor, 'segundosDesdeUltimoPaso' | 'ultimoGuardado' | 'ultimoTickGuardado' | 'epoca' | 'diagnostico' | 'operacion' | 'gpuPercepcion'>>;
+  & Partial<Pick<SaludServidor, 'segundosDesdeUltimoPaso' | 'ultimoGuardado' | 'ultimoTickGuardado' | 'ultimoGuardadoMs' | 'epoca' | 'diagnostico' | 'operacion' | 'gpuPercepcion'>>;
 
 const estados: Record<Salud['estado'], string> = { ok: 'En marcha', degradado: 'Degradado', parado: 'Parado' };
 const estadosGpu: Record<Salud['gpu'][number]['estado'], string> = { ok: '', cpu: ' → CPU', sin: ' no disponible' };
@@ -33,6 +33,7 @@ function conOpcionalesValidos(data: SaludVisible): SaludVisible {
   if (noNegativo(bruto.segundosDesdeUltimoPaso)) salida.segundosDesdeUltimoPaso = bruto.segundosDesdeUltimoPaso;
   if (bruto.ultimoGuardado === null || noNegativo(bruto.ultimoGuardado)) salida.ultimoGuardado = bruto.ultimoGuardado;
   if (entero(bruto.ultimoTickGuardado)) salida.ultimoTickGuardado = bruto.ultimoTickGuardado;
+  if (noNegativo(bruto.ultimoGuardadoMs)) salida.ultimoGuardadoMs = bruto.ultimoGuardadoMs;
   if (entero(bruto.epoca)) salida.epoca = bruto.epoca;
   if (diagnosticoValido(bruto.diagnostico)) salida.diagnostico = bruto.diagnostico;
   if (bruto.operacion === null || (record(bruto.operacion) && ['arrancando', 'guardando', 'recargando'].includes(bruto.operacion.tipo as string) && noNegativo(bruto.operacion.inicio))) salida.operacion = bruto.operacion;
@@ -56,6 +57,10 @@ export function etiquetaSalud(salud: SaludVisible | null): string {
 
 /** «Cómputo» con la verdad de la percepción nativa V32: `/health` solo cuenta las tarjetas del corredor (`MotorConfig.gpu`), y con
  * el perfil v32 esa lista es vacía aunque la percepción corra en la GPU 0. */
+/** ¿El «Cómputo» sale de la percepción nativa (`health.gpuPercepcion`) y no de las tarjetas del corredor (`health.gpu`)? */
+export const computoUsaPercepcion = (salud: SaludVisible): boolean =>
+  !salud.gpu.some(({ estado }) => estado === 'ok' || estado === 'cpu') && !!salud.gpuPercepcion?.habilitada;
+
 export function textoComputo(salud: SaludVisible): string {
   const partes = salud.gpu.map(({ dispositivo, estado }) => `GPU ${number(dispositivo)}${estadosGpu[estado]}`);
   if (!salud.gpu.some(({ estado }) => estado === 'ok' || estado === 'cpu')) {
@@ -80,8 +85,6 @@ const operaciones: Record<string, string> = { arrancando: 'Arrancando', guardand
 export interface OpcionesSalud {
   /** Reloj de pared en ms desde el epoch, para «hace X s» (inyectable en pruebas). */
   ahora?: number;
-  /** `performance.ultimoGuardadoMs`: lo que costó el último guardado confirmado (preparar y escribir). */
-  ultimoGuardadoMs?: number;
 }
 
 export function renderPanelSalud(salud: SaludVisible | null, opciones: OpcionesSalud = {}): string {
@@ -90,18 +93,23 @@ export function renderPanelSalud(salud: SaludVisible | null, opciones: OpcionesS
   const hecho = (etiqueta: string, valor: string, atributos: string): string => `<span ${atributos}>${esc(etiqueta)}<strong>${esc(valor)}</strong></span>`;
   const hechos: string[] = [
     hecho('Paso', number(salud.tick), 'data-metrica="tick" data-fuente="health.tick" data-vivo="true"'),
-    hecho('Cómputo', textoComputo(salud), `data-fuente="${salud.gpuPercepcion?.habilitada ? 'health.gpuPercepcion.estado' : 'health.gpu'}"`),
-    hecho('Recargas', number(salud.recargas), `data-fuente="health.recargas"${salud.recargas === 0 ? ' data-cero-legitimo="true"' : ''}`),
+    hecho('Cómputo', textoComputo(salud), `data-fuente="${computoUsaPercepcion(salud) ? 'health.gpuPercepcion.estado' : 'health.gpu'}"`),
+    hecho('Recargas', number(salud.recargas), `data-metrica="recargas" data-fuente="health.recargas"${salud.recargas === 0 ? ' data-cero-legitimo="true"' : ''}`),
   ];
   if (salud.epoca !== undefined) hechos.push(hecho('Época', number(salud.epoca), `data-fuente="health.epoca"${salud.epoca === 0 ? ' data-cero-legitimo="true"' : ''}`));
   if (salud.segundosDesdeUltimoPaso !== undefined) hechos.push(hecho('Último paso', hace(salud.segundosDesdeUltimoPaso), 'data-fuente="health.segundosDesdeUltimoPaso" data-vivo="true"'));
-  // Guardado: lo que `/health` sabe (paso y hora del último guardado) y, si lo midió el servidor, cuánto costó.
-  const partesGuardado: string[] = [];
-  if (salud.ultimoTickGuardado !== undefined) partesGuardado.push(`paso ${number(salud.ultimoTickGuardado)}`);
-  if (typeof salud.ultimoGuardado === 'number') partesGuardado.push(hace(Math.max(0, (ahora - salud.ultimoGuardado) / 1000)));
-  if (opciones.ultimoGuardadoMs !== undefined && Number.isFinite(opciones.ultimoGuardadoMs) && opciones.ultimoGuardadoMs > 0) partesGuardado.push(`${number(opciones.ultimoGuardadoMs, 0)} ms`);
-  if (partesGuardado.length) hechos.push(hecho('Último guardado', partesGuardado.join(' · '), 'data-metrica="guardado" data-fuente="health.ultimoTickGuardado" data-vivo="true"'));
-  else if (salud.ultimoGuardado === null) hechos.push(hecho('Último guardado', 'aún no guardó en esta ejecución', 'data-metrica="guardado" data-fuente="health.ultimoGuardado"'));
+  // Guardado: paso, hora y coste salen del MISMO guardado, los tres de `/health` (nunca un coste de otro fotograma). `null`, 0 o
+  // un campo ausente no son una fecha: 0 sería 1970. Un paso 0 solo se admite con una hora real.
+  const guardadoReal = typeof salud.ultimoGuardado === 'number' && Number.isFinite(salud.ultimoGuardado) && salud.ultimoGuardado > 0;
+  const sinGuardado = salud.ultimoGuardado === null || (typeof salud.ultimoGuardado === 'number' && salud.ultimoGuardado <= 0);
+  if (guardadoReal) {
+    const partes: string[] = [];
+    if (salud.ultimoTickGuardado !== undefined) partes.push(`paso ${number(salud.ultimoTickGuardado)}`);
+    partes.push(hace(Math.max(0, (ahora - salud.ultimoGuardado!) / 1000)));
+    if (salud.ultimoGuardadoMs !== undefined && salud.ultimoGuardadoMs > 0) partes.push(cifraConResolucion(salud.ultimoGuardadoMs, 0, 'ms'));
+    hechos.push(hecho('Último guardado', partes.join(' · '), 'data-metrica="guardado" data-fuente="health.ultimoGuardado" data-vivo="true"'));
+  } else if (sinGuardado) hechos.push(hecho('Último guardado', 'Sin guardado todavía', 'data-metrica="guardado" data-fuente="health.ultimoGuardado"'));
+  else if (salud.ultimoTickGuardado !== undefined && salud.ultimoTickGuardado > 0) hechos.push(hecho('Último guardado', `paso ${number(salud.ultimoTickGuardado)}`, 'data-metrica="guardado" data-fuente="health.ultimoTickGuardado" data-vivo="true"'));
   if (salud.operacion) hechos.push(hecho('Operación en curso', `${operaciones[salud.operacion.tipo] ?? salud.operacion.tipo} ${hace(Math.max(0, (ahora - salud.operacion.inicio) / 1000))}`, 'data-fuente="health.operacion" data-vivo="true"'));
   const d = salud.diagnostico;
   const diagnostico = d ? `<div class="stats-section-heading"><h3>Diagnóstico · últimas 24 h</h3><span data-fuente="health.diagnostico.historialBitacora">${d.historialBitacora ? `Bitácora ${esc(historiales[d.historialBitacora] ?? d.historialBitacora)}` : 'Bitácora sin dato'}</span></div><div class="stats-facts" data-salud-diagnostico>`

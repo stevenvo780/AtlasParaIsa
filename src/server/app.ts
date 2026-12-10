@@ -754,6 +754,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   let ultimoTickGuardado = world?.tick ?? 0;
   let ultimoCorteSinSolape = ultimoTickGuardado;
   let ultimoGuardadoEn: number | null = gateway ? null : loaded?.savedAt ?? null;
+  /** Lo que costó el guardado de `ultimoTickGuardado` (V34): se anota junto a su paso y su hora, así `/health` los entrega del mismo guardado. */
+  let ultimoGuardadoMsSalud: number | undefined;
   let persistidor: PersistidorGuardado | undefined;
   let pasoEnCurso: Promise<void> | undefined;
   let reaperturaCintaPendiente = false;
@@ -783,6 +785,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     const duradero = instantanea?.world ?? draft;
     ultimoTickGuardado = ultimoCorteSinSolape = duradero.tick;
     ultimoGuardadoEn = Date.now();
+    ultimoGuardadoMsSalud = undefined; // su coste se anota cuando se mide; el del guardado anterior ya no es de este
     if (basePesosCorte) {
       persistidor?.revocarBasePesos();
       motor?.publicarBasePesosCorte?.(undefined);
@@ -828,7 +831,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     store.lastSnapshotBytes = acuse.snapshotBytes;
     lastWorldSaveAt = monotonicNow();
     const { materializar, guardar } = acuse.perfilPersistidor;
-    runtime.ultimoGuardadoMs = materializar.paredMs + guardar.paredMs;
+    runtime.ultimoGuardadoMs = ultimoGuardadoMsSalud = materializar.paredMs + guardar.paredMs;
   }
   function iniciarGuardadoSolapado(captura: CapturaCorteTransferido, tokenAutorizacion?: string): void {
     const tick = captura.corte.tick;
@@ -982,6 +985,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     return { estado: parado ? 'parado' : degradado ? 'degradado' : 'ok',
       tick: motor ? tickMotor : world.tick, ticksPorSegundo: runtime.tickHz, segundosDesdeUltimoPaso: segundos,
       ultimoGuardado: ultimoGuardadoEn, gpu, ...(gpuPercepcion && { gpuPercepcion }),
+      ...(ultimoGuardadoMsSalud !== undefined && { ultimoGuardadoMs: ultimoGuardadoMsSalud }),
       recargas, diagnostico, operacion: null, epoca, ultimoTickGuardado };
   }
   let muestreoFallido = false;
@@ -1829,7 +1833,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
         if (!solapado) saveMs = monotonicNow() - saveStarted;
         if (!acuse && !solapado) {
           lastWorldSaveAt = monotonicNow();
-          if (guardadoEnHilo) runtime.ultimoGuardadoMs = saveMs;
+          if (guardadoEnHilo) runtime.ultimoGuardadoMs = ultimoGuardadoMsSalud = saveMs;
         }
       }
       if (!motor) world = draft;
@@ -2062,7 +2066,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     lecturaMotor = undefined;
     tickMotor = ultimoTickGuardado = world.tick;
     ultimoCorteSinSolape = Math.min(ultimoCorteSinSolape, tickMotor);
-    ultimoGuardadoEn = cargado.savedAt;
+    ultimoGuardadoEn = cargado.savedAt; ultimoGuardadoMsSalud = undefined;
     recargas++; aMedioPaso = false;
     renovarReserva();
     console.warn(`El paso falló (${motivo}); el mundo se recargó desde su último guardado (paso ${world.tick}, recarga ${recargas}) y sigue.`);
@@ -2468,7 +2472,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     get usaMotor() { return usaMotor; },
     get turbo() { return turbo; },
     get grabaCinta() { return !!grabador; },
-    get guardado() { return { epoca, ultimoTickGuardado, ultimoGuardado: ultimoGuardadoEn }; },
+    get guardado() { return { epoca, ultimoTickGuardado, ultimoGuardado: ultimoGuardadoEn, ...(ultimoGuardadoMsSalud !== undefined && { ultimoGuardadoMs: ultimoGuardadoMsSalud }) }; },
     flushTape: () => grabador?.flush() ?? Promise.resolve({ enabled: false, frames: 0, latestTick: -1 }),
     get telemetriaMotor() { return !failed && !aMedioPaso ? motor?.telemetria() : undefined; },
     get repartoMotor() { return motor?.reparto(); },

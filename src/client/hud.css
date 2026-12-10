@@ -223,7 +223,7 @@
  *   · performance  → rejilla de 3 columnas (≥ 1200 px; 2 en 900–1199; 1 por debajo). Cada hijo directo de `#stats-content`
  *                    ocupa una columna; ocupan toda la fila `.consola-ancho`, `.stats-scope`, `.stats-note`, `.stats-empty`
  *                    y los `h3.detail-subtitle`; `.consola-doble` ocupa dos. `#mundo-deep-stats` se disuelve (`display: contents`).
- *                    `#panel-salud` (fuera del área que se desplaza) se mantiene como franja de ancho completo sobre las columnas.
+ *                    `#panel-salud` va primero dentro de `#stats-scroll` (un solo scroll con `#stats-content`) y ocupa el ancho completo sobre las columnas.
  *   · life         → `.stats-grid` (tarjetas KPI) en 4 columnas y `.stats-chart-grid` / `.stats-two-columns` en paralelo.
  *   · materia      → `.materia-panel` en 2 columnas; `[data-materia-tabla]` y la cabecera ocupan toda la fila (sin scroll horizontal).
  *   · communities  → grafo `[data-grafo]` ampliado, `.community-card` en rejilla auto-fill y el resto a toda la fila.
@@ -296,7 +296,8 @@
   #game.consola-max #population-drawer .search-label { max-width: 520px; }
 
   /* ── Mundo: pestañas y anclas fijas, el contenido se reparte en columnas ── */
-  #game.consola-max #stats-drawer.is-consola-active > :is(.stats-tabs, .anclas-chips, #panel-salud) { flex: 0 0 auto; }
+  #game.consola-max #stats-drawer.is-consola-active > :is(.stats-tabs, .anclas-chips) { flex: 0 0 auto; }
+  #game.consola-max #stats-drawer.is-consola-active > #stats-scroll { flex: 1 1 0; min-height: 0; }
   #game.consola-max #stats-content { display: block; padding-right: 8px; }
   #game.consola-max #mundo-deep-stats { display: contents; }
   /* Vida: tarjetas KPI en 4 columnas y las gráficas, en paralelo. */
@@ -329,7 +330,7 @@
   #game.consola-max #stats-content[data-stats-tab="performance"] > .stats-columna > .stats-section:first-child { margin-top: 12px; }
   #game.consola-max #panel-salud { margin: 0 0 6px; }
   #game.consola-max #panel-salud [data-panel-salud] { margin-top: 0; }
-  #game.consola-max #panel-salud .stats-facts { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 18px; }
+  #game.consola-max #panel-salud .stats-facts { grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 0 18px; }
 
   /* ── Inspector: Ahora | Equipo | Historia a la vez ── */
   #game.consola-max #inspector-drawer.is-consola-active #inspector-tabs { display: none; }

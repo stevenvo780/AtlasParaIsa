@@ -254,6 +254,8 @@ export interface RuntimeStats { stepMs: number; p95StepMs: number; saveMs?: numb
 export type SaludServidor = Salud & {
   epoca?: number;
   ultimoTickGuardado?: number;
+  /** V34: lo que costó el guardado de `ultimoTickGuardado` (preparar y escribir), medido por el servidor. Solo telemetría; viaja con su paso y su hora para no mezclar guardados. */
+  ultimoGuardadoMs?: number;
   gpuPercepcion?: TelemetriaGpuPercepcion;
 };
 /** T135/T137: delta tras la cuantización `r3` de `projectWorld`. Solo viajan los campos

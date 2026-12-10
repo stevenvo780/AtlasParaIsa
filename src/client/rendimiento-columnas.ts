@@ -19,9 +19,22 @@ function medida(metrica: string, fuente: string, label: string, value: string, n
   return `<article class="stat-card" data-metrica="${esc(metrica)}" data-fuente="${esc(fuente)}" data-vivo="true"><span>${esc(label)}</span><strong>${esc(value)}</strong><small>${esc(note)}</small></article>`;
 }
 
+function proyeccionVisible(runtime: RuntimeStats, grabada: boolean, proyeccion: ProyeccionMedida | null | undefined): string {
+  // Un 0 es el valor inicial del contador del servidor, no una medida: no se dibuja.
+  const medida_ = proyeccion === undefined ? (finito(runtime.projectionMs) ? { ms: runtime.projectionMs, origen: grabada ? 'fotograma' as const : 'vivo' as const } : null) : proyeccion;
+  if (!medida_ || !finito(medida_.ms) || medida_.ms <= 0) return '';
+  return medida_.origen === 'fotograma'
+    ? medida('proyeccion', 'world.performance.projectionMs', 'Proyección (fotograma histórico)', `${number(medida_.ms, 2)} ms`, 'Medida en el momento del fotograma grabado, no ahora')
+    : medida('proyeccion', proyeccion ? 'api.world.performance.projectionMs' : 'world.performance.projectionMs', 'Proyección', `${number(medida_.ms, 2)} ms`, 'Preparación de una vista');
+}
+
 /** Rendimiento del estado recibido: cada medida una sola vez y ninguna que el servidor no midiera. Los pasos por segundo y las fases
  * viven en «Motor»; el guardado y su estado, en «Salud del servidor». */
-export function seccionServidor(runtime: RuntimeStats | undefined, grabada = false): string {
+/** La preparación de una vista (`projectionMs`) y de dónde sale: `vivo` = una lectura actual de `/api/world`; `fotograma` = la del fotograma grabado que se mira. */
+export interface ProyeccionMedida { ms: number; origen: 'vivo' | 'fotograma' }
+
+/** `proyeccion`: `undefined` = la del propio `runtime` (si es una medida, > 0); `null` = no hay medida de esta vista. */
+export function seccionServidor(runtime: RuntimeStats | undefined, grabada = false, proyeccion?: ProyeccionMedida | null): string {
   if (!runtime) {
     const aviso = grabada ? 'Este fotograma no contiene medidas de rendimiento.' : 'El servidor todavía no envió sus medidas de rendimiento.';
     return `<section class="stats-section"><h3>Servidor · CPU y persistencia</h3><p class="stats-empty">${aviso}</p></section>`;
@@ -31,7 +44,7 @@ export function seccionServidor(runtime: RuntimeStats | undefined, grabada = fal
   const tarjetas = [
     finito(runtime.stepMs) ? medida('paso', 'world.performance.stepMs', 'Paso actual', `${number(runtime.stepMs, 2)} ms`, 'Último paso') : '',
     finito(runtime.p95StepMs) ? `<article class="stat-card" data-p95 data-metrica="p95" data-fuente="world.performance.p95StepMs" data-vivo="true"><span>Paso p95</span><strong>${esc(number(runtime.p95StepMs, 2))} ms</strong><small>Ventana medida por el servidor</small></article>` : '',
-    finito(runtime.projectionMs) ? medida('proyeccion', 'world.performance.projectionMs', 'Proyección', `${number(runtime.projectionMs, 2)} ms`, 'Preparación de una vista') : '',
+    proyeccionVisible(runtime, grabada, proyeccion),
     finito(runtime.processRssMiB) ? medida('rss', 'world.performance.processRssMiB', 'Memoria del proceso', `${number(runtime.processRssMiB, 1)} MiB`, 'RSS del servidor') : '',
     finito(runtime.snapshotBytes) ? medida('instantanea', 'world.performance.snapshotBytes', 'Instantánea guardada en disco', `${number(runtime.snapshotBytes / 1024, 1)} KiB`, 'Tamaño del último guardado del mundo') : '',
     modo ? `<article class="stat-card" data-modo data-fuente="world.performance.${runtime.turbo === true ? 'turbo' : 'tickHzObjetivo'}"><span>Modo</span><strong>${esc(modo)}</strong><small>${runtime.turbo === true ? 'El bucle no espera entre pasos' : 'Ritmo pedido al servidor'}</small></article>` : '',
@@ -58,6 +71,8 @@ export interface EntradaRendimiento {
   luz: LuzSalud;
   runtime: RuntimeStats | undefined;
   grabada: boolean;
+  /** Proyección de esta vista (ver `seccionServidor`). */
+  proyeccion?: ProyeccionMedida | null;
   /** HTML ya hecho de la cinta (`seccionCinta`) y de «Este navegador · gráficos». */
   cinta: string;
   navegador: string;
@@ -68,5 +83,5 @@ export interface EntradaRendimiento {
 export function renderRendimiento(e: EntradaRendimiento): string {
   return `${e.enVivo ? '<h3 class="detail-subtitle">Motor del servidor en vivo</h3>' : ''}${e.sello}`
     + (e.enVivo ? renderPanelMotor(e.motor, e.luz) : '')
-    + `<div class="stats-columna" data-columna="servidor">${seccionServidor(e.runtime, e.grabada)}${e.cinta}${e.navegador}</div>`;
+    + `<div class="stats-columna" data-columna="servidor">${seccionServidor(e.runtime, e.grabada, e.proyeccion)}${e.cinta}${e.navegador}</div>`;
 }

@@ -1089,3 +1089,44 @@ test('tramo: corta entre muestras a la velocidad elegida, pausa y vuelve al pres
   assert.equal(h.player.playing, true);
   h.player.stop();
 });
+
+/* V34: el respaldo de la meta y la recarga por cabeza nueva no tocan la red con la página oculta, y `stop()` aborta la meta en vuelo. */
+test('V34 DvrPlayer: con la página oculta ni el respaldo ni la cabeza nueva piden la meta; al volver se pide una vez', async () => {
+  const cinta = cintaSintetica({ coberturas: [{ nivel: 0, t0: 0, t1: 400 }], bloque: 100 });
+  let metas = 0;
+  const player = new DvrPlayer({ metaPollMs: 15, fetchMeta: async () => { metas++; return cinta.meta(); }, fetchChunk: async req => cinta.chunk(req), onFrame: () => undefined });
+  await player.start();
+  const alArrancar = metas;
+  player.setPaginaVisible(false);
+  // Pasan varias vueltas del temporizador de respaldo (15 ms) sin cabeza por el socket: nada de red.
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.equal(metas, alArrancar, 'el respaldo no hizo ningún GET con la página oculta');
+  // Una cabeza de otra época pediría la meta entera: oculta, se pospone.
+  player.actualizarCabeza({ epoca: player.epoca + 1, t0: 0, t1: 400, hz: 20, estado: 'ok' });
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(metas, alArrancar, 'la recarga por cambio de cabeza también espera a que la página se vea');
+  player.setPaginaVisible(true);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(metas >= alArrancar + 1, true, 'al volver a verse se pide la meta pendiente');
+  player.stop();
+});
+
+test('V34 DvrPlayer: stop() aborta la meta en vuelo (fetchMeta recibe la señal)', async () => {
+  const cinta = cintaSintetica({ coberturas: [{ nivel: 0, t0: 0, t1: 400 }], bloque: 100 });
+  let senal: AbortSignal | undefined, llamadas = 0;
+  const player = new DvrPlayer({ metaPollMs: 0, fetchMeta: (signal?: AbortSignal) => {
+    llamadas++;
+    if (llamadas === 1) return Promise.resolve(cinta.meta());
+    senal = signal;
+    return new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new DOMException('abortada', 'AbortError')), { once: true }));
+  }, fetchChunk: async req => cinta.chunk(req), onFrame: () => undefined });
+  await player.start();
+  const enVuelo = player.pollMeta();
+  await flush();
+  assert.ok(senal, 'la lectura de la meta lleva una señal');
+  assert.equal(senal!.aborted, false);
+  player.stop();
+  assert.equal(senal!.aborted, true, 'stop() abortó la petición en vuelo');
+  await enVuelo; // se resuelve sin lanzar: el aborto no es un error de la cinta
+  assert.equal(player.error, null, 'un aborto por stop() no queda como error');
+});

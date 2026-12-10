@@ -9,7 +9,7 @@ import type { TelemetriaGpuPercepcion, TelemetriaMotor } from '../world/motor/co
 import type { RuntimeStats } from '../shared/types.js';
 import type { SaludVisible } from './salud-view.js';
 import { fasesMedidas } from './rendimiento-view.js';
-import { esc, number } from './ui-catalog.js';
+import { cifraConResolucion, esc, number } from './ui-catalog.js';
 
 export const RUTA_MOTOR = '/api/motor';
 const TICKS_POR_DIA = 2400;
@@ -73,6 +73,8 @@ export interface VistaMotor {
   hzFuente: string;
   /** Percepción V32 nativa (addon CUDA), independiente de las tarjetas del corredor. null = el servidor no la informa. */
   gpuPercepcion: TelemetriaGpuPercepcion | null;
+  /** De qué ruta salió `gpuPercepcion` (`data-fuente` exacto): la telemetría del motor o `/health`. */
+  gpuFuente: 'motor.gpuPercepcion' | 'health.gpuPercepcion';
   hilos: number | null; ocupacion: number[] | null; ocupacionMedia: number | null; desequilibrio: number | null; esperaBarreraMs: number | null;
   fases: FaseMotor[];
   tarjetas: TarjetaMotor[];
@@ -85,8 +87,9 @@ export function vistaMotor(t: TelemetriaRecibida | null, salud: SaludVisible | n
   const servidor = salud?.estado ?? null, recargas = salud?.recargas ?? null;
   if (t) {
     const media = t.ocupacion.length ? t.ocupacion.reduce((a, b) => a + b, 0) / t.ocupacion.length : null;
+    const propia = leerGpuPercepcion(t.gpuPercepcion);
     return {
-      fuente: 'motor', hzFuente: 'motor.hz', gpuPercepcion: leerGpuPercepcion(t.gpuPercepcion) ?? leerGpuPercepcion(salud?.gpuPercepcion) ?? null,
+      fuente: 'motor', hzFuente: 'motor.hz', gpuPercepcion: propia ?? leerGpuPercepcion(salud?.gpuPercepcion) ?? null, gpuFuente: propia ? 'motor.gpuPercepcion' : 'health.gpuPercepcion',
       tick: t.tick, hz: t.hz, hzObjetivo: finito(paso?.tickHzObjetivo) ? paso.tickHzObjetivo : null, diasPorMinuto: t.diasPorMinuto, retraso,
       hilos: t.hilos, ocupacion: t.ocupacion, ocupacionMedia: media, desequilibrio: t.desequilibrio, esperaBarreraMs: t.esperaBarreraMs,
       fases: FASES_MOTOR.map(([clave, etiqueta]) => ({ clave, etiqueta, ms: t.faseMs[clave] })),
@@ -96,10 +99,10 @@ export function vistaMotor(t: TelemetriaRecibida | null, salud: SaludVisible | n
       intentos: t.intentos, rechazados: t.rechazados, migraciones: t.migraciones, saltados: t.fotogramasSaltados, recargas, servidor,
     };
   }
-  if (!paso && !salud) return { fuente: 'nada', hzFuente: 'motor.hz', gpuPercepcion: null, tick: null, hz: null, hzObjetivo: null, diasPorMinuto: null, retraso, hilos: null, ocupacion: null, ocupacionMedia: null, desequilibrio: null, esperaBarreraMs: null, fases: [], tarjetas: [], tarjetasConocidas: false, intentos: null, rechazados: null, migraciones: null, saltados: null, recargas, servidor };
+  if (!paso && !salud) return { fuente: 'nada', hzFuente: 'motor.hz', gpuPercepcion: null, gpuFuente: 'health.gpuPercepcion', tick: null, hz: null, hzObjetivo: null, diasPorMinuto: null, retraso, hilos: null, ocupacion: null, ocupacionMedia: null, desequilibrio: null, esperaBarreraMs: null, fases: [], tarjetas: [], tarjetasConocidas: false, intentos: null, rechazados: null, migraciones: null, saltados: null, recargas, servidor };
   const hz = finito(paso?.tickHz) ? paso.tickHz : salud ? salud.ticksPorSegundo : null;
   return {
-    fuente: 'paso', hzFuente: finito(paso?.tickHz) ? 'world.performance.tickHz' : 'health.ticksPorSegundo', gpuPercepcion: leerGpuPercepcion(salud?.gpuPercepcion) ?? null,
+    fuente: 'paso', hzFuente: finito(paso?.tickHz) ? 'world.performance.tickHz' : 'health.ticksPorSegundo', gpuPercepcion: leerGpuPercepcion(salud?.gpuPercepcion) ?? null, gpuFuente: 'health.gpuPercepcion',
     tick: salud?.tick ?? null, hz, hzObjetivo: finito(paso?.tickHzObjetivo) ? paso.tickHzObjetivo : null,
     diasPorMinuto: hz === null ? null : hz * 60 / TICKS_POR_DIA, retraso,
     hilos: null, ocupacion: null, ocupacionMedia: finito(paso?.ocupacionWorkers) ? paso.ocupacionWorkers : null, desequilibrio: null,
@@ -182,7 +185,7 @@ function tarjetas(v: VistaMotor): string {
 function gpuNativa(v: VistaMotor): string {
   const g = v.gpuPercepcion;
   if (!g?.habilitada) return '';
-  const base = 'motor.gpuPercepcion';
+  const base = v.gpuFuente;
   const dato = (etiqueta: string, ruta: string, valor: string, vivo: boolean, cero = false): string =>
     `<span data-fuente="${base}.${ruta}"${vivo ? ' data-vivo="true"' : ''}${cero ? ' data-cero-legitimo="true"' : ''}>${esc(etiqueta)}<strong>${esc(valor)}</strong></span>`;
   const contador = (etiqueta: string, ruta: 'aperturas' | 'aceptadas' | 'rechazadas' | 'respaldos'): string => dato(etiqueta, ruta, number(g[ruta]), true, g[ruta] === 0);
@@ -190,10 +193,10 @@ function gpuNativa(v: VistaMotor): string {
     dato('Addon cargado', 'addonCargado', g.addonCargado ? 'Sí' : 'No', false),
     dato('Lote mínimo', 'loteMinimo', `${number(g.loteMinimo)} actores/dueño`, false),
     dato('Dueños activos', 'duenosActivos', number(g.duenosActivos), true, g.duenosActivos === 0),
-    ...(g.vramBytes > 0 ? [dato('VRAM', 'vramBytes', `${number(g.vramBytes / 1048576, 1)} MiB`, true)] : []),
+    ...(g.vramBytes > 0 ? [dato('VRAM', 'vramBytes', cifraConResolucion(g.vramBytes / 1048576, 1, 'MiB'), true)] : []),
     contador('Aperturas', 'aperturas'), contador('Aceptadas', 'aceptadas'), contador('Rechazadas', 'rechazadas'), contador('Respaldos a CPU', 'respaldos'),
-    ...(g.paredMs > 0 ? [dato('Tiempo de pared', 'paredMs', `${number(g.paredMs, 1)} ms`, true)] : []),
-    ...(g.cudaMs > 0 ? [dato('Tiempo CUDA', 'cudaMs', `${number(g.cudaMs, 1)} ms`, true)] : []),
+    ...(g.paredMs > 0 ? [dato('Tiempo de pared', 'paredMs', cifraConResolucion(g.paredMs, 1, 'ms'), true)] : []),
+    ...(g.cudaMs > 0 ? [dato('Tiempo CUDA', 'cudaMs', cifraConResolucion(g.cudaMs, 1, 'ms'), true)] : []),
   ].join('');
   const sinDespachos = g.aceptadas === 0 ? '<p class="stats-note" data-gpu-sin-despachos>Todavía no hubo despachos aceptados: no hay tiempos que mostrar.</p>' : '';
   return `<div class="motor-bloque" data-motor-gpu-percepcion data-estado="${esc(g.estado)}"><h4 class="detail-subtitle">Percepción GPU nativa (V32)</h4><article class="motor-tarjeta" data-estado="${esc(g.estado)}" data-fuente="${base}.estado" data-vivo="true"><strong>GPU ${esc(number(g.dispositivo))}</strong><span class="detail-badge">${esc(textoGpuPercepcion(g))}</span></article><div class="telemetry-facts">${filas}</div>${sinDespachos}</div>`;
@@ -220,7 +223,6 @@ function trafico(v: VistaMotor): string {
     + dato(fuente && v.rechazados !== null, `<span data-fuente="motor.rechazados" data-vivo="true"${cero(v.rechazados)}>Rechazados<strong>${cifra(v.rechazados)}${rechazo}</strong></span>`)
     + dato(fuente && v.migraciones !== null, `<span data-fuente="motor.migraciones" data-vivo="true"${cero(v.migraciones)}>Migraciones<strong>${cifra(v.migraciones)}</strong></span>`)
     + dato(fuente && v.saltados !== null, `<span data-motor-saltados data-fuente="motor.fotogramasSaltados" data-vivo="true"${cero(v.saltados)}>Fotogramas saltados<strong>${cifra(v.saltados)}</strong></span>`)
-    + dato(v.recargas !== null, `<span data-motor-recargas data-fuente="health.recargas"${cero(v.recargas)}>Recargas tras un fallo del paso<strong>${cifra(v.recargas)}</strong></span>`)
     + dato(v.tarjetas.length > 0, `<span data-fuente="health.gpu"${cero(enCpu)}>Tarjetas en respaldo de CPU<strong>${esc(number(enCpu))}</strong></span>`)
     + '</div>' + (lecturaReparto(v) ? `<p class="stats-note" data-motor-lectura>${esc(lecturaReparto(v)!)}</p>` : '') + '<p class="stats-note">Un fallo de tarjeta se recalcula en CPU en el mismo paso; un fallo del paso recarga el último guardado y el mundo sigue.</p></div>';
 }
@@ -240,7 +242,7 @@ export function firmaMotor(v: VistaMotor, luz: LuzSalud): string {
   const g = v.gpuPercepcion;
   return JSON.stringify([v.fuente, v.tick, como(v.hz, 10), como(v.diasPorMinuto, 100), v.retraso, v.hilos, v.ocupacion?.map(escalon), como(v.ocupacionMedia, 100), como(v.desequilibrio, 100), como(v.esperaBarreraMs, 100),
     v.fases.map(f => [f.clave, Math.round(f.ms * 100)]), v.tarjetasConocidas, v.tarjetas.map(t => [t.dispositivo, t.estado, como(t.ms, 100), como(t.mib, 10)]), v.intentos, v.rechazados, v.migraciones, v.saltados, v.recargas, v.servidor, luz.estado, luz.motivo,
-    g && [g.habilitada, g.addonCargado, g.estado, g.dispositivo, g.loteMinimo, g.duenosActivos, g.aperturas, g.aceptadas, g.rechazadas, g.respaldos, como(g.vramBytes, 1 / 104857.6), como(g.paredMs, 10), como(g.cudaMs, 10)]]);
+    g && [g.habilitada, g.vramBytes > 0, g.paredMs > 0, g.cudaMs > 0, v.gpuFuente, g.addonCargado, g.estado, g.dispositivo, g.loteMinimo, g.duenosActivos, g.aperturas, g.aceptadas, g.rechazadas, g.respaldos, como(g.vramBytes, 1 / 104857.6), como(g.paredMs, 10), como(g.cudaMs, 10)]]);
 }
 
 /** Lectura de `RUTA_MOTOR`: 404 significa que este servidor aún no la sirve (no es un fallo que reintentar). */

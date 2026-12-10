@@ -4,7 +4,7 @@
  * Un campo que el servidor no envió no se dibuja (ni como 0 ni como «—»): se omite o se dice «sin dato».
  */
 import type { CintaMeta, Nivel } from '../shared/cinta.js';
-import { esc, number } from './ui-catalog.js';
+import { cifraConResolucion, esc, number } from './ui-catalog.js';
 
 export interface NivelAlmacen { nivel: Nivel; bytes: number; fotogramas: number }
 /** Lo que el cliente conserva de la meta: nada más que lo que se pinta. */
@@ -50,7 +50,7 @@ export function renderCintaTelemetria(almacen: AlmacenCinta | null | undefined, 
   const dato = (etiqueta: string, ruta: string, valor: string, extra = ''): string =>
     `<span data-fuente="${ruta}"${extra}>${esc(etiqueta)}<strong>${esc(valor)}</strong></span>`;
   const hechos = [
-    dato('En disco', 'cinta.bytes', `${bytesLegibles(almacen.bytes)} / ${bytesLegibles(almacen.topeBytes)}${uso === null ? '' : ` · ${number(uso * 100, uso < .1 ? 1 : 0)} %`}`, ' data-vivo="true" data-cinta-tamano'),
+    dato('En disco', 'cinta.bytes', `${bytesLegibles(almacen.bytes)} / ${bytesLegibles(almacen.topeBytes)}${uso === null ? '' : ` · ${cifraConResolucion(uso * 100, uso < .1 ? 1 : 0, '%')}`}`, ' data-vivo="true" data-cinta-tamano'),
     ...(almacen.paginasDormidas !== undefined ? [dato('Páginas dormidas', 'cinta.paginasDormidas', number(almacen.paginasDormidas), almacen.paginasDormidas === 0 ? ' data-cero-legitimo="true"' : ' data-vivo="true"')] : []),
     ...(almacen.formatoColumnar !== undefined ? [dato('Formato columnar', 'cinta.formatoColumnar', almacen.formatoColumnar ? 'Sí (fmt=col)' : 'No')] : []),
     ...(almacen.bloqueL0 !== undefined ? [dato('Bloque L0', 'cinta.bloqueL0', `${number(almacen.bloqueL0)} ${almacen.bloqueL0 === 1 ? 'fotograma' : 'fotogramas'}`)] : []),
@@ -59,4 +59,11 @@ export function renderCintaTelemetria(almacen: AlmacenCinta | null | undefined, 
   const niveles = forma === 'completa' && almacen.niveles.length
     ? `<ul class="cinta-niveles" data-cinta-niveles>${almacen.niveles.map(n => `<li data-nivel="${n.nivel}" data-fuente="cinta.niveles.${n.nivel}.bytes"><b>${NOMBRE_NIVEL[n.nivel]}</b> ${esc(number(n.fotogramas))} ${n.fotogramas === 1 ? 'fotograma' : 'fotogramas'} · ${esc(bytesLegibles(n.bytes))}</li>`).join('')}</ul>` : '';
   return `<div class="cinta-telemetria" data-cinta-telemetria="${forma}"><div class="telemetry-facts">${hechos}</div>${niveles}</div>`;
+}
+
+/** Firma de TODO lo que `seccionCinta` y el menú `⋯` dibujan de la cinta: si cambia cualquiera, Rendimiento se rehace. */
+export function firmaCinta(almacen: AlmacenCinta | null | undefined, estado: 'ok' | 'error' | undefined): string {
+  if (!almacen) return `sin|${estado ?? ''}`;
+  return JSON.stringify([estado ?? '', almacen.bytes, almacen.topeBytes, almacen.paginasDormidas ?? null, almacen.formatoColumnar ?? null, almacen.bloqueL0 ?? null, almacen.cuantizada ?? null,
+    almacen.niveles.map(n => [n.nivel, n.bytes, n.fotogramas])]);
 }

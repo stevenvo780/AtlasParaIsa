@@ -143,7 +143,8 @@ export interface DvrState {
 }
 
 export interface DvrPlayerOptions {
-  fetchMeta: () => Promise<CintaMeta>;
+  /** `signal` se aborta en `stop()`: una meta en vuelo no sobrevive al reproductor. */
+  fetchMeta: (signal?: AbortSignal) => Promise<CintaMeta>;
   fetchChunk: (request: DvrChunkRequest) => Promise<ChunkResp>;
   onFrame: (frame: WorldView, info: DvrFrameInfo) => void;
   onStateChange?: (state: DvrState) => void;
@@ -330,6 +331,10 @@ export class DvrPlayer {
   private ultimoSegundo = Number.NaN;
   /** `false` mientras la pestaña está oculta o la página se va. El hueco no se reproduce al volver. */
   private paginaVisible = true;
+  /** Una meta que hubo que pedir (cabeza nueva) mientras la pestaña estaba oculta: se pide al volver. */
+  private metaPendiente = false;
+  /** Aborta la meta en vuelo al parar (V34). */
+  private metaAborter: AbortController | null = null;
   private cargando: Promise<void> | null = null;
   private polling: Promise<void> | null = null;
   private pasos: Promise<void> = Promise.resolve();
@@ -407,7 +412,7 @@ export class DvrPlayer {
     catch (error) { this.error = describe(error); this.notify(); return false; }
     if (!this.enabled) { this.notify(); return false; }
     const poll = this.options.metaPollMs ?? DVR_LIMITS.metaPollMs;
-    if (poll > 0) this.metaTimer = setInterval(() => { if (Date.now() - this.cabezaWsEn >= poll) void this.pollMeta(); }, poll);
+    if (poll > 0) this.metaTimer = setInterval(() => { if (Date.now() - this.cabezaWsEn >= poll && this.paginaEsVisible()) void this.pollMeta(); }, poll);
     if (this.hasFrames()) {
       this.asegurarVentana();
       await this.arrancar();
@@ -420,6 +425,7 @@ export class DvrPlayer {
   stop(): void {
     this.guardarMarcador(true);
     this.stopTimers();
+    this.metaAborter?.abort(); this.metaAborter = null; this.metaPendiente = false;
     this.generacion++; this.secuenciaPasos++; this.cancelarTrozo(); this.jumping = false; this.refreshPending = false;
     this.metaLeida = this.metaPedida;
     this.frames = [];
@@ -455,7 +461,11 @@ export class DvrPlayer {
     this.epoca = cabeza.epoca; this.minTick = cabeza.t0; this.simHz = cabeza.hz;
     this.maxTick = mismaEpoca ? Math.max(this.maxTick, cabeza.t1) : cabeza.t1;
     this.latestDay = Math.floor(this.maxTick / TICKS_POR_DIA) + 1;
-    if (cambioDeCinta) { void this.pollMeta(); return; }
+    if (cambioDeCinta) {
+      // V34: con la pestaña oculta no se pide nada; la cabeza del socket ya movió el borde y la meta entera se pide al volver.
+      if (this.paginaEsVisible()) void this.pollMeta(); else this.metaPendiente = true;
+      return;
+    }
     this.prefetch();
     this.notify();
   }
@@ -659,6 +669,12 @@ export class DvrPlayer {
     if (this.paginaVisible === visible) return;
     this.paginaVisible = visible;
     this.lastNow = null;
+    if (visible && this.metaPendiente && this.enabled) { this.metaPendiente = false; void this.pollMeta(); }
+  }
+
+  /** ¿Se puede pedir algo por la red? Ni la pestaña oculta ni el reproductor avisado de que la página se va. */
+  private paginaEsVisible(): boolean {
+    return this.paginaVisible && (typeof document === 'undefined' || document.visibilityState === 'visible');
   }
 
   /** Vuelve a 1 s de mundo por 1 s de pared, en el fotograma actual, sin saltar al borde. */
@@ -947,7 +963,11 @@ export class DvrPlayer {
 
   private async leerMeta(gen?: number): Promise<boolean> {
     const pedido = ++this.metaPedida;
-    const meta = await this.options.fetchMeta();
+    const signal = (this.metaAborter ??= new AbortController()).signal;
+    let meta: CintaMeta;
+    try { meta = await this.options.fetchMeta(signal); }
+    catch (error) { if (signal.aborted) return false; throw error; }
+    if (signal.aborted) return false;
     if (pedido <= this.metaLeida || gen !== undefined && gen !== this.generacion || this.enabled && meta.epoca < this.epoca) return false;
     this.metaLeida = pedido;
     this.applyMeta(meta);
@@ -1570,7 +1590,7 @@ export function crearRedCinta(opciones: OpcionesRedCinta = {}): RedCinta {
     return await respuesta.json() as T;
   };
   return {
-    fetchMeta: () => cinta<CintaMeta>('/api/cinta/meta'),
+    fetchMeta: signal => cinta<CintaMeta>('/api/cinta/meta', signal),
     fetchChunk: ({ signal, ...req }) => cinta<ChunkResp>(`/api/cinta/chunk?${consultaChunk(req)}`, signal),
     marcadores: {
       async leer(perfil) {

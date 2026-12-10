@@ -51,7 +51,9 @@ export function saludDelEspejo(medicion: MedicionSalud, avance: OperacionWorker,
   const estado = detenido || silencio > PASO_PARADO_S ? 'parado'
     : operacion && operacion.tipo !== 'guardando' || segundos > PASO_PARADO_S || medicion.salud.estado === 'degradado' ? 'degradado' : 'ok';
   const guardado = medidaEn >= medicion.saludMedidaEn ? avance.guardado : undefined;
-  return { ...medicion.salud, ...guardado, segundosDesdeUltimoPaso: segundos, estado, operacion };
+  // V34: paso, hora y coste del guardado viajan juntos; si llega un guardado nuevo sin coste medido, el de la lectura anterior no se queda.
+  const { ultimoGuardadoMs: _anterior, ...base } = medicion.salud;
+  return { ...(guardado ? base : medicion.salud), ...guardado, segundosDesdeUltimoPaso: segundos, estado, operacion };
 }
 
 export function createWorkerGateway(options: WorkerGatewayOptions) {

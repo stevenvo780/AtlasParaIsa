@@ -346,7 +346,7 @@ export type SimRpc = { type: 'rpc'; id: number; method: string; args: unknown[] 
 export type SimReply = { type: 'reply'; id: number; value?: unknown; error?: { status: number; message: string } };
 /** La caducidad usa el reloj monotónico común del proceso, las fechas visibles usan tiempo civil. */
 export type OperacionWorker = { type: 'operacion'; operacion: OperacionSalud | null; medidaEn: number;
-  guardado?: Pick<SaludServidor, 'epoca' | 'ultimoTickGuardado' | 'ultimoGuardado'> };
+  guardado?: Pick<SaludServidor, 'epoca' | 'ultimoTickGuardado' | 'ultimoGuardado' | 'ultimoGuardadoMs'> };
 function packed(value: unknown): Uint8Array<ArrayBuffer> {
   // Own transferable storage, never a pooled Buffer (which would clone the entire slab).
   return Uint8Array.from(serialize(value));

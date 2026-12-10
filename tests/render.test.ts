@@ -6,7 +6,8 @@ import { existsSync } from 'node:fs';
 import { BoundedCache, classifyRenderer } from '../src/client/gpu-terrain.js';
 import { animalPose, daylightAt, newEventAccents, VISUAL_BUDGET } from '../src/client/visual-state.js';
 import type { WorldView } from '../src/shared/types.js';
-import type { TechnologyView } from '../src/shared/technology.js';
+import type { TechnologyRecipe, TechnologyView } from '../src/shared/technology.js';
+import { recipeCard } from '../src/client/technology-art.js';
 
 test('visual time presents received daylight continuously and never makes an idle animal walk', () => {
   for (const boundary of [0, 140, 300, 340, 1300, 1500, 1590, 1800, 1840, 2220, 2400]) {
@@ -38,7 +39,28 @@ test('event accents acknowledge only newly received located simulation facts and
   assert.equal(newEventAccents(previous,burst,1000).length,VISUAL_BUDGET.events);
 });
 
-// V34: «technology notebook escapes recipe text…» probaba `technologyPane` (cuaderno legado de procedimientos), borrado de Oficios.
+// V34: «technology notebook escapes recipe text…» probaba `technologyPane` (cuaderno legado de procedimientos), borrado de Oficios; su aserción de
+// escape HTML vive ahora sobre `recipeCard`, la tarjeta que sigue activa en Mundo › Oficios.
+test('recipeCard escapes hostile recipe text, ids, inputs, steps and lineage (anti-XSS) and draws no NaN', () => {
+  const hostil = '<img src=x onerror=alert(1)>', script = '<script>alert(2)</script>', atributo = '" onclick="bad()';
+  const capacities = { cutting: .5, storage: .2, [hostil]: .9 } as unknown as TechnologyRecipe['capacities'];
+  const detalle = { id: 'recipe-7', name: hostil, generation: 2, capacities, signature: 's', parents: [script], inventorId: atributo, tick: 3, x: 1, y: 2, novelty: 'program', uses: 0, utility: 0, manufactured: 0,
+    program: { inputs: [{ source: hostil, material: script, mass: 1000 }], steps: [{ op: hostil, shape: script, intensity: 2, catalyst: atributo, requiredCatalyst: undefined }] } } as unknown as TechnologyRecipe;
+  const resumen = { id: 'recipe-8', name: hostil, generation: 1, capacities, parents: [], inventorId: null, tick: 1, uses: 0, usefulness: 0 } as unknown as TechnologyRecipe;
+  for (const [nombre, html] of [['detalle', recipeCard(detalle)], ['resumen', recipeCard(resumen)], ['resumen en Historia', recipeCard(resumen, undefined, 'historia')],
+    ['pasos no disponibles', recipeCard(resumen, undefined, 'no-disponible')], ['pidiendo', recipeCard(resumen, undefined, 'pendiente')]] as const) {
+    assert.ok(!/<img\b|<script\b/i.test(html), `${nombre}: ni <img> ni <script> sin escapar`);
+    assert.ok(!html.includes('" onclick="'), `${nombre}: ninguna comilla sin escapar abre un atributo`);
+    assert.ok(!html.includes('NaN') && !html.includes('Infinity'), `${nombre}: sin NaN ni Infinity`);
+  }
+  const html = recipeCard(detalle);
+  assert.ok(html.includes('&lt;img ') && html.includes('&lt;script&gt;'), 'el texto hostil se muestra, escapado');
+  assert.ok(html.includes('&quot; onclick=&quot;bad()') || !html.includes('onclick='), 'el atributo hostil queda escapado');
+  assert.match(html, /data-detail="recipe-recipe-7"/);
+  assert.match(recipeCard(resumen), /data-recipe="recipe-8">Pedir los pasos<\/button>/, 'con la consulta posible el botón vive y lleva el id escapado');
+  assert.equal(recipeCard({ ...resumen, id: 'recipe-9"><b>x</b>' } as TechnologyRecipe).includes('<b>x</b>'), false, 'el id va escapado también en los atributos');
+});
+
 
 test('render cache evicts least-recently-used rasters and releases replaced and destroyed resources once', () => {
   const released: string[] = [];

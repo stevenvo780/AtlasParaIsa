@@ -87,6 +87,40 @@ test('catalogue metadata and personal learning refresh independently without com
     // El enlace de la ficha abre la tarjeta enfocada (aquí el estado ya trae sus pasos, así que no hace falta pedirlos).
     await expect(page.locator('[data-detail="recipe-recipe-cold"] .process-steps li')).toContainText('Intensidad 1/4');
     await expect(page.locator('[data-oficios-alcance="mundo"]')).toBeVisible();
+    // V34 (cobertura restaurada): un RESUMEN con id admitido por el servidor se abre desde la ficha del Inspector, la entrada pide los pasos por el
+    // socket de verdad y, al llegar, se ven; una respuesta `null` dice «Pasos no disponibles» sin dejar un botón que no hace nada.
+    const capacidades = { cutting: 0, storage: .2, insulation: 0, cultivation: 0, binding: 0, abrasion: 0 };
+    const definicion = (id: string, intensidad: number): TechnologyRecipe => ({ id, name: `Lámina ${id}`, generation: 1, capacities: capacidades,
+      program: { inputs: [{ source: 'raw', material: 'wood', mass: 1000 }], steps: [{ op: 'form', intensity: intensidad }] },
+      signature: `${id}-fixture`, parents: [], inventorId: 's', tick: 0, x: 16, y: 12, novelty: 'program', uses: 0, utility: 0, manufactured: 0 } as unknown as TechnologyRecipe);
+    const fichaDeS = async () => {
+      if (!await page.locator('#population-drawer').isVisible()) await page.locator('#population-toggle').click();
+      await page.locator('#focus-s').click(); await page.locator('#inspector-tab-kit').click();
+      if (await procedures.getAttribute('open') === null) await summary.click();
+    };
+    current.technology!.knowledge = [{ actorId: 's', recipeIds: ['recipe-cold', 'recipe-31', 'recipe-32'] }];
+    current.technology!.recipes = ['recipe-31', 'recipe-32'].map(id => ({ id, name: `Lámina ${id}`, generation: 1, capacities: capacidades })) as unknown as TechnologyRecipe[];
+    publish();
+    await fichaDeS();
+    const peticiones = (id: string) => messages.filter(message => message.type === 'recipe' && message.id === id).length;
+    await procedures.locator('[data-recipe="recipe-31"]').click();
+    await expect.poll(() => peticiones('recipe-31')).toBe(1); // solicitud WebSocket real: `{ type: 'recipe', id }`
+    const tarjeta31 = page.locator('[data-detail="recipe-recipe-31"]');
+    await expect(tarjeta31).toContainText('Pidiendo los pasos');
+    await expect(tarjeta31.getByRole('button', { name: 'Pedir los pasos' })).toHaveCount(0); // ya se pidieron: otro clic no haría nada
+    socket!.send(JSON.stringify({ type: 'recipe', id: 'recipe-31', recipe: definicion('recipe-31', 2) }));
+    await expect(tarjeta31.locator('.process-steps li')).toContainText('Intensidad 2/4');
+    await expect(tarjeta31).not.toContainText('Pidiendo los pasos');
+    // Respuesta `null` (el servidor no tiene esos pasos): estado claro, sin botón muerto y sin una segunda petición.
+    await fichaDeS();
+    await procedures.locator('[data-recipe="recipe-32"]').click();
+    await expect.poll(() => peticiones('recipe-32')).toBe(1);
+    socket!.send(JSON.stringify({ type: 'recipe', id: 'recipe-32', recipe: null }));
+    const tarjeta32 = page.locator('[data-detail="recipe-recipe-32"]');
+    await expect(tarjeta32).toContainText('Pasos no disponibles');
+    await expect(tarjeta32.getByRole('button', { name: 'Pedir los pasos' })).toHaveCount(0);
+    assert.equal(peticiones('recipe-32'), 1); assert.equal(peticiones('recipe-31'), 1);
+    current.technology!.knowledge = [{ actorId: 's', recipeIds: ['recipe-cold'] }];
     current.technology!.recipes = []; publish(); // el catálogo deja de traer los nombres: la ficha vuelve a decir «Procedimiento recipe-cold»
     mkdirSync('artifacts', { recursive: true }); await page.screenshot({ path: 'artifacts/catalog-ui-partial.png' });
     if (!await page.locator('#population-drawer').isVisible()) await page.locator('#population-toggle').click(); await page.locator('#focus-s').click(); await page.locator('#inspector-tab-kit').click(); // V24: S e I viven en Vidas

@@ -72,13 +72,22 @@ export function origenReceta(detail: Partial<Pick<TechnologyRecipe, 'inventorId'
  * Only what cannot change is drawn from a requested detail: steps, inputs and lineage. `manufactured`,
  * `uses` and `utility` move every step and are frozen at the moment of the query, so a card asked for an
  * hour ago would present them as this tick's under a header that says «paso N». They are not drawn. */
-export function recipeCard(recipe: TechnologyRecipe | TechnologyRecipeSummary, technology?: TechnologyView): string {
+/** Si «Pedir los pasos» puede hacer algo ahora: `historia` (el fotograma no trae los pasos), `pendiente` (ya se pidieron) o `no-disponible` (el servidor respondió que no existen). */
+export type ConsultaPasos = 'disponible' | 'pendiente' | 'historia' | 'no-disponible';
+const SIN_PASOS: Record<Exclude<ConsultaPasos, 'disponible'>, string> = {
+  historia: 'Este fotograma histórico no trae los pasos del procedimiento.',
+  pendiente: 'Pidiendo los pasos al servidor…',
+  'no-disponible': 'Pasos no disponibles: el servidor no los tiene ahora.',
+};
+export function recipeCard(recipe: TechnologyRecipe | TechnologyRecipeSummary, technology?: TechnologyView, consulta: ConsultaPasos = 'disponible'): string {
   const strongest = Object.entries(recipe.capacities).sort((a,b)=>b[1]-a[1]).slice(0,3);
   const detail = 'program' in recipe ? recipe : null;
   const inputs = detail?.program.inputs.map(input=>`${esc(n(input.mass/1000,2))} u. de ${esc(sourceName[input.material ?? input.source] ?? input.source)}`).join(' + ');
   const steps = detail?.program.steps.map(step=>`<li><span>${esc(operations[step.op] ?? step.op)}${step.shape ? ` · ${esc(shapes[step.shape] ?? step.shape)}` : ''}</span><small>Intensidad ${esc(n(step.intensity,0))}/4${step.requiredCatalyst ? ` · requiere ${esc(capacities[step.requiredCatalyst] ?? step.requiredCatalyst)}` : step.catalyst ? ` · ayuda: ${esc(capacities[step.catalyst] ?? step.catalyst)}` : ''}</small></li>`).join('');
   return `<details class="person-detail technology-recipe" data-detail="recipe-${esc(recipe.id)}"><summary>${esc(recipeLabel(recipe))} <span>G${recipe.generation}</span></summary>
-    ${detail ? `<p class="technology-materials">${inputs}</p><ol class="process-steps">${steps}</ol>` : `<p class="stats-note">Los pasos de este procedimiento no viajan en cada actualización. <button class="entity-link" data-recipe="${esc(recipe.id)}">Pedir los pasos</button></p>`}
+    ${detail ? `<p class="technology-materials">${inputs}</p><ol class="process-steps">${steps}</ol>` : consulta === 'disponible'
+      ? `<p class="stats-note">Los pasos de este procedimiento no viajan en cada actualización. <button class="entity-link" data-recipe="${esc(recipe.id)}">Pedir los pasos</button></p>`
+      : `<p class="stats-note" data-pasos-estado="${consulta}">Los pasos de este procedimiento no viajan en cada actualización. ${esc(SIN_PASOS[consulta])}</p>`}
     <div class="technology-capacities">${strongest.map(([capacity,value])=>`<span>${esc(capacities[capacity] ?? capacity)}<meter aria-label="${esc(capacities[capacity] ?? capacity)}" min="0" max="1" value="${Math.max(0,Math.min(1,value))}"></meter></span>`).join('')}</div>
     ${detail ? `<small data-recipe-origin>${esc(origenReceta(detail))} ${detail.parents.length ? `Procede de ${detail.parents.map(id => esc(nombreProcedimiento(id, { technology }))).join(', ')}.` : 'Primer procedimiento de esta línea.'}</small>` : ''}</details>`;
 }

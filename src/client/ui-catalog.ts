@@ -43,6 +43,13 @@ const orderEntries: { order: Order; title: string; icon: string }[] = [
 ];
 export const orders = orderEntries.map(entry => ({ ...entry, group: ['forage', 'drink', 'rest', 'hunt'].includes(entry.order) ? 'sustenance' : ['build', 'invent', 'repair'].includes(entry.order) ? 'building' : 'work' }));
 export const number = (value: number | undefined, digits = 0): string => value !== undefined && Number.isFinite(value) ? value.toLocaleString('es-CO', { maximumFractionDigits: digits }) : '—';
+/** Una cifra con su resolución: un valor positivo que la precisión pedida redondearía a 0 se dice «<0,1», nunca «0». El cero exacto sigue siendo 0. */
+export const cifraConResolucion = (value: number | undefined, digits = 1, unidad = ''): string => {
+  if (value === undefined || !Number.isFinite(value)) return '—';
+  const minimo = 10 ** -digits;
+  const sufijo = unidad ? ` ${unidad}` : '';
+  return value > 0 && value < minimo / 2 ? `<${number(minimo, digits)}${sufijo}` : `${number(value, digits)}${sufijo}`;
+};
 export const percentage = (value: number | undefined): string => value !== undefined && Number.isFinite(value) ? `${number(value * 100)}%` : '—';
 
 /** Vocabulario único de ausencia: la causa se dice, nunca se disfraza de cero ni de un guión ambiguo. */

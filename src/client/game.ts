@@ -27,7 +27,7 @@ import { ANCLAS_MUNDO, Notebook, desplazamientoCentroLibre, enCampoDeTexto, esAt
 import { EvidenceTimeline, evidenceAtTick, personLink, recentEvidence } from './world-evidence.js';
 import { retainViewState } from './view-state.js';
 import { animalActions, animalColors, componentNames, speciesNames, speciesPlural } from './life-art.js';
-import { recipeCard } from './technology-art.js';
+import { recipeCard, type ConsultaPasos } from './technology-art.js';
 import { tecnicaGrabada } from './tecnica-grabada.js';
 import { readHitos, readStoredWorldVisit, readVisitCounters, saveHitos, saveVisitCounters, saveWorldVisit,
   type HitoGuardado, type VisitCounters } from './visit-memory.js';
@@ -37,6 +37,7 @@ import { decidirModo, type Modo } from './modo.js';
 import { ausenteEstado, comunidadesOrdenadas, demographicSummary, ejeDominante, ejesCultura, miembrosNombrados, resumenCultural, rotuloRecuento, ventanaLista } from './censo-view.js';
 import { ritmo } from './rendimiento-view.js';
 import { renderRendimiento, seccionCinta } from './rendimiento-columnas.js';
+import { firmaCinta } from './cinta-telemetria.js';
 import { etiquetaSalud, pedirSalud, renderPanelSalud, type SaludVisible } from './salud-view.js';
 import { distribution, sparkline, statCard } from './charts.js';
 import { notaAcercamientos, seccionNacimientos } from './natalidad-view.js';
@@ -186,10 +187,16 @@ const directorioVisible = (): WorldDirectoryResponse | null => esHistoria() ? nu
 let directoryState: 'loading' | 'ready' | 'failed' = 'loading';
 let recentWhispers: DivineWhisper[] = [];
 let whispersCargados = false, whispersRev = 0, whispersIntentoEn = 0;
+/** Paso de la última lectura válida de `/api/whispers` (su marca de lectura) y si el último intento falló. */
+let whispersTick: number | null = null, whispersFallo = false;
 let directoryBusy = false, mapBusy = false, whispersBusy = false, saludBusy = false, motorBusy = false;
 /** Salud y motor: la última lectura de /health, la telemetría del motor (null hasta la primera; `motorRuta` = 'no' si
  * este servidor no sirve la ruta) y los fotogramas saltados de la lectura anterior, para la luz del motor. */
 let metaCintaEn = 0;
+/** V34: el menú `⋯` de la cinta y Rendimiento comparten el sondeo de `/api/cinta/meta`; `firmaCintaVista` es lo último que dibujó Rendimiento. */
+let menuCintaAbierto = false, rendimientoObservado = false, menuObservado = false, firmaCintaVista = '';
+/** V34: `projectionMs` de una lectura actual de `/api/world` (Borde vivo con la cinta activa; el fotograma de la cinta trae la de su momento). */
+let proyeccionViva: { ms: number; en: number } | null = null, proyeccionIntentoEn = 0, proyeccionBusy = false;
 let ultimaSalud: SaludVisible | null = null, motorTelemetria: TelemetriaRecibida | null = null, motorRuta: 'pendiente' | 'si' | 'no' = 'pendiente';
 let saltadosAntes: number | null = null, motorFirma = '', motorVersion = 0, dvrEstado: DvrState | null = null;
 /** Grafo de comunidades ya dibujado y su firma: solo se rehace cuando cambian las personas, los vínculos o la selección. */
@@ -396,6 +403,7 @@ function startTape(retryOnFailure = false): void {
     setPaseo: () => dvr?.entrarEnPaseo(),
     reproducirTramo: (desde, hasta) => void dvr?.reproducirTramo(desde, hasta),
     seek: tick => void dvr?.seek(tick), jumpLive: () => void dvr?.jumpToLiveEdge(),
+    menuCinta: abierto => { menuCintaAbierto = abierto; sincronizarSondeoCinta(); },
   });
   const red = crearRedCinta({
     alSesionTerminada: () => {
@@ -448,6 +456,9 @@ function startTape(retryOnFailure = false): void {
     onStateChange: state => {
       if (dvr !== player) return;
       dvrEstado = state;
+      // V34: lo que Rendimiento dibuja de la cinta (tamaño, tope, estado, niveles, formato) se rehace si cambia CUALQUIERA de esos campos.
+      const firma = firmaCinta(state.almacen, state.estado);
+      if (firma !== firmaCintaVista) { firmaCintaVista = firma; if (motorAbierto()) renderStats(); }
       landscape?.setDvrPlaying(state.playing);
       dvrBar?.update({ ...state, archivo });
       refrescarAmbitoTemporal();
@@ -489,7 +500,7 @@ function stopTape(): void {
   if (tapeRetry !== null) clearTimeout(tapeRetry);
   tapeRetry = null;
   tapeStartup = 'idle';
-  dvrEstado = null;
+  dvrEstado = null; menuCintaAbierto = false; rendimientoObservado = menuObservado = false; firmaCintaVista = '';
   cancelAnimationFrame(dvrRaf); dvrRaf = 0;
   dvrResize?.disconnect(); dvrResize = null;
   dvr?.stop(); dvr = null; dvrBar?.destroy(); dvrBar = null;
@@ -540,7 +551,7 @@ function drawer(name: Drawer, open?: boolean): void {
 /* ------------------------------------------------------------------ */
 /** Scroll de cada consola al cambiar de modo o de pestaña: lo que está oculto (display: none) lo pierde, así que se recuerda aparte. */
 const scrollGuardado = new WeakMap<HTMLElement, number>();
-const desplazables = (): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('.game-drawer, #stats-content, #inhabitant-card, #population-list, #settings-body, #journal-events, #chronicle-dialog')];
+const desplazables = (): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('.game-drawer, #stats-scroll, #stats-content, #inhabitant-card, #population-list, #settings-body, #journal-events, #chronicle-dialog')];
 const dibujado = (nodo: HTMLElement): boolean => nodo.getClientRects().length > 0;
 /** Ejecuta un cambio de consola conservando el scroll de las que se ven antes y después (las pestañas ya viven en `statsTab`/`inspectorTab`). */
 function conservarScroll<T>(cambiar: () => T): T {
@@ -631,6 +642,8 @@ function verSeleccionEnElMapa(): void {
   renderControls();
 }
 
+/** Mundo tiene un solo scroll por pestaña: `#stats-scroll` en Rendimiento (Salud y el contenido se desplazan juntos), `#stats-content` en las demás. */
+function reiniciarScrollMundo(): void { el('stats-scroll').scrollTop = 0; el('stats-content').scrollTop = 0; }
 /* ── Chips de ancla: saltos suaves dentro de las pestañas largas de Mundo ── */
 function buscarAncla(def: AnclaDef): HTMLElement | null {
   const cajon = document.getElementById('stats-drawer'); if (!cajon) return null;
@@ -658,7 +671,7 @@ function irAAncla(id: string): void {
 /** Salud del motor y del servidor viven en Mundo › Rendimiento: un solo destino, a la altura del bloque Salud. */
 function abrirRendimiento(): void {
   selectStatsTab('performance'); drawer('stats', true);
-  el('stats-content').scrollTop = 0;
+  reiniciarScrollMundo();
   irAAncla('salud');
 }
 /** Inspector › Historia: el linaje (`Herencia y genealogía`) a un clic, desplegado y a la vista. */
@@ -1005,10 +1018,11 @@ function startClientUi(): void {
     }, 3000));
     // Con el panel «Motor» abierto la telemetría se lee cada segundo; cerrado, basta con la luz del indicador.
     uiTimers.push(setInterval(() => {
-      if (document.hidden || !motorAbierto()) return;
-      void refreshMotor();
-      // V34: el tamaño de la cinta en disco solo viaja en la meta (la cabeza del socket no lo trae): con «Rendimiento» abierto se relee cada 20 s.
-      if (dvr?.enabled && Date.now() - metaCintaEn > 20_000) { metaCintaEn = Date.now(); void dvr.pollMeta(); }
+      // V34: el tamaño de la cinta en disco solo viaja en la meta (la cabeza del socket no lo trae): Rendimiento y el menú `⋯` la comparten.
+      // Con la página oculta no se observa nada; al volver a verse, la primera lectura es inmediata.
+      sincronizarSondeoCinta();
+      if (document.hidden) return;
+      if (motorAbierto()) { void refreshMotor(); void leerProyeccionViva(); }
     }, 1000));
     uiTimers.push(setInterval(() => {
       if (document.hidden) return;
@@ -1036,6 +1050,22 @@ function startClientUi(): void {
   };
   uiRaf = requestAnimationFrame(frame);
 }
+/** Rendimiento y el menú `⋯` del DVR comparten el sondeo de la meta de la cinta: se lee al abrir cualquiera de los dos (o al volver a verse la página)
+ * y se refresca mientras alguno siga abierto y visible. Se llama cada segundo, al abrir/cerrar `⋯` y al dibujar Rendimiento. */
+function sincronizarSondeoCinta(): void {
+  const visible = !!dvr?.enabled && document.visibilityState === 'visible';
+  const rendimiento = visible && motorAbierto(), menu = visible && menuCintaAbierto;
+  const recienAbierto = (rendimiento && !rendimientoObservado) || (menu && !menuObservado);
+  rendimientoObservado = rendimiento; menuObservado = menu;
+  if (rendimiento || menu) leerMetaCinta(recienAbierto);
+}
+const META_CINTA_REFRESCO_MS = 15_000;
+/** Lee `/api/cinta/meta` por el reproductor: al abrir (`inmediata`) y luego cada `META_CINTA_REFRESCO_MS` mientras siga observada y visible. */
+function leerMetaCinta(inmediata = false): void {
+  if (!dvr?.enabled || document.visibilityState !== 'visible') return;
+  if (!inmediata && Date.now() - metaCintaEn < META_CINTA_REFRESCO_MS) return;
+  metaCintaEn = Date.now(); void dvr.pollMeta();
+}
 /** Los sondeos de fondo (`worldmap`, `salud`, `motor`) ya arrancaron. */
 let sondeosDeFondo = false;
 function iniciarSondeosDeFondo(): void {
@@ -1054,10 +1084,11 @@ function stopClientUi(): void {
   if (panelQuery && panelSync) panelQuery.removeEventListener('change', panelSync);
   panelQuery = null; panelSync = null;
   for (const page of Object.keys(panels) as NotebookPage[]) { panels[page]?.destroy(); delete panels[page]; }
-  directory = null; focoTrasDirectorio = null; directoryState = 'loading'; recentWhispers = []; whispersCargados = false; whispersRev = 0; whispersIntentoEn = 0; pickingWhisper = false; whisperTile = { x: 0, y: 0 }; whisperPicked = false;
+  directory = null; focoTrasDirectorio = null; directoryState = 'loading'; recentWhispers = []; whispersCargados = false; whispersTick = null; whispersFallo = false; whispersRev = 0; whispersIntentoEn = 0; pickingWhisper = false; whisperTile = { x: 0, y: 0 }; whisperPicked = false;
   consolaPrevia = null;
   directoryBusy = mapBusy = whispersBusy = saludBusy = motorBusy = false; mapFailures = 0; mapRetryAt = 0; minimapLectura = null; notebook = null;
   ultimaSalud = null; motorTelemetria = null; motorRuta = 'pendiente'; saltadosAntes = null; motorFirma = ''; dvrEstado = null; grafo = null;
+  proyeccionViva = null; proyeccionBusy = false; proyeccionIntentoEn = 0; menuCintaAbierto = false; rendimientoObservado = menuObservado = false; firmaCintaVista = '';
 }
 const uiJson = <T>(url: string, session: AbortController, valid: (data: unknown) => data is T): Promise<T> => fetchJson(url, session.signal, valid);
 function rotularMinimapa(): void {
@@ -1093,8 +1124,8 @@ async function refreshSalud(): Promise<void> {
 let saludHtml = '';
 function pintarPanelSalud(): void {
   const panel = document.getElementById('panel-salud'); if (!panel) return;
-  const ms = world?.performance?.ultimoGuardadoMs;
-  const html = renderPanelSalud(ultimaSalud, ms === undefined ? {} : { ultimoGuardadoMs: ms });
+  // V34: paso, hora y coste del guardado salen de `/health`, los tres del mismo guardado; el fotograma de la cinta puede ser de otro paso.
+  const html = renderPanelSalud(ultimaSalud);
   // «hace X s» envejece con el reloj: se compara el HTML ya dibujado, no los datos.
   if (html !== saludHtml) { saludHtml = html; panel.innerHTML = html; }
 }
@@ -1117,6 +1148,24 @@ async function refreshMotor(): Promise<void> {
   } catch { if (session === uiSession) motorTelemetria = null; } // sin una lectura válida no se muestra una vieja como actual
   finally { if (session === uiSession) motorBusy = false; }
   if (session === uiSession) renderSaludIndicador();
+}
+/** Borde vivo con la cinta activa: el fotograma que se ve lleva la `projectionMs` de cuando se grabó; la de ahora se lee de `/api/world` (vista acotada). */
+const proyeccionDeLecturaViva = (): boolean => !!dvr?.enabled && !esHistoria() && !sessionFlags.archiveMode;
+async function leerProyeccionViva(): Promise<void> {
+  const session = uiSession;
+  if (!session || proyeccionBusy || !proyeccionDeLecturaViva() || !motorAbierto() || document.visibilityState !== 'visible' || Date.now() - proyeccionIntentoEn < 5000) return;
+  proyeccionBusy = true; proyeccionIntentoEn = Date.now();
+  try {
+    const camara = landscape?.camera();
+    const x = Math.floor(camara?.x ?? 0) - 12, y = Math.floor(camara?.y ?? 0) - 8;
+    const lectura = await uiJson(`/api/world?${new URLSearchParams({ x: String(x), y: String(y), width: '24', height: '16' })}`, session,
+      (data): data is { performance: { projectionMs: number } } => typeof data === 'object' && data !== null && typeof (data as { performance?: { projectionMs?: unknown } }).performance?.projectionMs === 'number');
+    if (session !== uiSession || !proyeccionDeLecturaViva() || !motorAbierto()) return; // se salió de Borde vivo o se cerró Rendimiento mientras tanto
+    const ms = lectura.performance.projectionMs;
+    proyeccionViva = Number.isFinite(ms) && ms > 0 ? { ms, en: Date.now() } : null;
+    if (motorAbierto()) renderStats();
+  } catch { /* sin una lectura nueva no se muestra la vieja como actual */ if (session === uiSession) proyeccionViva = null; }
+  finally { if (session === uiSession) proyeccionBusy = false; }
 }
 function vistaMotorActual() {
   const retraso = dvrEstado?.enabled ? Math.max(0, dvrEstado.maxTick - dvrEstado.playTick) : null;
@@ -1164,8 +1213,8 @@ async function refreshDirectory(): Promise<void> {
 async function refreshWhispers(): Promise<void> {
   const session = uiSession; if (!session || whispersBusy || document.hidden || esHistoria()) return; whispersBusy = true;
   whispersIntentoEn = Date.now();
-  try { const data = await uiJson('/api/whispers', session, validWhispers); if (session !== uiSession) return; recentWhispers = data.whispers; whispersCargados = true; whispersRev++; }
-  catch { /* Received world whispers remain available offline. */ }
+  try { const data = await uiJson('/api/whispers', session, validWhispers); if (session !== uiSession) return; recentWhispers = data.whispers; whispersTick = Number.isFinite(data.tick) ? data.tick : null; whispersFallo = false; whispersCargados = true; whispersRev++; }
+  catch { if (session === uiSession) { whispersFallo = true; whispersRev++; } /* la última lectura válida (si la hay) se conserva entera, con su marca */ }
   finally { if (session === uiSession) { whispersBusy = false; renderWhispers(); if (!el('stats-drawer').hidden && statsTab === 'life') renderStats(); } }
 }
 function renderWhisperPeople(): void {
@@ -1178,29 +1227,26 @@ function renderWhisperPeople(): void {
     + (all.length > people.length ? `<option disabled>… y ${esc(number(all.length - people.length))} más (solo se listan 300): usa «A quien pase por el lugar»</option>` : '');
   if (select.innerHTML !== html) { select.innerHTML = html; if (people.some(p => p.id === previous)) select.value = previous; }
 }
-/** El registro de mensajes divinos: el del estado del mundo y, en vivo, el que trajo `/api/whispers` (gana el más reciente de cada uno). */
-function susurrosFusionados(): Map<string, DivineWhisper> {
-  const whispers = new Map((world?.whispers ?? []).map(w => [w.id, w]));
-  // Polling reflects the live world; tape snapshots remain the truth while replaying history.
-  if (!esHistoria()) for (const w of recentWhispers) {
-    const current = whispers.get(w.id);
-    const changedAt = (item: DivineWhisper): number => item.resolvedTick ?? item.heardTick ?? item.createdTick;
-    if (!current || changedAt(w) >= changedAt(current)) whispers.set(w.id, w);
-  }
-  return whispers;
+/** El registro de mensajes divinos que se muestra. En Historia, el del fotograma. En Borde vivo, el conjunto COMPLETO de la última lectura válida de
+ * `/api/whispers`: nunca una unión por id con otra muestra (ni con el registro de un fotograma de la cinta), que conservaba estados viejos o
+ * mensajes ya salidos de la ventana. Hasta que esa primera lectura llega no hay registro: se dice «cargando» o, si falló, el fallo. */
+function susurrosVisibles(): readonly DivineWhisper[] | null {
+  if (esHistoria()) return world?.whispers ?? null;
+  return whispersCargados ? recentWhispers : null;
 }
-/** Mundo › Vida: el mismo registro que ve el cuaderno de susurros; `/api/world` no lo proyecta, así que antes de que llegue se dice «cargando». */
+/** Mundo › Vida: el mismo registro que ve el cuaderno de susurros; `/api/world` no lo proyecta, así que antes de que llegue se dice «cargando» (o que falló y se reintenta). */
 function extrasMundo(): ExtrasMundo {
-  if (esHistoria()) return world?.whispers ? { whispers: world.whispers } : { whispers: null, whispersAusencia: 'fotograma' };
-  if (!whispersCargados && !world?.whispers) return { whispers: null, whispersAusencia: 'cargando' };
-  return { whispers: [...susurrosFusionados().values()] };
+  const whispers = susurrosVisibles();
+  if (!whispers) return { whispers: null, whispersAusencia: esHistoria() ? 'fotograma' : whispersFallo ? 'fallo' : 'cargando' };
+  const vivo = !esHistoria() && whispersCargados;
+  return { whispers: [...whispers], ...(vivo && whispersTick !== null && { whispersTick }), ...(vivo && whispersFallo && { whispersObsoletos: true }) };
 }
 function renderWhispers(): void {
-  const whispers = susurrosFusionados();
+  const whispers = susurrosVisibles() ?? [];
   el('whisper-form').hidden = esHistoria();
   const labels = { latent: 'Latente', heard: 'Escuchado', fulfilled: 'Cumplido', faded: 'Desvanecido' };
   const intents: Record<DivineWhisperIntent, string> = { travel: 'Viajar', explore: 'Explorar', gather: 'Recolectar', build: 'Construir', craft: 'Crear', tend: 'Cuidar fauna' };
-  el('whisper-list').innerHTML = [...whispers.values()].sort((a, b) => b.createdTick - a.createdTick).map(w => `<article class="whisper-card"><span class="whisper-state">${esc(labels[w.status] ?? w.status)}</span><strong>${esc(w.personName ?? w.personId ?? 'Quien pase por el lugar')}</strong><p>${esc(w.note)}</p><button type="button" data-whisper-x="${esc(w.x)}" data-whisper-y="${esc(w.y)}">${esc(w.x)}, ${esc(w.y)} · ${esc(intents[w.intent] ?? w.intent)}</button></article>`).join('') || '<p class="drawer-note">Aún no hay susurros recibidos.</p>';
+  el('whisper-list').innerHTML = [...whispers].sort((a, b) => b.createdTick - a.createdTick).map(w => `<article class="whisper-card"><span class="whisper-state">${esc(labels[w.status] ?? w.status)}</span><strong>${esc(w.personName ?? w.personId ?? 'Quien pase por el lugar')}</strong><p>${esc(w.note)}</p><button type="button" data-whisper-x="${esc(w.x)}" data-whisper-y="${esc(w.y)}">${esc(w.x)}, ${esc(w.y)} · ${esc(intents[w.intent] ?? w.intent)}</button></article>`).join('') || '<p class="drawer-note">Aún no hay susurros recibidos.</p>';
 }
 function leyendaSustancias(vista: WorldView | null): string {
   const masas = new Map<number, number>();
@@ -1690,7 +1736,7 @@ function renderJournal(): void {
 }
 
 function selectStatsTab(tab: typeof statsTab): void {
-  if (tab !== statsTab) el('stats-content').scrollTop = 0;
+  if (tab !== statsTab) reiniciarScrollMundo();
   statsTab = tab; el('stats-content').dataset.statsTab = tab; // contrato de maquetación del modo consola (hud.css)
   for (const button of root.querySelectorAll<HTMLButtonElement>('[data-stats]')) { const active = button.dataset.stats === tab; button.setAttribute('aria-selected', String(active)); button.tabIndex = active ? 0 : -1; }
   el('stats-content').setAttribute('aria-labelledby', `stats-tab-${tab}`); renderStats();
@@ -1724,7 +1770,7 @@ function recibidoPorNavegador(): string {
   if (vistaGrabada()) return '';
   const received = connection?.reception();
   return received ? statCard('Recibido por este navegador', `≈ ${number(received.meanBytes / 1024, 0)} KiB`, `Por actualización (media de las últimas)${received.perSecond ? ` · ${number(received.perSecond, 1)} actualizaciones/s` : ''}. Tamaño del JSON recibido, sin cabeceras.`)
-    : statCard('Recibido por este navegador', '—', 'Aún no llegó ninguna actualización por la conexión en vivo.');
+    : ''; // sin muestra real no hay tarjeta: ni «—» ni un cero
 }
 /**
  * V24: el panel de estadísticas solo se rehace si está abierto y algo cambió. Lo que cambia con cada paso del mundo
@@ -1733,12 +1779,14 @@ function recibidoPorNavegador(): string {
  */
 const STATS_TICK_MS = 1000;
 let statsRenderedAt = -Infinity, statsTrailing: ReturnType<typeof setTimeout> | null = null;
+/** La lectura viva de `projectionMs`, si sigue valiendo (Borde vivo con la cinta y no más vieja que dos sondeos). */
+const proyeccionVigente = (): { ms: number; en: number } | null => proyeccionDeLecturaViva() && proyeccionViva && Date.now() - proyeccionViva.en < 15_000 ? proyeccionViva : null;
 function renderStats(): void {
   const panel = document.getElementById('stats-content'); if (!panel || el('stats-drawer').hidden) return;
   const oficios = statsTab === 'technology' ? `${tapeStartup}|${world?.originX ?? 0}:${world?.originY ?? 0}:${world?.width ?? 0}:${world?.height ?? 0}` : '';
   const structure = `${statsTab}|${directorioVisible()?.tick ?? -1}|${esHistoria()}|${status}|${world?.paused ? 1 : 0}|${focusedRecipe ?? ''}|${focusedCommunity ?? ''}|${recipeDetails.size}|${dvr?.nivel ?? ''}|${oficios}`;
   // Lo que cambia sin un paso nuevo (telemetría del motor, fichas y selección del grafo) entra en la parte que se refresca a 1 Hz.
-  const vivo = statsTab === 'performance' ? `${motorVersion}|${dvr?.almacen?.bytes ?? ''}` : statsTab === 'life' ? `${whispersRev}|${whispersCargados}` : statsTab === 'communities' ? `${personaDetails.size}|${activePersonId}|${selected.kind}` : '';
+  const vivo = statsTab === 'performance' ? `${motorVersion}|${firmaCinta(dvr?.almacen, dvr?.estado)}|${proyeccionVigente()?.ms.toFixed(2) ?? ''}` : statsTab === 'life' ? `${whispersRev}|${whispersCargados}` : statsTab === 'communities' ? `${personaDetails.size}|${activePersonId}|${selected.kind}` : '';
   const sig = `${structure}#${world?.tick ?? -1}|${world?.sequence ?? -1}|${vistaRevision}|${vivo}`;
   if (sig === statsSignature) return;
   const now = performance.now();
@@ -1759,7 +1807,7 @@ function renderStats(): void {
   }
   if (statsTab === 'life' && !whispersCargados && !whispersBusy && Date.now() - whispersIntentoEn > 5000) void refreshWhispers(); // /api/world no proyecta los mensajes divinos
   renderStatsContent(tecnica);
-  if (statsTab === 'performance') pintarPanelSalud(); // el coste del último guardado viaja con el estado del mundo
+  if (statsTab === 'performance') { pintarPanelSalud(); sincronizarSondeoCinta(); } // «hace X s» envejece con el reloj, no con los datos; abrir Rendimiento lee la meta
   // Estadísticas profundas de Mundo (mundo-dashboard.ts): lectura pura de lo recibido; un fallo suyo no tumba el panel.
   try { deepStats.innerHTML = world ? renderMundoDeepStats(world, statsTab, directorioVisible(), dvr?.nivel ?? null, extrasMundo()) : ''; } catch { deepStats.innerHTML = '<p class="stats-note">Las estadísticas ampliadas no están disponibles ahora.</p>'; }
   el('stats-content').append(deepStats);
@@ -1803,10 +1851,13 @@ function renderStatsContent(tecnica: string | null): void {
   if (statsTab === 'technology') {
     // V34: sin el cuaderno legado de procedimientos, la receta enfocada desde una ficha se muestra siempre aquí, y «Pedir los pasos» sigue vivo.
     const targeted = (focusedRecipe ? recipeDetails.get(focusedRecipe) : null) ?? world.technology?.recipes.find(recipe=>recipe.id===focusedRecipe);
-    const missing = focusedRecipe && recipeDetails.get(focusedRecipe) === null ? `<p class="stats-note">Los pasos de ${esc(focusedRecipe)} no están disponibles en este mundo ahora.</p>` : '';
+    const sinPasos = focusedRecipe !== null && recipeDetails.get(focusedRecipe) === null;
+    // «Pedir los pasos» solo se ofrece si pulsarlo puede hacer algo: en Historia no se consulta, tras un `null` no hay nada que pedir y una consulta en vuelo no se repite.
+    const consulta: ConsultaPasos = esHistoria() ? 'historia' : sinPasos ? 'no-disponible' : focusedRecipe !== null && targeted && !('program' in targeted) ? 'pendiente' : 'disponible';
+    const missing = sinPasos && !targeted ? `<p class="stats-note">Los pasos de ${esc(focusedRecipe!)} no están disponibles en este mundo ahora.</p>` : '';
     // V34: Oficios se construye solo con lo que V23 mide (`tecnicaMundo`, fichas de cámara, reacciones, actividad). El catálogo
     // `technology.dynamics`, la química algebraica y la organización heredadas ya no existen en el mundo y salieron de aquí.
-    panel.innerHTML = stamp + (tecnica ?? '') + missing + (targeted ? recipeCard(targeted, world.technology) : '');
+    panel.innerHTML = stamp + (tecnica ?? '') + missing + (targeted ? recipeCard(targeted, world.technology, targeted.id === focusedRecipe ? consulta : esHistoria() ? 'historia' : 'disponible') : '');
     return;
   }
   if (statsTab === 'materia') {
@@ -1821,9 +1872,14 @@ function renderStatsContent(tecnica: string | null): void {
     const motor = vistaMotorActual();
     const enVivo = !sessionFlags.archiveMode, luz = luzMotor(motor, saltadosAntes);
     const recibido = recibidoPorNavegador();
-    const navegador = `<section class="stats-section"><div class="stats-section-heading"><h3>Este navegador · gráficos</h3><span>${esc(graphics?.backend === 'canvas2d-cached' ? 'Canvas2D con caché' : graphics?.backend === 'webgl2' ? 'WebGL2' : 'Esperando diagnóstico')}</span></div>${graphics ? `<div class="gpu-state"><span>${icon.layers}</span><div><strong>${esc(gpuLabels[graphics.gpuStatus ?? ''] ?? graphics.gpuStatus ?? 'Estado gráfico sin informar')}</strong><p>${esc(graphics.gpuLabel ?? 'El navegador no informó un nombre de dispositivo.')}</p></div></div><div class="stats-grid">${statCard('Dibujo', `${number(graphics.fps, 1)} FPS`, 'Frecuencia observada en esta pestaña')}${statCard('CPU por cuadro', `${number(graphics.frameMs, 2)} ms`, 'Preparación y envío del dibujo')}${statCard('Casillas visibles', number(graphics.visibleTiles), 'Trabajo de esta cámara')}${statCard('Animales visibles', number(graphics.visibleAnimals), 'Cuerpos dibujados en esta cámara')}${statCard('Construcciones visibles', number(graphics.visibleStructures), 'Componentes de estructuras')}${statCard('Composiciones', number(graphics.drawCalls), 'Sprites y texturas, no todas las operaciones')}${statCard('Caché gráfico', `${number(graphics.cacheBytes === undefined ? undefined : graphics.cacheBytes / 1048576, 2)} MiB`, `${number(graphics.cacheEntries)} entradas · ${number(graphics.cacheBuilds)} construcciones`)}</div>` : '<p class="stats-empty">Todavía no hay diagnóstico del renderizador. No se puede afirmar que la GPU esté activa.</p>'}${recibido ? `<div class="stats-grid">${recibido}</div>` : ''}<p class="stats-note">La CPU del servidor decide lo que ocurre; los gráficos de esta pestaña dibujan el estado recibido. Los tiempos de dibujo no miden la ocupación de la GPU. Cerrar la pestaña no detiene el mundo.</p></section>`;
+    // El arranque trae un 0 FPS que no es una medida: hasta la primera ventana medida no se pinta ni «0 FPS» ni «0 ms».
+    const medidoElDibujo = !!graphics && typeof graphics.fps === 'number' && Number.isFinite(graphics.fps) && graphics.fps > 0;
+    const navegador = `<section class="stats-section" data-navegador><div class="stats-section-heading"><h3>Este navegador · gráficos</h3><span>${esc(graphics?.backend === 'canvas2d-cached' ? 'Canvas2D con caché' : graphics?.backend === 'webgl2' ? 'WebGL2' : 'Esperando diagnóstico')}</span></div>${graphics ? `<div class="gpu-state"><span>${icon.layers}</span><div><strong>${esc(gpuLabels[graphics.gpuStatus ?? ''] ?? graphics.gpuStatus ?? 'Estado gráfico sin informar')}</strong><p>${esc(graphics.gpuLabel ?? 'El navegador no informó un nombre de dispositivo.')}</p></div></div><div class="stats-grid">${medidoElDibujo ? `${statCard('Dibujo', `${number(graphics.fps, 1)} FPS`, 'Frecuencia observada en esta pestaña')}${statCard('CPU por cuadro', `${number(graphics.frameMs, 2)} ms`, 'Preparación y envío del dibujo')}` : '<p class="stats-note" data-dibujo-midiendo>Midiendo el dibujo: la primera ventana de medida aún no se cerró.</p>'}${statCard('Casillas visibles', number(graphics.visibleTiles), 'Trabajo de esta cámara')}${statCard('Animales visibles', number(graphics.visibleAnimals), 'Cuerpos dibujados en esta cámara')}${statCard('Construcciones visibles', number(graphics.visibleStructures), 'Componentes de estructuras')}${statCard('Composiciones', number(graphics.drawCalls), 'Sprites y texturas, no todas las operaciones')}${statCard('Caché gráfico', `${number(graphics.cacheBytes === undefined ? undefined : graphics.cacheBytes / 1048576, 2)} MiB`, `${number(graphics.cacheEntries)} entradas · ${number(graphics.cacheBuilds)} construcciones`)}</div>` : '<p class="stats-empty">Todavía no hay diagnóstico del renderizador. No se puede afirmar que la GPU esté activa.</p>'}${recibido ? `<div class="stats-grid">${recibido}</div>` : ''}<p class="stats-note">La CPU del servidor decide lo que ocurre; los gráficos de esta pestaña dibujan el estado recibido. Los tiempos de dibujo no miden la ocupación de la GPU. Cerrar la pestaña no detiene el mundo.</p></section>`;
     // V34: tres columnas (Modo Consola): ritmo y fases · hilos, dueños y GPU nativa · cinta y navegador. «Salud del servidor» es la franja de arriba.
-    panel.innerHTML = renderRendimiento({ enVivo, sello: stamp, motor, luz, runtime, grabada: vistaGrabada(), navegador,
+    // Con la cinta en Borde vivo el fotograma trae la proyección de cuando se grabó: se muestra la de una lectura actual (o ninguna).
+    const viva = proyeccionVigente();
+    const proyeccion = proyeccionDeLecturaViva() ? (viva ? { ms: viva.ms, origen: 'vivo' as const } : null) : undefined;
+    panel.innerHTML = renderRendimiento({ enVivo, sello: stamp, motor, luz, runtime, grabada: vistaGrabada(), proyeccion, navegador,
       cinta: seccionCinta(!!dvr?.enabled, dvr?.estado ?? 'ok', dvr?.almacen) });
     return;
   }

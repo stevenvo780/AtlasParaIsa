@@ -63,13 +63,19 @@ export interface ExtrasMundo {
   /** Registro ya cargado (`/api/whispers` fusionado con el del estado). `null` = aún no llegó; `undefined` = usar `world.whispers`. */
   whispers?: readonly DivineWhisper[] | null;
   /** Por qué falta el registro: `cargando` (se está pidiendo) o `fotograma` (la grabación no lo guarda). */
-  whispersAusencia?: 'cargando' | 'fotograma';
+  whispersAusencia?: 'cargando' | 'fotograma' | 'fallo';
+  /** Paso de la lectura de `/api/whispers` que se muestra (su marca de lectura). */
+  whispersTick?: number;
+  /** El último intento de leer `/api/whispers` falló: lo mostrado es la lectura anterior. */
+  whispersObsoletos?: boolean;
 }
 
 /** Mensajes divinos: tarjetas con el recuento real por estado, sin guiones; si el registro no llegó, se dice por qué. */
-function whisperSection(whispers: readonly DivineWhisper[] | null, ausencia: ExtrasMundo['whispersAusencia']): string {
+function whisperSection(whispers: readonly DivineWhisper[] | null, ausencia: ExtrasMundo['whispersAusencia'], lectura: Pick<ExtrasMundo, 'whispersTick' | 'whispersObsoletos'> = {}): string {
   if (!whispers) {
-    return section('Mensajes Divinos activos', note(ausencia === 'fotograma' ? 'Este fotograma de la grabación no guarda el registro de mensajes divinos.' : 'Cargando el registro de mensajes divinos…'));
+    const texto = ausencia === 'fotograma' ? 'Este fotograma de la grabación no guarda el registro de mensajes divinos.'
+      : ausencia === 'fallo' ? 'No se pudo leer el registro de mensajes divinos; se reintenta en unos segundos.' : 'Cargando el registro de mensajes divinos…';
+    return section('Mensajes Divinos activos', note(texto));
   }
   const count = (status: DivineWhisper['status']): number => whispers.filter(w => w.status === status).length;
   const active = whispers.filter(w => w.status === 'latent' || w.status === 'heard');
@@ -81,7 +87,7 @@ function whisperSection(whispers: readonly DivineWhisper[] | null, ausencia: Ext
     const [label, status] = par.split(':') as [string, DivineWhisper['status']];
     return tarjeta(label, status);
   }).join(''))
-    + `<p class="stats-note" data-fuente="whispers.total" data-vivo="true"${whispers.length === 0 ? ' data-cero-legitimo="true"' : ''}>Registro recibido: ${esc(number(whispers.length))} ${whispers.length === 1 ? 'mensaje' : 'mensajes'}.</p>`
+    + `<p class="stats-note" data-fuente="whispers.total" data-vivo="true"${whispers.length === 0 ? ' data-cero-legitimo="true"' : ''}>Registro recibido: ${esc(number(whispers.length))} ${whispers.length === 1 ? 'mensaje' : 'mensajes'}${lectura.whispersTick !== undefined ? ` (leído en el paso ${esc(number(lectura.whispersTick))})` : ''}.${lectura.whispersObsoletos ? ' La última lectura falló: se muestra la anterior.' : ''}</p>`
     + grid(active.map(w => `<article class="stat-card" data-whisper="${esc(w.id)}"><span>${esc(w.status === 'latent' ? 'Latente' : 'Escuchado')}</span><p style="overflow-wrap:anywhere">${esc(w.note)}</p>${w.personName ? `<span>Para ${esc(w.personName)}</span>` : ''}${w.heardByName ? `<span>Escuchado por ${esc(w.heardByName)}</span>` : ''}${jump(w.x, w.y, `Ver mensaje (${number(w.x)}, ${number(w.y)})`)}</article>`).join('')),
   'Estados del registro de mensajes recibido; incluye activos y recientes, no el historial completo.');
 }
@@ -131,7 +137,7 @@ function life(world: WorldView, directory: WorldDirectoryResponse | null | undef
       ['Caza humana acumulada', number(s?.animalDynamics?.humanHunts)], ['Depredaciones acumuladas', number(s?.animalDynamics?.predations)],
     ]), 'Morfología: medias por especie de los individuos recibidos. Habituación y cuidados: cámara actual; campos ausentes = —.');
 
-  const whisperHtml = whisperSection(extras.whispers !== undefined ? extras.whispers : world.whispers ?? null, extras.whispersAusencia);
+  const whisperHtml = whisperSection(extras.whispers !== undefined ? extras.whispers : world.whispers ?? null, extras.whispersAusencia, extras);
   return censusHtml + animalHtml + whisperHtml;
 }
 

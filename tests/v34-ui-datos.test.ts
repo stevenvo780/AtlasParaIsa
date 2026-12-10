@@ -9,11 +9,12 @@ import type { RuntimeStats, WorldView, PersonView, AnimalView } from '../src/sha
 import type { TelemetriaGpuPercepcion } from '../src/world/motor/contratos.js';
 import type { DivineWhisper } from '../src/shared/worldmap.js';
 import type { CintaMeta } from '../src/shared/cinta.js';
-import { leerTelemetria, luzMotor, renderPanelMotor, textoGpuPercepcion, vistaMotor, type TelemetriaRecibida, type VistaMotor } from '../src/client/panel-motor.js';
+import { firmaMotor, leerTelemetria, luzMotor, renderPanelMotor, textoGpuPercepcion, vistaMotor, type TelemetriaRecibida, type VistaMotor } from '../src/client/panel-motor.js';
 import { fasesLegadasAplican, fasesMedidas, seccionFases } from '../src/client/rendimiento-view.js';
 import { renderRendimiento, seccionCinta, seccionServidor } from '../src/client/rendimiento-columnas.js';
-import { renderPanelSalud, textoComputo, type SaludVisible } from '../src/client/salud-view.js';
-import { bytesLegibles, leerAlmacenCinta, renderCintaTelemetria } from '../src/client/cinta-telemetria.js';
+import { recipeCard } from '../src/client/technology-art.js';
+import { pedirSalud, renderPanelSalud, textoComputo, type SaludVisible } from '../src/client/salud-view.js';
+import { bytesLegibles, firmaCinta, leerAlmacenCinta, renderCintaTelemetria } from '../src/client/cinta-telemetria.js';
 import { renderDvrBar, type DvrBarState } from '../src/client/dvr-bar.js';
 import { renderMundoDeepStats } from '../src/client/mundo-dashboard.js';
 import { seccionNacimientos } from '../src/client/natalidad-view.js';
@@ -87,15 +88,19 @@ test('el servidor se dice una sola vez, con 1–2 decimales, «Sin tope · turbo
 });
 
 test('pantalla de Rendimiento con motorActivo: cada data-metrica una sola vez y sin ceros falsos', () => {
-  const t = telemetria(), r = runtimeMotor(), s = salud({ ultimoTickGuardado: 1200, ultimoGuardado: 1_000_000, segundosDesdeUltimoPaso: .4,
+  const t = telemetria(), r = runtimeMotor(), s = salud({ ultimoTickGuardado: 1200, ultimoGuardado: 1_000_000, ultimoGuardadoMs: 420, segundosDesdeUltimoPaso: .4,
     diagnostico: { duras24h: 0, blandas24h: 0, ultimaViolacion: null, errorBitacora: null, registrosSinBitacora: 0, historialBitacora: 'completo' }, epoca: 2 });
   const motor = vistaMotor(t, s, r), luz = luzMotor(motor);
   const pantalla = renderRendimiento({ enVivo: true, sello: '<div class="stats-scope"></div>', motor, luz, runtime: r, grabada: false,
     cinta: seccionCinta(true, 'ok', leerAlmacenCinta({ bytes: 377 * 1048576, topeBytes: 50e9, niveles: [] })), navegador: '<section class="stats-section">Navegador</section>' });
-  const todo = pantalla + renderPanelSalud(s, { ahora: 1_004_000, ultimoGuardadoMs: 420 });
+  const todo = pantalla + renderPanelSalud(s, { ahora: 1_004_000 });
   const claves = metricas(todo);
   assert.deepEqual([...new Set(claves)].sort(), [...claves].sort(), `data-metrica duplicada: ${claves.join(', ')}`);
-  for (const esperada of ['hz', 'p95', 'paso', 'proyeccion', 'rss', 'instantanea', 'guardado']) assert.ok(claves.includes(esperada), `falta data-metrica="${esperada}"`);
+  // V34: «Recargas» vive solo en Salud, con su `data-metrica`; Motor no la copia.
+  assert.equal((todo.match(/Recargas/g) ?? []).length, 1, 'una sola métrica de recargas en toda la pantalla');
+  assert.equal(claves.filter(c => c === 'recargas').length, 1);
+  assert.doesNotMatch(pantalla, /Recargas|data-motor-recargas/, 'el panel Motor ya no repite las recargas');
+  for (const esperada of ['hz', 'p95', 'paso', 'proyeccion', 'rss', 'instantanea', 'guardado', 'recargas']) assert.ok(claves.includes(esperada), `falta data-metrica="${esperada}"`);
   sinFalsos(todo);
   assert.equal((todo.match(/Pasos por segundo/g) ?? []).length, 1, 'una sola cifra de pasos/s en la pantalla');
   assert.doesNotMatch(todo, /Colas del buzón|sin dato/);
@@ -172,23 +177,59 @@ test('Salud: Cómputo dice la verdad de la percepción nativa y no repite los Hz
 });
 
 test('Salud: estado real del guardado, último paso y diagnóstico de 24 h con ceros legítimos marcados', () => {
-  const html = renderPanelSalud(salud({ ultimoTickGuardado: 1200, ultimoGuardado: 1_000_000, segundosDesdeUltimoPaso: 2.5, epoca: 3,
+  const html = renderPanelSalud(salud({ ultimoTickGuardado: 1200, ultimoGuardado: 1_000_000, ultimoGuardadoMs: 420, segundosDesdeUltimoPaso: 2.5, epoca: 3,
     diagnostico: { duras24h: 0, blandas24h: 2, ultimaViolacion: null, errorBitacora: null, registrosSinBitacora: 0, historialBitacora: 'completo' } }),
-  { ahora: 1_012_000, ultimoGuardadoMs: 420 });
+  { ahora: 1_012_000 });
   assert.match(html, /Último guardado<strong>paso 1\.200 · hace 12 s · 420 ms<\/strong>/);
-  assert.match(html, /data-metrica="guardado"[^>]*data-fuente="health\.ultimoTickGuardado"|data-fuente="health\.ultimoTickGuardado"[^>]*data-metrica="guardado"/);
+  assert.match(html, /data-metrica="guardado" data-fuente="health\.ultimoGuardado"/);
   assert.match(html, /Último paso<strong>hace 2,5 s/);
   assert.match(html, /Violaciones graves<strong>0<\/strong>/);
   assert.match(html, /data-fuente="health\.diagnostico\.duras24h" data-cero-legitimo="true"/);
   assert.doesNotMatch(html, /data-fuente="health\.diagnostico\.blandas24h" data-cero-legitimo/, 'un 2 no es un cero legítimo');
-  assert.match(html, /data-fuente="health\.recargas" data-cero-legitimo="true"/);
+  assert.match(html, /data-metrica="recargas" data-fuente="health\.recargas" data-cero-legitimo="true"/);
   assert.match(html, /Bitácora completo/);
   assert.match(html, /Época<strong>3/);
   // Campos opcionales ausentes: no se inventa nada.
   const pelado = renderPanelSalud(salud());
   assert.doesNotMatch(pelado, /Último guardado|Último paso|Diagnóstico|Época/);
-  assert.match(renderPanelSalud(salud({ ultimoGuardado: null })), /aún no guardó en esta ejecución/);
   sinFalsos(html + pelado);
+});
+
+test('Salud: el guardado sale entero de /health (paso, hora y coste del MISMO guardado); null y 0 no son una fecha', () => {
+  const sin = (c: Partial<SaludVisible>): string => renderPanelSalud(salud(c), { ahora: 1_012_000 });
+  // `null` (nunca guardó en esta ejecución) y `0` (sin fecha, no 1970): «Sin guardado todavía», aunque venga un paso 0 o un coste.
+  for (const caso of [{ ultimoGuardado: null }, { ultimoGuardado: null, ultimoTickGuardado: 0 }, { ultimoGuardado: 0, ultimoTickGuardado: 0, ultimoGuardadoMs: 12 }, { ultimoGuardado: 0 }] as Partial<SaludVisible>[]) {
+    const html = sin(caso);
+    assert.match(html, /Último guardado<strong>Sin guardado todavía<\/strong>/, JSON.stringify(caso));
+    assert.doesNotMatch(html, /paso 0|hace \d+ (h|min|s)|1970|\b12 ms/, `no se inventa un paso, una antigüedad ni un coste: ${JSON.stringify(caso)}`);
+  }
+  // Paso 0 SOLO con una hora real.
+  assert.match(sin({ ultimoGuardado: 1_000_000, ultimoTickGuardado: 0 }), /Último guardado<strong>paso 0 · hace 12 s<\/strong>/);
+  // El coste solo viene de /health y solo con un guardado real: sin él no se dibuja nada de otro fotograma.
+  assert.doesNotMatch(sin({ ultimoGuardado: 1_000_000, ultimoTickGuardado: 5200 }), /· \d+ ms/);
+  assert.match(sin({ ultimoGuardado: 1_000_000, ultimoTickGuardado: 5200, ultimoGuardadoMs: 1840 }), /paso 5\.200 · hace 12 s · 1\.840 ms/);
+  // `renderPanelSalud` ya no acepta un coste de fuera (el del fotograma de otro tick).
+  assert.equal(renderPanelSalud(salud({ ultimoGuardado: 1_000_000, ultimoTickGuardado: 5200 }), { ahora: 1_012_000, ultimoGuardadoMs: 21.06 } as never).includes('21 ms'), false);
+});
+
+test('pedirSalud conserva ultimoGuardadoMs y descarta uno mal formado sin perder el resto', async () => {
+  const original = globalThis.fetch;
+  try {
+    const base = { estado: 'ok', tick: 5200, ticksPorSegundo: 10, gpu: [], recargas: 0, ultimoGuardado: 1_000_000, ultimoTickGuardado: 5159 };
+    globalThis.fetch = (async () => new Response(JSON.stringify({ ...base, ultimoGuardadoMs: 1840 }), { status: 200 })) as typeof fetch;
+    assert.equal((await pedirSalud(new AbortController().signal)).ultimoGuardadoMs, 1840);
+    globalThis.fetch = (async () => new Response(JSON.stringify({ ...base, ultimoGuardadoMs: -3 }), { status: 200 })) as typeof fetch;
+    const mala = await pedirSalud(new AbortController().signal);
+    assert.equal(mala.ultimoGuardadoMs, undefined);
+    assert.equal(mala.ultimoTickGuardado, 5159);
+  } finally { globalThis.fetch = original; }
+});
+
+test('Salud: data-fuente exacto del Cómputo según de dónde sale (health.gpu o health.gpuPercepcion)', () => {
+  assert.match(renderPanelSalud(salud({ gpuPercepcion: gpuNativa({ estado: 'reposo' }) })), /data-fuente="health\.gpuPercepcion\.estado">Cómputo/);
+  assert.match(renderPanelSalud(salud()), /data-fuente="health\.gpu">Cómputo<strong>CPU/);
+  // Con tarjetas del corredor, el texto sale de `health.gpu` aunque la percepción esté habilitada.
+  assert.match(renderPanelSalud(salud({ gpu: [{ dispositivo: 1, estado: 'ok' }], gpuPercepcion: gpuNativa() })), /data-fuente="health\.gpu">Cómputo<strong>GPU 1/);
 });
 
 /* ------------------------------ Cinta V33 ------------------------------ */
@@ -365,4 +406,115 @@ test('Inspector: sin «Contador legado» y el cansancio animal solo donde V23 lo
   assert.equal(inspector.animalConCansancio({}), true);
   // Las personas siguen mostrando el cansancio (su cuerpo sí lo mueve).
   assert.match(inspector.necesidadesPersona({ need: '', energy: .5, hunger: .2, thirst: .1, fatigue: .4 }), /Cansancio/);
+});
+
+/* ----------------------- 6 · Cierre de la revisión cruzada (V34) ----------------------- */
+
+test('Proyección: en Borde vivo es una lectura actual de /api/world; en Historia se rotula como del fotograma y un 0 no se pinta', () => {
+  const r = runtimeMotor({ projectionMs: 21.06 });
+  // Borde vivo con la cinta: el fotograma trae 21,06 ms de cuando se grabó; se muestra la lectura viva (1,68) y su ruta real.
+  const vivo = seccionServidor(r, false, { ms: 1.68, origen: 'vivo' });
+  assert.match(vivo, /data-metrica="proyeccion" data-fuente="api\.world\.performance\.projectionMs" data-vivo="true"><span>Proyección<\/span><strong>1,68 ms/);
+  assert.doesNotMatch(vivo, /21,06/);
+  // Aún sin lectura viva: no se pinta la del fotograma como si fuera de ahora.
+  assert.doesNotMatch(seccionServidor(r, false, null), /Proyección/);
+  // Historia: la del fotograma, rotulada como tal.
+  const historia = seccionServidor(r, true);
+  assert.match(historia, /Proyección \(fotograma histórico\)<\/span><strong>21,06 ms/);
+  assert.match(historia, /Medida en el momento del fotograma grabado/);
+  // El 0 inicial del contador no es una medida: ni en Historia ni en un servidor directo ni como lectura viva.
+  for (const html of [seccionServidor(runtimeMotor({ projectionMs: 0 }), true), seccionServidor(runtimeMotor({ projectionMs: 0 })), seccionServidor(r, false, { ms: 0, origen: 'vivo' })]) assert.doesNotMatch(html, /Proyección/);
+  assert.doesNotMatch(seccionServidor({ ...r, projectionMs: undefined as unknown as number }, true), /Proyección/);
+  // Sin proyección explícita (servidor directo por WebSocket), el propio runtime vale si es > 0.
+  assert.match(seccionServidor(r), /data-fuente="world\.performance\.projectionMs"[^>]*><span>Proyección<\/span><strong>21,06 ms/);
+  // `renderRendimiento` la pasa tal cual.
+  const motor = vistaMotor(telemetria(), salud(), r);
+  const pantalla = renderRendimiento({ enVivo: true, sello: '', motor, luz: luzMotor(motor), runtime: r, grabada: false, proyeccion: { ms: .57, origen: 'vivo' }, cinta: '', navegador: '' });
+  assert.match(pantalla, /Proyección<\/span><strong>0,57 ms/);
+});
+
+test('GPU nativa: un valor positivo sub-resolución se dice «<0,1», el cero exacto sigue siendo cero y el data-fuente es el real', () => {
+  const g = gpuNativa({ paredMs: .01, cudaMs: .04, vramBytes: 1024, aceptadas: 5 });
+  const html = panelMotor(vistaMotor(telemetria({ gpuPercepcion: g }), salud(), runtimeMotor()));
+  assert.match(html, /Tiempo de pared<strong>&lt;0,1 ms<\/strong>/);
+  assert.match(html, /Tiempo CUDA<strong>&lt;0,1 ms<\/strong>/);
+  assert.match(html, /VRAM<strong>&lt;0,1 MiB<\/strong>/);
+  assert.doesNotMatch(html, />0 ms<|>0 MiB</, 'ningún positivo se redondea a 0');
+  // El cero exacto medido sigue marcado como legítimo (contadores) y no inventa tiempos.
+  const ceros = panelMotor(vistaMotor(telemetria({ gpuPercepcion: gpuNativa({ aperturas: 0, aceptadas: 0, rechazadas: 0, respaldos: 0, paredMs: 0, cudaMs: 0, vramBytes: 0, duenosActivos: 0 }) }), salud(), runtimeMotor()));
+  assert.match(ceros, /data-fuente="motor\.gpuPercepcion\.aperturas"[^>]*data-cero-legitimo="true">Aperturas<strong>0<\/strong>/);
+  assert.doesNotMatch(ceros, /Tiempo de pared|Tiempo CUDA|VRAM/);
+  // La fuente: de la telemetría del motor → motor.gpuPercepcion.*; de /health → health.gpuPercepcion.*.
+  assert.match(html, /data-fuente="motor\.gpuPercepcion\.paredMs"/);
+  assert.doesNotMatch(html, /health\.gpuPercepcion/);
+  const desdeSalud = panelMotor(vistaMotor(telemetria({ gpuPercepcion: undefined }), salud({ gpuPercepcion: g }), runtimeMotor()));
+  assert.match(desdeSalud, /data-fuente="health\.gpuPercepcion\.paredMs"/);
+  assert.match(desdeSalud, /data-fuente="health\.gpuPercepcion\.estado"/);
+  assert.doesNotMatch(desdeSalud, /motor\.gpuPercepcion/);
+  const sinMotor = panelMotor(vistaMotor(null, salud({ gpuPercepcion: g }), runtimeMotor({ motorActivo: false, fasesMedidas: true })));
+  assert.match(sinMotor, /data-fuente="health\.gpuPercepcion\.aperturas"/);
+  assert.doesNotMatch(sinMotor, /motor\.gpuPercepcion/);
+});
+
+test('firmaMotor cambia cuando una fila de la GPU nativa aparece o desaparece aunque el redondeo no la vea', () => {
+  const firma = (c: Partial<TelemetriaGpuPercepcion>): string => { const v = vistaMotor(telemetria({ gpuPercepcion: gpuNativa({ vramBytes: 0, paredMs: 0, cudaMs: 0, ...c }) }), salud(), runtimeMotor()); return firmaMotor(v, luzMotor(v)); };
+  const vacia = firma({});
+  assert.notEqual(firma({ vramBytes: 1024 }), vacia, 'una fila VRAM sub-resolución es una fila nueva');
+  assert.notEqual(firma({ paredMs: .01 }), vacia, 'un tiempo de pared sub-resolución es una fila nueva');
+  assert.notEqual(firma({ cudaMs: .01 }), vacia, 'un tiempo CUDA sub-resolución es una fila nueva');
+  const v = vistaMotor(telemetria(), salud(), runtimeMotor()), w = vistaMotor(telemetria({ gpuPercepcion: undefined }), salud({ gpuPercepcion: gpuNativa() }), runtimeMotor());
+  assert.notEqual(firmaMotor(v, luzMotor(v)), firmaMotor(w, luzMotor(w)), 'otra fuente (motor o health) es otro dibujo');
+});
+
+test('Cinta: un positivo sub-resolución se dice «<0,1 %» (16 MiB de 50 GiB), no «0 %»; firmaCinta cubre todo lo que se dibuja', () => {
+  const chica = renderCintaTelemetria(leerAlmacenCinta(metaCinta({ bytes: 16 * 1048576 })), 'compacta');
+  assert.match(chica, /En disco<strong>16 MiB \/ 50 GiB · &lt;0,1 %<\/strong>/);
+  assert.doesNotMatch(chica, /· 0 %|· 0,0 %/);
+  assert.match(renderCintaTelemetria(leerAlmacenCinta(metaCinta({ bytes: 0 })), 'compacta'), /En disco<strong>0 B \/ 50 GiB · 0 %<\/strong>/, 'el cero exacto sigue siendo 0');
+  const almacen = leerAlmacenCinta(metaCinta())!;
+  const f = (a: ReturnType<typeof leerAlmacenCinta>, e: 'ok' | 'error' = 'ok'): string => firmaCinta(a, e);
+  const base_ = f(almacen);
+  const cambios: [string, ReturnType<typeof leerAlmacenCinta>, 'ok' | 'error'][] = [
+    ['bytes', leerAlmacenCinta(metaCinta({ bytes: 378 * 1048576 })), 'ok'], ['topeBytes', leerAlmacenCinta(metaCinta({ topeBytes: 60 * 1024 ** 3 })), 'ok'],
+    ['paginasDormidas', leerAlmacenCinta(metaCinta({ paginasDormidas: 43 })), 'ok'], ['formatoColumnar', leerAlmacenCinta(metaCinta({ formatoColumnar: false })), 'ok'],
+    ['bloqueL0', leerAlmacenCinta(metaCinta({ bloqueL0: 32 })), 'ok'], ['cuantizada', leerAlmacenCinta(metaCinta({ cuantizada: false })), 'ok'],
+    ['niveles', leerAlmacenCinta(metaCinta({ niveles: [{ nivel: 0, paso: 1, t0: 0, t1: 100, bytes: 301 * 1048576, fotogramas: 3200 }] })), 'ok'],
+    ['estado', almacen, 'error'], ['sin almacén', null, 'ok']];
+  for (const [campo, a, e] of cambios) assert.notEqual(f(a, e), base_, `firmaCinta ignora «${campo}»`);
+  assert.equal(f(leerAlmacenCinta(metaCinta())), base_, 'la misma meta, la misma firma');
+});
+
+test('Mensajes Divinos: el aviso de fallo y la marca de lectura salen del registro leído, no de datos mezclados', () => {
+  const w = { ...base(), stats: { totals: {}, census: { neighbors: 1, identities: 0, protectedCount: 0, lifeStage: { juvenile: 0, adult: 1, senescent: 0, unknown: 0 } } } as unknown as WorldView['stats'] };
+  const fallo = renderMundoDeepStats(w, 'life', null, null, { whispers: null, whispersAusencia: 'fallo' });
+  assert.match(fallo, /No se pudo leer el registro de mensajes divinos; se reintenta/);
+  assert.doesNotMatch(fallo.slice(fallo.indexOf('Mensajes Divinos activos')), /<strong>—<\/strong>|Cargando el registro/);
+  const leido = renderMundoDeepStats(w, 'life', null, null, { whispers: [susurro('a', 'fulfilled')], whispersTick: 5200 });
+  assert.match(leido, /Registro recibido: 1 mensaje \(leído en el paso 5\.200\)\./);
+  assert.doesNotMatch(leido, /La última lectura falló/);
+  const viejo = renderMundoDeepStats(w, 'life', null, null, { whispers: [susurro('a', 'fulfilled')], whispersTick: 5200, whispersObsoletos: true });
+  assert.match(viejo, /La última lectura falló: se muestra la anterior\./);
+});
+
+test('«Pedir los pasos» solo se ofrece si pulsarlo puede hacer algo', () => {
+  const resumen = { id: 'recipe-3', name: 'Romper 3', generation: 1, parents: [], capacities: {}, inventorId: null, tick: 1, uses: 0, usefulness: 0 } as unknown as Parameters<typeof recipeCard>[0];
+  assert.match(recipeCard(resumen), /<button class="entity-link" data-recipe="recipe-3">Pedir los pasos<\/button>/, 'consulta posible: el botón se queda');
+  assert.match(recipeCard(resumen, undefined, 'disponible'), /Pedir los pasos/);
+  const historia = recipeCard(resumen, undefined, 'historia');
+  assert.doesNotMatch(historia, /<button/);
+  assert.match(historia, /data-pasos-estado="historia"[^>]*>[^<]*fotograma histórico no trae los pasos/);
+  const nula = recipeCard(resumen, undefined, 'no-disponible');
+  assert.doesNotMatch(nula, /<button/);
+  assert.match(nula, /Pasos no disponibles/);
+  const pendiente = recipeCard(resumen, undefined, 'pendiente');
+  assert.doesNotMatch(pendiente, /<button/);
+  assert.match(pendiente, /Pidiendo los pasos/);
+});
+
+test('Navegador y Recepción: ninguna tarjeta con ceros de arranque ni «—» (el módulo de Rendimiento no pinta Recargas dos veces)', () => {
+  // El panel de «Este navegador» se arma en game.ts; aquí se fija lo que `renderRendimiento` y el panel Motor garantizan.
+  const motor = vistaMotor(telemetria(), salud({ recargas: 2 }), runtimeMotor());
+  const pantalla = renderRendimiento({ enVivo: true, sello: '', motor, luz: luzMotor(motor), runtime: runtimeMotor(), grabada: false, cinta: '', navegador: '' });
+  assert.doesNotMatch(pantalla, /Recargas/);
+  assert.match(renderPanelSalud(salud({ recargas: 2 })), /data-metrica="recargas"[^>]*>Recargas<strong>2<\/strong>/);
 });

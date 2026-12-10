@@ -393,3 +393,22 @@ test('el transporte cerrado muestra el modo elegido y conserva las opciones detr
     assert.equal((menu.match(/aria-checked="true"/g) ?? []).length, 1);
   }
 });
+
+test('V34: el menú ⋯ avisa al abrirse y cerrarse (para leer la meta de la cinta mientras esté abierto)', () => {
+  const avisos: boolean[] = [];
+  const caja = new Caja();
+  const barra = mountDvrBar(caja as unknown as HTMLElement, { togglePlay() {}, step() {}, setSpeed() {}, seek() {}, jumpLive() {}, menuCinta: abierto => avisos.push(abierto) });
+  barra.update(estado());
+  const mas = caja.querySelector('[data-dvr-mas]')!;
+  caja.disparar('click', { target: mas });
+  assert.deepEqual(avisos, [true], 'al abrir');
+  caja.disparar('click', { target: mas });
+  assert.deepEqual(avisos, [true, false], 'al cerrar con el mismo botón');
+  caja.disparar('click', { target: mas });
+  const escape = { key: 'Escape', preventDefault() {}, stopPropagation() {} };
+  caja.disparar('keydown', escape);
+  assert.deepEqual(avisos, [true, false, true, false], 'Escape también lo cierra');
+  caja.disparar('click', { target: mas });
+  barra.destroy();
+  assert.deepEqual(avisos, [true, false, true, false, true, false], 'destruir la barra con el menú abierto lo da por cerrado');
+});

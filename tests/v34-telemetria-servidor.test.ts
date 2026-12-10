@@ -11,7 +11,7 @@ import test, { type TestContext } from 'node:test';
 import { setTimeout as esperar } from 'node:timers/promises';
 import { createApp } from '../src/server/app.js';
 import { INDICE_CINTA } from '../src/server/cinta/catalogo.js';
-import { createWorkerGateway } from '../src/server/gateway.js';
+import { createWorkerGateway, saludDelEspejo } from '../src/server/gateway.js';
 import { Store } from '../src/server/store.js';
 import type { CintaMeta } from '../src/shared/cinta.js';
 import { escalon } from '../src/shared/interruptores.js';
@@ -195,6 +195,28 @@ test('V34: la pasarela turbo proyecta y publica telemetría viva de dos dueños 
   assert.equal(salud.estado, 'ok');
   assert.deepEqual(salud.gpu, []);
   assert.deepEqual(salud.gpuPercepcion, gpu);
+  // V34: /health entrega de una vez paso, hora y coste del MISMO guardado (el cliente ya no mezcla el coste de un fotograma de otro tick).
+  assert.ok(salud.ultimoGuardado !== null && salud.ultimoGuardado > 0, 'un guardado confirmado trae su hora real');
+  assert.ok(Number.isInteger(salud.ultimoTickGuardado) && salud.ultimoTickGuardado! >= 0);
+  assert.ok(msPositivos(salud.ultimoGuardadoMs), `/health trae lo que costó el guardado: ${salud.ultimoGuardadoMs}`);
+});
+
+test('V34: saludDelEspejo entrega paso, hora y coste del mismo guardado y no arrastra el coste de otro', () => {
+  const salud: SaludServidor = {
+    estado: 'ok', tick: 30, ticksPorSegundo: 20, segundosDesdeUltimoPaso: 0, ultimoGuardado: 100, ultimoTickGuardado: 20, ultimoGuardadoMs: 21.06, epoca: 3, gpu: [], recargas: 0,
+    diagnostico: { duras24h: 0, blandas24h: 0, ultimaViolacion: null, errorBitacora: null, registrosSinBitacora: 0 }, operacion: null,
+  };
+  const conCoste = { type: 'operacion' as const, operacion: null, medidaEn: 200, guardado: { epoca: 3, ultimoTickGuardado: 35, ultimoGuardado: 200, ultimoGuardadoMs: 3.5 } };
+  const nuevo = saludDelEspejo({ salud, saludMedidaEn: 150 }, conCoste, false, 201);
+  assert.deepEqual([nuevo.ultimoTickGuardado, nuevo.ultimoGuardado, nuevo.ultimoGuardadoMs], [35, 200, 3.5], 'los tres del guardado nuevo');
+  // Un guardado nuevo cuyo coste aún no se midió: el 21,06 del guardado anterior NO se queda pegado al paso 35.
+  const sinCoste = { ...conCoste, guardado: { epoca: 3, ultimoTickGuardado: 35, ultimoGuardado: 200 } };
+  const huerfano = saludDelEspejo({ salud, saludMedidaEn: 150 }, sinCoste, false, 201);
+  assert.deepEqual([huerfano.ultimoTickGuardado, huerfano.ultimoGuardado], [35, 200]);
+  assert.equal(huerfano.ultimoGuardadoMs, undefined);
+  // Sin guardado más reciente que la medición, se queda la lectura entera (con su coste).
+  const viejo = saludDelEspejo({ salud, saludMedidaEn: 201 }, conCoste, false, 201);
+  assert.deepEqual([viejo.ultimoTickGuardado, viejo.ultimoGuardado, viejo.ultimoGuardadoMs], [20, 100, 21.06]);
 });
 
 test('V34: el paso en curso conserva el tiempo de simulación del último paso completo', async t => {

@@ -323,8 +323,8 @@ test('estáticos: gzip negociado con Vary, no-store intacto, recarga por mtime/s
 
   const gz = await pedir(f.port, '/', { 'Accept-Encoding': 'gzip, deflate, br' });
   assert.equal(gz.status, 200);
-  assert.equal(gz.headers['content-encoding'], 'gzip'); assert.equal(gz.headers.vary, 'Accept-Encoding');
-  assert.equal(gz.headers['cache-control'], 'no-store');
+  assert.equal(gz.headers['content-encoding'], 'gzip'); assert.equal(gz.headers.vary, 'Cookie, Accept-Encoding'); // V33: el HTML lleva el bootstrap privado de la sesión
+  assert.equal(gz.headers['cache-control'], 'private, no-store');
   for (const h of ['content-security-policy', 'x-frame-options', 'x-content-type-options', 'referrer-policy']) assert.ok(gz.headers[h], `${h} presente`);
   assert.equal(gz.headers['content-type'], 'text/html; charset=utf-8');
   assert.equal(gunzipSync(gz.body).toString(), html, 'descomprime idéntico al fichero');
@@ -340,7 +340,7 @@ test('estáticos: gzip negociado con Vary, no-store intacto, recarga por mtime/s
   for (const h of [{}, { 'Accept-Encoding': 'gzip;q=0' }, { 'Accept-Encoding': 'identity' }, { 'Accept-Encoding': 'br' }] as Array<Record<string, string>>) {
     const plano = await pedir(f.port, '/', h);
     assert.equal(plano.status, 200); assert.equal(plano.headers['content-encoding'], undefined, JSON.stringify(h));
-    assert.equal(plano.body.toString(), html); assert.equal(plano.headers['cache-control'], 'no-store');
+    assert.equal(plano.body.toString(), html); assert.equal(plano.headers['cache-control'], 'private, no-store');
   }
   // Pequeños y binarios: nunca se comprimen.
   const css = await pedir(f.port, '/small.css', { 'Accept-Encoding': 'gzip' });

@@ -66,7 +66,8 @@ test('game.ts usa la red de la cinta (/api/cinta/*), ingiere solo changedTiles y
   assert.match(game, /info\.changedTiles \?\? frame\.tiles/);
   assert.match(game, /landscape\?\.setDvrMode\(true\)/);
   assert.ok((game.match(/landscape\?\.setDvrMode\(false\)/g) ?? []).length >= 2, 'se apaga al parar la cinta y al volver al WebSocket');
-  assert.match(game, /tileCache\.ingest\(tiles, frame\.tick\)/);
+  // V33: la caché sella también la época del fotograma de la cinta (`DvrFrameInfo.epoca`).
+  assert.match(game, /tileCache\.ingest\(tiles, frame\.tick, epoca\)/);
 });
 
 /* ------------------------------------------------------------------ */

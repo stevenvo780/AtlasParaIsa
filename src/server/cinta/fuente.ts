@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { serialize } from 'node:v8';
 import { publicGeologyKey } from '../../shared/chemistry.js';
 import type { CampoSerie, Suceso, VistaMundoFotograma, VistaPaginaFotograma, VistasLentas } from '../../shared/fotograma.js';
@@ -27,6 +28,8 @@ import { tileLookup } from '../../world/tile-index.js';
 import { whisperView } from '../../world/whispers.js';
 import type { World } from '../../world/index.js';
 import { demografiaDeCinta, projectMirrorTile, projectTapeFrame } from '../sim-worker.js';
+import { Store } from '../store.js';
+import type { PaginaDormida } from './catalogo.js';
 
 const RESIDUO_VACIO = Object.freeze({ wood: 0, stone: 0, water: 0 });
 const TIPOS_GLOBALES = new Set<string>([
@@ -541,5 +544,43 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
       sustancias = sustanciasSiguientes;
       primero = false;
     },
+  };
+}
+
+/** V33 · Lo que `world.sqlite` ya tenía dormido al abrir una época, para `EscritorCinta.sembrarDormidas`. */
+export interface ArchivoDormidas {
+  /**
+   * Por clave, sus versiones archivadas ≤ `tMundo` en orden de tick: las que caen en la historia de la cinta (≥ `desde`)
+   * y la última anterior, que es lo que se veía al empezarla. Cada página va proyectada como la pinta la pasarela.
+   */
+  grupos(tMundo: number, desde: number): Generator<PaginaDormida[]>;
+  cerrar(): void;
+}
+
+/** Solo lectura; lo usa el hilo de la cinta, nunca el lector (la cinta se lee sin el mundo). */
+export function abrirArchivoDormidas(mundo: string): ArchivoDormidas | undefined {
+  if (!existsSync(mundo)) return undefined;
+  const store = new Store(mundo, { readOnly: true });
+  return {
+    *grupos(tMundo, desde) {
+      const filas = store.db.prepare('SELECT key,tick FROM chunks WHERE tick<=? ORDER BY key,tick').all(tMundo)
+        .map(f => ({ key: String(f.key), tick: Number(f.tick) }));
+      for (let i = 0; i < filas.length;) {
+        let j = i;
+        while (j < filas.length && filas[j]!.key === filas[i]!.key) j++;
+        const versiones = filas.slice(i, j);
+        i = j;
+        const elegidas = [...versiones.filter(v => v.tick < desde).slice(-1), ...versiones.filter(v => v.tick >= desde)];
+        const grupo: PaginaDormida[] = [];
+        try {
+          for (const v of elegidas) {
+            const chunk = store.loadChunk(v.key, v.tick);
+            if (chunk) grupo.push({ clave: v.key, t: v.tick, teselas: chunk.tiles.map(t => projectMirrorTile(t)) });
+          }
+        } catch { continue; } // un chunk ilegible no impide sembrar los demás: cae al terreno generado
+        if (grupo.length) yield grupo;
+      }
+    },
+    cerrar: () => store.close(),
   };
 }

@@ -4,16 +4,26 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual as igual } from 'node:util';
 import { CINTA, type Apertura, type EntradaCatalogo, type Hito, type Nivel, type SeriePunto } from '../../shared/cinta.js';
 import type { PersonView, Tile, WorldView } from '../../shared/types.js';
-import { CatalogoCinta, MAX_SEGMENTO, NIVELES, sincronizarDirectorio, type PuntoEscritura } from './catalogo.js';
+import {
+  CatalogoCinta, cuerpoDormida, linaje, MAX_SEGMENTO, NIVELES, sincronizarDirectorio,
+  type FilaDormida, type PaginaDormida, type PuntoEscritura,
+} from './catalogo.js';
 import { clientDelta, crearCodificadorBloque, cotaIndiceBloque } from './formato.js';
 import { CuerpoBloqueCinta } from './bloque-temporal.js';
 import { podar, RESERVA_DISCO } from './poda.js';
-import { reducir, reducirTesela } from './reducir.js';
+import { cuantizarTeselaCinta, reducir, reducirTesela } from './reducir.js';
 import type { CorteConBajas } from './vista.js';
 
 const FOTOGRAMAS_BLOQUE = 32;
-// Un salto L0 reconstruye como máximo una delta desde la clave del bloque.
-const FOTOGRAMAS_BLOQUE_L0 = 2;
+// Un salto L0 reconstruye como máximo una delta desde la clave del bloque: es el contrato de V23 (las pruebas
+// v23-cinta-* fijan las claves cada 2 fotogramas). V33: el hilo de la cinta puede pedir bloques más largos
+// (`fotogramasBloqueL0`), porque con las teselas cuantizadas una delta cuesta lo que cambió y la clave se amortiza.
+export const FOTOGRAMAS_BLOQUE_L0 = 2;
+/** Tope de `fotogramasBloqueL0`: un salto L0 nunca reconstruye más de 31 deltas. */
+export const MAX_FOTOGRAMAS_BLOQUE_L0 = 32;
+/** Lado de una página (chunk) de la cinta, en teselas: el de `CHUNK_SIZE` y `PAGE_SIDE`. */
+const LADO_PAGINA = 16;
+const paginaDe = (t: Pick<Tile, 'x' | 'y'>): string => `${Math.floor(t.x / LADO_PAGINA)},${Math.floor(t.y / LADO_PAGINA)}`;
 const PRESUPUESTO_CUERPO_BLOQUE = 16 * 1024 ** 2;
 export const PASO_MAXIMO = 32;
 export function cintaDeMundo(worldPath: string, directorio?: string): string {
@@ -45,6 +55,12 @@ export interface OpcionesEscritor {
   topeBytes?: number;
   memoriaCuerpoBloqueBytes?: number;
   puntoEscritura?: (p: PuntoEscritura) => void;
+  /** V33 · Fotogramas por bloque de L0 (2 por defecto, hasta `MAX_FOTOGRAMAS_BLOQUE_L0`). La inactividad de 900 ms
+   * sigue cerrando antes el bloque abierto para el borde vivo. */
+  fotogramasBloqueL0?: number;
+  /** V33 · Graba las teselas cuantizadas (`cuantizarTeselaCinta`): una página viva solo reemite lo que el mapa y el
+   * inspector distinguen. Sin ella, el escritor graba exacto lo que recibe (contrato de V23). */
+  cuantizarTeselas?: boolean;
 }
 
 export class EscritorCinta {
@@ -52,6 +68,8 @@ export class EscritorCinta {
   private readonly tope: number;
   private readonly margen: number;
   private readonly memoriaCuerpoBloque: number;
+  private readonly bloqueL0: number;
+  private readonly cuantizar: (t: Tile) => Tile;
   // Las teselas se siguen por coordenada para que un fotograma cueste lo que cambió y no lo que el mundo mide:
   // el espejo de L0, lo último grabado en L1 y L2, y lo tocado desde el último fotograma de L0, L1 y L2.
   private readonly teselas = new Map<string, Tile>();
@@ -64,6 +82,8 @@ export class EscritorCinta {
   private readonly serie: SeriePunto[] = [];
   private readonly hitos: Hito[] = [];
   private readonly entradas: EntradaCatalogo[] = [];
+  /** Páginas retiradas pendientes de su fila: se confirman con los flujos, antes que el bloque que las retira. */
+  private readonly dormidas: FilaDormida[] = [];
   private proximaSerie = 0;
   private entradaEpoca: number | undefined;
   private epoca = -1;
@@ -80,6 +100,11 @@ export class EscritorCinta {
     this.memoriaCuerpoBloque = opciones.memoriaCuerpoBloqueBytes ?? PRESUPUESTO_CUERPO_BLOQUE;
     if (!Number.isSafeInteger(this.memoriaCuerpoBloque) || this.memoriaCuerpoBloque < 0) {
       throw new Error('Presupuesto de memoria para el bloque de cinta inválido.');
+    }
+    this.bloqueL0 = opciones.fotogramasBloqueL0 ?? FOTOGRAMAS_BLOQUE_L0;
+    this.cuantizar = opciones.cuantizarTeselas ? cuantizarTeselaCinta : t => t;
+    if (!Number.isSafeInteger(this.bloqueL0) || this.bloqueL0 < 1 || this.bloqueL0 > MAX_FOTOGRAMAS_BLOQUE_L0) {
+      throw new Error('Fotogramas por bloque de L0 inválidos.');
     }
     this.margen = Math.min(16 * 1024 ** 2, Math.max(64 * 1024, Math.floor(0.02 * this.tope)));
     this.catalogo = new CatalogoCinta(opciones.directorio, opciones.puntoEscritura);
@@ -173,16 +198,27 @@ export class EscritorCinta {
     const cambiadas = corte.tilesCambiadas === 'todas' ? corte.vista.tiles : corte.tilesCambiadas;
     if (corte.tilesRetiradas?.length) {
       const activas = new Set(cambiadas.map(t => `${t.x},${t.y}`));
+      // V33 · Lo último que L0 grabó de cada página que se duerme es lo que la cinta pinta mientras duerme.
+      const finales = new Map<string, Tile[]>();
       for (const clave of corte.tilesRetiradas) {
         if (activas.has(clave)) continue;
+        const final = this.teselas.get(clave);
+        if (final) {
+          const pagina = paginaDe(final);
+          let lista = finales.get(pagina);
+          if (!lista) finales.set(pagina, lista = []);
+          lista.push(final);
+        }
         if (this.teselas.delete(clave) && this.bloques[0]) this.retiradas[0]!.add(clave);
         for (let i = 0; i < this.grabadas.length; i++) {
           if (this.grabadas[i]!.delete(clave) && this.bloques[i + 1]) this.retiradas[i + 1]!.add(clave);
         }
         for (const claves of this.sucias) claves.delete(clave);
       }
+      for (const [clave, teselas] of finales) this.dormidas.push({ clave, t: corte.t, cuerpo: cuerpoDormida(teselas) });
     }
-    for (const tesela of cambiadas) {
+    for (const original of cambiadas) {
+      const tesela = this.cuantizar(original);
       const clave = `${tesela.x},${tesela.y}`;
       if (igual(this.teselas.get(clave), tesela)) continue;
       this.teselas.set(clave, tesela);
@@ -214,7 +250,7 @@ export class EscritorCinta {
           bloque.codificador.agregar(delta);
           bloque.previo = vista;
           bloque.fotogramas++;
-          if (bloque.fotogramas >= (nivel === 0 ? FOTOGRAMAS_BLOQUE_L0 : FOTOGRAMAS_BLOQUE)) this.escribir(nivel);
+          if (bloque.fotogramas >= (nivel === 0 ? this.bloqueL0 : FOTOGRAMAS_BLOQUE)) this.escribir(nivel);
           continue;
         }
         this.escribir(nivel);
@@ -264,13 +300,45 @@ export class EscritorCinta {
   }
 
   private escribirFlujos(): void {
-    if (this.serie.length || this.hitos.length || this.entradas.length) {
+    if (this.serie.length || this.hitos.length || this.entradas.length || this.dormidas.length) {
       // Los flujos sin adelgazamiento también ocupan disco. Reserva sus páginas antes de publicar el lote.
-      const bytes = Buffer.byteLength(JSON.stringify([this.serie, this.hitos, this.entradas]));
+      let bytes = Buffer.byteLength(JSON.stringify([this.serie, this.hitos, this.entradas]));
+      for (const d of this.dormidas) bytes += d.cuerpo.byteLength + d.clave.length + 32;
       podar(this.catalogo, this.tope, undefined, bytes * 3, { margen: this.margen });
-      this.catalogo.flujos(this.epoca, this.serie, this.hitos, this.entradas);
-      this.serie.length = this.hitos.length = this.entradas.length = 0;
+      this.catalogo.flujos(this.epoca, this.serie, this.hitos, this.entradas, this.dormidas);
+      this.serie.length = this.hitos.length = this.entradas.length = this.dormidas.length = 0;
     }
+  }
+
+  /**
+   * V33 · Siembra lo que el mundo ya tenía dormido al abrir esta época (chunks archivados en `world.sqlite` antes de
+   * que la cinta los viera retirarse): cada grupo, las versiones de una clave en orden de tick, todas ≤ `tMundo`. Si
+   * la cinta ya tiene una fila visible para la clave, manda la cinta. Devuelve las filas añadidas.
+   */
+  sembrarDormidas(grupos: Iterable<readonly PaginaDormida[]>): number {
+    this.comprobarActivo();
+    if (this.entradaEpoca === undefined) throw new Error('La cinta no tiene una época abierta para sembrar.');
+    const cuantizar = this.cuantizar;
+    // Un grupo que no es una lista se omite; uno con páginas que no son objetos, con `teselas` que no es lista o con algún
+    // elemento de `teselas` que no es un objeto (p. ej. `null`) pasa tal cual, porque `catalogo.sembrarDormidas` lo descarta
+    // con su aviso sin abortar los demás. Cuantizarlo aquí lanzaría un TypeError y tiraría toda la siembra.
+    const cuantizados = function* () {
+      for (const grupo of grupos) {
+        if (!Array.isArray(grupo)) continue;
+        const valido = grupo.every(p => p !== null && typeof p === 'object' && Array.isArray(p.teselas)
+          && (p.teselas as unknown[]).every(t => t !== null && typeof t === 'object'));
+        yield valido ? grupo.map(p => ({ ...p, teselas: p.teselas.map(cuantizar) })) : grupo;
+      }
+    };
+    return this.catalogo.sembrarDormidas(this.epoca, this.tMundo, cuantizados());
+  }
+
+  /** V33 · Época abierta y su `tMundo`, y el primer tick de la historia que ve (para acotar la siembra). */
+  aperturaActual(): { epoca: number; tMundo: number; desde: number } | undefined {
+    if (this.entradaEpoca === undefined) return undefined;
+    const epocas = this.catalogo.db.prepare('SELECT id,tMundo FROM epocas').all() as unknown as { id: number; tMundo: number }[];
+    const desde = Math.min(this.tMundo, ...linaje(epocas, this.epoca).map(e => e.tMundo));
+    return { epoca: this.epoca, tMundo: this.tMundo, desde };
   }
 
   /** El reloj confirma flujos; L0 parcial cierra cada segundo (900 ms) para que Borde vivo y turbo

@@ -247,7 +247,8 @@ import { resumenDespacho } from './resumen-vivo.js';
 import { hostMemory } from './hardware-limits.js';
 import { readWorldInstance } from './world-instance.js';
 import { projectAnimal } from '../world/animals.js';
-import { crearEnlaceCortes, type TapeWorkerMessage, type TapeWorkerRequest, type TapeWorkerReply } from './tape-worker.js';
+import { MAX_FOTOGRAMAS_BLOQUE_L0 } from './cinta/escritor.js';
+import { crearEnlaceCortes, type OpcionesHiloCinta, type TapeWorkerMessage, type TapeWorkerRequest, type TapeWorkerReply } from './tape-worker.js';
 import { enlaceCinta, regionesRanura, type DescriptorEnlace } from '../shared/fotograma.js';
 import type { Apertura, Hito, SeriePunto } from '../shared/cinta.js';
 import { registrar } from '../world/invariantes.js';
@@ -549,6 +550,18 @@ export function descriptorCinta(binario: boolean, sucesosDirectosBytes?: number)
     versiones: new SharedArrayBuffer(0, { maxByteLength }) };
 }
 
+/**
+ * V33 · Cómo graba el hilo de la cinta del servidor: teselas cuantizadas y bloques L0 de 16 fotogramas (la clase del
+ * escritor conserva por defecto el contrato de V23, exacto y de 2). `CARTA_CINTA_BLOQUE_L0=2` y
+ * `CARTA_CINTA_CUANTIZAR=0` vuelven a lo de V32 sin desplegar.
+ */
+export const BLOQUE_L0_HILO = 16;
+function perfilEscritorHilo(): Pick<OpcionesHiloCinta, 'fotogramasBloqueL0' | 'cuantizarTeselas'> {
+  const valor = Number(process.env.CARTA_CINTA_BLOQUE_L0 ?? BLOQUE_L0_HILO);
+  const fotogramasBloqueL0 = Number.isSafeInteger(valor) && valor >= 1 && valor <= MAX_FOTOGRAMAS_BLOQUE_L0 ? valor : BLOQUE_L0_HILO;
+  return { fotogramasBloqueL0, cuantizarTeselas: process.env.CARTA_CINTA_CUANTIZAR !== '0' };
+}
+
 export class GrabadorCinta {
   private hilo?: HiloCinta;
   private esperaSalida?: Promise<void>;
@@ -563,9 +576,12 @@ export class GrabadorCinta {
   private reintento?: ReturnType<typeof setTimeout>;
   private readonly llamadas = new Map<number, { resolve(value: EstadoGrabacion): void; reject(error: Error): void }>();
 
+  /** V33 · `mundo`: el `world.sqlite` cuyas páginas ya dormidas siembra la cinta al abrir cada época. Por defecto, el
+   * del hilo de simulación; sin él (pruebas en el hilo principal) no hay siembra. */
   constructor(private readonly directorio: string, private readonly topeBytes: number | undefined,
     private readonly binario: boolean, private readonly avisar: (error: string | null) => void,
-    private readonly reabrir: () => void) {}
+    private readonly reabrir: () => void,
+    private readonly mundo: string | undefined = workerData?.role === 'carta-sim' ? workerData.options?.worldPath : undefined) {}
 
   get estado() { return this.enError ? 'error' as const : 'ok' as const; }
   get activo() { return this.hilo?.enlace; }
@@ -591,7 +607,8 @@ export class GrabadorCinta {
       `, { eval: true, execArgv: [], name: 'carta-tape', workerData: {
         role: 'carta-tape', moduleURL: moduleURL.href,
         loaderURL: sourceLoader ? import.meta.resolve('tsx/esm/api') : undefined,
-        descriptor, options: { directorio: this.directorio, topeBytes: this.topeBytes },
+        descriptor, options: { directorio: this.directorio, topeBytes: this.topeBytes, ...perfilEscritorHilo(),
+          ...(this.mundo ? { mundo: this.mundo } : {}) } satisfies OpcionesHiloCinta,
       } });
       const enlace = enlaceCinta(descriptor);
       if (directos) enlazarSucesosDirectos(descriptor.control, (lote, transferibles) => worker.postMessage(lote, transferibles));

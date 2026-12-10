@@ -1,11 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
-import { dirname, resolve, extname, sep } from 'node:path';
+import { dirname, join, resolve, extname, sep } from 'node:path';
 import { anotarFalloGuardado } from './fallo-guardado.js';
 import { isIP, type Socket } from 'node:net';
 import type { Duplex } from 'node:stream';
-import { gzip, gzipSync } from 'node:zlib';
+import { gunzipSync, gzip, gzipSync } from 'node:zlib';
 import { promisify } from 'node:util';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { TICKS_PER_DAY, createWorld, stepWorld, submitWhisper, validateWhisper, projectWorld, normalizeViewport, cloneWorld, puntoDeRestauracion, fraccionSerial, bindWorldContext, worldContext, closePolicyGpuBatchers, type PuntoDeRestauracion, type World, type Person, type FaseMedicion } from '../world/index.js';
@@ -47,7 +47,7 @@ import { clavesVivasEn } from './regiones-vivas.js';
 import { cintaDeMundo } from './cinta/escritor.js';
 import { LectoresCinta, type PeticionCinta, type RespuestaCinta } from './cinta/lector-worker.js';
 import { ColaMarcadores, leerMarcador } from './cinta/marcadores.js';
-import { CINTA, type ChunkReq, type CintaMeta, type Corte, type Hito, type Nivel } from '../shared/cinta.js';
+import { CAMARA_CINTA_MAX, CINTA, type ChunkReq, type CintaMeta, type Corte, type Hito, type Nivel } from '../shared/cinta.js';
 import { chronicleSerial } from '../world/chronicle-journal.js';
 import { fuenteFotograma, serieDeCinta } from './cinta/fuente.js';
 import { captureReplayChange, type SnapshotReplayChange } from './snapshot.js';
@@ -124,6 +124,8 @@ export interface AppOptions {
   turboSaveIntervalMs?: number;
   /** Graba la cinta en el hilo `carta-tape` y sirve `/api/cinta/*` y su alias `/api/tape/*` (por defecto, con `turbo`). */
   tape?: boolean;
+  /** V33: cada cuánto se comprueba si la cabeza de la cinta avanzó para avisar por WebSocket (`cintaCabeza`). Por defecto 2000 ms. */
+  tapeHeadMs?: number;
   /** Directorio absoluto y exclusivo de este mundo. Por defecto, cinta/ junto a world.sqlite. */
   tapeDirectory?: string;
   /** Bytes que puede ocupar la cinta (por defecto `CINTA.topeBytes`). */
@@ -332,6 +334,8 @@ export const ENLACE_LENTO_MS = 250;
 type ClienteWs = {
   hash: string; alive: boolean; messages: number; window: number; viewport?: Viewport; lastView?: WorldView;
   subscribeMs: number; lastBroadcastAt: number;
+  /** Última cabeza de cinta anunciada a este socket (`epoca:t1:estado`). */
+  cabeza?: string;
   esperaSuscripcion?: ReturnType<typeof setTimeout>;
   /** Último envío de cualquier mensaje: decide cuándo toca un latido de aplicación. */
   lastSentAt: number;
@@ -417,11 +421,52 @@ function aceptaGzip(req: IncomingMessage): boolean {
   if (typeof header !== 'string') return false;
   return header.split(',').some(part => { const [token, ...rest] = part.trim().split(';'); return token!.trim().toLowerCase() === 'gzip' && !rest.some(p => /^\s*q\s*=\s*0(\.0*)?\s*$/.test(p)); });
 }
+/** V33: activos de Vite con hash en el nombre (`/assets/index-Bx3_a9Zk.js`): el contenido nunca cambia bajo el mismo nombre.
+ * El hash de Vite son exactamente 8 caracteres `[A-Za-z0-9_]` tras el último guion, con alguna mayúscula, dígito o `_`: un nombre
+ * descriptivo (`manual-larguisimo.js`, `mi-foto-grande.png`) no lo cumple y no se marca como inmutable. */
+export const ASSET_CON_HASH = /^\/assets\/[^/]+-(?=[A-Za-z0-9_]*[A-Z0-9_])[A-Za-z0-9_]{8}\.[a-z0-9]+$/;
+/** Rutas `/assets/...` que cita el `index.html` compilado (por si Vite emitiera un hash de 8 caracteres en minúsculas o con `-`). */
+const referenciasDeIndice = new WeakMap<Estatico, Set<string>>();
+function citadoEnIndice(indice: Estatico | undefined, ruta: string): boolean {
+  if (!indice) return false;
+  let refs = referenciasDeIndice.get(indice);
+  if (!refs) { refs = new Set(indice.raw.toString('utf8').match(/\/assets\/[^\s"'<>()\\]+/g) ?? []); referenciasDeIndice.set(indice, refs); }
+  return refs.has(ruta);
+}
+/** JSON para incrustar en un `<script type="application/json">`: ningún campo puede cerrar la etiqueta ni abrir otra. */
+export function jsonSeguroParaHtml(valor: unknown): string {
+  return JSON.stringify(valor).replace(/[<>&\u2028\u2029]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+/** `If-None-Match` contra el ETag actual (comparación débil, lista o `*`). */
+function coincideEtag(req: IncomingMessage, etag: string): boolean {
+  const header = req.headers['if-none-match'];
+  if (typeof header !== 'string') return false;
+  const actual = etag.replace(/^W\//, '');
+  return header.split(',').some(parte => { const t = parte.trim(); return t === '*' || t.replace(/^W\//, '') === actual; });
+}
+/** Perfil de cinta del navegador (cookie no sensible `atlas_perfil=<uuid>`); `null` si falta o ninguna es un UUID.
+ * Con la cookie repetida se recorren todas y gana la primera válida: una `atlas_perfil=malo` previa no tapa a una buena. */
+function perfilDeCookie(req: IncomingMessage): string | null {
+  for (const par of req.headers.cookie?.split(';') ?? []) {
+    const igual = par.indexOf('=');
+    if (igual < 0 || par.slice(0, igual).trim() !== 'atlas_perfil') continue;
+    const valor = par.slice(igual + 1).trim();
+    if (PERFIL_CINTA.test(valor)) return valor;
+  }
+  return null;
+}
+/** Espera a `promesa` a lo sumo `ms`: pasado ese tiempo devuelve `null` y la lectura sigue por su cuenta. */
+async function conTiempo<T>(promesa: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try { return await Promise.race([promesa, new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), ms); })]); }
+  catch { return null; }
+  finally { clearTimeout(timer); }
+}
 /** Estáticos: caché en memoria por ruta, validada contra `(mtimeMs, size)`, con gzip precalculado para
  * los tipos de texto. Acotada: al llenarse se descarta la entrada más antigua. */
 export const ESTATICOS_MAX = 64;
 const COMPRESIBLES = new Set(['.html', '.js', '.css', '.svg']);
-type Estatico = { mtimeMs: number; size: number; raw: Buffer; gzip: Buffer | null };
+type Estatico = { mtimeMs: number; size: number; raw: Buffer; gzip: Buffer | null; etag: string };
 const estaticos = new Map<string, Estatico>();
 /** Entradas vivas de la caché de estáticos (pruebas). */
 export const estaticosEnCache = (): number => estaticos.size;
@@ -433,7 +478,7 @@ function estatico(path: string, ext: string): Estatico {
   const raw = readFileSync(path);
   let comprimido: Buffer | null = null;
   if (COMPRESIBLES.has(ext) && raw.length > 512) { const g = gzipSync(raw, { level: 6 }); if (g.length < raw.length) comprimido = g; }
-  const entry: Estatico = { mtimeMs: stat.mtimeMs, size: stat.size, raw, gzip: comprimido };
+  const entry: Estatico = { mtimeMs: stat.mtimeMs, size: stat.size, raw, gzip: comprimido, etag: `"${createHash('sha256').update(raw).digest('base64url').slice(0, 27)}"` };
   estaticos.delete(path);
   if (estaticos.size >= ESTATICOS_MAX) estaticos.delete(estaticos.keys().next().value!);
   estaticos.set(path, entry);
@@ -470,6 +515,19 @@ function camaraDeConsulta(params: URLSearchParams, ancho = 'width', alto = 'heig
   try { return normalizeViewport({ x: Number(params.get('x')), y: Number(params.get('y')), width: Number(params.get(ancho)), height: Number(params.get(alto)) }); }
   catch { throw new HttpError(400, 'Ventana de cámara no válida.'); }
 }
+/** Ventana de cámara de `/api/cinta/chunk`: más ancha que la del mundo en vivo (`normalizeViewport`, 96×64), que no cambia.
+ * El arranque pide el encuadre de la pantalla de una vez (`CAMARA_CINTA_MAX`: ≤ 320×240 y ≤ 65 536 teselas). O las cuatro
+ * claves o ninguna. */
+function camaraDeCinta(params: URLSearchParams, ancho = 'w', alto = 'h'): Viewport | undefined {
+  const keys = ['x', 'y', ancho, alto];
+  const present = keys.filter(k => params.has(k));
+  if (!present.length) return undefined;
+  if (present.length !== keys.length || keys.some(k => !/^-?\d{1,8}$/.test(params.get(k)!))) throw new HttpError(400, 'Ventana de cámara no válida.');
+  const x = Number(params.get('x')), y = Number(params.get('y')), width = Number(params.get(ancho)), height = Number(params.get(alto));
+  if (width < 1 || width > CAMARA_CINTA_MAX.ancho || height < 1 || height > CAMARA_CINTA_MAX.alto || width * height > CAMARA_CINTA_MAX.area
+    || ![x, y, x + width - 1, y + height - 1].every(n => Number.isSafeInteger(n) && n >= -10_000_000 && n < 10_000_000)) throw new HttpError(400, 'Ventana de cámara no válida.');
+  return { x, y, width, height };
+}
 const RUTAS_CINTA = new Set(['/api/cinta/meta', '/api/cinta/chunk', '/api/tape/meta', '/api/tape/chunk']);
 const PERFIL_CINTA = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 /** Consulta de `RutasCinta` (`shared/cinta.ts`) o del alias `/api/tape/*`, validada antes de ir a un lector. */
@@ -483,13 +541,21 @@ function consultaCinta(url: URL): PeticionCinta {
     return { tipo: 'chunk-antiguo', fromTick: enteroDeConsulta(q, 'fromTick', 0, MAX, 0), count: enteroDeConsulta(q, 'count', 1, 240, 60),
       camara: camaraDeConsulta(q), encoding };
   }
-  if (url.pathname === '/api/cinta/meta') return { tipo: 'meta', t0: opcional('t0'), t1: opcional('t1') };
+  if (url.pathname === '/api/cinta/meta') {
+    // V33: `sinSerie=1` omite la serie (los ≤ 400 puntos son lo que pesa) y el lector no la lee ni la decima.
+    const sinSerie = q.get('sinSerie');
+    if (sinSerie !== null && !['1', 'true', '0', 'false'].includes(sinSerie)) throw new HttpError(400, 'Parámetro sinSerie no válido.');
+    return { tipo: 'meta', t0: opcional('t0'), t1: opcional('t1'), ...(sinSerie === '1' || sinSerie === 'true' ? { sinSerie: true } : {}) };
+  }
   const nivel = q.get('nivel') ?? 'auto';
   if (!['auto', '0', '1', '2', '3', '4'].includes(nivel)) throw new HttpError(400, 'Nivel de cinta no válido.');
-  const camara = camaraDeConsulta(q, 'w', 'h');
+  const camara = camaraDeCinta(q, 'w', 'h');
+  // V33: `fmt=col` manda las teselas en columnas (`shared/tape-tiles-col.ts`); `fmt=json` o sin `fmt`, la respuesta clásica.
+  const fmt = q.get('fmt') ?? 'json';
+  if (fmt !== 'json' && fmt !== 'col') throw new HttpError(400, 'Formato de cinta no válido.');
   const req: ChunkReq = { t: enteroDeConsulta(q, 't', 0, MAX), n: enteroDeConsulta(q, 'n', 1, CINTA.maxFotogramas),
     nivel: nivel === 'auto' ? 'auto' : Number(nivel) as Nivel, epoca: opcional('epoca'),
-    ...(camara ? { x: camara.x, y: camara.y, w: camara.width, h: camara.height } : {}) };
+    ...(camara ? { x: camara.x, y: camara.y, w: camara.width, h: camara.height } : {}), ...(fmt === 'col' ? { formato: 'col' as const } : {}) };
   return { tipo: 'chunk', req };
 }
 /** Entero de la consulta dentro de [min, max]; `fallback` si falta. */
@@ -802,7 +868,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     if (pasoEnCurso) { reaperturaCintaPendiente = true; return; }
     try { prepararCinta(); grabarCinta(); }
     catch (error) { recuperarPaso(error, false, tickMotor); }
-  }) : undefined;
+  // V33: también en `createApp` directo (sin la pasarela `sim-worker`) la cinta siembra las páginas ya archivadas del mundo.
+  }, store.path !== ':memory:' ? store.path : undefined) : undefined;
   function iniciarMundo(): string {
     try {
       // Los dueños reciben las ranuras al nacer. La fuente se instala tras el guardado inicial, con el mismo descriptor.
@@ -873,6 +940,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     // (con los 16 KiB por defecto, zlib vuelve al hilo principal por cada 16 KiB de salida).
     perMessageDeflate: compresion === 'nunca' ? false : compresion === 'siempre' ? true : { zlibDeflateOptions: { level: 3, chunkSize: 128 * 1024 } } });
   const staticDir = resolve(options.staticDir ?? 'dist/client');
+  /** El `index.html` compilado (en caché por mtime), o `undefined` si aún no existe. */
+  const indiceEstatico = (): Estatico | undefined => { try { return estatico(join(staticDir, 'index.html'), '.html'); } catch { return undefined; } };
   const context = gateway ? {} : store.context;
   const beats: number[] = [];
   /** Duraciones de los últimos 120 pasos: de aquí sale el p95 que publica la telemetría. */
@@ -1086,6 +1155,93 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   };
   const servicioCinta = () => gateway ? gateway.cinta : cintaDirecta;
   let colaMarcadores: ColaMarcadores | undefined;
+  /** V33: la meta sin serie (los 400 puntos son lo que pesa: 11 KB gzip), compartida por el HTML de arranque y por el aviso
+   * `cintaCabeza` a los sockets. Una sola lectura a la vez en los hilos lectores; `GET /` nunca espera más de `esperaMs`. */
+  let metaLigera: { meta: CintaMeta; en: number } | null = null;
+  let metaLigeraEnVuelo: Promise<CintaMeta | null> | null = null;
+  const METAS_LIGERA_FRESCA_MS = 1000, METAS_LIGERA_VIEJA_MS = 30_000;
+  function refrescarMetaLigera(): Promise<CintaMeta | null> {
+    const cinta = servicioCinta();
+    if (!cinta) return Promise.resolve(null);
+    return metaLigeraEnVuelo ??= (async () => {
+      try {
+        // `sinSerie`: el lector no lee ni decima la tabla `serie` (sus ≤ 400 puntos no viajan en el HTML de arranque).
+        const r = await cinta.leer({ tipo: 'meta', sinSerie: true }, false);
+        const meta = JSON.parse((r.gzip ? gunzipSync(r.cuerpo) : r.cuerpo).toString('utf8')) as CintaMeta;
+        meta.serie = [];
+        metaLigera = { meta, en: Date.now() };
+        return meta;
+      } catch { return null; }
+      finally { metaLigeraEnVuelo = null; }
+    })();
+  }
+  async function metaParaArranque(esperaMs: number): Promise<CintaMeta | null> {
+    if (metaLigera && Date.now() - metaLigera.en < METAS_LIGERA_FRESCA_MS) return metaLigera.meta;
+    const nueva = await conTiempo(refrescarMetaLigera(), esperaMs);
+    if (nueva) return nueva;
+    return metaLigera && Date.now() - metaLigera.en < METAS_LIGERA_VIEJA_MS ? metaLigera.meta : null;
+  }
+  /** Dónde mira la cámara al abrir: la persona `S` (como el paisaje) o el centro de la vista. Sin vista, sin foco. */
+  let focoCache: { foco: { x: number; y: number } | null; en: number } | null = null;
+  function focoInicial(): { x: number; y: number } | null {
+    if (focoCache && Date.now() - focoCache.en < 10_000) return focoCache.foco;
+    let foco: { x: number; y: number } | null = null;
+    try {
+      const vista = gateway ? gateway.view() : ultimaVista;
+      if (vista) {
+        const persona = vista.people.find(p => p.role === 'S') ?? vista.people[0];
+        const x = persona ? persona.x + 0.5 : (vista.originX ?? 0) + vista.width / 2, y = persona ? persona.y + 0.5 : (vista.originY ?? 0) + vista.height / 2;
+        if (Number.isFinite(x) && Number.isFinite(y)) foco = { x: Math.floor(x), y: Math.floor(y) };
+      }
+    } catch { foco = null; }
+    focoCache = { foco, en: Date.now() };
+    return foco;
+  }
+  /** Lo mismo que responde `/api/session`. */
+  function estadoDeSesion(hash: string | null) {
+    return { authenticated: !!hash && sessions.sessionValid(hash),
+      ...(observerOnly ? { observerOnly: true } : {}), ...(agencyEnabled ? { agencyEnabled: true } : {}), ...(servicioCinta() ? { tapeEnabled: true } : {}),
+      ...((gateway?.turbo ?? turbo) ? { turbo: true } : {}) };
+  }
+  /** `#atlas-bootstrap`: sesión, foco, meta ligera y marcadores del perfil. Con `script-src 'self'` no hay script en línea:
+   * viaja como dato JSON. Nada de aquí bloquea `GET /` más de unas decenas de ms. */
+  async function bootstrapDeIndice(req: IncomingMessage): Promise<Record<string, unknown>> {
+    const session = estadoDeSesion(sessionHash(req));
+    const boot: Record<string, unknown> = { session };
+    // Quien aún no entró va a entrar: la lectura de la meta (que arranca el hilo lector en frío) se adelanta mientras escribe la clave.
+    if (!session.authenticated) { if (session.tapeEnabled && (!metaLigera || Date.now() - metaLigera.en >= METAS_LIGERA_FRESCA_MS)) void refrescarMetaLigera(); return boot; }
+    const foco = focoInicial();
+    if (foco) boot.foco = foco;
+    // La instancia del mundo servido: una cámara guardada de otra instancia no vale para este mapa.
+    let instancia = instanceId;
+    if (!instancia) { try { instancia = (gateway ? gateway.view() : ultimaVista)?.instanceId; } catch { instancia = undefined; } }
+    if (instancia) boot.instanceId = instancia;
+    if (!session.tapeEnabled) return boot;
+    const perfil = perfilDeCookie(req), directorio = servicioCinta()?.directorio;
+    const [meta, marcadores] = await Promise.all([
+      metaParaArranque(80),
+      perfil && directorio ? conTiempo((colaMarcadores ??= new ColaMarcadores(directorio)).leer(perfil), 50) : Promise.resolve(null),
+    ]);
+    if (meta) boot.meta = meta;
+    if (marcadores) boot.marcadores = marcadores;
+    return boot;
+  }
+  /** `GET /`: el HTML lleva el bootstrap privado de la sesión, así que ni un proxy ni el navegador lo guardan. */
+  async function servirIndice(req: IncomingMessage, res: ServerResponse, content: Estatico, mime: string): Promise<void> {
+    const html = content.raw.toString('utf8');
+    const corte = html.indexOf('</head>');
+    const etiqueta = `<script type="application/json" id="atlas-bootstrap">${jsonSeguroParaHtml(await bootstrapDeIndice(req))}</script>`;
+    const cuerpo = Buffer.from(corte < 0 ? html : html.slice(0, corte) + etiqueta + html.slice(corte));
+    const cabeceras = { 'Content-Type': mime, 'Cache-Control': 'private, no-store', Vary: 'Cookie, Accept-Encoding' };
+    if (aceptaGzip(req) && cuerpo.length > 512) {
+      const comprimido = await gzipAsync(cuerpo, { level: 6 });
+      res.writeHead(200, { ...cabeceras, 'Content-Encoding': 'gzip', 'Content-Length': comprimido.length });
+      res.end(req.method === 'HEAD' ? undefined : comprimido);
+    } else {
+      res.writeHead(200, { ...cabeceras, 'Content-Length': cuerpo.length });
+      res.end(req.method === 'HEAD' ? undefined : cuerpo);
+    }
+  }
   const reservaVieja = () => world.tick - Math.max(ultimaVista?.tick ?? 0, intentoReserva) >= VISTA_RESERVA_PASOS;
   /** Consultas de solo lectura sobre `world` (biografías, recetas): nunca sobre un mundo a medio paso. */
   function mundoConsultable(): World {
@@ -1914,9 +2070,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
         const hash = sessionHash(req);
         armarGraciaCarga();
         // V21 flags travel only when set: a classic world answers exactly what it always did.
-        return json(res, 200, { authenticated: !!hash && sessions.sessionValid(hash),
-          ...(observerOnly ? { observerOnly: true } : {}), ...(agencyEnabled ? { agencyEnabled: true } : {}), ...(servicioCinta() ? { tapeEnabled: true } : {}),
-          ...((gateway?.turbo ?? turbo) ? { turbo: true } : {}) });
+        return json(res, 200, estadoDeSesion(hash));
       }
       if (req.method === 'POST' || req.method === 'PUT') checkOrigin(req, expectedOrigin);
       if (req.method === 'POST' && url.pathname === '/api/login') {
@@ -2056,11 +2210,19 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       try { content = estatico(path, extname(path)); }
       catch { throw new HttpError(404, 'La interfaz aún no está compilada. Ejecuta npm run build.'); }
       armarGraciaCarga();
+      if (url.pathname === '/' || url.pathname === '/index.html') return await servirIndice(req, res, content, mimes[extname(path)]!);
+      // V33: lo que lleva hash en el nombre se guarda un año y se revalida por ETag; el resto sigue con `no-store`.
+      const inmutable = ASSET_CON_HASH.test(url.pathname) || citadoEnIndice(indiceEstatico(), url.pathname);
+      const cache = inmutable ? { 'Cache-Control': 'public, max-age=31536000, immutable', ETag: `W/${content.etag}` } : {};
+      if (inmutable && coincideEtag(req, content.etag)) {
+        res.writeHead(304, { ...cache, ...(content.gzip ? { Vary: 'Accept-Encoding' } : {}) });
+        return res.end();
+      }
       if (content.gzip && aceptaGzip(req)) {
-        res.writeHead(200, { 'Content-Type': mimes[extname(path)]!, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding', 'Content-Length': content.gzip.length });
+        res.writeHead(200, { ...cache, 'Content-Type': mimes[extname(path)]!, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding', 'Content-Length': content.gzip.length });
         res.end(req.method === 'HEAD' ? undefined : content.gzip);
       } else {
-        res.writeHead(200, { 'Content-Type': mimes[extname(path)]!, ...(content.gzip ? { Vary: 'Accept-Encoding' } : {}) });
+        res.writeHead(200, { ...cache, 'Content-Type': mimes[extname(path)]!, ...(content.gzip ? { Vary: 'Accept-Encoding' } : {}), 'Content-Length': content.raw.length });
         res.end(req.method === 'HEAD' ? undefined : content.raw);
       }
     } catch (error) {
@@ -2068,6 +2230,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       else res.end();
     }
   });
+  // Al empezar a escuchar se calienta la lectura de la meta (arranca el hilo lector): la primera visita no la encuentra en frío.
+  server.once('listening', () => { void refrescarMetaLigera(); });
   server.requestTimeout = 10_000;
   server.headersTimeout = 10_000;
   server.on('connection', (socket: Socket) => {
@@ -2252,6 +2416,26 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     }
   }, 1000);
   latido.unref();
+  // V33: la cabeza de la cinta llega por el socket (cada vez que cambia `t1`, la época o el estado) y no por un sondeo HTTP de la
+  // meta cada 2 s por visor. Una sola lectura ligera por tic, repartida a todos; un socket con un `state` en vuelo espera al siguiente.
+  const cabezaCinta = setInterval(() => {
+    if (stopped || !clients.size || !servicioCinta()) return;
+    void refrescarMetaLigera().then(meta => {
+      if (!meta || stopped) return;
+      const estado = servicioCinta()?.estado?.() ?? meta.estado;
+      const clave = `${meta.epoca}:${meta.t0}:${meta.t1}:${Math.round(meta.hz * 10)}:${estado}`;
+      let texto: string | undefined;
+      for (const [socket, client] of clients) {
+        if (socket.readyState !== WebSocket.OPEN || client.cabeza === clave) continue;
+        if ((client.flujo ? client.flujo.enVuelo : socket.bufferedAmount > 0) || saturado(socket)) continue;
+        texto ??= JSON.stringify({ type: 'cintaCabeza', epoca: meta.epoca, t0: meta.t0, t1: meta.t1, hz: meta.hz, estado } satisfies ServerMessage);
+        // Directo, sin `emitir`: no cuenta como el último envío del socket, así que el latido de aplicación sigue su ritmo de siempre.
+        // La cabeza solo se da por entregada si el envío no lanzó: si falla, el siguiente tic lo reintenta.
+        try { socket.send(texto, { compress: false }); client.cabeza = clave; } catch { /* socket cerrándose: el siguiente tic decide */ }
+      }
+    });
+  }, Math.max(50, options.tapeHeadMs ?? 2000));
+  cabezaCinta.unref();
   let cierre: Promise<void> | undefined;
   return {
     /** `world` es el mundo vivo, para `main.ts` al arrancar (antes de ningún paso), bancos y pruebas. Tras un
@@ -2295,7 +2479,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     setReproduccionManual(value: boolean | null) { reproduccionManual = value; normalizarReproduccion(); },
     close() {
       if (cierre) return cierre;
-      stopped = true; if (timer) clearTimeout(timer); if (inmediato) clearImmediate(inmediato); clearInterval(heartbeat); clearInterval(latido);
+      stopped = true; if (timer) clearTimeout(timer); if (inmediato) clearImmediate(inmediato); clearInterval(heartbeat); clearInterval(latido); clearInterval(cabezaCinta);
       for (const item of pending.values()) { item.promise.catch(() => undefined); item.reject(new HttpError(503, 'El servicio se está cerrando.')); }
       pending.clear();
       rejectWhispers(new HttpError(503, 'El servicio se está cerrando.'));

@@ -21,8 +21,8 @@
  *  - Lo grabado solo se sirve sin lagunas ni huecos: el reproductor las salta y lo avisa (`onMarca`).
  */
 import { DEMOGRAPHY_TICKS_PER_DAY } from '../shared/demography.js';
-import { CINTA, type Bifurcacion, type ChunkReq, type ChunkResp, type CintaMeta, type Laguna, type Marcador, type Nivel, type SeriePunto } from '../shared/cinta.js';
-import { applyClientTapeDelta, indexTiles, type TapeClientDelta } from '../shared/tape-delta.js';
+import { CAMARA_CINTA_MAX, CINTA, type Bifurcacion, type ChunkReq, type ChunkResp, type CintaMeta, type Laguna, type Marcador, type Nivel, type SeriePunto } from '../shared/cinta.js';
+import { applyClientTapeDelta, decodificarTeselasBase, indexTiles, type TapeClientDelta, type TilesColumnar } from '../shared/tape-delta.js';
 import type { Tile, Viewport, WorldView } from '../shared/types.js';
 
 /** Ticks de mundo por día (unidad: tick). */
@@ -47,12 +47,26 @@ export const DVR_LIMITS = {
   liveEdgeTicks: 60,
   /** En «Borde vivo» solo un hueco mayor que esto (ticks, o 2 bloques L0) merece un `jump()` con discontinuidad; si no, la cola se drena en orden. */
   bordeJumpTicks: 300,
-  /** Sondeo de `/api/cinta/meta` y fusión de cambios de cámara (ms). */
-  metaPollMs: 2000, viewportCoalesceMs: 200,
+  /** Respaldo lento del sondeo de `/api/cinta/meta` (la cabeza llega por WebSocket, `cintaCabeza`) y fusión de cambios de cámara (ms). */
+  metaPollMs: 15_000, viewportCoalesceMs: 200,
   /** Cada cuánto de reproducción se guarda el marcador (ms). */
   marcadorCadaMs: 5000,
-  /** Tamaño máximo de la ventana de cámara que se pide, en teselas. */
-  camaraMaxAncho: 96, camaraMaxAlto: 64,
+  /** Tamaño máximo de la ventana de cámara que se pide a la cinta, en teselas: `CAMARA_CINTA_MAX`, lo que admite `/api/cinta/chunk`
+   * (el mundo en vivo sigue en 96×64). */
+  camaraMaxAncho: CAMARA_CINTA_MAX.ancho, camaraMaxAlto: CAMARA_CINTA_MAX.alto, camaraMaxArea: CAMARA_CINTA_MAX.area,
+  /** Ventana de la escena de un enlace del archivo y ventana de respaldo si aún no hay cámara: la del mundo en vivo. */
+  escenaAncho: 96, escenaAlto: 64,
+  /** Teselas de margen por lado de la cámara de arranque (se alinea luego a múltiplos de 16). */
+  margenInicial: 16,
+  /** A partir de este tamaño la ventana es ancha y el trozo se acota para no chocar con el tope de respuesta (8 MB). */
+  ventanaAnchaAncho: 128, ventanaAnchaAlto: 96,
+  /** Fotogramas por trozo con una ventana ancha: 48 hasta `anchaMinArea`, 32 desde `anchaMaxArea`, lineal entre medias. */
+  anchaChunkMax: 48, anchaChunkMin: 32, anchaMinArea: 24_576, anchaMaxArea: 49_152,
+  /** V33: `n` cuenta desde la clave del bloque L0 (16 fotogramas); un trozo de reproducción nunca pide menos de 2 bloques,
+   * así un salto a mitad de bloque (hasta 15 fotogramas antes de `t`) siempre deja fotogramas útiles tras `t`. */
+  bloqueL0: 16, minChunkCount: 32,
+  /** Teselas del trozo en columnas (`fmt=col`): el mismo contenido en ≈ la mitad de bytes gzip. */
+  formatoTrozo: 'col',
 } as const;
 
 /**
@@ -83,6 +97,8 @@ export interface DvrFrameInfo {
   cambioDeNivel: boolean;
   /** Teselas que cambiaron respecto al fotograma emitido antes; ausente = fotograma completo (`frame.tiles`). */
   changedTiles?: Tile[];
+  /** V33: época de la cinta de este fotograma: sella `(epoca, tick)` en la caché de teselas y en el paisaje. */
+  epoca: number;
 }
 
 /** Lo que el cabezal cruza y merece una línea en la crónica o un aviso. */
@@ -140,6 +156,10 @@ export interface DvrPlayerOptions {
   abrirEnInicio?: boolean;
   escenaArchivo?: EscenaArchivo;
   viewportCoalesceMs?: number;
+  /** V33: meta ya conocida (sin serie) que viaja en el HTML: el arranque no la pide por HTTP. La meta completa llega después de pintar. */
+  metaInicial?: CintaMeta;
+  /** V33: cámara con la que se pide el primer trozo, antes de que el paisaje exista. Sin ella, una ventana de respaldo (nunca el mundo entero). */
+  viewportInicial?: Viewport;
 }
 
 export interface EscenaArchivo {
@@ -167,11 +187,60 @@ export function leerEscenaArchivo(query: URLSearchParams): EscenaArchivo | undef
 
 const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value));
 
-/** Enteros y tamaño acotado: la ventana de cámara que se pide a la cinta. */
+/** Enteros y tamaño acotado: la ventana de cámara que se pide a la cinta. Al acotar el tamaño se conserva el **centro** de la ventana pedida
+ * (no la esquina): una cámara enorme no se queda mirando un rincón. */
 export function normalizeViewport(viewport: Viewport): Viewport | null {
   if (![viewport.x, viewport.y, viewport.width, viewport.height].every(Number.isFinite)) return null;
-  const width = clamp(Math.ceil(viewport.width), 1, DVR_LIMITS.camaraMaxAncho), height = clamp(Math.ceil(viewport.height), 1, DVR_LIMITS.camaraMaxAlto);
-  return { x: clamp(Math.floor(viewport.x), -10_000_000, 10_000_000 - width), y: clamp(Math.floor(viewport.y), -10_000_000, 10_000_000 - height), width, height };
+  const rawW = Math.max(1, Math.ceil(viewport.width)), rawH = Math.max(1, Math.ceil(viewport.height));
+  const width = clamp(rawW, 1, DVR_LIMITS.camaraMaxAncho);
+  const height = Math.min(clamp(rawH, 1, DVR_LIMITS.camaraMaxAlto), Math.max(1, Math.floor(DVR_LIMITS.camaraMaxArea / width)));
+  const x = clamp(Math.floor(viewport.x + (rawW - width) / 2), -10_000_000, 10_000_000 - width);
+  const y = clamp(Math.floor(viewport.y + (rawH - height) / 2), -10_000_000, 10_000_000 - height);
+  return { x, y, width, height };
+}
+
+/** `fuera` cabe entera dentro de `dentro`. */
+function contiene(dentro: Viewport, fuera: Viewport): boolean {
+  return fuera.x >= dentro.x && fuera.y >= dentro.y && fuera.x + fuera.width <= dentro.x + dentro.width && fuera.y + fuera.height <= dentro.y + dentro.height;
+}
+
+/**
+ * Cámara de arranque, antes de que el paisaje exista: el encuadre de la pantalla (al zoom inicial del paisaje: 32 px por tesela, 24 en
+ * pantallas < 600 px) centrado en el foco, con 16 teselas de margen por lado y alineada a múltiplos de 16, nunca menor que la ventana
+ * que el paisaje acabará pidiendo (96×64) para que ese primer informe quepa dentro y no cueste otro viaje. Acotada a 320×240 y 65 536 teselas.
+ */
+export function ventanaInicialCinta(pantalla: { ancho: number; alto: number }, foco?: { x: number; y: number } | null, tilePx?: number): Viewport {
+  const tile = tilePx && tilePx > 0 ? tilePx : pantalla.ancho < 600 ? 24 : 32;
+  const visible = (px: number, minimo: number): number => Math.max(minimo, Number.isFinite(px) && px > 0 ? Math.ceil(px / tile) + 6 : minimo);
+  const centro = foco && Number.isFinite(foco.x) && Number.isFinite(foco.y) ? foco : { x: 0, y: 0 };
+  const eje = (c: number, necesario: number, tope: number): { origen: number; largo: number } => {
+    let mitad = Math.ceil(necesario / 2) + DVR_LIMITS.margenInicial;
+    for (;;) {
+      const origen = Math.floor((c - mitad) / 16) * 16, fin = Math.ceil((c + mitad) / 16) * 16;
+      if (fin - origen <= tope || mitad <= DVR_LIMITS.margenInicial) return { origen, largo: Math.min(fin - origen, tope) };
+      mitad -= 16;
+    }
+  };
+  let x = eje(centro.x, visible(pantalla.ancho, DVR_LIMITS.escenaAncho), DVR_LIMITS.camaraMaxAncho);
+  let y = eje(centro.y, visible(pantalla.alto, DVR_LIMITS.escenaAlto), DVR_LIMITS.camaraMaxAlto);
+  while (x.largo * y.largo > DVR_LIMITS.camaraMaxArea) { if (x.largo >= y.largo) x = { ...x, largo: x.largo - 16 }; else y = { ...y, largo: y.largo - 16 }; }
+  return normalizeViewport({ x: x.origen, y: y.origen, width: x.largo, height: y.largo }) ?? { x: -48, y: -32, width: DVR_LIMITS.escenaAncho, height: DVR_LIMITS.escenaAlto };
+}
+
+/**
+ * V33: cámara de arranque que ya cubre la primera ventana que pedirá el paisaje (`computeTapeRequestWindow` al zoom
+ * inicial y centrada en el foco), para que ese primer informe caiga dentro (`setViewport` no repide) y no cueste otro
+ * viaje. Si `inicial` ya la contiene, queda igual; si no, la envolvente alineada a 16 cuando cabe en `CAMARA_CINTA_MAX`;
+ * si tampoco cabe, exactamente la del paisaje (misma ventana = ningún refresco).
+ */
+export function ventanaArranqueQueCubre(inicial: Viewport, paisaje: Viewport): Viewport {
+  if (contiene(inicial, paisaje)) return inicial;
+  const x0 = Math.floor(Math.min(inicial.x, paisaje.x) / 16) * 16, y0 = Math.floor(Math.min(inicial.y, paisaje.y) / 16) * 16;
+  const x1 = Math.ceil(Math.max(inicial.x + inicial.width, paisaje.x + paisaje.width) / 16) * 16;
+  const y1 = Math.ceil(Math.max(inicial.y + inicial.height, paisaje.y + paisaje.height) / 16) * 16;
+  const w = x1 - x0, h = y1 - y0;
+  if (w <= DVR_LIMITS.camaraMaxAncho && h <= DVR_LIMITS.camaraMaxAlto && w * h <= DVR_LIMITS.camaraMaxArea) return { x: x0, y: y0, width: w, height: h };
+  return normalizeViewport(paisaje) ?? inicial;
 }
 
 function mismaVentana(a: Viewport | null, b: Viewport | null): boolean {
@@ -235,6 +304,8 @@ export class DvrPlayer {
   private viewportFotograma: Viewport | null = null;
   private cameraViews: { position: FramePosition; frame: WorldView }[] = [];
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Un único refresco de cámara tras un salto cuyo respaldo n = 1 falló con la cámara movida (se cancela con otro salto, otra cámara o `stop()`). */
+  private recuperaTimer: ReturnType<typeof setTimeout> | undefined;
   private metaTimer: ReturnType<typeof setInterval> | undefined;
   private generacion = 0;
   private peticion: { aborter: AbortController; viewport: Viewport | null; fija: boolean } | null = null;
@@ -263,8 +334,15 @@ export class DvrPlayer {
   private agotado: { cargado: number; presente: number } | null = null;
   private msReproduciendo = 0;
   private marcadorEnVuelo = false;
+  /** Meta del HTML sin consumir, y si falta traer la completa (con la serie) una vez pintado el primer fotograma. */
+  private metaInicial: CintaMeta | undefined;
+  private serieDiferida = false;
+  /** Cámara de arranque aún vigente: un informe del paisaje que cabe dentro de ella no cuesta otro viaje. */
+  private viewportInicial: Viewport | null = null;
+  /** Última cabeza de cinta recibida por WebSocket (`Date.now()`); con una reciente el sondeo HTTP de la meta se salta. */
+  private cabezaWsEn = 0;
 
-  constructor(private readonly options: DvrPlayerOptions) {}
+  constructor(private readonly options: DvrPlayerOptions) { this.metaInicial = options.metaInicial; }
 
   /* ---------------------------------------------------------------- */
   /* Estado derivado                                                  */
@@ -317,13 +395,21 @@ export class DvrPlayer {
   async start(): Promise<boolean> {
     this.stopTimers();
     const gen = this.generacion;
-    try { if (!await this.leerMeta(gen)) return false; }
+    try {
+      const inicial = this.metaInicial; this.metaInicial = undefined;
+      if (inicial && this.usarMetaInicial(inicial)) this.serieDiferida = true;
+      else if (!await this.leerMeta(gen)) return false;
+    }
     catch (error) { this.error = describe(error); this.notify(); return false; }
     if (!this.enabled) { this.notify(); return false; }
     const poll = this.options.metaPollMs ?? DVR_LIMITS.metaPollMs;
-    if (poll > 0) this.metaTimer = setInterval(() => void this.pollMeta(), poll);
-    if (this.hasFrames()) await this.arrancar();
-    else this.notify();
+    if (poll > 0) this.metaTimer = setInterval(() => { if (Date.now() - this.cabezaWsEn >= poll) void this.pollMeta(); }, poll);
+    if (this.hasFrames()) {
+      this.asegurarVentana();
+      await this.arrancar();
+    } else this.notify();
+    // La serie de 400 puntos (11 KB) no frena el primer fotograma: se trae cuando ya hay algo que ver.
+    if (this.serieDiferida) { this.serieDiferida = false; if (gen === this.generacion) void this.pollMeta(); }
     return true;
   }
 
@@ -334,6 +420,40 @@ export class DvrPlayer {
     this.metaLeida = this.metaPedida;
     this.frames = [];
     this.cameraViews = [];
+  }
+
+  /** Aplica la meta del HTML si describe una cinta con fotogramas; si no, el arranque pide la suya. */
+  private usarMetaInicial(meta: CintaMeta): boolean {
+    if (!meta || meta.version !== 3 || meta.estado === 'error' || !Array.isArray(meta.niveles) || !meta.niveles.length) return false;
+    this.metaPedida++; this.metaLeida = this.metaPedida;
+    this.applyMeta(meta);
+    return this.hasFrames();
+  }
+
+  /** La cámara de la primera petición: la que dio el paisaje si ya la hay; si no la de arranque, o una de respaldo. Nunca ninguna. */
+  private asegurarVentana(): void {
+    if (this.viewport) return;
+    this.viewport = normalizeViewport(this.options.viewportInicial ?? { x: -48, y: -32, width: DVR_LIMITS.escenaAncho, height: DVR_LIMITS.escenaAlto })
+      ?? { x: -48, y: -32, width: DVR_LIMITS.escenaAncho, height: DVR_LIMITS.escenaAlto };
+    this.viewportInicial = this.viewport;
+  }
+
+  /**
+   * La cabeza de la cinta llegó por el socket (`cintaCabeza`): se mueve el borde sin pedir la meta. Una época nueva, una cinta que
+   * rotó o una que aún no tenía fotogramas sí traen la meta entera (bifurcaciones, lagunas, niveles).
+   */
+  actualizarCabeza(cabeza: { epoca: number; t0: number; t1: number; hz: number; estado: CintaMeta['estado'] }): void {
+    if (!this.enabled || ![cabeza.epoca, cabeza.t0, cabeza.t1, cabeza.hz].every(Number.isFinite) || cabeza.epoca < this.epoca) return;
+    this.cabezaWsEn = Date.now();
+    const mismaEpoca = cabeza.epoca === this.epoca;
+    const cambioDeCinta = !mismaEpoca || cabeza.t0 !== this.minTick || !this.started && !this.hasFrames();
+    this.estado = cabeza.estado === 'error' ? 'error' : 'ok';
+    this.epoca = cabeza.epoca; this.minTick = cabeza.t0; this.simHz = cabeza.hz;
+    this.maxTick = mismaEpoca ? Math.max(this.maxTick, cabeza.t1) : cabeza.t1;
+    this.latestDay = Math.floor(this.maxTick / TICKS_POR_DIA) + 1;
+    if (cambioDeCinta) { void this.pollMeta(); return; }
+    this.prefetch();
+    this.notify();
   }
 
   /** Vuelve a leer `/api/cinta/meta`: refresca límites, serie, bifurcaciones y lagunas, y rellena el búfer si hace falta. */
@@ -644,7 +764,12 @@ export class DvrPlayer {
     const next = normalizeViewport(viewport);
     if (!next) return;
     if (mismaVentana(next, this.pendingViewport ?? this.viewport)) return;
+    // V33: lo que el paisaje pide por primera vez ya está dentro de la ventana de arranque (más ancha): no cuesta otro viaje.
+    if (this.viewportInicial && !this.pendingViewport && mismaVentana(this.viewport, this.viewportInicial)
+      && contiene(this.viewportInicial, next)) return;
+    this.viewportInicial = null;
     this.pendingViewport = next;
+    clearTimeout(this.recuperaTimer); this.recuperaTimer = undefined; // la cámara nueva se aplica por su propio debounce
     // Puede haber un fotograma aún sin emitir para una cámara intermedia. Conserva sólo la cola de la escena visible
     // y la de la última ventana solicitada, también durante los milisegundos de fusión de la cámara.
     this.frames = this.frames.filter(frame => mismaVentana(frame.viewport, this.viewportFotograma) || mismaVentana(frame.viewport, next));
@@ -797,8 +922,15 @@ export class DvrPlayer {
 
   private hasFrames(): boolean { return this.niveles.length > 0 && this.maxTick >= this.minTick; }
   private liveTick(): number { return this.options.abrirEnInicio ? this.maxTick : Math.max(this.minTick, this.maxTick - DVR_LIMITS.liveMargin); }
+  /** Fotogramas por trozo. Con una ventana ancha (> 128×96) cada fotograma pesa más: 48 a 32 según el área, para no rozar el tope de 8 MB;
+   * nunca menos de `minChunkCount` (2 bloques L0 de 16). */
   private chunkCount(): number {
-    return this.modoReloj === 'ritmo' && this.speed >= DVR_LIMITS.fastSpeed ? DVR_LIMITS.fastChunkCount : DVR_LIMITS.chunkCount;
+    const base = this.modoReloj === 'ritmo' && this.speed >= DVR_LIMITS.fastSpeed ? DVR_LIMITS.fastChunkCount : DVR_LIMITS.chunkCount;
+    const v = this.viewport;
+    if (!v || v.width <= DVR_LIMITS.ventanaAnchaAncho && v.height <= DVR_LIMITS.ventanaAnchaAlto) return Math.max(DVR_LIMITS.minChunkCount, base);
+    const { anchaChunkMax, anchaChunkMin, anchaMinArea, anchaMaxArea, minChunkCount } = DVR_LIMITS;
+    const t = clamp((v.width * v.height - anchaMinArea) / (anchaMaxArea - anchaMinArea), 0, 1);
+    return Math.max(minChunkCount, Math.min(base, Math.round(anchaChunkMax - t * (anchaChunkMax - anchaChunkMin))));
   }
   /** Colchón mínimo por delante antes de pedir más: ≥ 45 fotogramas y, a velocidad alta, ≈ 1,5 s de reproducción. */
   private prefetchThreshold(): number { return Math.max(DVR_LIMITS.prefetchBelow, Math.ceil(CINTA.fpsNormal * this.speed * 1.5)); }
@@ -806,6 +938,7 @@ export class DvrPlayer {
   private stopTimers(): void {
     clearInterval(this.metaTimer); this.metaTimer = undefined;
     clearTimeout(this.viewportTimer); this.viewportTimer = undefined;
+    clearTimeout(this.recuperaTimer); this.recuperaTimer = undefined;
   }
 
   private async leerMeta(gen?: number): Promise<boolean> {
@@ -908,7 +1041,7 @@ export class DvrPlayer {
     }
     const chain = entry.chain, delta = entry.delta;
     if (!chain?.frame || !delta) throw new Error('Delta de la cinta sin fotograma base.');
-    if ((delta.tilesPatch?.length || delta.removedTiles?.length) && !chain.tileIndex) chain.tileIndex = indexTiles(chain.frame.tiles);
+    if ((delta.tilesPatch?.length || delta.tilesPatchCol?.n || delta.removedTiles?.length) && !chain.tileIndex) chain.tileIndex = indexTiles(chain.frame.tiles);
     const { frame, changedTiles } = applyClientTapeDelta(chain.frame, delta, chain.tileIndex ?? undefined);
     chain.frame = frame; this.decodedDeltas++;
     return delta.removedTiles?.length ? { frame } : { frame, changedTiles };
@@ -938,7 +1071,7 @@ export class DvrPlayer {
     this.cameraViews = [{ frame, position: { tick, nivel, paso, epoca, viewport } },
       ...this.cameraViews.filter(view => !mismaVentana(view.position.viewport, viewport))].slice(0, MAX_CAMERA_VIEWS);
     const presente = !this.options.abrirEnInicio && this.epocaVista === null && entry.epoca === this.epoca && this.atLiveEdge;
-    this.options.onFrame(frame, { reason, presente, tickIntervalMs: this.tickIntervalMs, skipped, discontinuity, nivel: entry.nivel, paso: entry.paso, cambioDeNivel: cambio, ...(changedTiles ? { changedTiles } : {}) });
+    this.options.onFrame(frame, { reason, presente, tickIntervalMs: this.tickIntervalMs, skipped, discontinuity, nivel: entry.nivel, paso: entry.paso, cambioDeNivel: cambio, epoca: entry.epoca, ...(changedTiles ? { changedTiles } : {}) });
     this.notify();
   }
 
@@ -963,6 +1096,12 @@ export class DvrPlayer {
     this.peticion = null; this.cargando = null; this.loading = false;
   }
 
+  /** `x, y, w, h` de toda petición de trozo: la cámara pedida o, si aún no hay ninguna, la de arranque o la de respaldo. Jamás el mundo entero. */
+  private camaraDePeticion(v: Viewport | null): Pick<ChunkReq, 'x' | 'y' | 'w' | 'h'> {
+    if (!v) { this.asegurarVentana(); v = this.viewport; }
+    return v ? { x: v.x, y: v.y, w: v.width, h: v.height } : {};
+  }
+
   private async fetchChunk(t: number, n: number, gen: number,
     { v = this.viewport, fija = false }: {
       v?: Viewport | null; fija?: boolean;
@@ -980,7 +1119,7 @@ export class DvrPlayer {
     try {
       const chunk = await Promise.race([cancelada, this.options.fetchChunk({
         t, n, nivel: this.nivelPedido, ...(this.epocaVista !== null ? { epoca: this.epocaVista } : {}),
-        ...(v ? { x: v.x, y: v.y, w: v.width, h: v.height } : {}), signal: aborter.signal,
+        ...this.camaraDePeticion(v), formato: DVR_LIMITS.formatoTrozo, signal: aborter.signal,
       })]);
       return chunk && vigente() && this.epocaValida(chunk.epoca, chunk.t1) ? chunk : null;
     } catch (error) {
@@ -1003,7 +1142,11 @@ export class DvrPlayer {
     const chain: DeltaChain = { frame: null, tileIndex: null };
     const meta = { nivel: chunk.nivel, paso: chunk.paso, epoca: chunk.epoca, viewport };
     const entries: QueuedFrame[] = [];
-    if (chunk.baseFrame) entries.push({ tick: chunk.baseFrame.tick, full: chunk.baseFrame, chain, ...meta });
+    // V33: con `fmt=col` la base trae `tilesCol`; se decodifica aquí, una vez (las deltas `tilesPatchCol` las decodifica `applyClientTapeDelta`).
+    if (chunk.baseFrame) {
+      const full = decodificarTeselasBase(chunk.baseFrame as WorldView & { tilesCol?: TilesColumnar });
+      entries.push({ tick: full.tick, full, chain, ...meta });
+    }
     for (const delta of [...(chunk.deltas ?? [])].sort((a, b) => a.tick - b.tick)) entries.push({ tick: delta.tick, delta, chain, ...meta });
     for (const entry of entries) {
       if (!Number.isFinite(entry.tick) || (out.length && out[out.length - 1]!.tick === entry.tick)) continue;
@@ -1023,6 +1166,7 @@ export class DvrPlayer {
 
   private iniciarSalto(): number {
     const gen = ++this.generacion;
+    clearTimeout(this.recuperaTimer); this.recuperaTimer = undefined;
     this.cancelarTrozo();
     this.frames = []; this.jumping = true; this.loading = true; this.refreshPending = false;
     this.cameraViews = [];
@@ -1054,9 +1198,9 @@ export class DvrPlayer {
     const target = this.fueraDeLaguna(clamp(Math.floor(t), this.minTick, Math.max(this.minTick, this.maxTick)), direccion);
     this.secuenciaPasos++;
     const gen = this.iniciarSalto();
-    const { camaraMaxAncho, camaraMaxAlto } = DVR_LIMITS;
-    const ventanaEscena = escena ? normalizeViewport({ x: escena.x - camaraMaxAncho / 2, y: escena.y - camaraMaxAlto / 2,
-      width: camaraMaxAncho, height: camaraMaxAlto }) : null;
+    const { escenaAncho, escenaAlto } = DVR_LIMITS;
+    const ventanaEscena = escena ? normalizeViewport({ x: escena.x - escenaAncho / 2, y: escena.y - escenaAlto / 2,
+      width: escenaAncho, height: escenaAlto }) : null;
     const n = reason === 'start' && !alPresente && !this.options.abrirEnInicio ? 1 : this.chunkCount();
     let { chunk, viewport } = await this.fetchSalto(target, n, gen, ventanaEscena);
     if (gen !== this.generacion) return false; // otro salto lo reemplazó
@@ -1065,10 +1209,32 @@ export class DvrPlayer {
       ({ chunk, viewport } = await this.fetchSalto(this.maxTick, 1, gen, ventanaEscena));
       if (gen !== this.generacion) return false;
     }
+    // V33: con `fmt=col` y n > 1 el tramo arranca en el primer fotograma ≥ t (sin reenviar los anteriores). Si t cae entre dos
+    // fotogramas, el aterrizaje ≤ t se pide aparte (n = 1: el último fotograma ≤ t) y el tramo queda como cola.
+    let previo: QueuedFrame | undefined;
+    let colaVieja = false; // la cámara cambió durante el respaldo n = 1: el tramo `list` sigue recortado para la cámara anterior
+    let viewportAterrizaje = viewport; // la cámara del fotograma en que se cae (la del respaldo n = 1 si lo hubo)
+    let respaldoSinCamara = false; // el respaldo n = 1 falló y la cámara ya no es la del tramo: aterrizar pintaría la cámara vieja
+    if (chunk && n > 1 && !tramo && !alPresente && !ventanaEscena) {
+      const primero = chunk.baseFrame?.tick ?? chunk.deltas?.[0]?.tick;
+      if (primero !== undefined && primero > target) {
+        const exacto = await this.fetchSalto(target, 1, gen, ventanaEscena);
+        if (gen !== this.generacion) return false;
+        colaVieja = !mismaVentana(exacto.viewport, viewport);
+        const entrada = exacto.chunk && exacto.chunk.epoca === chunk.epoca && exacto.chunk.nivel === chunk.nivel
+          ? DvrPlayer.ordered(exacto.chunk, Number.NEGATIVE_INFINITY, exacto.viewport)[0] : undefined;
+        if (entrada && entrada.tick <= target) { previo = entrada; viewportAterrizaje = exacto.viewport; }
+        else respaldoSinCamara = !mismaVentana(viewport, this.pendingViewport ?? this.viewport);
+      }
+    }
     this.terminarSalto();
     if (!chunk) { this.notify(); return false; }
+    // V33: sin respaldo y con la cámara movida no se emite el fotograma ≥ t del tramo viejo (x anterior): se conserva el
+    // cabezal y la cámara vigente (pendiente o ya aplicada) lo repone después con `refresh()`/`prefetch()`.
+    if (respaldoSinCamara) { this.frames = []; this.notify(); this.programarRecuperacion(gen); return false; }
     this.applyChunkBounds(chunk); this.error = null;
     const list = DvrPlayer.ordered(chunk, Number.NEGATIVE_INFINITY, viewport);
+    if (previo && list.length) list.unshift(previo);
     if (!list.length) { // nada en ese punto (podado o fuera de lo grabado): se queda donde estaba
       if (reason === 'seek' || reason === 'step') this.options.onAviso?.('No hay cinta en ese punto.');
       this.notify(); return false;
@@ -1090,8 +1256,12 @@ export class DvrPlayer {
       this.viewport = viewport;
       this.escenaInicial = escena;
     }
-    this.frames = list.slice(aterriza + 1, aterriza + 1 + DVR_LIMITS.maxFrames);
+    // Con la cámara cambiada la cola no se conserva (tiene la ventana vieja): `prefetch()` la repide con la vigente.
+    this.frames = colaVieja ? [] : list.slice(aterriza + 1, aterriza + 1 + DVR_LIMITS.maxFrames);
     this.emit(frame!, reason, 0, 'salto', list[aterriza]!, undefined);
+    // Si la cámara pendiente ya es la del aterrizaje, se aplica ya (su fusión de 200 ms se cumplió durante el respaldo):
+    // con `pendingViewport` puesto `prefetch()` y `cargarMas()` no piden nada y el primer «siguiente» quedaría en vacío.
+    if (!escena && this.pendingViewport && mismaVentana(viewportAterrizaje, this.pendingViewport)) this.aplicarCamaraYa();
     this.msReproduciendo = 0;
     this.prefetch();
     return true;
@@ -1113,9 +1283,40 @@ export class DvrPlayer {
     this.emit(decoded.frame, 'step', 0, 'salto', entrada, undefined);
   }
 
+  /**
+   * El respaldo n = 1 del salto falló con la cámara ya movida y el cabezal se conservó con la cámara vieja en pantalla: pide
+   * UNA vez la cámara vigente en el tick conservado, tras el mismo debounce. Con `error` puesto (`fetchChunk` lo fija al fallar)
+   * `refresh()`, `prefetch()` y `cargarMas()` no piden nada más, y `refreshReintentos = 3` impide que `refresh()` se rearme:
+   * si el fallo es permanente termina en error sin bucle.
+   */
+  private programarRecuperacion(gen: number): void {
+    clearTimeout(this.recuperaTimer);
+    if (!this.enabled || !this.started || this.pendingViewport || this.currentTick < 0) return;
+    this.recuperaTimer = setTimeout(() => {
+      this.recuperaTimer = undefined;
+      if (gen !== this.generacion || !this.enabled || !this.started || this.jumping || this.pendingViewport) return;
+      this.refreshPending = !mismaVentana(this.viewport, this.viewportFotograma);
+      this.refreshReintentos = 3; // un solo intento
+      if (!this.refreshPending) return;
+      this.error = null; this.agotado = null;
+      void this.refresh();
+    }, this.options.viewportCoalesceMs ?? DVR_LIMITS.viewportCoalesceMs);
+  }
+
+  /** Adopta ya la cámara pendiente (cancela su fusión): a efectos de pedir trozos es la vigente. */
+  private aplicarCamaraYa(): void {
+    clearTimeout(this.viewportTimer); this.viewportTimer = undefined;
+    this.viewport = this.pendingViewport; this.pendingViewport = null;
+  }
+
   /** Paso adelante: el siguiente fotograma de la cola; con la cola vacía, lo pide. */
   private async adelantar(): Promise<void> {
     const gen = this.generacion;
+    // Un «siguiente» explícito no espera los 200 ms de fusión de la cámara: con la cola vacía la adopta y pide ya.
+    if (!this.frames.length && !this.jumping && this.pendingViewport) {
+      this.aplicarCamaraYa(); this.agotado = null;
+      if (this.peticion && !this.peticion.fija && !mismaVentana(this.peticion.viewport, this.viewport)) this.cancelarTrozo();
+    }
     if (!this.frames.length && !this.jumping) await this.cargarMas();
     if (gen !== this.generacion) return;
     const next = this.frames.shift();
@@ -1205,6 +1406,31 @@ function almacenDelNavegador(): AlmacenLocal | null {
 }
 
 /**
+ * V33 · Última cámara del paisaje en modo cinta, por perfil: `{ x, y, zoom }` (centro en teselas, px/tesela) y, si se
+ * conoce, la instancia del mundo. Al reanudar un marcador el paisaje arranca ahí en vez de centrarse en la persona `S`
+ * del fotograma histórico (que puede estar lejos del foco del presente y costaría una segunda descarga de cámara).
+ */
+export interface CamaraGuardada { x: number; y: number; zoom: number; instanceId?: string }
+const CLAVE_CAMARA = 'carta.cinta.camara';
+
+export function leerCamaraGuardada(perfil: string, almacen: AlmacenLocal | null = almacenDelNavegador()): CamaraGuardada | null {
+  try {
+    const crudo = almacen?.getItem(`${CLAVE_CAMARA}.${perfil}`);
+    const c = crudo ? JSON.parse(crudo) as Partial<CamaraGuardada> | null : null;
+    if (!c || typeof c !== 'object' || !Number.isFinite(c.x) || !Number.isFinite(c.y) || !Number.isFinite(c.zoom) || c.zoom! <= 0) return null;
+    return { x: c.x!, y: c.y!, zoom: c.zoom!, ...(typeof c.instanceId === 'string' && c.instanceId ? { instanceId: c.instanceId } : {}) };
+  } catch { return null; }
+}
+
+export function guardarCamara(perfil: string, camara: CamaraGuardada, almacen: AlmacenLocal | null = almacenDelNavegador()): void {
+  if (![camara.x, camara.y, camara.zoom].every(Number.isFinite) || camara.zoom <= 0) return;
+  try {
+    almacen?.setItem(`${CLAVE_CAMARA}.${perfil}`, JSON.stringify({ x: Math.round(camara.x * 100) / 100, y: Math.round(camara.y * 100) / 100,
+      zoom: Math.round(camara.zoom * 100) / 100, ...(camara.instanceId ? { instanceId: camara.instanceId } : {}) }));
+  } catch { /* sin almacén o lleno: la cámara no se recuerda */ }
+}
+
+/**
  * Perfil de navegador (UUID en `localStorage`) y su marcador: dónde se quedó mirando. El servidor guarda los 5 últimos;
  * el almacén local siempre se escribe y manda si el servidor no responde. Si la ruta no existe (404) no se vuelve a pedir.
  */
@@ -1215,6 +1441,9 @@ export class PerfilCinta {
   private readonly ahora: () => number;
   private id: string | null = null;
   private servidor = true;
+  private nuevo = false;
+  /** Marcadores que el servidor ya mandó dentro del HTML: sustituyen a la primera lectura por HTTP. */
+  private iniciales: Marcador[] | null = null;
 
   constructor(opciones: { red?: RedMarcadores; almacen?: AlmacenLocal | null; uuid?: () => string; ahora?: () => number } = {}) {
     this.red = opciones.red;
@@ -1228,11 +1457,17 @@ export class PerfilCinta {
     let id: string | null = null;
     try { id = this.almacen?.getItem(CLAVE_PERFIL) ?? null; } catch { id = null; }
     if (!id) {
-      id = this.uuid();
+      id = this.uuid(); this.nuevo = true;
       try { this.almacen?.setItem(CLAVE_PERFIL, id); } catch { /* sin almacén: el perfil dura lo que la página */ }
     }
     return this.id = id;
   }
+
+  /** `true` si este navegador acaba de estrenar el perfil: el servidor no puede tener nada suyo. */
+  get esNuevo(): boolean { void this.perfil; return this.nuevo; }
+
+  /** El servidor ya entregó los marcadores de este perfil (en el HTML): la primera lectura no sale a la red. */
+  fijarIniciales(marcadores: Marcador[]): void { this.iniciales = marcadores; }
 
   private locales(): Marcador[] {
     try {
@@ -1262,7 +1497,9 @@ export class PerfilCinta {
   /** El marcador más reciente entre el servidor y el almacén local, o `null` si no hay ninguno. */
   async ultimo(): Promise<Marcador | null> {
     const todos = this.locales();
-    if (this.red && this.servidor) {
+    const iniciales = this.iniciales; this.iniciales = null;
+    if (iniciales) todos.push(...iniciales.filter(esMarcador).filter(m => m.perfil === this.perfil));
+    else if (this.red && this.servidor) {
       try {
         const remotos = await this.red.leer(this.perfil);
         if (remotos === null) this.servidor = false;
@@ -1307,6 +1544,8 @@ export function consultaChunk(req: ChunkReq): string {
   const q = new URLSearchParams({ t: String(Math.floor(req.t)), n: String(Math.floor(req.n)), nivel: String(req.nivel ?? 'auto') });
   if (req.epoca !== undefined) q.set('epoca', String(req.epoca));
   for (const clave of ['x', 'y', 'w', 'h'] as const) { const v = req[clave]; if (v !== undefined) q.set(clave, String(v)); }
+  // Solo `col` viaja: sin `formato` (o con `json`) la consulta es la de siempre.
+  if (req.formato === 'col') q.set('fmt', 'col');
   return q.toString();
 }
 

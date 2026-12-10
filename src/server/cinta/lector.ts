@@ -1,13 +1,14 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { CINTA, type Bifurcacion, type ChunkReq, type ChunkResp, type CintaMeta, type Laguna, type Nivel, type SeriePunto } from '../../shared/cinta.js';
+import { CAMARA_CINTA_MAX, CINTA, type Bifurcacion, type ChunkReq, type ChunkResp, type CintaMeta, type Laguna, type Nivel, type SeriePunto } from '../../shared/cinta.js';
 import { applyClientTapeDelta, type TapeChunkEncoding, type TapeClientDelta, type TapeEntityPatch } from '../../shared/tape-delta.js';
 import type { TapeChunkResponse, TapeMetaResponse, TapeTimelinePoint } from '../../shared/tape.js';
+import { encodeTilesCol } from '../../shared/tape-tiles-col.js';
 import type { Tile, Viewport, WorldView } from '../../shared/types.js';
 import { phaseAt } from '../../world/mundo/crear.js';
 import { TICKS_PER_DAY } from '../../world/mundo/tipos.js';
-import { INDICE_CINTA, NIVELES, rutaSegmento, VERSION_CATALOGO } from './catalogo.js';
+import { filaVisible, INDICE_CINTA, linaje, NIVELES, rutaSegmento, teselasDormida, VERSION_CATALOGO, type EslabonLinaje } from './catalogo.js';
 import { clientDelta, indiceCoincide, leerIndiceBloque, leerLotesVisibles, leerMarcoJson, sectoresVisibles,
   type IndiceBloque, type LeerBytes, type LeerTesela, type LineasParte, type LotesDiferidos, type ParteDecodificada } from './formato.js';
 import { reducirTesela } from './reducir.js';
@@ -21,8 +22,17 @@ const CACHE_PARTES_ENTRADAS = 256;
  * fotograma ≥ t entra siempre, o el cliente no avanzaría. */
 export const TOPE_RESPUESTA = 8 * 1024 ** 2;
 const PUNTOS_SERIE = 400;
+/** V33 · Páginas dormidas ya decodificadas y reducidas a su nivel, reutilizables entre fotogramas y cámaras. */
+const CACHE_DORMIDAS_BYTES = 32 * 1024 ** 2;
+const LADO_PAGINA = 16;
 
-/** Pinta en el tick `t` lo que la cinta no grabó dentro de la cámara (terreno archivado o sin generar). */
+/** Lo que lanza una lectura cuyo cliente ya se fue (ver `LectoresCinta`): corta el tramo sin terminarlo. */
+export const abortoCinta = (): Error => Object.assign(new Error('La petición de la cinta se canceló.'), { name: 'AbortError' });
+
+/**
+ * Pinta en el tick `t` lo que la cinta no grabó dentro de la cámara y que tampoco duerme en `paginas_dormidas`: el
+ * terreno que nunca estuvo activo (V33: ya no hay archivo detrás; ver `crearGeneradorFondo`).
+ */
 export type Fondo = (x: number, y: number, t: number) => Tile | undefined;
 
 interface Bloque { segmento: number; epoca: number; nivel: Nivel; t0: number; t1: number; offset: number; bytes: number; fotogramas: number; crc: number }
@@ -35,7 +45,14 @@ interface Sitio { e: Epoca; nivel: Nivel; iv: Intervalo }
 interface Fotograma { vista: WorldView; teselas: Map<string, string>; delta?: TapeClientDelta; cambiadas?: Map<string, string> }
 /** `contados`: fotogramas ≥ `desde`; `ultimo` es -1 si el tramo salió vacío. */
 interface Tramo { base?: string; partes: string[]; t0: number; t1: number; ultimo: number; contados: number }
-interface OpcionesTramo { clave: boolean; n: number; hasta: number; camara?: Viewport; fondo?: Fondo; completos?: boolean; cachePartes?: boolean }
+interface OpcionesTramo {
+  clave: boolean; n: number; hasta: number; camara?: Viewport; fondo?: Fondo; completos?: boolean; cachePartes?: boolean;
+  /** V33: teselas en columnas (`tilesCol`, `tilesPatchCol`). */
+  col?: boolean;
+  /** V33: el cliente se fue; se comprueba en cada fotograma. */
+  cancelado?: () => boolean;
+}
+type FilaDormidaIndice = { epoca: number; t: number };
 interface ParteCacheada extends ParteDecodificada { segmento: number; coste: number }
 
 const PISTA_VACIA: Pista = { bloques: [], intervalos: [] };
@@ -134,6 +151,11 @@ function proyectar(vista: WorldView, camara?: Viewport): WorldView {
   return r;
 }
 
+/** Las teselas ya serializadas, en columnas. Parsear cuesta lo que hashear las cadenas: no hay caché que lo ahorre. */
+function columnas(filas: readonly string[]): string {
+  return JSON.stringify(encodeTilesCol(filas.map(f => JSON.parse(f) as Tile)));
+}
+
 /** JSON de un objeto con un campo más al final, ya serializado aparte (base y deltas se miden al serializarse). */
 function conCampos(sobre: object, extra: string): string {
   const json = JSON.stringify(sobre);
@@ -148,6 +170,16 @@ function ultimoHasta<T>(lista: readonly T[], t: number, valor: (v: T) => number)
     if (valor(lista[m]!) <= t) { r = m; lo = m + 1; } else hi = m - 1;
   }
   return r;
+}
+
+/** V33: la cámara de un tramo, si viene, dentro de `CAMARA_CINTA_MAX` (la misma cota que valida `app.ts`). */
+function validarCamaraCinta(req: ChunkReq): void {
+  if (req.x === undefined && req.y === undefined && req.w === undefined && req.h === undefined) return;
+  const { x, y, w, h } = req, { ancho, alto, area } = CAMARA_CINTA_MAX;
+  if (![x, y, w, h].every(v => Number.isSafeInteger(v))) throw new Error('Cámara de la cinta incompleta: x, y, w y h van juntas y enteras.');
+  if (w! < 1 || h! < 1 || w! > ancho || h! > alto || w! * h! > area) {
+    throw new Error(`Cámara de la cinta de ${w}×${h} fuera del máximo (${ancho}×${alto} y ${area} teselas).`);
+  }
 }
 
 /**
@@ -174,6 +206,13 @@ export class LectorCinta {
   private partesBytes = 0;
   /** Último fotograma antes de `fin` de un bloque que lo cruza, que solo se sabe decodificándolo. */
   private readonly bordes = new Map<string, number>();
+  /** V33 · Páginas dormidas: si la cinta tiene la tabla, los linajes por época, las filas por clave y las páginas
+   * decodificadas por nivel (LRU). Todo se olvida al recargar el catálogo. */
+  private hayDormidas = false;
+  private readonly linajes = new Map<number, EslabonLinaje[]>();
+  private readonly filasDormidas = new Map<string, FilaDormidaIndice[]>();
+  private readonly paginasDormidas = new Map<string, { filas: (string | undefined)[]; coste: number }>();
+  private paginasDormidasBytes = 0;
 
   constructor(readonly directorio: string, private readonly cacheBytes = CACHE_BYTES) {}
 
@@ -185,7 +224,13 @@ export class LectorCinta {
       this.cuarentena = [];
       this.cache.clear(); this.cacheUsado = 0; this.bordes.clear();
       this.partes.clear(); this.partesBytes = 0;
+      this.olvidarDormidas(); this.hayDormidas = false;
     }
+  }
+
+  private olvidarDormidas(): void {
+    this.linajes.clear(); this.filasDormidas.clear();
+    this.paginasDormidas.clear(); this.paginasDormidasBytes = 0;
   }
 
   /** Pone el índice al día. Falso mientras la cinta no tiene catálogo o es de otra instancia del mundo. */
@@ -254,6 +299,9 @@ export class LectorCinta {
     this.lagunasPoda = db.prepare('SELECT epoca,nivel,t0,t1 FROM lagunas_poda ORDER BY t1').all() as unknown as typeof this.lagunasPoda;
     this.bifurcaciones = db.prepare('SELECT epoca,desde,hasta,motivo FROM bifurcaciones ORDER BY epoca').all()
       .map(b => ({ ...b })) as unknown as Bifurcacion[];
+    // Una cinta anterior a V33 abierta en solo lectura no tiene la tabla: se lee como si no hubiera nada dormido.
+    this.hayDormidas = !!db.prepare("SELECT 1 FROM sqlite_master WHERE name='paginas_dormidas'").get();
+    this.olvidarDormidas();
     for (const [epoca, pistas] of this.indice) pistas.forEach((p, nivel) => { p.intervalos = this.intervalos(epoca, nivel as Nivel, p.bloques); });
   }
 
@@ -271,6 +319,67 @@ export class LectorCinta {
       else r.push({ i0: i, i1: i, t0: b.t0, t1: b.t1 });
     });
     return r;
+  }
+
+  /**
+   * V33 · La página dormida (cx, cy) tal como la ve la época `e` en el tick `t`, ya reducida a `nivel` y serializada
+   * por tesela (índice `ly * 16 + lx`): la fila visible más nueva del linaje (época mayor y después tick mayor). `null`
+   * si la página nunca durmió hasta `t` en esa historia. `memo` reúne las páginas de un mismo fotograma.
+   */
+  private paginaEn(e: Epoca, nivel: Nivel, cx: number, cy: number, t: number,
+    memo: Map<string, (string | undefined)[] | null>): (string | undefined)[] | null {
+    if (!this.hayDormidas || nivel > 2) return null;
+    const clave = `${cx},${cy}`;
+    let pagina = memo.get(clave);
+    if (pagina === undefined) {
+      pagina = this.paginaDormida(e, nivel, clave, t);
+      memo.set(clave, pagina);
+    }
+    return pagina;
+  }
+
+  private paginaDormida(e: Epoca, nivel: Nivel, clave: string, t: number): (string | undefined)[] | null {
+    const db = this.db!;
+    let cadena = this.linajes.get(e.id);
+    if (!cadena) this.linajes.set(e.id, cadena = linaje(this.epocas, e.id));
+    let filas = this.filasDormidas.get(clave);
+    if (!filas) {
+      filas = db.prepare('SELECT epoca,t FROM paginas_dormidas WHERE clave=? ORDER BY epoca DESC, t DESC').all(clave)
+        .map(f => ({ epoca: Number(f.epoca), t: Number(f.t) }));
+      this.filasDormidas.set(clave, filas);
+    }
+    const fila = filas.find(f => filaVisible(cadena, f.epoca, f.t, t));
+    if (!fila) return null;
+    const k = `${nivel}:${fila.epoca}:${clave}:${fila.t}`;
+    const guardada = this.paginasDormidas.get(k);
+    if (guardada) {
+      this.paginasDormidas.delete(k);
+      this.paginasDormidas.set(k, guardada);
+      return guardada.filas;
+    }
+    const cuerpo = db.prepare('SELECT cuerpo FROM paginas_dormidas WHERE epoca=? AND clave=? AND t=?')
+      .get(fila.epoca, clave, fila.t)?.cuerpo as Uint8Array | undefined;
+    if (!cuerpo) { this.filasDormidas.delete(clave); return null; }
+    const [cx, cy] = clave.split(',').map(Number) as [number, number];
+    const paginaFilas = new Array<string | undefined>(LADO_PAGINA * LADO_PAGINA);
+    let coste = 256;
+    for (const tesela of teselasDormida(cuerpo)) {
+      const lx = tesela.x - cx * LADO_PAGINA, ly = tesela.y - cy * LADO_PAGINA;
+      if (lx < 0 || ly < 0 || lx >= LADO_PAGINA || ly >= LADO_PAGINA) continue;
+      const i = ly * LADO_PAGINA + lx;
+      const reducida = reducirTesela(nivel, tesela);
+      if (!reducida) continue;
+      const json = JSON.stringify(reducida);
+      paginaFilas[i] = json;
+      coste += json.length * 2 + 32;
+    }
+    this.paginasDormidas.set(k, { filas: paginaFilas, coste });
+    this.paginasDormidasBytes += coste;
+    for (const [vieja, entrada] of this.paginasDormidas) {
+      if (this.paginasDormidasBytes <= CACHE_DORMIDAS_BYTES) break;
+      this.paginasDormidas.delete(vieja); this.paginasDormidasBytes -= entrada.coste;
+    }
+    return paginaFilas;
   }
 
   /** Un segmento podado o apartado entre la carga del índice y la lectura: se recarga el índice y se intenta otra vez. */
@@ -513,6 +622,7 @@ export class LectorCinta {
       const r: Tramo = { partes: [], t0: b.t0, t1: b.t0, ultimo: b.t0, contados: 0 };
       let bytes = 0;
       for (let i = 0; i < limite; i++) {
+        if (o.cancelado?.()) throw abortoCinta();
         const tick = indice.marcos[i]!.tick;
         if (tick >= o.hasta) break;
         const parte = json(i);
@@ -536,7 +646,7 @@ export class LectorCinta {
    * primer fotograma ≥ `desde` entra siempre: un bloque tiene 32 fotogramas y `n` llega a 120.
    */
   private tramo(e: Epoca, nivel: Nivel, i: number, j: number, desde: number, o: OpcionesTramo): Tramo {
-    if (o.clave && !o.camara && !o.completos) {
+    if (o.clave && !o.camara && !o.completos && !o.col) {
       const crudo = this.tramoCrudo(this.pista(e.id, nivel).bloques[i]!, desde, o);
       if (crudo) return crudo;
     }
@@ -545,9 +655,18 @@ export class LectorCinta {
     let previa: WorldView | undefined, teselasPrevias: Map<string, string> | undefined;
     const visibles = new Map<string, string>();
     for (const f of this.recorrer(e, nivel, i, j, o.hasta, o.camara, o.cachePartes, o.clave ? undefined : desde)) {
+      if (o.cancelado?.()) throw abortoCinta();
       const tick = f.vista.tick;
-      // Lo huérfano se pinta sobre el archivo que comparte con lo visible: el de su bifurcación.
+      // Lo que no está en el fotograma: la página dormida que ve esta época en este tick (también lo huérfano, que ve
+      // su propia historia) y, si nunca durmió, el terreno virgen generado.
+      const memo = new Map<string, (string | undefined)[] | null>();
+      let px = NaN, py = NaN, pagina: (string | undefined)[] | null = null;
       const fondo = (x: number, y: number): string | undefined => {
+        const cx = Math.floor(x / LADO_PAGINA), cy = Math.floor(y / LADO_PAGINA);
+        // La cámara se recorre por filas: la página cambia cada 16 teselas, no en cada una.
+        if (cx !== px || cy !== py) { px = cx; py = cy; pagina = this.paginaEn(e, nivel, cx, cy, tick, memo); }
+        const dormida = pagina?.[(y - cy * LADO_PAGINA) * LADO_PAGINA + x - cx * LADO_PAGINA];
+        if (dormida !== undefined) return dormida;
         const t = o.fondo?.(x, y, Math.min(tick, e.fin));
         return t && JSON.stringify(t);
       };
@@ -566,13 +685,16 @@ export class LectorCinta {
             if (!grabada && o.n === 1 && cam.width === 1 && cam.height === 1) base.teselasFondo = [k];
           }
         } else for (const t of f.teselas.values()) filas.push(t);
-        parte = conCampos(base, `"tiles":[${filas.join(',')}]`);
+        parte = conCampos(base, o.col ? `"tilesCol":${columnas(filas)}` : `"tiles":[${filas.join(',')}]`);
       } else if (!o.camara && f.delta) {
-        parte = f.cambiadas!.size ? conCampos(f.delta, `"tilesPatch":[${[...f.cambiadas!.values()].join(',')}]`) : JSON.stringify(f.delta);
+        const cambiadas = [...f.cambiadas!.values()];
+        parte = !cambiadas.length ? JSON.stringify(f.delta)
+          : conCampos(f.delta, o.col ? `"tilesPatchCol":${columnas(cambiadas)}` : `"tilesPatch":[${cambiadas.join(',')}]`);
       } else if (!o.camara) {
         const teselas = (m: Map<string, string>): Tile[] => [...m.values()].map(t => JSON.parse(t) as Tile);
-        parte = JSON.stringify(clientDelta({ ...previa, tiles: teselas(teselasPrevias!) },
-          { ...cabecera, tiles: teselas(f.teselas) }));
+        const delta = clientDelta({ ...previa, tiles: teselas(teselasPrevias!) }, { ...cabecera, tiles: teselas(f.teselas) });
+        if (o.col && delta.tilesPatch) { delta.tilesPatchCol = encodeTilesCol(delta.tilesPatch); delete delta.tilesPatch; }
+        parte = JSON.stringify(delta);
       } else {
         const delta = deltaRecortado(previa, cabecera, f.delta);
         const cambiadas: string[] = [], quitadas: string[] = [];
@@ -598,7 +720,8 @@ export class LectorCinta {
         }
         for (const k of quitadas) visibles.delete(k);
         if (quitadas.length) delta.removedTiles = quitadas;
-        parte = cambiadas.length ? conCampos(delta, `"tilesPatch":[${cambiadas.join(',')}]`) : JSON.stringify(delta);
+        parte = !cambiadas.length ? JSON.stringify(delta)
+          : conCampos(delta, o.col ? `"tilesPatchCol":${columnas(cambiadas)}` : `"tilesPatch":[${cambiadas.join(',')}]`);
       }
       const medida = Buffer.byteLength(parte);
       if (r.contados && bytes + medida > TOPE_RESPUESTA) break;
@@ -615,7 +738,7 @@ export class LectorCinta {
     return r;
   }
 
-  meta(rango: { t0?: number; t1?: number } = {}, estado: CintaMeta['estado'] = 'ok', topeBytes: number = CINTA.topeBytes,
+  meta(rango: { t0?: number; t1?: number; sinSerie?: boolean } = {}, estado: CintaMeta['estado'] = 'ok', topeBytes: number = CINTA.topeBytes,
     instancia?: string): CintaMeta {
     const vacia: CintaMeta = { version: 3, estado, epoca: 0, t0: 0, t1: 0, hz: 0, bytes: 0, topeBytes, niveles: [], bifurcaciones: [], lagunas: [], serie: [] };
     return this.reintentar(() => {
@@ -632,7 +755,8 @@ export class LectorCinta {
       }
       const ultima = this.epocas.at(-1);
       const t0 = Math.min(...niveles.map(n => n.t0), ultima?.t1 ?? 0), t1 = ultima?.t1 ?? 0;
-      const serie = this.serie(rango.t0 ?? t0, rango.t1 ?? t1, PUNTOS_SERIE);
+      // V33 · Quien solo quiere niveles y lagunas (sondeo del borde vivo) no paga la serie decimada.
+      const serie = rango.sinSerie ? [] : this.serie(rango.t0 ?? t0, rango.t1 ?? t1, PUNTOS_SERIE);
       return { ...vacia, epoca: ultima?.id ?? 0, t0, t1, hz: this.ultimoHz(), bytes, niveles,
         bifurcaciones: this.bifurcaciones, lagunas: [...this.lagunas, ...this.cuarentena]
           .map(({ t0, t1 }) => ({ t0, t1 })).sort((a, b) => a.t0 - b.t0), serie };
@@ -708,7 +832,9 @@ export class LectorCinta {
    * historia entera de esa época (también lo huérfano), que sigue siendo continua. El tramo termina donde empieza un
    * nivel más fino o donde el servido se acaba y otro sigue (`cambioDeNivelEn`).
    */
-  chunk(req: ChunkReq, fondo?: Fondo, instancia?: string): string {
+  chunk(req: ChunkReq, fondo?: Fondo, instancia?: string, cancelado?: () => boolean): string {
+    validarCamaraCinta(req);
+    const col = req.formato === 'col';
     return this.reintentar(() => {
       const n = Math.min(CINTA.maxFotogramas, Math.max(1, req.n));
       const auto = req.nivel === undefined || req.nivel === 'auto', niveles = auto ? NIVELES : [req.nivel as Nivel];
@@ -722,7 +848,8 @@ export class LectorCinta {
         const anterior = this.anterior(req.t, niveles, pedida);
         if (!anterior) return vacio(req.t, req.epoca ?? this.epocas[this.epocaEn(req.t)]!.id);
         const { e, nivel, i, tick, clave } = anterior;
-        const tramo = this.tramo(e, nivel, i, i, tick, { clave, n, hasta: tick + 1, camara, fondo: fondoDe(nivel, fondo), cachePartes: nivel === 0 });
+        const tramo = this.tramo(e, nivel, i, i, tick, { clave, n, hasta: tick + 1, camara, fondo: fondoDe(nivel, fondo),
+          cachePartes: nivel === 0, col, cancelado });
         const iv = this.intervaloEn(e, nivel, tick, todo)!;
         const cambio = this.cambioNivel(e, nivel, iv, tick, niveles, todo);
         return conCampos({ nivel, paso: CINTA.pasos[nivel], epoca: e.id, t0: tick, t1: tick,
@@ -738,7 +865,7 @@ export class LectorCinta {
         const cambio = this.cambioNivel(e, nivel, iv, desde, niveles, todo);
         const hasta = Math.min(fin, cambio), { bloques } = this.pista(e.id, nivel);
         const i = Math.max(iv.i0, ultimoHasta(bloques, desde, b => b.t0));
-        const tramo = this.tramo(e, nivel, i, iv.i1, desde, { clave: true, n, hasta, camara, fondo: fondoDe(nivel, fondo) });
+        const tramo = this.tramo(e, nivel, i, iv.i1, desde, { clave: !col, n, hasta, camara, fondo: fondoDe(nivel, fondo), col, cancelado });
         if (!tramo.contados) {
           if (hasta === Infinity || hasta <= t) return vacio(t, e.id);
           t = hasta;
@@ -776,7 +903,7 @@ export class LectorCinta {
 
   /** `GET /api/tape/chunk`: L0 visible desde el primer fotograma ≥ `fromTick`, sin cruzar una época, una laguna ni un hueco. */
   chunkAntiguo(fromTick: number, count: number, camara?: Viewport, encoding: TapeChunkEncoding = 'full', fondo?: Fondo,
-    instancia?: string): string {
+    instancia?: string, cancelado?: () => boolean): string {
     return this.reintentar(() => {
       const c = this.refrescar(instancia) ? this.cobertura(0) : undefined;
       // El intervalo de `ubicar` tiene un fotograma visible ≥ `fromTick` (o empieza después): el tramo nunca sale vacío.
@@ -786,7 +913,7 @@ export class LectorCinta {
         const { e, iv } = sitio, desde = Math.max(fromTick, iv.t0), { bloques } = this.pista(e.id, 0);
         let i = Math.max(iv.i0, ultimoHasta(bloques, desde, b => b.t0));
         if (bloques[i]!.t1 < desde) i++;
-        lleno = this.tramo(e, 0, i, iv.i1, desde, { clave: false, n: count, hasta: e.fin, camara, fondo, completos: encoding !== 'delta' });
+        lleno = this.tramo(e, 0, i, iv.i1, desde, { clave: false, n: count, hasta: e.fin, camara, fondo, completos: encoding !== 'delta', cancelado });
       }
       const sobre: Omit<TapeChunkResponse, 'frames' | 'baseFrame' | 'deltas'> = { fromTick: lleno?.t0 ?? fromTick,
         toTick: lleno?.t1 ?? fromTick, minTick: c?.t0 ?? 0, maxTick: c?.t1 ?? 0, simHz: c ? this.ultimoHz() : 0,

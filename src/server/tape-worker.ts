@@ -1,6 +1,7 @@
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { CINTA, type Apertura, type Corte, type Hito, type SeriePunto } from '../shared/cinta.js';
 import { CONTROL_ENLACE_BYTES, RANURA_F64, enlaceCinta, type DescriptorEnlace, type EnlaceCinta } from '../shared/fotograma.js';
+import type { PaginaDormida } from './cinta/catalogo.js';
 import { EscritorCinta, PASO_MAXIMO, type OpcionesEscritor } from './cinta/escritor.js';
 import { estadoVista, fotogramaAVista, leerFotograma, type EstadoVista } from './cinta/vista.js';
 import type { SucesosFotogramaDirectos } from '../world/motor/fotograma.js';
@@ -8,6 +9,11 @@ import type { SucesosFotogramaDirectos } from '../world/motor/fotograma.js';
 const CREDITOS_CORTES = 16;
 const FLUSH_MS = 1000;
 const SONDEO_RANURAS_MS = 2;
+/** V33 · Claves por lote de la siembra de páginas dormidas: entre lotes el hilo vuelve a leer fotogramas. */
+const LOTE_SIEMBRA = 64;
+
+/** Opciones del hilo: las del escritor y, para la siembra de páginas dormidas, el `world.sqlite` del mundo. */
+export type OpcionesHiloCinta = OpcionesEscritor & { mundo?: string };
 
 export function crearEnlaceCortes(): DescriptorEnlace {
   // En ola 1 el crédito corresponde a un Corte en vuelo por el puerto. M6 añade las ranuras binarias.
@@ -43,7 +49,7 @@ export type TapeWorkerMessage = TapeWorkerReply | TapeWorkerStatus;
 
 if (!isMainThread && workerData?.role === 'carta-tape') {
   const port = parentPort!;
-  const opciones = workerData.options as OpcionesEscritor;
+  const opciones = workerData.options as OpcionesHiloCinta;
   const enlace = enlaceCinta(workerData.descriptor as DescriptorEnlace);
   const cabeceras = enlace.ranuras.map(r => new Float64Array(r, 0, RANURA_F64.sucesosHasta + 1));
   const directos = enlace.sucesosDirectosBytes !== undefined;
@@ -59,6 +65,39 @@ if (!isMainThread && workerData?.role === 'carta-tape') {
   let ultimoAtraso = performance.now();
   let sondeo: NodeJS.Timeout | undefined;
   let desahogo: NodeJS.Immediate | undefined;
+  let siembra = 0;
+
+  /**
+   * V33 · Al abrir una época sobre un mundo ya corrido, lo que `world.sqlite` tiene dormido pasa a `paginas_dormidas`
+   * por lotes, sin frenar la lectura de fotogramas. Un fallo aquí no detiene la cinta: esas páginas caen al terreno
+   * generado, como antes de V33 caían las que el archivo había podado.
+   */
+  async function sembrar(actual: Apertura): Promise<void> {
+    const mundo = opciones.mundo;
+    if (!mundo) return;
+    const turno = ++siembra;
+    const vigente = () => turno === siembra && apertura === actual && !!escritor && !enlaceRoto && !cerrado;
+    try {
+      const { abrirArchivoDormidas } = await import('./cinta/fuente.js');
+      const abierta = vigente() ? escritor!.aperturaActual() : undefined;
+      const archivo = abierta && abrirArchivoDormidas(mundo);
+      if (!abierta || !archivo) return;
+      try {
+        let lote: PaginaDormida[][] = [];
+        for (const grupo of archivo.grupos(abierta.tMundo, abierta.desde)) {
+          lote.push(grupo);
+          if (lote.length < LOTE_SIEMBRA) continue;
+          if (!vigente()) return;
+          escritor!.sembrarDormidas(lote);
+          lote = [];
+          await new Promise(resolve => setImmediate(resolve));
+        }
+        if (lote.length && vigente()) escritor!.sembrarDormidas(lote);
+      } finally { archivo.cerrar(); }
+    } catch (error) {
+      console.warn(`La cinta no pudo sembrar las páginas dormidas del mundo: ${error instanceof Error ? error.message : error}.`);
+    }
+  }
 
   function fallar(error: unknown): void {
     if (enlaceRoto) return;
@@ -151,6 +190,7 @@ if (!isMainThread && workerData?.role === 'carta-tape') {
       if (cabeceras.length) Atomics.store(enlace.pedirCompleto, 0, 1);
       ultimoAtraso = performance.now();
       port.postMessage({ type: 'estado', estado: 'ok', epoca } satisfies TapeWorkerStatus);
+      void sembrar(apertura);
     } else if (message.type === 'corte') {
       if (cabeceras.length) throw new Error('Un enlace por ranuras no acepta cortes por el puerto.');
       ultimoAtraso = ajustarCadencia(enlace, leidos, performance.now(), ultimoAtraso);

@@ -5,18 +5,19 @@ import { mountMinimap, type MinimapController } from './minimap.js';
 import { SpatialSoundscape } from './soundscape.js';
 import { fetchJson, modoDeAjustes, validDirectory, validMap, validWhisperResult, validWhispers } from './ui-guards.js';
 import { renderMundoDeepStats } from './mundo-dashboard.js';
+import type { CintaMeta, Marcador } from '../shared/cinta.js';
 import type { WorldMapResponse, WorldDirectoryResponse, DivineWhisper, DivineWhisperIntent, DivineWhisperRequest } from '../shared/worldmap.js';
 import type { AnimalView, ChronicleEvent, Gesture, Order, PersonDetail, PersonView, TechnologyRecipe, Tile, Viewport, WorldView } from '../shared/types.js';
 import { validWorldInstanceId } from '../shared/world-instance.js';
 import { Connection, type ConnectionStatus } from './connection.js';
-import { Landscape, type Selection, type VinculoMapa } from './landscape.js';
+import { Landscape, MAX_ZOOM, computeTapeRequestWindow, type Selection, type VinculoMapa } from './landscape.js';
 import { footprintCells } from './structure-art.js';
 import { ClientTileCache } from './tile-cache.js';
 import { actions, phases, terrains, biomes, deathCauses, icon, esc, number, percentage } from './ui-catalog.js';
 import { aPaleta, rgbDeEntero } from './terrain-field.js';
 import { meter, deathHistory, animalSilhouette, blueprintCard, personBlueprint, structureCard, structureName, resourceQuantity, inheritedAndLearned, destinationLink, faunaFicha, materiaTeselaFicha, lotesFicha, lotesDeCelda, fichaMateriales, necesidadesPersona, necesidadesAnimal, lineaNivel, formulaDe, datoAusente } from './inspector-view.js';
 import { applyObserverOnly, OBSERVER_NOTE, worldShell } from './world-shell.js';
-import { DvrPlayer, PerfilCinta, crearRedCinta, leerEscenaArchivo, type DvrFrameInfo, type DvrState } from './dvr-player.js';
+import { DvrPlayer, PerfilCinta, crearRedCinta, guardarCamara, leerCamaraGuardada, leerEscenaArchivo, type CamaraGuardada, type DvrFrameInfo, type DvrState } from './dvr-player.js';
 import { DetalleCinta, personaDeDetalleExactoParaContexto, personaYaCompleta, sePuedePedir, type ContextoDetalle } from './detalle-cinta.js';
 import { mountDvrBar, type DvrBarController } from './dvr-bar.js';
 import { telemetryKpis, viewportCensusText, renderLifeTelemetry, renderLandTelemetry, renderCommunityTelemetry, renderPersonTelemetry, renderAnimalTelemetry, renderTileTelemetry, renderChemistryTelemetry, luzMundo, datosGrafo, grafoComunidades, histogramaTamanos, type GrafoDibujado, type HudNav } from './telemetry-hud.js';
@@ -73,11 +74,42 @@ let dvrRaf = 0;
 let tapeRetry: ReturnType<typeof setTimeout> | null = null;
 let tapeStartup: 'idle' | 'loading' | 'unavailable' = 'idle';
 let tapeViewport: Viewport | null = null;
+/** V33: perfil de cinta activo, la cámara con la que arrancó el paisaje y lo último que se guardó (sin repetir escrituras). */
+let perfilCinta: PerfilCinta | null = null;
+let camaraRestaurada: CamaraGuardada | null = null;
+/** El foco del presente con que arrancó la cinta (si el servidor lo dio): a dónde recentrar si la cámara guardada era de otro mundo. */
+let focoDeArranque: { x: number; y: number } | null = null;
+let ultimaCamaraGuardada = '';
+let ultimaCamaraEn = -Infinity;
+let camaraLista = false; // el paisaje ya se hidrató con un fotograma de la cinta: su cámara vale la pena recordarla
 let lastTapeHudAt = 0;
 /** V21: el servidor sólo deja observar (sin órdenes ni gestos): la UI de dirección e intervención no existe. */
 let observerOnly = false;
 let agencyEnabled = false;
 interface SessionFlags { tapeEnabled?: boolean; observerOnly?: boolean; archiveMode?: boolean; agencyEnabled?: boolean }
+/** V33: lo que el servidor deja en `<script type="application/json" id="atlas-bootstrap">` del HTML (sin script en línea: la CSP sigue en `script-src 'self'`). */
+interface Bootstrap { session: { authenticated: boolean } & SessionFlags; foco?: { x: number; y: number }; instanceId?: string; meta?: CintaMeta; marcadores?: Marcador[] }
+/** Se lee una vez, de forma síncrona, al arrancar: quita el viaje a `/api/session`. Algo ilegible = sin bootstrap (se pide como siempre). */
+function leerBootstrap(): Bootstrap | null {
+  const nodo = document.getElementById('atlas-bootstrap');
+  if (!nodo) return null;
+  nodo.remove();
+  try {
+    const dato = JSON.parse(nodo.textContent ?? '') as Partial<Bootstrap> | null;
+    const session = dato?.session;
+    if (!dato || !session || typeof session !== 'object' || typeof session.authenticated !== 'boolean') return null;
+    const foco = dato.foco && Number.isFinite(dato.foco.x) && Number.isFinite(dato.foco.y) ? { x: dato.foco.x, y: dato.foco.y } : undefined;
+    const instanceId = typeof dato.instanceId === 'string' && dato.instanceId ? dato.instanceId : undefined;
+    return { session, ...(foco ? { foco } : {}), ...(instanceId ? { instanceId } : {}), ...(dato.meta && typeof dato.meta === 'object' ? { meta: dato.meta } : {}),
+      ...(Array.isArray(dato.marcadores) ? { marcadores: dato.marcadores } : {}) };
+  } catch { return null; }
+}
+/** El bootstrap de esta visita, hasta que `startTape` lo toma (una sola vez: después de un login ya no vale). */
+let arranque: Bootstrap | null = null;
+/** El perfil de cinta viaja también en una cookie no sensible para que, desde la 2.ª visita, el HTML ya traiga sus marcadores. */
+function guardarCookiePerfil(id: string): void {
+  try { document.cookie = `atlas_perfil=${id}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`; } catch { /* Sin cookies: se piden por HTTP. */ }
+}
 let landscape: Landscape | null = null;
 /** La cámara conserva las teselas del tramo actual mientras espera una ventana nueva. */
 // V24: 640 trozos de 16×16 (≈ 164 k teselas): alejar al zoom mínimo (≈ 480×270 teselas a 1080p) cabe sin expulsar lo visible.
@@ -246,11 +278,12 @@ function enterWorld(flags: SessionFlags = {}): void {
   // El perfil de Ajustes decide el modo de dibujo (Ligero = observador); ya no hay otro conmutador que lo deje atrapado.
   graphicsSettings = startupSettings();
   const modo = modoDeAjustes(graphicsSettings); modoActual = modo;
-  if (!flags.archiveMode) connection = new Connection({ world: receiveWorld, status: value => { status = value; renderStatus(); }, pending: value => { pending = value; if (!value) landscape?.setPendingTarget(null); renderControls(); }, result: result => message(result.message, result.accepted), error: text => message(text, false), expired: () => loginScreen('La sesión terminó. Vuelve a entrar para ver la carta.'), recipe: (id, recipe) => { recipeDetails.set(id, recipe); statsSignature = ''; if (statsTab === 'technology' && !el('stats-drawer').hidden) renderStats(); }, persona: (id, persona) => { if (vistaGrabada()) return; personaDetails.set(id, { detail: persona, tick: world?.tick ?? 0 }); personaVivo.set(id, persona !== null); if (persona) recordarPersona(persona, world?.tick ?? 0); llegoPersona(id, persona); if (statsTab === 'communities') renderStats(); if (selected?.kind === 'person' && selected.id === id) { inspectorSignature = ''; renderInspector(); } } });
+  if (!flags.archiveMode) connection = new Connection({ world: receiveWorld, status: value => { status = value; renderStatus(); }, pending: value => { pending = value; if (!value) landscape?.setPendingTarget(null); renderControls(); }, result: result => message(result.message, result.accepted), error: text => message(text, false), expired: () => loginScreen('La sesión terminó. Vuelve a entrar para ver la carta.'), cintaCabeza: cabeza => { dvr?.actualizarCabeza(cabeza); }, recipe: (id, recipe) => { recipeDetails.set(id, recipe); statsSignature = ''; if (statsTab === 'technology' && !el('stats-drawer').hidden) renderStats(); }, persona: (id, persona) => { if (vistaGrabada()) return; personaDetails.set(id, { detail: persona, tick: world?.tick ?? 0 }); personaVivo.set(id, persona !== null); if (persona) recordarPersona(persona, world?.tick ?? 0); llegoPersona(id, persona); if (statsTab === 'communities') renderStats(); if (selected?.kind === 'person' && selected.id === id) { inspectorSignature = ''; renderInspector(); } } });
   landscape = new Landscape(el<HTMLCanvasElement>('landscape'), pick, viewport => {
     tapeViewport = viewport;
     connection?.setViewport(viewport);
     dvr?.setViewport(viewport);
+    recordarCamaraDeCinta();
   }, () => { following = false; renderControls(); }, { modo });
   landscape.setTileCache(tileCache);
   // T036(a): en observador el mundo llega cada 5 s (el servidor acota a 1000 ms) y el terreno se
@@ -284,6 +317,19 @@ function refrescarAmbitoTemporal(): void {
   renderInspector(); renderStatus();
 }
 
+/** V33: recuerda la cámara del paisaje en cinta, como mucho cada 2 s y solo si cambió (`ya`: al salir, sin esperar). Antes
+ * de que el primer fotograma hidrate el paisaje su cámara no es la del usuario y no se guarda. */
+function recordarCamaraDeCinta(ya = false): void {
+  if (!camaraLista || !perfilCinta || !dvr || !landscape || sessionFlags.archiveMode) return;
+  const ahora = performance.now();
+  if (!ya && ahora - ultimaCamaraEn < 2000) return;
+  ultimaCamaraEn = ahora;
+  const c = landscape.getCamera(), firma = `${c.x.toFixed(1)},${c.y.toFixed(1)},${c.zoom.toFixed(1)}`;
+  if (firma === ultimaCamaraGuardada) return;
+  ultimaCamaraGuardada = firma;
+  guardarCamara(perfilCinta.perfil, { ...c, ...(world?.instanceId ? { instanceId: world.instanceId } : {}) });
+}
+
 function receiveTapeFrame(frame: WorldView, info: DvrFrameInfo): void {
   const now = performance.now();
   const corte = info.discontinuity || info.reason === 'start';
@@ -296,17 +342,34 @@ function receiveTapeFrame(frame: WorldView, info: DvrFrameInfo): void {
   // V24: el paisaje también recibe `changedTiles`: solo rehornea los trozos de 8×8 que tocan esas teselas.
   const desplazamiento = info.reason === 'seek' || info.reason === 'step';
   if (info.reason === 'refresh') vistaRevision++;
+  // V33: el sello `(epoca, tick)` es el del fotograma del reproductor: el paisaje lo fija antes de ingerir (un cambio de
+  // época invalida lo horneado) y la caché de teselas lo recibe igual en bases y deltas.
+  const epoca = info.epoca;
+  landscape?.setDvrEpoch(epoca);
   if (world === null || corte || desplazamiento || info.reason === 'refresh' || now - lastTapeHudAt >= 160) {
     lastTapeHudAt = now;
-    receiveWorld(frame, tiles, info.changedTiles, corte);
+    receiveWorld(frame, tiles, info.changedTiles, corte, epoca);
   } else {
     recordarVistos(frame);
-    tileCache.ingest(tiles, frame.tick);
+    tileCache.ingest(tiles, frame.tick, epoca);
     world = frame;
     landscape?.update(frame, info.changedTiles);
     acumularCronica(frame.events);
   }
   if (info.presente) registrarVisitaPresente(frame);
+  if (!camaraLista) {
+    camaraLista = true;
+    // Otra instancia del mundo (sin `instanceId` en el HTML no se pudo saber antes): la cámara guardada apunta a un mapa que ya
+    // no es este y el recorte pedido con ella llegó vacío. Se recentra en el foco del presente, en S o en el origen; la cámara
+    // vieja no se vuelve a guardar con el `instanceId` nuevo (lo que se guarda es la que queda tras recentrar).
+    if (camaraRestaurada && frame.instanceId && camaraRestaurada.instanceId !== frame.instanceId) {
+      const s = frame.people.find(p => p.role === 'S');
+      const centro = focoDeArranque ? { x: focoDeArranque.x + 0.5, y: focoDeArranque.y + 0.5 } : s ? { x: s.x + 0.5, y: s.y + 0.5 } : { x: 0.5, y: 0.5 };
+      landscape?.recenter(centro.x, centro.y);
+    }
+    camaraRestaurada = null;
+  }
+  recordarCamaraDeCinta();
   refrescarDetalleCinta();
   if (desplazamiento && dvr && !dvr.tramo && dvr.modoReloj !== 'borde-vivo'
     && selected.kind === 'person' && selected.id === personaInspeccionada
@@ -332,7 +395,38 @@ function startTape(retryOnFailure = false): void {
       if (dvr === player) loginScreen('La sesión terminó. Vuelve a entrar para ver la carta.');
     },
   });
+  // V33: lo que el HTML ya trajo (meta ligera, marcadores del perfil, foco) evita viajes en serie antes del primer trozo.
+  const inicio = !archivo && arranque?.session === sessionFlags ? arranque : null; arranque = null;
+  const perfil = archivo ? null : new PerfilCinta({ red: red.marcadores });
+  if (perfil) {
+    guardarCookiePerfil(perfil.perfil);
+    if (inicio?.marcadores) perfil.fijarIniciales(inicio.marcadores);
+    else if (perfil.esNuevo) perfil.fijarIniciales([]); // perfil estrenado: el servidor no puede tener nada suyo
+  }
+  // V33: la cámara de arranque es EXACTAMENTE la ventana que el paisaje pedirá al hidratarse (`computeTapeRequestWindow`),
+  // para que su primer informe sea la misma y no cueste otro viaje. Esa cámara es la guardada del perfil o, si no hay, el
+  // foco del presente: el paisaje arranca en ella (`setInitialCamera`) en vez de centrarse en la persona `S` del primer
+  // fotograma. Al reanudar un marcador esa `S` histórica puede estar lejos del foco y centrarse en ella pediría otra
+  // cámara (y otra precarga); sin foco ni cámara guardada, el encuadre es el de siempre.
+  const lienzo = document.getElementById('landscape');
+  const pantalla = { ancho: lienzo?.clientWidth || window.innerWidth, alto: lienzo?.clientHeight || window.innerHeight };
+  let camaraGuardada = perfil ? leerCamaraGuardada(perfil.perfil) : null;
+  // Con la instancia del mundo en el HTML se sabe ya si la cámara guardada es de este mapa: si es de otro (o no dice de cuál), se
+  // ignora ANTES de calcular la ventana de arranque y se parte del foco del presente.
+  if (camaraGuardada && inicio?.instanceId && camaraGuardada.instanceId !== inicio.instanceId) camaraGuardada = null;
+  perfilCinta = perfil; camaraRestaurada = camaraGuardada; ultimaCamaraGuardada = ''; ultimaCamaraEn = -Infinity;
+  const focoInicial = inicio?.foco ?? null;
+  focoDeArranque = focoInicial;
+  const zoomBase = Math.max(graphicsSettings.minZoom, pantalla.ancho < 600 ? 24 : 32);
+  const camaraInicial = camaraGuardada ? { x: camaraGuardada.x, y: camaraGuardada.y, zoom: Math.min(MAX_ZOOM, Math.max(graphicsSettings.minZoom, camaraGuardada.zoom)) }
+    : { x: (focoInicial?.x ?? 0) + 0.5, y: (focoInicial?.y ?? 0) + 0.5, zoom: zoomBase };
+  // Siempre se le da al paisaje la cámara de la que sale la ventana de arranque (también sin foco ni cámara guardada): si no, se
+  // centraría en la S del primer fotograma y su primer informe sería otra ventana (otra descarga).
+  landscape?.setInitialCamera(camaraInicial);
+  const viewportInicial = computeTapeRequestWindow(camaraInicial.x, camaraInicial.y, pantalla.ancho, pantalla.alto, camaraInicial.zoom);
   const player: DvrPlayer = new DvrPlayer({
+    ...(inicio?.meta ? { metaInicial: inicio.meta } : {}),
+    viewportInicial,
     fetchMeta: async () => {
       const meta = await red.fetchMeta();
       if (dvr !== player) throw new Error('La vista de la cinta se cerró.');
@@ -340,7 +434,7 @@ function startTape(retryOnFailure = false): void {
     },
     fetchChunk: red.fetchChunk,
     ...(archivo ? { metaPollMs: 0, abrirEnInicio: true, escenaArchivo: leerEscenaArchivo(new URLSearchParams(location.search)) }
-      : { marcadores: new PerfilCinta({ red: red.marcadores }) }),
+      : { marcadores: perfil! }),
     onAviso: texto => { if (dvr === player) message(texto); },
     onMarca: marca => { if (dvr === player) message(marca.texto); },
     onFrame: (frame, info) => { if (dvr === player) receiveTapeFrame(frame, info); },
@@ -384,6 +478,7 @@ function startTape(retryOnFailure = false): void {
 
 function stopTape(): void {
   ambitoHistorico = false;
+  perfilCinta = null; camaraRestaurada = null; focoDeArranque = null; camaraLista = false; landscape?.setInitialCamera(null);
   if (tapeRetry !== null) clearTimeout(tapeRetry);
   tapeRetry = null;
   tapeStartup = 'idle';
@@ -392,6 +487,7 @@ function stopTape(): void {
   dvrResize?.disconnect(); dvrResize = null;
   dvr?.stop(); dvr = null; dvrBar?.destroy(); dvrBar = null;
   landscape?.setDvrMode(false);
+  landscape?.setDvrEpoch(0); // en vivo la caché sella con época 0
   document.getElementById('game')?.classList.remove('has-dvr');
   refrescarDetalleCinta();
 }
@@ -683,11 +779,12 @@ function startClientUi(): void {
   minimap = mountMinimap(el<HTMLCanvasElement>('minimap-canvas'), focusTile);
   if (!sessionFlags.archiveMode) {
     uiSession = new AbortController();
-    void refreshMap();
-    void refreshSalud();
-    void refreshMotor();
+    // V33: ni el mapa, ni la salud, ni el motor compiten con el primer trozo de la cinta: arrancan con el primer fotograma pintado
+    // (o a los 6 s, para que un mundo que no pinta siga mostrando su estado).
+    sondeosDeFondo = false;
+    uiTimers.push(setTimeout(iniciarSondeosDeFondo, 6000));
     uiTimers.push(setInterval(() => {
-      if (document.hidden) return;
+      if (document.hidden || !sondeosDeFondo) return;
       void refreshMap();
       void refreshSalud();
       if (!motorAbierto()) void refreshMotor();
@@ -719,6 +816,15 @@ function startClientUi(): void {
     } catch { /* La cámara visible manda; el minimapa y el sonido son accesorios. */ }
   };
   uiRaf = requestAnimationFrame(frame);
+}
+/** Los sondeos de fondo (`worldmap`, `salud`, `motor`) ya arrancaron. */
+let sondeosDeFondo = false;
+function iniciarSondeosDeFondo(): void {
+  if (sondeosDeFondo || !uiSession) return;
+  sondeosDeFondo = true;
+  void refreshMap();
+  void refreshSalud();
+  void refreshMotor();
 }
 function stopClientUi(): void {
   uiSession?.abort(); uiSession = null;
@@ -978,7 +1084,8 @@ function wireClientUi(): void {
 }
 
 
-function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.tiles, changedTiles?: readonly Tile[], corte = false): void {
+/** `epoca`: la del fotograma de la cinta (`DvrFrameInfo.epoca`); el mundo en vivo sella con 0. */
+function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.tiles, changedTiles?: readonly Tile[], corte = false, epoca = 0): void {
   if (!world || corte || next.tick < world.tick) cicloMateria = cicloVacio();
   if (corte || next.tick !== world?.tick || next.materia !== world.materia) anotarMateria(next);
   // T036(g): un procedimiento puede reformularse mientras el mundo avanza. La caché describe un
@@ -986,11 +1093,12 @@ function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.til
   // M3: la ficha a demanda ya no se borra en cada paso (ver PERSONA_REFRESCO); las definiciones de receta
   // son inmutables por id y nunca se invalidan por tick (T041).
   recordarVistos(next);
-  if (!corte || !world) tileCache.ingest(tilesToIngest, next.tick);
+  if (!corte || !world) tileCache.ingest(tilesToIngest, next.tick, epoca);
   const sNow = next.people.find(p => p.role === 'S'); if (sNow) landscape?.setHome({ x: sNow.x, y: sNow.y });
   const first = world === null;
   world = next;
   landscape?.update(next, changedTiles, corte);
+  if (first) requestAnimationFrame(iniciarSondeosDeFondo); // tras pintar el primer fotograma
   el('map-loading').hidden = true;
   el('world-day').textContent = `Día ${next.day}`;
   el('world-phase').textContent = `${phases[next.phase]}${next.weather === 'rain' ? ' · lluvia' : ''}`;
@@ -1512,11 +1620,11 @@ function renderStatsContent(tecnica: string | null): void {
 }
 document.addEventListener('keydown', tapeShortcut); // una sola vez: `wire()` corre en cada entrada al mundo
 window.addEventListener('pagehide', saveVisit);
-window.addEventListener('pagehide', () => { dvr?.setPaginaVisible(false); dvr?.guardarAlSalir(); });
+window.addEventListener('pagehide', () => { dvr?.setPaginaVisible(false); dvr?.guardarAlSalir(); recordarCamaraDeCinta(true); });
 document.addEventListener('visibilitychange', () => {
   dvr?.setPaginaVisible(!document.hidden);
   soundscape.setHidden(document.hidden);
-  if (document.hidden) saveVisit();
+  if (document.hidden) { saveVisit(); recordarCamaraDeCinta(true); }
   else if (uiSession) {
     void refreshMap();
     void refreshSalud();
@@ -1524,5 +1632,17 @@ document.addEventListener('visibilitychange', () => {
     if (!el('whisper-drawer').hidden) void refreshWhispers();
   }
 });
-async function boot(): Promise<void> { root.innerHTML = '<main class="boot-screen"><span>✧</span><p>Abriendo la carta…</p></main>'; try { const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(10_000) }); const session = await response.json() as { authenticated: boolean } & SessionFlags; if (response.ok && session.authenticated) enterWorld(session); else loginScreen(); } catch { loginScreen('No hay conexión con el servidor. Puedes volver a intentar.'); } }
+async function boot(): Promise<void> {
+  arranque = leerBootstrap();
+  if (arranque) { // sin viaje a `/api/session`: el HTML ya la trae
+    if (arranque.session.authenticated) enterWorld(arranque.session); else { arranque = null; loginScreen(); }
+    return;
+  }
+  root.innerHTML = '<main class="boot-screen"><span>✧</span><p>Abriendo la carta…</p></main>';
+  try {
+    const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+    const session = await response.json() as { authenticated: boolean } & SessionFlags;
+    if (response.ok && session.authenticated) enterWorld(session); else loginScreen();
+  } catch { loginScreen('No hay conexión con el servidor. Puedes volver a intentar.'); }
+}
 void boot();

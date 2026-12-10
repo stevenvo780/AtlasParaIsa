@@ -21,7 +21,7 @@ import { marcarTesela } from '../soa/barrera-percepcion.js';
 import { ley } from '../params.js';
 import { ctxMateriaDe, ctxSi, refDeOrganismo, type CtxLeyMateria } from '../motor/acceso.js';
 import { REF_NULA, slotDe } from '../motor/contratos.js';
-import { extraerEscalar, lotesDeCelda, refrescarCeldaMaterial, rocaDe, sustanciasDe, type LotesCelda } from '../materia/ley-mundo.js';
+import { extraerEscalar, hojasDeCeldaMaterial, lotesDeCelda, refrescarCeldaMaterial, rocaDe, sustanciasDe, type LotesCelda } from '../materia/ley-mundo.js';
 import {
   MASA_ADULTA_HUMANA, aguaParaTejido, apetitoDeTejido, beber, beberEnCelda, cargaKg, comerEnCelda,
   energiaAlimento, evaluadorAlimento, hambreDeTejido, ingerirSelecto, masaDe, pagar, soltar, trasladarAlimento, type EvaluarAlimento,
@@ -320,9 +320,10 @@ export function forrajearACuestas(world: World, person: Person, cuerpo: Cuerpo, 
   const vida = lotesDeCelda(c, celda, lotesCelda).vida;
   if (vida < 0) return false;
   const lote = c.materia.nuevo(Rol.Objeto, -1, 0);
+  const hojasAntes = hojasDeCeldaMaterial(c, celda, vida);
   const kg = trasladarAlimento(c, cuerpo, vida, lote, FORRAJEO_KG * escalaBocado(c, cuerpo));
   if (!(kg > 0)) { if (c.materia.calor(lote) === 0) c.materia.liberar(lote); else soltar(c, lote, celda); return false; }
-  refrescarCeldaMaterial(c, celda);
+  refrescarCeldaMaterial(c, celda, hojasAntes);
   (person.carga ??= []).push(lote);
   if (ley(world, 'obra') && person.hunger < 0.5) guardarEnObra(c, person, 'comida', lote, kg);
   contar(world, TOTAL_FORRAJEO_KG, kg);
@@ -340,10 +341,12 @@ export function recogerACuestas(world: World, person: Person, cuerpo: Cuerpo, ti
     const util = utilPortatil(c, person, material === 'wood' ? 'corte' : 'abrasion');
     const kg = KG_POR_UNIDAD_MATERIAL * (1 + (util?.potencia ?? 0)) * escalaBocado(c, cuerpo);
     let lote: LoteRef = REF_NULA;
+    let hojasAntes: number | undefined;
     if (material === 'stone') lote = rocaDe(c, celda, kg, 'carga');
     else {
       const vida = lotesDeCelda(c, celda, lotesCelda).vida;
       if (vida >= 0) {
+        hojasAntes = hojasDeCeldaMaterial(c, celda, vida);
         lote = c.materia.nuevo(Rol.Objeto, -1, 0);
         const cuantos = Math.ceil(kg / (c.quimica.sustancia(S.madera).masa * MG_A_KG));
         if (!(c.materia.moverParte(vida, lote, { parte: Parte.Exacta, esp: S.madera, cuantos, kappa: null }) > 0)) {
@@ -358,7 +361,7 @@ export function recogerACuestas(world: World, person: Person, cuerpo: Cuerpo, ti
     count(world, material === 'wood' ? 'woodGathered' : 'stoneGathered', masa / KG_POR_UNIDAD_MATERIAL);
     if (util) desgastarUtil(c, person, util, TRABAJO_J_TICK);
     vistaMateriales(c, person);
-    if (material === 'wood') refrescarCeldaMaterial(c, celda);
+    if (material === 'wood') refrescarCeldaMaterial(c, celda, hojasAntes);
     marcarTesela(tile);
     return true;
   }

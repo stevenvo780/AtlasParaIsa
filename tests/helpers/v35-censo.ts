@@ -80,20 +80,12 @@ test('V35 P6: el escritor WAL avanza el censo sin volver a leer los chunks antig
     insertar.run(chunk.key, tick, body, createHash('sha256').update(body).digest('hex'));
   };
   const version = () => Number(store.db.prepare('PRAGMA data_version').get()!.data_version);
-  const censo = store.context.censoFaunaArchivada!, n = 420;
+  const censo = store.context.censoFaunaArchivada!, n = 429;
   escritor.exec('BEGIN');
   archivar(500, 0, 2);
-  for (let i = 1; i < n; i++) archivar(500 + i, 100 + i, 1);
+  for (let i = 1; i < n; i++) archivar(500 + i, 519, 1);
   escritor.exec('COMMIT');
-  assert.deepEqual([censo(519).total, censo(519).porChunk.size], [421, 420]);
-  const sello = version();
-  escritor.exec('BEGIN');
-  archivar(919, 519, 2);
-  archivar(501, 600, 0);
-  archivar(920, 601, 3);
-  archivar(920, 602, 4);
-  escritor.exec('COMMIT');
-  assert.notEqual(version(), sello);
+  assert.deepEqual([censo(519).total, censo(519).porChunk.size], [430, 429]);
 
   const parse = JSON.parse, vistos: string[] = [];
   t.mock.method(JSON, 'parse', (body: string) => {
@@ -101,11 +93,30 @@ test('V35 P6: el escritor WAL avanza el censo sin volver a leer los chunks antig
     if (resultado?.tileEncoding) vistos.push(resultado.key);
     return resultado;
   });
+  const sello = version();
+  escritor.exec("INSERT INTO events VALUES ('ajeno',519,'{}')");
+  assert.notEqual(version(), sello);
+  assert.equal(censo(519).total, 430);
+  assert.deepEqual(vistos, [], 'un commit sin chunks decodifica 0 de las 428 filas del tick frontera');
+  t.diagnostic('Commit ajeno en events: 0 de 428 filas frontera decodificadas.');
+
+  escritor.exec('BEGIN');
+  archivar(929, 519, 2);
+  archivar(502, 519, 3);
+  escritor.exec('COMMIT');
+  assert.equal(censo(519).total, 434);
+  assert.deepEqual(vistos.splice(0).sort(), ['502,0', '929,0']);
+
+  escritor.exec('BEGIN');
+  archivar(501, 600, 0);
+  archivar(930, 601, 3);
+  archivar(930, 602, 4);
+  escritor.exec('COMMIT');
   const ahora = censo(602);
-  assert.deepEqual(vistos.sort(), ['501,0', '919,0', '920,0']);
-  assert.equal(ahora.total, 425);
-  assert.equal(ahora.porChunk.get('919,0'), 2);
-  assert.equal(ahora.porChunk.get('920,0'), 4);
+  assert.deepEqual(vistos.sort(), ['501,0', '930,0']);
+  assert.equal(ahora.total, 437);
+  assert.equal(ahora.porChunk.get('929,0'), 2);
+  assert.equal(ahora.porChunk.get('930,0'), 4);
   assert.equal(ahora.porChunk.has('501,0'), false);
   for (let i = 0; i < 5; i++) {
     vistos.length = 0;
@@ -117,23 +128,23 @@ test('V35 P6: el escritor WAL avanza el censo sin volver a leer los chunks antig
 
   // El COMMIT concurrente entre el sello y max(tick) se verá en la lectura siguiente.
   escritor.exec('BEGIN');
-  archivar(921, 603, 1);
+  archivar(931, 603, 1);
   escritor.exec('COMMIT');
   const preparar = store.db.prepare.bind(store.db);
   let intercalado = false;
   t.mock.method(store.db, 'prepare', (sql: string) => {
     if (!intercalado && sql.includes('SELECT max(tick)')) {
       intercalado = true;
-      archivar(922, 604, 2);
+      archivar(932, 604, 2);
     }
     return preparar(sql);
   });
-  assert.equal(censo(604).total, 426);
+  assert.equal(censo(604).total, 438);
   assert.ok(intercalado);
-  assert.equal(censo(604).total, 428);
+  assert.equal(censo(604).total, 440);
 
   escritor.exec('DELETE FROM chunks WHERE tick > 519');
-  assert.equal(censo(604).total, 422);
+  assert.equal(censo(604).total, 434);
   escritor.exec("UPDATE chunks SET digest='mal' WHERE key='500,0'");
   assert.equal(censo(0).total, 2);
   assert.throws(() => store.loadChunk('500,0'), /checksum/);

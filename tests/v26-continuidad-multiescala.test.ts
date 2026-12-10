@@ -11,7 +11,7 @@ import { codificarCheckpoint } from '../src/world/materia/checkpoint.js';
 import { luzDormida, ventanasDormidas } from '../src/world/materia/continuidad-dormida.js';
 import { funcionVitalFauna, lotesDe } from '../src/world/materia/cuerpo.js';
 import {
-  diagnosticoContinuidadDormida, encender, fuegoEn, leyMundo, refrescarCeldaMaterial, sustanciasDe,
+  diagnosticoContinuidadDormida, encender, fuegoEn, hojasDeCeldaMaterial, leyMundo, refrescarCeldaMaterial, sustanciasDe,
 } from '../src/world/materia/ley-mundo.js';
 import { luzDe, MundoMaterial, totalesVacios } from '../src/world/materia/mundo.js';
 import { crearServicioQuimico } from '../src/world/materia/servicio.js';
@@ -116,7 +116,7 @@ async function reanimar(t: TestContext, hilos: number, dias: number, verificarRe
       const tesela = ctx.mundo.tiles.find(t => t.x === SITIO.x && t.y === SITIO.y)!;
       despierta = vista(tesela);
       // Verifica la vista antes de que eco tenga oportunidad de refrescarla.
-      refrescarCeldaMaterial(c, celda);
+      refrescarCeldaMaterial(c, celda, hojasDeCeldaMaterial(c, celda));
       assert.deepEqual(vista(tesela), despierta);
       const animal = ctx.mundo.animals.find(a => a.id === liebre.id);
       assert.equal(animal?.age, guardada.age);

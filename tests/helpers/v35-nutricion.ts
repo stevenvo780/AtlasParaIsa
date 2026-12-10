@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { escalon } from '../../src/shared/interruptores.js';
-import { BOCADO_KG, ETA, EXPONENTE_BOCADO, G_SINTESIS, T_CUERPO } from '../../src/shared/naturaleza.js';
+import { BOCADO_KG, ETA, EXPONENTE_BOCADO, G_SINTESIS, T_CUERPO, TRANSITO_TICKS, UNIDAD_HUMANA } from '../../src/shared/naturaleza.js';
 import { choose } from '../../src/world/decision/personas.js';
 import { comerDeCarga } from '../../src/world/actuar/recursos.js';
 import { createWorld, stepWorld } from '../../src/world/index.js';
@@ -61,6 +61,29 @@ test('V35 P4: una ración adulta de 0,1 kg conserva los julios de la carne', t =
   assert.equal(provecho(c, p, S.CaHPO4, cria), 0);
   exacto();
   t.diagnostic(`${ingerido} J ingeridos, ${previsto} J previstos y 0 cuantos de CaHPO₄`);
+});
+
+test('V35 P4: una cría con fósforo suficiente en el tubo conserva todos los julios del bocado', t => {
+  const { m, c, exacto } = cajaNutricion(t, T_CUERPO, 1), S = m.S, p = plantillaHumana(c), a = c.materia;
+  const cria = fundarCuerpo(c, p.id, 10, 1, 1);
+  const unidades = a.cuantos(cria.tejido, S.orgP) / UNIDAD_HUMANA.orgP;
+  const demanda = Math.floor(unidades * G_SINTESIS * TRANSITO_TICKS) * UNIDAD_HUMANA.orgP;
+  a.fuente(cria.digestivo, Float64Array.of(S.orgP, demanda - 1), c.libro);
+  assert.equal(provecho(c, p, S.CaHPO4, cria), 1);
+  a.fuente(cria.digestivo, Float64Array.of(S.CaHPO4, 1), c.libro);
+  assert.equal(provecho(c, p, S.CaHPO4, cria), 0);
+
+  const tejido = { H2O: 25_000_000, CH2: 5_000_000, proteina: 5_000_000 };
+  const carne = m.lote({ ...tejido, CaHPO4: 500_000 }, T_CUERPO, Rol.Cadaver);
+  const control = m.lote(tejido, T_CUERPO, Rol.Cadaver);
+  assert.equal(energiaAlimento(c, cria, carne, 0.1), energiaAlimento(c, cria, control, 0.1));
+  ingerirSelecto(c, cria, carne, 0.1);
+  assert.equal(a.cuantos(cria.digestivo, S.CaHPO4), 1, '0 cuantos extra en el bocado');
+  const julios = [S.CH2, S.proteina].reduce((j, id) =>
+    j + a.cuantos(cria.digestivo, id) * c.quimica.sustancia(id).prop.qOxidacion, 0);
+  assert.equal(julios, 1_982_988);
+  exacto();
+  t.diagnostic(`Demanda ${demanda}: ${demanda - 1} orgP + 1 CaHPO₄, 0 CaHPO₄ extra y ${julios} J en 0,1 kg.`);
 });
 
 test('V35 P4: la carne con CaHPO₄ permite madurar y gestar a 298 K con 21 % de O₂', t => {

@@ -1890,8 +1890,18 @@ export class MundoMaterial {
   }
 
   private restarHojas(i: number, n: number): void {
+    this.ajustarCobertura(i, -n);
+  }
+
+  hojasEn(i: number): number {
+    return this.unidades(i, this.u).hoja;
+  }
+
+  /** Ajuste por el cambio de unidades foliares de una sola celda, con el mismo cociente que el barrido. */
+  ajustarCobertura(i: number, diferencia: number): void {
+    if (diferencia === 0) return;
     const p = this.paginaDe(i), celdas = this.fin[p]! - this.inicio[p]!, escala = this.params.escalas.vegetacion;
-    const hojas = Math.round(this.cobertura[p]! * escala * celdas) - n;
+    const hojas = Math.round(this.cobertura[p]! * escala * celdas) + diferencia;
     this.cobertura[p] = hojas / celdas / escala;
     if (this.coberturaPrevia) this.coberturaPrevia[p] = this.cobertura[p]!;
   }

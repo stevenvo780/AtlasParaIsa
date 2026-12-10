@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';
@@ -37,7 +38,7 @@ const clave = (t: Pick<Tile, 'x' | 'y'>): string => `${t.x},${t.y}`;
 const porCoordenada = (a: Tile, b: Tile) => a.y - b.y || a.x - b.x;
 
 function directorio(t: TestContext): string {
-  const raiz = '/tmp/atlas-v33-cinta';
+  const raiz = join(tmpdir(), 'atlas-v33-cinta');
   mkdirSync(raiz, { recursive: true });
   const dir = mkdtempSync(join(raiz, 'dormidas-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -184,11 +185,16 @@ test('V1 motor: un mundo real con world.sqlite podado a una versión se lee ente
       const db = new DatabaseSync(join(dir, 'cinta', INDICE_CINTA), { readOnly: true });
       try { return Number(db.prepare('SELECT count(*) AS n FROM paginas_dormidas').get()!.n); } finally { db.close(); }
     };
-    for (; ticks < 1200 && (ticks < 420 || dormidas() < 2); ticks++) {
+    const hayArchivo = store.db.prepare('SELECT 1 FROM chunks LIMIT 1');
+    const tope = 2400;
+    for (; ticks < tope;) {
       app.stepOnce();
+      ticks++;
       if (ticks % 50 === 0) await app.flushTape();
+      if (ticks >= 420 && hayArchivo.get() && dormidas() >= 2) break;
     }
     await app.flushTape();
+    assert.ok(hayArchivo.get(), `world.sqlite sigue sin chunks archivados tras ${ticks} ticks (tope: ${tope})`);
   } finally { await app.close(); store.close(); }
 
   const db = new DatabaseSync(ruta, { readOnly: true });

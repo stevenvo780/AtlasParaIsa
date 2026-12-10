@@ -391,7 +391,7 @@ export class Store {
   private verifiedCatalogue: CatalogoVerificado | null = null;
   private technologyReads: { limit: number; recipes: Map<string, TechnologyRecipe>; warmMemo: ArchivedRecipeMemo | null } | null = null;
   private replayCache: { digest: string; world: World; stamp: ChronicleStamp } | null = null;
-  private archivoFauna?: { version: number; ultimoTick: number;
+  private archivoFauna?: { version: number; ultimoTick: number; ultimoRowid: number;
     total: number; porChunk: ReadonlyMap<string, number> };
   private versionArchivoFauna?: StatementSync;
   private readonly replayFloors = new Map<string, number>();
@@ -1475,14 +1475,23 @@ export class Store {
         if (propia) this.db.exec('COMMIT');
         return vigente;
       }
-      // El escritor añade versiones en orden de tick y solo poda versiones antiguas de una clave reemplazada.
-      const base = presente && previo && ultimoTick >= previo.ultimoTick ? previo : undefined;
+      const ultimoRowid = Number(this.db.prepare('SELECT max(rowid) AS id FROM chunks').get()!.id ?? 0);
+      // save() archiva en ticks no decrecientes, incluido el mismo tick. INSERT OR REPLACE
+      // asigna un rowid nuevo y la poda solo quita versiones anteriores de esa clave.
+      const base = presente && previo && ultimoTick >= previo.ultimoTick && ultimoRowid >= previo.ultimoRowid ? previo : undefined;
+      if (base && ultimoTick === base.ultimoTick && ultimoRowid === base.ultimoRowid) {
+        if (propia) this.db.exec('COMMIT');
+        this.archivoFauna = { ...base, version };
+        return this.archivoFauna;
+      }
       const filas = this.db.prepare(`SELECT c.key, c.body FROM chunks c JOIN (
-        SELECT key, max(tick) AS tick FROM chunks WHERE tick BETWEEN ? AND ? GROUP BY key
+        SELECT key, max(tick) AS tick FROM chunks WHERE tick BETWEEN ? AND ? ${base ? 'AND rowid > ?' : ''} GROUP BY key
       ) v USING (key, tick)`);
       let porChunk: ReadonlyMap<string, number> = base?.porChunk ?? new Map();
       let cambios: Map<string, number> | undefined, total = base?.total ?? 0;
-      for (const { key, body } of filas.iterate(base?.ultimoTick ?? 0, Math.min(atTick, ultimoTick)) as Iterable<{ key: string; body: string }>) {
+      const hasta = Math.min(atTick, ultimoTick);
+      const filasCenso = base ? filas.iterate(base.ultimoTick, hasta, base.ultimoRowid) : filas.iterate(0, hasta);
+      for (const { key, body } of filasCenso as Iterable<{ key: string; body: string }>) {
         const chunk = JSON.parse(body) as Chunk;
         const cantidad = chunk.animals?.length ?? contarFaunaChunk(decodeArchivedChunk(body));
         const anterior = porChunk.get(key) ?? 0;
@@ -1494,7 +1503,7 @@ export class Store {
       }
       porChunk = cambios ?? porChunk;
       if (propia) this.db.exec('COMMIT');
-      const censo = { version, ultimoTick, total, porChunk };
+      const censo = { version, ultimoTick, ultimoRowid, total, porChunk };
       if (propia && presente) this.archivoFauna = censo;
       return censo;
     } catch (error) {
@@ -1503,7 +1512,7 @@ export class Store {
     }
   }
 
-  private actualizarCensoFauna(chunks: readonly Chunk[], tick: number, version: number | undefined): void {
+  private actualizarCensoFauna(chunks: readonly Chunk[], tick: number, ultimoRowid: number, version: number | undefined): void {
     const previo = this.archivoFauna;
     this.archivoFauna = undefined;
     if (!previo || previo.version !== version || tick < previo.ultimoTick) return;
@@ -1515,7 +1524,7 @@ export class Store {
       if (cantidad) porChunk.set(chunk.key, cantidad);
       else porChunk.delete(chunk.key);
     }
-    this.archivoFauna = { version, ultimoTick: tick, total, porChunk };
+    this.archivoFauna = { version, ultimoTick: tick, ultimoRowid, total, porChunk };
   }
 
   private dataVersion(): number { return Number(this.db.prepare('PRAGMA data_version').get()!.data_version); }
@@ -2377,6 +2386,7 @@ export class Store {
       this.snapshotInlineTileLimit, faunaVerificada, teselasVerificadas, personasVerificadas);
     let replay: { node: SnapshotReplay; world: World } | undefined;
     let body = '', bodyDigest = '';
+    let ultimoRowidArchivado = 0;
     let written: WrittenSnapshot | undefined;
     let committedChain: TechnologyChain | null = null;
     let selloConfirmado: ChronicleStamp | null = null;
@@ -2478,7 +2488,7 @@ export class Store {
           assertChunk(chunk, chunk.key, world.tick, paramsOf(world).v23);
           // T133: compact tuple body; digest is sha256 of the stored bytes, as before.
           const archivedBody = encodeArchivedChunk(chunk);
-          archive.run(chunk.key, world.tick, archivedBody, checksum(archivedBody));
+          ultimoRowidArchivado = Number(archive.run(chunk.key, world.tick, archivedBody, checksum(archivedBody)).lastInsertRowid);
           if (replayRetained) supersede?.run(chunk.key, chunk.key, replayFloor!);
           else supersede?.run(chunk.key, world.tick);
         }
@@ -2572,7 +2582,7 @@ export class Store {
       cerrarFase?.('sqlFinalYGc');
       this.db.exec('COMMIT');
       if (retired.length) {
-        try { this.actualizarCensoFauna(retired, world.tick, chronicleTriggers ? undefined : selloConfirmado?.dataVersion); }
+        try { this.actualizarCensoFauna(retired, world.tick, ultimoRowidArchivado, chronicleTriggers ? undefined : selloConfirmado?.dataVersion); }
         catch { this.archivoFauna = undefined; }
       }
       this.saves++;

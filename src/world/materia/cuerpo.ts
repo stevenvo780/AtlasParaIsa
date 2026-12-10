@@ -40,7 +40,7 @@ import { necesidadesDeVista } from '../needs.js';
 import { PAGE_CELLS, pageOf, pageOffset } from '../soa/region.js';
 import { balanceada, copiar, crearPlantilla, leerPlantilla } from './copiar.js';
 import { fluir } from './fluir.js';
-import { aguaAbiertaDeCelda, conservacion, lotesDeCelda, refrescarCeldaMaterial, sustanciasDe, temperaturaDe, type LotesCelda } from './ley-mundo.js';
+import { aguaAbiertaDeCelda, conservacion, hojasDeCeldaMaterial, lotesDeCelda, refrescarCeldaMaterial, sustanciasDe, temperaturaDe, type LotesCelda } from './ley-mundo.js';
 import { rearmarMuestraReaccion } from './reaccion-observada.js';
 import { pasoLote, type CtxPaso } from './paso.js';
 import { esGasA, favorableA } from './quimica.js';
@@ -1137,7 +1137,9 @@ export function provecho(c: CtxLeyMateria, p: Plantilla, id: SustanciaId, cuerpo
   if (id === S.H2O || id === S.O2) return 0;
   for (const t of p.sintesis.entradas) if (t.id === id) return 1;
   if (id === S.CaHPO4 && p === humanas.get(c.globales.registro)) {
-    return Number(!!cuerpo && cuantosEnCuerpo(c.materia, cuerpo, S.orgP) < unidadesEnTransito(c, cuerpo, p) * UNIDAD_HUMANA.orgP);
+    if (!cuerpo) return 0;
+    const disponible = cuantosEnCuerpo(c.materia, cuerpo, S.orgP) + cuantosEnCuerpo(c.materia, cuerpo, S.CaHPO4);
+    return Number(disponible < unidadesEnTransito(c, cuerpo, p) * UNIDAD_HUMANA.orgP);
   }
   let k = tasaAbsorcion(q, p.kappa, id, S.O2, T_CUERPO);
   const sola = q.reaccion(id, 0, nivelDeLote(T_CUERPO, p.kappa));
@@ -1245,8 +1247,10 @@ export function beber(c: CtxLeyMateria, cuerpo: Cuerpo, de: LoteRef, kg: number)
 /** Come de la vegetación de una celda propia (su lote Vida), eligiendo lo que aprovecha. Devuelve los kg ingeridos. */
 export function comerEnCelda(c: CtxLeyMateria, cuerpo: Cuerpo, celda: number, kg: number): number {
   const vida = entorno.lotes(c, celda, CELDA).vida;
-  const comido = vida >= 0 ? ingerirSelecto(c, cuerpo, vida, kg) : 0;
-  if (comido > 0) refrescarCeldaMaterial(c, celda);
+  if (vida < 0) return 0;
+  const hojasAntes = hojasDeCeldaMaterial(c, celda, vida);
+  const comido = ingerirSelecto(c, cuerpo, vida, kg);
+  if (comido > 0) refrescarCeldaMaterial(c, celda, hojasAntes);
   return comido;
 }
 

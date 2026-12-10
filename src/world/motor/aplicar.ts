@@ -10,7 +10,7 @@
  */
 import { leyInteracciones } from '../actuar/interacciones.js';
 import { abonar as abonarCuerpo } from '../materia/cuerpo.js';
-import { kappaDeRol, refrescarCeldaMaterial } from '../materia/ley-mundo.js';
+import { hojasDeCeldaMaterial, kappaDeRol, refrescarCeldaMaterial } from '../materia/ley-mundo.js';
 import { Parte, Rol, type Cuerpo, type LoteRef, type Pedido } from '../materia/tipos.js';
 import type { CtxLey, CtxLeyMateria } from './acceso.js';
 import {
@@ -171,8 +171,9 @@ function tomar(c: CtxLeyMateria, i: Intento, s: Slot, permitido = true): Resulta
         kappa: parte !== Parte.Digerible ? null
           : dato.length >= k + 4 ? [dato[k], dato[k + 1], dato[k + 2], dato[k + 3]] : kappaDeRol(rol),
       };
+      const hojasAntes = rol === Rol.Vida ? hojasDeCeldaMaterial(c, celda, lote) : undefined;
       concedido.materia = c.materia.garantizar(lote, pedido, c.libro);
-      if (concedido.materia.length && rol === Rol.Vida) refrescarCeldaMaterial(c, celda, lote);
+      if (concedido.materia.length && rol === Rol.Vida) refrescarCeldaMaterial(c, celda, hojasAntes);
     }
   }
   c.buzon.enviar(dueno, concedido);
@@ -233,8 +234,9 @@ function recibir(c: CtxLeyMateria, i: Intento, s: Slot): Resultado {
     if (lote === REF_NULA) lote = c.materia.nuevo(rol, celda, forma);
   }
   if (!c.materia.propio(lote)) throw new Error(`El lote vivo ${lote} del intento ${i.nonce} no pertenece al destinatario.`);
+  const hojasAntes = rol === Rol.Vida ? hojasDeCeldaMaterial(c, celda, lote) : undefined;
   c.materia.abonar(lote, garantia, c.libro);
-  if (rol === Rol.Vida) refrescarCeldaMaterial(c, celda, lote);
+  if (rol === Rol.Vida) refrescarCeldaMaterial(c, celda, hojasAntes);
   return 'aplicados';
 }
 

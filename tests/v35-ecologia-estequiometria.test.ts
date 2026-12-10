@@ -8,13 +8,15 @@ import { digestoCanonico } from '../src/world/digesto.js';
 import { createWorld, stepWorld } from '../src/world/index.js';
 import { comprobarInvariantes, comprobarLeyes } from '../src/world/invariantes.js';
 import { leyFauna } from '../src/world/ley-fauna.js';
+import { comerEnCelda, fundarCuerpo, plantillaHumana } from '../src/world/materia/cuerpo.js';
 import { columnasPastoPropio, leyMundo, lotesDeCelda, masaPastoDeCelda, pastarEnCelda, sustanciasDe } from '../src/world/materia/ley-mundo.js';
-import { organosDe } from '../src/world/materia/mundo.js';
+import { calibrar, MundoMaterial, organosDe } from '../src/world/materia/mundo.js';
 import { Parte, Rol } from '../src/world/materia/tipos.js';
 import { unidadesVacias, unidadesVida } from '../src/world/materia/vistas.js';
 import { ctxMateriaDe } from '../src/world/motor/acceso.js';
 import { LEYES } from '../src/world/motor/leyes.js';
 import { paramsOf } from '../src/world/params.js';
+import { ArenaTerreno } from '../src/world/soa/terreno.js';
 import { generateChunk } from '../src/world/terrain.js';
 import './helpers/v35-censo.js';
 import './helpers/v35-nutricion.js';
@@ -125,4 +127,40 @@ test('el pasto publicado coincide bit a bit con Vida después de materializar y 
       assert.equal(pasto[celda], masa);
     }
   }
+});
+
+test('un bocado humano actualiza la cobertura exacta sin barrer la página', t => {
+  const mundo = createWorld(42, paramsDeEncender({ regimen: 'abierto', hasta: 'intentos' }));
+  const tile = mundo.tiles.find(x => x.x === 8 && x.y === 8);
+  assert.ok(tile);
+  Object.assign(tile, { terrain: 'meadow', biome: 'forest', vegetation: 0.8, food: 0.8, wood: 8, moisture: 0.8 });
+  stepWorld(mundo);
+  const c = ctxMateriaDe(mundo), terreno = c.terreno, S = sustanciasDe(c);
+  assert.ok(terreno instanceof ArenaTerreno);
+  const plantilla = plantillaHumana(c), cuerpo = fundarCuerpo(c, plantilla.id, plantilla.masaAdulta, 1, 1);
+  const celda = terreno.celda(tile.x, tile.y), pagina = terreno.chunkDe(celda);
+  const escala = calibrar(c.quimica, S).escalas.vegetacion, organos = organosDe(S);
+  const lotes = { suelo: -1, agua: -1, vida: -1, aire: -1 }, unidades = unidadesVacias();
+  const contarHojas = (celda: number) => {
+    const { vida } = lotesDeCelda(c, celda, lotes);
+    assert.ok(vida >= 0);
+    return unidadesVida((l, id) => c.materia.cuantos(l, id), vida, organos, unidades).hoja;
+  };
+  const contarPagina = () => {
+    let hojas = 0;
+    for (let i = 0; i < 256; i++) hojas += contarHojas(pagina * 256 + i);
+    return hojas;
+  };
+  const barrer = t.mock.method(MundoMaterial.prototype, 'recalcularCobertura');
+  const hojasAntes = contarPagina();
+  assert.equal(terreno.vegetation[pagina], hojasAntes / 256 / escala);
+  const celdaAntes = contarHojas(celda);
+  assert.ok(comerEnCelda(c, cuerpo, celda, 2) > 0);
+  leyMundo.F6!(c);
+  const hojasDespues = contarPagina(), diferencia = contarHojas(celda) - celdaAntes;
+  assert.ok(diferencia < 0);
+  assert.equal(hojasDespues - hojasAntes, diferencia);
+  assert.equal(terreno.vegetation[pagina], hojasDespues / 256 / escala);
+  assert.equal(barrer.mock.callCount(), 0);
+  t.diagnostic(`Cobertura exacta: ${hojasAntes} → ${hojasDespues} hojas en 256 celdas, ${diferencia} hojas y 0 barridos.`);
 });

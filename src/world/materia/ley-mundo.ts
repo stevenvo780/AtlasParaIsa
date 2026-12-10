@@ -1083,10 +1083,22 @@ function refrescarVida(e: Estado, i: number): void {
   refrescar(e, i);
 }
 
-export function refrescarCeldaMaterial(c: CtxLeyMateria, celda: number, loteVida?: LoteRef): void {
-  const e = estado(c), i = e.m.indiceDe(celda);
+/** Unidades foliares antes de modificar el lote Vida de una celda ya materializada. */
+export function hojasDeCeldaMaterial(c: CtxLeyMateria, celda: number, loteVida?: LoteRef): number | undefined {
+  const e = estados.get(c.mundo);
+  if (!e) return;
+  const i = e.m.indiceDe(celda);
   if (i < 0 || (loteVida !== undefined && loteVida !== e.m.vida[i])) return;
-  e.m.recalcularCobertura(e.m.paginaDe(i));
+  return e.m.hojasEn(i);
+}
+
+export function refrescarCeldaMaterial(c: CtxLeyMateria, celda: number, hojasAntes: number | undefined): void {
+  const e = estados.get(c.mundo);
+  if (!e || hojasAntes === undefined) return;
+  const i = e.m.indiceDe(celda);
+  if (i < 0) return;
+  e.caja.c = c;
+  e.m.ajustarCobertura(i, e.m.hojasEn(i) - hojasAntes);
   refrescarVida(e, i);
 }
 

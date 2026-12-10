@@ -82,6 +82,27 @@ lecturas de pasto para percepción. El contraste del censo en Chromium usó
 un servidor local con CPU. Las dos pruebas adicionales de cinta turbo y
 espejo de crónica reprodujeron sus fallos en `eb056f11`.
 
+### Re-verificación de V35
+
+- **Cinta V33.** El cambio de trayectoria separó el retiro que registra la
+  cinta del guardado que archiva el chunk en `world.sqlite`. La prueba de dos
+  dueños espera ambos hitos hasta 2.400 ticks y falla con un diagnóstico si
+  falta el archivo. En tres corridas CPU alcanzó 2 páginas dormidas y 1 chunk
+  archivado al tick 420.
+- **Omnívoros y P1.** Cuando pastan, los animales con `carnivoría < 1`,
+  incluido el jabalí, tragan la hoja entera con su fracción leñosa dentro
+  del presupuesto de masa de la boca. Esa fracción aporta masa con menos
+  energía aprovechable y el residuo foliar reduce el forraje accesible.
+  En T03 queda medir masa y energía ingeridas por fuente, proporción de
+  carne y trayectoria del censo omnívoro frente al control.
+- **Censo P6.** Los guardados agregan versiones en ticks no decrecientes y
+  pueden insertar o reemplazar filas en el mismo tick. La nueva fila recibe
+  un `rowid` mayor y la poda solo elimina versiones anteriores de su clave.
+  Con dos conexiones y 428 filas en el tick frontera, un commit en `events`
+  decodificó 0 chunks. Una inserción y un reemplazo en ese mismo tick
+  decodificaron 2 filas. Al avanzar el tick se decodificaron solo las 2
+  versiones nuevas vigentes de las claves modificadas.
+
 ## 10 de diciembre de 2026 — publicación V34 (`83059a49`, Modo Consola entre barras, 100 % verdad de datos UI y puerta automatizada V34 continuando mundo V33)
 
 La [revisión V34](REVISION-V34-2026-12-10.md) documenta la entrega integrada `8e6fd657` (fusionada a `main` en `83059a49`, **0 cambios de física ni de formato de mundo**) en cuatro frentes aprobados en revisión cruzada multi-modelo: (A) telemetría veraz en servidor, motor y cinta (`fbd46b38`, Codex Sol → Opus 5.5: `resumenVivo` vivo bajo motor, publicación atómica sin `simulationMs=0`, `projectionMs` vivo en pasarela, `ultimoGuardadoMs` atómico en `/health`, `gpuPercepcion` CUDA V32 y `paginasDormidas`/`formatoColumnar`/`bloqueL0`/`cuantizada` en `/api/cinta/meta`), (C) Modo Consola a ventana completa entre barras (`f5fef81f`, Sonnet 5.5 → Muse Wonder: `98,06 %` de ancho entre barra superior y cinta DVR, tecla `F`, pila `Esc` por capas con `Notebook.closeTop`, KPI Motor restaurado, chips de ancla ≤2 clics, ayuda `?`, banda `Historia / Presente`, salto con contracción y limpieza CSS), (B) purga completa de 13 bloques rotos/`0 ms` y 8 obsoletos/duplicados + cableado total de datos reales con atributos `data-fuente`/`data-vivo`/`data-metrica` (`a0d4e801`, Sonnet 5.5 → Codex Sol), y (D) puerta automatizada `puerta-verdad-ui-v34.mts` pasando de `32/33` hallazgos en V33 a **`0` hallazgos en `60/60` vistas**, `puerta-visual-v30` ampliada (`79,15 %` móvil libre, `98,06 %` consola, `0` solapes), GPU 0 verificada en reposo (`loteMinimo=256`) y activa (`loteMinimo=1`), paridad `h=1` `7/7` (`0` CUDA) y `deploy-check.sh 83059a49` verde (`8e6fd657`, Codex Sol → Opus 5.5). Publicada continuando el mundo vivo `v33-20261209-2302` tras respaldos verificados (`158 MiB` mundo + `6,3 GiB` cinta), confirmando en vivo a día `124,21` (`T298093`, `11,68 Hz`) la **RTX 5070 Ti GPU 0 activa** (`4` dueños, `117.103` lotes aceptados, `139,1 MiB` VRAM, `ultimoGuardadoMs = 3.175 ms`, `0` duras, `5/5` entradas `200`). Contrato en [publication-v34.json](evidencia-2026-12-10/publication-v34.json).

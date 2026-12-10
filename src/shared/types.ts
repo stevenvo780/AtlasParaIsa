@@ -277,6 +277,9 @@ export type ServerMessage =
   /** Latido de aplicación: el servidor vive pero no tiene nada que mandar (mundo en pausa,
    * suscripción lenta). Nunca se manda mientras hay un `state` en vuelo. */
   | { type: 'latido' }
+  /** V33: cabeza de la cinta (sin la serie de 400 puntos). Solo se manda cuando cambia `t1`, `epoca` o `estado`: sustituye al sondeo
+   * HTTP de `/api/cinta/meta` cada 2 s. */
+  | { type: 'cintaCabeza'; epoca: number; t0: number; t1: number; hz: number; estado: 'ok' | 'error' }
   | { type: 'result'; result: GestureResult }
   /** A null definition means the server cannot serve that program now, never that it is empty. */
   | { type: 'recipe'; id: string; recipe: TechnologyRecipe | null }

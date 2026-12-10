@@ -5,6 +5,7 @@ import { mountMinimap, type MinimapController } from './minimap.js';
 import { SpatialSoundscape } from './soundscape.js';
 import { fetchJson, modoDeAjustes, validDirectory, validMap, validWhisperResult, validWhispers } from './ui-guards.js';
 import { renderMundoDeepStats } from './mundo-dashboard.js';
+import type { CintaMeta, Marcador } from '../shared/cinta.js';
 import type { WorldMapResponse, WorldDirectoryResponse, DivineWhisper, DivineWhisperIntent, DivineWhisperRequest } from '../shared/worldmap.js';
 import type { AnimalView, ChronicleEvent, Gesture, Order, PersonDetail, PersonView, TechnologyRecipe, Tile, Viewport, WorldView } from '../shared/types.js';
 import { validWorldInstanceId } from '../shared/world-instance.js';
@@ -16,7 +17,7 @@ import { actions, phases, terrains, biomes, deathCauses, icon, esc, number, perc
 import { aPaleta, rgbDeEntero } from './terrain-field.js';
 import { meter, deathHistory, animalSilhouette, blueprintCard, personBlueprint, structureCard, structureName, resourceQuantity, inheritedAndLearned, destinationLink, faunaFicha, materiaTeselaFicha, lotesFicha, lotesDeCelda, fichaMateriales, necesidadesPersona, necesidadesAnimal, lineaNivel, formulaDe, datoAusente } from './inspector-view.js';
 import { applyObserverOnly, OBSERVER_NOTE, worldShell } from './world-shell.js';
-import { DvrPlayer, PerfilCinta, crearRedCinta, leerEscenaArchivo, type DvrFrameInfo, type DvrState } from './dvr-player.js';
+import { DvrPlayer, PerfilCinta, crearRedCinta, leerEscenaArchivo, ventanaInicialCinta, type DvrFrameInfo, type DvrState } from './dvr-player.js';
 import { DetalleCinta, personaDeDetalleExactoParaContexto, personaYaCompleta, sePuedePedir, type ContextoDetalle } from './detalle-cinta.js';
 import { mountDvrBar, type DvrBarController } from './dvr-bar.js';
 import { telemetryKpis, viewportCensusText, renderLifeTelemetry, renderLandTelemetry, renderCommunityTelemetry, renderPersonTelemetry, renderAnimalTelemetry, renderTileTelemetry, renderChemistryTelemetry, luzMundo, datosGrafo, grafoComunidades, histogramaTamanos, type GrafoDibujado, type HudNav } from './telemetry-hud.js';
@@ -78,6 +79,28 @@ let lastTapeHudAt = 0;
 let observerOnly = false;
 let agencyEnabled = false;
 interface SessionFlags { tapeEnabled?: boolean; observerOnly?: boolean; archiveMode?: boolean; agencyEnabled?: boolean }
+/** V33: lo que el servidor deja en `<script type="application/json" id="atlas-bootstrap">` del HTML (sin script en línea: la CSP sigue en `script-src 'self'`). */
+interface Bootstrap { session: { authenticated: boolean } & SessionFlags; foco?: { x: number; y: number }; meta?: CintaMeta; marcadores?: Marcador[] }
+/** Se lee una vez, de forma síncrona, al arrancar: quita el viaje a `/api/session`. Algo ilegible = sin bootstrap (se pide como siempre). */
+function leerBootstrap(): Bootstrap | null {
+  const nodo = document.getElementById('atlas-bootstrap');
+  if (!nodo) return null;
+  nodo.remove();
+  try {
+    const dato = JSON.parse(nodo.textContent ?? '') as Partial<Bootstrap> | null;
+    const session = dato?.session;
+    if (!dato || !session || typeof session !== 'object' || typeof session.authenticated !== 'boolean') return null;
+    const foco = dato.foco && Number.isFinite(dato.foco.x) && Number.isFinite(dato.foco.y) ? { x: dato.foco.x, y: dato.foco.y } : undefined;
+    return { session, ...(foco ? { foco } : {}), ...(dato.meta && typeof dato.meta === 'object' ? { meta: dato.meta } : {}),
+      ...(Array.isArray(dato.marcadores) ? { marcadores: dato.marcadores } : {}) };
+  } catch { return null; }
+}
+/** El bootstrap de esta visita, hasta que `startTape` lo toma (una sola vez: después de un login ya no vale). */
+let arranque: Bootstrap | null = null;
+/** El perfil de cinta viaja también en una cookie no sensible para que, desde la 2.ª visita, el HTML ya traiga sus marcadores. */
+function guardarCookiePerfil(id: string): void {
+  try { document.cookie = `atlas_perfil=${id}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`; } catch { /* Sin cookies: se piden por HTTP. */ }
+}
 let landscape: Landscape | null = null;
 /** La cámara conserva las teselas del tramo actual mientras espera una ventana nueva. */
 // V24: 640 trozos de 16×16 (≈ 164 k teselas): alejar al zoom mínimo (≈ 480×270 teselas a 1080p) cabe sin expulsar lo visible.
@@ -246,7 +269,7 @@ function enterWorld(flags: SessionFlags = {}): void {
   // El perfil de Ajustes decide el modo de dibujo (Ligero = observador); ya no hay otro conmutador que lo deje atrapado.
   graphicsSettings = startupSettings();
   const modo = modoDeAjustes(graphicsSettings); modoActual = modo;
-  if (!flags.archiveMode) connection = new Connection({ world: receiveWorld, status: value => { status = value; renderStatus(); }, pending: value => { pending = value; if (!value) landscape?.setPendingTarget(null); renderControls(); }, result: result => message(result.message, result.accepted), error: text => message(text, false), expired: () => loginScreen('La sesión terminó. Vuelve a entrar para ver la carta.'), recipe: (id, recipe) => { recipeDetails.set(id, recipe); statsSignature = ''; if (statsTab === 'technology' && !el('stats-drawer').hidden) renderStats(); }, persona: (id, persona) => { if (vistaGrabada()) return; personaDetails.set(id, { detail: persona, tick: world?.tick ?? 0 }); personaVivo.set(id, persona !== null); if (persona) recordarPersona(persona, world?.tick ?? 0); llegoPersona(id, persona); if (statsTab === 'communities') renderStats(); if (selected?.kind === 'person' && selected.id === id) { inspectorSignature = ''; renderInspector(); } } });
+  if (!flags.archiveMode) connection = new Connection({ world: receiveWorld, status: value => { status = value; renderStatus(); }, pending: value => { pending = value; if (!value) landscape?.setPendingTarget(null); renderControls(); }, result: result => message(result.message, result.accepted), error: text => message(text, false), expired: () => loginScreen('La sesión terminó. Vuelve a entrar para ver la carta.'), cintaCabeza: cabeza => { dvr?.actualizarCabeza(cabeza); }, recipe: (id, recipe) => { recipeDetails.set(id, recipe); statsSignature = ''; if (statsTab === 'technology' && !el('stats-drawer').hidden) renderStats(); }, persona: (id, persona) => { if (vistaGrabada()) return; personaDetails.set(id, { detail: persona, tick: world?.tick ?? 0 }); personaVivo.set(id, persona !== null); if (persona) recordarPersona(persona, world?.tick ?? 0); llegoPersona(id, persona); if (statsTab === 'communities') renderStats(); if (selected?.kind === 'person' && selected.id === id) { inspectorSignature = ''; renderInspector(); } } });
   landscape = new Landscape(el<HTMLCanvasElement>('landscape'), pick, viewport => {
     tapeViewport = viewport;
     connection?.setViewport(viewport);
@@ -332,7 +355,17 @@ function startTape(retryOnFailure = false): void {
       if (dvr === player) loginScreen('La sesión terminó. Vuelve a entrar para ver la carta.');
     },
   });
+  // V33: lo que el HTML ya trajo (meta ligera, marcadores del perfil, foco) evita viajes en serie antes del primer trozo.
+  const inicio = !archivo && arranque?.session === sessionFlags ? arranque : null; arranque = null;
+  const perfil = archivo ? null : new PerfilCinta({ red: red.marcadores });
+  if (perfil) {
+    guardarCookiePerfil(perfil.perfil);
+    if (inicio?.marcadores) perfil.fijarIniciales(inicio.marcadores);
+    else if (perfil.esNuevo) perfil.fijarIniciales([]); // perfil estrenado: el servidor no puede tener nada suyo
+  }
   const player: DvrPlayer = new DvrPlayer({
+    ...(inicio?.meta ? { metaInicial: inicio.meta } : {}),
+    viewportInicial: ventanaInicialCinta({ ancho: window.innerWidth, alto: window.innerHeight }, inicio?.foco),
     fetchMeta: async () => {
       const meta = await red.fetchMeta();
       if (dvr !== player) throw new Error('La vista de la cinta se cerró.');
@@ -340,7 +373,7 @@ function startTape(retryOnFailure = false): void {
     },
     fetchChunk: red.fetchChunk,
     ...(archivo ? { metaPollMs: 0, abrirEnInicio: true, escenaArchivo: leerEscenaArchivo(new URLSearchParams(location.search)) }
-      : { marcadores: new PerfilCinta({ red: red.marcadores }) }),
+      : { marcadores: perfil! }),
     onAviso: texto => { if (dvr === player) message(texto); },
     onMarca: marca => { if (dvr === player) message(marca.texto); },
     onFrame: (frame, info) => { if (dvr === player) receiveTapeFrame(frame, info); },
@@ -683,11 +716,12 @@ function startClientUi(): void {
   minimap = mountMinimap(el<HTMLCanvasElement>('minimap-canvas'), focusTile);
   if (!sessionFlags.archiveMode) {
     uiSession = new AbortController();
-    void refreshMap();
-    void refreshSalud();
-    void refreshMotor();
+    // V33: ni el mapa, ni la salud, ni el motor compiten con el primer trozo de la cinta: arrancan con el primer fotograma pintado
+    // (o a los 6 s, para que un mundo que no pinta siga mostrando su estado).
+    sondeosDeFondo = false;
+    uiTimers.push(setTimeout(iniciarSondeosDeFondo, 6000));
     uiTimers.push(setInterval(() => {
-      if (document.hidden) return;
+      if (document.hidden || !sondeosDeFondo) return;
       void refreshMap();
       void refreshSalud();
       if (!motorAbierto()) void refreshMotor();
@@ -719,6 +753,15 @@ function startClientUi(): void {
     } catch { /* La cámara visible manda; el minimapa y el sonido son accesorios. */ }
   };
   uiRaf = requestAnimationFrame(frame);
+}
+/** Los sondeos de fondo (`worldmap`, `salud`, `motor`) ya arrancaron. */
+let sondeosDeFondo = false;
+function iniciarSondeosDeFondo(): void {
+  if (sondeosDeFondo || !uiSession) return;
+  sondeosDeFondo = true;
+  void refreshMap();
+  void refreshSalud();
+  void refreshMotor();
 }
 function stopClientUi(): void {
   uiSession?.abort(); uiSession = null;
@@ -991,6 +1034,7 @@ function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.til
   const first = world === null;
   world = next;
   landscape?.update(next, changedTiles, corte);
+  if (first) requestAnimationFrame(iniciarSondeosDeFondo); // tras pintar el primer fotograma
   el('map-loading').hidden = true;
   el('world-day').textContent = `Día ${next.day}`;
   el('world-phase').textContent = `${phases[next.phase]}${next.weather === 'rain' ? ' · lluvia' : ''}`;
@@ -1524,5 +1568,17 @@ document.addEventListener('visibilitychange', () => {
     if (!el('whisper-drawer').hidden) void refreshWhispers();
   }
 });
-async function boot(): Promise<void> { root.innerHTML = '<main class="boot-screen"><span>✧</span><p>Abriendo la carta…</p></main>'; try { const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(10_000) }); const session = await response.json() as { authenticated: boolean } & SessionFlags; if (response.ok && session.authenticated) enterWorld(session); else loginScreen(); } catch { loginScreen('No hay conexión con el servidor. Puedes volver a intentar.'); } }
+async function boot(): Promise<void> {
+  arranque = leerBootstrap();
+  if (arranque) { // sin viaje a `/api/session`: el HTML ya la trae
+    if (arranque.session.authenticated) enterWorld(arranque.session); else { arranque = null; loginScreen(); }
+    return;
+  }
+  root.innerHTML = '<main class="boot-screen"><span>✧</span><p>Abriendo la carta…</p></main>';
+  try {
+    const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+    const session = await response.json() as { authenticated: boolean } & SessionFlags;
+    if (response.ok && session.authenticated) enterWorld(session); else loginScreen();
+  } catch { loginScreen('No hay conexión con el servidor. Puedes volver a intentar.'); }
+}
 void boot();

@@ -1562,20 +1562,24 @@ export function hayDepositoObraEnDisco(world: World, centro: Point, radioDisco: 
 }
 
 export function comidaEnObra(c: CtxLeyMateria, cuerpo: NonNullable<Person['cuerpo']>, punto: Point, kg: number,
-  evaluar: EvaluarAlimento = (l, kg) => energiaAlimento(c, cuerpo, l, kg)): number {
+  evaluar: EvaluarAlimento = (l, kg) => energiaAlimento(c, cuerpo, l, kg), celdaDestino?: number): number {
   if (c.mundo.structures.length === 0) return 0;
   let energia = 0;
   for (const s of obraCercana(c.mundo, punto, RADIO_DEPOSITO.comida)) {
+    if (celdaDestino !== undefined && c.terreno.chunkDe(celdaObra(c, s)) !== c.terreno.chunkDe(celdaDestino)) continue;
     const lote = loteDepositoObra(c, s, 'comida');
     if (lote >= 0 && prestacionesObra(c, s).volumen > 0) energia += evaluar(lote, kg);
   }
   return energia;
 }
 /** Returns food removed, never also credits inventory. The consumer owns the sole matching credit. */
-export function takeFood(world: World, person: Point, requested: number): number {
+export function takeFood(world: World, person: Point, requested: number,
+  acepta?: (lote: LoteRef, kg: number) => boolean, topeEstricto = false): number {
   if (!Number.isFinite(requested) || requested <= 0) return 0;
   const member = person as Person;
-  if (ley(world, 'obra')) return member.action === 'eat' ? consumirDepositoObra(ctxMateriaDe(world), member, 'comida', requested) : 0;
+  if (ley(world, 'obra')) {
+    return member.action === 'eat' ? consumirDepositoObra(ctxMateriaDe(world), member, 'comida', requested, acepta, topeEstricto) : 0;
+  }
   let taken = 0;
   for (const structure of functionalNear(world, person).sort((a, b) => distance(person, a) - distance(person, b) || a.id.localeCompare(b.id))) {
     if (!structure.components.includes('granary')) continue;
@@ -1653,7 +1657,8 @@ export function takeWater(world: World, person: Person, requested: number): numb
 }
 
 /** Material que entra en el digestivo. El cuerpo da alivio al asimilarlo. */
-export function consumirDepositoObra(c: CtxLeyMateria, quien: Person, tipo: DepositoObra, kg: number): number {
+export function consumirDepositoObra(c: CtxLeyMateria, quien: Person, tipo: DepositoObra, kg: number,
+  acepta?: (lote: LoteRef, kg: number) => boolean, topeEstricto = false): number {
   const cuerpo = quien.cuerpo;
   if (!Number.isFinite(kg) || kg <= 0 || !cuerpo) return 0;
   let tomado = 0;
@@ -1662,7 +1667,8 @@ export function consumirDepositoObra(c: CtxLeyMateria, quien: Person, tipo: Depo
     const lote = loteDepositoObra(c, s, tipo);
     if (lote < 0) continue;
     const resta = kg - tomado;
-    const cantidad = tipo === 'agua' ? beber(c, cuerpo, lote, resta) : ingerirSelecto(c, cuerpo, lote, resta);
+    if (acepta && !acepta(lote, resta)) continue;
+    const cantidad = tipo === 'agua' ? beber(c, cuerpo, lote, resta) : ingerirSelecto(c, cuerpo, lote, resta, topeEstricto);
     tomado += cantidad;
     if (tipo === 'comida') c.mundo.inventionDynamics.foodTaken += cantidad;
     observeUse(c.mundo, s, cantidad);

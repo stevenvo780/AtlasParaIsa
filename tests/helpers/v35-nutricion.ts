@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { escalon } from '../../src/shared/interruptores.js';
+import { codigoForma } from '../../src/shared/materia.js';
 import { BOCADO_KG, ETA, EXPONENTE_BOCADO, G_SINTESIS, T_CUERPO, TRANSITO_TICKS, UNIDAD_HUMANA } from '../../src/shared/naturaleza.js';
+import type { StructureView } from '../../src/shared/types.js';
 import { choose } from '../../src/world/decision/personas.js';
-import { comerDeCarga } from '../../src/world/actuar/recursos.js';
+import { comerConCuerpo, comerDeCarga, escalaBocado, marcarCarne, TOTAL_DIETA_FAUNA_KG, TOTAL_DIETA_KG } from '../../src/world/actuar/recursos.js';
 import { createWorld, stepWorld } from '../../src/world/index.js';
 import {
   beber, concebir, crecer, energiaAlimento, entorno, fundarCuerpo, gestar, hambreDeTejido, ingerirSelecto, masaLote, metabolizar,
   plantillaHumana, provecho,
 } from '../../src/world/materia/cuerpo.js';
 import { conservacion, lotesDeCelda, sustanciasDe } from '../../src/world/materia/ley-mundo.js';
+import { colocarPieza, depositarEnObra, prestacionesObra, type EstadoObra } from '../../src/world/materia/piezas.js';
 import { Parte, Rol } from '../../src/world/materia/tipos.js';
 import { ctxMateriaDe, type CtxLeyMateria } from '../../src/world/motor/acceso.js';
 import { RegistroContenido } from '../../src/world/motor/registro.js';
@@ -207,33 +210,38 @@ test('V35 P4: el fósforo mineral no forma tejido si falta oxidante', t => {
   exacto();
 });
 
+function cajaEleccionNutriente(nutriente: 'P' | 'proteina') {
+  const mundo = createWorld(SEMILLA, parseParams({ v23: escalon('intentos'), motor: { hilos: 1, gpu: [] } }));
+  stepWorld(mundo);
+  const c = ctxMateriaDe(mundo), a = c.materia, S = sustanciasDe(c), p = plantillaHumana(c);
+  const persona = mundo.people.find(q => q.role === 'neighbor')!;
+  const centro = mundo.tiles.find(tile => tile.terrain === 'meadow'
+    && mundo.tiles.some(q => q.x === tile.x + 1 && q.y === tile.y && q.terrain === 'meadow')
+    && mundo.tiles.some(q => q.x === tile.x - 1 && q.y === tile.y && q.terrain === 'meadow')
+    && !mundo.animals.some(q => Math.max(Math.abs(q.x - tile.x), Math.abs(q.y - tile.y)) <= 9));
+  assert.ok(centro);
+  const cuerpo = fundarCuerpo(c, p.id, p.m0, 1, 1);
+  Object.assign(persona, { x: centro.x, y: centro.y, cuerpo, hunger: 0.2, thirst: 0, fatigue: 0, energy: 1 });
+  // Aparta la rociada inicial del disco al lote de control. Así solo compiten las dos fuentes preparadas.
+  const apartado = a.nuevo(Rol.Objeto, -1, 0), moverTodo = { parte: Parte.Todo, esp: 0, cuantos: 0, kappa: null };
+  for (const tile of mundo.tiles) {
+    if (Math.hypot(centro.x - tile.x, centro.y - tile.y) > 7) continue;
+    const vida = lotesDeCelda(c, c.terreno.celda(tile.x, tile.y), { suelo: -1, agua: -1, vida: -1, aire: -1 }).vida;
+    if (vida >= 0) a.moverParte(vida, apartado, moverTodo);
+  }
+  const xCalorias = centro.x - 1, xNutriente = centro.x + 1;
+  const sinNutriente = a.nuevo(Rol.Cadaver, c.terreno.celda(xCalorias, centro.y), 0);
+  const conNutriente = a.nuevo(Rol.Cadaver, c.terreno.celda(xNutriente, centro.y), 0);
+  a.fuente(sinNutriente, Float64Array.of(S.CH2, 80_000), c.libro);
+  a.fuente(conNutriente, Float64Array.of(nutriente === 'P' ? S.CaHPO4 : S.proteina, 100), c.libro);
+  a.fuente(cuerpo.digestivo, Float64Array.of(nutriente === 'P' ? S.proteina : S.CaHPO4, 40_000), c.libro);
+  assert.deepEqual(hambreDeTejido(c, cuerpo), { apetito: 1, nutriente });
+  return { mundo, c, a, S, persona, cuerpo, centro, xCalorias, xNutriente, sinNutriente, conNutriente, apartado, moverTodo };
+}
+
 for (const nutriente of ['P', 'proteina'] as const) {
   test(`V35 P5: la cría busca ${nutriente} cuando domina la demanda de tejido y calorías cuando domina el hambre`, () => {
-    const mundo = createWorld(SEMILLA, parseParams({ v23: escalon('intentos'), motor: { hilos: 1, gpu: [] } }));
-    stepWorld(mundo);
-    const c = ctxMateriaDe(mundo), a = c.materia, S = sustanciasDe(c), p = plantillaHumana(c);
-    const persona = mundo.people.find(q => q.role === 'neighbor')!;
-    const centro = mundo.tiles.find(tile => tile.terrain === 'meadow'
-      && mundo.tiles.some(q => q.x === tile.x + 1 && q.y === tile.y && q.terrain === 'meadow')
-      && mundo.tiles.some(q => q.x === tile.x - 1 && q.y === tile.y && q.terrain === 'meadow')
-      && !mundo.animals.some(q => Math.max(Math.abs(q.x - tile.x), Math.abs(q.y - tile.y)) <= 9));
-    assert.ok(centro);
-    const cuerpo = fundarCuerpo(c, p.id, p.m0, 1, 1);
-    Object.assign(persona, { x: centro.x, y: centro.y, cuerpo, hunger: 0.2, thirst: 0, fatigue: 0, energy: 1 });
-    // Aparta la rociada inicial del disco al lote de control. Así solo compiten las dos fuentes preparadas.
-    const apartado = a.nuevo(Rol.Objeto, -1, 0), moverTodo = { parte: Parte.Todo, esp: 0, cuantos: 0, kappa: null };
-    for (const tile of mundo.tiles) {
-      if (Math.hypot(centro.x - tile.x, centro.y - tile.y) > 7) continue;
-      const vida = lotesDeCelda(c, c.terreno.celda(tile.x, tile.y), { suelo: -1, agua: -1, vida: -1, aire: -1 }).vida;
-      if (vida >= 0) a.moverParte(vida, apartado, moverTodo);
-    }
-    const xCalorias = centro.x - 1, xNutriente = centro.x + 1;
-    const sinNutriente = a.nuevo(Rol.Cadaver, c.terreno.celda(xCalorias, centro.y), 0);
-    const conNutriente = a.nuevo(Rol.Cadaver, c.terreno.celda(xNutriente, centro.y), 0);
-    a.fuente(sinNutriente, Float64Array.of(S.CH2, 80_000), c.libro);
-    a.fuente(conNutriente, Float64Array.of(nutriente === 'P' ? S.CaHPO4 : S.proteina, 100), c.libro);
-    a.fuente(cuerpo.digestivo, Float64Array.of(nutriente === 'P' ? S.proteina : S.CaHPO4, 40_000), c.libro);
-    assert.deepEqual(hambreDeTejido(c, cuerpo), { apetito: 1, nutriente });
+    const { mundo, c, a, S, persona, cuerpo, centro, xCalorias, xNutriente, conNutriente, moverTodo } = cajaEleccionNutriente(nutriente);
     choose(mundo, persona);
     assert.equal(persona.action, 'eat');
     assert.deepEqual(persona.target, { x: xNutriente, y: centro.y });
@@ -256,3 +264,135 @@ for (const nutriente of ['P', 'proteina'] as const) {
     assert.deepEqual(balance.hallado, balance.esperado);
   });
 }
+
+for (const nutriente of ['P', 'proteina'] as const) {
+  test(`sin ${nutriente} al alcance, la cría valora las calorías por hambre real`, () => {
+    const { mundo, a, persona, centro, xCalorias, conNutriente, apartado, moverTodo } = cajaEleccionNutriente(nutriente);
+    a.moverParte(conNutriente, apartado, moverTodo);
+
+    choose(mundo, persona);
+    assert.notEqual(persona.action, 'eat', 'el apetito de tejido no infla la búsqueda calórica con hambre 0,2');
+    persona.hunger = 0.5;
+    choose(mundo, persona);
+    assert.equal(persona.action, 'eat');
+    assert.deepEqual(persona.target, { x: xCalorias, y: centro.y });
+    assert.match(persona.reason, /hambre/);
+  });
+
+  test(`el bocado de una cría toma ${nutriente} aunque un cadáver calórico esté primero en la misma celda`, () => {
+    const { mundo, c, a, S, persona, cuerpo, centro, xNutriente, conNutriente } = cajaEleccionNutriente(nutriente);
+    const destino = mundo.tiles.find(t => t.x === xNutriente && t.y === centro.y)!;
+    const celda = c.terreno.celda(destino.x, destino.y);
+    const cadaverCalorico = a.nuevo(Rol.Cadaver, celda, 0);
+    a.fuente(cadaverCalorico, Float64Array.of(S.CH2, 10_000_000), c.libro);
+    const id = nutriente === 'P' ? S.CaHPO4 : S.proteina;
+    const obtener = () => a.cuantos(cuerpo.digestivo, id);
+    const orden = new Float64Array(4);
+    assert.equal(a.lotes(celda, Rol.Cadaver, orden), 2);
+    assert.equal(orden[0], cadaverCalorico);
+
+    choose(mundo, persona);
+    assert.equal(persona.action, 'eat');
+    assert.deepEqual(persona.target, { x: destino.x, y: destino.y });
+    Object.assign(persona, { x: destino.x, y: destino.y });
+    const antes = obtener(), tope = escalaBocado(c, cuerpo) * BOCADO_KG;
+    const comido = comerConCuerpo(mundo, persona, cuerpo, destino);
+    assert.ok(comido > 0 && comido <= tope + 1e-12);
+    assert.ok(obtener() > antes);
+    assert.equal(obtener() - antes, 100 - a.cuantos(conNutriente, id));
+
+    const balance = conservacion(c);
+    assert.deepEqual(balance.hallado, balance.esperado);
+  });
+
+  test(`con hambre aguda la cría toma combustible aunque el cadáver con ${nutriente} esté primero`, () => {
+    const { mundo, c, a, S, persona, cuerpo, centro, xCalorias } = cajaEleccionNutriente(nutriente);
+    const destino = mundo.tiles.find(t => t.x === xCalorias && t.y === centro.y)!;
+    const celda = c.terreno.celda(destino.x, destino.y);
+    const cadaverSinCombustible = a.nuevo(Rol.Cadaver, celda, 0);
+    const id = nutriente === 'P' ? S.CaHPO4 : S.proteina;
+    a.fuente(cadaverSinCombustible, Float64Array.of(id, 100_000), c.libro);
+    const orden = new Float64Array(4);
+    assert.equal(a.lotes(celda, Rol.Cadaver, orden), 2);
+    assert.equal(orden[0], cadaverSinCombustible);
+
+    persona.hunger = 0.95;
+    choose(mundo, persona);
+    assert.equal(persona.action, 'eat');
+    assert.deepEqual(persona.target, { x: destino.x, y: destino.y });
+    Object.assign(persona, { x: destino.x, y: destino.y });
+    const tope = escalaBocado(c, cuerpo) * BOCADO_KG;
+    const comido = comerConCuerpo(mundo, persona, cuerpo, destino);
+    assert.ok(comido > 0 && comido <= tope + 1e-12);
+    assert.ok(a.cuantos(cuerpo.digestivo, id) <= 1, 'el nutriente solo puede entrar en el resto del bocado calórico');
+    const kgCombustible = a.cuantos(cuerpo.digestivo, S.CH2) * c.quimica.sustancia(S.CH2).masa * 1e-6;
+    assert.ok(kgCombustible > tope * 0.99);
+    const balance = conservacion(c);
+    assert.deepEqual(balance.hallado, balance.esperado);
+  });
+}
+
+test('con hambre aguda la cría elige combustible frente a una fuente de proteína con más julios brutos', () => {
+  const { mundo, c, a, S, persona, cuerpo, centro, xCalorias, sinNutriente, conNutriente, apartado } = cajaEleccionNutriente('proteina');
+  a.moverParte(sinNutriente, apartado, { parte: Parte.Exacta, esp: S.CH2, cuantos: 79_000, kappa: null });
+  a.fuente(conNutriente, Float64Array.of(S.proteina, 100_000), c.libro);
+  assert.ok(energiaAlimento(c, cuerpo, conNutriente, 0.1) > energiaAlimento(c, cuerpo, sinNutriente, 0.1));
+  persona.hunger = 0.95;
+  choose(mundo, persona);
+  assert.equal(persona.action, 'eat');
+  assert.deepEqual(persona.target, { x: xCalorias, y: centro.y });
+});
+
+test('la cría comparte el bocado entre depósito, carga y cadáver con contabilidad material', () => {
+  const mundo = createWorld(SEMILLA, parseParams({ v23: escalon('intentos'), motor: { hilos: 1, gpu: [] } }));
+  stepWorld(mundo);
+  const c = ctxMateriaDe(mundo), a = c.materia, S = sustanciasDe(c), p = plantillaHumana(c);
+  const persona = mundo.people.find(q => q.role === 'neighbor' && !mundo.structures.some(s => s.x === q.x && s.y === q.y))!;
+  const punto = { x: persona.x, y: persona.y };
+  const destino = mundo.tiles.find(t => t.x === punto.x && t.y === punto.y)!;
+  const celda = c.terreno.celda(punto.x, punto.y);
+  const cuerpo = fundarCuerpo(c, p.id, p.m0, 1, 1);
+  const carga = a.nuevo(Rol.Objeto, -1, 0);
+  Object.assign(persona, { cuerpo, carga: [carga], action: 'eat', target: punto, hunger: 0.2 });
+  a.fuente(cuerpo.digestivo, Float64Array.of(S.proteina, 40_000), c.libro);
+  a.fuente(carga, Float64Array.of(S.CaHPO4, 3), c.libro);
+  marcarCarne(persona, carga);
+
+  const obra: EstadoObra = { piezas: [], pendiente: null, agua: -1, comida: -1, terminada: true };
+  const s: StructureView & { obraMaterial: EstadoObra } = {
+    ...punto, id: `structure-${++mundo.structureCounter}`, name: 'Depósito de prueba', blueprintId: 'blueprint-base',
+    cells: [punto], condition: 0, components: [], water: 0, food: 0, uses: 0, builtAt: mundo.tick,
+    builderId: persona.id, obraMaterial: obra,
+  };
+  mundo.structures.push(s);
+  const forma = codigoForma({ largo: 1, ancho: 1, grueso: 0.2, hueco: 0.4, filo: 0 });
+  const pieza = a.nuevo(Rol.Objeto, celda, forma);
+  a.fuente(pieza, Float64Array.of(S.SiO2, 120_000, 0, 2_640_000), c.libro);
+  colocarPieza(c, s.id, pieza, celda);
+  s.condition = prestacionesObra(c, s).cobertura;
+  const alimento = a.nuevo(Rol.Objeto, celda, 0);
+  a.fuente(alimento, Float64Array.of(S.orgP, 2, S.CH2, 10), c.libro);
+  assert.ok(depositarEnObra(c, s, 'comida', alimento, 0.1) > 0);
+  const cadaver = a.nuevo(Rol.Cadaver, celda, 0);
+  a.fuente(cadaver, Float64Array.of(S.CH2, 1_000_000), c.libro);
+  const vida = lotesDeCelda(c, celda, { suelo: -1, agua: -1, vida: -1, aire: -1 }).vida;
+  if (vida >= 0) a.moverParte(vida, alimento, { parte: Parte.Todo, esp: 0, cuantos: 0, kappa: null });
+
+  const tope = BOCADO_KG * escalaBocado(c, cuerpo);
+  const masaDeposito = masaLote(c, obra.comida), masaCarga = masaLote(c, carga), masaCadaver = masaLote(c, cadaver);
+  const usoAntes = s.uses, retiradoAntes = mundo.inventionDynamics.foodTaken;
+  const dietaAntes = mundo.totals[TOTAL_DIETA_KG] ?? 0, faunaAntes = mundo.totals[TOTAL_DIETA_FAUNA_KG] ?? 0;
+  const comido = comerConCuerpo(mundo, persona, cuerpo, destino);
+  assert.ok(comido > 0 && comido <= tope + 1e-12);
+  assert.equal(a.cuantos(cuerpo.digestivo, S.orgP), 2);
+  assert.equal(a.cuantos(cuerpo.digestivo, S.CaHPO4), 3);
+  assert.deepEqual(persona.carga, []);
+  assert.equal(s.uses, usoAntes + 1);
+  const consumoObra = mundo.inventionDynamics.foodTaken - retiradoAntes;
+  assert.ok(Math.abs(consumoObra - masaDeposito) < 1e-12);
+  assert.ok(Math.abs((mundo.totals[TOTAL_DIETA_KG] ?? 0) - dietaAntes - comido) < 1e-12);
+  const consumoFauna = (mundo.totals[TOTAL_DIETA_FAUNA_KG] ?? 0) - faunaAntes;
+  assert.ok(Math.abs(consumoFauna - (masaCarga + masaCadaver - masaLote(c, cadaver))) < 1e-12);
+  const balance = conservacion(c);
+  assert.deepEqual(balance.hallado, balance.esperado);
+});

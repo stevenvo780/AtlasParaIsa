@@ -10,6 +10,65 @@
 > sus runbooks y los bancos de un solo uso se retiraron de main y se conservan en el tag
 > `archivo/campanas-20260922`; las evidencias JSON que produjeron siguen en `docs/evidencia-2026-09-22/`.
 
+## 11 de diciembre de 2026 — colapso demográfico de V33/V34 y recambio en V35
+
+El mundo de semilla `4200673908` siguió de V33 a V34 con las mismas leyes.
+Quedaban 199 mortales en el paso 298.000, 90 en el 337.600 y 26 en el
+359.800. El respaldo de las 11:00 del 10 de diciembre, en el día 168,
+ya tenía cero mortales. Entre los días 120 y 150 hubo 161 nacimientos y
+356 muertes (288 por senescencia, 67 por exposición y una por sed). En
+los últimos cinco días de esa ventana hubo un nacimiento y 33 muertes.
+Dos lecturas en copias selladas (`world-20261210-1100.sqlite.gz` y
+`world-20261210-2100.sqlite.gz`) confirmaron cero mortales y los mismos
+acumulados de 1.565 nacimientos y 1.579 muertes en los pasos 403.200 y
+1.496.200, separados por 455,42 días de simulación.
+
+La autopsia de los respaldos 09:00, 10:00, 10:34 y 11:00 del mismo mundo
+registró una caída del alimento medio de 0,0564 en el día 103,5 a 0,0042
+en el 140,7. El pastoreo retiraba tanto hoja como tronco y el dosel a
+cero se quedaba sin semilla local. En el corte con 26 mortales no había
+gestaciones y 15 de las 19 crías tenían proteína y carecían de fósforo
+orgánico para sintetizar tejido. V34 obtenía calorías de la carne,
+cuyo fósforo mineral no podía incorporar al tejido humano. La autopsia
+ampara ambos mecanismos. Las causas terminales de la crónica describen
+las muertes y la serie de nacimientos muestra dónde se pierde el recambio.
+
+`a62399e1` protege la hoja residual y el tronco, permite la dispersión
+de semillas y el establecimiento del tronco y abre la síntesis humana
+con fósforo mineral. Las pruebas del mecanismo están en la sección
+siguiente. El panel largo mide el saldo de nacimientos y muertes, el
+recambio, la cobertura y los nutrientes de las crías hasta el día 200.
+
+Para comparar la respuesta de cuerpos ya afectados, se reanudaron copias
+del respaldo de las 09:00 en `00d5d9ba` y `a62399e1`, con un dueño en CPU,
+sin gestos y con la misma lectura de chunks archivados. Ambos partieron del
+paso 309.600, con 151 mortales en 250 regiones. En 600 pasos, los 106
+supervivientes de la cohorte inicial de 107 cuerpos por debajo de 60 kg
+ganaron 154,17 kg de tejido en V34 y 264,65 kg en V35. Seis cruzaron los
+60 kg en V35 y uno en V34. Hubo seis muertes y un nacimiento en cada
+brazo. Cerraron las nueve posiciones del balance con diferencia exacta
+cero. Esta ventana mide crecimiento. El recambio se evalúa en ventanas
+de días.
+
+El ajuste posterior de alimentación conserva el combustible accesible entre
+las opciones cuando falta el nutriente limitante. La decisión y el bocado
+usan el mismo criterio de reserva para priorizar el crecimiento. El bocado
+consume del lote pertinente dentro de un presupuesto compartido entre la
+celda, el depósito y la carga. Con reserva insuficiente y combustible
+accesible, desaparece el incentivo de crecimiento que hacía prolongar la
+caza ante una comida viable. Los depósitos se puntúan desde la región donde
+se pueden usar.
+
+Ocho pruebas focales reprodujeron los fallos en `a62399e1` y pasaron con
+el ajuste. Cubren fósforo y proteína, ingesta de combustible en urgencia,
+la prioridad entre lotes y la contabilidad de depósito y carga. La sonda
+de frontera pasó a ubicar el destino en la región del depósito y retiró
+0,010001251 kg al llegar. En una repetición instrumentada de V30.1, a los
+1.200 pasos la cría pasó de 2,9996 a 3,2246 kg con el ajuste y a 3,8984 kg
+con `a62399e1`. Ambas trayectorias superaron el umbral del 5 %. La prueba
+del primer medio día acota la regresión. El panel de recambio decide el
+resultado a largo plazo.
+
 ## V35 · T02 — física ecológica y estequiometría
 
 Cierre de la revisión cruzada sobre `eb056f11`. Las cajas y corridas materiales

@@ -1156,20 +1156,27 @@ export function energiaAlimento(c: CtxLeyMateria, cuerpo: Cuerpo, lote: LoteRef,
 
 export type EvaluarAlimento = (lote: LoteRef, kg: number) => number;
 type EspecieAlimento = { sustancia: Readonly<Sustancia>; fraccion: number };
+type AporteAlimento = (sustancia: Readonly<Sustancia>, id: SustanciaId, kg: number) => number;
 
 /** Solo para una elección síncrona. La primera consulta a Q de cada especie conserva su lugar y sus efectos.
  * No se publica una barrera química entre candidatos, y la composición de cada lote se relee en cada consulta. */
-export function evaluadorAlimento(c: CtxLeyMateria, cuerpo: Cuerpo, nutriente?: NutrienteTejido): EvaluarAlimento {
+export function evaluadorAlimento(c: CtxLeyMateria, cuerpo: Cuerpo, objetivo?: NutrienteTejido | 'reserva'): EvaluarAlimento {
   let plantilla: Plantilla | undefined;
   let especies: Map<SustanciaId, EspecieAlimento> | undefined;
-  const S = nutriente ? entorno.sustancias(c) : undefined;
-  const aportaNutriente = S && (nutriente === 'P' ? (id: SustanciaId) => id === S.orgP || id === S.CaHPO4
-    : (id: SustanciaId) => id === S.proteina);
-  return (lote, kg) => rendimientoDeLote(c, cuerpo, plantilla ??= plantillaDe(c, cuerpo), lote, kg, especies ??= new Map(), aportaNutriente);
+  let aporte: AporteAlimento | undefined;
+  if (objetivo === 'reserva') {
+    // La proteína tiene energía de oxidación, pero el tubo no la incorpora como combustible de reserva.
+    aporte = (s, _id, kg) => s.masa * MG <= kg && limpio(s) ? s.prop.qOxidacion : 0;
+  } else if (objetivo) {
+    const S = entorno.sustancias(c);
+    const aporta = objetivo === 'P' ? (id: SustanciaId) => id === S.orgP || id === S.CaHPO4 : (id: SustanciaId) => id === S.proteina;
+    aporte = (s, id, kg) => Number(s.masa * MG <= kg && aporta(id));
+  }
+  return (lote, kg) => rendimientoDeLote(c, cuerpo, plantilla ??= plantillaDe(c, cuerpo), lote, kg, especies ??= new Map(), aporte);
 }
 
 function rendimientoDeLote(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, lote: LoteRef, kg: number,
-  especies?: Map<SustanciaId, EspecieAlimento>, aportaNutriente?: (id: SustanciaId) => boolean): number {
+  especies?: Map<SustanciaId, EspecieAlimento>, aportePorEspecie?: AporteAlimento): number {
   const n = leer(c.materia, lote, true);
   let aporte = 0, masa = 0;
   for (let i = 0; i < n; i++) {
@@ -1179,7 +1186,7 @@ function rendimientoDeLote(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, lote:
     if (!guardada) especies?.set(id, { sustancia, fraccion });
     const cuantos = CUANTOS[i]! * fraccion;
     masa += cuantos * sustancia.masa * MG;
-    aporte += cuantos * (aportaNutriente ? Number(aportaNutriente(id)) : sustancia.prop.qOxidacion);
+    aporte += cuantos * (aportePorEspecie ? aportePorEspecie(sustancia, id, kg) : sustancia.prop.qOxidacion);
   }
   return masa > 0 ? aporte * Math.min(1, kg / masa) : 0;
 }
@@ -1247,11 +1254,11 @@ export function beber(c: CtxLeyMateria, cuerpo: Cuerpo, de: LoteRef, kg: number)
 }
 
 /** Come de la vegetación de una celda propia (su lote Vida), eligiendo lo que aprovecha. Devuelve los kg ingeridos. */
-export function comerEnCelda(c: CtxLeyMateria, cuerpo: Cuerpo, celda: number, kg: number): number {
+export function comerEnCelda(c: CtxLeyMateria, cuerpo: Cuerpo, celda: number, kg: number, topeEstricto = false): number {
   const vida = entorno.lotes(c, celda, CELDA).vida;
   if (vida < 0) return 0;
   const hojasAntes = hojasDeCeldaMaterial(c, celda, vida);
-  const comido = ingerirSelecto(c, cuerpo, vida, kg);
+  const comido = ingerirSelecto(c, cuerpo, vida, kg, topeEstricto);
   if (comido > 0) refrescarCeldaMaterial(c, celda, hojasAntes);
   return comido;
 }

@@ -1,4 +1,4 @@
-import type { World, Person } from '../mundo/tipos.js';
+import { TICKS_PER_DAY, type World, type Person } from '../mundo/tipos.js';
 import { clamp, distance } from '../mundo/geometria.js';
 import { outcome } from '../decision/personas.js';
 import { tileIsDesert } from '../decision/sentidos.js';
@@ -23,8 +23,9 @@ import { ctxMateriaDe, ctxSi, refDeOrganismo, type CtxLeyMateria } from '../moto
 import { REF_NULA, slotDe } from '../motor/contratos.js';
 import { extraerEscalar, hojasDeCeldaMaterial, lotesDeCelda, refrescarCeldaMaterial, rocaDe, sustanciasDe, type LotesCelda } from '../materia/ley-mundo.js';
 import {
-  MASA_ADULTA_HUMANA, aguaParaTejido, apetitoDeTejido, beber, beberEnCelda, cargaKg, comerEnCelda,
-  energiaAlimento, evaluadorAlimento, hambreDeTejido, ingerirSelecto, masaDe, pagar, soltar, trasladarAlimento, type EvaluarAlimento,
+  MASA_ADULTA_HUMANA, aguaParaTejido, apetitoDeTejido, basalJ, beber, beberEnCelda, cargaKg, comerEnCelda,
+  energiaAlimento, evaluadorAlimento, hambreDeTejido, ingerirSelecto, masaDe, masaLote, pagar, reservaJ, soltar,
+  trasladarAlimento, type EvaluarAlimento,
 } from '../materia/cuerpo.js';
 import { Parte, Rol, nivelDeLote, type Cuerpo, type LoteRef } from '../materia/tipos.js';
 import { madurezDe } from '../cohesion.js';
@@ -32,7 +33,7 @@ import { desgastarUtil, especiesDe, utilPortatil, volumenLote } from '../materia
 import { formaDeCodigo } from '../../shared/materia.js';
 import { DENSIDAD_AGUA_KG_M3, KG_POR_CUANTO_AGUA } from '../materia/piezas.js';
 import { ErrorFatalMotor } from '../paralelo/barrera.js';
-import { CAPACIDAD_ATOMO } from '../../shared/naturaleza.js';
+import { CAPACIDAD_ATOMO, RESERVA_OBJETIVO_J_KG } from '../../shared/naturaleza.js';
 
 export const MIN_FORAGE_STOCK = 0.005;
 
@@ -191,6 +192,13 @@ export function comidaEnCelda(c: CtxLeyMateria, cuerpo: Cuerpo, punto: { x: numb
   return aporte;
 }
 
+/** El tejido puede orientar la dieta mientras quede al menos un día de mantenimiento. */
+export function nutrientePrioritario(tejido: ReturnType<typeof hambreDeTejido>, hambre: number, reserva: number,
+  masa: number, mantenimiento: number) {
+  return tejido.apetito > hambre && Math.min(reserva, (1 - hambre) * RESERVA_OBJETIVO_J_KG * masa) >= mantenimiento
+    ? tejido.nutriente : null;
+}
+
 /** Sin cuerpos, n pide que una cría coma y forrajee en proporción a su madurez. Con cuerpos lo da la masa del cuerpo. */
 function madurezEscalar(world: World, person: Person): number {
   return ley(world, 'natalidad') ? Math.max(0, madurezDe(world, person)) : 1;
@@ -219,7 +227,8 @@ export function marcarCarne(person: Person, lote: LoteRef): void {
 }
 
 /** Come hasta `kg` de los lotes de la carga; suelta en la celda lo que, tras comer de ello, ya no da nada. */
-export function comerDeCarga(c: CtxLeyMateria, person: Person, cuerpo: Cuerpo, kg: number, celda: number): { kg: number; fauna: number } {
+export function comerDeCarga(c: CtxLeyMateria, person: Person, cuerpo: Cuerpo, kg: number, celda: number,
+  acepta?: (lote: LoteRef, kg: number) => boolean, topeEstricto = false): { kg: number; fauna: number } {
   const carga = person.carga, carne = carneACuestas.get(person);
   let comido = 0, fauna = 0;
   if (!carga?.length || !(kg > 0)) return { kg: 0, fauna: 0 };
@@ -227,8 +236,9 @@ export function comerDeCarga(c: CtxLeyMateria, person: Person, cuerpo: Cuerpo, k
   const sirve = (lote: LoteRef, kg: number) => energiaAlimento(c, cuerpo, lote, kg) > 0 || (fosforo?.(lote, kg) ?? 0) > 0;
   for (let i = carga.length - 1; i >= 0 && comido < kg; i--) {
     const lote = carga[i]!;
-    if (!c.materia.propio(lote) || !sirve(lote, kg - comido)) continue;
-    const k = ingerirSelecto(c, cuerpo, lote, kg - comido);
+    const restante = kg - comido;
+    if (!c.materia.propio(lote) || !(acepta ?? sirve)(lote, restante)) continue;
+    const k = ingerirSelecto(c, cuerpo, lote, restante, topeEstricto);
     if (!(k > 0)) continue;
     comido += k;
     if (carne?.has(lote)) fauna += k;
@@ -239,26 +249,55 @@ export function comerDeCarga(c: CtxLeyMateria, person: Person, cuerpo: Cuerpo, k
   return { kg: comido, fauna };
 }
 
-/**
- * Comer con cuerpo de átomos: el bocado pasa al digestivo desde lo que hay en la celda propia (primero un cadáver, que se
- * pudre si nadie lo come, luego la vegetación), después de una obra con depósito y por último de lo que lleva a cuestas.
- * Nada se resta de un escalar: las vistas las reescriben w y b.
- */
-export function comerConCuerpo(world: World, person: Person, cuerpo: Cuerpo, current: Tile): number {
-  const c = ctxMateriaDe(world), celda = c.terreno.celda(current.x, current.y);
-  const bocado = BOCADO_KG * escalaBocado(c, cuerpo);
+function comerFuentes(c: CtxLeyMateria, person: Person, cuerpo: Cuerpo, celda: number, kg: number,
+  acepta?: (lote: LoteRef, kg: number) => boolean, topeEstricto = false): { kg: number; fauna: number } {
   let comido = 0, fauna = 0;
   if (celdaEsPropia(c, celda)) {
     const cadaveres = listarCadaveres(c, celda);
     for (const lote of lotesTmp.subarray(0, cadaveres)) {
-      if (comido >= bocado) break;
-      const k = ingerirSelecto(c, cuerpo, lote, bocado - comido);
-      comido += k; fauna += k;
+      const restante = kg - comido;
+      if (!(restante > 0)) break;
+      if (acepta && !acepta(lote, restante)) continue;
+      const cantidad = ingerirSelecto(c, cuerpo, lote, restante, topeEstricto);
+      comido += cantidad; fauna += cantidad;
     }
-    if (comido < bocado) comido += comerEnCelda(c, cuerpo, celda, bocado - comido);
+    if (comido < kg) {
+      const restante = kg - comido;
+      const vida = acepta ? lotesDeCelda(c, celda, lotesCelda).vida : REF_NULA;
+      if (!acepta || (vida >= 0 && acepta(vida, restante))) comido += comerEnCelda(c, cuerpo, celda, restante, topeEstricto);
+    }
   }
-  if (comido < bocado && ley(world, 'obra')) comido += takeFood(world, person, bocado - comido);
-  if (comido < bocado) { const r = comerDeCarga(c, person, cuerpo, bocado - comido, celda); comido += r.kg; fauna += r.fauna; }
+  if (comido < kg && ley(c.mundo, 'obra')) comido += takeFood(c.mundo, person, kg - comido, acepta, topeEstricto);
+  if (comido < kg) {
+    const r = comerDeCarga(c, person, cuerpo, kg - comido, celda, acepta, topeEstricto);
+    comido += r.kg; fauna += r.fauna;
+  }
+  return { kg: comido, fauna };
+}
+
+/**
+ * El bocado comparte un presupuesto entre cadáveres, vegetación, depósitos y carga. Con demanda de tejido,
+ * primero come de las fuentes que aportan el limitante si la reserva lo permite, o combustible si falta.
+ * Después se aplica el orden habitual a la masa que queda.
+ */
+export function comerConCuerpo(world: World, person: Person, cuerpo: Cuerpo, current: Tile): number {
+  const c = ctxMateriaDe(world), celda = c.terreno.celda(current.x, current.y);
+  const bocado = BOCADO_KG * escalaBocado(c, cuerpo);
+  const tejido = hambreDeTejido(c, cuerpo), hambre = person.hunger;
+  const nutriente = tejido.nutriente && tejido.apetito > hambre
+    ? nutrientePrioritario(tejido, hambre, reservaJ(c, cuerpo), masaLote(c, cuerpo.tejido), basalJ(c, cuerpo, 1) * TICKS_PER_DAY)
+    : null;
+  let comido = 0, fauna = 0;
+  if (tejido.nutriente) {
+    const evaluar = evaluadorAlimento(c, cuerpo, nutriente ?? 'reserva');
+    const prioritario = comerFuentes(c, person, cuerpo, celda, bocado, (lote, kg) =>
+      evaluar(lote, kg) > 0 && (!nutriente || hambreDeTejido(c, cuerpo).nutriente === nutriente), true);
+    comido = prioritario.kg; fauna = prioritario.fauna;
+  }
+  if (comido < bocado) {
+    const resto = comerFuentes(c, person, cuerpo, celda, bocado - comido, undefined, comido > 0);
+    comido += resto.kg; fauna += resto.fauna;
+  }
   contar(world, TOTAL_DIETA_KG, comido); contar(world, TOTAL_DIETA_FAUNA_KG, fauna);
   if (comido > 0 && world.tick - person.lastOutcome >= 30) outcome(world, person, 'eat', comido / bocado);
   if ((person.hunger < 0.12 && apetitoDeTejido(c, cuerpo) < 0.12)

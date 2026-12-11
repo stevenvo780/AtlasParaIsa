@@ -159,7 +159,8 @@ async function run(profileId, block) {
         }
         const frame = JSON.parse(value);
         if (frame.type === 'trozos') { partial = { total: frame.partes, parts: [] }; return; }
-        const sequence = frame.type === 'state' ? frame.world?.sequence : frame.delta?.sequence;
+        const sequence = frame.type === 'state' ? frame.world?.sequence
+          : frame.type === 'state-delta' ? frame.sequence : undefined;
         if (Number.isSafeInteger(sequence)) { socket.send(JSON.stringify({ type: 'ack', sequence })); frames++; }
       } catch { wsFailures++; }
     });

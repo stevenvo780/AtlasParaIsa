@@ -80,6 +80,13 @@ Poner `food = 0` solo ocultaba el alimento de la vista escalar. La prueba
 mantiene sus aserciones y pasa con ambas versiones del ajuste y con
 `a62399e1`.
 
+En el mismo respaldo del día 129, el brazo `fcdd263c` ganó 272,71 kg de
+tejido en los 106 supervivientes de la cohorte a los 600 pasos. `00d5d9ba`
+ganó 154,17 kg, `a62399e1` 264,65 kg y `e4464d90` 215,15 kg. Los cuatro
+brazos cerraron con 146 mortales, un nacimiento, seis muertes y balance
+material exacto. El corte permite comparar el crecimiento con escasez de
+alimento. La continuidad generacional se mide en la corrida larga.
+
 ## V35 · T02 — física ecológica y estequiometría
 
 Cierre de la revisión cruzada sobre `eb056f11`. Las cajas y corridas materiales

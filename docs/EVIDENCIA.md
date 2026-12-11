@@ -87,6 +87,27 @@ brazos cerraron con 146 mortales, un nacimiento, seis muertes y balance
 material exacto. El corte permite comparar el crecimiento con escasez de
 alimento. La continuidad generacional se mide en la corrida larga.
 
+### Apetito de fauna ante una fracción de tejido pendiente
+
+La prueba de percepción de pareja, con dos liebres fértiles a distancia
+Manhattan 12, pasó en V34 y falló en `7142557a`. Las liebres tenían reservas
+para criar y les faltaban 0,327 g de tejido, equivalentes a 0,223 unidades.
+Redondear la demanda a una unidad completa daba apetitos de proteína de
+0,60 y 0,90. Ambas pastaban con hambre vital cero. Con pasto ordinario
+completaron el tejido en 22 y 25 pasos adicionales, con balance exacto.
+
+El requisito de proteína sigue contando la unidad que puede sintetizarse.
+La intensidad del apetito de fauna se pondera por la fracción que falta
+cuando es menor que una unidad. Así una cría que puede formar una unidad
+completa conserva la intensidad anterior. El fósforo y el crecimiento del
+cuerpo humano conservan el redondeo hacia arriba.
+
+El comparador Manhattan original recuperó el cortejo con el ajuste. Ambas
+liebres completaron el tejido con pasto en 21 y 23 pasos adicionales, con
+saldo exacto. La matriz CPU pasó 83 pruebas, incluidas las de la última
+unidad de fósforo en humanos. El cambio pasó `typecheck` y revisión
+independiente. El panel de recambio de esta revisión sigue pendiente.
+
 ## V35 · T02 — física ecológica y estequiometría
 
 Cierre de la revisión cruzada sobre `eb056f11`. Las cajas y corridas materiales

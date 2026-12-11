@@ -6,7 +6,10 @@ import {
   AREA_CELDA, decisionVacia, elegirFaunaV23, type AgenteVisto, type CeldaVista, type PercepcionFaunaV23, type YoFauna,
 } from '../src/world/decision/fauna.js';
 import { FUNDADORES, genomaFundador, leyFauna, morder } from '../src/world/ley-fauna.js';
-import { basalJ, beber, concebir, costeGestacionJ, gestar, ingerirSelecto, masaDe, metabolizar, plantillaDe, reservaJ, sedFauna } from '../src/world/materia/cuerpo.js';
+import {
+  apetitoDeTejidoFauna, basalJ, beber, concebir, costeGestacionJ, fundarCuerpo, gestar, ingerirSelecto,
+  masaDe, masaLote, metabolizar, plantillaDe, reservaJ, sedFauna,
+} from '../src/world/materia/cuerpo.js';
 import { aguaAbiertaDeCelda, lotesDeCelda, sustanciasDe } from '../src/world/materia/ley-mundo.js';
 import { Parte, Rol } from '../src/world/materia/tipos.js';
 import { ctxMateriaDe } from '../src/world/motor/acceso.js';
@@ -92,6 +95,35 @@ test('la percepción de pareja usa la distancia Manhattan de RADIO_PAREJA y exig
   assert.equal(infertil.frentePareja, -1);
   assert.equal(infertil.pareja, 0, 'un congénere no fértil a distancia de pareja no cuenta como pareja');
   assert.equal(infertil.conservacion, true);
+});
+
+test('el apetito de proteína de la fauna sigue la fracción de la última unidad de tejido', t => {
+  const mundo = createWorld(71001, paramsDeEncender({ regimen: 'abierto', hasta: 'fauna' }));
+  stepWorld(mundo);
+  const c = ctxMateriaDe(mundo), { proteina } = sustanciasDe(c);
+  const liebre = mundo.animals.find(a => a.species === 'hare');
+  assert.ok(liebre?.cuerpo);
+  const plantilla = plantillaDe(c, liebre.cuerpo);
+  const unidadKg = plantilla.partes.reduce((mg, { id, nu }) => mg + nu * c.quimica.sustancia(id).masa, 0) / 1e6;
+  const adulto = fundarCuerpo(c, plantilla.id, plantilla.masaAdulta, 1, 1);
+  const cria = fundarCuerpo(c, plantilla.id, plantilla.m0, 1, 1);
+  const proteinaPorUnidad = plantilla.sintesis.entradas.find(({ id }) => id === proteina)?.nu ?? 0;
+  assert.ok(proteinaPorUnidad >= 2);
+  const faltan = (plantilla.masaAdulta - masaLote(c, adulto.tejido)) / unidadKg;
+  assert.ok(faltan > 0 && faltan < 1);
+  const apetito = apetitoDeTejidoFauna(c, adulto, liebre.age);
+  t.diagnostic(`faltan ${faltan} unidades de tejido, apetito inicial ${apetito}`);
+  assert.ok(Math.abs(apetito - faltan) < 1e-10, `el apetito ${apetito} debe reflejar el faltante ${faltan}`);
+
+  const racion = Math.floor(proteinaPorUnidad / 2);
+  c.materia.fuente(adulto.digestivo, Float64Array.of(proteina, racion), c.libro);
+  const conRacion = apetitoDeTejidoFauna(c, adulto, liebre.age);
+  assert.ok(Math.abs(conRacion - faltan * (1 - racion / proteinaPorUnidad)) < 1e-10);
+  c.materia.fuente(adulto.reserva, Float64Array.of(proteina, proteinaPorUnidad - racion), c.libro);
+  assert.equal(apetitoDeTejidoFauna(c, adulto, liebre.age), 0);
+  assert.ok(plantilla.masaAdulta - masaLote(c, cria.tejido) >= unidadKg);
+  assert.equal(apetitoDeTejidoFauna(c, cria, 0), 1, 'una cría sin proteína conserva el apetito pleno');
+  assert.deepEqual(balanceConservacion(mundo)?.diferencias, {});
 });
 
 test('hidratarse de una carroña no reduce la carne que aún puede tragar al morder en el mismo tick', () => {

@@ -1056,27 +1056,33 @@ export function crecer(c: CtxLeyMateria, cuerpo: Cuerpo, dt: number, medir = tru
 
 // ── Comer y beber ────────────────────────────────────────────────────────────────────────────────────────
 
-function unidadesEnTransito(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, ritmo = G_SINTESIS, gestacion = G_SINTESIS): number {
+function unidadesPotencialesEnTransito(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, ritmo: number, gestacion: number): number {
   const masa = masaLote(c, cuerpo.tejido);
   const crecerKg = Math.max(0, Math.min(p.masaAdulta - masa, ritmo * masa * TRANSITO_TICKS));
   const g = cuerpo.gestacion;
   const gestarKg = g ? Math.max(0, Math.min(p.m0 - masaLote(c, g.embrion), gestacion * p.m0 * TRANSITO_TICKS)) : 0;
   const faltanteKg = crecerKg + gestarKg, unidadKg = datosDe(c, p).masaMg * MG;
+  return faltanteKg > 0 ? faltanteKg / unidadKg : 0;
+}
+
+function unidadesEnTransito(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla): number {
   // La síntesis redondea estocásticamente y puede consumir una unidad aunque falte una fracción.
-  return faltanteKg > 0 ? Math.ceil(faltanteKg / unidadKg) : 0;
+  return Math.ceil(unidadesPotencialesEnTransito(c, cuerpo, p, G_SINTESIS, G_SINTESIS));
 }
 
 /** Hambre de proteína para el tejido y el embrión que pueden crecer durante un tránsito. */
 export function apetitoDeTejidoFauna(c: CtxLeyMateria, cuerpo: Cuerpo, edad: number): number {
   const p = plantillaDe(c, cuerpo), d = datosDe(c, p);
   const capacidad = capacidadSintesisFauna(d, edad);
-  const unidades = unidadesEnTransito(c, cuerpo, p, d.crecimientoFauna * capacidad, ritmoGestacionFauna(d, edad));
-  if (unidades <= 0) return 0;
+  const potenciales = unidadesPotencialesEnTransito(c, cuerpo, p, d.crecimientoFauna * capacidad, ritmoGestacionFauna(d, edad));
+  if (potenciales <= 0) return 0;
   const { proteina } = entorno.sustancias(c);
   const entrada = p.sintesis.entradas.find(t => t.id === proteina);
   if (!entrada) return 0;
   const a = c.materia, hay = a.cuantos(cuerpo.digestivo, proteina) + a.cuantos(cuerpo.reserva, proteina);
-  return clamp01(1 - hay / (unidades * entrada.nu));
+  // La síntesis requiere proteína para una unidad entera y el apetito refleja cuánto tejido puede crecer.
+  const necesaria = Math.ceil(potenciales) * entrada.nu;
+  return Math.min(1, potenciales) * clamp01(1 - hay / necesaria);
 }
 
 export type NutrienteTejido = 'P' | 'proteina';

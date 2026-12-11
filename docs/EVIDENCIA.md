@@ -54,20 +54,31 @@ El ajuste posterior de alimentación conserva el combustible accesible entre
 las opciones cuando falta el nutriente limitante. La decisión y el bocado
 usan el mismo criterio de reserva para priorizar el crecimiento. El bocado
 consume del lote pertinente dentro de un presupuesto compartido entre la
-celda, el depósito y la carga. Con reserva insuficiente y combustible
-accesible, desaparece el incentivo de crecimiento que hacía prolongar la
-caza ante una comida viable. Los depósitos se puntúan desde la región donde
-se pueden usar.
+celda, el depósito y la carga. El apetito de tejido deja de aumentar la
+prioridad de caza si ya se percibe una fuente pagable del nutriente, o si la
+reserva es insuficiente y hay combustible accesible. El hambre conserva su
+motivación de caza. Los depósitos se puntúan desde la región donde se pueden
+usar.
 
 Ocho pruebas focales reprodujeron los fallos en `a62399e1` y pasaron con
 el ajuste. Cubren fósforo y proteína, ingesta de combustible en urgencia,
 la prioridad entre lotes y la contabilidad de depósito y carga. La sonda
 de frontera pasó a ubicar el destino en la región del depósito y retiró
-0,010001251 kg al llegar. En una repetición instrumentada de V30.1, a los
-1.200 pasos la cría pasó de 2,9996 a 3,2246 kg con el ajuste y a 3,8984 kg
-con `a62399e1`. Ambas trayectorias superaron el umbral del 5 %. La prueba
-del primer medio día acota la regresión. El panel de recambio decide el
-resultado a largo plazo.
+0,010001251 kg al llegar. En la prueba del primer medio día, `e4464d90`
+incrementó el tiempo de caza y redujo la ganancia de tejido en dos de tres
+semillas. Al dar prioridad a la fuente accesible del limitante, todas las
+réplicas mantuvieron balance exacto y pasaron de 2,9996 kg a 4,5331 (51926),
+4,2478 (1857068238) y 4,2347 kg (4200673908). En `a62399e1` medían 3,8984,
+4,2809 y 4,1270 kg. En `e4464d90` medían 3,2246, 3,4780 y 4,1341 kg.
+La sonda de decisión conservó la caza cuando retiró la fuente del nutriente
+y ante hambre crítica sin otro alimento. El recambio a largo plazo sigue
+en el panel de días.
+
+La prueba de la guarda que protege al último animal de una celda ahora
+retira los lotes de Vida a un depósito inaccesible conservando el balance.
+Poner `food = 0` solo ocultaba el alimento de la vista escalar. La prueba
+mantiene sus aserciones y pasa con ambas versiones del ajuste y con
+`a62399e1`.
 
 ## V35 · T02 — física ecológica y estequiometría
 

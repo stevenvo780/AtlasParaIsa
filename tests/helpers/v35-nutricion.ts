@@ -6,6 +6,7 @@ import { BOCADO_KG, ETA, EXPONENTE_BOCADO, G_SINTESIS, T_CUERPO, TRANSITO_TICKS,
 import type { StructureView } from '../../src/shared/types.js';
 import { choose } from '../../src/world/decision/personas.js';
 import { comerConCuerpo, comerDeCarga, escalaBocado, marcarCarne, TOTAL_DIETA_FAUNA_KG, TOTAL_DIETA_KG } from '../../src/world/actuar/recursos.js';
+import { syncFauna } from '../../src/world/animals.js';
 import { createWorld, stepWorld } from '../../src/world/index.js';
 import {
   beber, concebir, crecer, energiaAlimento, entorno, fundarCuerpo, gestar, hambreDeTejido, ingerirSelecto, masaLote, metabolizar,
@@ -238,6 +239,30 @@ function cajaEleccionNutriente(nutriente: 'P' | 'proteina') {
   assert.deepEqual(hambreDeTejido(c, cuerpo), { apetito: 1, nutriente });
   return { mundo, c, a, S, persona, cuerpo, centro, xCalorias, xNutriente, sinNutriente, conNutriente, apartado, moverTodo };
 }
+
+test('la cría aprovecha el fósforo al alcance y caza si desaparece la fuente', () => {
+  const { mundo, c, a, persona, centro, xCalorias, xNutriente, sinNutriente, conNutriente, apartado, moverTodo } = cajaEleccionNutriente('P');
+  const presas = mundo.animals.filter(animal => animal.health > 0).slice(0, 2);
+  assert.equal(presas.length, 2);
+  for (const animal of presas) Object.assign(animal, { x: xCalorias, y: centro.y, habituation: 0 });
+  syncFauna(mundo.tiles, mundo.animals);
+
+  choose(mundo, persona);
+  assert.equal(persona.action, 'eat');
+  assert.deepEqual(persona.target, { x: xNutriente, y: centro.y });
+
+  a.moverParte(conNutriente, apartado, moverTodo);
+  choose(mundo, persona);
+  assert.equal(persona.action, 'hunt');
+  assert.deepEqual(persona.target, { x: xCalorias, y: centro.y });
+
+  a.moverParte(sinNutriente, apartado, moverTodo);
+  persona.hunger = 0.95;
+  choose(mundo, persona);
+  assert.equal(persona.action, 'hunt');
+  const balance = conservacion(c);
+  assert.deepEqual(balance.hallado, balance.esperado);
+});
 
 for (const nutriente of ['P', 'proteina'] as const) {
   test(`V35 P5: la cría busca ${nutriente} cuando domina la demanda de tejido y calorías cuando domina el hambre`, () => {

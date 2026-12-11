@@ -18,6 +18,8 @@ import { conRejilla } from '../src/world/rejilla.js';
 import { tileAt } from '../src/world/spatial.js';
 import { ctxMateriaDe } from '../src/world/motor/acceso.js';
 import { apetitoDeTejido, fundarCuerpo, plantillaHumana, reservaJ } from '../src/world/materia/cuerpo.js';
+import { conservacion, lotesDeCelda } from '../src/world/materia/ley-mundo.js';
+import { Parte, Rol } from '../src/world/materia/tipos.js';
 
 after(async () => {
   await closeEcosystemWorkers();
@@ -530,12 +532,22 @@ test('V30.1 guarda antisobrecaza: una cría con hambre leve y apetito de tejido 
       places: [], structures: [], memories: [], invitations: [], whispers: undefined });
     const persona = w.people[2]!, base = structuredClone(w.animals[0]!);
     w.people = [persona];
-    for (const t of w.tiles) t.food = 0; // sin comida en el mundo: solo la caza puede alimentar
+    const c = ctxMateriaDe(w), pl = plantillaHumana(c);
+    // El primer paso ya creó los lotes de Vida. Apartarlos conserva sus átomos fuera del alcance de la boca.
+    const apartado = c.materia.nuevo(Rol.Objeto, -1, 0);
+    const lotes = { suelo: -1, agua: -1, vida: -1, aire: -1 };
+    const todo = { parte: Parte.Todo, esp: 0, cuantos: 0, kappa: null };
+    for (const t of w.tiles) {
+      t.food = 0;
+      const celda = c.terreno.celda(t.x, t.y);
+      if (celda < 0) continue;
+      const { vida } = lotesDeCelda(c, celda, lotes);
+      if (vida >= 0) c.materia.moverParte(vida, apartado, todo);
+    }
     for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) {
       Object.assign(tileAt(w, { x: CENTRO.x + dx, y: CENTRO.y + dy })!,
         { terrain: 'meadow', biome: 'grassland', food: 0, drinkingWater: 0, wood: 0, stone: 0, fauna: 0, species: undefined });
     }
-    const c = ctxMateriaDe(w), pl = plantillaHumana(c);
     persona.cuerpo = fundarCuerpo(c, pl.id, pl.m0, 0.8, 0.8);
     persona.demography.age = Math.round(0.2 * TICKS_PER_DAY);
     assert.ok(apetitoDeTejido(c, persona.cuerpo) > 0.9, 'la recién nacida tiene el apetito de tejido lleno');
@@ -547,6 +559,8 @@ test('V30.1 guarda antisobrecaza: una cría con hambre leve y apetito de tejido 
     Object.assign(persona, { x: CENTRO.x, y: CENTRO.y, target: { x: CENTRO.x, y: CENTRO.y }, action: 'explore', work: 0,
       decisionAt: 0, hunger: hambre, thirst: 0.05, fatigue: 0, energy: 0.95, inventory: 0, compounds: undefined,
       huntingPreyId: undefined, command: null });
+    const saldo = conservacion(c);
+    assert.deepEqual(saldo.hallado, saldo.esperado);
     return { w, persona };
   };
   // Hambre leve (0,30): la guarda usa el hambre real, no el apetito de tejido; solo la celda con 2 animales es cazable.
@@ -554,8 +568,7 @@ test('V30.1 guarda antisobrecaza: una cría con hambre leve y apetito de tejido 
   choose(leve.w, leve.persona);
   assert.equal(leve.persona.action, 'hunt', `la cría con hambre leve caza (eligió ${leve.persona.action}: ${leve.persona.reason})`);
   assert.deepEqual(leve.persona.target, { x: CENTRO.x + 3, y: CENTRO.y }, 'caza la celda con 2 animales, no el último de la cercana');
-  // Con un único animal cerca (último de su celda) y nada más cazable, la guarda también impide el plan de caza: la cría
-  // come en lugar de cazar. (Con hambre > 0,8 la guarda cede, pero ahí `eat` ya domina la elección, así que no se observa.)
+  // Con un único animal cerca y sin stock en el terreno, el hambre leve tampoco permite cazar el último de la celda.
   const unica = montar(0.30);
   unica.w.animals = unica.w.animals.filter(a => a.id === 'animal-cerca');
   syncFauna(unica.w.tiles, unica.w.animals);

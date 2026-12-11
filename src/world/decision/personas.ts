@@ -592,9 +592,10 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     && puedePagar(stepsTo(food)!, forageDuration(person))) candidates.push({ action: 'forage', target: food,
     score: person.traits.care * (1 - person.hunger) * (1 - comidaCargada / (basal * TICKS_PER_DAY)),
     reason: 'Recoge parte de lo que crece para llevar alimento a la próxima jornada.' });
-  // Con combustible alcanzable, una reserva insegura no permite que el déficit de tejido premie una caza costosa.
-  // Si falta comida al alcance, conserva la caza como vía para conseguirla.
-  const apetitoCaza = cuerpo && tejido?.nutriente && !nutriente && comidaJ > 0 ? person.hunger : apetito;
+  // Si hay una ración que aporta el limitante, el déficit de tejido ya orienta hacia ese bocado.
+  // Con reserva insegura y combustible al alcance tampoco premia una caza costosa.
+  const cazaPorHambre = buscaNutriente || (cuerpo && tejido?.nutriente && !nutriente && comidaJ > 0);
+  const apetitoCaza = cazaPorHambre ? person.hunger : apetito;
   if (prey && (cuerpo ? comidaCargada <= basal * tramo : person.inventory < 0.18)) candidates.push({ action: 'hunt', target: prey,
     score: (cuerpo
       // V23: la demanda real es el apetito del tejido; no se caza el último animal percibido salvo hambre extrema.

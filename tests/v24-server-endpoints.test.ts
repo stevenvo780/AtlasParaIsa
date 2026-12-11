@@ -312,7 +312,7 @@ async function gatewayFixture(t: TestContext, overrides: Partial<WorkerGatewayOp
 }
 
 test('sim-worker gateway: worldmap, global directory and whispers via RPC, allowed in observer-only turbo', { timeout: 300_000 }, async t => {
-  const { gateway, http, login } = await gatewayFixture(t, { turbo: true, tape: true, observerOnly: true });
+  const { gateway, http, login, worldPath } = await gatewayFixture(t, { turbo: true, tape: true, observerOnly: true });
   await assertUnauthorized(http);
   await login();
   const gz = await http('/api/worldmap', undefined, { 'Accept-Encoding': 'gzip' });
@@ -355,13 +355,28 @@ test('sim-worker gateway: worldmap, global directory and whispers via RPC, allow
     status = ((await http('/api/whispers')).json() as { whispers: DivineWhisper[] }).whispers.find(w => w.id === whisper.id);
     if (status && status.status !== 'latent') break;
   }
-  t.diagnostic(`gateway whisper: ${JSON.stringify(status)}`);
   assert.ok(status && (status.status === 'heard' || status.status === 'fulfilled'), 'heard asynchronously by the simulation worker');
-  assert.ok(status!.heardTick! > status!.createdTick);
+  const { heardTick, heardById } = status;
+  assert.ok(heardTick !== undefined && heardTick > status.createdTick);
+  assert.equal(heardById, s.id);
+  const heardEvent = (event: WorldView['events'][number]) =>
+    event.kind === 'gesture' && event.tick === heardTick && event.actors.includes(s.id)
+    && event.cause.startsWith(`Mensaje divino ${whisper.id},`);
   const view = (await http('/api/world?x=0&y=0&width=40&height=28')).json() as WorldView;
-  assert.ok(view.events.some(e => e.text.includes('oyó un susurro')), 'chronicle event reaches the live mirror');
+  assert.ok(view.events.length > 0, 'live mirror carries recent chronicle events');
+  // Turbo can advance beyond the mirror's recent event window before the next request arrives.
+  if (view.events[0]!.tick < heardTick) {
+    assert.ok(view.events.some(heardEvent), 'the hearing inside the live chronicle window reaches the mirror');
+  }
   const later = (await http('/api/directory')).json() as WorldDirectoryResponse;
   assert.ok(later.tick > dirView.tick, 'directory follows the mirror');
+  await gateway.close();
+  const chronicle = new Store(worldPath, { readOnly: true });
+  try {
+    const events = chronicle.db.prepare('SELECT body FROM events WHERE tick = ?').all(heardTick)
+      .map(row => JSON.parse(String(row.body)) as WorldView['events'][number]);
+    assert.equal(events.filter(heardEvent).length, 1, 'the exact hearing is durable after a clean shutdown');
+  } finally { chronicle.close(); }
 });
 
 test('worldmap atlas: archived (retired) chunks are discovered terrain, read once in bounded turns', async () => {

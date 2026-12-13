@@ -142,36 +142,65 @@ export function fundirTecnologia(base: unknown, valores: readonly unknown[]): un
 type Tecnica = World['technology'] | TecnologiaSinCheckpoint;
 type Receta = World['technology']['recipes'][number];
 
+/** Quién escribió la técnica clásica en la época: el único dueño que avanzó los recibos y, por receta de la base, la
+ * versión de su único autor. */
+interface EscritorTecnico { recibos?: number; recetas: Map<string, Receta> }
+
 /**
  * Los recibos (`process-N`), las recetas (`recipe-N`) y los productos (`product-N`) los numera cada dueño con su propio
  * contador sobre la base de la época, y una receta de la base cambiada en dos dueños tiene dos versiones: `fundir` se
  * quedaría con una sin decirlo. Si en una época escriben dos dueños en la misma serie o en la misma receta de la base, el
  * corte se rechaza en vez de salir corrupto. Con dueños, hoy la técnica clásica no corre (`act` sustituye a `personas`).
  */
-function exigirTecnicaDeUnDueno(base: Tecnica | undefined, tecnicas: readonly (Tecnica | undefined)[]): void {
-  if (!base) return;
+function exigirTecnicaDeUnDueno(base: Tecnica | undefined, tecnicas: readonly (Tecnica | undefined)[]): EscritorTecnico {
+  const escritor: EscritorTecnico = { recetas: new Map() };
+  if (!base) return escritor;
   for (const contador of ['executionCounter', 'recipeCounter', 'itemCounter'] as const) {
     const duenos = tecnicas.flatMap((t, hilo) => t && t[contador] !== base[contador] ? [hilo] : []);
     if (duenos.length > 1) throw new Error(`Reunión técnica: los dueños ${duenos.join(', ')} avanzaron ${contador} en la misma época.`);
+    if (contador === 'executionCounter') escritor.recibos = duenos[0];
   }
   const enBase = new Map<string, string>();
   for (const r of [...base.recipes, ...base.catalogue?.pending ?? []]) enBase.set(r.id, JSON.stringify(r));
-  const cambiadas = (t: Tecnica): Set<string> => {
-    const ids = new Set<string>();
+  const cambiadas = (t: Tecnica): Map<string, Receta> => {
+    const versiones = new Map<string, Receta>();
     const distinta = (r: Receta) => enBase.has(r.id) && enBase.get(r.id) !== JSON.stringify(r);
-    for (const r of t.recipes) if (distinta(r)) ids.add(r.id);
-    // Una receta de la base archivada solo vuelve a pendientes si el dueño la cambió.
-    for (const r of t.catalogue?.pending ?? []) if (distinta(r) || !enBase.has(r.id) && Number(r.id.slice(7)) <= base.recipeCounter) ids.add(r.id);
-    return ids;
+    for (const r of t.recipes) if (distinta(r)) versiones.set(r.id, r);
+    // Una receta de la base archivada solo vuelve a pendientes si el dueño la cambió; la pendiente es la que vale.
+    for (const r of t.catalogue?.pending ?? []) if (distinta(r) || !enBase.has(r.id) && Number(r.id.slice(7)) <= base.recipeCounter) versiones.set(r.id, r);
+    return versiones;
   };
   const autor = new Map<string, number>();
   tecnicas.forEach((t, hilo) => {
-    if (t) for (const id of cambiadas(t)) {
+    if (t) for (const [id, receta] of cambiadas(t)) {
       const otro = autor.get(id);
       if (otro !== undefined) throw new Error(`Reunión técnica: los dueños ${otro} y ${hilo} cambiaron ${id} en la misma época.`);
       autor.set(id, hilo);
+      escritor.recetas.set(id, receta);
     }
   });
+  return escritor;
+}
+
+/** Con un único escritor no hay nada que fundir: su ventana de recibos (con sus descartes y su diario) y su versión de
+ * cada receta de la base que cambió son las del corte. `fundir` volvía a meter en la historia los recibos de la base que
+ * el escritor ya había expulsado y dejaba en `recipes` la versión de la base junto a la nueva en `catalogue.pending`. */
+function conEscritorUnico(t: World['technology'] | undefined, tecnicas: readonly (Tecnica | undefined)[],
+  { recibos, recetas }: EscritorTecnico): World['technology'] | undefined {
+  if (!t) return t;
+  const salida = { ...t }, escritor = recibos === undefined ? undefined : tecnicas[recibos];
+  if (escritor) {
+    salida.history = escritor.history.slice();
+    salida.historyDropped = escritor.historyDropped;
+    salida.executionCounter = escritor.executionCounter;
+    if (escritor.journal) salida.journal = { ...escritor.journal, pending: escritor.journal.pending.slice() };
+  }
+  if (recetas.size) {
+    const version = (r: Receta) => recetas.get(r.id) ?? r;
+    salida.recipes = salida.recipes.map(version);
+    if (salida.catalogue) salida.catalogue = { ...salida.catalogue, pending: salida.catalogue.pending.map(version) };
+  }
+  return salida;
 }
 
 /**
@@ -205,11 +234,11 @@ export function reunir(coordinador: World, cabecera: BaseReunion, partes: readon
   if (coordinador.chronicleJournal) mundo.chronicleJournal = copia(coordinador.chronicleJournal);
   const campos = mundo as unknown as Record<string, unknown>;
   for (const k of DEL_COORDINADOR) campos[k] = [...copia(coordinador[k]), ...partes.flatMap(p => p[k] as unknown[])];
-  exigirTecnicaDeUnDueno(cabecera.technology, todos.map(m => m.technology));
+  const tecnicas = todos.map(m => m.technology), escritor = exigirTecnicaDeUnDueno(cabecera.technology, tecnicas);
   for (const k of CAMPOS_BASE) if (todos.some(m => m[k] !== undefined))
     campos[k] = (k === 'technology' ? fundirTecnologia : fundir)(copia(cabecera[k]), todos.map(m => m[k]));
   // El punto de control técnico describe a las personas de un solo heap: el siguiente paso lo vuelve a capturar.
-  if (mundo.technology) mundo.technology = { ...mundo.technology, checkpoint: undefined };
+  if (mundo.technology) mundo.technology = { ...conEscritorUnico(mundo.technology, tecnicas, escritor)!, checkpoint: undefined };
   mundo.siguienteUid = siguientes.uid;
   mundo.communityCounter = Math.max(coordinador.communityCounter, siguientes.comunidad);
   mundo.structureCounter = Math.max(coordinador.structureCounter, siguientes.estructura);

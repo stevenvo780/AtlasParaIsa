@@ -37,7 +37,7 @@ import {
 } from '../ecologia-constantes.js';
 import { ArenaLotes, LOTES_POR_BLOQUE } from './arena.js';
 import { indiceTipoEnlace, esGasA } from './quimica.js';
-import { binomial, medir, pasoLote, type CtxPaso } from './paso.js';
+import { binomial, medir, medirTermica, pasoLote, type CtxPaso } from './paso.js';
 import { rearmarMuestraReaccion } from './reaccion-observada.js';
 import { fluir } from './fluir.js';
 import { copiar, crearPlantilla } from './copiar.js';
@@ -47,7 +47,7 @@ import {
   type ArenaMateria, type Kappa, type Libro, type LoteRef, type Pedido, type Plantilla, type ServicioQuimico, type Sustancia,
 } from './tipos.js';
 import {
-  unidadesVacias, unidadesVida, vistaTesela, type Escalas, type LotesTesela, type Organos, type Unidades, type VistaAire, type VistaTesela,
+  descomponerVida, unidadesVacias, unidadesVida, vistaTesela, type Escalas, type LotesTesela, type Organos, type Unidades, type VistaAire, type VistaTesela,
 } from './vistas.js';
 
 // ── Sustancias ───────────────────────────────────────────────────────────────────────────────────────────
@@ -1184,13 +1184,21 @@ export class MundoMaterial {
 
   /** Acota la descomposición redondeada por la composición real de los lotes viejos, que podían perder especies sueltas. */
   private pasto(i: number): Unidades {
-    const u = this.unidades(i, this.u), vida = this.vida[i]!;
+    const vida = this.vida[i]!, A = this.arena, S = this.S;
+    const cuantos = {
+      madera: A.cuantos(vida, S.madera),
+      CH2: A.cuantos(vida, S.CH2),
+      proteina: A.cuantos(vida, S.proteina),
+      orgP: A.cuantos(vida, S.orgP),
+      CaHPO4: A.cuantos(vida, S.CaHPO4),
+    };
+    const u = descomponerVida([cuantos.madera, cuantos.CH2, cuantos.proteina], this.organos, this.u);
     for (const [s, nu] of PARTES.hoja) {
       const reservados = s === 'madera' ? u.tronco : 0;
-      u.hoja = Math.min(u.hoja, Math.max(0, Math.floor((this.arena.cuantos(vida, this.S[s]) - reservados) / nu)));
+      u.hoja = Math.min(u.hoja, Math.max(0, Math.floor((cuantos[s] - reservados) / nu)));
     }
     for (const [s, nu, hoja] of PARTES_FRUTO_CON_HOJA) {
-      u.fruto = Math.min(u.fruto, Math.max(0, Math.floor((this.arena.cuantos(vida, this.S[s]) - hoja * u.hoja) / nu)));
+      u.fruto = Math.min(u.fruto, Math.max(0, Math.floor((cuantos[s] - hoja * u.hoja) / nu)));
     }
     u.hoja = Math.max(0, u.hoja - this.hojaResidual);
     return u;
@@ -1772,8 +1780,8 @@ export class MundoMaterial {
 
   /** Temperatura (K) de un lote propio; 0 si está vacío. */
   temperaturaLote(l: LoteRef): number {
-    const at = medir(this.ctx, l).atomos;
-    return at > 0 ? this.arena.calor(l) / (CAPACIDAD_ATOMO * at) : 0;
+    const { atomos, calor } = medirTermica(this.ctx, l);
+    return atomos > 0 ? calor / (CAPACIDAD_ATOMO * atomos) : 0;
   }
 
   /** Lo que no es gas en el aire (salvo el vapor) se posa en el suelo de la primera tesela de la página. */
@@ -1819,7 +1827,8 @@ export class MundoMaterial {
 
   /** Radiación: lleva el lote a T con calor declarado (fuente si le falta, sumidero si le sobra). */
   termostato(l: LoteRef, T: number, cuenta = -1): void {
-    const d = Math.round(T * CAPACIDAD_ATOMO * medir(this.ctx, l).atomos) - this.arena.calor(l);
+    const { atomos, calor } = medirTermica(this.ctx, l);
+    const d = Math.round(T * CAPACIDAD_ATOMO * atomos) - calor;
     if (d > 0) { this.arena.fuente(l, Float64Array.of(0, d), this.libro); this.cuentas[cuenta >= 0 ? cuenta : RAD_ENTRA]! += d; }
     else if (d < 0) { this.arena.sumidero(l, Float64Array.of(0, -d), this.libro); this.cuentas[RAD_SALE]! -= d; }
   }

@@ -201,15 +201,30 @@ export interface Estado { atomos: number; T: number; V: number }
 const estado: Estado = { atomos: 0, T: 0, V: 0 };
 let presentes = 0; // sustancias de `ids` (con sus cuantos en `cant`) que leyó el último `medir`
 
+function leerAtomos(c: CtxPaso, l: LoteRef, calor?: Float64Array): number {
+  presentes = leerEspecies(c.arena, l, calor);
+  let atomos = 0;
+  for (let i = 0; i < presentes; i++) atomos += cant[i]! * atomosDe(c.quimica, ids[i]!);
+  return atomos;
+}
+
+const termica = { atomos: 0, calor: 0 };
+
+/** Los dos datos térmicos del lote, con la misma lectura ordenada que usa la química. */
+export function medirTermica(c: CtxPaso, l: LoteRef): Readonly<typeof termica> {
+  const calor = c.arena instanceof ArenaLotes ? calorLeido : undefined;
+  termica.atomos = leerAtomos(c, l, calor);
+  termica.calor = calor ? calor[0]! : c.arena.calor(l);
+  return termica;
+}
+
 export function medir(c: CtxPaso, l: LoteRef): Readonly<Estado> {
   const { arena, quimica } = c;
   const calor = arena instanceof ArenaLotes ? calorLeido : undefined;
-  const n = presentes = leerEspecies(arena, l, calor);
-  let atomos = 0;
-  for (let i = 0; i < n; i++) atomos += cant[i]! * atomosDe(quimica, ids[i]!);
+  const atomos = leerAtomos(c, l, calor);
   const T = atomos > 0 ? (calor ? calor[0]! : arena.calor(l)) / (CAPACIDAD_ATOMO * atomos) : 0;
   let V = 0;
-  for (let i = 0; i < n; i++) V += cant[i]! * volumenMolar(quimica, ids[i]!, T);
+  for (let i = 0; i < presentes; i++) V += cant[i]! * volumenMolar(quimica, ids[i]!, T);
   estado.atomos = atomos; estado.T = T; estado.V = V;
   return estado;
 }

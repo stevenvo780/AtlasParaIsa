@@ -24,6 +24,7 @@ import { gpuPercepcionDe, type PendientePercepcion, type PercepcionGpu } from '.
 import { observarFaunaGpu } from './gpu/invariantes.js';
 import { azarPhilox } from './gpu-nativo/philox.js';
 import { percepcionDe } from './decision/percepcion.js';
+import { TerrenoPercepcion } from './decision/terreno-percepcion.js';
 import type { Violacion } from './invariantes.js';
 import { crearPlantilla } from './materia/copiar.js';
 import { reparto } from './materia/romper.js';
@@ -130,6 +131,7 @@ interface Estado {
   orden: Fila[];
   lotes: LotesCelda;
   buf: Float64Array;
+  paginasVista: Float64Array;
   campos: Campos | null;
 }
 const estados = new WeakMap<World, Estado>();
@@ -139,7 +141,7 @@ function estado(c: CtxLey): Estado {
     filas: new Map(), muertes: muertesFaunaVacias(), porSlot: new Map(), plantillas: new Map(), jPorKgPasto: 0, ocupacion: new Map(), aguaVecina: new Map(),
     aguaPotable: new Map(), aguaAbierta: new Map(), carrona: new Map(), partos: [], mordiscos: [], cruces: [], paginasFauna: new Set(), orden: [],
     lotes: { suelo: REF_NULA, agua: REF_NULA, vida: REF_NULA, aire: REF_NULA },
-    buf: new Float64Array(16), campos: null,
+    buf: new Float64Array(16), paginasVista: new Float64Array(4), campos: null,
   });
   return e;
 }
@@ -156,7 +158,11 @@ function campos(c: CtxLey, e: Estado): Campos {
   }
   return e.campos;
 }
-const propia = (c: CtxLey, celda: number): boolean => celda >= 0 && c.terreno.duenoChunk[c.terreno.chunkDe(celda)] === c.hilo;
+function propia(c: CtxLey, celda: number): boolean {
+  if (!(celda >= 0)) return false;
+  const terreno = c.terreno;
+  return terreno.duenoChunk[terreno.chunkDe(celda)] === c.hilo;
+}
 
 /** La proyección de fauna vive en el heap propio. El delta necesita su página aunque no cambie la percepción. */
 function marcarFauna(c: CtxLey, e: Estado, celda: number): void {
@@ -338,13 +344,14 @@ function sincronizar(c: CtxLeyMateria): void {
 
 // ── F2: percibir ──────────────────────────────────────────────────────────────────────────────────────────
 
-function distanciaGeneticaCol(g: readonly number[], col: Col, base: number): number {
+function afinGeneticamente(g: readonly number[], col: Col, base: number): boolean {
   let d = 0;
   for (let k = 0; k < GENES_FAUNA; k++) {
     const x = g[k] ?? 0, y = col[base + k] ?? 0;
     d += k === GEN.acuatico ? 2 * Math.abs(x - y) : Math.abs(x - y);
+    if (d > DISTANCIA_CRUCE) return false;
   }
-  return d;
+  return d <= DISTANCIA_CRUCE;
 }
 
 /** El vaso propio se lee en F2 del lote vivo. Para destinos ajenos queda la vista publicada por su dueño. */
@@ -364,10 +371,10 @@ function aguaVecina(c: CtxLeyMateria, e: Estado, cols: Campos, x: number, y: num
   let agua = 0;
   const terreno = c.terreno, dueno = terreno.duenoChunk[terreno.chunkDe(celda)];
   for (const [dx, dy] of VECINAS) {
-    const v = c.terreno.celda(x + dx, y + dy);
+    const v = terreno.celda(x + dx, y + dy);
     if (v >= 0 && terreno.duenoChunk[terreno.chunkDe(v)] === dueno) {
       agua = Math.max(agua, aguaPotable(c, e, cols, v));
-      if (propia(c, v) && cols.terreno?.[v] === T_AGUA) agua = Math.max(agua, aguaAbierta(c, e, v));
+      if (dueno === c.hilo && cols.terreno?.[v] === T_AGUA) agua = Math.max(agua, aguaAbierta(c, e, v));
     }
   }
   e.aguaVecina.set(celda, agua);
@@ -416,9 +423,9 @@ function disco(radio: number): readonly VistaDisco[] {
 }
 
 function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
-  const a = f.animal, g = a.fauna!.genoma, p = f.percepcion, fr = c.frente, cols = campos(c, e);
+  const a = f.animal, g = a.fauna!.genoma, p = f.percepcion, fr = c.frente, terreno = c.terreno, cols = campos(c, e);
   const acuatico = (g[GEN.acuatico] ?? 0) > 0.5, r = radioVista(g[GEN.percepcion] ?? 0.5), miSlot = slotDe(f.ref);
-  const miCelda = c.terreno.celda(a.x, a.y), miHuella = huella(f.vista.masa);
+  const miCelda = terreno.celda(a.x, a.y), miHuella = huella(f.vista.masa);
   const tejido = c.materia.vista(a.cuerpo!.tejido);
   const buscaCarrona = prefiereCarne(g[GEN.carnivoria] ?? 0, tejido.masa > 0 ? tejido.energia / tejido.masa : 0, e.jPorKgPasto);
   p.nAgentes = 0;
@@ -430,9 +437,9 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
     // La pareja lejana se detecta por olor o llamada a ≤ RADIO_PAREJA celdas Manhattan (animals.ts) y solo
     // si también es fértil: `pareja` del frente es 0 únicamente en quien cumple la misma condición de
     // fertilidad que `prepararYo` exige al propio animal (salud, madurez y reserva para la gestación).
-    const manhattan = Math.abs(fr.x[slot]! - a.x) + Math.abs(fr.y[slot]! - a.y);
-    if (lejos && (persona || fr.pareja[slot] !== 0 || manhattan > RADIO_PAREJA)) return;
-    const afin = !persona && distanciaGeneticaCol(g, fr.genoma, gb) <= DISTANCIA_CRUCE;
+    if (lejos && (persona || fr.pareja[slot] !== 0 ||
+      Math.abs(fr.x[slot]! - a.x) + Math.abs(fr.y[slot]! - a.y) > RADIO_PAREJA)) return;
+    const afin = !persona && afinGeneticamente(g, fr.genoma, gb);
     if (lejos && !afin) return;
     const ag = p.agentes[p.nAgentes] ?? (p.agentes[p.nAgentes] = agenteVacio());
     p.nAgentes++;
@@ -446,8 +453,20 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
     ag.pareja = ag.afin && fr.pareja[slot] === 0;
   });
   p.nCeldas = 0;
+  const radio = Math.floor(r), x0 = a.x - radio, y0 = a.y - radio, x1 = a.x + radio, y1 = a.y + radio;
+  // El disco cruza a lo sumo cuatro páginas. Se resuelve su índice una vez, conservando el orden de las celdas.
+  const ventana = terreno instanceof TerrenoPercepcion && radio >= 0 && radio < 8 &&
+    (x0 | 0) === x0 && (y0 | 0) === y0 && (x1 | 0) === x1 && (y1 | 0) === y1;
+  if (ventana) terreno.paginasDeVentana(a.x, a.y, radio, e.paginasVista, 0);
+  const px = x0 >> 4, py = y0 >> 4;
   for (const { dx, dy, d } of disco(r)) {
-    const x = a.x + dx, y = a.y + dy, celda = c.terreno.celda(x, y);
+    const x = a.x + dx, y = a.y + dy;
+    let celda: number;
+    if (ventana) {
+      const pagina = e.paginasVista[2 * ((y >> 4) - py) + ((x >> 4) - px)]!;
+      celda = (pagina << 8) | ((y & 15) << 4) | (x & 15);
+      if (!(terreno.valores[0]![celda]! > 0)) continue;
+    } else celda = terreno.celda(x, y);
     if (celda < 0) continue;
     const codigo = cols.terreno?.[celda] ?? 0;
     const cv = p.celdas[p.nCeldas] ?? (p.celdas[p.nCeldas] = celdaVacia());

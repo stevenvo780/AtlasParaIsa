@@ -44,7 +44,10 @@ const det3 = (a: readonly number[], b: readonly number[], c: readonly number[]) 
 
 /** Unidades de cada órgano en el lote Vida `l` (regla de Cramer; exactas mientras solo se mueven unidades enteras). */
 export function unidadesVida(cuantos: Cuantos, l: LoteRef, o: Organos, out: Unidades): Unidades {
-  const y = [cuantos(l, o.marcas[0]), cuantos(l, o.marcas[1]), cuantos(l, o.marcas[2])];
+  return descomponerVida([cuantos(l, o.marcas[0]), cuantos(l, o.marcas[1]), cuantos(l, o.marcas[2])], o, out);
+}
+
+export function descomponerVida(y: readonly number[], o: Organos, out: Unidades): Unidades {
   const d = det3(o.hoja, o.fruto, o.tronco);
   out.hoja = Math.max(0, Math.round(det3(y, o.fruto, o.tronco) / d));
   out.fruto = Math.max(0, Math.round(det3(o.hoja, y, o.tronco) / d));

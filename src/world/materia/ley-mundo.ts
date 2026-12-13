@@ -103,7 +103,7 @@ interface Estado {
   cambiosCobertura: Set<ChunkId>;
   /** El dueño lee el pasto actual. Los demás leen el frente publicado en F6. */
   pastoLocal: (Float64Array | undefined)[];
-  vidaModificada: Map<ChunkId, Set<number>>;
+  vidaModificada: (Set<number> | undefined)[];
   /** null indica que se publica el forraje de toda la página. */
   cambiosPasto: Map<ChunkId, Set<number> | null>;
   /** Por página: tick de su último paso. */
@@ -171,9 +171,7 @@ function crear(c0: CtxLeyMateria): Estado {
     },
     cambioVida(i, p) {
       if (!caja.c.params.v23.fauna) return;
-      let cambios = e.vidaModificada.get(p);
-      if (!cambios) e.vidaModificada.set(p, cambios = new Set());
-      cambios.add(i);
+      (e.vidaModificada[p] ??= new Set()).add(i);
     },
     paginaVecina(p, dir) {
       const t = caja.c.terreno;
@@ -209,7 +207,7 @@ function crear(c0: CtxLeyMateria): Estado {
     },
   });
   const e: Estado = {
-    caja, m, teselas, cambiosCobertura: new Set(), pastoLocal: [], vidaModificada: new Map(), cambiosPasto: new Map(),
+    caja, m, teselas, cambiosCobertura: new Set(), pastoLocal: [], vidaModificada: [], cambiosPasto: new Map(),
     ultimo: new Float64Array(0), pendientes: new Map(), asientoPagina: 0,
     continuidad: { puestasAlDia: 0, ticksIntegrados: 0 }, alDiaAlDespertar: new Set(),
     fuegos: new Map(), cuentas: Array<bigint>(N_CUENTAS).fill(0n),
@@ -338,7 +336,7 @@ function activar(e: Estado, chunk: ChunkId, cedido: boolean, reactivar: boolean,
   if (c.params.v23.fauna) {
     const pasto = e.pastoLocal[chunk] = new Float64Array(256);
     for (let i = i0; i < m.fin[chunk]!; i++) pasto[m.celda[i]! & 255] = m.masaPasto(i);
-    e.vidaModificada.delete(chunk);
+    e.vidaModificada[chunk]?.clear();
     e.cambiosPasto.set(chunk, null);
   }
   anotarAire(e, chunk);
@@ -392,7 +390,7 @@ function alRetirar(c: CtxLey, chunk: ChunkId): void {
   }
   m.dormir(chunk);
   e.pastoLocal[chunk] = undefined;
-  e.vidaModificada.delete(chunk);
+  e.vidaModificada[chunk] = undefined;
   e.cambiosPasto.delete(chunk);
   e.cambiosCobertura.delete(chunk);
   if (c.terreno instanceof ArenaTerreno) c.terreno.publicarVegetacion(chunk, 0, c.hilo);
@@ -612,10 +610,10 @@ function eco(c: CtxLey): void {
       m.pasarDespues(p, f, charcasHechas);
       e.ultimo[p] = tick;
       escribirVistas(e, p, f.dt);
-      const cambios = e.vidaModificada.get(p);
-      if (cambios) {
+      const cambios = e.vidaModificada[p];
+      if (cambios?.size) {
         for (const i of cambios) actualizarPasto(e, p, i);
-        e.vidaModificada.delete(p);
+        cambios.clear();
       }
       anotarAire(e, p);
     }

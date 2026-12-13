@@ -209,6 +209,10 @@ export class ArenaLotes implements ArenaMateria {
   private finRanurasConocidas = 0;
   private readonly celda: Float64Array;
   private readonly dueno: Uint32Array;
+  // Vistas de longitud fija del mismo SAB: ven cada cesión sin volver a leer la longitud variable por consulta.
+  private celdasFijas: Float64Array;
+  private duenosFijos: Uint32Array;
+  private duenosPaginaFijos: Int16Array;
   private readonly siguiente: Uint32Array;
   private readonly primero: Uint32Array;
   private readonly extraEsp: Uint32Array;
@@ -262,6 +266,9 @@ export class ArenaLotes implements ArenaMateria {
     this.crearVistas(this.bloquesEnSab());
     this.celda = lotes.field('materia.celda', Float64Array, 1);
     this.dueno = lotes.field('materia.dueno', Uint32Array, 1);
+    this.celdasFijas = this.celda.subarray(0, this.celda.length);
+    this.duenosFijos = this.dueno.subarray(0, this.dueno.length);
+    this.duenosPaginaFijos = op.terreno.duenoChunk.subarray(0, op.terreno.duenoChunk.length);
     this.siguiente = lotes.field('materia.siguiente', Uint32Array, 1);
     this.primero = paginas.field('materia.primero', Uint32Array, CELDAS_PAGINA);
     this.extraEsp = desborde.field('materia.esp', Uint32Array, 1);
@@ -426,8 +433,19 @@ export class ArenaLotes implements ArenaMateria {
   }
 
   private duenoDe(s: number): Hilo {
-    const celda = this.celda[s];
-    return celda === -1 ? this.dueno[s] : this.op.terreno.duenoChunk[this.op.terreno.chunkDe(celda)];
+    let celda = this.celdasFijas[s];
+    if (celda === undefined) {
+      this.celdasFijas = this.celda.subarray(0, this.celda.length);
+      this.duenosFijos = this.dueno.subarray(0, this.dueno.length);
+      celda = this.celdasFijas[s]!;
+    }
+    if (celda === -1) return this.duenosFijos[s]!;
+    const terreno = this.op.terreno, pagina = terreno.chunkDe(celda);
+    const dueno = this.duenosPaginaFijos[pagina];
+    if (dueno !== undefined) return dueno;
+    const duenos = terreno.duenoChunk;
+    this.duenosPaginaFijos = duenos.subarray(0, duenos.length);
+    return this.duenosPaginaFijos[pagina]!;
   }
 
   private activo(s: number): boolean {
@@ -812,21 +830,30 @@ export class ArenaLotes implements ArenaMateria {
   private verificarCompacidad(fisica: number, s?: number): void {
     this.asegurarBloque(fisica);
     const esp = this.dEsp, cant = this.dCant, inicio = this.iEsp(fisica), cInicio = this.iCant(fisica);
-    let vacia = -1;
-    for (let i = 0; i < RANURAS; i++) {
-      const id = esp[inicio + i]!, cuantos = cant[cInicio + i]!;
-      if (id === 0) {
-        if (cuantos !== 0) this.errorCompacidad(fisica, s, `ranura ${i}: id 0 con ${cuantos} cuantos`);
-        if (vacia < 0) vacia = i;
-      } else if (vacia >= 0) {
-        this.errorCompacidad(fisica, s, `ranura ${i}: sustancia ${id} después del hueco en ${vacia}`);
-      } else if (!(cuantos > 0)) {
-        this.errorCompacidad(fisica, s, `ranura ${i}: sustancia ${id} con cantidad no positiva (${cuantos})`);
+    let vacia = 0;
+    for (; vacia < RANURAS; vacia++) {
+      const id = esp[inicio + vacia]!;
+      if (id === 0) break;
+      const cuantos = cant[cInicio + vacia]!;
+      if (!(cuantos > 0)) {
+        this.errorCompacidad(fisica, s, `ranura ${vacia}: sustancia ${id} con cantidad no positiva (${cuantos})`);
       }
     }
-    let p = this.dExceso[this.iExceso(fisica)]!;
-    if (p === 0) return;
-    if (vacia >= 0) this.errorCompacidad(fisica, s, `desborde ${p} con ranura ${vacia} vacía`);
+    for (let i = vacia; i < RANURAS; i++) {
+      const id = esp[inicio + i]!, cuantos = cant[cInicio + i]!;
+      if (id !== 0) this.errorCompacidad(fisica, s, `ranura ${i}: sustancia ${id} después del hueco en ${vacia}`);
+      if (cuantos !== 0) this.errorCompacidad(fisica, s, `ranura ${i}: id 0 con ${cuantos} cuantos`);
+    }
+    const exceso = this.dExceso[this.iExceso(fisica)]!;
+    if (exceso !== 0) {
+      if (vacia < RANURAS) {
+        this.errorCompacidad(fisica, s, `desborde ${exceso} con ranura ${vacia} vacía`);
+      }
+      this.verificarDesborde(exceso, fisica, s);
+    }
+  }
+
+  private verificarDesborde(p: number, fisica: number, s?: number): void {
     // El segundo cursor avanza a la mitad de la velocidad para detectar ciclos sin asignar memoria.
     const slots = this.op.desborde.slots;
     let lento = p, pasos = 0;
@@ -1257,11 +1284,19 @@ export class ArenaLotes implements ArenaMateria {
 
   fuente(l: LoteRef, pares: Float64Array, libro: Libro): void {
     const fisica = this.fisicaPropia(l);
+    if (pares.length === 2 && pares[0] === 0 && pares[1]! > 0 && Number.isSafeInteger(pares[1])) {
+      this.asentarCalor(fisica, pares[1]!, libro.fuentes, true);
+      return;
+    }
     this.asentar(fisica, this.contenidoFisico(fisica, this.la), leerPares(pares, this.lp), libro.fuentes, 1, 1);
   }
 
   sumidero(l: LoteRef, pares: Float64Array, libro: Libro): Float64Array {
     const fisica = this.fisicaPropia(l);
+    if (pares.length === 2 && pares[0] === 0 && pares[1]! > 0 && Number.isSafeInteger(pares[1])) {
+      const j = this.asentarCalor(fisica, pares[1]!, libro.sumideros, false);
+      return j ? Float64Array.of(0, j) : new Float64Array(0);
+    }
     const m = this.contenidoFisico(fisica, this.la);
     const salida = leerPares(pares, this.lp);
     // Cada par baja a lo que hay; el que queda a 0 sale y el siguiente ocupa su sitio.
@@ -1272,6 +1307,24 @@ export class ArenaLotes implements ArenaMateria {
     }
     this.asentar(fisica, m, salida, libro.sumideros, 1, -1);
     return salida.pares();
+  }
+
+  /** El calor ocupa su propia columna. Se valida el asiento entero antes de cambiar la columna o el libro. */
+  private asentarCalor(fisica: number, pedido: number, cuenta: Float64Array, fuente: boolean): number {
+    this.asegurarBloque(fisica);
+    const i = this.iCalor(fisica), antes = this.dCalor[i]!;
+    const j = fuente ? pedido : Math.min(pedido, antes);
+    const despues = natural(fuente ? antes + j : antes - j, 'Calor');
+    const delta = this.balance;
+    delta.fill(0);
+    delta[ENERGIA] = j;
+    const asiento = prepararAsientoDoble(cuenta, delta, 1, this.asiento);
+    if (j !== 0) {
+      this.dCalor[i] = despues;
+      if (this.op.verificar) this.verificarCompacidad(fisica);
+    }
+    cuenta.set(asiento);
+    return j;
   }
 
   vista(l: LoteRef): VistaLote {

@@ -18,7 +18,7 @@ import { comprobarConservacion, plegarLibros, registrarConservacion, sumarEnVuel
 import { REF_NULA, TipoIntento, genDe, refDe, slotDe, type Intento } from '../src/world/motor/contratos.js';
 import type { World } from '../src/world/mundo/tipos.js';
 import { PageArena, type Elements } from '../src/world/soa/arena.js';
-import { Parte, Rol, libroVacio, type Libro, type LoteRef, type ServicioQuimico, type Sustancia } from '../src/world/materia/tipos.js';
+import { ENERGIA, Parte, Rol, libroVacio, type Libro, type LoteRef, type ServicioQuimico, type Sustancia } from '../src/world/materia/tipos.js';
 
 const HILOS = 32;
 const RONDAS = 10;
@@ -414,6 +414,35 @@ if (isMainThread) test('I3: rechaza cantidades y asientos inexactos antes de esc
   assert.deepEqual(Array.from(libro.fuentes, BigInt), arena.saldo());
   assert.throws(() => arena.liberar(origen));
   assert.ok(arena.vivo(origen));
+});
+
+if (isMainThread) test('un asiento de solo calor deja intactas las especies y valida el libro antes de escribir', () => {
+  const arena = arenaDe(memoriaDe(1, 16), 0), libro = libroVacio();
+  arena.activarVerificacion();
+  const lote = arena.nuevo(Rol.Tejido, -1, 0);
+  const materia = sustancias.flatMap(({ id }) => [id, id + 10]);
+  arena.fuente(lote, Float64Array.from(materia), libro);
+  const energiaQuimica = libro.fuentes[ENERGIA]!;
+  arena.fuente(lote, Float64Array.of(0, 40), libro);
+  assert.equal(libro.fuentes[ENERGIA], energiaQuimica + 40);
+  assert.deepEqual(arena.muestra(lote).pares, Float64Array.from([...materia, 0, 40]));
+
+  for (const [cuenta, asentar] of [
+    [libro.fuentes, () => arena.fuente(lote, Float64Array.of(0, 1), libro)],
+    [libro.sumideros, () => arena.sumidero(lote, Float64Array.of(0, 1), libro)],
+  ] as const) {
+    const anterior = cuenta[ENERGIA]!;
+    cuenta[ENERGIA] = Number.MAX_SAFE_INTEGER;
+    assert.throws(asentar, /Entero inseguro/);
+    assert.equal(arena.calor(lote), 40);
+    assert.equal(cuenta[ENERGIA], Number.MAX_SAFE_INTEGER);
+    cuenta[ENERGIA] = anterior;
+  }
+  assert.deepEqual(arena.sumidero(lote, Float64Array.of(0, 50), libro), Float64Array.of(0, 40));
+  assert.deepEqual(arena.sumidero(lote, Float64Array.of(0, 1), libro), new Float64Array(0));
+  assert.equal(libro.sumideros[ENERGIA], 40);
+  assert.deepEqual(arena.muestra(lote).pares, Float64Array.from(materia));
+  assert.deepEqual(arena.saldo(), Array.from(libro.fuentes, (n, i) => BigInt(n - libro.sumideros[i]!)));
 });
 
 if (isMainThread) test('la arena rechaza columnas que no crecen con la memoria', () => {

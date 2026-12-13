@@ -20,7 +20,7 @@ export { aceleracionAmdahlTeorica } from '../world/paralelo/piscina.js';
 import { ley, paramsOf, setParams, type WorldParams } from '../world/params.js';
 import { crearMotor } from '../world/motor/coordinador.js';
 import { ctxSi } from '../world/motor/acceso.js';
-import type { Instantanea, TelemetriaMotor } from '../world/motor/contratos.js';
+import type { Instantanea, Motor, TelemetriaMotor } from '../world/motor/contratos.js';
 import { motorConfig } from './hardware-limits.js';
 import { deploymentParams } from './deployment-params.js';
 import { technologyRecipeDetail } from '../world/technology.js';
@@ -206,6 +206,13 @@ function cargarGuardado(store: Store, deployment: boolean | undefined): (LoadedS
 
 function paramsDelArranque(params: WorldParams, deployment: boolean | undefined): WorldParams {
   return deployment ? deploymentParams(params) : params;
+}
+
+/** Guardar ya, sin esperar la cadencia: un diario (crónica, recibos técnicos o catálogo) llegó a su umbral. Con dueños,
+ * los diarios técnicos viven repartidos y `draft` es solo el mundo del coordinador: cada dueño avisa con `presionDiarios`. */
+export function diariosPidenGuardar(draft: World, motor?: Pick<Motor, 'presionDiarios'>): boolean {
+  return technologyJournalNearCapacity(draft.technology) || chronicleJournalNearCapacity(draft)
+    || technologyCatalogueNearCapacity(draft.technology) || motor?.presionDiarios?.() === true;
 }
 
 export function telemetriaEnJson(telemetria: TelemetriaMotor): Omit<TelemetriaMotor, 'ocupacion'> & { ocupacion: number[] } {
@@ -1736,8 +1743,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       const routineSaveDue = tick % paramsOf(draft).persistencia.cadaTicks === 0
         && (ley(draft, 'guardadoCompleto') || !turbo || monotonicNow() - lastWorldSaveAt >= turboSaveIntervalMs);
       const guardarEntradas = valid.length > 0 || susurrosAplicados.length > 0;
-      const presionDiarios = !guardarEntradas && (technologyJournalNearCapacity(draft.technology)
-        || chronicleJournalNearCapacity(draft) || technologyCatalogueNearCapacity(draft.technology));
+      const presionDiarios = !guardarEntradas && diariosPidenGuardar(draft, motor);
       if (guardarEntradas || routineSaveDue || presionDiarios) {
         if (guardadoEnVuelo) {
           // La presión descubierta dentro del paso exige instalar el prefijo anterior antes de escribir.

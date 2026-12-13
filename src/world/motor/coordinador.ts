@@ -56,7 +56,8 @@ import { crearCorteGuardado, type CorteGuardadoSellado } from './corte-sellado.j
 import { estadoAdmiteSolape, migrantesDelCorte, prepararCorteTransferido, reunirCorte, type AcuseCorteTransferido, type CapturaCorteTransferido,
   type IdentidadCorteTransferido, type OpcionesReunionCorte } from './corte-transferido.js';
 import { CapaLegadoCorte, CustodiaLegado, indexarLegadoCorte, type TokenLegadoCorte } from './custodia-legado.js';
-import { ANCHO_PERFIL_PERCEPCION, CPU_PERFIL_PERCEPCION, TRAMO, azarDeHilo, crearDueno, faseDueno, ligarCompartido, type DatosDueno } from './dueno-worker.js';
+import { ANCHO_PERFIL_PERCEPCION, CPU_PERFIL_PERCEPCION, TRAMO, azarDeHilo, crearDueno, faseDueno, ligarCompartido, presionDiariosDe,
+  type DatosDueno } from './dueno-worker.js';
 import {
   LIMITE_BYTES_FOTO_TOTAL_DEFECTO, trazaFotogramaDuenosVacia,
   type LoteFotoDuenos, type ParteFotoDueno, type TrazaFotogramaDuenos,
@@ -65,7 +66,7 @@ import { leyesActivas } from './leyes.js';
 import { CanalesCorte } from './mensajes-corte.js';
 import { costeEcoPagina, desequilibrio, duenoPaginaNueva, mediaMovil, pesoPagina, repartirPonderado, tocaRebalancear } from './rebalanceo.js';
 import { RegistroContenido } from './registro.js';
-import { cabeceraDe, fundir, sinCheckpointTecnologia, type ParteMundo } from './reunir.js';
+import { cabeceraDe, fundirTecnologia, sinCheckpointTecnologia, type ParteMundo } from './reunir.js';
 import { crearArenasMateria, validarReservaLotesMateria } from './reserva-materia.js';
 import { reunirTelemetriaPercepcion, reservarTelemetriaPercepcion } from './telemetria-percepcion.js';
 import { fijarReaccionPublicada, reaccionObservadaDe } from '../materia/reaccion-observada.js';
@@ -82,7 +83,7 @@ export function tecnologiaEquivalenteParaConfirmar(
     if (!isDeepStrictEqual(sinCheckpointTecnologia(parte), tecnologiaInicialRemota)) return false;
   }
   const candidata = sinCheckpointTecnologia(confirmada);
-  const fusionada = sinCheckpointTecnologia(fundir(sinCheckpointTecnologia(cabecera), [
+  const fusionada = sinCheckpointTecnologia(fundirTecnologia(sinCheckpointTecnologia(cabecera), [
     candidata,
     ...Array.from({ length: partesRemotas.length }, () => tecnologiaInicialRemota),
   ]) as World['technology'] | undefined);
@@ -246,6 +247,8 @@ class MotorUnico implements Motor {
   }
 
   confirmarCronicaEnMemoria(): number { return confirmarCronicaDe(this.#mundo); }
+
+  presionDiarios(): boolean { return presionDiariosDe(this.#mundo); }
 
   cargar(i: Instantanea, epoca: number): void {
     cerrarMateriaGpu(this.#mundo);
@@ -453,6 +456,8 @@ class MotorDuenos implements Motor {
   #partesTick: ParteTick[] = [];
   readonly #partesMundo = new Map<Hilo, World>();
   #canalesCorte: CanalesCorte | undefined;
+  /** Presión de diarios de cada dueño al cerrar su último paso; nueva en cada época. */
+  #presionDiarios: Int32Array<SharedArrayBuffer> | undefined;
   #cierrePendiente = Promise.resolve();
   #altas: [number, string][] = [];
   readonly #detalles = new Map<number, ((p: Person | null) => void)[]>();
@@ -591,6 +596,7 @@ class MotorDuenos implements Motor {
       destinatariosGarantias: destinatariosDeGarantias(garantias),
       emisionFotogramaDuenos: this.#config.emisionFotogramaDuenos, limiteBytesFotoDueno,
       solapeGuardado: this.#config.solapeGuardado,
+      presionDiarios: this.#presionDiarios = new Int32Array(new SharedArrayBuffer(4 * hilos)),
       basePesosCorte: this.#config.basePesosCorte,
     };
     const canalesCorte = this.#canalesCorte = this.#config.instantaneaTransferible === true ? CanalesCorte.abrir(hilos - 1) : undefined;
@@ -1089,6 +1095,13 @@ class MotorDuenos implements Motor {
     if (m.eventCounter !== eventCounter) return false;
     this.#ultimoCorteTransferido = null;
     return this.#confirmarDiarios(cronica, historia, tecnologia, bajas);
+  }
+
+  presionDiarios(): boolean {
+    if (presionDiariosDe(this.#mundo)) return true;
+    const celdas = this.#piscina ? this.#presionDiarios : undefined;
+    if (celdas) for (let h = 1; h < this.#hilos; h++) if (Atomics.load(celdas, h) !== 0) return true;
+    return false;
   }
 
   confirmarCronicaEnMemoria(): number {

@@ -435,6 +435,9 @@ export interface Motor {
    * pasos y sin barrera ni recarga: buzones, contadores, garantías e intentos en vuelo no se tocan. Devuelve cuántos
    * sucesos confirmó. Lanza si hay un corte transferido o una capa de legado por resolver (describen el diario anterior). */
   confirmarCronicaEnMemoria?(): number;
+  /** Algún dueño cerró su último paso con un diario (crónica, recibos técnicos o catálogo) en su umbral de guardado:
+   * el anfitrión debe guardar ya. Con dueños, los diarios técnicos viven repartidos y el mundo del coordinador no los ve. */
+  presionDiarios?(): boolean;
   cargar(i: Instantanea, epoca: number): void; // reparte tras Store.cargarInstantanea() o una recuperación y abre la época: su primer fotograma es completo
   /** Desde entonces entrega un fotograma cada `cadencia` ticks si hay crédito (protocolo en shared/fotograma.ts). */
   enlazar(cinta: DescriptorEnlace, fuente?: import('./fotograma.js').FuenteFotograma): void;

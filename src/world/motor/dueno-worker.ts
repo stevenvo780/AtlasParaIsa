@@ -23,6 +23,9 @@ import { TerrenoPercepcion } from '../decision/terreno-percepcion.js';
 import { PercibidorBroker, type EpocaBrokerPercepcion } from '../gpu/broker-percepcion.js';
 import { transferEstate } from '../demografia/morir.js';
 import { advancePopulation } from '../lineage.js';
+import { chronicleJournalNearCapacity } from '../chronicle-journal.js';
+import { technologyJournalNearCapacity } from '../technology-journal.js';
+import { technologyCatalogueNearCapacity } from '../technology-catalogue.js';
 import { cerrarMateriaGpu } from '../materia/ley-mundo.js';
 import { crearServicioQuimico } from '../materia/servicio.js';
 import type { Libro } from '../materia/tipos.js';
@@ -90,6 +93,15 @@ export interface DatosDueno {
   emisionFotogramaDuenos?: boolean;
   /** Laboratorio: tope de bytes pre-serializados por dueño y fotograma. */
   limiteBytesFotoDueno?: number;
+  /** Una celda por dueño: 1 si al cerrar su último paso sus diarios pedían guardar ya (`presionDiariosDe`). */
+  presionDiarios?: Int32Array<SharedArrayBuffer>;
+}
+
+/** Los diarios de este dueño piden al anfitrión guardar antes de su cadencia (`presionDiarios` en `src/server/app.ts`).
+ * Con dueños, el diario técnico y el catálogo son de cada uno (`technology` se reparte como acumulado); la crónica, del
+ * coordinador. */
+export function presionDiariosDe(m: World): boolean {
+  return chronicleJournalNearCapacity(m) || technologyJournalNearCapacity(m.technology) || technologyCatalogueNearCapacity(m.technology);
 }
 
 /** Azar del hilo: mulberry32 sembrado de (semilla, hilo), o de entropía real si no hay semilla. */
@@ -165,6 +177,7 @@ export function crearDueno(hilo: Hilo, datos: DatosDueno, puertoCorte?: MessageP
     }
     faseDueno(dueno, tramo, control, datos.conMateriaCargada, datos.destinatariosGarantias, datos.perfilActuar,
       publicarCorte, datos.telemetriaPercepcion);
+    if (tramo === TRAMO.publicar && datos.presionDiarios) Atomics.store(datos.presionDiarios, hilo, presionDiariosDe(mundo) ? 1 : 0);
     if (tramo === TRAMO.confirmarGuardado) custodia?.descartarCandidato();
   };
 }

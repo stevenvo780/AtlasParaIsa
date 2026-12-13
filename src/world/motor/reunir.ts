@@ -19,6 +19,7 @@ import { bindWorldContext, worldContext } from '../spatial.js';
 import type { TipoId } from './contadores.js';
 import { capturarVistasV23, conservarVistasV23, type VistasV23Corte } from '../proyeccion.js';
 import { vincularTecnicaDelCorte } from '../statistics.js';
+import { technologyFunctionCount } from '../technology-catalogue.js';
 
 /** Campos que cada dueño acumula sobre la copia de la cabecera. */
 const ADITIVOS = ['totals', 'demographyDynamics', 'animalDynamics', 'inventionDynamics', 'technology', 'chemistry',
@@ -122,6 +123,23 @@ export function fundir(base: unknown, valores: readonly unknown[]): unknown {
 }
 
 /**
+ * `fundir` para `technology`. Todo se acumula igual salvo el resumen del catálogo, que no es aditivo: el mapa de bits de
+ * funciones tiene longitud fija (como lista sin ids perdería las palabras que cambie un dueño) y se une con OR; la
+ * diversidad funcional es el cardinal de ese mapa (sumar diferencias contaría dos veces una función que hallen dos
+ * dueños) y la generación máxima es el máximo, no la suma de sus aumentos.
+ */
+export function fundirTecnologia(base: unknown, valores: readonly unknown[]): unknown {
+  const fundida = fundir(base, valores) as World['technology'] | undefined;
+  type Catalogo = NonNullable<World['technology']['catalogue']>;
+  const catalogos = [base, ...valores].map(t => (t as World['technology'] | undefined)?.catalogue).filter((c): c is Catalogo => c !== undefined);
+  const catalogo = fundida?.catalogue;
+  if (!catalogo || !valores.some(v => v !== undefined)) return fundida;
+  const funciones = catalogo.functions.map((_, i) => catalogos.reduce((palabra, c) => (palabra | (c.functions[i] ?? 0)) >>> 0, 0));
+  return { ...fundida, catalogue: { ...catalogo, functions: funciones, totals: { ...catalogo.totals,
+    functionalDiversity: technologyFunctionCount(funciones), maxGeneration: Math.max(...catalogos.map(c => c.totals.maxGeneration)) } } };
+}
+
+/**
  * Arma el `World` de una instantánea. `coordinador` es el mundo del dueño 0 (que además lleva la crónica y el archivo),
  * `cabecera` la base de la que partieron todos y `partes` los mundos parciales de los demás dueños, ya deserializados.
  * `siguientes` son los contadores comunes. El coordinador vivo conserva sus objetos y el corte recibe copias.
@@ -152,7 +170,8 @@ export function reunir(coordinador: World, cabecera: BaseReunion, partes: readon
   if (coordinador.chronicleJournal) mundo.chronicleJournal = copia(coordinador.chronicleJournal);
   const campos = mundo as unknown as Record<string, unknown>;
   for (const k of DEL_COORDINADOR) campos[k] = [...copia(coordinador[k]), ...partes.flatMap(p => p[k] as unknown[])];
-  for (const k of CAMPOS_BASE) if (todos.some(m => m[k] !== undefined)) campos[k] = fundir(copia(cabecera[k]), todos.map(m => m[k]));
+  for (const k of CAMPOS_BASE) if (todos.some(m => m[k] !== undefined))
+    campos[k] = (k === 'technology' ? fundirTecnologia : fundir)(copia(cabecera[k]), todos.map(m => m[k]));
   // El punto de control técnico describe a las personas de un solo heap: el siguiente paso lo vuelve a capturar.
   if (mundo.technology) mundo.technology = { ...mundo.technology, checkpoint: undefined };
   mundo.siguienteUid = siguientes.uid;

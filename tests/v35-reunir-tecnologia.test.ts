@@ -11,6 +11,7 @@ import { unSoloDueno } from '../src/world/motor/contratos.js';
 import { baseReunionDe, cabeceraDe, fundir, fundirTecnologia, parteCorteDeConVistas, reunir } from '../src/world/motor/reunir.js';
 import {
   assertTechnologyCatalogueState, bindTechnologyCatalogue, enableTechnologyCatalogue, registerTechnologyRecipe, technologyFunctionCount,
+  updateTechnologyRecipeStats,
 } from '../src/world/technology-catalogue.js';
 import { assertTechnologyJournal, enableTechnologyJournal } from '../src/world/technology-journal.js';
 import { appendTechnologyExecution } from '../src/world/technology-execution.js';
@@ -80,14 +81,27 @@ function epoca() {
   return { mundo, remoto, base: baseReunionDe(cabecera), segunda: segunda! };
 }
 
+const recibo = ({ signature }: TechnologyRecipe, recipeId: string) => ({ kind: 'research' as const, actorId: 'synthetic', recipeId,
+  programSignature: signature, inputs: [], outputs: [], residueMass: 0, energy: 0, work: 0, success: true, parentRecipeIds: [],
+  catalysts: [], benefit: 0, balance: { opening: [], closing: [], externalInputs: [], externalLoss: [] } });
+
+function reunirAmbos(mundo: World, remoto: World, base: ReturnType<typeof baseReunionDe>) {
+  return reunir(mundo, base, [parteCorteDeConVistas(remoto, false)],
+    { uid: mundo.siguienteUid ?? 1, suceso: 0, comunidad: mundo.communityCounter, estructura: mundo.structureCounter, nonce: 0 }, false, false);
+}
+
 for (const quien of ['el dueño 0', 'un dueño remoto'] as const) {
-  test(`una función nueva en ${quien} reúne un catálogo coherente que el Store guarda`, () => {
+  test(`una receta, una función y un recibo nuevos en ${quien} reúnen un corte coherente que el Store guarda`, () => {
     const { mundo, remoto, base, segunda } = epoca();
-    registerTechnologyRecipe(quien === 'el dueño 0' ? mundo : { technology: remoto.technology, tick: mundo.tick }, structuredClone(segunda));
-    const reunido = reunir(mundo, base, [parteCorteDeConVistas(remoto, false)],
-      { uid: mundo.siguienteUid ?? 1, suceso: 0, comunidad: mundo.communityCounter, estructura: mundo.structureCounter, nonce: 0 }, false, false);
+    remoto.tick = mundo.tick;
+    const escritor = quien === 'el dueño 0' ? mundo : remoto;
+    registerTechnologyRecipe(escritor, structuredClone(segunda));
+    appendTechnologyExecution(escritor, recibo(segunda, 'recipe-2'));
+    const reunido = reunirAmbos(mundo, remoto, base);
     const catalogo = reunido.technology.catalogue!;
     assert.equal(reunido.technology.recipeCounter, 2);
+    assert.deepEqual(reunido.technology.journal!.pending.map(r => [r.id, r.recipeId]), [['process-1', 'recipe-2']]);
+    assert.doesNotThrow(() => assertTechnologyJournal(reunido.technology, reunido.tick));
     assert.equal(catalogo.totals.functionalDiversity, 2);
     assert.equal(technologyFunctionCount(catalogo.functions), 2);
     assert.doesNotThrow(() => assertTechnologyCatalogueState(reunido));
@@ -121,7 +135,7 @@ test('h = 2: una función nueva del dueño 0 a mitad de época deja una instant�
   } finally { store.close(); await motor.cerrar(); }
 });
 
-/** Dos dueños desde la misma base vacía: cada uno acuña `process-1` y `recipe-1` en la misma época. */
+/** Dos dueños desde la misma base: cada contador por dueño repetiría sus números. */
 function epocaVacia() {
   const mundo = createWorld(SEMILLA);
   enableTechnologyJournal(mundo.technology);
@@ -133,78 +147,27 @@ function epocaVacia() {
   const remoto = deserialize(serialize(cabecera)) as World;
   setParams(remoto, parseParams(undefined));
   bindTechnologyCatalogue(remoto.technology, lectorVacio);
-  // Una persona vive en el dueño remoto y conoce lo que acuñó allí.
-  remoto.people = mundo.people.splice(1, 1);
   return { mundo, remoto, base: baseReunionDe(cabecera), recetas };
 }
 
-const recibo = ({ signature }: TechnologyRecipe, recipeId: string) => ({ kind: 'research' as const, actorId: 'synthetic', recipeId,
-  programSignature: signature, inputs: [],
-  outputs: [], residueMass: 0, energy: 0, work: 0, success: true, parentRecipeIds: [], catalysts: [], benefit: 0,
-  balance: { opening: [], closing: [], externalInputs: [], externalLoss: [] } });
-
-function reunirAmbos(mundo: World, remoto: World, base: ReturnType<typeof baseReunionDe>) {
-  return reunir(mundo, base, [parteCorteDeConVistas(remoto, false)],
-    { uid: mundo.siguienteUid ?? 1, suceso: 0, comunidad: mundo.communityCounter, estructura: mundo.structureCounter, nonce: 0 }, false, false);
-}
-
-test('dos dueños que acuñan process-1 y recipe-1 desde la misma base se reúnen renumerados y el Store los guarda', () => {
-  const { mundo, remoto, base, recetas: [primera, segunda] } = epocaVacia();
-  registerTechnologyRecipe(mundo, structuredClone(primera!));
-  appendTechnologyExecution(mundo, recibo(primera!, 'recipe-1'));
-  registerTechnologyRecipe(remoto, { ...structuredClone(segunda!), id: 'recipe-1' });
-  appendTechnologyExecution(remoto, recibo(segunda!, 'recipe-1'));
-  const persona = remoto.people[0]!;
-  persona.technology.knownRecipes = ['recipe-1'];
-  persona.technology.competence['recipe-1'] = { attempts: 1, successes: 1, work: 0, benefit: 0 };
-  // Sin renumerar, el diario reunido tiene dos recibos contados y uno solo visible.
-  assert.throws(() => assertTechnologyJournal(fundirTecnologia(base.technology, [mundo.technology, remoto.technology]) as World['technology'], mundo.tick));
-
-  const reunido = reunirAmbos(mundo, remoto, base);
-  const t = reunido.technology;
-  assert.equal(t.executionCounter, 2);
-  assert.deepEqual(t.journal!.pending.map(r => [r.id, r.recipeId]), [['process-1', 'recipe-1'], ['process-2', 'recipe-2']]);
-  assert.equal(t.recipeCounter, 2);
-  assert.deepEqual(t.catalogue!.pending.map(r => [r.id, r.signature]), [['recipe-1', primera!.signature], ['recipe-2', segunda!.signature]]);
-  assert.equal(t.catalogue!.totals.functionalDiversity, 2);
-  const enCorte = reunido.people.find(p => p.id === persona.id)!;
-  assert.deepEqual(enCorte.technology.knownRecipes, ['recipe-2'], 'la persona del remoto conoce su receta renumerada');
-  assert.deepEqual(Object.keys(enCorte.technology.competence), ['recipe-2']);
-  assert.equal(mundo.technology.journal!.pending[0]!.id, 'process-1', 'el coordinador vivo no se toca');
-  assert.doesNotThrow(() => assertTechnologyJournal(t, reunido.tick));
-  assert.doesNotThrow(() => assertTechnologyCatalogueState(reunido));
-  const store = new Store(':memory:');
-  try { assert.doesNotThrow(() => store.save(reunido)); }
-  finally { store.close(); }
+test('dos dueños que avanzan la misma serie en una época rechazan el corte en vez de corromperlo', () => {
+  const casos: [string, (m: World, recetas: TechnologyRecipe[]) => void][] = [
+    ['executionCounter', (m, [r]) => { appendTechnologyExecution(m, recibo(r!, 'recipe-1')); }],
+    ['recipeCounter', (m, [r]) => { registerTechnologyRecipe(m, structuredClone(r!)); }],
+    ['itemCounter', m => { m.technology.itemCounter++; }],
+  ];
+  for (const [contador, escribir] of casos) {
+    const { mundo, remoto, base, recetas } = epocaVacia();
+    escribir(mundo, recetas);
+    escribir(remoto, recetas);
+    assert.throws(() => reunirAmbos(mundo, remoto, base), new RegExp(`dueños 0, 1 avanzaron ${contador}`), contador);
+  }
 });
 
-test('dos dueños que pagan el mismo programa en la misma época quedan en una receta con sus estadísticas', () => {
-  const { mundo, remoto, base, recetas: [primera] } = epocaVacia();
-  registerTechnologyRecipe(mundo, structuredClone(primera!));
-  registerTechnologyRecipe(remoto, structuredClone(primera!));
-  remoto.people[0]!.technology.knownRecipes = ['recipe-1'];
-  const reunido = reunirAmbos(mundo, remoto, base);
-  assert.equal(reunido.technology.recipeCounter, 1);
-  assert.deepEqual(reunido.technology.catalogue!.pending.map(r => r.id), ['recipe-1']);
-  assert.equal(reunido.technology.catalogue!.totals.functionalDiversity, 1);
-  assert.doesNotThrow(() => assertTechnologyCatalogueState(reunido));
-  const store = new Store(':memory:');
-  try { assert.doesNotThrow(() => store.save(reunido)); }
-  finally { store.close(); }
-});
-
-test('recetas acuñadas en dos dueños y recibos en uno solo: el recibo cita la receta renumerada', () => {
-  const { mundo, remoto, base, recetas: [primera, segunda] } = epocaVacia();
-  registerTechnologyRecipe(mundo, structuredClone(primera!));
-  registerTechnologyRecipe(remoto, { ...structuredClone(segunda!), id: 'recipe-1' });
-  appendTechnologyExecution(remoto, recibo(segunda!, 'recipe-1'));
-  const reunido = reunirAmbos(mundo, remoto, base);
-  const t = reunido.technology;
-  assert.deepEqual(t.journal!.pending.map(r => [r.id, r.recipeId, r.programSignature]), [['process-1', 'recipe-2', segunda!.signature]]);
-  assert.equal(remoto.technology.journal!.pending[0]!.recipeId, 'recipe-1', 'la parte del dueño no se reescribe en su técnica');
-  assert.doesNotThrow(() => assertTechnologyJournal(t, reunido.tick));
-  assert.doesNotThrow(() => assertTechnologyCatalogueState(reunido));
-  const store = new Store(':memory:');
-  try { assert.doesNotThrow(() => store.save(reunido)); }
-  finally { store.close(); }
+test('dos dueños que cambian la misma receta de la base en una época rechazan el corte; uno solo, no', () => {
+  const { mundo, remoto, base } = epoca();
+  updateTechnologyRecipeStats(remoto, 'recipe-1', { uses: 1 });
+  assert.doesNotThrow(() => reunirAmbos(mundo, remoto, base), 'un solo dueño cambia la receta');
+  updateTechnologyRecipeStats(mundo, 'recipe-1', { uses: 1 });
+  assert.throws(() => reunirAmbos(mundo, remoto, base), /dueños 0 y 1 cambiaron recipe-1/);
 });

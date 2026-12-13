@@ -453,20 +453,13 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
     ag.pareja = ag.afin && fr.pareja[slot] === 0;
   });
   p.nCeldas = 0;
-  const radio = Math.floor(r), x0 = a.x - radio, y0 = a.y - radio, x1 = a.x + radio, y1 = a.y + radio;
+  const radio = Math.floor(r);
   // El disco cruza a lo sumo cuatro páginas. Se resuelve su índice una vez, conservando el orden de las celdas.
-  const ventana = terreno instanceof TerrenoPercepcion && radio >= 0 && radio < 8 &&
-    (x0 | 0) === x0 && (y0 | 0) === y0 && (x1 | 0) === x1 && (y1 | 0) === y1;
-  if (ventana) terreno.paginasDeVentana(a.x, a.y, radio, e.paginasVista, 0);
-  const px = x0 >> 4, py = y0 >> 4;
+  const ventana = terreno instanceof TerrenoPercepcion && terreno.prepararVentanaCeldas(a.x, a.y, radio, e.paginasVista);
+  const px = (a.x - radio) >> 4, py = (a.y - radio) >> 4;
   for (const { dx, dy, d } of disco(r)) {
     const x = a.x + dx, y = a.y + dy;
-    let celda: number;
-    if (ventana) {
-      const pagina = e.paginasVista[2 * ((y >> 4) - py) + ((x >> 4) - px)]!;
-      celda = (pagina << 8) | ((y & 15) << 4) | (x & 15);
-      if (!(terreno.valores[0]![celda]! > 0)) continue;
-    } else celda = terreno.celda(x, y);
+    const celda = ventana ? terreno.celdaEnVentana(x, y, px, py, e.paginasVista) : terreno.celda(x, y);
     if (celda < 0) continue;
     const codigo = cols.terreno?.[celda] ?? 0;
     const cv = p.celdas[p.nCeldas] ?? (p.celdas[p.nCeldas] = celdaVacia());

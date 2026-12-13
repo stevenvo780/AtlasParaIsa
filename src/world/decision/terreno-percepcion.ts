@@ -105,6 +105,22 @@ export class TerrenoPercepcion extends ArenaTerreno implements DestinoBarrera {
     destino[desde + 3] = this.#paginaDe(px + 1, py + 1);
   }
 
+  /** Prepara las cuatro páginas para leer celdas de una ventana centrada en (x, y). */
+  prepararVentanaCeldas(x: number, y: number, radio: number, paginas: Float64Array): boolean {
+    const x0 = x - radio, y0 = y - radio, x1 = x + radio, y1 = y + radio;
+    if (!(radio >= 0 && radio < 8 && (x0 | 0) === x0 && (y0 | 0) === y0 &&
+      (x1 | 0) === x1 && (y1 | 0) === y1)) return false;
+    this.paginasDeVentana(x, y, radio, paginas, 0);
+    return true;
+  }
+
+  /** Para celdas dentro de la ventana preparada. px, py son las coordenadas de su primera página. */
+  celdaEnVentana(x: number, y: number, px: number, py: number, paginas: Float64Array): number {
+    const pagina = paginas[2 * ((y >> 4) - py) + ((x >> 4) - px)]!;
+    const celda = (pagina << 8) | ((y & 15) << 4) | (x & 15);
+    return this.valores[0]![celda]! > 0 ? celda : -1;
+  }
+
   /** Dueño que tendrá la celda cuando se adopten los migrantes en F1; −1 si no los puede recibir. */
   duenoAlAdoptar(x: number, y: number): number {
     const celda = this.celda(x, y);

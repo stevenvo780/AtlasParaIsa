@@ -445,6 +445,56 @@ if (isMainThread) test('un asiento de solo calor deja intactas las especies y va
   assert.deepEqual(arena.saldo(), Array.from(libro.fuentes, (n, i) => BigInt(n - libro.sumideros[i]!)));
 });
 
+if (isMainThread) test('el sumidero de calor rechaza una columna corrupta sin cambiar el lote ni el libro', () => {
+  const arena = arenaDe(memoriaDe(1, 8), 0), libro = libroVacio();
+  arena.activarVerificacion();
+  const lote = arena.nuevo(Rol.Tejido, -1, 0);
+  arena.fuente(lote, Float64Array.of(1, 10, 0, 40), libro);
+  const vista = arena.vistaDensa();
+  const cuentas = structuredClone(libro);
+  for (const invalido of [-5, 2.5]) {
+    vista.calor[vista.baseCalor] = invalido;
+    const antes = arena.muestra(lote);
+    assert.throws(() => arena.sumidero(lote, Float64Array.of(0, 10), libro), /Calor inválido/);
+    assert.deepEqual(libro, cuentas);
+    assert.deepEqual(arena.muestra(lote), antes);
+  }
+});
+
+if (isMainThread) test('la auditoría de desborde sigue los enlaces tras crecer y distingue capacidad de ranuras usadas', () => {
+  const memoria = memoriaDe(1, 1), arena = arenaDe(memoria, 0), libro = libroVacio();
+  arena.activarVerificacion();
+  const pares = Float64Array.from(sustancias.flatMap(({ id }) => [id, 10]));
+  const primero = arena.nuevo(Rol.Tejido, -1, 0);
+  arena.fuente(primero, pares, libro);
+  assert.deepEqual(arena.muestra(primero).pares, pares);
+
+  memoria.desborde.crecer(12);
+  const segundo = arena.nuevo(Rol.Tejido, -1, 0);
+  arena.fuente(segundo, pares, libro);
+  assert.deepEqual(arena.muestra(segundo).pares, pares);
+
+  const { exceso, baseExceso } = arena.vistaDensa();
+  const indice = baseExceso + slotDe(segundo);
+  const punta = exceso[indice]!;
+  const siguiente = memoria.desborde.field('materia.siguiente', Uint32Array, 1);
+  const posterior = siguiente[punta - 1]!;
+  const enlaceOriginal = siguiente[posterior - 1]!;
+  siguiente[posterior - 1] = punta;
+  assert.throws(() => arena.muestra(segundo), /ciclo en el desborde/);
+  siguiente[posterior - 1] = enlaceOriginal;
+
+  const fuera = memoria.desborde.slots;
+  const esp = memoria.desborde.field('materia.esp', Uint32Array, 1);
+  const cant = memoria.desborde.field('materia.cant', Float64Array, 1);
+  esp[fuera] = 1;
+  cant[fuera] = 1;
+  exceso[indice] = fuera + 1;
+  assert.throws(() => arena.muestra(segundo), /enlace de desborde inválido o libre/);
+  exceso[indice] = punta;
+  assert.deepEqual(arena.muestra(segundo).pares, pares);
+});
+
 if (isMainThread) test('la arena rechaza columnas que no crecen con la memoria', () => {
   const memoria = memoriaDe(1, 8);
   const fija: MemoriaMateria = {

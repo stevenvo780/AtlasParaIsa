@@ -218,6 +218,7 @@ export class ArenaLotes implements ArenaMateria {
   private readonly extraEsp: Uint32Array;
   private readonly extraCant: Float64Array;
   private readonly extraSig: Uint32Array;
+  private desbordeFijo?: { esp: Uint32Array; cant: Float64Array; siguiente: Uint32Array };
   private readonly retirar: number[] = [];
   private readonly retirarExtra: number[] = [];
   private readonly retirarFisicas: number[] = [];
@@ -435,7 +436,9 @@ export class ArenaLotes implements ArenaMateria {
   private duenoDe(s: number): Hilo {
     let celda = this.celdasFijas[s];
     if (celda === undefined) {
-      this.celdasFijas = this.celda.subarray(0, this.celda.length);
+      const longitud = this.celda.length;
+      if (!(s >= 0 && s < longitud)) return -1;
+      this.celdasFijas = this.celda.subarray(0, longitud);
       this.duenosFijos = this.dueno.subarray(0, this.dueno.length);
       celda = this.celdasFijas[s]!;
     }
@@ -444,7 +447,9 @@ export class ArenaLotes implements ArenaMateria {
     const dueno = this.duenosPaginaFijos[pagina];
     if (dueno !== undefined) return dueno;
     const duenos = terreno.duenoChunk;
-    this.duenosPaginaFijos = duenos.subarray(0, duenos.length);
+    const longitud = duenos.length;
+    if (!(pagina >= 0 && pagina < longitud)) return -1;
+    this.duenosPaginaFijos = duenos.subarray(0, longitud);
     return this.duenosPaginaFijos[pagina]!;
   }
 
@@ -856,13 +861,23 @@ export class ArenaLotes implements ArenaMateria {
   private verificarDesborde(p: number, fisica: number, s?: number): void {
     // El segundo cursor avanza a la mitad de la velocidad para detectar ciclos sin asignar memoria.
     const slots = this.op.desborde.slots;
+    let vista = this.desbordeFijo;
+    if (!vista || vista.esp.length < slots) {
+      // El SAB crece en F0. Las vistas fijas evitan consultar su longitud en cada enlace.
+      vista = this.desbordeFijo = {
+        esp: this.extraEsp.subarray(0, this.extraEsp.length),
+        cant: this.extraCant.subarray(0, this.extraCant.length),
+        siguiente: this.extraSig.subarray(0, this.extraSig.length),
+      };
+    }
+    const { esp, cant, siguiente } = vista;
     let lento = p, pasos = 0;
     while (p !== 0) {
-      if (p > slots || !this.extraEsp[p - 1] || !(this.extraCant[p - 1]! > 0)) {
+      if (p > slots || !esp[p - 1] || !(cant[p - 1]! > 0)) {
         this.errorCompacidad(fisica, s, `enlace de desborde inválido o libre: ${p}`);
       }
-      p = this.extraSig[p - 1]!;
-      if (pasos++ & 1) lento = this.extraSig[lento - 1]!;
+      p = siguiente[p - 1]!;
+      if (pasos++ & 1) lento = siguiente[lento - 1]!;
       if (p !== 0 && p === lento) this.errorCompacidad(fisica, s, `ciclo en el desborde: enlace ${p}`);
     }
   }
@@ -1312,17 +1327,14 @@ export class ArenaLotes implements ArenaMateria {
   /** El calor ocupa su propia columna. Se valida el asiento entero antes de cambiar la columna o el libro. */
   private asentarCalor(fisica: number, pedido: number, cuenta: Float64Array, fuente: boolean): number {
     this.asegurarBloque(fisica);
-    const i = this.iCalor(fisica), antes = this.dCalor[i]!;
+    const i = this.iCalor(fisica), antes = natural(this.dCalor[i]!, 'Calor');
     const j = fuente ? pedido : Math.min(pedido, antes);
     const despues = natural(fuente ? antes + j : antes - j, 'Calor');
     const delta = this.balance;
     delta.fill(0);
     delta[ENERGIA] = j;
     const asiento = prepararAsientoDoble(cuenta, delta, 1, this.asiento);
-    if (j !== 0) {
-      this.dCalor[i] = despues;
-      if (this.op.verificar) this.verificarCompacidad(fisica);
-    }
+    if (j !== 0) this.dCalor[i] = despues;
     cuenta.set(asiento);
     return j;
   }

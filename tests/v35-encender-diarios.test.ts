@@ -224,7 +224,7 @@ function saldoExacto(mundo: World, etapa: string): void {
 
 test('h = 2: confirma la crónica en vivo sin perder un intento sin carga en vuelo, con saldo exacto al retirar y despertar', async () => {
   const mundo = createWorld(7, paramsDeEncender({ regimen: 'abierto', hasta: 'intentos', hilos: 2 }));
-  const motor = crearMotor(mundo, { ...unSoloDueno(7), hilos: 2, verificar: true });
+  const motor = crearMotor(mundo, { ...unSoloDueno(7), hilos: 2, verificar: true, sellarCronicaEnMemoria: true });
   const piscina = () => (motor as { diagnosticoPiscina?: { threadIds: number[] } }).diagnosticoPiscina?.threadIds;
   const archivo = crearArchivoDiarios();
   try {
@@ -272,6 +272,23 @@ test('h = 2: confirma la crónica en vivo sin perder un intento sin carga en vue
     assert.equal(mundo.technology.catalogue, undefined);
     assert.equal(diariosCercaDeCapacidad(mundo), false);
   } finally { await motor.cerrar(); }
+});
+
+test('confirmarCronicaEnMemoria es solo del laboratorio sin Store: sin la opción lanza sin tocar la crónica', async () => {
+  const unico = createWorld(7, paramsDeEncender({ regimen: 'defecto', hasta: 'intentos' }));
+  const repartido = createWorld(7, paramsDeEncender({ regimen: 'defecto', hasta: 'intentos', hilos: 2 }));
+  for (const [mundo, hilos] of [[unico, 1], [repartido, 2]] as const) {
+    const motor = crearMotor(mundo, { ...unSoloDueno(7), hilos });
+    try {
+      motor.paso([]);
+      const antes = structuredClone(mundo.chronicleJournal);
+      assert.ok(antes!.pending.length > 0);
+      assert.throws(() => motor.confirmarCronicaEnMemoria!(), /sellarCronicaEnMemoria/, `h = ${hilos}`);
+      assert.deepEqual(mundo.chronicleJournal, antes, `h = ${hilos}: el diario sigue intacto`);
+    } finally { await motor.cerrar(); }
+  }
+  for (const hilos of [1, 2]) assert.throws(() => crearMotor(createWorld(7, paramsDeEncender({ regimen: 'defecto', hasta: 'intentos', hilos })),
+    { ...unSoloDueno(7), hilos, sellarCronicaEnMemoria: true, confirmarGuardadoVivo: true }), /laboratorio sin Store/);
 });
 
 test('h = 2: con diario técnico o catálogo abiertos (solo los abre el Store) el drenaje lanza en vez de perderlos', async () => {

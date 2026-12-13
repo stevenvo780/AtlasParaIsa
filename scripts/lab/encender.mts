@@ -276,7 +276,8 @@ export async function encender(o: OpcionesEncender, escribirFila: (fila: Record<
   }
   if (o.n !== undefined) poblar(mundo, { n: o.n, zona: { x: 0, y: 0, ancho: 48, alto: 32 }, siembra: o.semilla });
   const { hilos, gpu } = params.motor;
-  const motor = hilos > 1 ? crearMotor(mundo, { hilos, gpu, decisionGpu: 'siempre', verificar: o.comprobar, semilla: o.semilla }) : undefined;
+  const motor = hilos > 1 ? crearMotor(mundo, { hilos, gpu, decisionGpu: 'siempre', verificar: o.comprobar, semilla: o.semilla,
+    sellarCronicaEnMemoria: true }) : undefined;
   try { return correr(o, mundo, motor, chunks, escribirFila); }
   finally {
     if (motor) await motor.cerrar();

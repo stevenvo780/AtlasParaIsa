@@ -209,7 +209,8 @@ function paramsDelArranque(params: WorldParams, deployment: boolean | undefined)
 }
 
 /** Guardar ya, sin esperar la cadencia: un diario (crónica, recibos técnicos o catálogo) llegó a su umbral. Con dueños,
- * los diarios técnicos viven repartidos y `draft` es solo el mundo del coordinador: cada dueño avisa con `presionDiarios`. */
+ * los diarios técnicos viven repartidos y `draft` es solo el mundo del coordinador: `motor.presionDiarios` suma los
+ * pendientes de todos los dueños, como los llevará el corte reunido. */
 export function diariosPidenGuardar(draft: World, motor?: Pick<Motor, 'presionDiarios'>): boolean {
   return technologyJournalNearCapacity(draft.technology) || chronicleJournalNearCapacity(draft)
     || technologyCatalogueNearCapacity(draft.technology) || motor?.presionDiarios?.() === true;

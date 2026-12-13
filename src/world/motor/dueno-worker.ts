@@ -23,9 +23,6 @@ import { TerrenoPercepcion } from '../decision/terreno-percepcion.js';
 import { PercibidorBroker, type EpocaBrokerPercepcion } from '../gpu/broker-percepcion.js';
 import { transferEstate } from '../demografia/morir.js';
 import { advancePopulation } from '../lineage.js';
-import { chronicleJournalNearCapacity } from '../chronicle-journal.js';
-import { technologyJournalNearCapacity } from '../technology-journal.js';
-import { technologyCatalogueNearCapacity } from '../technology-catalogue.js';
 import { cerrarMateriaGpu } from '../materia/ley-mundo.js';
 import { crearServicioQuimico } from '../materia/servicio.js';
 import type { Libro } from '../materia/tipos.js';
@@ -93,15 +90,24 @@ export interface DatosDueno {
   emisionFotogramaDuenos?: boolean;
   /** Laboratorio: tope de bytes pre-serializados por dueño y fotograma. */
   limiteBytesFotoDueno?: number;
-  /** Una celda por dueño: 1 si al cerrar su último paso sus diarios pedían guardar ya (`presionDiariosDe`). */
-  presionDiarios?: Int32Array<SharedArrayBuffer>;
+  /** Dos celdas por dueño: recibos técnicos y recetas que añadió a sus pendientes desde la cabecera, al cerrar su último
+   * paso (`pendientesTecnicos`). El coordinador las suma para saber cuántos llevará el corte reunido. */
+  pendientesTecnicos?: Int32Array<SharedArrayBuffer>;
+  /** Solo pruebas (`inyectarRecibosRemotosParaPrueba`): el dueño `hilo` añade `n` recibos mínimos al abrir la época. */
+  pruebaRecibos?: { hilo: Hilo; n: number };
 }
 
-/** Los diarios de este dueño piden al anfitrión guardar antes de su cadencia (`presionDiarios` en `src/server/app.ts`).
- * Con dueños, el diario técnico y el catálogo son de cada uno (`technology` se reparte como acumulado); la crónica, del
- * coordinador. */
-export function presionDiariosDe(m: World): boolean {
-  return chronicleJournalNearCapacity(m) || technologyJournalNearCapacity(m.technology) || technologyCatalogueNearCapacity(m.technology);
+/** Recibos técnicos y recetas pendientes de `m`, en este orden. */
+export function pendientesTecnicos(m: World): [number, number] {
+  return [m.technology.journal?.pending.length ?? 0, m.technology.catalogue?.pending.length ?? 0];
+}
+
+/** Solo pruebas: `n` recibos mínimos (identidad y tick) en el diario técnico, como si el dueño los hubiera acuñado. */
+export function agregarRecibosDePrueba(m: World, n: number): void {
+  const t = m.technology, journal = t.journal;
+  if (!journal || t.history.length) throw new Error('Los recibos de prueba exigen diario técnico e historia vacía.');
+  for (let i = 0; i < n; i++) journal.pending.push({ id: `process-${t.executionCounter + i + 1}`, tick: m.tick } as never);
+  t.executionCounter += n; t.historyDropped += n;
 }
 
 /** Azar del hilo: mulberry32 sembrado de (semilla, hilo), o de entropía real si no hay semilla. */
@@ -154,6 +160,8 @@ export function crearDueno(hilo: Hilo, datos: DatosDueno, puertoCorte?: MessageP
   };
   const dueno = new Dueno(mundo, piezas);
   dueno.epoca = datos.epoca;
+  const pendientesBase = pendientesTecnicos(mundo);
+  if (datos.pruebaRecibos?.hilo === hilo) agregarRecibosDePrueba(mundo, datos.pruebaRecibos.n);
   const control = piezas.control!;
   const custodia = tecnologiaBase ? new CustodiaLegado(mundo) : undefined;
   const legadoSolape = custodia ? (token: TokenLegadoCorte) =>
@@ -177,7 +185,10 @@ export function crearDueno(hilo: Hilo, datos: DatosDueno, puertoCorte?: MessageP
     }
     faseDueno(dueno, tramo, control, datos.conMateriaCargada, datos.destinatariosGarantias, datos.perfilActuar,
       publicarCorte, datos.telemetriaPercepcion);
-    if (tramo === TRAMO.publicar && datos.presionDiarios) Atomics.store(datos.presionDiarios, hilo, presionDiariosDe(mundo) ? 1 : 0);
+    if (tramo === TRAMO.publicar && datos.pendientesTecnicos) {
+      const ahora = pendientesTecnicos(mundo);
+      for (let i = 0; i < 2; i++) Atomics.store(datos.pendientesTecnicos, 2 * hilo + i, Math.min(Math.max(0, ahora[i]! - pendientesBase[i]!), 0x7fffffff));
+    }
     if (tramo === TRAMO.confirmarGuardado) custodia?.descartarCandidato();
   };
 }

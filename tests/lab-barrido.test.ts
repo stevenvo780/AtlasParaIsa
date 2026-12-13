@@ -151,6 +151,41 @@ test('barrido: 3 réplicas × 1 día con concurrencia 2 termina y encola todo (s
   } finally { rmSync(salida, { recursive: true, force: true }); rmSync(stubDir, { recursive: true, force: true }); }
 });
 
+test('barrido: con un TMPDIR heredado de más de 100 caracteres las réplicas tsx arrancan con uno corto propio', () => {
+  // V35 (Fedora): `tsx` escucha en <TMPDIR>/tsx-<uid>/<pid>.pipe; con un TMPDIR largo la ruta rebasa los 108 bytes de
+  // `sun_path` y cada réplica moría con EADDRINUSE. El stub anota qué TMPDIR y qué CARTA_DATA_DIR recibió.
+  const base = mkdtempSync(join(tmpdir(), 'carta-barrido-tmpdir-'));
+  const largo = join(base, 'x'.repeat(Math.max(8, 110 - base.length)));
+  mkdirSync(largo);
+  assert.ok(largo.length > 100);
+  const datos = join(base, 'datos'), salida = join(base, 'salida');
+  const stubDir = newStubDir();
+  const replicaStub = join(stubDir, 'replica.ts'), resumenStub = join(stubDir, 'resumen.ts');
+  writeFileSync(replicaStub,
+    "import { mkdirSync, writeFileSync } from 'node:fs';\n" +
+    "import { tmpdir } from 'node:os';\n" +
+    "const args = process.argv.slice(2), salida = args[args.indexOf('--salida') + 1];\n" +
+    "mkdirSync(salida, { recursive: true });\n" +
+    "writeFileSync(salida + '/replica.json', JSON.stringify({ tmpdir: tmpdir(), datos: process.env.CARTA_DATA_DIR }) + '\\n');\n");
+  writeFileSync(resumenStub, STUB_RESUMEN_OK);
+  try {
+    const outcome = runBarrido(
+      ['--replicas', '2', '--dias', '1', '--concurrencia', '2', '--timeout', '60', '--seed-base', '700', '--salida', salida],
+      { TMPDIR: largo, CARTA_DATA_DIR: datos, CARTA_REPLICA_SCRIPT: replicaStub, CARTA_RESUMEN_SCRIPT: resumenStub },
+    );
+    assert.equal(outcome.status, 0, `barrido.ts falló: ${outcome.stderr}\n${readFileSync(join(salida, 'progreso.log'), 'utf8')}`);
+    const vistos = [700, 701].map(seed => JSON.parse(readFileSync(join(salida, 'base', `seed-${seed}`, 'replica.json'), 'utf8')));
+    for (const visto of vistos) {
+      assert.match(visto.tmpdir, /^\/tmp\/carta-/);
+      assert.ok(Buffer.byteLength(join(visto.tmpdir, 'tsx-4294967295', '4194304.pipe')) <= 107, visto.tmpdir);
+      assert.equal(visto.datos, datos, 'CARTA_DATA_DIR llega intacto');
+    }
+    assert.equal(vistos[0].tmpdir, vistos[1].tmpdir, 'un solo directorio corto por barrido');
+    assert.equal(existsSync(vistos[0].tmpdir), false, 'el barrido borra su directorio corto al terminar');
+    assert.ok(existsSync(join(salida, 'resumen.json')), 'el resumen también corre con tsx');
+  } finally { rmSync(base, { recursive: true, force: true }); rmSync(stubDir, { recursive: true, force: true }); }
+});
+
 test('barrido: --param con varios valores produce el producto cartesiano de trabajos (una clave, --param repetible)', () => {
   const salida = mkdtempSync(join(tmpdir(), 'carta-barrido-'));
   const stubDir = newStubDir();

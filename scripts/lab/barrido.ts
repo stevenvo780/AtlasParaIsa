@@ -1,7 +1,7 @@
 import { execFileSync, spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
+import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { availableParallelism, tmpdir, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { splitParamList } from '../../src/shared/param-syntax.js';
@@ -218,10 +218,24 @@ function buildJobs(options: Options): Job[] {
 
 interface SpawnOutcome { readonly code: number | null; readonly signal: NodeJS.Signals | null; readonly error?: Error; }
 
+/** Bytes útiles de `sun_path` en Linux: 108 con el NUL final. */
+const MAX_SUN_PATH = 107;
+let tmpdirCorto: string | undefined;
+
+/** El entorno de los hijos `tsx`. Su CLI escucha en `<TMPDIR>/tsx-<uid>/<pid>.pipe`: con un TMPDIR heredado largo
+ * esa ruta no cabe en `sun_path` y el hijo muere con EADDRINUSE antes de correr la réplica. Entonces los hijos
+ * reciben un TMPDIR corto propio bajo /tmp; nada más cambia (ni CARTA_DATA_DIR ni el directorio de cada réplica). */
+function entornoHijos(): NodeJS.ProcessEnv {
+  const pipe = join(tmpdir(), `tsx-${process.geteuid?.() ?? userInfo().username}`, '4194304.pipe'); // pid_max de Linux
+  if (Buffer.byteLength(pipe) <= MAX_SUN_PATH) return process.env;
+  tmpdirCorto ??= mkdtempSync('/tmp/carta-');
+  return { ...process.env, TMPDIR: tmpdirCorto };
+}
+
 function spawnAwait(
   command: string, args: readonly string[], cwd: string, stdio: StdioOptions, detached = false,
 ): { child: ChildProcess; done: Promise<SpawnOutcome> } {
-  const child = spawn(command, [...args], { cwd, stdio, detached });
+  const child = spawn(command, [...args], { cwd, stdio, detached, env: entornoHijos() });
   const done = new Promise<SpawnOutcome>(settle => {
     let settled = false;
     child.once('error', error => { if (!settled) { settled = true; settle({ code: null, signal: null, error }); } });
@@ -397,4 +411,5 @@ async function main(): Promise<void> {
   process.exitCode = (abortadas > 0 || errores > 0 || !resumenGenerado) ? 1 : 0;
 }
 
-main().catch(error => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; });
+main().catch(error => { console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1; })
+  .finally(() => { if (tmpdirCorto) rmSync(tmpdirCorto, { recursive: true, force: true }); });

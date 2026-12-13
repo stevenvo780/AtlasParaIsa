@@ -284,13 +284,14 @@ export interface PuntoGuardado {
 }
 
 /** Archivo de chunks retirados de una corrida sin almacén: el mundo los devuelve por `loadChunk` al volver a ellos. */
-export function archivoDeChunks(mundo: World, archivo = new Map<string, Buffer>()): { archivo: Map<string, Buffer>; archivar: () => void } {
+export function archivoDeChunks(mundo: World, archivo = new Map<string, Buffer>()): { archivo: Map<string, Buffer>; archivar: (m?: World) => void } {
   bindWorldContext(mundo, { loadChunk: clave => { const guardado = archivo.get(clave); return guardado ? deserialize(guardado) as Chunk : null; } });
   // Como en panel.ts: de un chunk repetido en la cola vale su primera aparición.
-  return { archivo, archivar: () => {
+  // `m`: el mundo vigente si el motor recargó la época sobre otro objeto (encender.mts, drenaje de diarios).
+  return { archivo, archivar: (m = mundo) => {
     const vistos = new Set<string>();
-    for (const chunk of mundo.retiredChunks) if (!vistos.has(chunk.key)) { vistos.add(chunk.key); archivo.set(chunk.key, serialize(chunk)); }
-    mundo.retiredChunks = [];
+    for (const chunk of m.retiredChunks) if (!vistos.has(chunk.key)) { vistos.add(chunk.key); archivo.set(chunk.key, serialize(chunk)); }
+    m.retiredChunks = [];
   } };
 }
 

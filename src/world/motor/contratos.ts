@@ -431,6 +431,15 @@ export interface Motor {
    * Devuelve `false` solo ante un rechazo comprobado antes de mutar estado vivo (el anfitrión puede recurrir a `cargar`).
    * Si la mutación viva falla a medias tras el COMMIT, la piscina queda fatal y lanza (exige recarga desde disco). */
   confirmarGuardado(guardado: Instantanea): boolean;
+  /** Laboratorio sin Store (`MotorConfig.sellarCronicaEnMemoria`): sella en memoria el prefijo pendiente de la crónica,
+   * que solo lleva el coordinador, entre dos pasos y sin barrera ni recarga: buzones, contadores, garantías e intentos en
+   * vuelo no se tocan. Devuelve cuántos sucesos confirmó. Sin la opción lanza antes de tocar el diario (con un Store, el
+   * siguiente guardado rechazaría la historia cambiada), y también si hay un corte transferido o una capa de legado por
+   * resolver (describen el diario anterior). */
+  confirmarCronicaEnMemoria?(): number;
+  /** El corte reunido llegó al umbral de guardado de algún diario (crónica, recibos técnicos o catálogo): el anfitrión
+   * debe guardar ya. Con dueños, los diarios técnicos viven repartidos: cuentan los pendientes de todos. */
+  presionDiarios?(): boolean;
   cargar(i: Instantanea, epoca: number): void; // reparte tras Store.cargarInstantanea() o una recuperación y abre la época: su primer fotograma es completo
   /** Desde entonces entrega un fotograma cada `cadencia` ticks si hay crédito (protocolo en shared/fotograma.ts). */
   enlazar(cinta: DescriptorEnlace, fuente?: import('./fotograma.js').FuenteFotograma): void;
@@ -612,6 +621,9 @@ export interface MotorConfig {
   medirPaso?: boolean;
   /** Laboratorio: confirma guardados rutinarios sobre los dueños vivos sin recrear piscina ni arenas (apagada por defecto). */
   confirmarGuardadoVivo?: boolean;
+  /** Laboratorio sin Store: habilita `Motor.confirmarCronicaEnMemoria` (apagada por defecto). Incompatible con
+   * `confirmarGuardadoVivo`, que confirma con un Store. */
+  sellarCronicaEnMemoria?: boolean;
   /** Laboratorio: conserva la frontera durable para confirmar un corte después de avanzar otros ticks. */
   solapeGuardado?: boolean;
   /** Laboratorio: emite vistas lentas del fotograma binario desde cada dueño en F6 sin reunir el mundo completo (apagada por defecto). */

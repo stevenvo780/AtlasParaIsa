@@ -17,7 +17,7 @@ import { parseParams } from '../../src/world/params.js';
 // DEFAULT_TIMEOUT_SECONDS) para no chocar con quickstart.md L12/13 y T031; --param acepta tanto
 // `--param a=1,2 --param b=3,4` (repetible) como `--param a=1,2 b=3,4` (grupos sueltos tras un
 // solo --param, forma de T031); el timeout mata el GRUPO de procesos completo (spawn detached +
-// `process.kill(-pid, señal)`), no solo `npx`, para no dejar nietos huérfanos vivos; una réplica
+// `process.kill(-pid, señal)`), no solo al hijo directo, para no dejar nietos huérfanos vivos; una réplica
 // abortada/errada que no llegó a escribir su propio `replica.json` (T016) recibe un marcador
 // mínimo pero válido para T018 (mismos `params` normalizados vía `parseParams`, para caer en el
 // grupo correcto); `resumen.ts` (T018) se invoca con `--entrada` (no `--salida`, que es para OTRA
@@ -217,25 +217,46 @@ function buildJobs(options: Options): Job[] {
 }
 
 interface SpawnOutcome { readonly code: number | null; readonly signal: NodeJS.Signals | null; readonly error?: Error; }
+interface Hijo { readonly child: ChildProcess; readonly done: Promise<SpawnOutcome>; }
 
-function spawnAwait(
-  command: string, args: readonly string[], cwd: string, stdio: StdioOptions, detached = false,
-): { child: ChildProcess; done: Promise<SpawnOutcome> } {
-  const child = spawn(command, [...args], { cwd, stdio, detached });
+/** Hijos vivos, para detenerlos ante una señal o un error de la cola antes de que el barrido termine. */
+const activos = new Set<Hijo>();
+let deteniendo = false;
+
+/** Las réplicas y el resumen corren en este mismo `node` con el cargador `--import tsx`, no con el CLI `tsx`: el CLI
+ * escucha en `<TMPDIR>/tsx-<uid>/<pid>.pipe`, que con un TMPDIR largo no cabe en los 108 bytes de `sun_path` y mata al
+ * hijo con EADDRINUSE. El cargador no abre socket, así que el TMPDIR heredado —donde replica.ts abre su world.sqlite—
+ * sigue siendo el mismo. */
+function spawnTsx(script: string, args: readonly string[], stdio: StdioOptions, detached = false): Hijo {
+  const child = spawn(process.execPath, ['--import', 'tsx', script, ...args], { cwd: ROOT, stdio, detached });
   const done = new Promise<SpawnOutcome>(settle => {
     let settled = false;
     child.once('error', error => { if (!settled) { settled = true; settle({ code: null, signal: null, error }); } });
     child.once('exit', (code, signal) => { if (!settled) { settled = true; settle({ code, signal }); } });
   });
-  return { child, done };
+  const hijo = { child, done };
+  activos.add(hijo);
+  void done.then(() => activos.delete(hijo));
+  return hijo;
 }
 
-/** Manda `señal` a TODO el grupo de procesos del hijo (no solo a `npx`): `child` se spawnea con
- * `detached: true`, así que es líder de su propio grupo y `-pid` alcanza a todos sus
- * descendientes (npx → tsx → node y lo que estos a su vez lancen), aunque `npx`/`tsx` reenvíen
- * mal la señal o algún nieto la ignore (p. ej. un cierre limpio de Store con
- * `process.on('SIGTERM')`). Antes solo se mataba a `npx`, dejando nietos huérfanos vivos
- * reparentados a PID 1 — hallazgo de revisión T017. */
+/** Deja de encolar, manda SIGTERM a cada grupo vivo y, tras la gracia, SIGKILL al grupo (también a los nietos que
+ * ignoran SIGTERM aunque su líder ya saliera); espera a que todos los líderes terminen. */
+async function detenerHijos(): Promise<void> {
+  deteniendo = true;
+  const vivos = [...activos];
+  for (const { child } of vivos) killGroup(child, 'SIGTERM');
+  const gracia = setTimeout(() => { for (const { child } of vivos) killGroup(child, 'SIGKILL'); }, 2000);
+  await Promise.all(vivos.map(hijo => hijo.done));
+  clearTimeout(gracia);
+  for (const { child } of vivos) killGroup(child, 'SIGKILL');
+}
+
+/** Manda `señal` a TODO el grupo de procesos del hijo: `child` se spawnea con `detached: true`, así
+ * que es líder de su propio grupo y `-pid` alcanza a todos sus descendientes, aunque alguno reenvíe
+ * mal la señal o la ignore (p. ej. un cierre limpio de Store con `process.on('SIGTERM')`). Antes
+ * solo se mataba al hijo directo, dejando nietos huérfanos vivos reparentados a PID 1 — hallazgo
+ * de revisión T017. */
 function killGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   const pid = child.pid;
   if (pid === undefined) return;
@@ -295,14 +316,14 @@ async function runJob(job: Job, timeoutMs: number): Promise<JobResult> {
   const startedAt = Date.now();
   mkdirSync(job.dir, { recursive: true });
   const replicaScript = process.env.CARTA_REPLICA_SCRIPT || 'scripts/lab/replica.ts';
-  const args = ['tsx', replicaScript, '--seed', String(job.seed), '--dias', String(job.dias), '--salida', job.dir];
+  const args = ['--seed', String(job.seed), '--dias', String(job.dias), '--salida', job.dir];
   if (job.paramsArg) args.push('--params', job.paramsArg);
   if (job.servidor !== undefined) args.push('--servidor', job.servidor);
   if (job.hilos !== undefined) args.push('--hilos', job.hilos);
   if (job.gpu !== undefined) args.push('--gpu', job.gpu);
   if (job.orden !== undefined) args.push('--orden', job.orden);
   const logFd = openSync(join(job.dir, 'proceso.log'), 'a');
-  const { child, done } = spawnAwait('npx', args, ROOT, ['ignore', logFd, logFd], true);
+  const { child, done } = spawnTsx(replicaScript, args, ['ignore', logFd, logFd], true);
   let timedOut = false;
   let killGrace: Promise<void> | undefined;
   const timer = setTimeout(() => {
@@ -328,7 +349,7 @@ async function runQueue(jobs: readonly Job[], concurrencia: number, timeoutMs: n
   const total = jobs.length;
   let nextIndex = 0;
   const worker = async (): Promise<void> => {
-    while (nextIndex < total) {
+    while (nextIndex < total && !deteniendo) {
       const job = jobs[nextIndex++]!;
       const result = await runJob(job, timeoutMs);
       results.push(result);
@@ -343,7 +364,13 @@ async function runQueue(jobs: readonly Job[], concurrencia: number, timeoutMs: n
       );
     }
   };
-  await Promise.all(Array.from({ length: Math.min(concurrencia, total) }, worker));
+  // Un fallo de un trabajador no deja a los demás lanzando réplicas ni a sus hijos vivos tras el barrido.
+  let fallo: unknown;
+  await Promise.all(Array.from({ length: Math.min(concurrencia, total) }, () => worker().catch(async error => {
+    fallo ??= error;
+    await detenerHijos();
+  })));
+  if (fallo !== undefined) throw fallo;
   return results;
 }
 
@@ -358,9 +385,9 @@ async function runQueue(jobs: readonly Job[], concurrencia: number, timeoutMs: n
  * determinismo con resumen.json/md ya escritos: eso no es "resumen no generado"). */
 async function invokeResumen(salida: string, control: string | undefined, logPath: string): Promise<boolean> {
   const resumenScript = process.env.CARTA_RESUMEN_SCRIPT || 'scripts/lab/resumen.ts';
-  const args = ['tsx', resumenScript, '--entrada', salida, '--salida', salida];
+  const args = ['--entrada', salida, '--salida', salida];
   if (control) args.push('--control', control);
-  const { done } = spawnAwait('npx', args, ROOT, 'inherit');
+  const { done } = spawnTsx(resumenScript, args, 'inherit');
   const outcome = await done;
   const generado = existsSync(join(salida, 'resumen.json')) && existsSync(join(salida, 'resumen.md'));
   if (!generado) {
@@ -384,6 +411,9 @@ async function invokeResumen(salida: string, control: string | undefined, logPat
 async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2));
   if (!options) return;
+  for (const [senal, codigo] of [['SIGINT', 130], ['SIGTERM', 143]] as const) {
+    process.once(senal, () => { void detenerHijos().finally(() => process.exit(codigo)); });
+  }
   const jobs = buildJobs(options);
   mkdirSync(options.salida, { recursive: true });
   const logPath = join(options.salida, 'progreso.log');

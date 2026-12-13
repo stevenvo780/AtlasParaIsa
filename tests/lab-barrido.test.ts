@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -49,7 +49,7 @@ const STUB_RESUMEN_OK =
 const STUB_RESUMEN_FALLA = "throw new Error('resumen.ts (stub): simulo un fallo antes de escribir nada');\n";
 
 /** Réplica que ignora SIGTERM y lanza un NIETO (otro proceso `node`) que también lo ignora y solo
- * escribe su pid en `pidFile` antes de quedarse vivo. Modela el árbol real npx→tsx→node de forma
+ * escribe su pid en `pidFile` antes de quedarse vivo. Modela el árbol real réplica→nieto de forma
  * determinista (sin depender de cómo reenvíe señales la versión de npm/tsx instalada) para probar
  * que el SIGKILL de gracia de barrido.ts mata el GRUPO completo, no solo a su hijo directo. */
 /** --timeout de las dos pruebas del nieto huérfano: las dos esperan el plazo entero. */
@@ -149,6 +149,100 @@ test('barrido: 3 réplicas × 1 día con concurrencia 2 termina y encola todo (s
       assert.ok(existsSync(join(salida, 'base', `seed-${seed}`, 'replica.json')), `falta el directorio de la réplica seed-${seed}`);
     }
   } finally { rmSync(salida, { recursive: true, force: true }); rmSync(stubDir, { recursive: true, force: true }); }
+});
+
+test('barrido: con un TMPDIR heredado de más de 110 caracteres las réplicas arrancan y abren world.sqlite bajo ese TMPDIR', () => {
+  // V35 (Fedora): el CLI `tsx` escucha en <TMPDIR>/tsx-<uid>/<pid>.pipe; con un TMPDIR largo la ruta rebasa los 108
+  // bytes de `sun_path` y cada réplica moría con EADDRINUSE. El barrido lanza ahora `node --import tsx` (sin socket) y
+  // no toca el TMPDIR: el stub abre su base como replica.ts, en mkdtemp(tmpdir()), y anota dónde.
+  const base = mkdtempSync(join(tmpdir(), 'carta-barrido-tmpdir-'));
+  const largo = join(base, 'x'.repeat(Math.max(8, 120 - base.length)));
+  mkdirSync(largo);
+  assert.ok(largo.length > 110);
+  const datos = join(base, 'datos'), salida = join(base, 'salida');
+  const stubDir = newStubDir();
+  const replicaStub = join(stubDir, 'replica.ts'), resumenStub = join(stubDir, 'resumen.ts');
+  writeFileSync(replicaStub,
+    "import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';\n" +
+    "import { tmpdir } from 'node:os';\n" +
+    "import { join } from 'node:path';\n" +
+    "import { DatabaseSync } from 'node:sqlite';\n" +
+    "const args = process.argv.slice(2), salida = args[args.indexOf('--salida') + 1];\n" +
+    "const base = join(mkdtempSync(join(tmpdir(), 'atlas-lab-')), 'world.sqlite');\n" +
+    "const db = new DatabaseSync(base); db.exec('CREATE TABLE t (x); INSERT INTO t VALUES (1)'); db.close();\n" +
+    "mkdirSync(salida, { recursive: true });\n" +
+    "writeFileSync(salida + '/replica.json', JSON.stringify({ tmpdir: tmpdir(), base, datos: process.env.CARTA_DATA_DIR }) + '\\n');\n");
+  writeFileSync(resumenStub, STUB_RESUMEN_OK);
+  try {
+    const outcome = runBarrido(
+      ['--replicas', '2', '--dias', '1', '--concurrencia', '2', '--timeout', '60', '--seed-base', '700', '--salida', salida],
+      { TMPDIR: largo, CARTA_DATA_DIR: datos, CARTA_REPLICA_SCRIPT: replicaStub, CARTA_RESUMEN_SCRIPT: resumenStub },
+    );
+    assert.equal(outcome.status, 0, `barrido.ts falló: ${outcome.stderr}\n${readFileSync(join(salida, 'progreso.log'), 'utf8')}`);
+    for (const seed of [700, 701]) {
+      const visto = JSON.parse(readFileSync(join(salida, 'base', `seed-${seed}`, 'replica.json'), 'utf8'));
+      assert.equal(visto.tmpdir, largo, 'la réplica hereda el TMPDIR original');
+      assert.ok(visto.base.startsWith(`${largo}/atlas-lab-`) && existsSync(visto.base), visto.base);
+      assert.equal(visto.datos, datos, 'CARTA_DATA_DIR llega intacto');
+    }
+    assert.ok(existsSync(join(salida, 'resumen.json')), 'el resumen también corre');
+  } finally { rmSync(base, { recursive: true, force: true }); rmSync(stubDir, { recursive: true, force: true }); }
+});
+
+/** Lanza el barrido sin bloquear, para mandarle señales mientras corre. */
+function barridoEnCurso(args: string[], env: NodeJS.ProcessEnv) {
+  const child = spawn(process.execPath, ['--import', 'tsx', BARRIDO, ...args], { cwd: ROOT, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let stderr = '';
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  const fin = new Promise<{ code: number | null; signal: NodeJS.Signals | null; stderr: string }>(resolve =>
+    child.once('exit', (code, signal) => resolve({ code, signal, stderr })));
+  return { child, fin };
+}
+
+const vivo = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+async function esperar(condicion: () => boolean, ms: number): Promise<boolean> {
+  const desde = Date.now();
+  while (!condicion() && Date.now() - desde < ms) await new Promise(r => setTimeout(r, 100));
+  return condicion();
+}
+
+test('barrido: SIGTERM al barrido deja de encolar y mata réplicas y nietos antes de salir', async () => {
+  const salida = mkdtempSync(join(tmpdir(), 'carta-barrido-'));
+  const stubDir = newStubDir(), pidFile = join(stubDir, 'nieto.pid');
+  const replicaStub = writeOrphanGuardStub(stubDir, pidFile);
+  try {
+    const { child, fin } = barridoEnCurso(['--replicas', '3', '--dias', '1', '--concurrencia', '1', '--timeout', '120', '--seed-base', '950',
+      '--salida', salida], { CARTA_REPLICA_SCRIPT: replicaStub });
+    assert.ok(await esperar(() => existsSync(pidFile) && existsSync(`${pidFile}.parent`), 60_000), 'la réplica y su nieto no arrancaron');
+    const pids = [pidFile, `${pidFile}.parent`].map(f => Number(readFileSync(f, 'utf8').trim()));
+    child.kill('SIGTERM');
+    const { code } = await fin;
+    assert.equal(code, 143);
+    assert.ok(await esperar(() => pids.every(pid => !vivo(pid)), 5000), `quedaron vivos: ${pids.filter(vivo).join(', ')}`);
+    assert.equal(existsSync(join(salida, 'base', 'seed-951')), false, 'no lanzó más réplicas tras la señal');
+  } finally { cleanOrphanGuardStub(pidFile); rmSync(salida, { recursive: true, force: true }); rmSync(stubDir, { recursive: true, force: true }); }
+});
+
+test('barrido: un error en la cola detiene a las réplicas en curso sin esperar a su timeout', async () => {
+  const salida = mkdtempSync(join(tmpdir(), 'carta-barrido-'));
+  const stubDir = newStubDir(), pidFile = join(stubDir, 'nieto.pid');
+  const replicaStub = writeOrphanGuardStub(stubDir, pidFile);
+  // La segunda réplica no puede crear su directorio: un fichero ocupa su nombre.
+  mkdirSync(join(salida, 'base'), { recursive: true });
+  writeFileSync(join(salida, 'base', 'seed-961'), '');
+  try {
+    const inicio = Date.now();
+    const { fin } = barridoEnCurso(['--replicas', '2', '--dias', '1', '--concurrencia', '2', '--timeout', '120', '--seed-base', '960',
+      '--salida', salida], { CARTA_REPLICA_SCRIPT: replicaStub });
+    const { code, stderr } = await fin;
+    assert.equal(code, 1);
+    assert.match(stderr, /EEXIST|ENOTDIR/);
+    assert.ok(Date.now() - inicio < 60_000, 'no esperó al timeout de la réplica que ignora SIGTERM');
+    for (const f of [pidFile, `${pidFile}.parent`]) if (existsSync(f)) {
+      const pid = Number(readFileSync(f, 'utf8').trim());
+      assert.ok(await esperar(() => !vivo(pid), 5000), `el pid ${pid} quedó vivo`);
+    }
+  } finally { cleanOrphanGuardStub(pidFile); rmSync(salida, { recursive: true, force: true }); rmSync(stubDir, { recursive: true, force: true }); }
 });
 
 test('barrido: --param con varios valores produce el producto cartesiano de trabajos (una clave, --param repetible)', () => {
@@ -275,7 +369,7 @@ test('barrido: una réplica que supera --timeout mata TODO el árbol de procesos
   const replicaStub = writeOrphanGuardStub(stubDir, pidFile);
   try {
     const outcome = runBarrido(
-      // El plazo tiene que cubrir el arranque de npx + tsx del stub y de su nieto: con 2 s, bajo carga,
+      // El plazo tiene que cubrir el arranque de node --import tsx del stub y de su nieto: con 2 s, bajo carga,
       // el barrido mataba la réplica antes de que el nieto escribiera su pid.
       ['--replicas', '1', '--dias', '1', '--concurrencia', '1', '--timeout', String(TIMEOUT_NIETO_S), '--seed-base', '900', '--salida', salida],
       { CARTA_REPLICA_SCRIPT: replicaStub },
@@ -307,21 +401,22 @@ test('barrido: una réplica que supera --timeout mata TODO el árbol de procesos
 test('barrido: el padre termina con SIGTERM pero la gracia mata al nieto que lo ignora', () => {
   const salida = mkdtempSync(join(tmpdir(), 'carta-barrido-'));
   const stubDir = newStubDir(), pidFile = join(stubDir, 'nieto.pid'), parentExit = join(stubDir, 'padre-termino');
-  const replicaStub = writeOrphanGuardStub(stubDir, pidFile), resumenStub = join(stubDir, 'resumen.ts');
+  const resumenStub = join(stubDir, 'resumen.ts');
   writeFileSync(resumenStub, STUB_RESUMEN_OK);
-  // El hijo directo es este npx controlado: sale 0 al recibir SIGTERM mientras
-  // la réplica y su nieto siguen vivos. No depende del reenvío de npm/tsx.
-  writeFileSync(join(stubDir, 'npx'), `#!${process.execPath}\n` +
-    "const { spawn } = require('node:child_process');\n" +
-    "process.on('SIGTERM', () => {\n" +
-    `  require('node:fs').writeFileSync(${JSON.stringify(parentExit)}, String(process.pid)); process.exit(0);\n` +
-    "});\n" +
-    "const child = spawn(process.execPath, ['--import', 'tsx', ...process.argv.slice(3)], { stdio: 'inherit' });\n" +
-    "child.once('error', () => process.exit(1)); child.once('exit', code => process.exit(code ?? 1));\n", { mode: 0o700 });
+  // El hijo directo (la réplica) sale 0 al recibir SIGTERM mientras su nieto, que lo ignora, sigue vivo.
+  const grandchildPath = join(stubDir, 'nieto.cjs');
+  writeFileSync(grandchildPath, "process.on('SIGTERM', () => {});\n" +
+    `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));\n` + 'setInterval(() => {}, 1000);\n');
+  const replicaStub = join(stubDir, 'replica.ts');
+  writeFileSync(replicaStub, "import { spawn } from 'node:child_process';\n" +
+    "import { writeFileSync } from 'node:fs';\n" +
+    `process.on('SIGTERM', () => { writeFileSync(${JSON.stringify(parentExit)}, String(process.pid)); process.exit(0); });\n` +
+    `spawn(${JSON.stringify(process.execPath)}, [${JSON.stringify(grandchildPath)}], { stdio: 'ignore' });\n` +
+    'setInterval(() => {}, 1000);\n');
   try {
     const outcome = runBarrido(
       ['--replicas', '1', '--dias', '1', '--concurrencia', '1', '--timeout', String(TIMEOUT_NIETO_S), '--seed-base', '901', '--salida', salida],
-      { CARTA_REPLICA_SCRIPT: replicaStub, CARTA_RESUMEN_SCRIPT: resumenStub, PATH: `${stubDir}:${process.env.PATH ?? ''}` },
+      { CARTA_REPLICA_SCRIPT: replicaStub, CARTA_RESUMEN_SCRIPT: resumenStub },
     );
     assert.notEqual(outcome.status, 0, 'el padre saliendo 0 no convierte una réplica abortada en éxito');
     assert.ok(existsSync(parentExit), 'el hijo directo recibió SIGTERM y terminó voluntariamente');
@@ -332,10 +427,9 @@ test('barrido: el padre termina con SIGTERM pero la gracia mata al nieto que lo 
     assert.equal(marker.barrido.senal, null);
     assert.match(readFileSync(join(salida, 'progreso.log'), 'utf8'), /estado=abortada/);
     const nietoPid = Number(readFileSync(pidFile, 'utf8').trim());
-    const vivo = (): boolean => { try { process.kill(nietoPid, 0); return true; } catch { return false; } };
     const desde = Date.now();
-    while (vivo() && Date.now() - desde < 5000) sleepSync(100);
-    assert.ok(!vivo(), `el nieto (pid ${nietoPid}) sobrevivió a la gracia porque su padre ya había terminado`);
+    while (vivo(nietoPid) && Date.now() - desde < 5000) sleepSync(100);
+    assert.ok(!vivo(nietoPid), `el nieto (pid ${nietoPid}) sobrevivió a la gracia porque su padre ya había terminado`);
   } finally { cleanOrphanGuardStub(pidFile); rmSync(salida, { recursive: true, force: true }); rmSync(stubDir, { recursive: true, force: true }); }
 });
 

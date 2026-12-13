@@ -4,7 +4,7 @@
  *
  *   tsx scripts/lab/encender.mts --semilla 51926 --hasta materia --dias 3 [--params p.json | "a.b=1,c.d=2"] [--regimen abierto|defecto]
  *        [--hilos N] [--gpu 0[,1]] [--cada N] [--tope-mortales N] [--continuar] [--salida corrida.jsonl] [--sin-comprobar]
- *        [--n N] [--ticks N] [--perfil] [--digesto] [--panel-corto] [--demografia]
+ *        [--n N] [--ticks N] [--perfil] [--digesto] [--panel-corto] [--demografia] [--drenar-cada N]
  *
  *  --hasta X     enciende los interruptores hasta X incluido, en el orden de `ORDEN_ENCENDIDO` (`escalon()`); se aplica
  *                ENCIMA de `--params` y conserva sus interruptores adicionales.
@@ -16,6 +16,9 @@
  *                y al cierre de cada día.
  *  --demografia  añade a cada fila `dia` el campo `demografia` (`demografia-dia.ts`): vivos por generación, masa de
  *                crías y adultos, causas de no concebir, reparto de acciones y apetito de tejido de los adultos sanos.
+ *  --drenar-cada N
+ *                confirma en memoria los diarios también cada N ticks (prueba el drenaje). Sin él solo se confirman
+ *                al acercarse a su tope, como hace el servidor (`drenarDiarios`); cada drenaje deja una fila `drenaje`.
  *  CARTA_PANEL_AVANCE=1
  *                progreso optativo en stderr (paso, reunion, verificacion, archivo,
  *                censo y digesto, con tick al abrir y cerrar el tramo).
@@ -25,20 +28,28 @@
  *   {tipo:'inicio'}  semilla, interruptores, hilos, comprobadores disponibles.
  *   {tipo:'dia'}     población, natalidad, muertes por causa, fauna, vistas medias terrestres y balance material.
  *   {tipo:'violacion'} tick, ley, invariante y entorno (la primera dura, salvo `--continuar`).
+ *   {tipo:'drenaje'} tick, vía (directo con un hilo | en-vivo con dueños) y cuánto se confirmó de cada diario.
  *   {tipo:'fin'}     estado: completo | violacion | extinta | tope.
  * Código de salida: 0 completo, 2 violación dura, 1 error.
  *
  * --n siembra mortales con `poblacion.mts` en la zona 0,0,48,32. --ticks permite un último día parcial.
- * --perfil resume el coste del paso. --digesto incluye el estado final residente, archivado y material.
+ * --perfil resume el coste del paso. --digesto incluye el estado final residente, archivado y material; no depende de
+ * cuándo se drenaron los diarios.
  * --fauna-cerrada activa territorio nuevo sin añadir fauna fundadora tras el tick cero.
  */
-import { createHash } from 'node:crypto';
+import { createHash, type Hash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deserialize, serialize } from 'node:v8';
+import { deserialize } from 'node:v8';
 import { bindWorldContext, createWorld, stepWorld, TICKS_PER_DAY, worldContext, type FaseMedicion, type World } from '../../src/world/index.js';
-import { parseParams, paramsOf, DEFAULT_PARAMS, type WorldParams } from '../../src/world/params.js';
+import { parseParams, paramsOf, setParams, DEFAULT_PARAMS, type WorldParams } from '../../src/world/params.js';
+import { chronicleForCommit, chronicleJournalNearCapacity, digestCronicaHasta } from '../../src/world/chronicle-journal.js';
+import { markTechnologyJournalCommitted, technologyJournalNearCapacity } from '../../src/world/technology-journal.js';
+import { assertTechnologyCatalogueState, markTechnologyCatalogueCommitted, technologyCatalogueNearCapacity,
+  type TechnologyCatalogueReader } from '../../src/world/technology-catalogue.js';
+import type { TechnologyRecipe } from '../../src/shared/technology.js';
+import type { ChronicleEvent } from '../../src/shared/types.js';
 import { hostOpenWorldParams } from '../../src/server/hardware-limits.js';
 import { comprobarLeyes, crearComprobador, listaInvariantes, type Violacion } from '../../src/world/invariantes.js';
 import { LEYES } from '../../src/world/motor/leyes.js';
@@ -60,7 +71,7 @@ export interface OpcionesEncender {
   /** Cada cuántos ticks se comprueba todo. En el panel son 120 por defecto, fuera del panel rige cada invariante. */
   cada?: number; topeMortales?: number; continuar: boolean; salida?: string; comprobar: boolean; gpu?: number[];
   n?: number; ticks?: number; perfil?: boolean; digesto?: boolean; hilos?: number; panelCorto?: boolean; faunaCerrada?: boolean;
-  demografia?: boolean;
+  demografia?: boolean; drenarCada?: number;
 }
 
 const entero = (texto: string, nombre: string, minimo = 1): number => {
@@ -98,6 +109,7 @@ export function argumentosEncender(args: string[]): OpcionesEncender {
       case '--regimen': if (valor !== 'abierto' && valor !== 'defecto') throw new Error('Régimen inválido'); o.regimen = valor; break;
       case '--cada': o.cada = entero(valor, bandera); break;
       case '--tope-mortales': o.topeMortales = entero(valor, bandera); break;
+      case '--drenar-cada': o.drenarCada = entero(valor, bandera); break;
       case '--salida': o.salida = resolve(valor); break;
       default: throw new Error(`Opción desconocida: ${bandera}`);
     }
@@ -159,6 +171,96 @@ function cuantilesHumedad(tiles: Readonly<World['tiles']>) {
   return { n: valores.length, p10: cuantil(0.1), p50: cuantil(0.5), p90: cuantil(0.9) };
 }
 
+// ── Diarios sin Store ─────────────────────────────────────────────────────────────────────────────────────
+// El laboratorio no tiene SQLite: sin confirmar, la crónica llega a su tope (500 000 pendientes) y el paso lanza
+// «journal is full». Aquí se hace en memoria lo que `Store` hace al guardar: sellar el prefijo de cada diario.
+
+const SELLO_VACIO = '0'.repeat(64);
+
+/** Lo que el Store guardaría: las recetas confirmadas (por id y firma) y el sello de los recibos técnicos confirmados. */
+export interface ArchivoDiarios { recetas: Map<string, TechnologyRecipe>; firmas: Map<string, string>; selloRecibos: string }
+export const crearArchivoDiarios = (): ArchivoDiarios => ({ recetas: new Map(), firmas: new Map(), selloRecibos: SELLO_VACIO });
+
+/** Avanza un sello sobre un prefijo en orden: `sellar(sellar(s, a), b) === sellar(s, [...a, ...b])`. */
+const sellar = (sello: string, prefijo: readonly unknown[]): string => digestCronicaHasta(sello, prefijo as ChronicleEvent[]);
+
+/** El lector del catálogo que ofrecería el Store, servido desde el archivo en memoria (copias nuevas, como SQLite).
+ * Se enlaza al abrir el mundo: un catálogo abierto pide su lector ya al registrar una receta nueva. */
+export function enlazarArchivoDiarios(m: World, a: ArchivoDiarios): void {
+  const receta = (id: string | undefined): TechnologyRecipe | null => {
+    const r = id === undefined ? undefined : a.recetas.get(id);
+    return r ? structuredClone(r) : null;
+  };
+  const catalogueReader: TechnologyCatalogueReader = { freshCopies: true,
+    resolve: id => receta(id), findBySignature: firma => receta(a.firmas.get(firma)) };
+  bindWorldContext(m, { catalogueReader });
+}
+
+/** El umbral con que el servidor guarda antes de su cadencia (`presionDiarios` en `src/server/app.ts`). */
+export function diariosCercaDeCapacidad(m: World): boolean {
+  return chronicleJournalNearCapacity(m) || technologyJournalNearCapacity(m.technology) || technologyCatalogueNearCapacity(m.technology);
+}
+
+export interface Drenaje { via: 'directo' | 'en-vivo'; tick: number; cronica: number; tecnologia: number; catalogo: number }
+
+/**
+ * Confirma en memoria los diarios del mundo `origen` (crónica, recibos técnicos y catálogo de recetas).
+ *  - h = 1 (sin motor): en el sitio, los tres. No toca legado ni regiones retiradas: el paso siguiente es el mismo.
+ *  - h > 1: `motor.confirmarCronicaEnMemoria()`, entre dos pasos y sin recargar la época, así que los intentos, las
+ *    garantías y los buzones en vuelo siguen intactos. Solo la crónica es del coordinador; el diario técnico y el
+ *    catálogo los abre el Store (`encender` nunca) y con dueños quedarían repartidos por hilo: si aparecen, lanza.
+ */
+export function drenarDiarios(origen: World, a: ArchivoDiarios, motor?: Motor): Drenaje {
+  const cronica = origen.chronicleJournal, tech = origen.technology;
+  const cuenta = { tick: origen.tick, cronica: cronica?.pending.length ?? 0, tecnologia: tech.journal?.pending.length ?? 0,
+    catalogo: tech.catalogue?.pending.length ?? 0 };
+  if (motor) {
+    if (tech.journal || tech.catalogue)
+      throw new Error('Con dueños, el diario técnico y el catálogo se reparten por hilo y solo los confirma el Store.');
+    if (!motor.confirmarCronicaEnMemoria) throw new Error('El motor no confirma la crónica en memoria.');
+    return { via: 'en-vivo', ...cuenta, cronica: motor.confirmarCronicaEnMemoria() };
+  }
+  if (tech.catalogue) {
+    assertTechnologyCatalogueState(origen);
+    for (const r of tech.catalogue.pending) { a.recetas.set(r.id, structuredClone(r)); a.firmas.set(r.signature, r.id); }
+  }
+  if (cronica) origen.chronicleJournal = chronicleForCommit(origen, digestCronicaHasta(cronica.committedDigest, cronica.pending));
+  if (tech.journal) {
+    a.selloRecibos = sellar(a.selloRecibos, tech.journal.pending);
+    markTechnologyJournalCommitted(tech);
+  }
+  if (tech.catalogue) markTechnologyCatalogueCommitted(tech);
+  return { via: 'directo', ...cuenta };
+}
+
+/**
+ * El mundo que entra en `digestoCompleto`, sin lo que solo depende de cuándo confirmó el anfitrión. La crónica y los
+ * recibos técnicos cuentan por la cadena de todo lo registrado (confirmado y pendiente): el sello es asociativo por
+ * prefijos, así que no importa dónde se cortó, y un recibo que ya salió de `history` sigue dentro. El catálogo cuenta
+ * por las recetas que conoce (archivo más pendientes).
+ */
+function sinColasDeDurabilidad(m: World, a: ArchivoDiarios): World {
+  const cronica = m.chronicleJournal, tech = m.technology;
+  const salida: World = { ...m };
+  if (cronica) salida.chronicleJournal = { version: cronica.version, startsAfter: cronica.startsAfter,
+    through: cronica.committedThrough + cronica.pending.length,
+    cadena: digestCronicaHasta(cronica.committedDigest, cronica.pending) } as unknown as World['chronicleJournal'];
+  if (tech.journal || tech.catalogue) {
+    const t: Record<string, unknown> = { ...tech };
+    if (tech.journal) t.journal = { version: tech.journal.version, startsAfter: tech.journal.startsAfter,
+      through: tech.journal.committedThrough + tech.journal.pending.length, cadena: sellar(a.selloRecibos, tech.journal.pending) };
+    if (tech.catalogue) {
+      const { committedThrough: _confirmadas, pending, ...resto } = tech.catalogue;
+      const conocidas = new Map(a.recetas);
+      for (const r of pending) conocidas.set(r.id, r);
+      t.catalogue = { ...resto, conocidas: [...conocidas.values()].sort((x, y) => Number(x.id.slice(7)) - Number(y.id.slice(7))) };
+    }
+    salida.technology = t as unknown as World['technology'];
+  }
+  setParams(salida, paramsOf(m));
+  return salida;
+}
+
 export async function encender(o: OpcionesEncender, escribirFila: (fila: Record<string, unknown>) => void): Promise<number> {
   const params = paramsDeEncender(o);
   const mundo = createWorld(o.semilla, params);
@@ -174,7 +276,8 @@ export async function encender(o: OpcionesEncender, escribirFila: (fila: Record<
   }
   if (o.n !== undefined) poblar(mundo, { n: o.n, zona: { x: 0, y: 0, ancho: 48, alto: 32 }, siembra: o.semilla });
   const { hilos, gpu } = params.motor;
-  const motor = hilos > 1 ? crearMotor(mundo, { hilos, gpu, decisionGpu: 'siempre', verificar: o.comprobar, semilla: o.semilla }) : undefined;
+  const motor = hilos > 1 ? crearMotor(mundo, { hilos, gpu, decisionGpu: 'siempre', verificar: o.comprobar, semilla: o.semilla,
+    sellarCronicaEnMemoria: true }) : undefined;
   try { return correr(o, mundo, motor, chunks, escribirFila); }
   finally {
     if (motor) await motor.cerrar();
@@ -207,6 +310,9 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, ch
   // El coordinador recibe los chunks retirados de todos los dueños y vuelve a activarlos desde este archivo.
   const { archivo, archivar } = chunks;
   const censoRetirado = new Map<string, Record<string, number>>();
+  const diarios = crearArchivoDiarios();
+  enlazarArchivoDiarios(origen, diarios);
+  let drenajes = 0;
   const contexto = worldContext(origen);
   const panel = o.panelCorto ? { pasosMedidos: 0, pasoMaximoMs: 0, pasosSobre30s: 0, comprobacionesRegiones: 0,
     reunionMaximaMs: 0, comprobacionMaximaMs: 0, archivoMaximoMs: 0,
@@ -281,10 +387,10 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, ch
     let digesto: string | undefined;
     if (o.digesto) {
       avance?.entrar('digesto', mundo.tick);
-      digesto = digestoCompleto(mundo, archivo, motor?.instantanea().materia);
+      digesto = digestoCompleto(mundo, archivo, motor?.instantanea().materia, diarios);
       avance?.salir('digesto', mundo.tick);
     }
-    escribirFila({ tipo: 'fin', estado, tick: mundo.tick, dia, violaciones, duras, perfil, digesto,
+    escribirFila({ tipo: 'fin', estado, tick: mundo.tick, dia, violaciones, duras, drenajes, perfil, digesto,
       ...(panel && { puertaCorta: { ...panel, tiemposMs: tiemposPanel(), rssPicoKiB } }) });
     return duras ? 2 : 0;
   };
@@ -367,6 +473,10 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, ch
         }
       }
       if (revisarPaso && revisar() && !o.continuar) return fin('violacion');
+      if (diariosCercaDeCapacidad(origen) || o.drenarCada && tick % o.drenarCada === 0) {
+        drenajes++;
+        escribirFila({ tipo: 'drenaje', ...drenarDiarios(origen, diarios, motor) });
+      }
     }
     if (!panel && cada !== undefined && tick % cada !== 0 && revisar() && !o.continuar) return fin('violacion');
     avance?.entrar('archivo', tick);
@@ -443,20 +553,72 @@ function correr(o: OpcionesEncender, origen: World, motor: Motor | undefined, ch
   return fin(duras ? 'violacion' : 'completo');
 }
 
-function digestoCompleto(mundo: World, archivo: ReadonlyMap<string, Buffer>, reunida?: Instantanea['materia']): string {
+/**
+ * Escribe un valor en el hash por lo que vale, no por cómo lo guarda V8. `v8.serialize` codifica el mismo dato de
+ * forma distinta según la historia del proceso (entero pequeño o double, arreglo denso o disperso): una región archivada
+ * idéntica dio 83 644 bytes la primera vez y 84 652 las siguientes, y el digesto cambiaba con solo calcularlo dos veces.
+ * Las claves van ordenadas y las de valor `undefined` se omiten, como en `digestoCanonico`.
+ */
+class EscritorCanonico {
+  #partes: string[] = []; #largo = 0;
+  constructor(private readonly hash: Hash) {}
+  #texto(t: string): void { this.#partes.push(t); this.#largo += t.length; if (this.#largo > 1 << 16) this.vaciar(); }
+  vaciar(): void { if (this.#partes.length) { this.hash.update(this.#partes.join('')); this.#partes = []; this.#largo = 0; } }
+  valor(v: unknown): void {
+    if (v === null) return this.#texto('N');
+    switch (typeof v) {
+      case 'undefined': return this.#texto('U');
+      case 'boolean': return this.#texto(v ? 'T' : 'F');
+      case 'number': return this.#texto(`n${Object.is(v, -0) ? '-0' : String(v)};`);
+      case 'bigint': return this.#texto(`b${v};`);
+      case 'string': return this.#texto(`s${JSON.stringify(v)}`);
+      case 'object': break;
+      default: throw new TypeError(`digestoCompleto: valor no codificable (${typeof v}).`);
+    }
+    if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer || v instanceof SharedArrayBuffer) {
+      const bytes = ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(v);
+      this.#texto(`v${ArrayBuffer.isView(v) ? v.constructor.name : 'Buffer'}:${bytes.byteLength};`);
+      this.vaciar();
+      this.hash.update(bytes);
+      return;
+    }
+    if (Array.isArray(v)) {
+      this.#texto('[');
+      for (let i = 0; i < v.length; i++) if (i in v) this.valor(v[i]); else this.#texto('H');
+      return this.#texto(']');
+    }
+    if (v instanceof Map || v instanceof Set) {
+      this.#texto(v instanceof Map ? 'M{' : 'S{');
+      for (const entrada of v) this.valor(entrada);
+      return this.#texto('}');
+    }
+    if (v instanceof Date) return this.#texto(`D${v.getTime()};`);
+    this.#texto('{');
+    const objeto = v as Record<string, unknown>;
+    for (const clave of Object.keys(objeto).sort((a, b) => a < b ? -1 : a > b ? 1 : 0)) {
+      if (objeto[clave] === undefined) continue;
+      this.#texto(`k${JSON.stringify(clave)}`);
+      this.valor(objeto[clave]);
+    }
+    this.#texto('}');
+  }
+}
+
+export function digestoCompleto(mundo: World, archivo: ReadonlyMap<string, Buffer>, reunida?: Instantanea['materia'],
+  diarios: ArchivoDiarios = crearArchivoDiarios()): string {
   const dueno = duenoSi(mundo);
   const materia = reunida === undefined ? dueno?.instantaneaMateria(dueno.pendientes()) : reunida;
-  const hash = createHash('sha256').update(digestoCanonico(mundo));
-  hash.update(serialize([mundo.siguienteUid, mundo.people.map(p => p.uid), mundo.animals.map(a => a.uid), materia]));
-  for (const [clave, datos] of [...archivo].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
-    hash.update(serialize([clave, deserialize(datos)]));
-  }
+  const hash = createHash('sha256').update(digestoCanonico(sinColasDeDurabilidad(mundo, diarios)));
+  const escritor = new EscritorCanonico(hash);
+  escritor.valor([mundo.siguienteUid, mundo.people.map(p => p.uid), mundo.animals.map(a => a.uid), materia]);
+  for (const [clave, datos] of [...archivo].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) escritor.valor([clave, deserialize(datos)]);
+  escritor.vaciar();
   return hash.digest('hex');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv.includes('--help')) {
-    process.stdout.write(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 26).join('\n') + '\n');
+    process.stdout.write(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1, 30).join('\n') + '\n');
   } else {
     (async () => {
       const o = argumentosEncender(process.argv.slice(2));

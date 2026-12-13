@@ -19,7 +19,9 @@ import type { ChronicleEvent, FaseNombre, Gesture, GestureResult } from '../../s
 import type { LegacyRecord } from '../../shared/demography.js';
 import { applyGesture } from '../actuar/gestos.js';
 import { syncFauna } from '../animals.js';
-import { digestCronicaHasta, type ChronicleJournal } from '../chronicle-journal.js';
+import { chronicleForCommit, chronicleJournalNearCapacity, digestCronicaHasta, type ChronicleJournal } from '../chronicle-journal.js';
+import { TECHNOLOGY_JOURNAL_COMMIT_THRESHOLD } from '../technology-journal.js';
+import { TECHNOLOGY_CATALOGUE_COMMIT_THRESHOLD } from '../technology-catalogue.js';
 import { compartirCulturaLotes, culturaLotesDe, type ParteCulturaLotes } from '../cultura-lotes.js';
 import { cerrarGpuPercepcion } from '../gpu-nativo/percepcion.js';
 import { olvidarPercepcion } from '../decision/percepcion.js';
@@ -56,7 +58,8 @@ import { crearCorteGuardado, type CorteGuardadoSellado } from './corte-sellado.j
 import { estadoAdmiteSolape, migrantesDelCorte, prepararCorteTransferido, reunirCorte, type AcuseCorteTransferido, type CapturaCorteTransferido,
   type IdentidadCorteTransferido, type OpcionesReunionCorte } from './corte-transferido.js';
 import { CapaLegadoCorte, CustodiaLegado, indexarLegadoCorte, type TokenLegadoCorte } from './custodia-legado.js';
-import { ANCHO_PERFIL_PERCEPCION, CPU_PERFIL_PERCEPCION, TRAMO, azarDeHilo, crearDueno, faseDueno, ligarCompartido, type DatosDueno } from './dueno-worker.js';
+import { ANCHO_PERFIL_PERCEPCION, CPU_PERFIL_PERCEPCION, TRAMO, azarDeHilo, crearDueno, faseDueno, ligarCompartido, pendientesTecnicos,
+  type DatosDueno } from './dueno-worker.js';
 import {
   LIMITE_BYTES_FOTO_TOTAL_DEFECTO, trazaFotogramaDuenosVacia,
   type LoteFotoDuenos, type ParteFotoDueno, type TrazaFotogramaDuenos,
@@ -65,7 +68,7 @@ import { leyesActivas } from './leyes.js';
 import { CanalesCorte } from './mensajes-corte.js';
 import { costeEcoPagina, desequilibrio, duenoPaginaNueva, mediaMovil, pesoPagina, repartirPonderado, tocaRebalancear } from './rebalanceo.js';
 import { RegistroContenido } from './registro.js';
-import { cabeceraDe, fundir, sinCheckpointTecnologia, type ParteMundo } from './reunir.js';
+import { cabeceraDe, fundirTecnologia, sinCheckpointTecnologia, type ParteMundo } from './reunir.js';
 import { crearArenasMateria, validarReservaLotesMateria } from './reserva-materia.js';
 import { reunirTelemetriaPercepcion, reservarTelemetriaPercepcion } from './telemetria-percepcion.js';
 import { fijarReaccionPublicada, reaccionObservadaDe } from '../materia/reaccion-observada.js';
@@ -82,11 +85,33 @@ export function tecnologiaEquivalenteParaConfirmar(
     if (!isDeepStrictEqual(sinCheckpointTecnologia(parte), tecnologiaInicialRemota)) return false;
   }
   const candidata = sinCheckpointTecnologia(confirmada);
-  const fusionada = sinCheckpointTecnologia(fundir(sinCheckpointTecnologia(cabecera), [
+  const fusionada = sinCheckpointTecnologia(fundirTecnologia(sinCheckpointTecnologia(cabecera), [
     candidata,
     ...Array.from({ length: partesRemotas.length }, () => tecnologiaInicialRemota),
   ]) as World['technology'] | undefined);
   return isDeepStrictEqual(fusionada, candidata);
+}
+
+function exigirSelloEnMemoria(habilitado: boolean): void {
+  if (!habilitado) throw new Error('confirmarCronicaEnMemoria es del laboratorio sin Store: crea el motor con sellarCronicaEnMemoria.');
+}
+
+/** El corte reunido llega a algún umbral de guardado: la crónica (del coordinador) o los pendientes técnicos de todos. */
+export function presionDeCorte(coordinador: World, [recibos, recetas]: readonly [number, number]): boolean {
+  return chronicleJournalNearCapacity(coordinador) || recibos >= TECHNOLOGY_JOURNAL_COMMIT_THRESHOLD
+    || recetas >= TECHNOLOGY_CATALOGUE_COMMIT_THRESHOLD;
+}
+
+let recibosRemotosPrueba: { hilo: Hilo; n: number } | null = null;
+/** Solo pruebas: en la próxima época, el dueño remoto `hilo` añade `n` recibos mínimos a su diario técnico al abrirla. */
+export function inyectarRecibosRemotosParaPrueba(hilo: Hilo, n: number): void { recibosRemotosPrueba = { hilo, n }; }
+
+/** Sella el prefijo pendiente de la crónica de `m` con su cadena (`digestCronicaHasta`), como el Store tras su COMMIT. */
+function confirmarCronicaDe(m: World): number {
+  const diario = m.chronicleJournal;
+  if (!diario?.pending.length) return 0;
+  m.chronicleJournal = chronicleForCommit(m, digestCronicaHasta(diario.committedDigest, diario.pending));
+  return diario.pending.length;
 }
 
 let falloConfirmarGuardadoPrueba: number | null = null;
@@ -169,6 +194,8 @@ export function crearMotor(mundo: World, config: MotorConfig): Motor {
   if ((config.duenosPercepcionGpu !== undefined || config.gruposPercepcionGpu !== undefined) && !duenosGpu) {
     throw new RangeError('Asignación de dueños CUDA inválida.');
   }
+  if (config.sellarCronicaEnMemoria && config.confirmarGuardadoVivo)
+    throw new Error('sellarCronicaEnMemoria es para el laboratorio sin Store; confirmarGuardadoVivo confirma con un Store.');
   if (hilos === 1) return new MotorUnico(mundo, config);
   if (!paramsOf(mundo).v23.duenos) throw new Error('Un motor de varios dueños exige v23.duenos (y con él todas las leyes de la V23).');
   return new MotorDuenos(mundo, config, hilos, duenosGpu);
@@ -187,10 +214,12 @@ class MotorUnico implements Motor {
   readonly #medirPaso: boolean;
   readonly #reservaLotesMateria: number | undefined;
   readonly #verificar: boolean;
+  readonly #sellarCronica: boolean;
   #perfilPaso: PerfilPasoMotor | undefined;
 
   constructor(mundo: World, config: MotorConfig) {
     this.#mundo = mundo;
+    this.#sellarCronica = config.sellarCronicaEnMemoria === true;
     this.#medirPaso = config.medirPaso === true;
     this.#reservaLotesMateria = config.reservaLotesMateria;
     this.#verificar = config.verificar;
@@ -236,6 +265,13 @@ class MotorUnico implements Motor {
   confirmarGuardado(guardado: Instantanea): boolean {
     return guardado.world === this.#mundo;
   }
+
+  confirmarCronicaEnMemoria(): number {
+    exigirSelloEnMemoria(this.#sellarCronica);
+    return confirmarCronicaDe(this.#mundo);
+  }
+
+  presionDiarios(): boolean { return presionDeCorte(this.#mundo, pendientesTecnicos(this.#mundo)); }
 
   cargar(i: Instantanea, epoca: number): void {
     cerrarMateriaGpu(this.#mundo);
@@ -443,6 +479,8 @@ class MotorDuenos implements Motor {
   #partesTick: ParteTick[] = [];
   readonly #partesMundo = new Map<Hilo, World>();
   #canalesCorte: CanalesCorte | undefined;
+  /** Pendientes técnicos nuevos de cada dueño al cerrar su último paso (dos celdas por dueño); nuevos en cada época. */
+  #pendientesTecnicos: Int32Array<SharedArrayBuffer> | undefined;
   #cierrePendiente = Promise.resolve();
   #altas: [number, string][] = [];
   readonly #detalles = new Map<number, ((p: Person | null) => void)[]>();
@@ -581,8 +619,11 @@ class MotorDuenos implements Motor {
       destinatariosGarantias: destinatariosDeGarantias(garantias),
       emisionFotogramaDuenos: this.#config.emisionFotogramaDuenos, limiteBytesFotoDueno,
       solapeGuardado: this.#config.solapeGuardado,
+      pendientesTecnicos: this.#pendientesTecnicos = new Int32Array(new SharedArrayBuffer(8 * hilos)),
+      pruebaRecibos: recibosRemotosPrueba ?? undefined,
       basePesosCorte: this.#config.basePesosCorte,
     };
+    recibosRemotosPrueba = null;
     const canalesCorte = this.#canalesCorte = this.#config.instantaneaTransferible === true ? CanalesCorte.abrir(hilos - 1) : undefined;
     try {
       datos.solicitudCorte = canalesCorte?.solicitud;
@@ -1079,6 +1120,22 @@ class MotorDuenos implements Motor {
     if (m.eventCounter !== eventCounter) return false;
     this.#ultimoCorteTransferido = null;
     return this.#confirmarDiarios(cronica, historia, tecnologia, bajas);
+  }
+
+  presionDiarios(): boolean {
+    // El coordinador cuenta sus pendientes enteros (los de la cabecera incluidos); cada remoto, los que añadió.
+    const total = pendientesTecnicos(this.#mundo);
+    const celdas = this.#piscina ? this.#pendientesTecnicos : undefined;
+    if (celdas) for (let h = 1; h < this.#hilos; h++) for (let i = 0; i < 2; i++) total[i]! += Atomics.load(celdas, 2 * h + i);
+    return presionDeCorte(this.#mundo, total);
+  }
+
+  confirmarCronicaEnMemoria(): number {
+    if (this.#fatal) throw this.#fatal;
+    exigirSelloEnMemoria(this.#config.sellarCronicaEnMemoria === true);
+    if (this.#ultimoCorteTransferido || this.#capaLegado)
+      throw new Error('Hay un corte transferido por resolver: la crónica se confirma con su acuse, no en memoria.');
+    return confirmarCronicaDe(this.#mundo);
   }
 
   /** Confirma el prefijo durable y conserva la crónica, la tecnología y las bajas posteriores. */

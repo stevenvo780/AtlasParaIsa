@@ -19,7 +19,7 @@ import type { ChronicleEvent, FaseNombre, Gesture, GestureResult } from '../../s
 import type { LegacyRecord } from '../../shared/demography.js';
 import { applyGesture } from '../actuar/gestos.js';
 import { syncFauna } from '../animals.js';
-import { digestCronicaHasta, type ChronicleJournal } from '../chronicle-journal.js';
+import { chronicleForCommit, digestCronicaHasta, type ChronicleJournal } from '../chronicle-journal.js';
 import { compartirCulturaLotes, culturaLotesDe, type ParteCulturaLotes } from '../cultura-lotes.js';
 import { cerrarGpuPercepcion } from '../gpu-nativo/percepcion.js';
 import { olvidarPercepcion } from '../decision/percepcion.js';
@@ -87,6 +87,14 @@ export function tecnologiaEquivalenteParaConfirmar(
     ...Array.from({ length: partesRemotas.length }, () => tecnologiaInicialRemota),
   ]) as World['technology'] | undefined);
   return isDeepStrictEqual(fusionada, candidata);
+}
+
+/** Sella el prefijo pendiente de la crónica de `m` con su cadena (`digestCronicaHasta`), como el Store tras su COMMIT. */
+function confirmarCronicaDe(m: World): number {
+  const diario = m.chronicleJournal;
+  if (!diario?.pending.length) return 0;
+  m.chronicleJournal = chronicleForCommit(m, digestCronicaHasta(diario.committedDigest, diario.pending));
+  return diario.pending.length;
 }
 
 let falloConfirmarGuardadoPrueba: number | null = null;
@@ -236,6 +244,8 @@ class MotorUnico implements Motor {
   confirmarGuardado(guardado: Instantanea): boolean {
     return guardado.world === this.#mundo;
   }
+
+  confirmarCronicaEnMemoria(): number { return confirmarCronicaDe(this.#mundo); }
 
   cargar(i: Instantanea, epoca: number): void {
     cerrarMateriaGpu(this.#mundo);
@@ -1079,6 +1089,13 @@ class MotorDuenos implements Motor {
     if (m.eventCounter !== eventCounter) return false;
     this.#ultimoCorteTransferido = null;
     return this.#confirmarDiarios(cronica, historia, tecnologia, bajas);
+  }
+
+  confirmarCronicaEnMemoria(): number {
+    if (this.#fatal) throw this.#fatal;
+    if (this.#ultimoCorteTransferido || this.#capaLegado)
+      throw new Error('Hay un corte transferido por resolver: la crónica se confirma con su acuse, no en memoria.');
+    return confirmarCronicaDe(this.#mundo);
   }
 
   /** Confirma el prefijo durable y conserva la crónica, la tecnología y las bajas posteriores. */

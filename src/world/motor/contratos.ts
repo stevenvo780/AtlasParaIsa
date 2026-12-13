@@ -431,6 +431,10 @@ export interface Motor {
    * Devuelve `false` solo ante un rechazo comprobado antes de mutar estado vivo (el anfitrión puede recurrir a `cargar`).
    * Si la mutación viva falla a medias tras el COMMIT, la piscina queda fatal y lanza (exige recarga desde disco). */
   confirmarGuardado(guardado: Instantanea): boolean;
+  /** Laboratorio sin Store: sella en memoria el prefijo pendiente de la crónica, que solo lleva el coordinador, entre dos
+   * pasos y sin barrera ni recarga: buzones, contadores, garantías e intentos en vuelo no se tocan. Devuelve cuántos
+   * sucesos confirmó. Lanza si hay un corte transferido o una capa de legado por resolver (describen el diario anterior). */
+  confirmarCronicaEnMemoria?(): number;
   cargar(i: Instantanea, epoca: number): void; // reparte tras Store.cargarInstantanea() o una recuperación y abre la época: su primer fotograma es completo
   /** Desde entonces entrega un fotograma cada `cadencia` ticks si hay crédito (protocolo en shared/fotograma.ts). */
   enlazar(cinta: DescriptorEnlace, fuente?: import('./fotograma.js').FuenteFotograma): void;

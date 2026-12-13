@@ -14,16 +14,21 @@ import { defaultTechnologyState, initialTechnologyKnowledge, researchTechnology,
   type TechnologyProgram } from '../src/world/technology.js';
 import type { TechnologyRecipe } from '../src/shared/technology.js';
 import { crearMotor } from '../src/world/motor/coordinador.js';
+import { duenoSi, ORDEN } from '../src/world/motor/contexto.js';
+import { REF_NULA, TipoIntento, unSoloDueno } from '../src/world/motor/contratos.js';
+import { ctxMateriaDe } from '../src/world/motor/acceso.js';
+import { comprobarInvariantes } from '../src/world/invariantes.js';
+import { chunkKey } from '../src/world/terrain.js';
 import {
-  argumentosEncender, crearArchivoDiarios, diariosCercaDeCapacidad, digestoCompleto, drenarDiarios, encender, enlazarArchivoDiarios,
-  paramsDeEncender, type ArchivoDiarios,
+  argumentosEncender, balanceConservacion, crearArchivoDiarios, diariosCercaDeCapacidad, digestoCompleto, drenarDiarios, encender,
+  enlazarArchivoDiarios, paramsDeEncender, type ArchivoDiarios,
 } from '../scripts/lab/encender.mjs';
-import { archivoDeChunks } from '../scripts/lab/poblacion.mjs';
 import { PROGRAMA_FILO, proyectoInvestigacion } from './lib/escenas.js';
 
 /**
  * V35: la corrida larga v35-51926 (h = 4) murió el día 56 con «Chronicle journal is full»: `encender.mts` corre sin
- * Store y nunca confirmaba sus diarios. `drenarDiarios` los confirma en memoria, por el contrato del servidor.
+ * Store y nunca confirmaba sus diarios. `drenarDiarios` los confirma en memoria: con un hilo en el sitio, con dueños por
+ * `motor.confirmarCronicaEnMemoria()` sin recargar la época.
  */
 const SEMILLA = 51926;
 
@@ -33,15 +38,12 @@ const programas: TechnologyProgram[] = [
   { inputs: [{ source: 'raw', material: 'stone', mass: 1000 }], steps: [{ op: 'form', intensity: 3, shape: 'hollow' }, { op: 'compress', intensity: 1 }] },
 ];
 
-const compresion = (intensity: number): TechnologyProgram =>
-  ({ inputs: [{ source: 'raw', material: 'stone', mass: 1000 }], steps: [{ op: 'compress', intensity }] });
-
 /** Recetas pagadas con trabajo físico real (como en technology-catalogue.test.ts), sin estadísticas. */
-function recetasPagadas(lista = programas): TechnologyRecipe[] {
+function recetasPagadas(): TechnologyRecipe[] {
   const actor: TechnologyActor = { id: 'maker', x: 0, y: 0, energy: 1, fatigue: 0,
     materials: { wood: 10, stone: 10 }, skills: {}, technology: initialTechnologyKnowledge() };
   const host: TechnologyHost = { seed: 731, tick: 0, people: [actor], technology: defaultTechnologyState() };
-  for (const programa of lista) {
+  for (const programa of programas) {
     actor.technology.project = proyectoInvestigacion(structuredClone(programa), host.tick);
     while (actor.technology.project) { host.tick++; researchTechnology(host, actor); }
   }
@@ -85,6 +87,12 @@ function pendientes(m: World) {
     catalogo: m.technology.catalogue?.pending.length ?? 0 };
 }
 
+function diariosConfirmadosCronica(m: World): void {
+  assertChronicleJournal(m);
+  assert.equal(m.chronicleJournal!.pending.length, 0);
+  assert.equal(m.chronicleJournal!.committedThrough, m.eventCounter);
+}
+
 function diariosConfirmados(m: World): void {
   assertChronicleJournal(m);
   assertTechnologyJournal(m.technology, m.tick);
@@ -115,11 +123,11 @@ test('h = 1: drena los tres diarios en el sitio, sella la cadena y deja el archi
   const sello = digestCronicaHasta(diario.committedDigest, diario.pending);
   const visibles = structuredClone(mundo.events), legado = mundo.retiredLegacy.slice();
 
-  const { origen, drenaje } = drenarDiarios(mundo, archivo);
-  assert.equal(origen, mundo);
-  assert.deepEqual(drenaje, { via: 'directo', tick: mundo.tick, ...antes, legado: 0 });
+  const recibos = digestCronicaHasta('0'.repeat(64), mundo.technology.journal!.pending as never[]);
+  assert.deepEqual(drenarDiarios(mundo, archivo), { via: 'directo', tick: mundo.tick, ...antes });
   diariosConfirmados(mundo);
   assert.equal(mundo.chronicleJournal!.committedDigest, sello);
+  assert.equal(archivo.selloRecibos, recibos, 'los recibos confirmados quedan sellados por su prefijo');
   assert.deepEqual(mundo.events, visibles, 'los sucesos recientes siguen a la vista');
   assert.deepEqual(mundo.retiredLegacy, legado, 'h = 1 no toca la cola de legado');
   assert.deepEqual(mundo.technology.recipes.map(r => r.id), [recetas.at(-1)!.id], 'la ventana residente es de una receta');
@@ -140,8 +148,7 @@ test('h = 1: con la crónica en su umbral real, drenar deja seguir el paso que a
     recordChronicleEvent(mundo, { kind: 'ecology', actors: [], text: 'Observación sintética.', cause: 'v35 drenaje.', source: 'simulation' });
   }
   assert.equal(diariosCercaDeCapacidad(mundo), true);
-  const { drenaje } = drenarDiarios(mundo, crearArchivoDiarios());
-  assert.equal(drenaje.cronica, CHRONICLE_JOURNAL_COMMIT_THRESHOLD);
+  assert.equal(drenarDiarios(mundo, crearArchivoDiarios()).cronica, CHRONICLE_JOURNAL_COMMIT_THRESHOLD);
   assert.equal(diariosCercaDeCapacidad(mundo), false);
   assertChronicleJournal(mundo);
   assert.equal(mundo.chronicleJournal!.pending.length, 0);
@@ -158,8 +165,8 @@ test('h = 1: el digesto completo es el mismo bit a bit drenando o sin drenar, co
       if (t % 30 === 15) appendTechnologyExecution(mundo, reciboSintetico());
       if (drenarCada && t % drenarCada === 0) { drenarDiarios(mundo, archivo); drenajes++; }
     }
-    const digesto = digestoCompleto(mundo, new Map(), undefined, archivo.recetas);
-    assert.equal(digestoCompleto(mundo, new Map(), undefined, archivo.recetas), digesto, 'calcular el digesto no lo cambia');
+    const digesto = digestoCompleto(mundo, new Map(), undefined, archivo);
+    assert.equal(digestoCompleto(mundo, new Map(), undefined, archivo), digesto, 'calcular el digesto no lo cambia');
     return { digesto, drenajes };
   };
   const sin = correr(), con = correr(20);
@@ -186,46 +193,104 @@ test('encender h = 1: la corrida con --drenar-cada da el mismo digesto que sin d
   assert.equal(finCon.digesto, finSin.digesto);
 });
 
-test('h = 2: confirma los tres diarios por motor.confirmarGuardado sin reabrir la época', async () => {
-  const { mundo, archivo } = abrirDiarios(2);
-  const { archivar } = archivoDeChunks(mundo);
-  // `reunir` funde el mapa de bits `catalogue.functions` como lista sin ids y pierde las palabras que cambia un dueño:
-  // una función nueva durante la época no se puede confirmar en vivo (ver el informe V35). Aquí la función se abre
-  // y se confirma antes de la época, y durante ella se paga otro programa con la misma función.
-  const [primera, , misma] = recetasPagadas([compresion(1), compresion(3), compresion(2)]);
-  registerTechnologyRecipe(mundo, { ...primera!, tick: 0 });
-  drenarDiarios(mundo, archivo);
-  const motor = crearMotor(mundo, { hilos: 2, gpu: [], decisionGpu: 'siempre', verificar: true, semilla: SEMILLA, confirmarGuardadoVivo: true });
+test('el digesto distingue un recibo técnico pendiente que ya salió del historial, y el mismo confirmado', () => {
+  const preparar = (otro: boolean) => {
+    const { mundo, archivo } = mundoConDiarios();
+    mundo.technology.budgets.maxHistory = 2;
+    for (let i = 0; i < 4; i++) appendTechnologyExecution(mundo, reciboSintetico());
+    const journal = mundo.technology.journal!;
+    const fuera = journal.pending.find(r => !mundo.technology.history.includes(r))!;
+    assert.ok(fuera, 'hay un recibo pendiente fuera de la ventana de historia');
+    if (otro) fuera.energy = 1;
+    return { mundo, archivo };
+  };
+  const a = preparar(false), b = preparar(true);
+  const digesto = ({ mundo, archivo }: ReturnType<typeof preparar>) => digestoCompleto(mundo, new Map(), undefined, archivo);
+  assert.notEqual(digesto(b), digesto(a), 'pendiente');
+  drenarDiarios(a.mundo, a.archivo); drenarDiarios(b.mundo, b.archivo);
+  assert.notEqual(digesto(b), digesto(a), 'confirmado');
+  const c = preparar(false);
+  drenarDiarios(c.mundo, c.archivo);
+  assert.equal(digesto(c), digesto(a), 'el mismo recibo da el mismo digesto');
+});
+
+const SITIO = { x: 9, y: 9 }, CLAVE = chunkKey(SITIO.x, SITIO.y);
+
+function saldoExacto(mundo: World, etapa: string): void {
+  const saldo = balanceConservacion(mundo);
+  assert.ok(saldo?.ok, `${etapa}: ${JSON.stringify(saldo?.diferencias)}`);
+  assert.deepEqual(comprobarInvariantes(mundo, { ids: ['motor-conservacion'] }), [], etapa);
+}
+
+test('h = 2: confirma la crónica en vivo sin perder un intento sin carga en vuelo, con saldo exacto al retirar y despertar', async () => {
+  const mundo = createWorld(7, paramsDeEncender({ regimen: 'abierto', hasta: 'intentos', hilos: 2 }));
+  const motor = crearMotor(mundo, { ...unSoloDueno(7), hilos: 2, verificar: true });
+  const piscina = () => (motor as { diagnosticoPiscina?: { threadIds: number[] } }).diagnosticoPiscina?.threadIds;
+  const archivo = crearArchivoDiarios();
   try {
-    while (mundo.tick < misma!.tick) motor.paso([]);
-    assert.equal(misma!.novelty, 'program');
-    registerTechnologyRecipe(mundo, { ...misma!, id: 'recipe-2' });
-    for (let i = 0; i < 3; i++) appendTechnologyExecution(mundo, reciboSintetico());
-    for (let i = 0; i < 5; i++) motor.paso([]);
-    const antes = pendientes(mundo);
-    assert.ok(antes.cronica > 0 && antes.tecnologia > 0 && antes.catalogo > 0, JSON.stringify(antes));
-    const { origen, drenaje } = drenarDiarios(mundo, archivo, motor, archivar);
-    assert.equal(drenaje.via, 'confirmar');
-    assert.equal(origen, mundo, 'el coordinador sigue siendo el mismo objeto');
-    assert.deepEqual({ cronica: drenaje.cronica, tecnologia: drenaje.tecnologia, catalogo: drenaje.catalogo }, antes);
-    diariosConfirmados(mundo);
-    assert.equal(mundo.retiredLegacy.length, 0);
-    assert.equal(mundo.retiredChunks.length, 0);
-    for (let i = 0; i < 20; i++) motor.paso([]);
-    const vista = motor.vista();
-    assert.ok(pendientes(vista).cronica > 0);
-    assertChronicleJournal(vista);
-    assertTechnologyJournal(vista.technology, vista.tick);
+    motor.paso([]);
+    const d = duenoSi(mundo)!, c = ctxMateriaDe(mundo);
+    const hilos = piscina();
+    assert.equal(new Set(motor.reparto()?.paginas.map(p => p[2])).size, 2);
+    const [px, py] = motor.reparto()!.paginas.find(p => p[2] === 1)!;
+    const emisor = [...d.personas.values()][0]!;
+    const nonce = c.id('nonce');
+    d.buzon.enviar(1, { tipo: TipoIntento.Vincular, de: d.ref(emisor.uid!), a: REF_NULA, celda: c.terreno.celda(px * 16 + 8, py * 16 + 8),
+      lote: REF_NULA, nonce, materia: null, dato: null, bytes: null });
+    const enVuelo = () => d.pendientes().filter(i => i.nonce === nonce);
+    const antes = structuredClone(enVuelo());
+    assert.equal(antes.length, 1);
+    const libro = c.libro.enVuelo.slice();
+    saldoExacto(mundo, 'antes de drenar');
+
+    const pendientes = mundo.chronicleJournal!.pending.length;
+    assert.ok(pendientes > 0);
+    assert.deepEqual(drenarDiarios(mundo, archivo, motor), { via: 'en-vivo', tick: mundo.tick, cronica: pendientes, tecnologia: 0, catalogo: 0 });
+    diariosConfirmadosCronica(mundo);
+    assert.deepEqual(enVuelo(), antes, 'el intento sigue intacto en su buzón');
+    assert.deepEqual(c.libro.enVuelo, libro);
+    assert.deepEqual(piscina(), hilos, 'sin recarga: los mismos workers');
+    assert.equal(duenoSi(mundo), d);
+    saldoExacto(mundo, 'tras drenar');
+
+    const celda = c.terreno.celda(SITIO.x, SITIO.y), chunk = c.terreno.chunkDe(celda);
+    assert.equal(c.terreno.duenoChunk[chunk], 0);
+    d.ordenar(0, [ORDEN.ceder, chunk, -1]);
+    motor.paso([]);
+    assert.deepEqual(enVuelo(), [], 'el intento se entregó en el paso siguiente');
+    assert.ok(mundo.retiredChunks.some(p => p.key === CLAVE), 'la página se retiró');
+    saldoExacto(mundo, 'al retirar');
+    assert.equal(drenarDiarios(mundo, archivo, motor).via, 'en-vivo');
+    for (let i = 0; i < 5 && !Object.hasOwn(d.mundo.chunks, CLAVE); i++) motor.paso([]);
+    assert.ok(Object.hasOwn(d.mundo.chunks, CLAVE), 'la página despertó');
+    saldoExacto(mundo, 'al despertar');
+    assert.ok(mundo.chronicleJournal!.committedThrough > pendientes);
+    assertChronicleJournal(mundo);
+    assertChronicleJournal(motor.vista());
+    // El laboratorio no abre diario técnico ni catálogo: con dueños no hay nada técnico que confirmar ni tope que temer.
+    assert.equal(mundo.technology.journal, undefined);
+    assert.equal(mundo.technology.catalogue, undefined);
+    assert.equal(diariosCercaDeCapacidad(mundo), false);
   } finally { await motor.cerrar(); }
 });
 
-test('encender h = 2: sin diario técnico el motor rechaza la confirmación y el drenaje recarga la época', async () => {
+test('h = 2: con diario técnico o catálogo abiertos (solo los abre el Store) el drenaje lanza en vez de perderlos', async () => {
+  const mundo = createWorld(7, paramsDeEncender({ regimen: 'defecto', hasta: 'intentos', hilos: 2 }));
+  enableTechnologyJournal(mundo.technology);
+  const motor = crearMotor(mundo, { ...unSoloDueno(7), hilos: 2 });
+  try {
+    motor.paso([]);
+    assert.throws(() => drenarDiarios(mundo, crearArchivoDiarios(), motor), /solo los confirma el Store/);
+  } finally { await motor.cerrar(); }
+});
+
+test('encender h = 2: la corrida drena la crónica en vivo y termina sin violaciones', async () => {
   const filas: Record<string, unknown>[] = [];
   const o = argumentosEncender(['--semilla', String(SEMILLA), '--regimen', 'defecto', '--hasta', 'intentos', '--hilos', '2',
     '--ticks', '120', '--cada', '40', '--drenar-cada', '40']);
   assert.equal(await encender(o, fila => filas.push(fila)), 0);
   const drenajes = filas.filter(f => f.tipo === 'drenaje');
-  assert.deepEqual(drenajes.map(f => [f.via, f.tick]), [['recarga', 40], ['recarga', 80], ['recarga', 120]]);
+  assert.deepEqual(drenajes.map(f => [f.via, f.tick]), [['en-vivo', 40], ['en-vivo', 80], ['en-vivo', 120]]);
   assert.ok(drenajes.every(f => (f.cronica as number) > 0), JSON.stringify(drenajes));
   assert.deepEqual(filas.filter(f => f.tipo === 'violacion'), []);
   const fin = filas.at(-1)!;

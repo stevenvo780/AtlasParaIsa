@@ -190,13 +190,15 @@ function conEscritorUnico(t: World['technology'] | undefined, tecnicas: readonly
   if (!t) return t;
   const salida = { ...t }, escritor = recibos === undefined ? undefined : tecnicas[recibos];
   if (escritor) {
-    salida.history = escritor.history.slice();
+    salida.history = structuredClone(escritor.history);
     salida.historyDropped = escritor.historyDropped;
     salida.executionCounter = escritor.executionCounter;
-    if (escritor.journal) salida.journal = { ...escritor.journal, pending: escritor.journal.pending.slice() };
+    if (escritor.journal) salida.journal = structuredClone(escritor.journal);
   }
   if (recetas.size) {
-    const version = (r: Receta) => recetas.get(r.id) ?? r;
+    const copias = new Map<string, Receta>();
+    for (const [id, r] of recetas) copias.set(id, structuredClone(r));
+    const version = (r: Receta) => copias.get(r.id) ?? r;
     salida.recipes = salida.recipes.map(version);
     if (salida.catalogue) salida.catalogue = { ...salida.catalogue, pending: salida.catalogue.pending.map(version) };
   }

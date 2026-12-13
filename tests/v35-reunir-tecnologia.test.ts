@@ -203,6 +203,8 @@ for (const quien of ['el dueño 0', 'un dueño remoto'] as const) {
       const escritor = quien === 'el dueño 0' ? mundo : remoto;
       updateTechnologyRecipeStats(escritor, 'recipe-1', { utility: 1 });
       const reunido = reunirAmbos(mundo, remoto, base);
+      // Un paso posterior que vuelve a mutar al escritor antes del guardado diferido no contamina el corte ya reunido.
+      updateTechnologyRecipeStats(escritor, 'recipe-1', { utility: 2 });
       const t = reunido.technology;
       assert.deepEqual([t.recipes.find(r => r.id === 'recipe-1')?.utility, t.catalogue!.pending.find(r => r.id === 'recipe-1')?.utility], [1, 1]);
       assert.doesNotThrow(() => assertTechnologyCatalogueState(reunido));

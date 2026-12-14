@@ -1,0 +1,112 @@
+{
+  "release": "V35 (relevo telemetría Hz reales)",
+  "codeCommit": "54266cb1498d7c206abb6403308bd48fc09d6ec2",
+  "previousCodeCommit": "341a8539ac44ea9f80bac4bf594851ba9741b2a5",
+  "branch": "sprint/v35-hz-reales",
+  "publishedAt": "2026-12-14T12:59:35-05:00",
+  "publishedAtUtc": "2026-12-14T17:59:35Z",
+  "releaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v35-54266cb1",
+  "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v35-20261214-1026",
+  "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v35-20261214-1026-cinta",
+  "backupDir": "/mnt/Data2/respaldos-atlas-v35-20261214-1026",
+  "continuedSameWorld": true,
+  "physicsChanged": false,
+  "seed": 3369708186,
+  "worldInstanceId": "9f2ccb6f-146d-4785-9b67-4d596f069d32",
+  "resumedTick": 119975,
+  "resumedEpoch": 1,
+  "protectedIntact": [
+    { "id": "i", "name": "I", "role": "I" },
+    { "id": "s", "name": "S", "role": "S" }
+  ],
+  "assetJs": "/assets/index-C3uif-Z-.js",
+  "assetJsSha256": "14029364e74f6c57f233f080c50bd1d248111d910e9aa24ac9226153dfdfaa55",
+  "assetCss": "/assets/index-DST6AfL1.css",
+  "assetCssSha256": "6faaf6829da304c8cd357d3c43a143a3237fc55c9e1b8d98854e4991a2e9cc7b",
+  "nativeAddon": {
+    "path": "native/atlas-gpu/build/atlas_gpu.node",
+    "nodeVersion": "v22.23.3",
+    "nodeModuleVersion": 127,
+    "v8Version": "12.4.254.21-node.57",
+    "gpu0SelfTestOk": true,
+    "gpu0SelfTestElements": 16384,
+    "gpu0SelfTestErrors": 0,
+    "gpu0SelfTestTotalUs": 66.381,
+    "loteMinimo": 256
+  },
+  "profile": {
+    "name": "v32",
+    "cpuList": "8-15,24-31",
+    "owners": 16,
+    "pythonChildren": 0
+  },
+  "crossModelReview": {
+    "author": "Claude Opus 5.5",
+    "reviewer": "Codex Sol (gpt-6.2-sol)",
+    "verdict": "APROBADO CON OBSERVACIONES (0 bloqueantes, 0 mayores; 128/129 focales + 15/15 cinta determinista)"
+  },
+  "deployCheck": {
+    "sha": "54266cb1498d7c206abb6403308bd48fc09d6ec2",
+    "exitCode": 0,
+    "buildExitCode": 0,
+    "smokeExitCode": 0
+  },
+  "entrypoints": {
+    "localhost": { "url": "https://localhost:3443/", "status": 200, "ttfbMs": 17.82, "bootstrap": true, "jsMatch": true },
+    "loopbackIpv4": { "url": "https://127.0.0.1:3443/", "status": 200, "ttfbMs": 5.16, "bootstrap": true, "jsSha256Match": true, "jsImmutable": true, "jsEtag": true },
+    "vpn": { "url": "https://100.64.0.1:3443/", "status": 200, "ttfbMs": 8.49, "bootstrap": true, "jsMatch": true },
+    "lan": { "url": "https://192.168.78.211:3443/", "status": 200, "ttfbMs": 4.18, "bootstrap": true, "jsMatch": true },
+    "public": { "url": "https://atlas.humanizar.tech/", "status": 200, "ttfbMs": 589.14, "bootstrap": true, "jsMatch": true }
+  },
+  "securityChecks": {
+    "unauthMetaStatus": 401,
+    "unauthChunkStatus": 401,
+    "unauthMotorStatus": 401,
+    "foreignOriginLoginStatus": 403
+  },
+  "liveHzVerification": {
+    "windowSeconds": 30.29,
+    "ticks": [120115, 120308],
+    "realWallClockHz": 6.371,
+    "healthReportedHzAvg": 6.454,
+    "diffPct": 1.3,
+    "previousOverestimatePct": 44.5,
+    "ultimoTickGuardado": 120200,
+    "ultimoGuardadoMs": 1210.8,
+    "recargas": 0,
+    "duras24h": 0,
+    "blandas24h": 0
+  },
+  "backups": {
+    "preSwapWorld": "/mnt/Data2/respaldos-atlas-v35-20261214-1026/world-20261214-1258.sqlite.gz",
+    "preSwapWorldSize": "65 MiB",
+    "preSwapWorldGzipOk": true,
+    "preSwapTape": "/mnt/Data2/respaldos-atlas-v35-20261214-1026/cinta/cinta-20261214T170016Z-4ESV6s4x",
+    "preSwapTapeQuickCheck": "ok",
+    "postSwapWorld": "/mnt/Data2/respaldos-atlas-v35-20261214-1026/world-20261214-1301.sqlite.gz",
+    "postSwapWorldSize": "69 MiB",
+    "postSwapWorldGzipOk": true,
+    "postSwapTape": "/mnt/Data2/respaldos-atlas-v35-20261214-1026/cinta/cinta-20261214T180021Z-yNrU8AxE",
+    "postSwapTapeQuickCheck": "ok"
+  },
+  "demographyAtDay50": {
+    "tick": 120200,
+    "day": 50.08,
+    "totalPeople": 294,
+    "mortals": 292,
+    "livingGenerations": [5, 6, 7, 8, 9],
+    "births": 481,
+    "deaths": { "senescence": 167, "exposure": 36, "dehydration": 0, "starvation": 0, "otras": 0 },
+    "animals": 1493,
+    "structures": 641,
+    "tiles": 45568,
+    "communities": 7,
+    "teachings": 1527,
+    "trades": 22
+  },
+  "rollback": {
+    "previousReleaseEnv": "~/.config/atlas-para-isa/publicacion-v35-341a8539-antes-de-54266cb1.env",
+    "previousReleaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v35-341a8539",
+    "v34RollbackEnv": "~/.config/atlas-para-isa/publicacion-v34-antes-de-v35.env"
+  }
+}

@@ -10,6 +10,14 @@
 > sus runbooks y los bancos de un solo uso se retiraron de main y se conservan en el tag
 > `archivo/campanas-20260922`; las evidencias JSON que produjeron siguen en `docs/evidencia-2026-09-22/`.
 
+## 14 de diciembre de 2026 — Relevo sin reinicio a `54266cb1` (Hz reales en `/health` y `motor.hz`)
+
+Tras detectar en vivo que la antigua EMA sobre `1000 / dt` en `src/server/app.ts` sobrestimaba `ticksPorSegundo` en modo turbo (`17,43 Hz` reportados frente a `12,06 Hz` reales de reloj de pared, `+44,5 %` por desigualdad de Jensen), se implementó `MedidorRitmo` (`src/server/ritmo.ts`, ventana híbrida `≤240` pasos / `≤10 s` conservando `≥2` marcas, `proyectar()` sin mutación para la serie binaria) y se corrigió `motor.hz = 1000 / EMA(ms)` en `src/world/motor/coordinador.ts`, con `0` cambios de física. Revisión cruzada independiente `APROBADO CON OBSERVACIONES` (`Claude Opus 5.5` → `Codex GPT-6.2-Sol`, `128/129` focales con `0` fallos, `15/15` repeticiones deterministas de cinta binaria) y `deploy-check.sh 54266cb1` verde (`build=0`, `smoke=0`). [Contrato de relevo](evidencia-2026-12-14/publication-v35-hz-reales.json) · [Estado publicado](ESTADO.md).
+
+- **Relevo limpio sin reinicio:** respaldos previos verificados (`world-20261214-1258.sqlite.gz`, `65 MiB`; cinta `805 MiB`, `quick_check=ok`, `0` FK); `atlas-publico.service` reanudó en época `1` desde `T119.975` sobre `v35-20261214-1026`, con los 5 accesos HTTPS en `200`, `401/403` verificados y primer respaldo posrelevo verificado (`world-20261214-1301.sqlite.gz`, `69 MiB`; cinta `1,4 GiB`, `quick_check=ok`).
+- **Verificación en vivo de Hz reales (`30,3 s`, `T120.115 → T120.308`, día `50,13`):** reloj de pared **`6,371 Hz`** frente a **`6,454 Hz`** reportados en `/health` (**`+1,30 %`** frente al `+44,5 %` anterior; caída inmediata a `5,70 Hz` al registrar el guardado durable de `1.210,8 ms` en `T120.200`), `0` duras, `0` blandas, `0` recargas y `0` hijos Python.
+- **Censo del mundo vivo al día `50,08` (`T120.200`):** `294` habitantes (`292` mortales + S e I intactos), **5 generaciones vivas (`5–9`)**, `481` nacimientos, `203` muertes (`167` senescencia, `36` exposición, `0` inanición, `0` deshidratación), `7` comunidades, `1.527` enseñanzas, `1.493` animales, `641` obras y `45.568` celdas.
+
 ## 14 de diciembre de 2026 — Validación completa y publicación de V35 (`341a8539`)
 
 Tras tres días de validación en laboratorio y la resolución de todos los bloqueos de rendimiento, drenaje de diarios y pruebas en la rama `sprint/v35-arreglos` (`341a8539ac44ea9f80bac4bf594851ba9741b2a5`, integrada en `main` con revisión cruzada multi-modelo aprobada entre `Claude Opus 5.5` y `Codex GPT-6.2-Sol`), se publicó **V35** en un mundo nuevo limpio (`v35-20261214-1026`, semilla `3369708186`, instancia `9f2ccb6f-146d-4785-9b67-4d596f069d32`). [Contrato de publicación](evidencia-2026-12-14/publication-v35.json) · [Estado publicado](ESTADO.md).

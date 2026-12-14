@@ -33,7 +33,7 @@ latencia del servidor ni reproducen el baseline histórico de10,25/14,33 ms. La
 diferencia observada no justifica afirmar una mejora general cuando la cola está
 vacía. El coste de otros componentes del mundo requiere medición y diseño propio.
 
-[Instrumento](../scripts/benchmark-clone-aged.mts): acepta rutas explícitas a bases
+Instrumento (`scripts/benchmark-clone-aged.mts`, retirado en `7458385a`): acepta rutas explícitas a bases
 de laboratorio, registra fuentes y hashes, y conserva los originales. Typecheck
 verde; ambas ejecuciones terminaron sin discrepancias. Los controles de trayectoria
 de2400 pasos y archivo de tres semillas siguen documentados por separado en

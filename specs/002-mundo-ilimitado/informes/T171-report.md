@@ -109,7 +109,7 @@ Hay tres sitios con la capacidad medida de la torre, todos de despacho:
   (RTX 5070 Ti / RTX 2060) para cortar los rangos de celdas por dispositivo, con redondeo a
   páginas completas para no partir ninguna página. Con cualquier otro par de dispositivos, a
   partes iguales.
-- [src/world/gpu/reparto.ts:7](../../../src/world/gpu/reparto.ts#L7): `DEFAULT_GPU_THROUGHPUT`
+- `src/world/gpu/reparto.ts:7` (retirado en `1026ca3a`): `DEFAULT_GPU_THROUGHPUT`
   (2 500 000 / 680 000 celdas·ms⁻¹, el mismo ≈79/21) para `repartirPaginas` (orden Morton +
   cuotas por restos mayores, desempate por orden de dispositivo). Hoy solo lo ejercitan
   `tests/gpu-reparto.test.ts`; ningún camino de producción lo consume.
@@ -304,7 +304,7 @@ la caché LRU de T163, el gobernador T162 o el formato de tuplas T133? No. Vecto
 - `motor.depuracion` queda fuera del digesto a propósito
   ([src/world/digesto.ts:36](../../../src/world/digesto.ts#L36) `paramsParaDigesto`): es un
   diagnóstico (la guardia lanza si la fase de decisión escribe), con default `false` devuelve
-  el mundo sin proxies y a coste cero ([src/world/paralelo/guardia.ts](../../../src/world/paralelo/guardia.ts)).
+  el mundo sin proxies y a coste cero (`src/world/paralelo/guardia.ts` (retirado en `f4cfd3dc`)).
 
 ### 3.2 GPU y workers con los defaults: el camino serie de siempre
 
@@ -400,7 +400,7 @@ versiones debe excluir el bloque declarado, no concluir que el mundo cambió.
 **Qué**: `Gobernador.gobernar()` contradice a `Gobernador.decidir()` cuando aún no hay
 mediciones. `decidir` documenta y cumple «Sin mediciones todavía (primer paso) no se afirma
 nada sobre el hardware y se devuelve `actual`»
-([src/server/governor.ts:331](../../../src/server/governor.ts#L331)), pero `gobernar` hace:
+(`src/server/governor.ts:331` (retirado en `c8dc964b`)), pero `gobernar` hace:
 
 ```ts
 gobernar(params, actual, poblacion, teselasActivas, tick): DecisionGobernar {
@@ -409,7 +409,7 @@ gobernar(params, actual, poblacion, teselasActivas, tick): DecisionGobernar {
 }
 ```
 
-([src/server/governor.ts:356](../../../src/server/governor.ts#L356)). En el retorno temprano de
+(`src/server/governor.ts:356` (retirado en `c8dc964b`)). En el retorno temprano de
 `decidir` (ventana vacía), `ultimaDecision` queda `null` y el envoltorio recomputa la función
 pura con `p95StepMs = 0`: ventana «verde», y con política `techo` eso significa
 `reproductionEnabled = true`, **aunque el mundo trajera la reproducción deshabilitada**.
@@ -432,7 +432,7 @@ puede esperar a que alguien lo pise: la clase exporta ambos métodos como equiva
 **Parche exacto propuesto** (para el coordinador, en la rama principal; esta tarea no toca
 `src/`). Hacer que `decidir` siempre deje una decisión coherente, o que `gobernar` sintetice
 la decisión del retorno temprano en vez de recomputar con p95 = 0. Forma mínima, en
-`Gobernador.gobernar` ([src/server/governor.ts:356](../../../src/server/governor.ts#L356)):
+`Gobernador.gobernar` (`src/server/governor.ts:356` (retirado en `c8dc964b`)):
 
 ```ts
 gobernar(params: ParamsDecisionGobernador, actual: boolean, poblacion: number, teselasActivas: number, tick: number): DecisionGobernar {
@@ -464,7 +464,7 @@ para `Atomics`), para que la lista blanca viva también junto al despacho y no s
 ### P-3 — Propuesta de documentación · severidad baja · constantes 79/21
 
 Anotar en [src/world/gpu/puente.ts:315](../../../src/world/gpu/puente.ts#L315) y en
-[src/world/gpu/reparto.ts:7](../../../src/world/gpu/reparto.ts#L7) que los pesos son equilibrio de
+`src/world/gpu/reparto.ts:7` (retirado en `1026ca3a`) que los pesos son equilibrio de
 carga medido en la torre y que cambiarlos no puede cambiar el mundo (la prueba multi-GPU con
 repartos 79:21, 50:50 y 100:0 byte a byte idénticos es la evidencia). Sin cambio de código.
 

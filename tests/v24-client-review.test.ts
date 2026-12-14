@@ -117,7 +117,11 @@ test('el sonido no abre dos AudioContext con pulsaciones rápidas mientras resum
   assert.ok(audio.active);
   audio.stop(); assert.ok(created.every(ctx => ctx.closed), 'ningún contexto queda abierto');
   const handler = source('game.ts').match(/el\('sound-toggle'\)\.addEventListener\('click', async \(\) => \{[\s\S]*?\n  \}\);/)![0];
-  assert.match(handler, /if \(soundBusy\) return;/); assert.match(handler, /soundBusy = true/); assert.match(handler, /finally \{ if \(session === uiSession\) \{ soundBusy = false;/);
+  assert.match(handler, /if \(soundBusy\) return;/); assert.match(handler, /await encenderSonido\(\)/);
+  // V35: el botón, la entrada al mundo, el primer gesto y el volumen comparten un único arranque con la misma protección.
+  const starter = source('game.ts').match(/async function encenderSonido\([\s\S]*?\n\}/)![0];
+  assert.match(starter, /if \(soundBusy\) return;/); assert.match(starter, /soundBusy = true/); assert.match(starter, /finally \{ if \(session === uiSession\) \{ soundBusy = false;/);
+  assert.equal(source('game.ts').match(/(?:audio|soundscape)\.start\(\)/g)?.length, 1, 'el AudioContext solo se abre desde encenderSonido');
 });
 
 test('«Obras» del HUD global no cuenta componentes como edificios', () => {

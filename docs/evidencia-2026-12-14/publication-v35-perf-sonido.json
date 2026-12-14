@@ -1,0 +1,152 @@
+{
+  "release": "V35 (relevo rendimiento Perf A + Perf B + sonido ambiental audible)",
+  "codeCommit": "5ab9819b03ed1f17f00062e185e8db9bd7051771",
+  "previousCodeCommit": "54266cb1498d7c206abb6403308bd48fc09d6ec2",
+  "integratedBranches": [
+    { "branch": "sprint/v35-perf-rebalanceo-cinta", "commit": "ee54598ea083f8a16683aa8d3171533d0cbf0b57", "author": "Codex Sol (gpt-6.2-sol)", "reviewer": "Claude Opus 5.5", "verdict": "APROBADO" },
+    { "branch": "sprint/v35-perf-arena-fauna", "commit": "c01225c4", "author": "Claude Opus 5.5", "reviewer": "Codex Sol (gpt-6.2-sol)", "verdict": "APROBADO CON OBSERVACIONES" },
+    { "branch": "sprint/v35-sonido-ambiental", "commit": "00945644", "author": "Claude Opus 5.5", "reviewer": "Codex Sol (gpt-6.2-sol)", "verdict": "APROBADO" }
+  ],
+  "publishedAt": "2026-12-14T17:14:06-05:00",
+  "publishedAtUtc": "2026-12-14T22:14:06Z",
+  "releaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v35-5ab9819b",
+  "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v35-20261214-1026",
+  "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v35-20261214-1026-cinta",
+  "backupDir": "/mnt/Data2/respaldos-atlas-v35-20261214-1026",
+  "continuedSameWorld": true,
+  "physicsChanged": false,
+  "seed": 3369708186,
+  "worldInstanceId": "9f2ccb6f-146d-4785-9b67-4d596f069d32",
+  "preStopTick": 182901,
+  "resumedTick": 182902,
+  "resumedEpoch": 2,
+  "protectedIntact": [
+    { "id": "i", "name": "I", "role": "I" },
+    { "id": "s", "name": "S", "role": "S" }
+  ],
+  "assetJs": "/assets/index-CXZxCm0Q.js",
+  "assetJsSha256": "3dbe5126853217ec13eab3e40bc4fb8be7a7389ed303ddf3edc37f193539d12e",
+  "assetCss": "/assets/index-DST6AfL1.css",
+  "assetCssSha256": "6faaf6829da304c8cd357d3c43a143a3237fc55c9e1b8d98854e4991a2e9cc7b",
+  "nativeAddon": {
+    "path": "native/atlas-gpu/build/atlas_gpu.node",
+    "nodeVersion": "v22.23.3",
+    "nodeModuleVersion": 127,
+    "v8Version": "12.4.254.21-node.57",
+    "gpu0SelfTestOk": true,
+    "gpu0SelfTestElements": 16384,
+    "gpu0SelfTestErrors": 0,
+    "gpu0SelfTestTotalUs": 65.92,
+    "loteMinimo": 256
+  },
+  "profile": {
+    "name": "v32",
+    "cpuList": "8-15,24-31",
+    "owners": 16,
+    "pythonChildren": 0
+  },
+  "parityH1Exact": {
+    "seed51926x2400": "25421621443ad91f1d0c4c491fab8383d41c8b5b78d09906d4b7eada98e5f967",
+    "seed4200673908x720": "87b188f1497c2ad269ee1f140afdd8b34674e4e5676b7c5c891c1316e597a11d",
+    "seed4200673908n300x1200": "a30eaa80b64d4839ee35d24474ff6f4ccfd1affcb052af02eaa04b3f0520bbfc",
+    "hardViolations": 0
+  },
+  "performanceMeasurements": {
+    "h1DenseCpuMsBefore": 163.30,
+    "h1DenseCpuMsAfter": 140.41,
+    "h1DenseCpuDeltaPct": -14.02,
+    "h4TapeOnHzBefore": 1.26,
+    "h4TapeOnHzAfter": 1.52,
+    "h4TapeOnGainPct": 20.6,
+    "abbaDay59Cold40sBeforeHz": 3.8498,
+    "abbaDay59Cold40sAfterHz": 4.0480,
+    "abbaDay59Cold40sGainPct": 5.15,
+    "liveDay76PreSwap30sRealHz": 2.5327,
+    "liveDay76PreSwapReportedHz": 2.2417,
+    "liveDay76PostSwap60sWithSaveRealHz": 2.3832,
+    "liveDay76PostSwap60sWithSaveReportedHz": 2.3401,
+    "liveDay76PostSwapSettled30sRealHz": 2.8660,
+    "liveDay76PostSwapSettledReportedHz": 3.3887,
+    "liveDay76SettledGainPct": 13.16
+  },
+  "soundscapeCalibration": {
+    "previousChromiumDbfs": "-42 a -50 dBFS (inaudible, requería clic manual)",
+    "calibratedChromiumDbfsAt05": "-20 a -16 dBFS (limitador de picos a -6 dBFS con compensación exacta)",
+    "autoStartOnEntryOrFirstGesture": true,
+    "explicitMuteStorageKey": "carta.soundMuted"
+  },
+  "deployCheck": {
+    "sha": "5ab9819b03ed1f17f00062e185e8db9bd7051771",
+    "exitCode": 0,
+    "buildExitCode": 0,
+    "smokeExitCode": 0
+  },
+  "testVerification": {
+    "combinedUnitIntegration": "258/258 (v26-continuidad-multiescala 8/8 aislado en 35,06 y 29,79 ms < 50 ms)",
+    "nodeAndChromiumE2e": "25/25 (render-hud-movil 2/2, v23-pantalla-e2e 5/5, v33-integracion-e2e 11/11, v34-rendimiento-cinta-e2e 7/7)",
+    "checkLinksBroken": 0
+  },
+  "entrypoints": {
+    "localhost": { "url": "https://localhost:3443/", "status": 200, "ttfbMs": 14.96, "bootstrap": true, "jsMatch": true },
+    "loopbackIpv4": { "url": "https://127.0.0.1:3443/", "status": 200, "ttfbMs": 17.32, "bootstrap": true, "jsMatch": true },
+    "vpn": { "url": "https://100.64.0.1:3443/", "status": 200, "ttfbMs": 8.36, "bootstrap": true, "jsMatch": true },
+    "lan": { "url": "https://192.168.78.211:3443/", "status": 200, "ttfbMs": 2.81, "bootstrap": true, "jsMatch": true },
+    "public": { "url": "https://atlas.humanizar.tech/", "status": 200, "ttfbMs": 482.01, "bootstrap": true, "jsMatch": true }
+  },
+  "securityChecks": {
+    "unauthMetaStatus": 401,
+    "unauthChunkStatus": 401,
+    "unauthMotorStatus": 401,
+    "foreignOriginLoginStatus": 403
+  },
+  "liveHealthSettled": {
+    "ticks": [183447, 183533],
+    "realWallClockHz": 2.866,
+    "reportedHz": 3.3887,
+    "ultimoGuardadoMs": 2216.07,
+    "epoca": 2,
+    "recargas": 0,
+    "duras24h": 0,
+    "blandas24h": 0,
+    "gpuDuenosActivos": 13,
+    "gpuAceptadas": 1074801,
+    "gpuRechazadas": 0,
+    "gpuRespaldos": 0
+  },
+  "backups": {
+    "preSwapWorld": "/mnt/Data2/respaldos-atlas-v35-20261214-1026/world-20261214-1713.sqlite.gz",
+    "preSwapWorldSize": "160 MiB",
+    "preSwapWorldGzipOk": true,
+    "postSwapWorld": "/mnt/Data2/respaldos-atlas-v35-20261214-1026/world-20261214-1717.sqlite.gz",
+    "postSwapWorldSize": "161 MiB",
+    "postSwapWorldGzipOk": true,
+    "postSwapTape": "/mnt/Data2/respaldos-atlas-v35-20261214-1026/cinta/cinta-20261214T220032Z-PeRCdscN",
+    "postSwapTapeQuickCheck": "ok"
+  },
+  "demographyAtDay76": {
+    "tick": 183200,
+    "day": 76.33,
+    "totalPeople": 1102,
+    "mortals": 1100,
+    "livingGenerations": [8, 9, 10, 11, 12, 13, 14],
+    "births": 1981,
+    "deaths": { "senescence": 707, "exposure": 163, "dehydration": 0, "starvation": 25, "otras": 0 },
+    "communities": 22,
+    "teachings": 6451,
+    "trades": 68,
+    "conflicts": 822
+  },
+  "diskHygiene": {
+    "datosBeforePct": 89,
+    "datosAfterPct": 54,
+    "datosFreeGiB": 545,
+    "retainedCompleteWorlds": ["v35-20261214-1026", "v33-20261209-2302"],
+    "cintaLiveSize": "27 GiB (presupuesto poda 50 GB, reserva 4 GiB)"
+  },
+  "rollback": {
+    "previousReleaseEnv": "~/.config/atlas-para-isa/publicacion-v35-54266cb1-antes-de-5ab9819b.env",
+    "previousReleaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v35-54266cb1",
+    "v35InitialRollbackEnv": "~/.config/atlas-para-isa/publicacion-v35-341a8539-antes-de-54266cb1.env",
+    "v34RollbackEnv": "~/.config/atlas-para-isa/publicacion-v34-antes-de-v35.env"
+  }
+}

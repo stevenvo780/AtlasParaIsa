@@ -56,6 +56,7 @@ import { GrabadorCinta, createTileObserver, demografiaDeCinta, fijarBaseDemograf
   projectMirrorWorld, projectTapeFrame, teselasParaEmision, TURBO_MIRROR_MS, vistaParaEmision } from './sim-worker.js';
 import { parseWhisperRequest, whisperView } from '../world/whispers.js';
 import { buildWorldDirectory, encodeChunkMinimapCells, WorldMapCache } from './worldmap-service.js';
+import { MedidorRitmo } from './ritmo.js';
 import type { DivineWhisper, DivineWhisperRequest, WorldDirectoryResponse, WorldMapChunkSummary, WorldMapResponse } from '../shared/worldmap.js';
 export class HttpError extends Error { constructor(readonly status: number, message: string) { super(message); } }
 /** La consulta puede quedar esperando un dueño pausado; libera siempre el temporizador y el cliente. */
@@ -957,7 +958,6 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   /** El `index.html` compilado (en caché por mtime), o `undefined` si aún no existe. */
   const indiceEstatico = (): Estatico | undefined => { try { return estatico(join(staticDir, 'index.html'), '.html'); } catch { return undefined; } };
   const context = gateway ? {} : store.context;
-  const beats: number[] = [];
   /** Duraciones de los últimos 120 pasos: de aquí sale el p95 que publica la telemetría. */
   const duracionesPaso: number[] = [];
   function registrarPaso(ms: number): number {
@@ -1060,8 +1060,10 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     const cuerpo = eventoGuardado?.get(`e${serial}`)?.body;
     return typeof cuerpo === 'string' ? JSON.parse(cuerpo) as ChronicleEvent : undefined;
   }
-  /** EMA of steps per wall-clock second (V21 `simHz`), over the gaps between consecutive steps. */
-  let simHz = 0, ultimoLatidoPaso: number | null = null;
+  /** V35: ritmo real en reloj de pared (`Δticks / Δt` de pasos confirmados), sin el sesgo de Jensen de la
+   * antigua EMA sobre `1000 / dt`. Es el mismo valor para `runtime.tickHz` (`/health`) y para la cinta (`simHz`). */
+  const ritmo = new MedidorRitmo();
+  let simHz = 0;
   let ultimaDifusionTurbo = -Infinity;
   function hitoCinta(suceso: ChronicleEvent): Hito {
     const importancia = Number(['birth', 'death', 'community', 'settlement', 'discovery', 'invention'].includes(suceso.kind));
@@ -1626,18 +1628,6 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     if (failed || stopped) return;
     const stepStarted = monotonicNow();
     let saveMs = guardadoEnHilo ? undefined : 0;
-    // Ritmo real en reloj de pared sobre los últimos 120 pasos: lo que de verdad
-    // avanza el mundo, no el intervalo pedido. Sin pasos previos no se afirma nada.
-    beats.push(stepStarted); if (beats.length > 120) beats.shift();
-    const span = beats.length > 1 ? beats[beats.length - 1]! - beats[0]! : 0;
-    let tickHz = span > 0 ? (beats.length - 1) * 1000 / span : 0;
-    if (ultimoLatidoPaso !== null && stepStarted > ultimoLatidoPaso) {
-      const instantaneo = 1000 / (stepStarted - ultimoLatidoPaso);
-      simHz = simHz > 0 ? simHz * 0.8 + instantaneo * 0.2 : instantaneo;
-    }
-    ultimoLatidoPaso = stepStarted;
-    // Turbo publishes the live EMA: with no sleep between steps, a 120-step window lags by seconds.
-    if (turbo && simHz > 0) tickHz = simHz;
     const batch = [...pending.values()];
     const valid: Pending[] = [];
     /** Tick que este paso intenta alcanzar: el que cuenta `recuperarPaso` si falla. */
@@ -1862,8 +1852,12 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       susurrosEnUltimoPaso = susurrosAplicados.length > 0;
       try { if (acuse) adoptarGuardadoEnHilo(acuse); else adoptarGuardado(guardado); }
       catch (error) { recuperarPaso(error, false, tick); return; }
-      runtime.stepMs = monotonicNow() - stepStarted;
-      Object.assign(runtime, { cloneMs, simulationMs, saveMs, tickHz });
+      const confirmadoEn = monotonicNow();
+      runtime.stepMs = confirmadoEn - stepStarted;
+      // Ritmo real en reloj de pared, anotado al confirmarse el paso: un paso deshecho nunca cuenta y un
+      // guardado lento se ve en su propio tick. Sin dos pasos confirmados no se afirma nada (0).
+      simHz = ritmo.registrar(confirmadoEn);
+      Object.assign(runtime, { cloneMs, simulationMs, saveMs, tickHz: simHz });
       const medidaMotor = pasoMotor?.medicion;
       if (medidaMotor) {
         const { serialMs, paraleloMs, ocupacionWorkers, tiempoBarreraMs } = medidaMotor;
@@ -2075,6 +2069,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     ultimoCorteSinSolape = Math.min(ultimoCorteSinSolape, tickMotor);
     ultimoGuardadoEn = cargado.savedAt; ultimoGuardadoMsSalud = undefined;
     recargas++; aMedioPaso = false;
+    // El primer paso tras la recarga no se divide por el tiempo que costó recargar.
+    ritmo.reiniciar();
     renovarReserva();
     console.warn(`El paso falló (${motivo}); el mundo se recargó desde su último guardado (paso ${world.tick}, recarga ${recargas}) y sigue.`);
     return true;
@@ -2490,7 +2486,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     get susurrosEnUltimoPaso() { return susurrosEnUltimoPaso; },
     get respaldo() { return respaldo; },
     /** Arranca el bucle de pasos cuando `createApp` se creó con `manual: true` (p. ej. tras la autoprueba GPU). */
-    start() { if (!gateway && !stopped && !timer && !bucleTurbo) { bucleActivo = true; next = monotonicNow() + tickMs; citar(Math.max(0, next - monotonicNow())); } },
+    start() { if (!gateway && !stopped && !timer && !bucleTurbo) { bucleActivo = true; ritmo.reiniciar(); next = monotonicNow() + tickMs; citar(Math.max(0, next - monotonicNow())); } },
     get world() { return world; }, get failed() { return failed; },
     /** Por qué el mundo quedó en pausa (guardado rechazado), con el mensaje completo del validador. */
     get motivoPausa() { return motivoPausa; },
@@ -2512,6 +2508,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     close() {
       if (cierre) return cierre;
       stopped = true; if (timer) clearTimeout(timer); if (inmediato) clearImmediate(inmediato); clearInterval(heartbeat); clearInterval(latido); clearInterval(cabezaCinta);
+      ritmo.reiniciar();
       for (const item of pending.values()) { item.promise.catch(() => undefined); item.reject(new HttpError(503, 'El servicio se está cerrando.')); }
       pending.clear();
       rejectWhispers(new HttpError(503, 'El servicio se está cerrando.'));

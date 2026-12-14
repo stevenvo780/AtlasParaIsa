@@ -133,6 +133,17 @@ export const VENTANAS_REPARTO = 8;
 const HALO = [-8, 0, 8] as const;
 
 const ema = (previo: number, valor: number, alfa: number): number => previo === 0 ? valor : previo + alfa * (valor - previo);
+/**
+ * V35: Hz del motor desde la media móvil de la **duración** del paso (`1000 / E[ms]`), no la media de
+ * `1000 / ms` (`E[1/ms]`), que por la desigualdad de Jensen infla los Hz en cuanto los pasos varían.
+ * Devuelve la nueva media de ms; escribe `hz` y `diasPorMinuto` en la telemetría.
+ */
+export function anotarRitmoMotor(t: TelemetriaMotor, emaMsPaso: number, msPaso: number): number {
+  const media = Number.isFinite(msPaso) && msPaso >= 0 ? ema(emaMsPaso, Math.max(msPaso, 1e-3), ALFA_TELEMETRIA) : emaMsPaso;
+  t.hz = media > 0 ? 1000 / Math.max(media, 1e-3) : 0;
+  t.diasPorMinuto = t.hz * 60 / TICKS_PER_DAY;
+  return media;
+}
 const clavePagina = (px: number, py: number): number => (px + 2 ** 20) * 2 ** 21 + py + 2 ** 20;
 const telemetriaVacia = (hilos: number): TelemetriaMotor => ({
   tick: 0, hz: 0, diasPorMinuto: 0, hilos, desequilibrio: 1,
@@ -210,6 +221,8 @@ class MotorUnico implements Motor {
   #fuente?: FuenteFotograma;
   #epoca = 0;
   readonly #t = telemetriaVacia(1);
+  /** Media móvil de la duración del paso (ms): de ella sale `#t.hz` sin sesgo de Jensen. */
+  #emaMsPaso = 0;
   readonly #medicion: FaseMedicion = { clock: () => performance.now(), fases: {} };
   readonly #medirPaso: boolean;
   readonly #reservaLotesMateria: number | undefined;
@@ -239,8 +252,7 @@ class MotorUnico implements Motor {
     const v23 = this.#medicion.v23;
     const ms = performance.now() - inicio, t = this.#t, d = duenoSi(this.#mundo), de = (n: FaseNombre): number => fases[n] ?? 0;
     t.tick = this.#mundo.tick;
-    t.hz = ema(t.hz, 1000 / Math.max(ms, 1e-3), ALFA_TELEMETRIA);
-    t.diasPorMinuto = t.hz * 60 / TICKS_PER_DAY;
+    this.#emaMsPaso = anotarRitmoMotor(t, this.#emaMsPaso, ms);
     t.faseMs.F0 = ema(t.faseMs.F0, v23?.F0 ?? de('maintainRegions'), ALFA_TELEMETRIA);
     t.faseMs.eco = ema(t.faseMs.eco, v23?.eco ?? (de('ecologia') + de('kernel') + de('fauna')), ALFA_TELEMETRIA);
     t.faseMs.percibir = v23 ? ema(t.faseMs.percibir, (v23.F1 ?? 0) + (v23.F2 ?? 0), ALFA_TELEMETRIA) : 0;
@@ -485,6 +497,8 @@ class MotorDuenos implements Motor {
   #altas: [number, string][] = [];
   readonly #detalles = new Map<number, ((p: Person | null) => void)[]>();
   readonly #t: TelemetriaMotor;
+  /** Media móvil de la duración del paso (ms): de ella sale `#t.hz` sin sesgo de Jensen. */
+  #emaMsPaso = 0;
 
   constructor(mundo: World, config: MotorConfig, hilos: number, duenosGpu?: DuenosBroker[]) {
     this.#mundo = mundo; this.#config = config; this.#hilos = hilos;
@@ -1344,8 +1358,7 @@ class MotorDuenos implements Motor {
     };
     const suma = (campo: number): number => { let s = 0; for (let h = 0; h < hilos; h++) s += control[celdaDueno(h, campo)]!; return s; };
     t.tick = this.#mundo.tick;
-    t.hz = ema(t.hz, 1000 / Math.max(msTick, 1e-3), ALFA_TELEMETRIA);
-    t.diasPorMinuto = t.hz * 60 / TICKS_PER_DAY;
+    this.#emaMsPaso = anotarRitmoMotor(t, this.#emaMsPaso, msTick);
     t.faseMs.F0 = ema(t.faseMs.F0, msF0, ALFA_TELEMETRIA);
     t.faseMs.eco = ema(t.faseMs.eco, max(CTL_DUENO.msEco), ALFA_TELEMETRIA);
     t.faseMs.percibir = ema(t.faseMs.percibir, max(CTL_DUENO.msF1) + max(CTL_DUENO.msPercibir), ALFA_TELEMETRIA);

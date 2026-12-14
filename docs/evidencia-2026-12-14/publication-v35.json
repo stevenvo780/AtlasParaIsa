@@ -1,0 +1,225 @@
+{
+  "release": "V35",
+  "codeCommit": "341a8539ac44ea9f80bac4bf594851ba9741b2a5",
+  "branch": "sprint/v35-arreglos",
+  "publishedAt": "2026-12-14T10:26:50-05:00",
+  "publishedAtUtc": "2026-12-14T15:26:50Z",
+  "releaseWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v35-341a8539",
+  "worldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v35-20261214-1026",
+  "cintaDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v35-20261214-1026-cinta",
+  "backupDir": "/mnt/Data2/respaldos-atlas-v35-20261214-1026",
+  "newWorldReason": "Cambio de física ecológica y metabólica V35 (protección de hoja residual y tronco, dispersión de semillas entre páginas, síntesis con fósforo mineral, priorización de bocado nutritivo y apetito de fauna ponderado por tejido pendiente).",
+  "seed": 3369708186,
+  "worldInstanceId": "9f2ccb6f-146d-4785-9b67-4d596f069d32",
+  "rulesVersion": 14,
+  "protocolVersion": 10,
+  "sqliteUserVersion": 5,
+  "snapshotFormat": "snapshot-parts-v5",
+  "tapeFormat": "CNT2 n0–n4 + paginas_dormidas (cinta.idx.sqlite) + fmt=col + bloques L0=16 + cuantización visual",
+  "tapeByteLimit": 50000000000,
+  "physicsChanged": true,
+  "protectedIntact": [
+    { "id": "i", "name": "I", "role": "I" },
+    { "id": "s", "name": "S", "role": "S" }
+  ],
+  "assetJs": "/assets/index-C3uif-Z-.js",
+  "assetJsSha256": "14029364e74f6c57f233f080c50bd1d248111d910e9aa24ac9226153dfdfaa55",
+  "assetCss": "/assets/index-DST6AfL1.css",
+  "assetCssSha256": "6faaf6829da304c8cd357d3c43a143a3237fc55c9e1b8d98854e4991a2e9cc7b",
+  "nativeAddon": {
+    "path": "native/atlas-gpu/build/atlas_gpu.node",
+    "nodeVersion": "v22.23.3",
+    "nodeModuleVersion": 127,
+    "v8Version": "12.4.254.21-node.57",
+    "puenteV8Ok": true,
+    "bibliotecaFijada": true,
+    "gpu0SelfTestOk": true,
+    "gpu0SelfTestElements": 16384,
+    "gpu0SelfTestErrors": 0,
+    "gpu0SelfTestTotalUs": 70.08,
+    "loteMinimo": 256
+  },
+  "profile": {
+    "name": "v32",
+    "cpuList": "8-15,24-31",
+    "ccdL3MiB": 32,
+    "owners": 16,
+    "pythonChildren": 0
+  },
+  "crossModelReviews": [
+    {
+      "front": "Ecología y recambio V35 (7602109c)",
+      "author": "Codex Sol (gpt-6.2-sol)",
+      "reviewer": "Revisión independiente aprobada",
+      "verdict": "APROBADO"
+    },
+    {
+      "front": "Rendimiento arena, despertar y fauna (c5e7e609..617374e8)",
+      "author": "Codex Sol (gpt-6.2-sol)",
+      "reviewer": "Claude Opus 5.5",
+      "verdict": "APROBADO"
+    },
+    {
+      "front": "Drenaje en vivo de crónica, blindaje TMPDIR y fixes multi-dueño en reunir/app (ac6d3e61..44c40e5b + 341a8539)",
+      "author": "Claude Opus 5.5",
+      "reviewer": "Codex Sol (gpt-6.2-sol)",
+      "verdict": "APROBADO (observación de aislamiento en reunir.ts cerrada con structuredClone en 341a8539)"
+    }
+  ],
+  "entrypoints": {
+    "localhost": {
+      "url": "https://localhost:3443/",
+      "httpStatus": 200,
+      "rootTtfbMs": 12.17,
+      "bootstrapPresent": true,
+      "jsMatch": "/assets/index-C3uif-Z-.js"
+    },
+    "loopbackIpv4": {
+      "url": "https://127.0.0.1:3443/",
+      "httpStatus": 200,
+      "rootTtfbMs": 4.44,
+      "rootCacheControl": "private, no-store",
+      "jsCacheControl": "public, max-age=31536000, immutable",
+      "jsSha256Match": true
+    },
+    "vpn": {
+      "url": "https://100.64.0.1:3443/",
+      "httpStatus": 200,
+      "rootTtfbMs": 6.48,
+      "bootstrapPresent": true,
+      "jsMatch": "/assets/index-C3uif-Z-.js"
+    },
+    "lan": {
+      "url": "https://192.168.78.211:3443/",
+      "httpStatus": 200,
+      "rootTtfbMs": 3.42,
+      "bootstrapPresent": true,
+      "jsMatch": "/assets/index-C3uif-Z-.js"
+    },
+    "public": {
+      "url": "https://atlas.humanizar.tech/",
+      "httpStatus": 200,
+      "rootTtfbMs": 675.73,
+      "bootstrapPresent": true,
+      "jsMatch": "/assets/index-C3uif-Z-.js"
+    }
+  },
+  "securityChecks": {
+    "unauthMetaStatus": 401,
+    "unauthChunkStatus": 401,
+    "unauthMotorStatus": 401,
+    "foreignOriginLoginStatus": 403
+  },
+  "firstObservation": {
+    "liveHealthTick": 10072,
+    "liveHealthHz": 44.13,
+    "liveDurableTick": 10000,
+    "liveSaveMs": 147.24,
+    "recargas": 0,
+    "duras24h": 0,
+    "blandas24h": 0,
+    "backupTick": 7400,
+    "backupDay": 3.08,
+    "totalPeople": 29,
+    "mortals": 27,
+    "births": 13,
+    "deaths": 0,
+    "animals": 107,
+    "structures": 101,
+    "firstWorldBackup": "/mnt/Data2/respaldos-atlas-v35-20261214-1026/world-20261214-1029.sqlite.gz",
+    "firstWorldBackupGzipOk": true,
+    "firstTapeBackup": "/mnt/Data2/respaldos-atlas-v35-20261214-1026/cinta/cinta-20261214T152933Z-c1eIsmV6",
+    "firstTapeBackupQuickCheck": "ok"
+  },
+  "preReleaseV34Backup": {
+    "worldBackup": "/mnt/Data2/respaldos-atlas-v33-20261209-2302/world-20261214-1022.sqlite.gz",
+    "worldBackupGzipOk": true,
+    "tapeBackup": "/mnt/Data2/respaldos-atlas-v33-20261209-2302/cinta/cinta-20261214T152222Z-fn9eV3LI",
+    "tapeBackupQuickCheck": "ok",
+    "rollbackEnv": "~/.config/atlas-para-isa/publicacion-v34-antes-de-v35.env",
+    "previousWorktree": "/datos/workspaces/personal/AtlasParaIsa-anexo/worktrees/publico-v34-83059a49",
+    "previousWorldDir": "/datos/workspaces/personal/AtlasParaIsa-anexo/mundos/v33-20261209-2302"
+  },
+  "gates": {
+    "deployCheck": {
+      "sha": "341a8539ac44ea9f80bac4bf594851ba9741b2a5",
+      "status": "passed",
+      "buildExitCode": 0,
+      "smokeExitCode": 0
+    },
+    "suite": {
+      "sha": "341a8539ac44ea9f80bac4bf594851ba9741b2a5",
+      "fedoraTotal": 3977,
+      "fedoraPass": 3775,
+      "towerGpuV32": { "pass": 61, "fail": 0, "skipped": 0 },
+      "towerCpuRetry": { "pass": 66, "fail": 1, "skipped": 3, "despertarMs": [34.83, 32.0] },
+      "v21TurboLagunaBaselineNote": "El único caso con fallo (v21-turbo-server laguna a >500 Hz) se reprodujo en V34 publicada (2/3 fallos en publico-v34-83059a49); 0 regresiones V35."
+    },
+    "a9Determinism": {
+      "sha": "341a8539ac44ea9f80bac4bf594851ba9741b2a5",
+      "seed": 51926,
+      "ticks": 7200,
+      "threads": 1,
+      "digest": "9c71c6d9bc436ab18b4563ae561051a97ce105ef03b044fe553c4bf7b1a68e66",
+      "status": "passed",
+      "parityWith7602109c": "digestoCompleto h=1 idéntico bit a bit en semillas 51926 (2.400 ticks) y 4200673908 (720 ticks)."
+    },
+    "shortPanelCanonical": {
+      "physicsSha": "7602109c83eddc3306869861493034abfb2c44df",
+      "verdict": "cumple",
+      "replicas": "12/12",
+      "extinctions": 0,
+      "hardViolations": 0,
+      "softViolations": 0,
+      "regionChecks": 841291,
+      "exactShaConfirmationInFlight": "Panel corto 12x30 d sobre 341a8539 en curso en la torre (CCD 0, SCHED_IDLE)."
+    },
+    "longContinuityEvidence": {
+      "sha7602109c": "5 semillas hasta días 56–76 (1857068238 d76 2.113 mortales; 4200673908 d68 3.022; 19103 d62 1.566; 19101 d56 2.342; 51926 d56 4.586), 0 duras y 0 colapsos.",
+      "sha341a8539": "3 semillas activas en Fedora con drenaje en vivo de crónica (4200673908 d44 1.071 mortales; 51926 d40 1.422; 1857068238 d10 81), 0 duras y balances exactos."
+    },
+    "v30aGpuPerformance": {
+      "fixtureSha256": "1eba977ddeb8fe93927983f2dd6b741880a8eed006be022a9df8a6eb8df5c304",
+      "design": "ABBA (1-v34, 2-v35, 3-v35, 4-v34), perfil v32, 16 dueños, RTX 5070 Ti + visor WS",
+      "netHz": { "v34": 6.512, "v35": 6.654, "diffPct": 2.18 },
+      "stepP95Ms": { "v34": 210.79, "v35": 206.937, "diffPct": -1.83 },
+      "viewerP95Ms": { "v34": 994.679, "v35": 816.927, "diffPct": -17.87 },
+      "saveMs": { "v34": 3016.405, "v35": 2868.193, "diffPct": -4.91 },
+      "recargas": 0,
+      "wsFailures": 0,
+      "gpuStatus": "ok (0 rechazadas, 0 respaldos)",
+      "status": "passed"
+    },
+    "v30bVisual": {
+      "status": "passed",
+      "states": 7,
+      "mobileFreeCanvasPct": 79.15,
+      "overlaps": 0,
+      "clipped": 0,
+      "consoleErrors": 0
+    },
+    "v34UiTruth": {
+      "status": "passed",
+      "viewsAudited": 60,
+      "viewsExpected": 60,
+      "findings": 0,
+      "failures": 0
+    },
+    "v30cMatureAudit": {
+      "status": "passed",
+      "tick": 48564,
+      "day": 20.24,
+      "mortals": 197,
+      "births": 241,
+      "deaths": 58,
+      "faunaTotal": 1982,
+      "faunaBirthDeathRatio": 0.9926,
+      "structuresTotal": 577,
+      "structuresEmpty": 0,
+      "structuresCompleted": 372,
+      "structuresCompletedWithShelter": 368,
+      "formaCruz": false,
+      "compactnessPct": 33.26
+    }
+  }
+}

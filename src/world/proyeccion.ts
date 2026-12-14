@@ -216,26 +216,32 @@ export function projectPaving(paved: number | undefined): number | undefined {
 /** T036(h): las cantidades (existencias, huellas, fauna) no viajan cuando valen 0; el cliente las lee
  * con `?? 0`. Las magnitudes del terreno viajan siempre, porque ahí un cero es un dato. Se asignan
  * directamente (sin objetos ni spreads intermedios por tesela). */
-export function projectTile(t: ReturnType<typeof projectTerrain>['tiles'][number], fast?: ResidentFastAccess): Tile {
-  const cell = fast ? fast.cellOf(t as Tile) : -1;
+export function projectTile(t: Tile, fast?: ResidentFastAccess): Tile {
+  return projectTileFields(t, fast, { x: t.x, y: t.y } as Tile);
+}
+
+/** Las páginas de cinta ya llevan la posición en la cabecera de la página. */
+export function projectTileWithoutPosition(t: Tile, fast?: ResidentFastAccess): Omit<Tile, 'x' | 'y'> {
+  return projectTileFields(t, fast, {} as Omit<Tile, 'x' | 'y'>);
+}
+
+function projectTileFields<V extends Omit<Tile, 'x' | 'y'>>(t: Tile, fast: ResidentFastAccess | undefined, out: V): V {
+  const cell = fast ? fast.cellOf(t) : -1;
   const paved = projectPaving(t.paved);
   if (cell >= 0 && fast) {
     const tc = fast.terrainArr[cell]!, bc = fast.biomeArr[cell]!, fc = fast.featureArr[cell]!;
     const mo = fast.moistureArr[cell]!, fo = fast.foodArr[cell]!, ve = fast.vegetationArr[cell]!;
     const gr = fast.growthArr[cell]!, fe = fast.fertilityArr[cell]!;
-    const out: Tile = {
-      x: t.x, y: t.y,
-      terrain: (tc ? fast.TERRAIN_NAMES[tc - 1] : undefined) as Tile['terrain'],
-      biome: (bc ? fast.BIOME_NAMES[bc - 1] : undefined) as Tile['biome'],
-      elevation: viewNumber(t.elevation),
-      moisture: (mo === mo ? r3(mo) : undefined) as number,
-      food: (fo === fo ? r3(fo) : undefined) as number,
-      vegetation: (ve === ve ? r3(ve) : undefined) as number,
-      feature: (fc ? fast.FEATURE_NAMES[fc - 1] : undefined) as Tile['feature'],
-      growth: gr === gr ? r3(gr) : undefined,
-      fertility: fe === fe ? r3(fe) : undefined,
-      species: t.species,
-    };
+    out.terrain = (tc ? fast.TERRAIN_NAMES[tc - 1] : undefined) as Tile['terrain'];
+    out.biome = (bc ? fast.BIOME_NAMES[bc - 1] : undefined) as Tile['biome'];
+    out.elevation = viewNumber(t.elevation);
+    out.moisture = (mo === mo ? r3(mo) : undefined) as number;
+    out.food = (fo === fo ? r3(fo) : undefined) as number;
+    out.vegetation = (ve === ve ? r3(ve) : undefined) as number;
+    out.feature = (fc ? fast.FEATURE_NAMES[fc - 1] : undefined) as Tile['feature'];
+    out.growth = gr === gr ? r3(gr) : undefined;
+    out.fertility = fe === fe ? r3(fe) : undefined;
+    out.species = t.species;
     const wo = fast.woodArr[cell]!; if (wo === wo && wo !== 0) out.wood = r3(wo);
     if (typeof t.stone === 'number' && t.stone !== 0) out.stone = r3(t.stone);
     if (typeof t.variety === 'number' && t.variety !== 0) out.variety = r3(t.variety);
@@ -247,7 +253,16 @@ export function projectTile(t: ReturnType<typeof projectTerrain>['tiles'][number
     const li = fast.lifeArr[cell]!; if (li === li && li !== 0) out.life = r3(li);
     return out;
   }
-  const out: Tile = { x: t.x, y: t.y, terrain: t.terrain, biome: t.biome, elevation: viewNumber(t.elevation), moisture: viewNumber(t.moisture), food: viewNumber(t.food), vegetation: viewNumber(t.vegetation), feature: t.feature, growth: viewNumber(t.growth), fertility: viewNumber(t.fertility), species: t.species };
+  out.terrain = t.terrain;
+  out.biome = t.biome;
+  out.elevation = viewNumber(t.elevation);
+  out.moisture = viewNumber(t.moisture);
+  out.food = viewNumber(t.food);
+  out.vegetation = viewNumber(t.vegetation);
+  out.feature = t.feature;
+  out.growth = viewNumber(t.growth);
+  out.fertility = viewNumber(t.fertility);
+  out.species = t.species;
   if (typeof t.wood === 'number' && t.wood !== 0) out.wood = r3(t.wood);
   if (typeof t.stone === 'number' && t.stone !== 0) out.stone = r3(t.stone);
   if (typeof t.variety === 'number' && t.variety !== 0) out.variety = r3(t.variety);

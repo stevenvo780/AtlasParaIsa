@@ -6,18 +6,21 @@ import { estadoVista, fotogramaAVista, leerFotograma } from '../src/server/cinta
 import type { Corte } from '../src/shared/cinta.js';
 import { CONTROL_ENLACE_BYTES, enlaceCinta, RANURA_F64, regionesRanura, type DescriptorEnlace, type Fotograma, type Suceso } from '../src/shared/fotograma.js';
 import { escalon } from '../src/shared/interruptores.js';
-import type { RuntimeStats } from '../src/shared/types.js';
+import type { RuntimeStats, Tile } from '../src/shared/types.js';
 import { materializeAnimals, syncFauna } from '../src/world/animals.js';
 import { repartirPorTramos } from '../src/world/motor/bloques.js';
 import { ORDEN, duenoSi } from '../src/world/motor/contexto.js';
 import { unSoloDueno } from '../src/world/motor/contratos.js';
 import { crearMotor } from '../src/world/motor/coordinador.js';
-import { EmisorFotoDueno, type ParteFotoDueno } from '../src/world/motor/fotograma-dueno.js';
+import { EmisorFotoDueno, mismaCelda, type ParteFotoDueno } from '../src/world/motor/fotograma-dueno.js';
 import { enlazarSucesosDirectos, type FotogramaEnCurso, type SalidaFuenteFotograma, type SucesoEnlaceCinta,
   type SucesosFotogramaDirectos } from '../src/world/motor/fotograma.js';
 import { createWorld } from '../src/world/mundo/crear.js';
 import { DEFAULT_PARAMS, parseParams } from '../src/world/params.js';
+import { projectTileWithoutPosition } from '../src/world/proyeccion.js';
 import { crearSAB, crecerSAB } from '../src/world/soa/arena.js';
+import { residentFastAccess, TileStore } from '../src/world/soa/terreno.js';
+import { ResidentTopologyOwner } from '../src/world/soa/topologia.js';
 import { ESTADISTICAS_CARAS_CADA_TICKS } from '../src/world/statistics.js';
 import { chunkKey } from '../src/world/terrain.js';
 
@@ -110,6 +113,99 @@ function assertCortesEquivalentes(actual: Corte, referencia: Corte): void {
   assertCerca(nA.continuos.diversidad.total, nR.continuos.diversidad.total, 'diversidad.total');
 }
 
+test('mismaCelda detecta cambios en cada campo proyectado de la tesela', t => {
+  const campos = {
+    x: 0, y: 0, terrain: 'soil', biome: 'grassland', feature: 'tree', species: 'hare',
+    elevation: 0.1, moisture: 0.2, food: 0.3, vegetation: 0.4, growth: 0.5, fertility: 0.6,
+    wood: 2, stone: 3, variety: 0.7, cultivation: 0.8, traffic: 0.9, paved: 0.5,
+    drinkingWater: 0.2, fauna: 1, life: 0.6,
+  } satisfies Required<Omit<Tile, 'mat' | 'T' | 'rocaLatente'>>;
+  const owner = new ResidentTopologyOwner();
+  const residente = owner.tile({ ...campos });
+  const teselas = owner.tiles([residente]);
+  const store = new TileStore();
+  t.after(() => store.releaseParallelObjects());
+  store.prepareParallel(teselas);
+  const fast = residentFastAccess(teselas);
+  assert.ok(fast && fast.cellOf(residente) >= 0);
+  const { x: _x, y: _y, ...valores } = campos;
+  for (const vista of [projectTileWithoutPosition(campos), projectTileWithoutPosition(residente, fast)]) {
+    assert.deepEqual(Object.keys(vista).sort(), Object.keys(valores).sort());
+    assert.ok(mismaCelda(vista, { ...vista }));
+    for (const [campo, valor] of Object.entries(vista)) {
+      const cambiado = { ...vista, [campo]: valor === undefined ? 1 : undefined };
+      assert.equal(mismaCelda(vista, cambiado), false, campo);
+    }
+  }
+});
+
+test('la base de parches respeta la cesión, el resync, el aborto y la solicitud de completo', t => {
+  const semilla = 53;
+  const mundo = createWorld(semilla, { ...DEFAULT_PARAMS, v23: { ...DEFAULT_PARAMS.v23, duenos: true, fotograma: true } });
+  const motor = crearMotor(mundo, unSoloDueno(semilla));
+  t.after(() => motor.cerrar());
+  motor.enlazar(crearDescriptor());
+  motor.cargar({ world: mundo, materia: null }, 0);
+  const d = duenoSi(mundo)!;
+  const tile = mundo.tiles[0]!;
+  const clave = chunkKey(tile.x, tile.y);
+  const chunk = d.terrenoPercibido.paginaDe(tile.x >> 4, tile.y >> 4);
+  assert.ok(chunk >= 0);
+  const indice = ((tile.y & 15) << 4) | (tile.x & 15);
+  const ranura = crearSAB(0, 16 * 1024 * 1024);
+  const versiones = new Float64Array(0);
+  let emisor = new EmisorFotoDueno(mundo), gen = 0, resync = 0;
+
+  function verificar(esperado: 'pagina' | 'parchePagina' | 'igual', completo = false, confirmar = true) {
+    const f = { ranura, completo, tick: ++mundo.tick, epoca: 0, versiones };
+    const parte = emisor.emitir(d, f, [chunk], d.organismos, (px, py) => d.terrenoPercibido.paginaDe(px, py), gen, resync, false);
+    assert.equal(parte.desbordado, false);
+    assert.equal(parte.compatFallback, false);
+    const paginas = decodificarBloques(parte.altasBloques).filter(s =>
+      (s.tipo === 'pagina' || s.tipo === 'parchePagina') && s.id === clave);
+    if (esperado === 'igual') assert.deepEqual(paginas, []);
+    else {
+      assert.equal(paginas.length, 1);
+      const registro = paginas[0]!;
+      assert.equal(registro.tipo, esperado);
+      if (registro.tipo === 'pagina') assert.equal(registro.vista?.[indice]?.stone, tile.stone);
+      if (registro.tipo === 'parchePagina') assert.deepEqual(registro.celdas, [[indice,
+        projectTileWithoutPosition(tile, residentFastAccess(mundo.tiles))]]);
+    }
+    if (confirmar) gen++;
+  }
+
+  tile.stone = 1;
+  verificar('pagina', true);
+  tile.stone = 2;
+  verificar('parchePagina', false, false);
+  tile.stone = 1;
+  verificar('igual');
+  tile.stone = 2;
+  verificar('parchePagina');
+
+  const cedido = emisor.extraerChunkCedido(clave, [], [], [], mundo.tick, 0, gen, resync);
+  emisor = new EmisorFotoDueno(mundo);
+  emisor.adoptarChunk(clave, cedido, mundo.tick + 1, 0, gen, resync);
+  verificar('pagina');
+  tile.stone = 3;
+  verificar('parchePagina');
+
+  // Un fallback confirmó una vista reunida y adelantó resync sin confirmar el tentativo del dueño.
+  tile.stone = 4;
+  verificar('parchePagina', false, false);
+  resync++;
+  verificar('pagina');
+  tile.stone = 5;
+  verificar('parchePagina');
+
+  tile.stone = 6;
+  verificar('pagina', true);
+  verificar('igual');
+  tile.stone = 7;
+  verificar('parchePagina');
+});
+
 test('emisionFotogramaDuenos está desactivada por defecto', async t => {
   const mundo = createWorld(7, {
     ...DEFAULT_PARAMS,
@@ -153,6 +249,7 @@ function cotejarEmision(t: TestContext, directos: boolean): void {
   const estadoRef = estadoVista(0);
   let seq = 0;
   let comparados = 0;
+  let parches = 0;
 
   // Oráculo síncrono: sobre el mismo fotograma binario y el mismo estado de mundo, compara `cortePorDuenos` vs `corte` reunido.
   motor.enlazar(descriptor, {
@@ -180,6 +277,13 @@ function cotejarEmision(t: TestContext, directos: boolean): void {
 
     const ok = leerFotograma(enlace, leidosAntes, (frame: Fotograma, sucesosDuenos: readonly Suceso[]) => {
       seq++;
+      for (const suceso of sucesosDuenos) {
+        if (suceso.tipo !== 'parchePagina') continue;
+        assert.equal(frame.completo, false, 'la base explícita de un fotograma completo nunca depende de un parche');
+        assert.ok(suceso.celdas.length > 0 && suceso.celdas.length < 128);
+        parches++;
+      }
+      assert.equal(frame.completo, paso === 1 || paso === 5);
       const corteDuenos = fotogramaAVista(estadoDuenos, frame, sucesosDuenos, seq);
       const accionesDelMundo = new Map(reunido.people.map(p => [p.id, p.action]));
       for (const persona of corteDuenos.vista.people) assert.equal(persona.action, accionesDelMundo.get(persona.id));
@@ -203,6 +307,7 @@ function cotejarEmision(t: TestContext, directos: boolean): void {
   }
 
   assert.equal(comparados, 6);
+  assert.ok(parches > 0, 'también se cotejan páginas incrementales');
   const traza = motor.trazaFotogramaDuenos!;
   assert.equal(traza.emitidos, 6);
   assert.equal(traza.reunionesEvitadas, 6);

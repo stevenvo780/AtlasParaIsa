@@ -14,7 +14,7 @@ import { ORDEN, duenoSi } from '../src/world/motor/contexto.js';
 import { unSoloDueno } from '../src/world/motor/contratos.js';
 import { crearMotor } from '../src/world/motor/coordinador.js';
 import {
-  FRACCION_TRASLADOS_ECO, MARGEN_CARGA_ECO, alisarFasesEco, costeEcoPagina, pesoPagina, repartirPonderado, type FasesEco,
+  FRACCION_TRASLADOS_ECO, MARGEN_CARGA_ECO, alisarFasesEco, costeEcoPagina, limiteTrasladosCarga, pesoPagina, repartirPonderado, type FasesEco,
 } from '../src/world/motor/rebalanceo.js';
 import { createWorld } from '../src/world/mundo/crear.js';
 import { DEFAULT_PARAMS } from '../src/world/params.js';
@@ -148,8 +148,56 @@ test('alisarFasesEco: determinista, estable, no toca nada sin colisiones y respe
   assert.equal(alisarFasesEco(colision, pesos, { ...m.eco, coste: new Float64Array(3) }, 3), colision);
 });
 
-test('pesoPagina conserva su fórmula y costeEcoPagina es la parte de lotes', () => {
-  assert.equal(pesoPagina(2, 5, 640), 1 + 8 + 5 + 10);
+test('la carga persistente medida corrige pesos empatados con un número acotado de cesiones', () => {
+  const hilos = 4, n = 120;
+  const { px, py } = filas(n);
+  const pesos = new Float64Array(n).fill(12);
+  const dueno = Int16Array.from(px, (x, i) => Math.floor(i / 30));
+  const medida = { px, py, pesos, dueno };
+  assert.equal(repartirPonderado(medida, hilos), dueno);
+  const nuevo = repartirPonderado({ ...medida, hiloMs: Float64Array.of(64, 40, 40, 40) }, hilos);
+  assert.ok(nuevo.filter(h => h === 0).length < 30);
+  assert.ok(nuevo.every(h => h >= 0 && h < hilos));
+  assert.ok(nuevo.filter((h, i) => h !== dueno[i]).length <= limiteTrasladosCarga(n, hilos));
+});
+
+test('una medición inválida descarta toda la ventana de tiempos', () => {
+  const n = 120, { px, py } = filas(n);
+  const pesos = new Float64Array(n).fill(12);
+  const dueno = Int16Array.from(px, (_, i) => Math.floor(i / 30));
+  const medida = { px, py, pesos, dueno };
+  for (const invalido of [NaN, Infinity, -Infinity, -1]) {
+    const hiloMs = Float64Array.of(64, 40, 40, invalido);
+    assert.equal(repartirPonderado({ ...medida, hiloMs }, 4), dueno, String(invalido));
+  }
+});
+
+test('el tiempo total conserva un reparto equilibrado entre eco y organismos', () => {
+  const { px, py } = filas(100);
+  const dueno = Int16Array.from(px, (_, i) => Number(i >= 50));
+  const lotes = Int32Array.from(dueno, h => h === 0 ? 768 : 0);
+  const pesos = Float64Array.from(dueno, (h, i) => pesoPagina(h === 0 ? 0 : 3, 0, lotes[i]!));
+  const fases = eco(px, py, Float64Array.from(lotes, costeEcoPagina));
+  const medida = { px, py, pesos, dueno, eco: fases };
+
+  // El dueño 0 invierte la mitad de su tiempo medio en eco. El dueño 1 lo invierte en organismos.
+  assert.equal(repartirPonderado({ ...medida, hiloMs: Float64Array.of(24, 24) }, 2), dueno);
+  const conSesgo = repartirPonderado({ ...medida, hiloMs: Float64Array.of(12, 24) }, 2);
+  assert.ok(conSesgo.some((h, i) => dueno[i] === 1 && h === 0), 'restar eco desplaza carga hacia el dueño equivocado');
+});
+
+test('las páginas de menos del 2 % de la media alivian un dueño sobrecargado', () => {
+  const hilos = 4, n = 600, { px, py } = filas(n);
+  const pesos = new Float64Array(n).fill(1);
+  const dueno = Int16Array.from(px, (_, i) => i < 300 ? 0 : 1 + Math.floor((i - 300) / 100));
+  const nuevo = repartirPonderado({ px, py, pesos, dueno }, hilos);
+  const movidas = nuevo.filter((h, i) => h !== dueno[i]).length;
+  assert.ok(movidas > 0 && movidas <= limiteTrasladosCarga(n, hilos));
+  assert.ok(nuevo.filter(h => h === 0).length < 300);
+});
+
+test('pesoPagina cuenta trabajo fijo de una página aparte de organismos y lotes', () => {
+  assert.equal(pesoPagina(2, 5, 640), 12 + 8 + 5 + 10);
   assert.equal(costeEcoPagina(640), 10);
   assert.equal(costeEcoPagina(0), 0);
   assert.equal(costeEcoPagina(-3), 0);

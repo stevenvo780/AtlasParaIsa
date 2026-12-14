@@ -66,7 +66,7 @@ import {
 } from './fotograma-dueno.js';
 import { leyesActivas } from './leyes.js';
 import { CanalesCorte } from './mensajes-corte.js';
-import { costeEcoPagina, desequilibrio, duenoPaginaNueva, mediaMovil, pesoPagina, repartirPonderado, tocaRebalancear } from './rebalanceo.js';
+import { costeEcoPagina, desequilibrio, duenoPaginaNueva, mediaMovil, pesoPagina, repartirPonderado, tiemposRepartoValidos, tocaRebalancear } from './rebalanceo.js';
 import { RegistroContenido } from './registro.js';
 import { cabeceraDe, fundirTecnologia, sinCheckpointTecnologia, type ParteMundo } from './reunir.js';
 import { crearArenasMateria, validarReservaLotesMateria } from './reserva-materia.js';
@@ -498,6 +498,8 @@ class MotorDuenos implements Motor {
   #despertaresPendientes = 0;
   #ultimoReparto = 0;
   readonly #historial: number[] = [];
+  #tiemposReparto = new Float64Array(0);
+  #pasosReparto = 0;
   // Lo que llega por la cola F0 del coordinador.
   #resultados: GestureResult[] = [];
   #partesTick: ParteTick[] = [];
@@ -542,6 +544,8 @@ class MotorDuenos implements Motor {
     this.#bajasConfirmadas = null;
     olvidarPercepcion(m); olvidarOrganismos(m);
     this.#paginas.clear(); this.#cesiones = []; this.#historial.length = 0;
+    this.#tiemposReparto = new Float64Array(this.#hilos);
+    this.#pasosReparto = 0;
     this.#ultimoReparto = m.tick;
     this.#activacionesPendientes = 0;
     this.#despertaresPendientes = 0;
@@ -603,16 +607,26 @@ class MotorDuenos implements Motor {
     d.avisar = (clase, i) => this.#aviso(clase, i);
     d.prepararEpoca();
 
-    // Al abrir aún no hay medidas de la arena. Arranca con la densidad de cada página.
+    // Antes de materializar la arena, estima el suelo de cada página igual que para un alta en marcha.
     const claves = Object.keys(m.chunks), px = Int32Array.from(claves, k => m.chunks[k]!.cx), py = Int32Array.from(claves, k => m.chunks[k]!.cy);
     const pesos = params.v23.rebalanceo || this.#config.repartoInicial === 'poblacion'
       ? pesosInicialesPorPoblacion(claves, m.people) : undefined;
     const chunks = new Int32Array(claves.length);
-    if (params.v23.rebalanceo) {
+    const ponderado = params.v23.rebalanceo;
+    const lotesIniciales = conMateria ? 4 * 16 ** 2 : 0;
+    if (ponderado) {
       const fauna = pesosInicialesPorPoblacion(claves, m.animals);
-      for (let i = 0; i < claves.length; i++) pesos![i] = pesoPagina(pesos![i]! - 1, fauna[i]! - 1, 0);
+      for (let i = 0; i < claves.length; i++) pesos![i] = pesoPagina(pesos![i]! - 1, fauna[i]! - 1, lotesIniciales);
     }
-    const duenos = repartirPorTramos(px, py, hilos, pesos);
+    const tramos = repartirPorTramos(px, py, hilos, pesos);
+    const periodo = Math.max(1, Math.floor(params.v23.cadenciaMateria));
+    const duenos = ponderado ? repartirPonderado({
+      px, py, pesos: pesos!, dueno: tramos,
+      eco: conMateria ? {
+        periodo, fase: Int32Array.from(px, (x, i) => faseDePagina(x, py[i]!, periodo)),
+        coste: new Float64Array(px.length).fill(costeEcoPagina(lotesIniciales)),
+      } : undefined,
+    }, hilos) : tramos;
     for (let i = 0; i < claves.length; i++) {
       const chunk = chunks[i] = terreno.asegurarPagina(px[i]!, py[i]!, duenos[i]!);
       d.tenerChunk(chunk, claves[i]!);
@@ -923,7 +937,19 @@ class MotorDuenos implements Motor {
   /** F0: mide páginas con los dueños detenidos y ordena cesiones para F6. */
   #rebalancear(): void {
     const m = this.#mundo, terreno = this.#terreno, control = this.#control, hilos = this.#hilos;
-    if (!paramsOf(m).v23.rebalanceo || m.tick % VENTANA_REPARTO_TICKS !== 0) return;
+    if (!paramsOf(m).v23.rebalanceo) return;
+    // F0 conserva los tiempos del paso anterior. El promedio incluye eco, igual que el peso por página.
+    if (this.#t.tick === m.tick - 1 && this.#t.tick > this.#ultimoReparto) {
+      for (let h = 0; h < hilos; h++) {
+        this.#tiemposReparto[h]! += control[celdaDueno(h, CTL_DUENO.msTick)]!;
+      }
+      this.#pasosReparto++;
+    }
+    if (m.tick % VENTANA_REPARTO_TICKS !== 0) return;
+    const hiloMs = this.#pasosReparto >= VENTANA_REPARTO_TICKS / 2 && tiemposRepartoValidos(this.#tiemposReparto)
+      ? this.#tiemposReparto.map(ms => ms / this.#pasosReparto) : undefined;
+    this.#tiemposReparto.fill(0);
+    this.#pasosReparto = 0;
     const activas = [...this.#paginas.values()].filter(p => p.estado === 'activo' && p.activadaEn < m.tick);
     if (!activas.length) return;
     const periodo = Math.max(1, Math.floor(paramsOf(m).v23.cadenciaMateria));
@@ -939,12 +965,12 @@ class MotorDuenos implements Motor {
     }
     this.#t.desequilibrio = desequilibrio({
       hiloMs: Float64Array.from(cargaPorDueno, (_, h) => control[celdaDueno(h, CTL_DUENO.msTick)]!) });
-    this.#historial.push(desequilibrio({ hiloMs: cargaPorDueno }));
+    this.#historial.push(Math.max(desequilibrio({ hiloMs: cargaPorDueno }), hiloMs ? desequilibrio({ hiloMs }) : 1));
     if (this.#historial.length > VENTANAS_REPARTO) this.#historial.shift();
-    if (m.tick - this.#ultimoReparto < 2 * VENTANA_REPARTO_TICKS || !tocaRebalancear(m.tick, this.#historial)) return;
+    if (m.tick - this.#ultimoReparto < VENTANA_REPARTO_TICKS || !tocaRebalancear(m.tick, this.#historial)) return;
     const medida = {
       px: Int32Array.from(activas, p => p.px), py: Int32Array.from(activas, p => p.py),
-      pesos: Float64Array.from(activas, p => p.peso), dueno: Int16Array.from(filas, p => p.dueno),
+      pesos: Float64Array.from(activas, p => p.peso), dueno: Int16Array.from(filas, p => p.dueno), hiloMs,
       // La fase de eco de cada página sale de sus coordenadas (no depende del dueño): el reparto puede separar las que coinciden.
       eco: this.#d.materia ? { periodo, fase: Int32Array.from(activas, p => faseDePagina(p.px, p.py, periodo)), coste: costeEco } : undefined,
     };

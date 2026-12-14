@@ -101,6 +101,23 @@ function aplicarSucesos(e: CacheVista, sucesos: readonly SucesoFotograma[], t: n
     case 'persona': guardar(e.personas, s.id, s.vista); break;
     case 'animal': guardar(e.animales, s.id, s.vista); break;
     case 'pagina': guardar(e.paginas, s.id, s.vista); break;
+    case 'parchePagina': {
+      const base = e.paginas.get(s.id);
+      if (!base || base.length !== PAGE_CELLS || !Array.isArray(s.celdas)) {
+        throw new Error(`El parche de página ${s.id} no tiene una base válida.`);
+      }
+      const pagina = base.slice();
+      let ultimo = -1;
+      for (const [i, celda] of s.celdas) {
+        if (!Number.isInteger(i) || i <= ultimo || i >= PAGE_CELLS || !celda || typeof celda !== 'object') {
+          throw new Error(`Celda inválida en el parche de página ${s.id}.`);
+        }
+        pagina[i] = celda;
+        ultimo = i;
+      }
+      e.paginas.set(s.id, pagina);
+      break;
+    }
     default: guardarVista(e.lentas, s satisfies SucesoVista); break;
   }
   return { hitos, catalogo };

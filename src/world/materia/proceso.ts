@@ -474,11 +474,16 @@ function proyectarLotes(c: CtxLeyMateria, vista: WorldView): void {
   const lotes: LoteVisible[] = vista.lotes ??= [];
   const sustancias: SustanciaVista[] = vista.sustancias ??= [];
   const vistas = new Set(sustancias.map(s => s.id));
+  let objetos = new Float64Array(16);
   for (const t of c.mundo.tiles as Tile[]) {
     const celda = celdaPropia(c, t.x, t.y);
     if (celda < 0) continue;
+    let n = c.materia.lotes(celda, Rol.Objeto, objetos);
+    if (!n) continue;
+    if (n > objetos.length) n = c.materia.lotes(celda, Rol.Objeto, objetos = new Float64Array(n * 2));
     const fuego = fuegoEn(c, celda);
-    for (const l of objetosDeCelda(c, celda)) {
+    for (let i = 0; i < n; i++) {
+      const l = objetos[i]!;
       if (l === fuego) continue;
       const v = c.materia.vista(l);
       if (!(v.masa > 0)) continue;

@@ -281,17 +281,14 @@ Lo que esta publicación **no** acredita: el criterio de 60 días de [GOAL.md](.
 
 ## Trabajo en curso
 
-- `specs/002-mundo-ilimitado/`: etapas B–F descongeladas el 2026-09-23 (decisión de Steven: la escala en paralelo a
-  la biología). Ya integrados en `main` y desplegados en V13 (`c7b3bb3`): PERF3 (sin copia del mundo en pasos sin
-  gestos), bloque E.0 olas 1–2 (T141–T143 y `b5def74`), Etapa B tareas T111–T114 y T116 (halo, terreno SoA,
-  activación O(1), port SoA de ecología y máscara de fauna), Etapa D tareas T134 y T136 (viewport/censo y compresión
-  WS), y T100 (cerrada funcionalmente el 2026-09-28, [T100-LIMITES-CONTRATO](T100-LIMITES-CONTRATO.md)).
-  La ola 2 de B (T115/T117/T120, en ramas `sprint/t115..t120-20260930`) sigue pendiente de integración y Gate B
-  (T118/T119) porque el perfil a 700 habitantes (bitácora 23-09 17:50) señala enseñanza/recetas (20 %), fauna (13 %)
-  y ecología (7 %) como coste dominante (decisión D4). De la etapa A siguen abiertas T103 y T104 (superadas por
-  ARCH/PERF3 y ese perfil, pendientes de reescritura) y el Gate A (T110), según
-  [tasks.md](../specs/002-mundo-ilimitado/tasks.md).
-- `specs/001-mundo-solido-masivo/`: cerrada el 2026-09-19.
+- Hoja de ruta vigente: [PLAN](../PLAN.md); intención que manda: [meta viva](META-VIVA.md).
+- Las campañas Spec Kit de septiembre se retiraron del árbol el 14-12-2026 y siguen íntegras en Git
+  (`git show 0aac75f9:specs/<ruta>`): `specs/001-mundo-solido-masivo/` (cerrada el 2026-09-19) y
+  `specs/002-mundo-ilimitado/`, cuyo último estado (septiembre) dejó la Etapa A integrada, la ola 2 de B
+  (T115/T117/T120, ramas `sprint/t115..t120-20260930`) sin integrar y los Gates A (T110) y B (T118/T119)
+  sin cerrar; las versiones V14–V35 siguieron por otra hoja de ruta. Los informes de 002 que cita
+  [EVIDENCIA](EVIDENCIA.md) se conservan en [archivo/informes-002](archivo/informes-002/) y el contrato
+  de límites en [T100-LIMITES-CONTRATO](T100-LIMITES-CONTRATO.md).
 
 ## Cómo se actualiza
 

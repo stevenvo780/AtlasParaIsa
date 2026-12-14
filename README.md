@@ -232,7 +232,7 @@ Los controles del auditor están incluidos en `npm test`. Los controles de proce
 
 ## Laboratorio
 
-El laboratorio de réplicas masivas (T016–T018 de `specs/001-mundo-solido-masivo/tasks.md`) ejecuta simulaciones deterministas fuera del servidor, sin navegador ni WebSocket, para medir las leyes del mundo con cifras (constitución II: evidencia). Tres comandos npm:
+El laboratorio de réplicas masivas (T016–T018 de `specs/001-mundo-solido-masivo/tasks.md`, retirada; en Git) ejecuta simulaciones deterministas fuera del servidor, sin navegador ni WebSocket, para medir las leyes del mundo con cifras (constitución II: evidencia). Tres comandos npm:
 
 ```sh
 # Una réplica individual determinista

@@ -11,7 +11,7 @@
 
 ## 1. Resumen ejecutivo y veredicto honesto
 
-| Criterio de [tasks.md](../tasks.md) §T144 | Resultado medido (1 hilo) | Estado |
+| Criterio de `specs/002-mundo-ilimitado/tasks.md` (retirada; en Git) §T144 | Resultado medido (1 hilo) | Estado |
 |---|---|---|
 | Linealidad de `stepWorld` en densidad constante (`P ∈ {50, 200, 800, 1 500}`) | `stepP50`: **`R²_lin = 0,99926`** (`R²_cuad = 0,99928`) · `stepP95`: **`R²_lin = 0,99778`** (`R²_cuad = 0,99913`) · `stepMax`: **`R²_lin = 0,99878`** | **CUMPLE** |
 | Población bajo `p95 < 50 ms` a 1 hilo (densidad constante, in-place + `save` cada 100 pasos, régimen PERF3/V14) | **`P = 1 000`** medido con `stepP95 = 46,37 ms` y `totalP95 = 47,19 ms` (a `P = 700`: `35,41 ms`; a `P = 1 500`: `86,53 ms`) | **CUMPLE** (≥ 700) |
@@ -106,9 +106,9 @@ Ajustes en Serie B (`P ∈ {50, 200, 800, 1 500}`): `stepP95` da `R²_lin = 0,96
 
 Incluso con `clone + save` en cada tick sobre densidad constante, `stepP95` sigue siendo lineal (`R²_lin = 0,99967`) y `< 50 ms` a `P = 800` (`37,16 ms`), pero `store.save` en cada paso empuja `totalP95` a `95,27 ms`.
 
-### Comparación frente al control pre-E.0 (datos archivados en [T141-report.md](T141-report.md))
+### Comparación frente al control pre-E.0 (datos archivados en `T141-report.md` (retirado; en Git))
 
-En el mismo régimen de densidad constante (1 persona cada ~6 teselas transitables) sobre el commit base previo a E.0 (`5e0556f`, tabla §«Coste medido» de [T141-report.md](T141-report.md)):
+En el mismo régimen de densidad constante (1 persona cada ~6 teselas transitables) sobre el commit base previo a E.0 (`5e0556f`, tabla §«Coste medido» de `T141-report.md` (retirado; en Git)):
 
 | `P` | Pre-E.0 `5e0556f` `p95` (ms) | Post-E.0 `5935aea` `stepP95` (ms) | Reducción |
 |---:|---:|---:|---:|
@@ -136,7 +136,7 @@ Auditados sobre el árbol actual (`5935aea`):
 3. **Latente — $O(|G|^2)$ en salida de comunidades grandes**:
    - **`src/world/society.ts:486-496`** (`updateCommunities`): por cada persona cuya distancia cultural a su comunidad sea `≥ 0,3`, filtra todos los miembros de su comunidad `(iniciales.get(group.id) ?? []).filter(...)` y promedia `bonds`. En la corrida sintética de 240 pasos no dispara (`culturalDistance < 0,3`), pero en un mundo envejecido con comunidades de centenares de personas es $O(|G|^2)$ cada 120 pasos.
 4. **Barrido lineal $O(T)$ no incremental en cría de fauna**:
-   - **`src/world/animals.ts:285-290`** (`faunaCapacity`, invocada en `reproduce`): recorre `world.tiles` entero cuando hay cría animal (ya documentado en [E0W2B-report.md](E0W2B-report.md)).
+   - **`src/world/animals.ts:285-290`** (`faunaCapacity`, invocada en `reproduce`): recorre `world.tiles` entero cuando hay cría animal (ya documentado en `E0W2B-report.md` (retirado; en Git)).
 5. **Dependencia del grado de vínculos en cortejo**:
    - **`src/world/index.ts:565-576`** (`choose`): recorre `Object.entries(person.bonds)` completo por cada persona fértil que decide ($O(P \cdot \bar{B})$ si el grado medio de vínculos crece sin cota en mundos densos y longevos).
 6. **Instrumento `scripts/curva-techo.mts` desalineado con producción PERF3**:

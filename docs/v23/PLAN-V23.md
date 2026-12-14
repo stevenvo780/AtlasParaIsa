@@ -2,7 +2,7 @@
 
 Base de lectura: `v24-base` (`849a895`). Todas las rutas y líneas se refieren a ese árbol. La implementación parte de `sprint/v24-core` (`f2a91f9` hoy), que ya cambia `index.ts` (+94 líneas), `sim-worker.ts` (+369) y `whispers.ts` (+189). Por eso el carril M0 vuelve a medir los rangos sobre `v24-core` antes de cortar. Las horas y las líneas son estimaciones: nada de esto se ha medido.
 
-Piezas que integra: `ARQ-motor.md`, `ARQ-materia.md`, `cinta-sonnet.md`, `poda-sonnet.md`, `leyes-opus.md` e `inventario-determinismo.md`. Donde se contradicen, manda §1.2.
+Piezas que integra: `ARQ-motor.md`, `ARQ-materia.md`, `cinta-sonnet.md`, `poda-sonnet.md`, `leyes-opus.md` e `inventario-determinismo.md` (histórico, retirado; recuperable en `5cca6396`). Donde se contradicen, manda §1.2.
 
 ---
 

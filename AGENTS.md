@@ -18,6 +18,15 @@
   antes de cualquier publicación se lanza con
   `systemctl --user start atlas-respaldo-publico.service`. Conserva releases
   y mundos anteriores y el procedimiento de vuelta de ESTADO.
+- **Retención de disco** (Steven e Infra, 14-dic-2026): como máximo **2
+  mundos completos** en `AtlasParaIsa-anexo/mundos/` (el vigente y uno de
+  referencia o vuelta atrás). Al cerrar una versión nueva se retiran las
+  cintas y mundos más viejos, dejando un resumen ligero en `archivo/`; los
+  temporales de benchmarks se borran al terminar cada corrida y los worktrees
+  cerrados se retiran con `git worktree remove` + `git worktree prune`. La
+  cinta de producción tiene tope duro de 50 GB (`topeBytes`,
+  `src/shared/cinta.ts`) con poda automática y reserva de 4 GiB de disco
+  (`RESERVA_DISCO`, `src/server/cinta/poda.ts`).
 - **Worktrees:** junto al repositorio solo existe
   `AtlasParaIsa-anexo/` con `worktrees/`, `mundos/`, `publicaciones/` y
   `archivo/`. Todo worktree nuevo va a `AtlasParaIsa-anexo/worktrees/<nombre>`

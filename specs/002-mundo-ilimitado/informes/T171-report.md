@@ -111,8 +111,9 @@ Hay tres sitios con la capacidad medida de la torre, todos de despacho:
   partes iguales.
 - `src/world/gpu/reparto.ts:7` (retirado en `1026ca3a`): `DEFAULT_GPU_THROUGHPUT`
   (2 500 000 / 680 000 celdas·ms⁻¹, el mismo ≈79/21) para `repartirPaginas` (orden Morton +
-  cuotas por restos mayores, desempate por orden de dispositivo). Hoy solo lo ejercitan
-  `tests/gpu-reparto.test.ts`; ningún camino de producción lo consume.
+  cuotas por restos mayores, desempate por orden de dispositivo). En el commit auditado solo lo
+  ejercitaba `tests/gpu-reparto.test.ts` (retirada junto con el módulo en `1026ca3a`); ningún camino
+  de producción lo consumía.
 - [scripts/compute-ecology-gpu.py:182](../../../scripts/compute-ecology-gpu.py#L182): tasas
   `2_500_000 / 680_000` como partición por defecto del backend no residente cuando el cliente
   no pasa `ranges`. El cliente de autoprueba trabaja con un solo dispositivo, donde la tasa

@@ -1,6 +1,6 @@
 # Poda del determinismo y nueva red de seguridad (decisiones 2, 4, 11) + operación
 
-Base leída: worktree `v24-base` (solo lectura) e `inventario-determinismo.md`. Las cifras marcadas «estimado» no se han medido.
+Base leída: worktree `v24-base` (solo lectura) e `inventario-determinismo.md` (histórico, retirado; recuperable en `5cca6396`). Las cifras marcadas «estimado» no se han medido.
 
 ## 1. Idea central
 

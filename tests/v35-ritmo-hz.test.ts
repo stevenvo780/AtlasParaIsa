@@ -10,7 +10,6 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
-import { setImmediate as cederTurno } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { freePort } from './lib/net.js';
@@ -308,7 +307,14 @@ test('createApp: recargar, arrancar y cerrar ponen a cero el ritmo publicado', {
   assert.deepEqual(salidas, []);
 });
 
-test('cinta binaria real: la serie del tick N graba el ritmo de N, no el de N−1, también con guardados lentos', { timeout: 120_000 }, async t => {
+test('cinta binaria real: la fila del tick N graba el ritmo hasta su corte (con los guardados anteriores), y /health el guardado de N en N', { timeout: 120_000 }, async t => {
+  // Contrato (app.ts, `fuenteFotograma`): el fotograma N se corta dentro de `motor.paso()`, antes de `store.save(N)`.
+  // - `runtime.tickHz` / `/health` reflejan el guardado síncrono de N en el propio tick N.
+  // - La serie binaria graba el ritmo exacto hasta el corte de N: absorbe los guardados de N−1 y anteriores (sin el
+  //   tick de retraso del antiguo `simHz`) y deja el guardado de N para el fotograma siguiente.
+  // Determinismo: tras cada paso se vacía la cinta (`flushTape`). Así nunca hay atraso que duplique la cadencia
+  // (`ajustarCadencia`) ni falta de créditos: se intenta un corte cada 4 ticks desde el tick 1 (1, 5, …, 197, 201) y
+  // la serie, que graba una fila cada 200 ticks, cae en el tick 201.
   const dir = mkdtempSync(join(tmpdir(), 'v35-ritmo-cinta-'));
   const store = new Store(join(dir, 'mundo.sqlite'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -316,31 +322,32 @@ test('cinta binaria real: la serie del tick N graba el ritmo de N, no el de N−
   /** Tiempo de pared que el paso `n` pasa antes del corte de su fotograma: crece estrictamente entre 190 y 320. */
   const antesDelCorte = (n: number): number => n >= 190 && n <= 320 ? 50 + (n - 189) * 40 : 50;
   const GUARDADO_LENTO_MS = 450;
+  const esLento = (tick: number): boolean => tick >= 180 && tick <= 320;
   const lentos: number[] = [];
-  // El guardado (tras el corte del fotograma, dentro del paso) cuesta 450 ms entre los ticks 180 y 320.
+  let midiendo = true; // el guardado final de `close()` no es un paso
+  // Se guarda en cada tick (`cadaTicks=1`); entre 180 y 320 cada guardado, tras el corte y dentro del paso, cuesta 450 ms.
   const guardar = store.guardarConEntradas.bind(store);
   store.guardarConEntradas = ((...args: Parameters<typeof store.guardarConEntradas>) => {
     const tick = (args[0] as { world: World }).world.tick;
-    if (tick >= 180 && tick <= 320) { reloj += GUARDADO_LENTO_MS; lentos.push(tick); }
+    if (midiendo && esLento(tick)) { reloj += GUARDADO_LENTO_MS; lentos.push(tick); }
     return guardar(...args);
   }) as typeof store.guardarConEntradas;
-  const app = createApp({ store, params: parseParams({ v23: escalon('fotograma'), persistencia: { cadaTicks: 20 } }), seed: 7,
+  const app = createApp({ store, params: parseParams({ v23: escalon('fotograma'), persistencia: { cadaTicks: 1 } }), seed: 7,
     origin: 'http://127.0.0.1', manual: true, tape: true, turbo: true, turboSaveIntervalMs: 0, password: 'fotograma-laboratorio',
     monotonicNow: () => reloj });
   const confirmados: number[] = [], publicados: number[] = [];
   try {
-    for (let n = 1; n <= 420; n++) {
+    for (let n = 1; n <= 320; n++) {
       reloj += antesDelCorte(n);
       await app.stepOnce();
       assert.equal(app.world.tick, n);
       confirmados.push(reloj); publicados.push(app.runtime.tickHz);
-      if (n % 5 === 0) await cederTurno();
+      await app.flushTape();
     }
-    await app.flushTape();
-  } finally { await app.close(); store.close(); }
-  assert.ok(lentos.includes(200) && lentos.includes(300), `guardados lentos en ${lentos.join(',')}`);
-  // El guardado lento de N se ve en el propio tick N del ritmo publicado.
-  for (const n of lentos) {
+  } finally { midiendo = false; await app.close(); store.close(); }
+  assert.deepEqual(lentos, Array.from({ length: 141 }, (_, i) => 180 + i), 'un guardado lento en cada tick de 180 a 320');
+  // /health y runtime: el guardado lento de N se ve en el propio tick N.
+  for (const n of [200, 201, 320]) {
     assert.equal(publicados[n - 1], referencia(confirmados.slice(0, n)), `runtime.tickHz del tick ${n}`);
     assert.ok(publicados[n - 1]! < referencia([...confirmados.slice(0, n - 1), confirmados[n - 1]! - GUARDADO_LENTO_MS]),
       `el guardado lento del tick ${n} baja el ritmo publicado en ese mismo tick`);
@@ -349,16 +356,19 @@ test('cinta binaria real: la serie del tick N graba el ritmo de N, no el de N−
   let filas: { t: number; hz: number }[];
   try { filas = db.prepare('SELECT t, hz FROM serie ORDER BY epoca, t').all() as { t: number; hz: number }[]; }
   finally { db.close(); }
-  const conRitmo = filas.filter(f => f.t > 0);
-  t.diagnostic(`serie: ${filas.map(f => `${f.t}:${f.hz.toFixed(3)}`).join(' ')}`);
-  assert.ok(conRitmo.some(f => f.t >= 200 && f.t <= 320), 'hay una fila de la serie en el tramo lento');
-  for (const { t: n, hz } of conRitmo) {
-    // Corte del fotograma N: tras el paso N−1 confirmado y lo que N lleva antes de cortar (su guardado va después).
-    const corte = confirmados[n - 2]! + antesDelCorte(n);
-    const esperado = referencia([...confirmados.slice(0, n - 1), corte]);
-    assert.ok(Math.abs(hz - esperado) < 1e-9, `fila ${n}: ${hz} = ${esperado}`);
-    if (n >= 191 && n <= 320) assert.notEqual(hz, publicados[n - 2], `fila ${n}: no hereda el Hz del tick ${n - 1}`);
-  }
+  t.diagnostic(`serie: ${filas.map(f => `${f.t}:${f.hz.toFixed(4)}`).join(' ')}`);
+  assert.deepEqual(filas.map(f => f.t), [0, 201], 'la fila de la serie cae, de forma determinista, en el tick 201');
+  const n = 201, hz = filas[1]!.hz;
+  // Corte del fotograma N: tras el paso N−1 confirmado (con su guardado) y lo que N lleva antes de cortar.
+  const corte = confirmados[n - 2]! + antesDelCorte(n);
+  assert.equal(hz, referencia([...confirmados.slice(0, n - 1), corte]), 'ritmo exacto hasta el corte de N');
+  // Absorbe el guardado lento de N−1 = 200: sin él, todas las marcas desde el tick 200 llegarían 450 ms antes.
+  const sinGuardado200 = [...confirmados.slice(0, n - 2), confirmados[n - 2]! - GUARDADO_LENTO_MS, corte - GUARDADO_LENTO_MS];
+  assert.ok(hz < referencia(sinGuardado200), 'la fila del tick 201 ya absorbe el guardado lento del tick 200');
+  // No hereda el Hz del tick N−1 (el retraso del antiguo `simHz`).
+  assert.notEqual(hz, publicados[n - 2], 'no graba el Hz del tick 200');
+  // El guardado de N queda para el fotograma siguiente: /health lo ve ya en N (más lento que la fila).
+  assert.ok(publicados[n - 1]! < hz, 'el guardado del propio tick 201 lo refleja /health en 201, la cinta después');
 });
 
 test('motor real: hz = 1000 / EMA(ms del paso); cargar otro tick o época lo olvida; la misma época y tick lo conserva', t => {

@@ -1107,9 +1107,14 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     ultimoPuntoSerie = -1;
     if (binario && motor) {
       try {
-        // El fotograma del tick N se corta dentro de `motor.paso()`, antes de que el paso se confirme: graba el ritmo
-        // que daría confirmarlo ahora, no el del tick N−1. (Lo que N tarde después del corte, p. ej. su guardado,
-        // entra en el fotograma siguiente.)
+        // Contrato del Hz de la cinta binaria (V35). Por el protocolo sin bloqueos V24/V33, el fotograma del tick N se
+        // corta dentro de `motor.paso()`, ANTES de `store.save(N)` (y con `guardadoEnHilo` el guardado ni siquiera
+        // bloquea el paso); ese protocolo no se cambia por esto. Por eso:
+        // - `runtime.tickHz` y `/health` (`ticksPorSegundo`) anotan el paso al confirmarse: reflejan el guardado
+        //   síncrono de N en el propio tick N.
+        // - La serie binaria graba `proyectar(ahora)`: el ritmo exacto hasta el corte de N, con todos los pasos y
+        //   guardados confirmados antes (sin el tick de retraso del antiguo `simHz`). El guardado de N entra a partir
+        //   del fotograma siguiente.
         motor.enlazar(grabador.descriptor!, fuenteFotograma(muestra, epoca, instanceId!, runtime, () => ritmo.proyectar(monotonicNow()), leerEventoGrabado));
       }
       catch (error) { grabador.fallar(error); throw error; }

@@ -89,7 +89,7 @@ function igualFirma(a: Uint8Array | undefined, b: Uint8Array): boolean {
 }
 
 /** Campos escalares de la proyección de cinta. Los opcionales se omiten cuando valen undefined. */
-function mismaCelda(a: VistaPaginaFotograma[number], b: VistaPaginaFotograma[number]): boolean {
+export function mismaCelda(a: VistaPaginaFotograma[number], b: VistaPaginaFotograma[number]): boolean {
   return a.terrain === b.terrain && a.biome === b.biome && a.feature === b.feature && a.species === b.species
     && Object.is(a.elevation, b.elevation) && Object.is(a.moisture, b.moisture) && Object.is(a.food, b.food)
     && Object.is(a.vegetation, b.vegetation) && Object.is(a.growth, b.growth) && Object.is(a.fertility, b.fertility)

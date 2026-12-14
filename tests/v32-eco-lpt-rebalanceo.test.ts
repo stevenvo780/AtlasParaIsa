@@ -161,6 +161,41 @@ test('la carga persistente medida corrige pesos empatados con un número acotado
   assert.ok(nuevo.filter((h, i) => h !== dueno[i]).length <= limiteTrasladosCarga(n, hilos));
 });
 
+test('una medición inválida descarta toda la ventana de tiempos', () => {
+  const n = 120, { px, py } = filas(n);
+  const pesos = new Float64Array(n).fill(12);
+  const dueno = Int16Array.from(px, (_, i) => Math.floor(i / 30));
+  const medida = { px, py, pesos, dueno };
+  for (const invalido of [NaN, Infinity, -Infinity, -1]) {
+    const hiloMs = Float64Array.of(64, 40, 40, invalido);
+    assert.equal(repartirPonderado({ ...medida, hiloMs }, 4), dueno, String(invalido));
+  }
+});
+
+test('el tiempo total conserva un reparto equilibrado entre eco y organismos', () => {
+  const { px, py } = filas(100);
+  const dueno = Int16Array.from(px, (_, i) => Number(i >= 50));
+  const lotes = Int32Array.from(dueno, h => h === 0 ? 768 : 0);
+  const pesos = Float64Array.from(dueno, (h, i) => pesoPagina(h === 0 ? 0 : 3, 0, lotes[i]!));
+  const fases = eco(px, py, Float64Array.from(lotes, costeEcoPagina));
+  const medida = { px, py, pesos, dueno, eco: fases };
+
+  // El dueño 0 invierte la mitad de su tiempo medio en eco. El dueño 1 lo invierte en organismos.
+  assert.equal(repartirPonderado({ ...medida, hiloMs: Float64Array.of(24, 24) }, 2), dueno);
+  const conSesgo = repartirPonderado({ ...medida, hiloMs: Float64Array.of(12, 24) }, 2);
+  assert.ok(conSesgo.some((h, i) => dueno[i] === 1 && h === 0), 'restar eco desplaza carga hacia el dueño equivocado');
+});
+
+test('las páginas de menos del 2 % de la media alivian un dueño sobrecargado', () => {
+  const hilos = 4, n = 600, { px, py } = filas(n);
+  const pesos = new Float64Array(n).fill(1);
+  const dueno = Int16Array.from(px, (_, i) => i < 300 ? 0 : 1 + Math.floor((i - 300) / 100));
+  const nuevo = repartirPonderado({ px, py, pesos, dueno }, hilos);
+  const movidas = nuevo.filter((h, i) => h !== dueno[i]).length;
+  assert.ok(movidas > 0 && movidas <= limiteTrasladosCarga(n, hilos));
+  assert.ok(nuevo.filter(h => h === 0).length < 300);
+});
+
 test('pesoPagina cuenta trabajo fijo de una página aparte de organismos y lotes', () => {
   assert.equal(pesoPagina(2, 5, 640), 12 + 8 + 5 + 10);
   assert.equal(costeEcoPagina(640), 10);

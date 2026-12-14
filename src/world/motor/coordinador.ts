@@ -66,7 +66,7 @@ import {
 } from './fotograma-dueno.js';
 import { leyesActivas } from './leyes.js';
 import { CanalesCorte } from './mensajes-corte.js';
-import { costeEcoPagina, desequilibrio, duenoPaginaNueva, mediaMovil, pesoPagina, repartirPonderado, tocaRebalancear } from './rebalanceo.js';
+import { costeEcoPagina, desequilibrio, duenoPaginaNueva, mediaMovil, pesoPagina, repartirPonderado, tiemposRepartoValidos, tocaRebalancear } from './rebalanceo.js';
 import { RegistroContenido } from './registro.js';
 import { cabeceraDe, fundirTecnologia, sinCheckpointTecnologia, type ParteMundo } from './reunir.js';
 import { crearArenasMateria, validarReservaLotesMateria } from './reserva-materia.js';
@@ -938,15 +938,15 @@ class MotorDuenos implements Motor {
   #rebalancear(): void {
     const m = this.#mundo, terreno = this.#terreno, control = this.#control, hilos = this.#hilos;
     if (!paramsOf(m).v23.rebalanceo) return;
-    // F0 aún tiene los tiempos confirmados del paso anterior. No se toma el pico de eco como carga fija.
+    // F0 conserva los tiempos del paso anterior. El promedio incluye eco, igual que el peso por página.
     if (this.#t.tick === m.tick - 1 && this.#t.tick > this.#ultimoReparto) {
       for (let h = 0; h < hilos; h++) {
-        this.#tiemposReparto[h]! += control[celdaDueno(h, CTL_DUENO.msTick)]! - control[celdaDueno(h, CTL_DUENO.msEco)]!;
+        this.#tiemposReparto[h]! += control[celdaDueno(h, CTL_DUENO.msTick)]!;
       }
       this.#pasosReparto++;
     }
     if (m.tick % VENTANA_REPARTO_TICKS !== 0) return;
-    const hiloMs = this.#pasosReparto >= VENTANA_REPARTO_TICKS / 2
+    const hiloMs = this.#pasosReparto >= VENTANA_REPARTO_TICKS / 2 && tiemposRepartoValidos(this.#tiemposReparto)
       ? this.#tiemposReparto.map(ms => ms / this.#pasosReparto) : undefined;
     this.#tiemposReparto.fill(0);
     this.#pasosReparto = 0;

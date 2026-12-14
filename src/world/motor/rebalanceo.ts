@@ -258,8 +258,13 @@ interface CargaReparto {
   pesos: Float64Array;
   dueno: Int16Array;
   eco?: FasesEco;
-  /** Tiempo medio por dueño de la última ventana, excluido el paso material que se trata por fase. */
+  /** Tiempo medio total por dueño de la última ventana, incluido el paso material. */
   hiloMs?: Float64Array;
+}
+
+/** Una lectura inválida de cualquier dueño invalida la ventana para todos. */
+export function tiemposRepartoValidos(hiloMs: Float64Array): boolean {
+  return !hiloMs.some(v => !Number.isFinite(v) || v < 0);
 }
 
 /** Corrige el reparto vigente sin reconstruirlo. El alisado de eco conserva su propio presupuesto. */
@@ -281,9 +286,9 @@ function repartirPorPeso(m: CargaReparto, hilos: number): Int16Array {
     cantidades[m.dueno[i]!]!++;
   }
   const media = cargas.reduce((a, b) => a + b, 0) / hilos;
-  if (m.hiloMs?.length === hilos) {
-    const mediaMs = m.hiloMs.reduce((a, b) => a + b, 0) / hilos;
-    if (mediaMs > 0) for (let h = 0; h < hilos; h++) {
+  if (m.hiloMs?.length === hilos && tiemposRepartoValidos(m.hiloMs)) {
+    const mediaMs = m.hiloMs.reduce((suma, ms) => suma + ms / hilos, 0);
+    if (Number.isFinite(mediaMs) && mediaMs > 0) for (let h = 0; h < hilos; h++) {
       if (!cantidades[h]) continue;
       // Corrige parte del error de la estimación. Acota la influencia de esperas del sistema y de trabajo no trasladable.
       const error = m.hiloMs[h]! / mediaMs * media - cargas[h]!;
@@ -310,12 +315,13 @@ function repartirPorPeso(m: CargaReparto, hilos: number): Int16Array {
     for (const i of orden) {
       const de = asignado[i]!, peso = m.pesos[i]!, origen = cargas[de]!;
       if (movidas[i] || cantidades[de]! < 2 || origen <= objetivo) continue;
+      const mejoraMinima = Math.min(media * 0.02, peso);
       afinidad.fill(0);
       for (const vecino of vecinos[i]!) if (vecino !== undefined) afinidad[asignado[vecino]!]!++;
       for (let a = 0; a < hilos; a++) {
         const receptor = cargas[a]!;
-        // El nuevo pico del par baja al menos un 2 % de la media, evitando intercambios por ruido.
-        if (a === de || Math.min(peso, origen - receptor - peso) < media * 0.02) continue;
+        // Las páginas pequeñas pueden aportar su peso entero aunque ninguna alcance sola el 2 %.
+        if (a === de || origen - receptor - peso < mejoraMinima) continue;
         // Reducción de la carga cuadrática dividida por 2*peso, menos el coste de romper fronteras y ceder peso.
         const ganancia = origen - receptor - peso * 1.1 + media * 0.04 * (afinidad[a]! - afinidad[de]!);
         if (ganancia > mejor) { mejor = ganancia; pagina = i; destino = a; }

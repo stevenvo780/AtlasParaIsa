@@ -139,10 +139,21 @@ const ema = (previo: number, valor: number, alfa: number): number => previo === 
  * Devuelve la nueva media de ms; escribe `hz` y `diasPorMinuto` en la telemetría.
  */
 export function anotarRitmoMotor(t: TelemetriaMotor, emaMsPaso: number, msPaso: number): number {
-  const media = Number.isFinite(msPaso) && msPaso >= 0 ? ema(emaMsPaso, Math.max(msPaso, 1e-3), ALFA_TELEMETRIA) : emaMsPaso;
+  // Un acumulador corrupto (NaN, ±Infinity, ≤ 0) no envenena la media para siempre: se vuelve a sembrar.
+  const previo = Number.isFinite(emaMsPaso) && emaMsPaso > 0 ? emaMsPaso : 0;
+  const media = Number.isFinite(msPaso) && msPaso >= 0 ? ema(previo, Math.max(msPaso, 1e-3), ALFA_TELEMETRIA) : previo;
   t.hz = media > 0 ? 1000 / Math.max(media, 1e-3) : 0;
   t.diasPorMinuto = t.hz * 60 / TICKS_PER_DAY;
   return media;
+}
+/**
+ * Al cargar otro mundo (otra época u otro tick), la media del ritmo describía el descartado: se olvida.
+ * La adopción en vivo del propio guardado (misma época, mismo tick) la conserva. Devuelve la media nueva.
+ */
+function ritmoTrasCargar(t: TelemetriaMotor, emaMsPaso: number, cambia: boolean, tick: number): number {
+  if (!cambia) return emaMsPaso;
+  t.tick = tick; t.hz = 0; t.diasPorMinuto = 0;
+  return 0;
 }
 const clavePagina = (px: number, py: number): number => (px + 2 ** 20) * 2 ** 21 + py + 2 ** 20;
 const telemetriaVacia = (hilos: number): TelemetriaMotor => ({
@@ -286,6 +297,7 @@ class MotorUnico implements Motor {
   presionDiarios(): boolean { return presionDeCorte(this.#mundo, pendientesTecnicos(this.#mundo)); }
 
   cargar(i: Instantanea, epoca: number): void {
+    this.#emaMsPaso = ritmoTrasCargar(this.#t, this.#emaMsPaso, epoca !== this.#epoca || i.world.tick !== this.#mundo.tick, i.world.tick);
     cerrarMateriaGpu(this.#mundo);
     if (i.world !== this.#mundo) duenoSi(this.#mundo)?.cerrarMateriaFria();
     this.#mundo = i.world;
@@ -1271,6 +1283,7 @@ class MotorDuenos implements Motor {
 
   cargar(i: Instantanea, epoca: number): void {
     this.#validarModoGpu(paramsOf(i.world).v23.materiaGpu);
+    this.#emaMsPaso = ritmoTrasCargar(this.#t, this.#emaMsPaso, epoca !== this.#epoca || i.world.tick !== this.#mundo.tick, i.world.tick);
     this.#mundo = i.world;
     this.#epoca = epoca;
     this.#arrancar(i.materia);

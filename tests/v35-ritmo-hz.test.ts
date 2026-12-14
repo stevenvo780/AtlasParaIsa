@@ -9,15 +9,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { once } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
+import { setImmediate as cederTurno } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { freePort } from './lib/net.js';
-import { MedidorRitmo, MAX_PASOS_RITMO, VENTANA_RITMO_MS } from '../src/server/ritmo.js';
+import { MedidorRitmo, MAX_PASOS_RITMO, MAX_PASOS_RITMO_TOPE, VENTANA_RITMO_MS } from '../src/server/ritmo.js';
+import { INDICE_CINTA } from '../src/server/cinta/catalogo.js';
+import { escalon } from '../src/shared/interruptores.js';
+import { DEFAULT_PARAMS, parseParams } from '../src/world/params.js';
 import { createApp } from '../src/server/app.js';
 import { Store } from '../src/server/store.js';
 import type { WorldView } from '../src/shared/types.js';
 import { anotarRitmoMotor, crearMotor } from '../src/world/motor/coordinador.js';
-import { createWorld } from '../src/world/index.js';
+import { createWorld, type World } from '../src/world/index.js';
 import { TICKS_PER_DAY } from '../src/world/mundo/tipos.js';
 import type { TelemetriaMotor } from '../src/world/motor/contratos.js';
 
@@ -154,6 +159,10 @@ test('MedidorRitmo: reloj no monótono, span 0, NaN/Infinity y reiniciar() nunca
   extremo.registrar(0); assert.ok(sano(extremo.registrar(Number.MIN_VALUE)));
   extremo.registrar(Number.MAX_VALUE); assert.ok(sano(extremo.hz()));
   assert.ok(sano(new MedidorRitmo({ maxPasos: 2 }).registrar(-5)));
+  // `maxPasos` fuera de rango cae al defecto en vez de reservar (o intentar reservar) una cola enorme.
+  for (const max of [Number.MAX_VALUE, MAX_PASOS_RITMO_TOPE + 1, 1, -3, Infinity])
+    assert.equal(new MedidorRitmo({ maxPasos: max }).maxPasos, MAX_PASOS_RITMO, `maxPasos ${max}`);
+  assert.equal(new MedidorRitmo({ maxPasos: MAX_PASOS_RITMO_TOPE }).maxPasos, MAX_PASOS_RITMO_TOPE);
   // reiniciar(): el primer paso tras una pausa no se divide por la pausa.
   m.reiniciar();
   assert.equal(m.hz(), 0);
@@ -211,50 +220,199 @@ test('createApp turbo: /health, runtime.tickHz, world.performance.tickHz y after
   assert.ok(app.runtime.tickHz < antes, `el guardado lento baja el ritmo en su tick (${antes.toFixed(2)} → ${app.runtime.tickHz.toFixed(2)})`);
 });
 
-test('createApp: un paso que no llega a confirmarse no cuenta en el ritmo; stepOnce sigue midiendo pasos consecutivos', { timeout: 60_000 }, async t => {
-  const dir = mkdtempSync(join(tmpdir(), 'v35-ritmo-hz-'));
-  const store = new Store(join(dir, 'world.sqlite'));
-  let reloj = 1000, fallar = false;
-  const guardar = store.save.bind(store);
-  store.save = ((...args: Parameters<typeof store.save>) => {
-    reloj += 100;
-    if (fallar) { fallar = false; throw new Error('fallo sintético de guardado'); }
-    return guardar(...args);
-  }) as typeof store.save;
-  const app = createApp({ store, password, origin: 'http://127.0.0.1:9', manual: true, tickMs: 100, seed: 42, monotonicNow: () => reloj,
-    onFatalExit: () => undefined });
-  t.after(async () => { await app.close(); store.close(); rmSync(dir, { recursive: true, force: true }); });
-  for (let n = 0; n < 10; n++) await app.stepOnce();
-  assert.equal(app.runtime.tickHz, 10, '10 pasos de 100 ms: 10 Hz');
-  const tick = app.world.tick;
-  fallar = true;
-  await app.stepOnce();
-  // El guardado del paso falló: el mundo queda en pausa protectora y el paso nunca se confirmó.
-  assert.equal(app.failed, true);
-  assert.ok(app.world.tick <= tick + 1);
-  assert.equal(app.runtime.tickHz, 10, 'el paso que no se confirmó no se anotó en el ritmo');
+test('MedidorRitmo.proyectar: es lo que daría registrar(), sin tocar la ventana', () => {
+  // Generador determinista: pasos de 1 ms a 15 s, con algún retroceso y alguna marca rota.
+  let semilla = 12345;
+  const azar = (): number => (semilla = (semilla * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+  for (const opciones of [{}, { maxPasos: 2 }, { maxPasos: 7, ventanaMs: 500 }]) {
+    const m = new MedidorRitmo(opciones);
+    let t = 1000;
+    assert.equal(m.proyectar(t), 0, 'sin marcas no afirma nada');
+    for (let i = 0; i < 2000; i++) {
+      const r = azar();
+      t = r < 0.01 ? t - 50 : r < 0.02 ? NaN : t + (r < 0.05 ? 15_000 * azar() : 1 + 150 * azar());
+      const ahora = t;
+      const antes = [m.hz(), m.cantidad];
+      const proyectado = m.proyectar(ahora);
+      assert.deepEqual([m.hz(), m.cantidad], antes, `paso ${i}: proyectar no muta`);
+      assert.equal(proyectado, m.registrar(ahora), `paso ${i}: proyectar(${ahora}) = registrar(${ahora})`);
+      assert.ok(sano(proyectado));
+      if (Number.isNaN(t)) t = 1000 + i * 200;
+    }
+  }
 });
 
-test('motor: hz sale de la media de la duración del paso, sin sesgo de Jensen, y es finito con el motor real', () => {
-  const t = { hz: 0, diasPorMinuto: 0 } as TelemetriaMotor;
-  let media = 0;
-  for (let i = 0; i < 2000; i++) media = anotarRitmoMotor(t, media, i % 2 ? 120 : 40);
-  assert.ok(Math.abs(t.hz - 12.5) < 12.5 * 0.02, `${t.hz} Hz ≈ 12,5 Hz (la media de 1000/ms daba ≈ 16,7)`);
-  assert.equal(t.diasPorMinuto, t.hz * 60 / TICKS_PER_DAY);
-  // Entradas rotas no rompen la media.
-  const previa = media;
-  for (const roto of [NaN, Infinity, -1]) assert.equal(anotarRitmoMotor(t, media, roto), previa);
-  assert.ok(Number.isFinite(t.hz) && t.hz > 0);
-  // Duración 0: acotada a 1 µs, nunca Infinity.
-  const cero = { hz: 0, diasPorMinuto: 0 } as TelemetriaMotor;
-  anotarRitmoMotor(cero, 0, 0);
-  assert.equal(cero.hz, 1e6);
-  // Motor real de un dueño.
-  const motor = crearMotor(createWorld(42), { hilos: 1, gpu: [], decisionGpu: 'siempre', verificar: false, semilla: 42 });
-  try {
-    for (let i = 0; i < 5; i++) motor.paso([]);
-    const tel = motor.telemetria();
-    assert.ok(Number.isFinite(tel.hz) && tel.hz > 0, `motor.hz = ${tel.hz}`);
-    assert.equal(tel.diasPorMinuto, tel.hz * 60 / TICKS_PER_DAY);
-  } finally { void motor.cerrar(); }
+test('createApp: un paso deshecho no cuenta en el ritmo; el siguiente confirmado mide sin él', { timeout: 60_000 }, async t => {
+  const store = new Store(':memory:');
+  let reloj = 1000;
+  const salidas: number[] = [];
+  // Sin clon por paso: un fallo a mitad de paso se deshace con el punto de restauración y el mundo sigue sin recargar.
+  const app = createApp({ store, password, origin: 'http://127.0.0.1:9', manual: true, tickMs: 100, seed: 51926,
+    params: parseParams('motor.clonPorPaso=false', DEFAULT_PARAMS), monotonicNow: () => reloj, onFatalExit: c => { salidas.push(c); } });
+  t.after(async () => { await app.close(); store.close(); });
+  const confirmados: number[] = [];
+  for (let n = 0; n < 10; n++) { reloj += 100; await app.stepOnce(); confirmados.push(reloj); }
+  assert.equal(app.runtime.tickHz, 10, '10 pasos consecutivos de 100 ms: 10 Hz');
+  const tick = app.world.tick;
+  // Intento fallido de 700 ms (no 100): `activate` pide el chunk archivado al anfitrión a mitad de paso.
+  mudar(app.world, 40, 40);
+  const leer = store.loadChunk.bind(store);
+  store.loadChunk = () => { throw new Error('fallo sintético a mitad de paso'); };
+  reloj += 700;
+  await app.stepOnce();
+  store.loadChunk = leer;
+  assert.equal(app.failed, false, 'el paso quedó deshecho y el mundo sigue');
+  assert.equal(app.world.tick, tick, 'el mundo no avanzó');
+  assert.equal(app.salud().recargas, 0, 'deshecho en memoria, sin recargar (no reinicia el ritmo)');
+  assert.equal(app.runtime.tickHz, 10, 'el intento no confirmado no publica nada nuevo');
+  // El siguiente paso confirmado: 10 intervalos en 1700 ms. Si el intento hubiera entrado, serían 11.
+  reloj += 100;
+  await app.stepOnce();
+  assert.equal(app.world.tick, tick + 1);
+  confirmados.push(reloj);
+  assert.equal(app.runtime.tickHz, referencia(confirmados));
+  assert.equal(app.runtime.tickHz, 10 * 1000 / 1700);
+  assert.notEqual(app.runtime.tickHz, referencia([...confirmados.slice(0, -1), reloj - 100, reloj]));
+  assert.deepEqual(salidas, []);
 });
+
+test('createApp: recargar, arrancar y cerrar ponen a cero el ritmo publicado', { timeout: 60_000 }, async t => {
+  const store = new Store(':memory:');
+  let reloj = 1000;
+  const salidas: number[] = [];
+  const app = createApp({ store, password, origin: 'http://127.0.0.1:9', manual: true, turbo: true, tape: false,
+    turboSaveIntervalMs: 0, seed: 51926, params: parseParams('', DEFAULT_PARAMS), monotonicNow: () => reloj,
+    onFatalExit: c => { salidas.push(c); } });
+  t.after(async () => { await app.close(); store.close(); });
+  for (let n = 0; n < 6; n++) { reloj += 100; await app.stepOnce(); }
+  assert.equal(app.runtime.tickHz, 10);
+  // Sin reserva (turbo, guardado en cada paso): el fallo recarga el último guardado. La recarga «tarda» un minuto.
+  mudar(app.world, 40, 40);
+  const leer = store.loadChunk.bind(store);
+  let armado = true;
+  store.loadChunk = (key, atTick) => { if (armado) { armado = false; reloj += 60_000; throw new Error('fallo sintético a mitad de paso'); } return leer(key, atTick); };
+  await app.stepOnce();
+  assert.equal(app.salud().recargas, 1, 'recargó desde el guardado');
+  assert.equal(app.runtime.tickHz, 0, 'runtime.tickHz no arrastra el Hz del mundo descartado');
+  assert.equal(app.salud().ticksPorSegundo, 0, '/health tampoco');
+  reloj += 100; await app.stepOnce();
+  assert.equal(app.runtime.tickHz, 0, 'el primer paso tras la recarga no afirma un ritmo');
+  reloj += 100; await app.stepOnce();
+  assert.equal(app.runtime.tickHz, 10, 'y el segundo no se divide por el minuto de la recarga');
+  // start(): de parado a en marcha, el ritmo empieza de cero.
+  app.start();
+  assert.equal(app.runtime.tickHz, 0, 'start() reinicia el ritmo');
+  await app.close();
+  assert.equal(app.runtime.tickHz, 0, 'close() deja el ritmo a cero');
+  assert.equal(app.salud().ticksPorSegundo, 0);
+  assert.deepEqual(salidas, []);
+});
+
+test('cinta binaria real: la serie del tick N graba el ritmo de N, no el de N−1, también con guardados lentos', { timeout: 120_000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'v35-ritmo-cinta-'));
+  const store = new Store(join(dir, 'mundo.sqlite'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let reloj = 1000;
+  /** Tiempo de pared que el paso `n` pasa antes del corte de su fotograma: crece estrictamente entre 190 y 320. */
+  const antesDelCorte = (n: number): number => n >= 190 && n <= 320 ? 50 + (n - 189) * 40 : 50;
+  const GUARDADO_LENTO_MS = 450;
+  const lentos: number[] = [];
+  // El guardado (tras el corte del fotograma, dentro del paso) cuesta 450 ms entre los ticks 180 y 320.
+  const guardar = store.guardarConEntradas.bind(store);
+  store.guardarConEntradas = ((...args: Parameters<typeof store.guardarConEntradas>) => {
+    const tick = (args[0] as { world: World }).world.tick;
+    if (tick >= 180 && tick <= 320) { reloj += GUARDADO_LENTO_MS; lentos.push(tick); }
+    return guardar(...args);
+  }) as typeof store.guardarConEntradas;
+  const app = createApp({ store, params: parseParams({ v23: escalon('fotograma'), persistencia: { cadaTicks: 20 } }), seed: 7,
+    origin: 'http://127.0.0.1', manual: true, tape: true, turbo: true, turboSaveIntervalMs: 0, password: 'fotograma-laboratorio',
+    monotonicNow: () => reloj });
+  const confirmados: number[] = [], publicados: number[] = [];
+  try {
+    for (let n = 1; n <= 420; n++) {
+      reloj += antesDelCorte(n);
+      await app.stepOnce();
+      assert.equal(app.world.tick, n);
+      confirmados.push(reloj); publicados.push(app.runtime.tickHz);
+      if (n % 5 === 0) await cederTurno();
+    }
+    await app.flushTape();
+  } finally { await app.close(); store.close(); }
+  assert.ok(lentos.includes(200) && lentos.includes(300), `guardados lentos en ${lentos.join(',')}`);
+  // El guardado lento de N se ve en el propio tick N del ritmo publicado.
+  for (const n of lentos) {
+    assert.equal(publicados[n - 1], referencia(confirmados.slice(0, n)), `runtime.tickHz del tick ${n}`);
+    assert.ok(publicados[n - 1]! < referencia([...confirmados.slice(0, n - 1), confirmados[n - 1]! - GUARDADO_LENTO_MS]),
+      `el guardado lento del tick ${n} baja el ritmo publicado en ese mismo tick`);
+  }
+  const db = new DatabaseSync(join(dir, 'cinta', INDICE_CINTA), { readOnly: true });
+  let filas: { t: number; hz: number }[];
+  try { filas = db.prepare('SELECT t, hz FROM serie ORDER BY epoca, t').all() as { t: number; hz: number }[]; }
+  finally { db.close(); }
+  const conRitmo = filas.filter(f => f.t > 0);
+  t.diagnostic(`serie: ${filas.map(f => `${f.t}:${f.hz.toFixed(3)}`).join(' ')}`);
+  assert.ok(conRitmo.some(f => f.t >= 200 && f.t <= 320), 'hay una fila de la serie en el tramo lento');
+  for (const { t: n, hz } of conRitmo) {
+    // Corte del fotograma N: tras el paso N−1 confirmado y lo que N lleva antes de cortar (su guardado va después).
+    const corte = confirmados[n - 2]! + antesDelCorte(n);
+    const esperado = referencia([...confirmados.slice(0, n - 1), corte]);
+    assert.ok(Math.abs(hz - esperado) < 1e-9, `fila ${n}: ${hz} = ${esperado}`);
+    if (n >= 191 && n <= 320) assert.notEqual(hz, publicados[n - 2], `fila ${n}: no hereda el Hz del tick ${n - 1}`);
+  }
+});
+
+test('motor real: hz = 1000 / EMA(ms del paso); cargar otro tick o época lo olvida; la misma época y tick lo conserva', t => {
+  // Reloj de `performance.now()` controlado: la primera lectura de cada paso (su inicio) devuelve `reloj`
+  // y todas las siguientes `reloj + dur`, así que el motor mide exactamente `dur` por paso.
+  let reloj = 0, dur = 0, armado = false;
+  t.mock.method(performance, 'now', () => {
+    if (armado) { armado = false; const inicio = reloj; reloj += dur; return inicio; }
+    return reloj;
+  });
+  const mundo = createWorld(42);
+  const motor = crearMotor(mundo, { hilos: 1, gpu: [], decisionGpu: 'siempre', verificar: false, semilla: 42 });
+  const paso = (ms: number): void => { dur = ms; armado = true; motor.paso([]); };
+  try {
+    const duraciones = Array.from({ length: 400 }, (_, i) => i % 2 ? 120 : 40);
+    let media = 0;
+    const ref = { hz: 0, diasPorMinuto: 0 } as TelemetriaMotor;
+    for (const ms of duraciones) { paso(ms); media = anotarRitmoMotor(ref, media, ms); }
+    const tel = motor.telemetria();
+    assert.equal(tel.hz, ref.hz, 'el motor real aplica la fórmula nueva');
+    assert.ok(Math.abs(tel.hz - 12.5) < 12.5 * 0.02, `${tel.hz} Hz ≈ 12,5 Hz`);
+    // La fórmula retirada (EMA de 1000/ms) daba ≈ 16,7 Hz con estas mismas duraciones.
+    let antigua = 0;
+    for (const ms of duraciones) antigua = antigua === 0 ? 1000 / ms : antigua + 0.05 * (1000 / ms - antigua);
+    assert.ok(antigua > 15 && tel.hz < 13, `antes ${antigua.toFixed(2)} Hz, ahora ${tel.hz.toFixed(2)} Hz`);
+    assert.equal(tel.diasPorMinuto, tel.hz * 60 / TICKS_PER_DAY);
+    assert.equal(tel.tick, 400);
+    // Adopción en vivo: misma época y mismo tick conservan la media.
+    motor.cargar({ world: mundo, materia: null }, 0);
+    assert.equal(motor.telemetria().hz, ref.hz);
+    // Otra época (u otro tick): el ritmo del mundo descartado se olvida.
+    const otro = createWorld(43);
+    motor.cargar({ world: otro, materia: null }, 1);
+    assert.deepEqual([motor.telemetria().hz, motor.telemetria().diasPorMinuto, motor.telemetria().tick], [0, 0, otro.tick]);
+    paso(200);
+    assert.equal(motor.telemetria().hz, 5, 'el primer paso tras cargar siembra la media: 1000 / 200 ms');
+    // Mismo tick y otra época también olvida.
+    motor.cargar({ world: otro, materia: null }, 2);
+    assert.equal(motor.telemetria().hz, 0);
+  } finally { void motor.cerrar(); }
+  // Acumulador corrupto: no queda envenenado.
+  for (const roto of [NaN, Infinity, -Infinity, -5, 0]) {
+    const tel = { hz: 0, diasPorMinuto: 0 } as TelemetriaMotor;
+    assert.equal(anotarRitmoMotor(tel, roto, 80), 80, `acumulador ${roto}`);
+    assert.equal(tel.hz, 12.5);
+  }
+  const tel = { hz: 0, diasPorMinuto: 0 } as TelemetriaMotor;
+  assert.equal(anotarRitmoMotor(tel, NaN, NaN), 0);
+  assert.equal(tel.hz, 0);
+  assert.equal(anotarRitmoMotor(tel, 80, -1), 80, 'una duración rota no mueve una media sana');
+  assert.equal(tel.hz, 12.5);
+});
+
+/** Lleva a todos los habitantes a un chunk vecino: el paso siguiente pide terreno archivado al anfitrión. */
+function mudar(world: World, dx: number, dy: number): void {
+  for (const person of world.people) { person.x += dx; person.y += dy; person.target = { x: person.x, y: person.y }; }
+}

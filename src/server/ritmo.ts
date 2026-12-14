@@ -16,7 +16,7 @@
  */
 
 export interface OpcionesMedidorRitmo {
-  /** Marcas que guarda como mucho (≥ 2). Por defecto 240. */
+  /** Marcas que guarda como mucho (2 … `MAX_PASOS_RITMO_TOPE`). Por defecto 240; fuera de rango, el defecto. */
   maxPasos?: number;
   /** Horizonte temporal de la ventana, en ms (> 0). Por defecto 10 000. */
   ventanaMs?: number;
@@ -24,6 +24,15 @@ export interface OpcionesMedidorRitmo {
 
 export const MAX_PASOS_RITMO = 240;
 export const VENTANA_RITMO_MS = 10_000;
+/** Tope de `maxPasos`: la cola es un `Float64Array` reservado de una vez (512 KiB como mucho). */
+export const MAX_PASOS_RITMO_TOPE = 65_536;
+
+/** Ritmo de una ventana de `cantidad` marcas que abarca `span` ms; 0 si no hay intervalo o no es finito. */
+function ritmoDe(cantidad: number, span: number): number {
+  if (cantidad < 2 || !(span > 0)) return 0;
+  const hz = (cantidad - 1) * 1000 / span;
+  return Number.isFinite(hz) && hz > 0 ? hz : 0;
+}
 
 export class MedidorRitmo {
   readonly maxPasos: number;
@@ -35,7 +44,7 @@ export class MedidorRitmo {
 
   constructor(opciones: OpcionesMedidorRitmo = {}) {
     const max = opciones.maxPasos;
-    this.maxPasos = typeof max === 'number' && Number.isFinite(max) && max >= 2 ? Math.floor(max) : MAX_PASOS_RITMO;
+    this.maxPasos = typeof max === 'number' && Number.isFinite(max) && max >= 2 && max <= MAX_PASOS_RITMO_TOPE ? Math.floor(max) : MAX_PASOS_RITMO;
     const ventana = opciones.ventanaMs;
     this.ventanaMs = typeof ventana === 'number' && Number.isFinite(ventana) && ventana > 0 ? ventana : VENTANA_RITMO_MS;
     this.#marcas = new Float64Array(this.maxPasos);
@@ -65,10 +74,21 @@ export class MedidorRitmo {
   /** Pasos por segundo de pared en la ventana: `(n − 1) · 1000 / (última − primera)`, o 0 sin intervalo. */
   hz(): number {
     if (this.#cantidad < 2) return 0;
-    const span = this.#marca(this.#cantidad - 1) - this.#marca(0);
-    if (!(span > 0)) return 0;
-    const hz = (this.#cantidad - 1) * 1000 / span;
-    return Number.isFinite(hz) && hz > 0 ? hz : 0;
+    return ritmoDe(this.#cantidad, this.#marca(this.#cantidad - 1) - this.#marca(0));
+  }
+
+  /**
+   * Lo que devolvería `registrar(ahoraMs)`, sin anotar nada: para quien necesita el ritmo de un paso que aún
+   * no se confirmó (el fotograma de cinta que se corta dentro del paso). Puro: no toca la ventana.
+   */
+  proyectar(ahoraMs: number): number {
+    if (!Number.isFinite(ahoraMs)) return this.hz();
+    const n = this.#cantidad;
+    if (n === 0 || ahoraMs < this.#marca(n - 1)) return 0; // `registrar` reiniciaría: una sola marca.
+    let primera = n === this.maxPasos ? 1 : 0;
+    let cantidad = n - primera + 1;
+    while (cantidad > 2 && ahoraMs - this.#marca(primera) > this.ventanaMs) { primera++; cantidad--; }
+    return ritmoDe(cantidad, ahoraMs - this.#marca(primera));
   }
 
   /** Olvida todas las marcas: tras una pausa o una recarga, el primer paso nuevo no se divide por la pausa. */

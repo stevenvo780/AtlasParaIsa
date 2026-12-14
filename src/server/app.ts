@@ -1064,6 +1064,12 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
    * antigua EMA sobre `1000 / dt`. Es el mismo valor para `runtime.tickHz` (`/health`) y para la cinta (`simHz`). */
   const ritmo = new MedidorRitmo();
   let simHz = 0;
+  /** Olvida el ritmo (recarga, arranque, cierre): ni `/health`, ni `runtime`, ni la época nueva de la cinta
+   * arrastran el Hz del mundo descartado, y el primer paso nuevo no se divide por la pausa. */
+  function reiniciarRitmo(): void {
+    ritmo.reiniciar(); simHz = 0;
+    if (!gateway) runtime.tickHz = 0;
+  }
   let ultimaDifusionTurbo = -Infinity;
   function hitoCinta(suceso: ChronicleEvent): Hito {
     const importancia = Number(['birth', 'death', 'community', 'settlement', 'discovery', 'invention'].includes(suceso.kind));
@@ -1101,7 +1107,10 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     ultimoPuntoSerie = -1;
     if (binario && motor) {
       try {
-        motor.enlazar(grabador.descriptor!, fuenteFotograma(muestra, epoca, instanceId!, runtime, () => simHz, leerEventoGrabado));
+        // El fotograma del tick N se corta dentro de `motor.paso()`, antes de que el paso se confirme: graba el ritmo
+        // que daría confirmarlo ahora, no el del tick N−1. (Lo que N tarde después del corte, p. ej. su guardado,
+        // entra en el fotograma siguiente.)
+        motor.enlazar(grabador.descriptor!, fuenteFotograma(muestra, epoca, instanceId!, runtime, () => ritmo.proyectar(monotonicNow()), leerEventoGrabado));
       }
       catch (error) { grabador.fallar(error); throw error; }
       return;
@@ -2057,6 +2066,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     world.events = world.events.slice(-120);
     if (!ley(world, 'guardadoCompleto')) cambiosPendientes.push(captureReplayChange(world, ['events']));
     const nuevaEpoca = Math.max(epoca + 1, cargado.epoca ?? 0);
+    // Antes de que el motor y la cinta abran la época nueva: no heredan el Hz del mundo descartado.
+    reiniciarRitmo();
     if (basePesosCorte) persistidor?.revocarBasePesos();
     try { motor?.cargar({ world, materia: cargado.materia }, nuevaEpoca); }
     catch (error) {
@@ -2069,8 +2080,6 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     ultimoCorteSinSolape = Math.min(ultimoCorteSinSolape, tickMotor);
     ultimoGuardadoEn = cargado.savedAt; ultimoGuardadoMsSalud = undefined;
     recargas++; aMedioPaso = false;
-    // El primer paso tras la recarga no se divide por el tiempo que costó recargar.
-    ritmo.reiniciar();
     renovarReserva();
     console.warn(`El paso falló (${motivo}); el mundo se recargó desde su último guardado (paso ${world.tick}, recarga ${recargas}) y sigue.`);
     return true;
@@ -2486,7 +2495,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     get susurrosEnUltimoPaso() { return susurrosEnUltimoPaso; },
     get respaldo() { return respaldo; },
     /** Arranca el bucle de pasos cuando `createApp` se creó con `manual: true` (p. ej. tras la autoprueba GPU). */
-    start() { if (!gateway && !stopped && !timer && !bucleTurbo) { bucleActivo = true; ritmo.reiniciar(); next = monotonicNow() + tickMs; citar(Math.max(0, next - monotonicNow())); } },
+    start() { if (!gateway && !stopped && !timer && !bucleTurbo) { bucleActivo = true; reiniciarRitmo(); next = monotonicNow() + tickMs; citar(Math.max(0, next - monotonicNow())); } },
     get world() { return world; }, get failed() { return failed; },
     /** Por qué el mundo quedó en pausa (guardado rechazado), con el mensaje completo del validador. */
     get motivoPausa() { return motivoPausa; },
@@ -2508,7 +2517,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     close() {
       if (cierre) return cierre;
       stopped = true; if (timer) clearTimeout(timer); if (inmediato) clearImmediate(inmediato); clearInterval(heartbeat); clearInterval(latido); clearInterval(cabezaCinta);
-      ritmo.reiniciar();
+      reiniciarRitmo();
       for (const item of pending.values()) { item.promise.catch(() => undefined); item.reject(new HttpError(503, 'El servicio se está cerrando.')); }
       pending.clear();
       rejectWhispers(new HttpError(503, 'El servicio se está cerrando.'));

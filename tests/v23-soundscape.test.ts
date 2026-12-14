@@ -6,6 +6,7 @@ import {
   LIMITER_MAKEUP_DB, estimateMixRms, masterGainFor, mixTargets, noiseSamples, type AcousticScene, type BedName,
 } from '../src/client/soundscape.js';
 import { SOUND_MUTED_KEY, armFirstGesture, loadSoundMuted, saveSoundMuted } from '../src/client/sound-preference.js';
+import { readFileSync } from 'node:fs';
 
 function makeTile(x: number, y: number, overrides: Partial<Tile> = {}): Tile {
   return { x, y, terrain: 'meadow', biome: 'grassland', moisture: 0.5, vegetation: 0.6, food: 0.5, ...overrides };
@@ -24,15 +25,19 @@ function makeWorld(overrides: Partial<WorldView> = {}): WorldView {
 const grid = (size: number, f: (x: number, y: number) => Partial<Tile> = () => ({})): Tile[] =>
   Array.from({ length: size * size }, (_, i) => makeTile(i % size, Math.floor(i / size), f(i % size, Math.floor(i / size))));
 
-interface MockOptions { compressor?: boolean; held?: boolean }
+interface MockOptions { compressor?: boolean; held?: boolean; noOscillator?: boolean; rejectResume?: boolean; failFilter?: boolean }
 
 /** Web Audio stand-in that records what the engine builds: oscillators, connections, parameter values, context state. */
 function mockAudioContext(opts: MockOptions = {}) {
   let oscCount = 0;
+  let bufferSourceCount = 0;
+  let suspendCalls = 0;
   let closed = false;
   let suspended = false;
   let allowed = !opts.held;
+  const pendingResumes: (() => void)[] = [];
   const oscillators: { type: string; frequency: { value: number } }[] = [];
+  const scheduled: { stopped: number; disconnected: number }[] = [];
   const connections: [unknown, unknown][] = [];
   const params = new Set<unknown>();
   const param = (value = 0) => {
@@ -46,7 +51,16 @@ function mockAudioContext(opts: MockOptions = {}) {
     params.add(p);
     return p;
   };
-  const node = () => { const n = { connect(target: unknown) { connections.push([n, target]); }, disconnect() {} }; return n; };
+  const node = () => ({ disconnect() {} });
+  const scheduledNode = (extra: Record<string, unknown>) => {
+    const n = { ...extra, stopped: 0, disconnected: 0, start() {}, stop() { n.stopped++; }, disconnect() { n.disconnected++; } };
+    scheduled.push(n);
+    return n;
+  };
+  const run = () => {
+    suspended = false;
+    if (ctx.state !== undefined && ctx.state !== 'running') { ctx.state = 'running'; (ctx.onstatechange as (() => void) | null)?.(); }
+  };
   const ctx: Record<string, unknown> = {
     currentTime: 1,
     sampleRate: 24000,
@@ -54,29 +68,34 @@ function mockAudioContext(opts: MockOptions = {}) {
     onstatechange: null as null | (() => void),
     destination: node(),
     resume() {
-      if (!allowed) return new Promise<void>(() => {}); // autoplay policy: held until a gesture
-      suspended = false;
-      if (ctx.state !== undefined && ctx.state !== 'running') { ctx.state = 'running'; (ctx.onstatechange as (() => void) | null)?.(); }
+      if (opts.rejectResume) return Promise.reject(new Error('NotAllowedError'));
+      if (!allowed) return new Promise<void>(resolve => { pendingResumes.push(() => { run(); resolve(); }); }); // held until a gesture
+      run();
       return Promise.resolve();
     },
-    async suspend() { suspended = true; },
+    async suspend() { suspendCalls++; suspended = true; if (ctx.state !== undefined) ctx.state = 'suspended'; },
     async close() { closed = true; },
     createGain: () => ({ ...node(), gain: param(1) }),
-    createBiquadFilter: () => ({ ...node(), type: 'lowpass', frequency: param(350), Q: param(1) }),
+    createBiquadFilter: () => {
+      if (opts.failFilter) throw new Error('filter unavailable');
+      return { ...node(), type: 'lowpass', frequency: param(350), Q: param(1) };
+    },
     createStereoPanner: () => ({ ...node(), pan: param() }),
     createBuffer: (_ch: number, len: number) => ({ getChannelData: () => new Float32Array(len) }),
-    createBufferSource: () => ({ ...node(), buffer: null, loop: false, start() {}, stop() {} }),
+    createBufferSource: () => { bufferSourceCount++; return scheduledNode({ buffer: null, loop: false }); },
     createOscillator: () => {
       oscCount++;
-      const osc = { ...node(), type: 'sine', frequency: param(440), start() {}, stop() {} };
+      const osc = scheduledNode({ type: 'sine', frequency: param(440) }) as unknown as { type: string; frequency: { value: number } };
       oscillators.push(osc);
       return osc;
     },
   };
-  // Re-bind connect so `this`-less spreads still record the real node object.
+  if (opts.noOscillator) delete ctx.createOscillator;
+  // Every created node records its connections on the real object.
   for (const key of ['createGain', 'createBiquadFilter', 'createStereoPanner', 'createBufferSource', 'createOscillator'] as const) {
-    const make = ctx[key] as () => Record<string, unknown>;
-    ctx[key] = (...args: unknown[]) => { const n = (make as (...a: unknown[]) => Record<string, unknown>)(...args); n.connect = (target: unknown) => { connections.push([n, target]); }; return n; };
+    const make = ctx[key] as ((...a: unknown[]) => Record<string, unknown>) | undefined;
+    if (!make) continue;
+    ctx[key] = (...args: unknown[]) => { const n = make(...args); n.connect = (target: unknown) => { connections.push([n, target]); }; return n; };
   }
   if (opts.compressor) {
     ctx.createDynamicsCompressor = () => {
@@ -89,10 +108,12 @@ function mockAudioContext(opts: MockOptions = {}) {
     ctx: ctx as unknown as AudioContext,
     raw: ctx,
     oscillators,
+    scheduled,
     connections,
     params,
-    allow() { allowed = true; },
-    stats: () => ({ oscCount, closed, suspended }),
+    /** The first real gesture: held resumes complete and later ones run at once. */
+    allow() { allowed = true; for (const resolve of pendingResumes.splice(0)) resolve(); },
+    stats: () => ({ oscCount, bufferSourceCount, suspendCalls, closed, suspended, state: ctx.state as string | undefined }),
   };
 }
 
@@ -442,4 +463,198 @@ test('first gesture: capture listeners retry until the audio runs, ignore non-ac
   assert.equal(seen.length, 2);
   disarm(); disarm(); // idempotent
   sound.stop();
+});
+
+// ───────────────────────────── Cross-review fixes (Codex GPT-6.2-Sol on 4adec121) ─────────────────────────────
+
+const busyWorld = (): WorldView => makeWorld({
+  tiles: grid(20, x => (x < 6 ? { terrain: 'water', biome: 'ocean' } : { biome: 'forest', wood: 4 })),
+  people: [{ id: 'b', name: 'B', role: 'neighbor', x: 10, y: 10, color: '#fff', action: 'build', reason: '', energy: 1, hunger: 0, fatigue: 0, need: '', recentMemory: null }],
+  structures: [{ id: 'h', x: 11, y: 10, blueprintId: 'bp', name: 'Hogar', components: ['hearth'], condition: 1, water: 0, food: 0, uses: 1, builtAt: 1, builderId: 'b',
+    synergy: { sharedEdges: 0, heated: true, irrigated: false, workshopBonus: 0, kilnTier: 1 } }],
+});
+const busyCam = { x: 0, y: 0, width: 20, height: 20, zoom: 30 };
+
+test('#1 a suspended context queues nothing: 60 s of updates schedule 0 one-shots, and resuming plays no burst', async () => {
+  const mock = mockAudioContext({ held: true });
+  const sound = new SpatialSoundscape({ createContext: () => mock.ctx, volume: 0.6, resumeWaitMs: 5 });
+  assert.equal(await sound.start(), true);
+  assert.equal(sound.running, false);
+  const before = mock.stats();
+  const world = busyWorld();
+  for (let now = 0; now <= 60_000; now += 100) sound.update(world, busyCam, now);
+  const scene = sound.scene!;
+  assert.ok(scene.events.length > 0 && scene.birds > 0.08 && scene.water > 0.22 && scene.hearth > 0.15, 'a scene that would otherwise play every one-shot');
+  assert.equal(mock.stats().oscCount, before.oscCount, 'no oscillator queued on the frozen clock');
+  assert.equal(mock.stats().bufferSourceCount, before.bufferSourceCount, 'no noise burst queued');
+  assert.equal(sound.foleyCount + sound.ambientCount + sound.pendingOneShots, 0);
+
+  mock.allow();
+  assert.equal(await sound.resume(), true);
+  assert.equal(mock.stats().oscCount, before.oscCount, 'resuming releases no backlog');
+  sound.update(world, busyCam, 60_200);
+  assert.equal(sound.foleyCount, 1, 'once running, foley starts again at its normal pace (one, not a burst)');
+  sound.stop();
+
+  // Volume 0 on a running context: beds follow but nothing is scheduled.
+  const quiet = mockAudioContext();
+  const mutedByVolume = new SpatialSoundscape({ createContext: () => quiet.ctx, volume: 0 });
+  await mutedByVolume.start();
+  const base = quiet.stats().oscCount;
+  for (let now = 0; now <= 10_000; now += 250) mutedByVolume.update(world, busyCam, now);
+  assert.equal(quiet.stats().oscCount, base);
+  assert.equal(mutedByVolume.foleyCount + mutedByVolume.ambientCount, 0);
+  mutedByVolume.stop();
+});
+
+test('#2 the unlock listener leaves the sound button alone; its click resumes a held context before the busy guard', () => {
+  const target = new EventTarget();
+  const seen: string[] = [];
+  const disarm = armFirstGesture(target, event => { seen.push(event.type); return false; }, { skip: event => (event as Event & { onButton?: boolean }).onButton === true });
+  target.dispatchEvent(Object.assign(new Event('pointerdown'), { onButton: true })); // long first press on «Sonido»
+  target.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Enter', onButton: true }));
+  target.dispatchEvent(Object.assign(new Event('click'), { onButton: true }));
+  assert.deepEqual(seen, [], 'gestures on the button are decided by its own click handler');
+  target.dispatchEvent(new Event('pointerup'));
+  assert.deepEqual(seen, ['pointerup'], 'still armed for the rest of the page');
+  disarm();
+
+  const game = readFileSync(new URL('../src/client/game.ts', import.meta.url), 'utf8');
+  const handler = game.match(/el\('sound-toggle'\)\.addEventListener\('click', async \(\) => \{[\s\S]*?\n {2}\}\);/)![0];
+  const resumeAt = handler.indexOf('soundscape.resume()'), busyAt = handler.indexOf('if (soundBusy) return;');
+  assert.ok(resumeAt > 0 && busyAt > resumeAt, 'a held context is resumed inside the click, before the soundBusy guard');
+  assert.match(handler, /soundscape\.active && !soundscape\.running\) \{ void soundscape\.resume\(\)\.then\(alCambiarSonido\); return; \}/, 'that click never mutes');
+  assert.doesNotMatch(game, /soundUnlockedByButtonAt/, 'no time-window suppression left to swallow a later Enter');
+  assert.match(game, /skip: event => !!\(event\.target as Element \| null\)\?\.closest\?\.\('#sound-toggle'\)/);
+});
+
+test('#3 without createOscillator the noise beds and noise foley survive; a rejected resume() never goes unhandled', async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+  process.on('unhandledRejection', onUnhandled);
+  try {
+    const plain = mockAudioContext({ noOscillator: true });
+    const sound = new SpatialSoundscape({ createContext: () => plain.ctx, volume: 0.6 });
+    assert.equal(await sound.start(), true, 'build() does not abort');
+    assert.ok(plain.stats().bufferSourceCount >= 8, `noise beds kept (${plain.stats().bufferSourceCount} loops)`);
+    const world = busyWorld();
+    for (let now = 0; now <= 5_000; now += 250) sound.update(world, busyCam, now);
+    assert.ok(sound.foleyCount > 0 && sound.pendingOneShots > 0, 'wood/stone knocks still play as noise bursts');
+    sound.stop();
+
+    // resume() refused while build() fails half-way: start() reports false, closes the context, nothing unhandled.
+    const broken = mockAudioContext({ rejectResume: true, failFilter: true });
+    const failing = new SpatialSoundscape({ createContext: () => broken.ctx });
+    assert.equal(await failing.start(), false);
+    assert.equal(failing.active, false);
+    assert.equal(broken.stats().closed, true);
+    // resume() refused with a healthy graph: start() still succeeds, the context just stays suspended.
+    const refused = mockAudioContext({ rejectResume: true });
+    const held = new SpatialSoundscape({ createContext: () => refused.ctx, resumeWaitMs: 5 });
+    assert.equal(await held.start(), true);
+    assert.equal(await held.resume(), true, 'a context without `state` counts as running');
+    held.setMuted(true); held.setMuted(false); held.setHidden(true); held.setHidden(false);
+    held.stop();
+    await new Promise(resolve => setTimeout(resolve, 20));
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
+  assert.deepEqual(unhandled, []);
+});
+
+test('#4 summarized tape levels: densities count even with notable bodies, by the share of each chunk inside the view', () => {
+  const notable = { id: 'n', name: 'N', role: 'neighbor', x: 20, y: 8, color: '#fff', action: 'rest', reason: '', energy: 1, hunger: 0, fatigue: 0, need: '', recentMemory: null } as const;
+  // View x ∈ [12, 28), y ∈ [0, 16): chunk (0,0) = x 0–16 overlaps 4 columns (¼), chunk (1,0) = x 16–32 overlaps 12 (¾);
+  // chunk (2,0) = x 32–48 is out. Old rule: only centres inside counted, and only when no body was visible.
+  const cam = { x: 12, y: 0, width: 16, height: 16, zoom: 36 };
+  const densidades = [{ chunkX: 0, chunkY: 0, personas: 40 }, { chunkX: 1, chunkY: 0, personas: 8 }, { chunkX: 2, chunkY: 0, personas: 500 }];
+  const withDensity = analyzeSoundscape(makeWorld({ people: [notable], densidades }), cam);
+  const expected = (40 * 0.25 + 8 * 0.75) / 14; // 16 people heard, zoomFactor 1
+  assert.ok(Math.abs(withDensity.settlement - Math.min(1, expected)) < 1e-9, `settlement ${withDensity.settlement} = ${Math.min(1, expected)}`);
+  const bodiesOnly = analyzeSoundscape(makeWorld({ people: [notable] }), cam);
+  assert.ok(Math.abs(bodiesOnly.settlement - 1 / 14) < 1e-9, 'without densities the visible bodies are the census');
+  const partial = analyzeSoundscape(makeWorld({ densidades: [{ chunkX: 0, chunkY: 0, personas: 14 }] }), cam);
+  assert.ok(Math.abs(partial.settlement - 0.25) < 1e-9, 'a chunk whose centre is outside still counts by its overlap');
+  const bad = analyzeSoundscape(makeWorld({ densidades: [{ chunkX: NaN, chunkY: 0, personas: 99 }, { chunkX: 1, chunkY: 0, personas: Infinity }, { chunkX: 1, chunkY: 0, personas: -5 }] }), cam);
+  assert.equal(bad.settlement, 0, 'non-finite or negative densities are ignored');
+});
+
+test('#5 start()/resume() check the context identity and re-suspend if muted or hidden while resume() resolved', async () => {
+  const mock = mockAudioContext({ held: true });
+  const sound = new SpatialSoundscape({ createContext: () => mock.ctx, resumeWaitMs: 1_000 });
+  const starting = sound.start();
+  sound.setMuted(true); // the visitor silences it while the held resume() is still pending
+  const suspendsBefore = mock.stats().suspendCalls;
+  mock.allow(); // the late resume completes and the context runs...
+  assert.equal(await starting, true);
+  assert.ok(mock.stats().suspendCalls > suspendsBefore, '...and is suspended again at once');
+  assert.equal(mock.stats().state, 'suspended');
+  sound.setMuted(false);
+  sound.setHidden(true);
+  assert.equal(await sound.resume(), false, 'hidden: resume() does not report sound');
+  sound.stop();
+
+  // Identity: a context replaced (stop + new start) while the first resume() was pending is never reported as started.
+  const first = mockAudioContext({ held: true }), second = mockAudioContext();
+  let n = 0;
+  const swap = new SpatialSoundscape({ createContext: () => (n++ === 0 ? first.ctx : second.ctx), resumeWaitMs: 1_000 });
+  const pending = swap.start();
+  swap.stop();
+  assert.equal(await swap.start(), true, 'the new context starts');
+  assert.equal(await pending, false, 'the old start() reports false');
+  first.allow();
+  assert.equal(swap.running, true);
+  swap.stop();
+});
+
+test('#6 stop() settles pending resume waits at once and stops/disconnects every one-shot still scheduled', async () => {
+  const mock = mockAudioContext({ held: true });
+  const sound = new SpatialSoundscape({ createContext: () => mock.ctx, resumeWaitMs: 60_000 });
+  const pending = sound.start();
+  const t0 = Date.now();
+  sound.stop();
+  assert.equal(await pending, false);
+  assert.ok(Date.now() - t0 < 500, 'no 60 s timer left behind');
+
+  const live = mockAudioContext();
+  const busy = new SpatialSoundscape({ createContext: () => live.ctx, volume: 0.6 });
+  await busy.start();
+  const loops = live.scheduled.length;
+  const world = busyWorld();
+  for (let now = 0; now <= 8_000; now += 200) busy.update(world, busyCam, now);
+  const shots = live.scheduled.slice(loops);
+  assert.ok(shots.length > 0 && busy.pendingOneShots > 0, `one-shots in flight (${busy.pendingOneShots})`);
+  busy.stop();
+  assert.equal(busy.pendingOneShots, 0);
+  assert.ok(shots.every(n => n.stopped >= 1 && n.disconnected >= 1), 'every one-shot stopped and disconnected');
+  assert.ok(live.scheduled.slice(0, loops).every(n => n.stopped >= 1), 'beds and LFOs stopped too');
+
+  // A one-shot that ends by itself releases its nodes.
+  const self = mockAudioContext();
+  const ends = new SpatialSoundscape({ createContext: () => self.ctx, volume: 0.6 });
+  await ends.start();
+  ends.update(world, busyCam, 1_000);
+  const pendingNow = ends.pendingOneShots;
+  assert.ok(pendingNow > 0);
+  for (const n of self.scheduled) (n as { onended?: () => void }).onended?.();
+  assert.equal(ends.pendingOneShots, 0, 'onended disconnects and forgets them');
+  ends.stop();
+});
+
+test('#7 non-finite tile, structure and animal magnitudes never invent water, wind, birds, hearths or tame fauna', () => {
+  const cam = { x: 0, y: 0, width: 20, height: 20, zoom: 24 };
+  const plain = analyzeSoundscape(makeWorld({ tiles: grid(20, () => ({ vegetation: 0.1 })) }), cam);
+  const poisoned = analyzeSoundscape(makeWorld({
+    tiles: grid(20, () => ({ vegetation: Infinity, drinkingWater: Infinity, wood: Infinity } as Partial<Tile>)),
+    structures: [{ id: 's', x: 10, y: 10, blueprintId: 'b', name: 'S', components: [], condition: 1, water: 0, food: 0, uses: 0, builtAt: 0, builderId: 'x',
+      synergy: { sharedEdges: 0, heated: false, irrigated: false, workshopBonus: 0, kilnTier: Infinity as never } }],
+    animals: [{ id: 'a', species: 'deer', x: 10, y: 10, habituation: Infinity, action: 'rest' } as never],
+  }), cam);
+  assert.equal(poisoned.water, plain.water, 'Infinity drinkingWater is not a spring');
+  assert.equal(poisoned.wind, plain.wind, 'Infinity wood is not a forest');
+  assert.equal(poisoned.birds, plain.birds, 'Infinity vegetation is not green land');
+  assert.equal(poisoned.hearth, 0, 'Infinity kilnTier is not a kiln');
+  assert.equal(poisoned.events.length, 0, 'Infinity habituation is not a tame animal');
+  const nan = analyzeSoundscape(makeWorld({ tiles: grid(20, () => ({ vegetation: NaN, drinkingWater: NaN, wood: NaN } as Partial<Tile>)) }), cam);
+  assert.equal(nan.water, plain.water); assert.equal(nan.wind, plain.wind); assert.equal(nan.birds, plain.birds);
 });

@@ -26,10 +26,15 @@ export const UNLOCK_EVENTS = ['pointerdown', 'pointerup', 'touchend', 'click', '
 
 /**
  * Listens (capture, passive: it never blocks or alters the gesture) for the first real gestures on `target` and
- * calls `attempt` on each one until it returns `true` (audio running, or nothing left to unlock). Returns the
- * function that stops listening; it is idempotent.
+ * calls `attempt` on each one until it returns `true` (audio running, or nothing left to unlock). Gestures for which
+ * `skip` answers `true` are left alone (e.g. the sound button, whose own click decides). Returns the function that
+ * stops listening; it is idempotent.
  */
-export function armFirstGesture(target: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>, attempt: (event: Event) => boolean): () => void {
+export function armFirstGesture(
+  target: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>,
+  attempt: (event: Event) => boolean,
+  options: { skip?: (event: Event) => boolean } = {},
+): () => void {
   let armed = true;
   const disarm = (): void => {
     if (!armed) return;
@@ -40,6 +45,7 @@ export function armFirstGesture(target: Pick<EventTarget, 'addEventListener' | '
     if (!armed) return;
     // Escape and lone modifiers do not activate the page: keep listening for a real key.
     if (event.type === 'keydown' && /^(Escape|Shift|Control|Alt|Meta|CapsLock|Tab)$/.test((event as KeyboardEvent).key ?? '')) return;
+    try { if (options.skip?.(event)) return; } catch { /* a failing filter does not block the unlock */ }
     let done = false;
     try { done = attempt(event); } catch { done = false; }
     if (done) disarm();

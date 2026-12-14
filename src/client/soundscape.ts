@@ -46,6 +46,8 @@ export interface AcousticScene {
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const clamp01 = (v: number): number => (Number.isFinite(v) ? clamp(v, 0, 1) : 0);
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+/** A magnitude read from the wire: non-finite (NaN, ±Infinity) counts as absent, never as «a lot» (Principle VI). */
+const magnitude = (v: unknown): number => (finite(v) ? v : 0);
 
 function resolveCamera(world: WorldView, camera?: SoundCamera): { cx: number; cy: number; halfW: number; halfH: number; zoom: number } {
   const validCam = camera && [camera.x, camera.y, camera.width, camera.height].every(Number.isFinite) && camera.width > 0 && camera.height > 0;
@@ -59,7 +61,7 @@ function resolveCamera(world: WorldView, camera?: SoundCamera): { cx: number; cy
 
 /** Pure deterministic acoustic analyzer over the visible camera frame (safe in Node & Browser).
  * Tolerates live views, tape (DVR) frames and summarized tape levels: every list may be missing, and a
- * summarized level without people still hears its settlements through `densidades`. */
+ * summarized level hears its settlements through `densidades`, weighted by how much of each chunk is in view. */
 export function analyzeSoundscape(world: WorldView, camera?: SoundCamera): AcousticScene {
   const cam = resolveCamera(world, camera);
   const zoomFactor = clamp01((cam.zoom - 6) / 30); // 0 = far high-altitude, 1 = close ground level
@@ -82,11 +84,11 @@ export function analyzeSoundscape(world: WorldView, camera?: SoundCamera): Acous
     const w = 0.25 + prox * 0.75;
     tileWeightSum += w;
     if (t.terrain === 'water') waterScore += w * 1.15;
-    else if (t.feature === 'spring' || t.feature === 'pool' || (t.drinkingWater ?? 0) > 0.15) waterScore += w * 0.65;
-    if (t.biome === 'forest' || t.biome === 'mountain' || t.biome === 'desert' || (t.wood ?? 0) > 1) {
+    else if (t.feature === 'spring' || t.feature === 'pool' || magnitude(t.drinkingWater) > 0.15) waterScore += w * 0.65;
+    if (t.biome === 'forest' || t.biome === 'mountain' || t.biome === 'desert' || magnitude(t.wood) > 1) {
       forestWindScore += w * (t.biome === 'mountain' ? 1.2 : 0.85);
     }
-    if (t.terrain !== 'water' && (t.vegetation ?? 0) > 0.35) greenScore += w * (t.biome === 'forest' ? 1 : 0.6);
+    if (t.terrain !== 'water' && magnitude(t.vegetation) > 0.35) greenScore += w * (t.biome === 'forest' ? 1 : 0.6);
   }
 
   const invTiles = tileWeightSum > 0 ? 1 / tileWeightSum : 0;
@@ -108,8 +110,9 @@ export function analyzeSoundscape(world: WorldView, camera?: SoundCamera): Acous
     if (Math.abs(dx) > 1.2 || Math.abs(dy) > 1.2) continue;
     const prox = clamp01(1 - Math.hypot(dx, dy) * 0.85);
     const hasHearth = s.components?.includes('hearth') || s.synergy?.heated;
-    const kilnBoost = (s.synergy?.kilnTier ?? 0) >= 2 ? 1.6 : (s.synergy?.kilnTier ?? 0) === 1 ? 1.15 : 1;
-    if (hasHearth || (s.synergy?.kilnTier ?? 0) > 0) hearthScore += prox * 0.42 * kilnBoost;
+    const kilnTier = magnitude(s.synergy?.kilnTier);
+    const kilnBoost = kilnTier >= 2 ? 1.6 : kilnTier >= 1 ? 1.15 : 1;
+    if (hasHearth || kilnTier > 0) hearthScore += prox * 0.42 * kilnBoost;
   }
   const hearth = clamp01(hearthScore * (0.25 + 0.75 * zoomFactor));
 
@@ -143,16 +146,22 @@ export function analyzeSoundscape(world: WorldView, camera?: SoundCamera): Acous
       pushEvent('farm_water', p.x, p.y, 0.48, p.action === 'drink' ? 0.82 : 0.35);
     }
   }
-  // Summarized tape levels carry no bodies, only people per 16×16 chunk.
-  if (visiblePeople === 0 && Array.isArray(world.densidades)) {
+  // Summarized tape levels (L3/L4) carry people per 16×16 chunk and, at most, a few notable bodies: when densities
+  // exist they are the census. Each chunk counts by the share of its area inside the camera view.
+  let densityPeople = 0;
+  let hasDensity = false;
+  if (Array.isArray(world.densidades)) {
+    const viewMinX = cam.cx - cam.halfW, viewMaxX = cam.cx + cam.halfW, viewMinY = cam.cy - cam.halfH, viewMaxY = cam.cy + cam.halfH;
     for (const d of world.densidades) {
-      if (!d || !finite(d.chunkX) || !finite(d.chunkY) || !finite(d.personas)) continue;
-      const dx = (d.chunkX * 16 + 8 - cam.cx) / cam.halfW;
-      const dy = (d.chunkY * 16 + 8 - cam.cy) / cam.halfH;
-      if (Math.abs(dx) <= 1.15 && Math.abs(dy) <= 1.15) visiblePeople += Math.max(0, d.personas);
+      if (!d || !finite(d.chunkX) || !finite(d.chunkY) || !finite(d.personas) || d.personas < 0) continue;
+      hasDensity = true;
+      const overlapX = Math.min(viewMaxX, d.chunkX * 16 + 16) - Math.max(viewMinX, d.chunkX * 16);
+      const overlapY = Math.min(viewMaxY, d.chunkY * 16 + 16) - Math.max(viewMinY, d.chunkY * 16);
+      if (overlapX > 0 && overlapY > 0) densityPeople += d.personas * (overlapX * overlapY) / 256;
     }
   }
-  const settlement = clamp01((visiblePeople / 14) * (0.3 + 0.7 * zoomFactor));
+  const heardPeople = hasDensity ? Math.max(visiblePeople, densityPeople) : visiblePeople;
+  const settlement = clamp01((heardPeople / 14) * (0.3 + 0.7 * zoomFactor));
 
   // Wildlife cues (wolves at night/dusk, grazing herds & tame animals)
   for (const a of world.animals ?? []) {
@@ -162,8 +171,8 @@ export function analyzeSoundscape(world: WorldView, camera?: SoundCamera): Acous
     if (Math.abs(dx) > 1.2 || Math.abs(dy) > 1.2) continue;
     if (a.species === 'wolf' && night >= 0.4) {
       pushEvent('wildlife', a.x, a.y, 0.75, 0.9);
-    } else if ((a.habituation ?? 0) >= 0.45 || a.action === 'graze' || a.action === 'flee') {
-      pushEvent('wildlife', a.x, a.y, a.action === 'flee' ? 0.55 : 0.36, (a.habituation ?? 0) >= 0.45 ? 0.25 : 0.5);
+    } else if (magnitude(a.habituation) >= 0.45 || a.action === 'graze' || a.action === 'flee') {
+      pushEvent('wildlife', a.x, a.y, a.action === 'flee' ? 0.55 : 0.36, magnitude(a.habituation) >= 0.45 ? 0.25 : 0.5);
     }
   }
 
@@ -337,13 +346,8 @@ export interface SpatialSoundscapeOptions {
 
 const PENTATONIC_HZ = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25];
 
-/** Resolves when `promise` settles or after `ms`, whichever comes first (a held resume() must not block the UI). */
-function settleWithin(promise: Promise<unknown>, ms: number): Promise<void> {
-  return new Promise<void>(resolve => {
-    const timer = setTimeout(resolve, ms);
-    promise.then(() => { clearTimeout(timer); resolve(); }, () => { clearTimeout(timer); resolve(); });
-  });
-}
+/** A one-shot source and the nodes behind it, released (stopped + disconnected) when it ends or on `stop()`. */
+interface OneShot { src: AudioScheduledSourceNode; nodes: AudioNode[] }
 
 interface Beds {
   wind: GainNode;
@@ -362,6 +366,10 @@ export class SpatialSoundscape {
   private beds: Beds | null = null;
   private pinkBuffer: AudioBuffer | null = null;
   private sources: AudioScheduledSourceNode[] = [];
+  /** One-shots still scheduled or sounding. */
+  private oneShots = new Set<OneShot>();
+  /** Pending waits for a resume() (each clears its own timer); `stop()` settles them at once. */
+  private waiters = new Set<() => void>();
   private starting: Promise<boolean> | null = null;
   private _active = false;
   private _muted = false;
@@ -396,6 +404,8 @@ export class SpatialSoundscape {
   get foleyCount(): number { return this._foleyCount; }
   /** Ambient one-shots played so far (birds, droplets, crackles). */
   get ambientCount(): number { return this._ambientCount; }
+  /** One-shots scheduled or still sounding (they release themselves on `ended`). */
+  get pendingOneShots(): number { return this.oneShots.size; }
   /** Current master gain target (0 when muted/hidden). */
   get masterTarget(): number { return this._muted || this._hidden ? 0 : masterGainFor(this._volume); }
 
@@ -406,13 +416,14 @@ export class SpatialSoundscape {
    */
   start(): Promise<boolean> {
     if (this.starting) return this.starting;
-    if (this._active && this.ctx) return this.resume().then(() => this._active);
+    if (this._active && this.ctx) { const ctx = this.ctx; return this.resume().then(() => this.ctx === ctx && this._active); }
     const Ctor = typeof AudioContext !== 'undefined' ? AudioContext
       : (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext; // Safari < 14.1
     const factory = this.options.createContext ?? (Ctor ? () => new Ctor() : undefined);
     if (!factory) return Promise.resolve(false);
     let ctx: AudioContext;
     try { ctx = factory(); } catch { return Promise.resolve(false); }
+    // callResume() never rejects, so an aborted build() cannot leave an unhandled rejection behind.
     const resumed = this._muted || this._hidden ? Promise.resolve() : this.callResume(ctx);
     try {
       this.build(ctx);
@@ -424,9 +435,11 @@ export class SpatialSoundscape {
     }
     // Started muted or in a hidden tab: keep the hardware idle until it is wanted.
     if (this._muted || this._hidden) { try { void this.ctx?.suspend?.()?.catch?.(() => undefined); } catch { /* ignore */ } }
-    const run: Promise<boolean> = settleWithin(resumed, this.options.resumeWaitMs ?? 350).then(() => {
+    const run: Promise<boolean> = this.settleWithin(resumed, this.options.resumeWaitMs ?? 350).then(() => {
       if (this.starting === run) this.starting = null;
-      return this.ctx === ctx && this._active;
+      if (this.ctx !== ctx || !this._active) return false; // stopped or replaced meanwhile
+      this.holdIfUnwanted(ctx);
+      return true;
     });
     this.starting = run;
     return run;
@@ -437,11 +450,38 @@ export class SpatialSoundscape {
     if (!this._active || !this.ctx) return this.start().then(() => this.running);
     if (this._muted || this._hidden) return Promise.resolve(false);
     const ctx = this.ctx;
-    return settleWithin(this.callResume(ctx), this.options.resumeWaitMs ?? 350).then(() => this.ctx === ctx && this.running);
+    return this.settleWithin(this.callResume(ctx), this.options.resumeWaitMs ?? 350).then(() => {
+      if (this.ctx !== ctx) return false;
+      this.holdIfUnwanted(ctx);
+      return this.running && !this._muted && !this._hidden;
+    });
   }
 
-  private callResume(ctx: AudioContext): Promise<unknown> {
-    try { return Promise.resolve(ctx.resume?.()); } catch (error) { return Promise.reject(error); }
+  /** ctx.resume() as a promise that never rejects (a refusal just leaves the context suspended). */
+  private callResume(ctx: AudioContext): Promise<void> {
+    try { return Promise.resolve(ctx.resume?.()).then(() => undefined, () => undefined); } catch { return Promise.resolve(); }
+  }
+
+  /** Muted or hidden while a resume() was resolving: suspend again right away. */
+  private holdIfUnwanted(ctx: AudioContext): void {
+    if (!this._muted && !this._hidden) return;
+    try { void ctx.suspend?.()?.catch?.(() => undefined); } catch { /* ignore */ }
+  }
+
+  /** Resolves when `promise` settles or after `ms`, whichever comes first (a held resume() must not block the UI). */
+  private settleWithin(promise: Promise<unknown>, ms: number): Promise<void> {
+    return new Promise<void>(resolve => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const done = (): void => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = undefined;
+        this.waiters.delete(done);
+        resolve();
+      };
+      this.waiters.add(done);
+      timer = setTimeout(done, ms);
+      promise.then(done, done);
+    });
   }
 
   private build(ctx: AudioContext): void {
@@ -562,7 +602,7 @@ export class SpatialSoundscape {
     const night = ctx.createGain();
     night.gain.setValueAtTime(0, now);
     night.connect(master);
-    for (const voice of [{ hz: 4300, pulse: 31, chirp: 1.9, side: -0.55 }, { hz: 4750, pulse: 27, chirp: 2.45, side: 0.6 }]) {
+    for (const voice of this.canTone(ctx) ? [{ hz: 4300, pulse: 31, chirp: 1.9, side: -0.55 }, { hz: 4750, pulse: 27, chirp: 2.45, side: 0.6 }] : []) {
       const carrier = ctx.createOscillator();
       carrier.type = 'sine';
       carrier.frequency.setValueAtTime(voice.hz, now);
@@ -586,6 +626,11 @@ export class SpatialSoundscape {
     this._active = true;
   }
 
+  /** Engines (or mocks) without oscillators keep the noise beds and noise foley; tonal voices are skipped. */
+  private canTone(ctx: AudioContext | null = this.ctx): boolean {
+    return !!ctx && typeof ctx.createOscillator === 'function';
+  }
+
   setVolume(volume: number): void {
     this._volume = clamp01(volume);
     this.syncMaster();
@@ -596,7 +641,7 @@ export class SpatialSoundscape {
     this.syncMaster();
     if (this.ctx) {
       if (this._muted || this._hidden) void this.ctx.suspend?.()?.catch?.(() => undefined);
-      else void this.callResume(this.ctx).catch(() => undefined);
+      else void this.callResume(this.ctx);
     }
   }
 
@@ -605,7 +650,7 @@ export class SpatialSoundscape {
     this.syncMaster();
     if (this.ctx) {
       if (this._muted || this._hidden) void this.ctx.suspend?.()?.catch?.(() => undefined);
-      else void this.callResume(this.ctx).catch(() => undefined);
+      else void this.callResume(this.ctx);
     }
   }
 
@@ -654,6 +699,8 @@ export class SpatialSoundscape {
     ramp(this.beds.night.gain, mix.night, 0.9);
 
     if (opts.foley === false) return;
+    // A suspended context has a frozen clock: anything scheduled now would pile up and fire all at once on resume.
+    if (!this.running || this._volume <= 0) return;
 
     // Rate-limited spatialized foley (at most 1 gentle sound every ~700 ms)
     if (scene.events.length > 0 && nowMs - this.lastFoleyAt >= 700) {
@@ -677,19 +724,34 @@ export class SpatialSoundscape {
     }
   }
 
-  /** Envelope → [panner] → master; returns the envelope gain. */
-  private voice(pan: number): GainNode {
+  /** Envelope → [panner] → master; returns the envelope gain and every node of the chain (to release later). */
+  private voice(pan: number): { env: GainNode; chain: AudioNode[] } {
     const ctx = this.ctx!;
     const env = ctx.createGain();
+    const chain: AudioNode[] = [env];
     let tail: AudioNode = env;
     if (typeof ctx.createStereoPanner === 'function') {
       const panner = ctx.createStereoPanner();
       panner.pan.setValueAtTime(clamp(pan, -0.85, 0.85), ctx.currentTime);
       env.connect(panner);
       tail = panner;
+      chain.push(panner);
     }
     tail.connect(this.masterGain!);
-    return env;
+    return { env, chain };
+  }
+
+  /** Keeps a one-shot until it ends (then it disconnects itself) so `stop()` can silence it too. */
+  private track(src: AudioScheduledSourceNode, nodes: AudioNode[]): void {
+    const shot: OneShot = { src, nodes };
+    this.oneShots.add(shot);
+    try { src.onended = () => this.release(shot, false); } catch { /* read-only in some mocks */ }
+  }
+
+  private release(shot: OneShot, stopNow: boolean): void {
+    if (!this.oneShots.delete(shot)) return;
+    if (stopNow) { try { shot.src.stop(); } catch { /* not started or already stopped */ } }
+    for (const node of [shot.src, ...shot.nodes]) { try { node.disconnect(); } catch { /* ignore */ } }
   }
 
   private envelope(env: GainNode, at: number, peak: number, attack: number, duration: number): void {
@@ -708,25 +770,27 @@ export class SpatialSoundscape {
     filter.type = type;
     filter.frequency.setValueAtTime(frequency, at);
     filter.Q.setValueAtTime(q, at);
-    const env = this.voice(pan);
+    const { env, chain } = this.voice(pan);
     this.envelope(env, at, peak, 0.003, duration);
     src.connect(filter);
     filter.connect(env);
     src.start(at, this.rand() * 3.5, duration + 0.05);
+    this.track(src, [filter, ...chain]);
   }
 
-  private tone(type: OscillatorType, at: number, frequency: number, peak: number, attack: number, duration: number, pan: number, glideTo?: number): OscillatorNode {
-    const ctx = this.ctx!;
+  private tone(type: OscillatorType, at: number, frequency: number, peak: number, attack: number, duration: number, pan: number, glideTo?: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.canTone(ctx)) return;
     const osc = ctx.createOscillator();
     osc.type = type;
     osc.frequency.setValueAtTime(frequency, at);
     if (glideTo) osc.frequency.exponentialRampToValueAtTime?.(Math.max(20, glideTo), at + duration * 0.8);
-    const env = this.voice(pan);
+    const { env, chain } = this.voice(pan);
     this.envelope(env, at, peak, attack, duration);
     osc.connect(env);
     osc.start(at);
     osc.stop(at + duration + 0.05);
-    return osc;
+    this.track(osc, chain);
   }
 
   private triggerFoley(ev: AcousticEvent): void {
@@ -750,19 +814,20 @@ export class SpatialSoundscape {
       const base = 360 + ev.pitchHint * 420;
       this.tone('sine', now + 0.03, base, g * 0.16, 0.008, 0.14, ev.pan, base * 1.6);
     } else if (ev.kind === 'wildlife') {
-      if (ev.pitchHint >= 0.8) {
+      if (ev.pitchHint >= 0.8 && this.canTone()) {
         // Distant soft wolf howl: slow swell and a rising-falling glide.
         const osc = this.ctx.createOscillator();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(300, now);
         osc.frequency.linearRampToValueAtTime?.(420, now + 0.45);
         osc.frequency.linearRampToValueAtTime?.(270, now + 1.4);
-        const env = this.voice(ev.pan);
+        const { env, chain } = this.voice(ev.pan);
         this.envelope(env, now, g * 0.18, 0.3, 1.5);
         osc.connect(env);
         osc.start(now);
         osc.stop(now + 1.55);
-      } else {
+        this.track(osc, chain);
+      } else if (ev.pitchHint < 0.8) {
         // Calm herd/fauna low murmur.
         this.tone('triangle', now, 140 + ev.pitchHint * 120, g * 0.2, 0.05, 0.35, ev.pan, 120 + ev.pitchHint * 100);
       }
@@ -776,13 +841,13 @@ export class SpatialSoundscape {
   }
 
   private birdCall(level: number): void {
-    if (!this.ctx || !this.masterGain) return;
+    if (!this.ctx || !this.masterGain || !this.canTone()) return;
     this._ambientCount++;
     const ctx = this.ctx;
     const start = ctx.currentTime + 0.02;
     const osc = ctx.createOscillator();
     osc.type = 'sine';
-    const env = this.voice((this.rand() - 0.5) * 1.4);
+    const { env, chain } = this.voice((this.rand() - 0.5) * 1.4);
     env.gain.setValueAtTime(0.0001, start);
     const base = 2300 + this.rand() * 1700;
     const notes = 2 + Math.floor(this.rand() * 4);
@@ -801,10 +866,11 @@ export class SpatialSoundscape {
     osc.connect(env);
     osc.start(start);
     osc.stop(t + 0.05);
+    this.track(osc, chain);
   }
 
   private droplet(level: number): void {
-    if (!this.ctx || !this.masterGain) return;
+    if (!this.ctx || !this.masterGain || !this.canTone()) return;
     this._ambientCount++;
     const f = 480 + this.rand() * 520;
     this.tone('sine', this.ctx.currentTime + 0.01, f, 0.06 + clamp01(level) * 0.08, 0.004, 0.07, (this.rand() - 0.5) * 1.3, f * 1.9);
@@ -817,6 +883,8 @@ export class SpatialSoundscape {
   }
 
   stop(): void {
+    for (const shot of [...this.oneShots]) this.release(shot, true);
+    for (const settle of [...this.waiters]) settle(); // clears its timer; a pending start() then reports false
     for (const src of this.sources) {
       try { src.stop(); } catch { /* already stopped */ }
       try { src.disconnect(); } catch { /* ignore */ }

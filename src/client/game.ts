@@ -171,8 +171,6 @@ let soundEnabled = false;
 let soundMuted = false;
 /** Escucha del primer gesto que desbloquea el audio cuando el navegador lo retiene (política de autoplay). */
 let soundUnlock: (() => void) | null = null;
-/** Cuándo un gesto sobre el propio botón «Sonido» desbloqueó el audio: el clic de ese gesto pedía oír, no silenciar. */
-let soundUnlockedByButtonAt = -Infinity;
 let graphicsSettings = loadGraphicsSettings();
 /** `true` cuando el visitante ya eligió en Ajustes: desde entonces el perfil manda sobre la heurística del aparato. */
 let graphicsChosen = false;
@@ -284,17 +282,18 @@ function alCambiarSonido(): void {
   syncSoundButton();
 }
 function desarmarDesbloqueo(): void { soundUnlock?.(); soundUnlock = null; }
-/** Primer toque, clic o tecla real: crea o reanuda el AudioContext dentro del gesto (Safari/iOS lo exige) y deja de escuchar al sonar. */
+/** Primer toque, clic o tecla real: crea o reanuda el AudioContext dentro del gesto (Safari/iOS lo exige) y deja de escuchar al sonar.
+ * Los gestos sobre «Sonido» no se interceptan: su propio `click` decide (encender o reanudar), así un primer clic largo o un Enter
+ * sobre el botón nunca enciende al pulsar y silencia al soltar. */
 function armarDesbloqueo(): void {
   if (soundUnlock) return;
-  soundUnlock = armFirstGesture(window, event => {
+  soundUnlock = armFirstGesture(window, () => {
     if (!quiereSonido()) return true;
     if (soundEnabled && soundscape.running) return true;
-    if ((event.target as Element | null)?.closest?.('#sound-toggle')) soundUnlockedByButtonAt = performance.now();
     if (soundscape.active) void soundscape.resume().then(alCambiarSonido);
     else void encenderSonido(false);
     return false; // se desarma cuando el contexto confirma que suena (alCambiarSonido)
-  });
+  }, { skip: event => !!(event.target as Element | null)?.closest?.('#sound-toggle') });
 }
 /**
  * V35: único arranque del paisaje sonoro (botón, entrada al mundo, primer gesto y «Volumen ambiental»).
@@ -1038,10 +1037,11 @@ function wire(): void {
     toggleLayers();
   });
   el('sound-toggle').addEventListener('click', async () => {
+    // Activado pero retenido por el navegador (aún no suena): este clic es el gesto que lo desbloquea. Va antes de `soundBusy`
+    // para que resume() ocurra dentro del gesto aunque haya un arranque en vuelo; nunca silencia algo que no se oye.
+    if (soundEnabled && quiereSonido() && soundscape.active && !soundscape.running) { void soundscape.resume().then(alCambiarSonido); return; }
     // Un arranque en curso no admite otra pulsación: dos start() simultáneos abrirían dos AudioContext y solo se guardaría el último.
     if (soundBusy) return;
-    // El gesto que acaba de desbloquear el audio sobre este mismo botón ya hizo lo que pedía (oír): su clic no silencia.
-    if (performance.now() - soundUnlockedByButtonAt < 1500) { soundUnlockedByButtonAt = -Infinity; syncSoundButton(); return; }
     if (soundEnabled && quiereSonido()) { silenciarSonido(); return; }
     soundMuted = false; saveSoundMuted(almacen(), false);
     if (graphicsSettings.soundVolume <= 0) fijarVolumenSonoro(0.5);

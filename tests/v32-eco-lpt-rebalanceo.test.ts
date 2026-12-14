@@ -14,7 +14,7 @@ import { ORDEN, duenoSi } from '../src/world/motor/contexto.js';
 import { unSoloDueno } from '../src/world/motor/contratos.js';
 import { crearMotor } from '../src/world/motor/coordinador.js';
 import {
-  FRACCION_TRASLADOS_ECO, MARGEN_CARGA_ECO, alisarFasesEco, costeEcoPagina, pesoPagina, repartirPonderado, type FasesEco,
+  FRACCION_TRASLADOS_ECO, MARGEN_CARGA_ECO, alisarFasesEco, costeEcoPagina, limiteTrasladosCarga, pesoPagina, repartirPonderado, type FasesEco,
 } from '../src/world/motor/rebalanceo.js';
 import { createWorld } from '../src/world/mundo/crear.js';
 import { DEFAULT_PARAMS } from '../src/world/params.js';
@@ -148,8 +148,21 @@ test('alisarFasesEco: determinista, estable, no toca nada sin colisiones y respe
   assert.equal(alisarFasesEco(colision, pesos, { ...m.eco, coste: new Float64Array(3) }, 3), colision);
 });
 
-test('pesoPagina conserva su fórmula y costeEcoPagina es la parte de lotes', () => {
-  assert.equal(pesoPagina(2, 5, 640), 1 + 8 + 5 + 10);
+test('la carga persistente medida corrige pesos empatados con un número acotado de cesiones', () => {
+  const hilos = 4, n = 120;
+  const { px, py } = filas(n);
+  const pesos = new Float64Array(n).fill(12);
+  const dueno = Int16Array.from(px, (x, i) => Math.floor(i / 30));
+  const medida = { px, py, pesos, dueno };
+  assert.equal(repartirPonderado(medida, hilos), dueno);
+  const nuevo = repartirPonderado({ ...medida, hiloMs: Float64Array.of(64, 40, 40, 40) }, hilos);
+  assert.ok(nuevo.filter(h => h === 0).length < 30);
+  assert.ok(nuevo.every(h => h >= 0 && h < hilos));
+  assert.ok(nuevo.filter((h, i) => h !== dueno[i]).length <= limiteTrasladosCarga(n, hilos));
+});
+
+test('pesoPagina cuenta trabajo fijo de una página aparte de organismos y lotes', () => {
+  assert.equal(pesoPagina(2, 5, 640), 12 + 8 + 5 + 10);
   assert.equal(costeEcoPagina(640), 10);
   assert.equal(costeEcoPagina(0), 0);
   assert.equal(costeEcoPagina(-3), 0);

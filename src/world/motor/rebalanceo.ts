@@ -3,10 +3,8 @@
  * las fijó la preparación de la oleada y las consume m4a (y srv para `hilos: 'auto'`). Son funciones puras: se prueban
  * sin motor, sin hilos y sin reloj. Las medidas (ms de pared) las toma el coordinador; aquí solo se decide.
  *
- * Nota (V32): el camino que usa hoy el coordinador es `repartirPonderado`, que reparte por pesos contados (`pesoPagina`),
- * no por ms de pared; los ms medidos por página no llegan al coordinador (solo el total por dueño). Desde V32 (T04a)
- * `repartirPonderado` termina con `alisarFasesEco`, que separa entre dueños las páginas cuyo paso de `eco` cae en el
- * mismo tick.
+ * El coordinador inicia con tramos Morton. `repartirPonderado` corrige las cargas contadas por página con tiempos
+ * medios por dueño, y `alisarFasesEco` separa las páginas cuyo paso de `eco` cae en el mismo tick.
  *
  * Idea: los chunks, en orden Morton, se cortan en `hilos` tramos contiguos de coste parecido. Un tramo contiguo en
  * Morton es una región compacta del mundo, así que los vecinos casi siempre tienen el mismo dueño y el frente entre
@@ -156,7 +154,8 @@ export const LOTES_POR_UNIDAD = 64;
 
 /** Carga relativa observada. Un lote de suelo individual requiere mucho menos trabajo que un organismo. */
 export function pesoPagina(personas: number, fauna: number, lotes: number): number {
-  return 1 + 4 * personas + fauna + lotes / LOTES_POR_UNIDAD;
+  // F1/F6 recorren las celdas aunque no haya organismos ni venza el paso material.
+  return 12 + 4 * personas + fauna + costeEcoPagina(lotes);
 }
 
 /** Parte de `pesoPagina` que corresponde al paso material (`eco`) de la página, en las mismas unidades por tick. El paso
@@ -253,40 +252,85 @@ export function alisarFasesEco(dueno: Int16Array, pesos: Float64Array, eco: Fase
   return movidas ? asignado : dueno;
 }
 
-/** Asigna primero las páginas caras. Conserva el dueño vigente en empates de carga. La clave espacial da un
- * desempate estable incluso si la arena se reconstruye con otros índices de ranura. */
-export function repartirPonderado(m: { px: Int32Array; py: Int32Array; pesos: Float64Array; dueno: Int16Array; eco?: FasesEco }, hilos: number): Int16Array {
+interface CargaReparto {
+  px: Int32Array;
+  py: Int32Array;
+  pesos: Float64Array;
+  dueno: Int16Array;
+  eco?: FasesEco;
+  /** Tiempo medio por dueño de la última ventana, excluido el paso material que se trata por fase. */
+  hiloMs?: Float64Array;
+}
+
+/** Corrige el reparto vigente sin reconstruirlo. El alisado de eco conserva su propio presupuesto. */
+export function repartirPonderado(m: CargaReparto, hilos: number): Int16Array {
+  if (hilos < 2 || m.dueno.length < 2) return m.dueno;
   const base = repartirPorPeso(m, hilos);
   return m.eco ? alisarFasesEco(base, m.pesos, m.eco, hilos) : base;
 }
 
-function repartirPorPeso(m: { px: Int32Array; py: Int32Array; pesos: Float64Array; dueno: Int16Array }, hilos: number): Int16Array {
-  const n = m.pesos.length;
-  const orden = Int32Array.from({ length: n }, (_, i) => i).sort((a, b) =>
-    m.pesos[b]! - m.pesos[a]! || m.px[a]! - m.px[b]! || m.py[a]! - m.py[b]!);
-  const anterior = new Float64Array(hilos), candidato = new Float64Array(hilos), nuevo = new Int16Array(n);
-  const colocadas = new Map<string, Hilo>(), vecinos = new Uint8Array(hilos);
-  let trasladado = 0;
-  for (const i of orden) {
-    const de = m.dueno[i]!, peso = m.pesos[i]!, x = m.px[i]!, y = m.py[i]!;
-    vecinos.fill(0);
-    for (const clave of [`${x - 1},${y}`, `${x + 1},${y}`, `${x},${y - 1}`, `${x},${y + 1}`]) {
-      const vecino = colocadas.get(clave);
-      if (vecino !== undefined) vecinos[vecino]!++;
-    }
-    let a = de;
-    // A igualdad aproximada de carga, evita una frontera que genera cruces y tráfico cada tick.
-    for (let h = 0; h < hilos; h++) if (candidato[h]! - 4 * vecinos[h]! < candidato[a]! - 4 * vecinos[a]!) a = h;
-    candidato[a]! += peso;
-    nuevo[i] = a;
-    colocadas.set(`${x},${y}`, a);
-    anterior[de]! += peso;
-    if (de !== a) trasladado += peso;
+/** Como máximo el 10 % de las páginas por ventana, con espacio para repoblar dueños vacíos en mundos pequeños. */
+export function limiteTrasladosCarga(paginas: number, hilos: number): number {
+  return Math.max(hilos - 1, Math.ceil(paginas * 0.1));
+}
+
+function repartirPorPeso(m: CargaReparto, hilos: number): Int16Array {
+  const n = m.pesos.length, cargas = new Float64Array(hilos), cantidades = new Uint32Array(hilos);
+  for (let i = 0; i < n; i++) {
+    cargas[m.dueno[i]!]! += m.pesos[i]!;
+    cantidades[m.dueno[i]!]!++;
   }
-  const pico = Math.max(...anterior), mejora = pico - Math.max(...candidato);
-  // Pide un margen del 10 % y cobra por trasladar página, organismos y materia.
-  if (mejora <= pico * 0.1 + trasladado / 30) return m.dueno;
-  return nuevo;
+  const media = cargas.reduce((a, b) => a + b, 0) / hilos;
+  if (m.hiloMs?.length === hilos) {
+    const mediaMs = m.hiloMs.reduce((a, b) => a + b, 0) / hilos;
+    if (mediaMs > 0) for (let h = 0; h < hilos; h++) {
+      if (!cantidades[h]) continue;
+      // Corrige parte del error de la estimación. Acota la influencia de esperas del sistema y de trabajo no trasladable.
+      const error = m.hiloMs[h]! / mediaMs * media - cargas[h]!;
+      const margen = media * 0.15;
+      cargas[h]! += Math.max(-margen, Math.min(margen, error * 0.5));
+    }
+  }
+  // La página más cara es indivisible. Por debajo de ese suelo no hay una mejora del tramo crítico.
+  const objetivo = Math.max(media * 1.05, m.pesos.reduce((a, b) => Math.max(a, b), 0));
+  if (cargas.every(c => c <= objetivo)) return m.dueno;
+
+  const orden = Int32Array.from({ length: n }, (_, i) => i).sort((a, b) => m.px[a]! - m.px[b]! || m.py[a]! - m.py[b]!);
+  const ubicacion = new Map<string, number>();
+  for (const i of orden) ubicacion.set(`${m.px[i]},${m.py[i]}`, i);
+  const vecinos = Array.from({ length: n }, (_, i) => {
+    const x = m.px[i]!, y = m.py[i]!;
+    return [ubicacion.get(`${x - 1},${y}`), ubicacion.get(`${x + 1},${y}`),
+      ubicacion.get(`${x},${y - 1}`), ubicacion.get(`${x},${y + 1}`)];
+  });
+  const asignado = m.dueno.slice(), movidas = new Uint8Array(n), afinidad = new Uint8Array(hilos);
+  let pasos = 0;
+  for (; pasos < limiteTrasladosCarga(n, hilos); pasos++) {
+    let pagina = -1, destino = -1, mejor = 0;
+    for (const i of orden) {
+      const de = asignado[i]!, peso = m.pesos[i]!, origen = cargas[de]!;
+      if (movidas[i] || cantidades[de]! < 2 || origen <= objetivo) continue;
+      afinidad.fill(0);
+      for (const vecino of vecinos[i]!) if (vecino !== undefined) afinidad[asignado[vecino]!]!++;
+      for (let a = 0; a < hilos; a++) {
+        const receptor = cargas[a]!;
+        // El nuevo pico del par baja al menos un 2 % de la media, evitando intercambios por ruido.
+        if (a === de || Math.min(peso, origen - receptor - peso) < media * 0.02) continue;
+        // Reducción de la carga cuadrática dividida por 2*peso, menos el coste de romper fronteras y ceder peso.
+        const ganancia = origen - receptor - peso * 1.1 + media * 0.04 * (afinidad[a]! - afinidad[de]!);
+        if (ganancia > mejor) { mejor = ganancia; pagina = i; destino = a; }
+      }
+    }
+    if (pagina < 0) break;
+    const origen = asignado[pagina]!, peso = m.pesos[pagina]!;
+    cargas[origen]! -= peso;
+    cargas[destino]! += peso;
+    cantidades[origen]!--;
+    cantidades[destino]!++;
+    asignado[pagina] = destino;
+    movidas[pagina] = 1;
+  }
+  return pasos ? asignado : m.dueno;
 }
 
 /** Conserva localidad mientras el vecino tenga capacidad similar. Un dueño sin páginas puede recibir una página
@@ -298,12 +342,13 @@ export function duenoPaginaNueva(cargas: Float64Array, vecino: Hilo, peso: numbe
     total += cargas[h]!;
     if (cargas[h]! < cargas[menos]!) menos = h;
   }
-  const margenLocal = Math.max(cargas[menos]! + peso, total / cargas.length + 2 * peso);
-  return cargas[vecino]! <= margenLocal ? vecino : menos;
+  const margenLocal = Math.max(cargas[menos]! + 2 * peso, total / cargas.length);
+  return cargas[vecino]! + peso <= margenLocal ? vecino : menos;
 }
 
 /** Si toca rebalancear en este tick, dado el historial de desequilibrios de las últimas ventanas (la más reciente al
- * final). Se llama una vez por ventana; tras rebalancear, el coordinador vacía el historial. */
+ * final). Se llama una vez por ventana; tras rebalancear, el coordinador vacía el historial. El control periódico también
+ * evalúa los picos de eco, aunque la carga media esté equilibrada. */
 export function tocaRebalancear(tick: number, historial: readonly number[]): boolean {
   if (tick > 0 && tick % PERIODO_REBALANCEO_TICKS === 0) return true;
   if (historial.length < VENTANAS_DESEQUILIBRADAS) return false;

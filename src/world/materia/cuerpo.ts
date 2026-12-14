@@ -380,7 +380,7 @@ class Composicion {
     return u === Infinity ? 0 : u;
   }
 }
-const TEJIDO = new Composicion(), RESERVA = new Composicion(), TUBO = new Composicion();
+const TEJIDO = new Composicion(), RESERVA = new Composicion(), TUBO = new Composicion(), SED_TEJIDO = new Composicion();
 
 type VistaNecesidades = Pick<VistaCuerpo, 'hambre' | 'sed' | 'energia' | 'salud'>;
 
@@ -569,20 +569,26 @@ export function funcionVitalFauna(c: CtxLeyMateria, cuerpo: Cuerpo): boolean {
  * frente al tejido que aún conserva. Ambos déficits se miden con su reserva normal. */
 export function sedFauna(c: CtxLeyMateria, cuerpo: Cuerpo): number {
   const a = c.materia, { H2O } = entorno.sustancias(c), p = plantillaDe(c, cuerpo);
-  const masa = masaLote(c, cuerpo.tejido);
+  // Una sola lectura del tejido (antes 2 + |partes|): mismas sumas, mismo orden, mismo resultado.
+  const tej = SED_TEJIDO.leer(a, cuerpo.tejido, false);
+  const masa = tej.masaKg(c.quimica);
   if (!(masa > 0)) return 1;
-  const aguaTejido = a.cuantos(cuerpo.tejido, H2O);
-  const faltaTejido = Math.max(0, aguaObjetivoTejidoFauna(c, cuerpo, p, H2O) - aguaTejido);
+  const aguaTejido = tej.cuantosDe(H2O);
+  const faltaTejido = Math.max(0, aguaObjetivoDe(tej, p, H2O) - aguaTejido);
   const reserva = (a.cuantos(cuerpo.reserva, H2O) + a.cuantos(cuerpo.digestivo, H2O)) / (1 + REPARTO_AGUA_TUBO);
   const objetivo = AGUA_OBJETIVO_KG_KG * masa / (c.quimica.sustancia(H2O).masa * MG);
   return clamp01(1 + (faltaTejido - reserva) / objetivo);
 }
 
 function aguaObjetivoTejidoFauna(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, agua: SustanciaId): number {
+  return aguaObjetivoDe(SED_TEJIDO.leer(c.materia, cuerpo.tejido, false), p, agua);
+}
+/** `aguaObjetivoTejidoFauna` sobre un tejido ya leído. */
+function aguaObjetivoDe(tejido: Composicion, p: Plantilla, agua: SustanciaId): number {
   let marco = 0, aguaPorUnidad = 0;
   for (const { id, nu } of p.partes) {
     if (id === agua) aguaPorUnidad = nu;
-    else marco = Math.max(marco, c.materia.cuantos(cuerpo.tejido, id) / nu);
+    else marco = Math.max(marco, tejido.cuantosDe(id) / nu);
   }
   return Math.floor(marco * aguaPorUnidad);
 }

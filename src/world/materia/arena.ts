@@ -666,7 +666,7 @@ export class ArenaLotes implements ArenaMateria {
     for (let p = Atomics.load(this.primero, celda); p && restantes-- > 0; p = Atomics.load(this.siguiente, p - 1)) {
       const s = p - 1;
       const b = this.bloque(s), i = s & MASCARA_BLOQUE;
-      if (!this.activo(s)) continue;
+      if (Atomics.load(b.marcas, i * MARCAS + ACTIVO) !== 1) continue;
       const rol = b.marcas[i * MARCAS];
       for (let j = 0; j < k; j++) {
         if ((propios & (1 << j)) === 0 || roles[j] !== rol) continue;
@@ -686,7 +686,7 @@ export class ArenaLotes implements ArenaMateria {
     for (let p = Atomics.load(this.primero, celda); p && restantes-- > 0; p = Atomics.load(this.siguiente, p - 1)) {
       const s = p - 1;
       const b = this.bloque(s), i = s & MASCARA_BLOQUE;
-      if (this.activo(s) && b.marcas[i * MARCAS] === rol) {
+      if (Atomics.load(b.marcas, i * MARCAS + ACTIVO) === 1 && b.marcas[i * MARCAS] === rol) {
         if (n < destino.length) destino[n] = refDe(s, b.gen[i]);
         n++;
       }
@@ -1355,13 +1355,12 @@ export class ArenaLotes implements ArenaMateria {
     const forma = b.forma[i], fisica = formaDeCodigo(forma);
     const mezcla = this.contenido(s, lectura.pares), sustancias = lectura.sustancias;
     const especies = mezcla.especies();
-    for (let k = 0; k < especies; k++) sustancias[k] = this.sustancia(mezcla.id[k]!);
     let atomos = 0;
     for (let k = 0; k < especies; k++) {
-      const elementos = sustancias[k]!.atomos;
-      let porCuanto = 0;
-      for (let e = 0; e < elementos.length; e++) porCuanto += elementos[e]!;
-      atomos += mezcla.q[k]! * porCuanto;
+      const id = mezcla.id[k]!;
+      sustancias[k] = this.sustancia(id);
+      // Átomos por cuanto de la caché `atomosDe` (la misma suma de sus elementos, en el mismo orden).
+      atomos += mezcla.q[k]! * this.atomosDe(id);
     }
     const T = atomos ? (especies < mezcla.n ? mezcla.q[especies]! : 0) / (CAPACIDAD_ATOMO * atomos) : 0;
     let masa = 0, energia = 0, digerible = 0, agua = 0, principal = 0, masaPrincipal = 0;

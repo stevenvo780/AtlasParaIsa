@@ -25,24 +25,56 @@ function validarBalance(vector: readonly bigint[], campo: string): void {
   }
 }
 
+/** Pares (sustancia, cuantos) en dos columnas planas: los `n` primeros de `id` y `q` (la `Lista` de la arena). */
+export interface ParesPlanos { readonly id: ArrayLike<number>; readonly q: ArrayLike<number>; readonly n: number }
+
+const esPlanos = (p: Iterable<readonly [number, number]> | ParesPlanos): p is ParesPlanos =>
+  typeof (p as ParesPlanos).n === 'number' && (p as ParesPlanos).id !== undefined && (p as ParesPlanos).q !== undefined;
+
+const DELTA_DOBLE = new Float64Array(ANCHO);
+/** `DELTA_DOBLE` está ocupado por un `balancePares` en curso: una llamada anidada (un resolvedor de sustancias que vuelva a
+ * pedir un balance) usa un búfer propio en vez de pisar el saldo de la exterior. Coste cero sin anidar. */
+let deltaEnUso = false;
+
+/** Σ de átomos y energía de enlace de unos pares, exacto en bigint. Con pares planos suma en doble mientras la cota de
+ * `balanceDoble` garantiza que cada suma parcial es un entero exacto (el resultado es el mismo) y si no, en bigint. */
 export function balancePares(
-  pares: Iterable<readonly [number, number]>, sustancia: (id: number) => Readonly<Sustancia>,
+  pares: Iterable<readonly [number, number]> | ParesPlanos, sustancia: (id: number) => Readonly<Sustancia>,
 ): bigint[] {
-  const balance = Array<bigint>(ANCHO).fill(0n);
-  for (const [id, cantidad] of pares) {
-    if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) throw new Error(`Sustancia inválida: ${id}.`);
-    const cuantos = entero(cantidad, 'cantidad');
-    if (cuantos < 0n) throw new Error(`Cantidad negativa: ${cuantos}.`);
-    if (id === 0) {
-      balance[ENERGIA] += cuantos;
-      continue;
+  if (esPlanos(pares)) {
+    const { id: ids, q, n } = pares;
+    if (!Number.isSafeInteger(n) || n < 0 || n > ids.length || n > q.length) throw new Error(`Pares de materia inválidos: ${n}.`);
+    const delta = deltaEnUso ? new Float64Array(ANCHO) : (deltaEnUso = true, DELTA_DOBLE);
+    try {
+      if (balanceDoble(ids, q, n, sustancia, delta)) {
+        const balance = Array<bigint>(ANCHO);
+        for (let i = 0; i < ANCHO; i++) balance[i] = BigInt(delta[i]!);
+        return balance;
+      }
+    } finally {
+      if (delta === DELTA_DOBLE) deltaEnUso = false;
     }
-    const s = sustancia(id);
-    if (!s || s.id !== id || s.atomos.length !== NE) throw new Error(`Sustancia inválida: ${id}.`);
-    for (let i = 0; i < NE; i++) balance[i] += cuantos * BigInt(s.atomos[i]!);
-    balance[ENERGIA] += cuantos * entero(s.energia, 'energía de enlace');
+    const balance = Array<bigint>(ANCHO).fill(0n);
+    for (let k = 0; k < n; k++) sumarPar(balance, ids[k]!, q[k]!, sustancia);
+    return balance;
   }
+  const balance = Array<bigint>(ANCHO).fill(0n);
+  for (const [id, cantidad] of pares) sumarPar(balance, id, cantidad, sustancia);
   return balance;
+}
+
+function sumarPar(balance: bigint[], id: number, cantidad: number, sustancia: (id: number) => Readonly<Sustancia>): void {
+  if (!Number.isInteger(id) || id < 0 || id > 0xffffffff) throw new Error(`Sustancia inválida: ${id}.`);
+  const cuantos = entero(cantidad, 'cantidad');
+  if (cuantos < 0n) throw new Error(`Cantidad negativa: ${cuantos}.`);
+  if (id === 0) {
+    balance[ENERGIA] += cuantos;
+    return;
+  }
+  const s = sustancia(id);
+  if (!s || s.id !== id || s.atomos.length !== NE) throw new Error(`Sustancia inválida: ${id}.`);
+  for (let i = 0; i < NE; i++) balance[i] += cuantos * BigInt(s.atomos[i]!);
+  balance[ENERGIA] += cuantos * entero(s.energia, 'energía de enlace');
 }
 
 /** Cota de Σ|términos| bajo la que un balance en doble es exacto (la mitad de 2⁵³: margen para el redondeo de la cota). */
@@ -71,8 +103,11 @@ export function balanceDoble(ids: ArrayLike<number>, cant: ArrayLike<number>, n:
     if (!Number.isSafeInteger(s.energia)) throw new Error(`Entero inseguro en energía de enlace: ${s.energia}.`);
     let atomos = 0;
     for (let i = 0; i < NE; i++) {
-      out[i]! += cuantos * s.atomos[i]!;
-      atomos += s.atomos[i]!;
+      const a = s.atomos[i]!;
+      // Como `BigInt(a)` en `balancePares`: un recuento de átomos no entero es una sustancia corrupta, no se redondea.
+      if (!Number.isSafeInteger(a)) throw new Error(`Sustancia inválida: ${id}.`);
+      out[i]! += cuantos * a;
+      atomos += Math.abs(a);
     }
     out[ENERGIA]! += cuantos * s.energia;
     cota += cuantos * (atomos + Math.abs(s.energia));

@@ -86,10 +86,23 @@ export function codigoForma(f: Forma): number {
 
 /** Inversa de `codigoForma` (con la resolución del código). La usa el cliente (V3) para dibujar sin conocer átomos. */
 export function formaDeCodigo(codigo: number): Forma {
-  const campo = (i: number) => Math.floor(codigo / NIVELES_CAMPO ** i) % NIVELES_CAMPO;
-  const longitud = (q: number) => q === 0 ? 0 : LONGITUD_MINIMA * 2 ** ((q - 1) / 3);
-  return { largo: longitud(campo(0)), ancho: longitud(campo(1)), grueso: longitud(campo(2)), hueco: campo(3) / 63, filo: campo(4) / 63 };
+  // Sin cierres por llamada (es camino caliente de la vista de cada lote): las mismas cuentas, campo a campo.
+  return { largo: longitudDeCampo(campoDeCodigo(codigo, 0)), ancho: longitudDeCampo(campoDeCodigo(codigo, 1)),
+    grueso: longitudDeCampo(campoDeCodigo(codigo, 2)), hueco: campoDeCodigo(codigo, 3) / 63, filo: campoDeCodigo(codigo, 4) / 63 };
 }
+
+/** El campo `i` (0 largo, 1 ancho, 2 grueso, 3 hueco, 4 filo) de un código de forma, en niveles 0–63. */
+function campoDeCodigo(codigo: number, i: number): number { return Math.floor(codigo / NIVELES_CAMPO ** i) % NIVELES_CAMPO; }
+/** Longitud (m) de cada nivel 0–63, calculada al cargar con la misma expresión (mismos dobles que calcularla cada vez). */
+const LONGITUDES = Float64Array.from({ length: NIVELES_CAMPO }, (_, q) => q === 0 ? 0 : LONGITUD_MINIMA * 2 ** ((q - 1) / 3));
+/** Nivel fuera de 0–63 (código negativo, NaN o ∞): la fórmula de siempre, no `undefined`. */
+function longitudDeCampo(q: number): number {
+  const tabla = LONGITUDES[q];
+  return tabla !== undefined ? tabla : q === 0 ? 0 : LONGITUD_MINIMA * 2 ** ((q - 1) / 3);
+}
+
+/** `formaDeCodigo(codigo).hueco` sin armar la forma entera. */
+export function huecoDeCodigo(codigo: number): number { return campoDeCodigo(codigo, 3) / 63; }
 
 /** `Tile.mat`: hasta 3 pares [sustancia, fracción de masa] de la superficie de la tesela, de mayor a menor.
  * Lo escribe la proyección desde W (ola 2); el cliente (V2) mezcla su color. Viaja junto a `Tile.T` (K). */

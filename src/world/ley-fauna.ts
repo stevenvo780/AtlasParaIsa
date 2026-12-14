@@ -120,10 +120,12 @@ interface Estado {
   /** m² ocupados por celda propia (Σ huellas de los animales de este dueño). */
   ocupacion: Map<number, number>;
   /** Agua bebible desde una celda de tierra por tener una vecina de agua, por tick. */
-  aguaVecina: Map<number, number>;
-  aguaPotable: Map<number, number>;
-  aguaAbierta: Map<number, number>;
-  carrona: Map<number, number>;
+  /** Copia de `ocupacion` mientras se percibe en F2 (CPU). */
+  ocupacionF2: CacheCelda;
+  aguaVecina: CacheCelda;
+  aguaPotable: CacheCelda;
+  aguaAbierta: CacheCelda;
+  carrona: CacheCelda;
   partos: Fila[];
   mordiscos: Intento[];
   cruces: { de: Ref; celda: number; nonce: number; huella: number; tickOrigen?: number }[];
@@ -134,12 +136,66 @@ interface Estado {
   paginasVista: Float64Array;
   campos: Campos | null;
 }
+/** Las 256 celdas de una página en `CacheCelda`: su valor y si se guardó en esta generación de la caché. */
+interface BloqueCelda { readonly valor: Float64Array; readonly hay: Uint8Array }
+const CELDAS_BLOQUE = 256;
+const BYTES_BLOQUE = CELDAS_BLOQUE * (Float64Array.BYTES_PER_ELEMENT + Uint8Array.BYTES_PER_ELEMENT);
+
+/**
+ * Lo calculado este tick por celda (se vacía en F2, como los `Map` a los que sustituye), paginado en dos niveles: la
+ * página (`celda >> 8`) da un bloque de 256 celdas que solo se reserva si esa página se consulta, y la celda (`celda &
+ * 255`) su entrada en él. Sin hash por celda (un hash por página, con memo de la última) y con memoria proporcional a las
+ * páginas que toca este dueño, no al índice global más alto (con h = 16 y páginas cedidas altas, una matriz plana
+ * reservaría hasta ese índice en cada caché y dueño). `clear()` suelta los bloques. Una clave negativa, no entera o
+ * ≥ 2³¹ va a un `Map` de reserva con la misma semántica: el valor que se guarda y se devuelve es siempre el del `Map`.
+ */
+export class CacheCelda {
+  private readonly bloques = new Map<number, BloqueCelda>();
+  private readonly fuera = new Map<number, number>();
+  private ultimaPagina = -1;
+  private ultimoBloque: BloqueCelda | undefined = undefined;
+  clear(): void {
+    this.bloques.clear();
+    this.fuera.clear();
+    this.ultimaPagina = -1;
+    this.ultimoBloque = undefined;
+  }
+  /** Bytes de los bloques reservados ahora (para vigilar la memoria; el `Map` de reserva no cuenta). */
+  bytesReservados(): number { return this.bloques.size * BYTES_BLOQUE; }
+  private bloque(pagina: number): BloqueCelda | undefined {
+    if (pagina === this.ultimaPagina) return this.ultimoBloque;
+    const b = this.bloques.get(pagina);
+    if (b !== undefined) { this.ultimaPagina = pagina; this.ultimoBloque = b; }
+    return b;
+  }
+  /** El valor guardado para `celda` desde el último `clear()`, o `undefined`. */
+  get(celda: number): number | undefined {
+    if ((celda | 0) === celda && celda >= 0) {
+      const b = this.bloque(celda >> 8), i = celda & 255;
+      return b !== undefined && b.hay[i] === 1 ? b.valor[i]! : undefined;
+    }
+    return this.fuera.get(celda);
+  }
+  set(celda: number, valor: number): void {
+    if (!((celda | 0) === celda && celda >= 0)) { this.fuera.set(celda, valor); return; }
+    const pagina = celda >> 8, i = celda & 255;
+    let b = this.bloque(pagina);
+    if (b === undefined) {
+      b = { valor: new Float64Array(CELDAS_BLOQUE), hay: new Uint8Array(CELDAS_BLOQUE) };
+      this.bloques.set(pagina, b);
+      this.ultimaPagina = pagina; this.ultimoBloque = b;
+    }
+    b.hay[i] = 1;
+    b.valor[i] = valor;
+  }
+}
+
 const estados = new WeakMap<World, Estado>();
 function estado(c: CtxLey): Estado {
   let e = estados.get(c.mundo);
   if (!e) estados.set(c.mundo, e = {
-    filas: new Map(), muertes: muertesFaunaVacias(), porSlot: new Map(), plantillas: new Map(), jPorKgPasto: 0, ocupacion: new Map(), aguaVecina: new Map(),
-    aguaPotable: new Map(), aguaAbierta: new Map(), carrona: new Map(), partos: [], mordiscos: [], cruces: [], paginasFauna: new Set(), orden: [],
+    filas: new Map(), muertes: muertesFaunaVacias(), porSlot: new Map(), plantillas: new Map(), jPorKgPasto: 0, ocupacion: new Map(), ocupacionF2: new CacheCelda(), aguaVecina: new CacheCelda(),
+    aguaPotable: new CacheCelda(), aguaAbierta: new CacheCelda(), carrona: new CacheCelda(), partos: [], mordiscos: [], cruces: [], paginasFauna: new Set(), orden: [],
     lotes: { suelo: REF_NULA, agua: REF_NULA, vida: REF_NULA, aire: REF_NULA },
     buf: new Float64Array(16), paginasVista: new Float64Array(4), campos: null,
   });
@@ -151,9 +207,9 @@ export function muertesFaunaPorCausa(mundo: World): Readonly<MuertesFauna> {
 }
 function campos(c: CtxLey, e: Estado): Campos {
   const nombres = c.terreno.campos;
-  const col = (n: string): Col | null => nombres.includes(n) ? c.terreno.campo(n) : null;
   // Los campos del terreno pueden registrarse tarde (al encender una ley): se resuelven de nuevo si cambió su número.
   if (!e.campos || (e.campos.terreno === null && nombres.includes('terreno'))) {
+    const col = (n: string): Col | null => nombres.includes(n) ? c.terreno.campo(n) : null;
     e.campos = { terreno: col('terreno'), pasto: col('pasto'), pastoLocal: columnasPastoPropio(c), agua: col('aguaPotable'), humedad: col('humedad') };
   }
   return e.campos;
@@ -370,8 +426,8 @@ function aguaVecina(c: CtxLeyMateria, e: Estado, cols: Campos, x: number, y: num
   if (hecha !== undefined) return hecha;
   let agua = 0;
   const terreno = c.terreno, dueno = terreno.duenoChunk[terreno.chunkDe(celda)];
-  for (const [dx, dy] of VECINAS) {
-    const v = terreno.celda(x + dx, y + dy);
+  for (let k = 0; k < 4; k++) {
+    const v = terreno.celda(x + VECINAS_DX[k]!, y + VECINAS_DY[k]!);
     if (v >= 0 && terreno.duenoChunk[terreno.chunkDe(v)] === dueno) {
       agua = Math.max(agua, aguaPotable(c, e, cols, v));
       if (dueno === c.hilo && cols.terreno?.[v] === T_AGUA) agua = Math.max(agua, aguaAbierta(c, e, v));
@@ -380,7 +436,8 @@ function aguaVecina(c: CtxLeyMateria, e: Estado, cols: Campos, x: number, y: num
   e.aguaVecina.set(celda, agua);
   return agua;
 }
-const VECINAS: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+/** Las cuatro cardinales, en este orden: este, oeste, sur, norte. */
+const VECINAS_DX = Int8Array.of(1, -1, 0, 0), VECINAS_DY = Int8Array.of(0, 0, 1, -1);
 function aguaAbierta(c: CtxLeyMateria, e: Estado, celda: number): number {
   const hecha = e.aguaAbierta.get(celda);
   if (hecha !== undefined) return hecha;
@@ -422,12 +479,18 @@ function disco(radio: number): readonly VistaDisco[] {
   return disco;
 }
 
-function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
+/** `jPorKgCarne`: el de `prepararYo` si acaba de calcularse para esta fila sin cambios de materia entre medias (la
+ * misma cuenta sobre la misma vista del tejido); si falta, se lee el tejido. */
+function percibir(c: CtxLeyMateria, e: Estado, f: Fila, jPorKgCarne?: number,
+  ocupacion: { get(celda: number): number | undefined } = e.ocupacion): void {
   const a = f.animal, g = a.fauna!.genoma, p = f.percepcion, fr = c.frente, terreno = c.terreno, cols = campos(c, e);
   const acuatico = (g[GEN.acuatico] ?? 0) > 0.5, r = radioVista(g[GEN.percepcion] ?? 0.5), miSlot = slotDe(f.ref);
   const miCelda = terreno.celda(a.x, a.y), miHuella = huella(f.vista.masa);
-  const tejido = c.materia.vista(a.cuerpo!.tejido);
-  const buscaCarrona = prefiereCarne(g[GEN.carnivoria] ?? 0, tejido.masa > 0 ? tejido.energia / tejido.masa : 0, e.jPorKgPasto);
+  if (jPorKgCarne === undefined) {
+    const tejido = c.materia.vista(a.cuerpo!.tejido);
+    jPorKgCarne = tejido.masa > 0 ? tejido.energia / tejido.masa : 0;
+  }
+  const buscaCarrona = prefiereCarne(g[GEN.carnivoria] ?? 0, jPorKgCarne, e.jPorKgPasto);
   p.nAgentes = 0;
   const alcance = f.fertil ? Math.max(r, RADIO_PAREJA) : r;
   cercanos(c, a.x, a.y, alcance, 0, (slot, d2) => {
@@ -471,7 +534,7 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
     cv.carronaJ = buscaCarrona && d > 0 && cv.habitable ? energiaCarrona(c, e, celda) : 0;
     cv.agua = cv.habitable ? Math.max(aguaPotable(c, e, cols, celda), aguaVecina(c, e, cols, x, y, celda)) : 0;
     if (acuatico && cv.habitable) cv.agua = Math.max(cv.agua, aguaAbierta(c, e, celda));
-    cv.libre = AREA_CELDA - (e.ocupacion.get(celda) ?? 0) + (celda === miCelda ? miHuella : 0);
+    cv.libre = AREA_CELDA - (ocupacion.get(celda) ?? 0) + (celda === miCelda ? miHuella : 0);
   }
   p.alarma = alarmaEn(c, miCelda);
   p.jPorKgPasto = e.jPorKgPasto;
@@ -628,9 +691,9 @@ function beberAqui(c: CtxLeyMateria, e: Estado, f: Fila, celda: number, tope: nu
     const abierta = aguaAbiertaDeCelda(c, celda);
     if (abierta !== REF_NULA) bebido += beber(c, cu, abierta, kg - bebido);
   }
-  for (const [dx, dy] of VECINAS) {
+  for (let k = 0; k < 4; k++) {
     if (bebido >= kg) break;
-    const v = c.terreno.celda(f.animal.x + dx, f.animal.y + dy);
+    const v = c.terreno.celda(f.animal.x + VECINAS_DX[k]!, f.animal.y + VECINAS_DY[k]!);
     if (!propia(c, v)) continue;
     const agua = lotesDeCelda(c, v, e.lotes).agua;
     if (agua !== REF_NULA) bebido += beber(c, cu, agua, kg - bebido);
@@ -1195,7 +1258,11 @@ export const leyFauna: Ley = {
       lote.preparacionMs = gpu.transcurrido(inicio);
       lotesGpu.set(e, lote);
     } else {
-      for (const f of e.filas.values()) { prepararYo(c, f); percibir(c, e, f); }
+      // `ocupacion` no cambia mientras se percibe: una copia por índice de celda la lee sin hash en cada celda del disco.
+      const ocupacion = e.ocupacionF2;
+      ocupacion.clear();
+      for (const [celda, m2] of e.ocupacion) ocupacion.set(celda, m2);
+      for (const f of e.filas.values()) { prepararYo(c, f); percibir(c, e, f, f.yo.jPorKgCarne, ocupacion); }
       if (gpu) cpuPercibirMs.set(e, gpu.transcurrido(inicio));
     }
   },

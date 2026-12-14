@@ -1,4 +1,4 @@
-import { formaDeCodigo, type SustanciaId } from '../../shared/materia.js';
+import { huecoDeCodigo, type SustanciaId } from '../../shared/materia.js';
 import type { ReaccionObservada } from '../../shared/reaccion-observada.js';
 import { CAPACIDAD_ATOMO, KAPPA0, NE, PERCOLACION, R } from '../../shared/naturaleza.js';
 import { genDe, refDe, slotDe, type Hilo, type Terreno } from '../motor/contratos.js';
@@ -1352,7 +1352,7 @@ export class ArenaLotes implements ArenaMateria {
     if (s < 0) throw new Error(`Lote caducado: ${l}`);
     const b = this.bloque(s), i = s & MASCARA_BLOQUE;
     if (!this.vigente(l, b, i)) throw new Error(`Lote caducado: ${l}`);
-    const forma = b.forma[i], fisica = formaDeCodigo(forma);
+    const forma = b.forma[i];
     const mezcla = this.contenido(s, lectura.pares), sustancias = lectura.sustancias;
     const especies = mezcla.especies();
     let atomos = 0;
@@ -1396,7 +1396,7 @@ export class ArenaLotes implements ArenaMateria {
     const mezcladas = Number(solido > 0) + Number(liquido > 0) + Number(gas > 0);
     const fase = mezcladas > 1 ? 3 : gas > 0 ? 2 : liquido > 0 ? 1 : 0;
     return { masa, T, fase, dureza: rigido && rigido >= PERCOLACION * volumen ? dura / rigido : 0,
-      tenacidad: volumen ? tenaz / volumen : 0, sellado: volumen && forma ? (1 - fisica.hueco) * (1 - permeable / volumen) : 0,
+      tenacidad: volumen ? tenaz / volumen : 0, sellado: volumen && forma ? (1 - huecoDeCodigo(forma)) * (1 - permeable / volumen) : 0,
       aislamiento: volumen ? 1 - conductancia / volumen : 0, energia, digerible, agua, forma, principal,
       color: masa ? (Math.round(rojo / masa) * 256 + Math.round(verde / masa)) * 256 + Math.round(azul / masa) : 0 };
   }

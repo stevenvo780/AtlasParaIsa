@@ -187,9 +187,9 @@ export function muertesFaunaPorCausa(mundo: World): Readonly<MuertesFauna> {
 }
 function campos(c: CtxLey, e: Estado): Campos {
   const nombres = c.terreno.campos;
-  const col = (n: string): Col | null => nombres.includes(n) ? c.terreno.campo(n) : null;
   // Los campos del terreno pueden registrarse tarde (al encender una ley): se resuelven de nuevo si cambió su número.
   if (!e.campos || (e.campos.terreno === null && nombres.includes('terreno'))) {
+    const col = (n: string): Col | null => nombres.includes(n) ? c.terreno.campo(n) : null;
     e.campos = { terreno: col('terreno'), pasto: col('pasto'), pastoLocal: columnasPastoPropio(c), agua: col('aguaPotable'), humedad: col('humedad') };
   }
   return e.campos;

@@ -3,6 +3,7 @@ import { GRAPHICS_STORAGE_KEY, loadGraphicsSettings, saveGraphicsSettings, sanit
 import { isMapLayerId, toggleLayer, clearLayers, activeLayersSummary, renderLayersPopoverHtml, capasV23Disponibles, capasDelMapa } from './layers-control.js';
 import { mountMinimap, type MinimapController } from './minimap.js';
 import { SpatialSoundscape } from './soundscape.js';
+import { armFirstGesture, loadSoundMuted, saveSoundMuted } from './sound-preference.js';
 import { fetchJson, modoDeAjustes, validDirectory, validMap, validWhisperResult, validWhispers } from './ui-guards.js';
 import { renderMundoDeepStats, type ExtrasMundo } from './mundo-dashboard.js';
 import type { CintaMeta, Marcador } from '../shared/cinta.js';
@@ -164,7 +165,14 @@ let buscando: string | null = null;
  * una muerte llega por `demography.recent`, que manda sobre este registro. */
 const personaVivo = new Map<string, boolean>();
 let soundscape = new SpatialSoundscape();
+/** El paisaje sonoro de esta sesión tiene su grafo creado (puede estar retenido por el navegador hasta un gesto). */
 let soundEnabled = false;
+/** V35: silencio elegido a propósito con «Sonido» (se recuerda en `carta.soundMuted`); sin él, el mundo suena al entrar. */
+let soundMuted = false;
+/** Escucha del primer gesto que desbloquea el audio cuando el navegador lo retiene (política de autoplay). */
+let soundUnlock: (() => void) | null = null;
+/** Cuándo un gesto sobre el propio botón «Sonido» desbloqueó el audio: el clic de ese gesto pedía oír, no silenciar. */
+let soundUnlockedByButtonAt = -Infinity;
 let graphicsSettings = loadGraphicsSettings();
 /** `true` cuando el visitante ya eligió en Ajustes: desde entonces el perfil manda sobre la heurística del aparato. */
 let graphicsChosen = false;
@@ -252,7 +260,89 @@ function registrarVisitaPresente(current: WorldView): void {
     returnCard(current, anterior);
   }
 }
-function stopSound(): void { soundEnabled = false; soundBusy = false; soundscape.stop(); document.getElementById('sound-toggle')?.setAttribute('aria-pressed', 'false'); }
+function stopSound(): void { soundEnabled = false; soundBusy = false; desarmarDesbloqueo(); soundscape.stop(); document.getElementById('sound-toggle')?.setAttribute('aria-pressed', 'false'); }
+const almacen = (): Storage | null => { try { return localStorage; } catch { return null; } };
+/** El visitante quiere oír el mundo: no lo silenció a propósito y «Volumen ambiental» no está a 0. */
+const quiereSonido = (): boolean => !soundMuted && graphicsSettings.soundVolume > 0;
+/** `aria-pressed` = suena de verdad (o está arrancando); retenido por el navegador, el título explica cómo oírlo. */
+function syncSoundButton(): void {
+  const button = document.getElementById('sound-toggle'); if (!button) return;
+  const on = soundEnabled && quiereSonido(), sonando = on && (soundscape.running || soundBusy);
+  button.setAttribute('aria-pressed', String(sonando));
+  button.title = sonando ? 'Silenciar el sonido ambiental' : on && !document.hidden ? 'Sonido activado: toca el mundo para empezar a oírlo' : 'Activar el sonido ambiental';
+}
+/** Las camas siguen al mundo visible en cuanto el audio arranca o vuelve (sin esperar al siguiente fotograma ni a que la cinta avance). */
+function sonarAhora(): void {
+  if (!landscape || !world || !soundEnabled) return;
+  try {
+    const b = landscape.getViewportBounds(), camera = landscape.camera();
+    soundscape.update(world, { x: b.minX, y: b.minY, width: b.maxX - b.minX, height: b.maxY - b.minY, zoom: camera.zoom }, performance.now(), { force: true, foley: false });
+  } catch { /* El sonido es accesorio. */ }
+}
+function alCambiarSonido(): void {
+  if (soundEnabled && soundscape.running) { desarmarDesbloqueo(); sonarAhora(); }
+  syncSoundButton();
+}
+function desarmarDesbloqueo(): void { soundUnlock?.(); soundUnlock = null; }
+/** Primer toque, clic o tecla real: crea o reanuda el AudioContext dentro del gesto (Safari/iOS lo exige) y deja de escuchar al sonar. */
+function armarDesbloqueo(): void {
+  if (soundUnlock) return;
+  soundUnlock = armFirstGesture(window, event => {
+    if (!quiereSonido()) return true;
+    if (soundEnabled && soundscape.running) return true;
+    if ((event.target as Element | null)?.closest?.('#sound-toggle')) soundUnlockedByButtonAt = performance.now();
+    if (soundscape.active) void soundscape.resume().then(alCambiarSonido);
+    else void encenderSonido(false);
+    return false; // se desarma cuando el contexto confirma que suena (alCambiarSonido)
+  });
+}
+/**
+ * V35: único arranque del paisaje sonoro (botón, entrada al mundo, primer gesto y «Volumen ambiental»).
+ * Un arranque en curso no admite otro: dos start() simultáneos abrirían dos AudioContext y solo se guardaría el último.
+ */
+async function encenderSonido(avisar = true): Promise<void> {
+  if (soundBusy) return;
+  const session = uiSession, audio = soundscape, button = document.getElementById('sound-toggle');
+  soundEnabled = true; soundBusy = true; button?.setAttribute('aria-busy', 'true');
+  audio.setVolume(graphicsSettings.soundVolume); audio.setMuted(false); audio.setHidden(document.hidden);
+  let started = false;
+  try { started = await audio.start(); }
+  finally { if (session === uiSession) { soundBusy = false; button?.removeAttribute('aria-busy'); } }
+  if (session !== uiSession || audio !== soundscape) { audio.stop(); return; }
+  if (!started) { soundEnabled = false; if (avisar) message('No se pudo activar el sonido. Puedes explorar sin él.', false); }
+  alCambiarSonido();
+}
+function silenciarSonido(): void {
+  soundMuted = true; saveSoundMuted(almacen(), true);
+  soundEnabled = false; soundscape.setMuted(true); desarmarDesbloqueo(); syncSoundButton();
+}
+/** Volumen elegido desde fuera del deslizador (pulsar «Sonido» con el volumen a 0): se guarda y se refleja en Ajustes. */
+function fijarVolumenSonoro(volume: number): void {
+  graphicsSettings = sanitizeGraphicsSettings({ ...graphicsSettings, soundVolume: volume }); graphicsChosen = true;
+  try { saveGraphicsSettings(localStorage, graphicsSettings); } catch { /* Private browsing. */ }
+  soundscape.setVolume(graphicsSettings.soundVolume);
+  const input = document.getElementById('setting-sound-volume') as HTMLInputElement | null; if (input) input.value = String(graphicsSettings.soundVolume);
+  const out = document.getElementById('setting-sound-volume-out'); if (out) out.textContent = `${Math.round(graphicsSettings.soundVolume * 100)} %`;
+}
+/** Subir «Volumen ambiental» por encima de 0 es pedir sonido: levanta el silencio explícito y arranca o reanuda. */
+function ajustarSonidoAlVolumen(): void {
+  if (graphicsSettings.soundVolume <= 0) { syncSoundButton(); return; }
+  if (soundMuted) { soundMuted = false; saveSoundMuted(almacen(), false); }
+  if (!soundEnabled || !soundscape.running) void encenderSonido(); else syncSoundButton();
+}
+/**
+ * V35: al entrar al mundo el paisaje sonoro arranca solo, salvo silencio explícito o volumen 0. Si la página aún no tuvo
+ * ningún gesto (recarga con la sesión abierta) no se abre un AudioContext que nacería retenido: se espera al primer
+ * toque, clic o tecla. Tras el clic de «Entrar» suena de inmediato; si el navegador lo retiene igual, el gesto lo reanuda.
+ */
+function prepararSonido(): void {
+  soundMuted = loadSoundMuted(almacen());
+  syncSoundButton();
+  if (!quiereSonido()) return;
+  armarDesbloqueo();
+  const activacion = (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } }).userActivation;
+  if (activacion?.hasBeenActive !== false) void encenderSonido(false);
+}
 function clean(): void { stopClientUi(); stopTape(); observerOnly = false; agencyEnabled = false; tileCache.clear(); activeLayers = clearLayers(); saveVisit(); connection?.stop(); landscape?.destroy(); stopSound(); connection = null; landscape = null; world = null; pending = false; following = false; control = 'inspect'; populationSignature = ''; capasV23Firma = ''; inspectorSignature = ''; statsSignature = ''; if (statsTrailing) { clearTimeout(statsTrailing); statsTrailing = null; } focusedCommunity = null; statsTab = 'life'; populationKind = 'people'; }
 
 function loginScreen(message = ''): void {
@@ -950,18 +1040,12 @@ function wire(): void {
   el('sound-toggle').addEventListener('click', async () => {
     // Un arranque en curso no admite otra pulsación: dos start() simultáneos abrirían dos AudioContext y solo se guardaría el último.
     if (soundBusy) return;
-    const session = uiSession, audio = soundscape, button = el('sound-toggle');
-    if (soundEnabled) { soundEnabled = false; soundscape.setMuted(true); }
-    else {
-      soundEnabled = true; soundBusy = true; button.setAttribute('aria-busy', 'true');
-      soundscape.setMuted(false); soundscape.setHidden(document.hidden);
-      let started = false;
-      try { started = await audio.start(); }
-      finally { if (session === uiSession) { soundBusy = false; button.removeAttribute('aria-busy'); } }
-      if (session !== uiSession) { audio.stop(); return; }
-      if (!started) { soundEnabled = false; message('No se pudo activar el sonido. Puedes explorar sin él.', false); }
-    }
-    button.setAttribute('aria-pressed', String(soundEnabled));
+    // El gesto que acaba de desbloquear el audio sobre este mismo botón ya hizo lo que pedía (oír): su clic no silencia.
+    if (performance.now() - soundUnlockedByButtonAt < 1500) { soundUnlockedByButtonAt = -Infinity; syncSoundButton(); return; }
+    if (soundEnabled && quiereSonido()) { silenciarSonido(); return; }
+    soundMuted = false; saveSoundMuted(almacen(), false);
+    if (graphicsSettings.soundVolume <= 0) fijarVolumenSonoro(0.5);
+    await encenderSonido();
   });
 }
 
@@ -1010,7 +1094,7 @@ function startClientUi(): void {
   syncPanels();
   panelQuery = matchMedia('(max-width: 760px)'); panelQuery.addEventListener('change', syncPanels); panelSync = syncPanels;
   notebook = new Notebook(el('game'), panels); consolaPrevia = null; notebook.onModeChange = onConsolaCambio;
-  soundscape = new SpatialSoundscape();
+  soundscape = new SpatialSoundscape({ volume: graphicsSettings.soundVolume, onStateChange: sound => { if (sound === soundscape) alCambiarSonido(); } });
   el('settings-body').innerHTML = renderGraphicsSettingsHtml(graphicsSettings);
   landscape?.setGraphicsSettings(graphicsSettings); soundscape.setVolume(graphicsSettings.soundVolume);
   minimap = mountMinimap(el<HTMLCanvasElement>('minimap-canvas'), focusTile);
@@ -1054,11 +1138,12 @@ function startClientUi(): void {
         el('camera-coordinates').textContent = `${Math.floor(camera.x)}, ${Math.floor(camera.y)}`;
         if (!whisperPicked && !el('whisper-drawer').hidden) followWhisperTile(); // lo que se ve en el formulario es lo que se envía
       }
-      // Con el mundo en pausa (o la cinta detenida) el paisaje conserva sus camas pero no repite golpes sobre un fotograma congelado.
-      if (!world.paused && !(dvr?.enabled && !dvr.playing)) soundscape.update(world, { ...viewport, zoom: camera.zoom });
+      // Con el mundo en pausa (o la cinta detenida) las camas siguen a la cámara, pero no se repiten golpes sobre un fotograma congelado.
+      soundscape.update(world, { ...viewport, zoom: camera.zoom }, performance.now(), { foley: !world.paused && !(dvr?.enabled && !dvr.playing) });
     } catch { /* La cámara visible manda; el minimapa y el sonido son accesorios. */ }
   };
   uiRaf = requestAnimationFrame(frame);
+  prepararSonido();
 }
 /** Rendimiento y el menú `⋯` del DVR comparten el sondeo de la meta de la cinta: se lee al abrir cualquiera de los dos (o al volver a verse la página)
  * y se refresca mientras alguno siga abierto y visible. Se llama cada segundo, al abrir/cerrar `⋯` y al dibujar Rendimiento. */
@@ -1408,6 +1493,7 @@ function wireClientUi(): void {
     else if (key === 'shadows' || key === 'atmosphere' || key === 'vegetationSway' || key === 'waterRipples' || key === 'cutaways' || key === 'chemicalGlint') graphicsSettings[key] = input.checked;
     else return;
     applyGraphics();
+    if (key === 'soundVolume') ajustarSonidoAlVolumen();
   };
   el('settings-body').addEventListener('input', settingChanged);
   el('minimap-expand').addEventListener('click', () => { const expanded = el('world-minimap').classList.toggle('is-expanded'); el('minimap-expand').setAttribute('aria-expanded', String(expanded)); el('minimap-expand').textContent = expanded ? 'Reducir mapa' : 'Ampliar mapa'; const bounds = landscape?.getViewportBounds(); if (bounds) minimap?.updateViewport({ x: bounds.minX, y: bounds.minY, width: bounds.maxX - bounds.minX, height: bounds.maxY - bounds.minY }); });
@@ -2007,6 +2093,8 @@ window.addEventListener('pagehide', () => { dvr?.setPaginaVisible(false); dvr?.g
 document.addEventListener('visibilitychange', () => {
   dvr?.setPaginaVisible(!document.hidden);
   soundscape.setHidden(document.hidden);
+  if (!document.hidden) sonarAhora(); // vuelve limpio: las camas retoman la vista actual sin esperar al fotograma
+  syncSoundButton();
   if (document.hidden) { saveVisit(); recordarCamaraDeCinta(true); }
   else if (uiSession) {
     void refreshMap();

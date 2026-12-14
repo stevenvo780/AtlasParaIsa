@@ -136,39 +136,57 @@ interface Estado {
   paginasVista: Float64Array;
   campos: Campos | null;
 }
+/** Las 256 celdas de una página en `CacheCelda`: su valor y si se guardó en esta generación de la caché. */
+interface BloqueCelda { readonly valor: Float64Array; readonly hay: Uint8Array }
+const CELDAS_BLOQUE = 256;
+const BYTES_BLOQUE = CELDAS_BLOQUE * (Float64Array.BYTES_PER_ELEMENT + Uint8Array.BYTES_PER_ELEMENT);
+
 /**
- * Lo calculado este tick por celda (se vacía en F2, como los `Map` a los que sustituye): un valor por índice de celda con
- * un sello de generación, sin hash ni asignar memoria por entrada. Las celdas del terreno son índices densos de página
- * (ranura·256 + desplazamiento); una clave negativa, no entera o desmesurada va a un `Map` de reserva con la misma
- * semántica, así que el valor que se guarda y se devuelve es siempre el mismo que con el `Map`.
+ * Lo calculado este tick por celda (se vacía en F2, como los `Map` a los que sustituye), paginado en dos niveles: la
+ * página (`celda >> 8`) da un bloque de 256 celdas que solo se reserva si esa página se consulta, y la celda (`celda &
+ * 255`) su entrada en él. Sin hash por celda (un hash por página, con memo de la última) y con memoria proporcional a las
+ * páginas que toca este dueño, no al índice global más alto (con h = 16 y páginas cedidas altas, una matriz plana
+ * reservaría hasta ese índice en cada caché y dueño). `clear()` suelta los bloques. Una clave negativa, no entera o
+ * ≥ 2³¹ va a un `Map` de reserva con la misma semántica: el valor que se guarda y se devuelve es siempre el del `Map`.
  */
 export class CacheCelda {
-  private valores = new Float64Array(0);
-  private sellos = new Uint32Array(0);
-  private sello = 1;
+  private readonly bloques = new Map<number, BloqueCelda>();
   private readonly fuera = new Map<number, number>();
-  static readonly MAX = 1 << 26;
+  private ultimaPagina = -1;
+  private ultimoBloque: BloqueCelda | undefined = undefined;
   clear(): void {
+    this.bloques.clear();
     this.fuera.clear();
-    if (++this.sello === 0xffffffff) { this.sellos.fill(0); this.sello = 1; }
+    this.ultimaPagina = -1;
+    this.ultimoBloque = undefined;
   }
-  /** El valor guardado para `celda` en esta generación, o `undefined`. */
+  /** Bytes de los bloques reservados ahora (para vigilar la memoria; el `Map` de reserva no cuenta). */
+  bytesReservados(): number { return this.bloques.size * BYTES_BLOQUE; }
+  private bloque(pagina: number): BloqueCelda | undefined {
+    if (pagina === this.ultimaPagina) return this.ultimoBloque;
+    const b = this.bloques.get(pagina);
+    if (b !== undefined) { this.ultimaPagina = pagina; this.ultimoBloque = b; }
+    return b;
+  }
+  /** El valor guardado para `celda` desde el último `clear()`, o `undefined`. */
   get(celda: number): number | undefined {
-    if (celda >= 0 && celda < this.sellos.length && (celda | 0) === celda) {
-      return this.sellos[celda] === this.sello ? this.valores[celda]! : undefined;
+    if ((celda | 0) === celda && celda >= 0) {
+      const b = this.bloque(celda >> 8), i = celda & 255;
+      return b !== undefined && b.hay[i] === 1 ? b.valor[i]! : undefined;
     }
     return this.fuera.get(celda);
   }
   set(celda: number, valor: number): void {
-    if (!(celda >= 0 && celda < CacheCelda.MAX && (celda | 0) === celda)) { this.fuera.set(celda, valor); return; }
-    if (celda >= this.sellos.length) {
-      const n = Math.min(CacheCelda.MAX, Math.max(celda + 1, 2 * this.sellos.length, 1024));
-      const valores = new Float64Array(n), sellos = new Uint32Array(n);
-      valores.set(this.valores); sellos.set(this.sellos);
-      this.valores = valores; this.sellos = sellos;
+    if (!((celda | 0) === celda && celda >= 0)) { this.fuera.set(celda, valor); return; }
+    const pagina = celda >> 8, i = celda & 255;
+    let b = this.bloque(pagina);
+    if (b === undefined) {
+      b = { valor: new Float64Array(CELDAS_BLOQUE), hay: new Uint8Array(CELDAS_BLOQUE) };
+      this.bloques.set(pagina, b);
+      this.ultimaPagina = pagina; this.ultimoBloque = b;
     }
-    this.sellos[celda] = this.sello;
-    this.valores[celda] = valor;
+    b.hay[i] = 1;
+    b.valor[i] = valor;
   }
 }
 

@@ -32,6 +32,9 @@ const esPlanos = (p: Iterable<readonly [number, number]> | ParesPlanos): p is Pa
   typeof (p as ParesPlanos).n === 'number' && (p as ParesPlanos).id !== undefined && (p as ParesPlanos).q !== undefined;
 
 const DELTA_DOBLE = new Float64Array(ANCHO);
+/** `DELTA_DOBLE` está ocupado por un `balancePares` en curso: una llamada anidada (un resolvedor de sustancias que vuelva a
+ * pedir un balance) usa un búfer propio en vez de pisar el saldo de la exterior. Coste cero sin anidar. */
+let deltaEnUso = false;
 
 /** Σ de átomos y energía de enlace de unos pares, exacto en bigint. Con pares planos suma en doble mientras la cota de
  * `balanceDoble` garantiza que cada suma parcial es un entero exacto (el resultado es el mismo) y si no, en bigint. */
@@ -41,10 +44,15 @@ export function balancePares(
   if (esPlanos(pares)) {
     const { id: ids, q, n } = pares;
     if (!Number.isSafeInteger(n) || n < 0 || n > ids.length || n > q.length) throw new Error(`Pares de materia inválidos: ${n}.`);
-    if (balanceDoble(ids, q, n, sustancia, DELTA_DOBLE)) {
-      const balance = Array<bigint>(ANCHO);
-      for (let i = 0; i < ANCHO; i++) balance[i] = BigInt(DELTA_DOBLE[i]!);
-      return balance;
+    const delta = deltaEnUso ? new Float64Array(ANCHO) : (deltaEnUso = true, DELTA_DOBLE);
+    try {
+      if (balanceDoble(ids, q, n, sustancia, delta)) {
+        const balance = Array<bigint>(ANCHO);
+        for (let i = 0; i < ANCHO; i++) balance[i] = BigInt(delta[i]!);
+        return balance;
+      }
+    } finally {
+      if (delta === DELTA_DOBLE) deltaEnUso = false;
     }
     const balance = Array<bigint>(ANCHO).fill(0n);
     for (let k = 0; k < n; k++) sumarPar(balance, ids[k]!, q[k]!, sustancia);

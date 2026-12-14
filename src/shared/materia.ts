@@ -95,7 +95,11 @@ export function formaDeCodigo(codigo: number): Forma {
 function campoDeCodigo(codigo: number, i: number): number { return Math.floor(codigo / NIVELES_CAMPO ** i) % NIVELES_CAMPO; }
 /** Longitud (m) de cada nivel 0–63, calculada al cargar con la misma expresión (mismos dobles que calcularla cada vez). */
 const LONGITUDES = Float64Array.from({ length: NIVELES_CAMPO }, (_, q) => q === 0 ? 0 : LONGITUD_MINIMA * 2 ** ((q - 1) / 3));
-function longitudDeCampo(q: number): number { return LONGITUDES[q]!; }
+/** Nivel fuera de 0–63 (código negativo, NaN o ∞): la fórmula de siempre, no `undefined`. */
+function longitudDeCampo(q: number): number {
+  const tabla = LONGITUDES[q];
+  return tabla !== undefined ? tabla : q === 0 ? 0 : LONGITUD_MINIMA * 2 ** ((q - 1) / 3);
+}
 
 /** `formaDeCodigo(codigo).hueco` sin armar la forma entera. */
 export function huecoDeCodigo(codigo: number): number { return campoDeCodigo(codigo, 3) / 63; }

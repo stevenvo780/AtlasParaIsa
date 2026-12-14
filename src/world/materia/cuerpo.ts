@@ -337,6 +337,9 @@ class Composicion {
   cant = new Float64Array(32);
   readonly calor = new Float64Array(1);
   n = 0;
+  /** Sin `ArenaLotes`, el calor se pide a `calor()` solo si hace falta (átomos > 0), como en `temperaturaLote`. */
+  private arenaCalor: ArenaMateria | null = null;
+  private loteCalor: LoteRef = 0;
   leer(a: ArenaMateria, l: LoteRef, conCalor: boolean): this {
     const lotes = a instanceof ArenaLotes ? a : null;
     let n = lotes && conCalor ? lotes.especies(l, this.ids, this.cant, this.calor) : a.especies(l, this.ids, this.cant);
@@ -345,7 +348,8 @@ class Composicion {
       this.cant = new Float64Array(this.ids.length);
       n = lotes && conCalor ? lotes.especies(l, this.ids, this.cant, this.calor) : a.especies(l, this.ids, this.cant);
     }
-    if (conCalor && !lotes) this.calor[0] = a.calor(l);
+    this.arenaCalor = conCalor && !lotes ? a : null;
+    this.loteCalor = l;
     this.n = n;
     return this;
   }
@@ -371,7 +375,9 @@ class Composicion {
   temperatura(q: ServicioQuimico): number {
     let atomos = 0;
     for (let i = 0; i < this.n; i++) atomos += this.cant[i]! * atomosDeSustancia(q.sustancia(this.ids[i]!));
-    return atomos > 0 ? this.calor[0]! / (CAPACIDAD_ATOMO * atomos) : 0;
+    if (!(atomos > 0)) return 0;
+    const calor = this.arenaCalor ? this.arenaCalor.calor(this.loteCalor) : this.calor[0]!;
+    return calor / (CAPACIDAD_ATOMO * atomos);
   }
   /** Ordena los pares por id (como `especiesDe`; cada id figura una vez), por inserción y sin asignar memoria. */
   ordenarPorId(): this {

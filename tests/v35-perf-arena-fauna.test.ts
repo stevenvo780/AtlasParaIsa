@@ -33,7 +33,7 @@ test('CacheCelda guarda y devuelve lo mismo que un Map, y se vacía con clear()'
 
 test('CacheCelda: claves negativas, no enteras o desmesuradas van al Map de reserva sin perderse', () => {
   const cache = new CacheCelda();
-  const raras = [-1, -256, 1.5, CacheCelda.MAX, 2 ** 40, Number.NaN];
+  const raras = [-1, -256, 1.5, 2 ** 31, 2 ** 40, Number.NaN];
   raras.forEach((celda, i) => cache.set(celda, i + 0.25));
   raras.forEach((celda, i) => assert.equal(cache.get(celda), i + 0.25, `clave ${celda}`));
   cache.set(3, Number.NaN);
@@ -41,6 +41,36 @@ test('CacheCelda: claves negativas, no enteras o desmesuradas van al Map de rese
   cache.clear();
   raras.forEach(celda => assert.equal(cache.get(celda), undefined));
   assert.equal(cache.get(3), undefined);
+});
+
+test('CacheCelda reserva solo las páginas consultadas: una celda en la página 100 000 cuesta un bloque y clear() lo suelta', () => {
+  const cache = new CacheCelda(), celda = 100_000 * 256 + 17;
+  assert.equal(cache.bytesReservados(), 0);
+  assert.equal(cache.get(celda), undefined);
+  assert.equal(cache.bytesReservados(), 0, 'consultar una página vacía no reserva nada');
+  cache.set(celda, 0.5);
+  assert.equal(cache.get(celda), 0.5);
+  assert.equal(cache.get(celda + 1), undefined, 'otra celda del mismo bloque sigue sin valor');
+  assert.equal(cache.get(celda - 256), undefined, 'la misma celda de la página anterior, tampoco');
+  const bytes = cache.bytesReservados();
+  assert.ok(bytes > 0 && bytes <= 4 * 1024, `un bloque de 256 celdas (~2,3 KB), no la matriz hasta el índice: ${bytes} B`);
+  cache.set(celda + 200, 1);
+  assert.equal(cache.bytesReservados(), bytes, 'otra celda de la misma página no reserva más');
+  cache.clear();
+  assert.equal(cache.bytesReservados(), 0, 'clear() suelta los bloques');
+  assert.equal(cache.get(celda), undefined);
+});
+
+test('CacheCelda alterna páginas sin confundir sus celdas (memo de la última página)', () => {
+  const cache = new CacheCelda();
+  for (let k = 0; k < 4; k++) cache.set(k * 256 + 5, k);
+  for (let vuelta = 0; vuelta < 3; vuelta++) for (let k = 3; k >= 0; k--) {
+    assert.equal(cache.get(k * 256 + 5), k);
+    assert.equal(cache.get(k * 256 + 6), undefined);
+  }
+  assert.equal(cache.get(-0), undefined);
+  cache.set(0, 9);
+  assert.equal(cache.get(-0), 9, '-0 y 0 son la misma clave, como en un Map');
 });
 
 test('CacheCelda conserva lo guardado al crecer en la misma generación', () => {
@@ -110,6 +140,23 @@ test('balanceDoble rechaza una sustancia con átomos no enteros o energía inseg
   assert.throws(() => balancePares([[1, 3]], () => insegura), /energía de enlace/);
 });
 
+test('balancePares es reentrante: un resolvedor que pide otro balance no pisa el saldo exterior', () => {
+  const pares = planos([[1, 3], [2, 5], [0, 11]]), interiores = planos([[3, 7], [4, 2]]);
+  const esperado = balancePares(pares, sustanciaLibro), esperadoInterior = balancePares(interiores, sustanciaLibro);
+  let anidados = 0;
+  const resolvedor = (id: number) => {
+    // Cada resolución pide un balance completo antes de devolver la sustancia (p. ej. una química que valida otra).
+    anidados++;
+    assert.deepEqual(balancePares(interiores, sustanciaLibro), esperadoInterior);
+    return sustanciaLibro(id);
+  };
+  assert.deepEqual(balancePares(pares, resolvedor), esperado);
+  assert.ok(anidados >= 2, 'el resolvedor anidó llamadas');
+  assert.deepEqual(balancePares(pares, sustanciaLibro), esperado, 'tras anidar, el búfer compartido sigue libre');
+  assert.throws(() => balancePares(planos([[1, Number.NaN]]), sustanciaLibro), Error);
+  assert.deepEqual(balancePares(pares, sustanciaLibro), esperado, 'y tras un error dentro, también');
+});
+
 // ── vistaCuerpo y sedFauna: una lectura por lote frente a las lecturas por llamada ──────────────────────────
 
 const m = materiaReal({ capacidad: 1024 });
@@ -174,6 +221,20 @@ test('vistaCuerpo y sedFauna con una lectura por lote dan lo mismo bit a bit que
   }
 });
 
+test('vistaCuerpo tras una fachada pide calor() solo si el tejido tiene átomos (como temperaturaLote)', () => {
+  const humana = plantillaHumana(c), cuerpo = fundarCuerpo(c, humana.id, 10, 1, 1);
+  const vacio = m.lote({}, 300, Rol.Objeto), sinTejido = { ...cuerpo, tejido: vacio } as Cuerpo;
+  const pedidos: LoteRef[] = [];
+  const base = fachada(m.arena), contadora = { ...base, calor: (l: LoteRef) => { pedidos.push(l); return base.calor(l); } } as ArenaMateria;
+  const ctx = { ...c, materia: contadora } as CtxLeyMateria;
+  const v = vistaCuerpo(ctx, sinTejido, vistaVacia());
+  assert.equal(v.T, 0);
+  assert.deepEqual(pedidos, [], 'sin átomos no se pide el calor');
+  const lleno = vistaCuerpo(ctx, cuerpo, vistaVacia());
+  assert.deepEqual(pedidos, [cuerpo.tejido], 'con átomos, una vez y del tejido');
+  assert.deepEqual(lleno, vistaCuerpo(c, cuerpo, vistaVacia()));
+});
+
 test('vistaCuerpo de un cuerpo sin tejido: todo lo que falta, falta entero', () => {
   const humana = plantillaHumana(c), cuerpo = fundarCuerpo(c, humana.id, 10, 1, 1);
   const vacio = m.lote({}, 300, Rol.Objeto);
@@ -200,9 +261,14 @@ test('formaDeCodigo y huecoDeCodigo dan los mismos dobles que la fórmula de sie
   const azar = azarSembrado(9);
   const codigos = [0, 1, 63, 64 ** 5 - 1, codigoForma({ largo: 1.2, ancho: 0.3, grueso: 0.05, hueco: 0.4, filo: 0.9 })];
   for (let i = 0; i < 2_000; i++) codigos.push(Math.floor(azar() * 64 ** 5));
+  // Fuera de 0..63 por campo: la fórmula, nunca `undefined`.
+  codigos.push(-1, -(64 ** 3) - 5, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 64 ** 5 + 3, 2.5);
   for (const codigo of codigos) {
     const f = formaDeCodigo(codigo), r = referencia(codigo);
-    for (const k of ['largo', 'ancho', 'grueso', 'hueco', 'filo'] as const) assert.ok(Object.is(f[k], r[k]), `${codigo}.${k}`);
+    for (const k of ['largo', 'ancho', 'grueso', 'hueco', 'filo'] as const) {
+      assert.ok(Object.is(f[k], r[k]), `${codigo}.${k}: ${f[k]} ≠ ${r[k]}`);
+      assert.equal(typeof f[k], 'number', `${codigo}.${k}`);
+    }
     assert.ok(Object.is(huecoDeCodigo(codigo), r.hueco), `${codigo}.hueco`);
   }
 });

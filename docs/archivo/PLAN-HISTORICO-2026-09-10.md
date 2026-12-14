@@ -13,7 +13,7 @@
 ## Estado actual
 
 - El [estado publicado](../ESTADO.md) registra el mundo, las reglas, el protocolo y el formato de guardado vigentes.
-- **Meta y revisiones vigentes**: [GOAL.md](../../GOAL.md), [revisión del 24 de septiembre](../REVISION-2026-09-24.md), [revisión del 22 de septiembre](../REVISION-2026-09-22.md) y [revisión de la noche del 22](../REVISION-NOCHE-2026-09-22.md).
+- **Meta y revisiones vigentes**: [GOAL.md](../../GOAL.md), revisión del 24 de septiembre (`REVISION-2026-09-24.md`, retirada; en Git), revisión del 22 de septiembre (`REVISION-2026-09-22.md`, retirada; en Git) y revisión de la noche del 22 (`REVISION-NOCHE-2026-09-22.md`, retirada; en Git).
 - **Corte operativo archivado (2026-10-03 → 2026-10-06 14:49 UTC)**: marcador histórico **7/24** (`C1–C7`); ninguna aceptación científica nueva (`C8–C24` abiertos). En el worktree `AtlasParaIsa-anexo/worktrees/criterios-realismo-20261003` cerró el gate técnico **G1** (`ROOT-G1-GO v9c`, T004–T006, 1733/0/9) y siguen abiertos **G2** (replay completo de App y 6 semillas técnicas × 1200, `B9 NO_GO`), **G3** (48 casos + 8 controles RAW), **G4** y `T019` (6 semillas nuevas × 60d). El registro completo de los 24 cortes del 2026-10-06 y las notas del 03–04 oct quedó archivado sin pérdida en `AtlasParaIsa-anexo/archivo/PLAN-cortes-20261003-20261006.md` (y el respaldo previo en `AtlasParaIsa-anexo/archivo/PLAN.md.pre-g1-g2-0cc2ce345d91.bak`); la matriz fila por fila está en `AtlasParaIsa-anexo/worktrees/criterios-realismo-20261003/specs/003-criterios-realismo/acceptance-status.md`.
 
 Lo publicado se consulta exclusivamente en [ESTADO](../ESTADO.md). El plan de cierre
@@ -336,9 +336,9 @@ la única fuente de ese estado; este plan no lo repite. Resumen del 23 de septie
 - Plan maestro del 23-09 en marcha (reglas 11 sobre `main` + campaña en condición pública): [detalle](https://claude.ai/artifact/PZdkuXSpXMeQqdFeucDtR1).
 
 Las revisiones vigentes son la
-[del 22 de septiembre](../REVISION-2026-09-22.md), que reúne las correcciones de parentesco,
+del 22 de septiembre (`REVISION-2026-09-22.md`, retirada; en Git), que reúne las correcciones de parentesco,
 enseñanza útil, fabricación por dependencias, expresión genética inicial y búsqueda física de
-agua, y la [de la noche del 22](../REVISION-NOCHE-2026-09-22.md): extinción de la V7 pública
+agua, y la de la noche del 22 (`REVISION-NOCHE-2026-09-22.md`, retirada; en Git): extinción de la V7 pública
 por la política `apagar` del gobernador y adopción de la política `techo` y reglas 10 (esa
 revisión congeló las etapas B–F de la feature 002; Steven las descongeló el 23-09, ver arriba).
 
@@ -364,35 +364,35 @@ T102 dispone de parámetros tipados; los de límites ya distinguen aplicación
 histórica y explícita, mientras los backends futuros siguen inactivos. Tras los controles de Store y
 digesto, la integración técnica V7 alcanzó 946/946 pruebas sin omisiones, typecheck
 y build/smoke exactos. Recuperación estricta, migración V1 y números exactos tienen
-controles independientes; [persistencia](../REVISION-PERSISTENCIA-2026-09-22.md).
+controles independientes; persistencia (`REVISION-PERSISTENCIA-2026-09-22.md`, retirada; en Git).
 T100 ya tiene snapshots paginados en SQLite5:1153/1153 pruebas sin omisiones,
 typecheck, build/smoke exactos y seis paridades completas de1200 ticks. Siguen
 pendientes los límites persistidos por hardware y la puerta de dos millones de
-teselas; [gate técnico](../REVISION-PERSISTENCIA-PAGINADA-2026-09-22.md).
+teselas; gate técnico (`REVISION-PERSISTENCIA-PAGINADA-2026-09-22.md`, retirada; en Git).
 La admisión persistida posterior conserva los valores reservados de copias antiguas
 mediante un modo explícito, incluido en el digesto:1251/1251 pruebas conjuntas,
 seis paridades físicas y revisión independiente. Faltan resolución por hardware,
 admisión previa a materialización (T100) y que la ley 10 exija el modo y el perfil de
 límites en toda instantánea nueva: `RULES_VERSION` 10 (`688e0a6`) se adoptó sin esa
 exigencia, y una instantánea sin `limitsProfile` ni modo declarado se sigue leyendo como
-legado sea cual sea su versión (`readSnapshotLimits`); [contrato](../REVISION-LIMITES-PERSISTIDOS-2026-09-22.md) y
+legado sea cual sea su versión (`readSnapshotLimits`); contrato (`REVISION-LIMITES-PERSISTIDOS-2026-09-22.md`, retirada; en Git) y
 [T100](../T100-LIMITES-CONTRATO.md).
 El backup verifica ahora la copia terminada, incluidos chunks e identidades
 diferidos:1170/1170 pruebas y build/smoke exactos;
-[alcance](../REVISION-BACKUP-2026-09-22.md).
+alcance (`REVISION-BACKUP-2026-09-22.md`, retirada; en Git).
 La provisión familiar V8 y la contención local V9 se
 integraron sobre esa base:981/981 pruebas sin omisiones,18/18 Chromium y seis controles
-de estado/archivo; [gate V9](../REVISION-INTEGRACION-V9-2026-09-22.md). El contraste
+de estado/archivo; gate V9 (`REVISION-INTEGRACION-V9-2026-09-22.md`, retirada; en Git). El contraste
 V8 de trece días terminó mixto; el contraste V8→V9 terminó con mortales
 0→0,24→14 y20→20, sin acreditar mejora demográfica. Sus78 ventanas diarias están
-validadas; [resultado adverso](../REVISION-CONTENCION-V9-RESULTADOS-2026-09-22.md).
+validadas; resultado adverso (`REVISION-CONTENCION-V9-RESULTADOS-2026-09-22.md`, retirada; en Git).
 El contraste V7→V9 de51926 a25 días terminó con137→144 vecinos y generaciones2–10,
 sin gobernador;50 ventanas y dos checkpoints verificados. No reproduce la
 extinción pública. Un backup histórico confirma reproducción desactivada en
 t16300, sin reconstruir la duración de las pausas;
-[comparación y límites](../REVISION-SEMILLA-PUBLICA-25D-2026-09-22.md).
+comparación y límites (`REVISION-SEMILLA-PUBLICA-25D-2026-09-22.md`, retirada; en Git).
 El perfil de tres mundos
-envejecidos tampoco alcanza el presupuesto del clon: [T103 continúa abierto](../REVISION-CLON-ENVEJECIDO-2026-09-22.md).
+envejecidos tampoco alcanza el presupuesto del clon: T103 continúa abierto (`REVISION-CLON-ENVEJECIDO-2026-09-22.md`, retirada; en Git).
 
 La comparación reservada fija32 semillas, control y candidato, a30 días simulados.
 El intento original con24 procesos finalizó30 corridas y agotó el tiempo en34;
@@ -411,7 +411,7 @@ completo y permanece fuera del servidor. Ninguna corrección altera la carta de 
 
 ## Estado 2026-09-19 · sprint «mundo sólido»
 
-Una revisión integral de 12 dimensiones (10 revisores Sonnet 5 y 2 Opus) sobre la rama `001-mundo-solido-masivo` en el commit base `aeada2e`, contrastada con un refutador adversarial Opus que leyó y ejecutó el código real para cada hallazgo grave, arrojó 31 veredictos (12 confirmados, 4 plausibles y 15 refutados, recogidos en [REVISION-2026-09-19.md](../REVISION-2026-09-19.md)). Antes de modificar reglas se verificó el arranque: `npm run typecheck` y `npm run build` resultaron verdes (cliente en 150 KB JS y 76 KB CSS), mientras que `npm test` se colgaba por invocación de `listen()` de Vite fuera del bloque `try` y ausencia de Chromium; el mundo simulado mantenía 22 habitantes vivos sin errores sobre Canvas 2D como fallback correcto de WebGL2, observándose a t=1251 sobre 1120 celdas que el 100 % contenía comida y vegetación > 0,3, frente a solo un 3 % con agua potable.
+Una revisión integral de 12 dimensiones (10 revisores Sonnet 5 y 2 Opus) sobre la rama `001-mundo-solido-masivo` en el commit base `aeada2e`, contrastada con un refutador adversarial Opus que leyó y ejecutó el código real para cada hallazgo grave, arrojó 31 veredictos (12 confirmados, 4 plausibles y 15 refutados, recogidos en `REVISION-2026-09-19.md` (retirada; en Git)). Antes de modificar reglas se verificó el arranque: `npm run typecheck` y `npm run build` resultaron verdes (cliente en 150 KB JS y 76 KB CSS), mientras que `npm test` se colgaba por invocación de `listen()` de Vite fuera del bloque `try` y ausencia de Chromium; el mundo simulado mantenía 22 habitantes vivos sin errores sobre Canvas 2D como fallback correcto de WebGL2, observándose a t=1251 sobre 1120 celdas que el 100 % contenía comida y vegetación > 0,3, frente a solo un 3 % con agua potable.
 
 | Queja del autor | Causa raíz confirmada | Fichero y línea |
 | :--- | :--- | :--- |
@@ -449,7 +449,7 @@ Quedan pospuestos para después del evento el refactor US5 de `index.ts` y `land
 | SC-010 (crecimiento del SQLite del servidor con poda activa) | la base de datos real (`data/world.sqlite`) crece a razón de **6,1 GiB/día** en tiempo real (medido con dos `stat` separados 120 s, sin poda ni respaldo automático hoy); la especificación ([spec.md](../../specs/001-mundo-solido-masivo/spec.md)) fija además una referencia de ~170 MB por día simulado antes de la poda | no crecer más de 20 MB por día simulado con poda activa; `npm run backup` en caliente nunca reporta corrupción falsa |
 | SC-011 (recambio generacional a 25 días simulados, 16 réplicas) | pendiente T032 bajo las reglas nuevas; bajo el cierre biológico anterior (reglas viejas, fuera de este sprint) se observó reemplazo hasta 8ª generación en dos réplicas extendidas | ninguna extinción, ≥ 3 generaciones vivas, ≥ 2 causas de muerte distintas con lugar y 3 eventos previos, ≥ 4 recetas distintas en uso simultáneo |
 
-Documentación y fuentes de referencia: [Revisión integral 2026-09-19](../REVISION-2026-09-19.md), [spec.md](../../specs/001-mundo-solido-masivo/spec.md), [plan.md](../../specs/001-mundo-solido-masivo/plan.md), [tasks.md](../../specs/001-mundo-solido-masivo/tasks.md), [research.md](../../specs/001-mundo-solido-masivo/research.md) y [EVIDENCIA.md, sección «2026-09-19»](../EVIDENCIA.md).
+Documentación y fuentes de referencia: Revisión integral 2026-09-19 (`REVISION-2026-09-19.md`, retirada; en Git), [spec.md](../../specs/001-mundo-solido-masivo/spec.md), [plan.md](../../specs/001-mundo-solido-masivo/plan.md), [tasks.md](../../specs/001-mundo-solido-masivo/tasks.md), [research.md](../../specs/001-mundo-solido-masivo/research.md) y [EVIDENCIA.md, sección «2026-09-19»](../EVIDENCIA.md).
 
 **Resultado del sprint**: se implementaron y calibraron las 4 leyes estructurales identificadas por la revisión (senescencia como hazard Gompertz gradual, capacidad de carga ecológica por bioma con decaimiento de fertilidad y agua en cuencas, elección de pareja por afinidad con variación genética heredable en los fundadores, y persistencia por cadencia con validación de frontera), usando el fallback analítico de `research.md` en lugar de un barrido ejecutado (Ruling R14 del ledger, por el límite de tiempo del evento). El resultado se desplegó en producción a las 11:19 (commit `835f3d5`, mundo nuevo bajo la política de publicación vigente), con mejoras medidas en el rendimiento del servidor (`/api/world` de 85 s a 0,89 s, CPU de ~95 % a 27 %), en la causa de muerte (de un corte de edad incondicional al 99,6 % de las muertes a un riesgo real) y en la distribución de recursos (agua en cuencas para SC-004). T036(h) (dieta del `state`, commit `4bc6d96`) ya bajó el mensaje del cliente un 38 % en cámara móvil (295,3→183,4 KiB) y 31 % en cámara completa (591,9→409,4 KiB), sin alcanzar las metas de 120/250 KiB (`technology` y `tiles` con cámara completa siguen enteros). Quedan pendientes para después del evento los barridos de calibración T031/T032, terminar esa dieta del `state` y los 4 puntos del checklist de publicación T043 (`CARTA_PROXY_IP`, `data/access.scrypt`, activar el timer de respaldo, abrir la ventana de poda de la base de datos vía `CARTA_PARAMS`). [Detalle en EVIDENCIA.md, sección «Despliegue»](../EVIDENCIA.md#despliegue-1119-commit-835f3d5).
 

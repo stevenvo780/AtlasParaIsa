@@ -24,6 +24,6 @@
 El plan unificado de septiembre–octubre de 2026 (C1–C24 / R0–R8, recuperación
 del 3–6 de octubre, mundo V13) quedó archivado íntegro en
 [docs/archivo/PLAN-HISTORICO-2026-09-10.md](docs/archivo/PLAN-HISTORICO-2026-09-10.md).
-Las revisiones de cada versión publicada están en `docs/REVISION-*.md` y los
-contratos en `docs/evidencia-*/publication*.json`; el estado servido se
+Los contratos de cada versión publicada están en `docs/evidencia-*/publication*.json`
+(las revisiones narrativas `docs/REVISION-*.md` se retiraron el 14-12-2026 y siguen en Git); el estado servido se
 consulta solo en [ESTADO](docs/ESTADO.md).

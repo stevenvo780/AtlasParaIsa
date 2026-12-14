@@ -6,10 +6,7 @@ criterios de aceptación están en [GOAL.md](GOAL.md).
 
 **Estado:** lo publicado (commit, reglas, protocolo, SQLite y directorio del mundo) está en
 [docs/ESTADO.md](docs/ESTADO.md), la única fuente de ese estado. [PLAN](PLAN.md#estado-actual)
-identifica lo pendiente, y las revisiones vigentes —[del 24 de septiembre](docs/REVISION-2026-09-24.md),
-[del 22 de septiembre](docs/REVISION-2026-09-22.md) y
-[de la noche del 22](docs/REVISION-NOCHE-2026-09-22.md)— separan controles causales, resultados
-demográficos y rendimiento. No se declara autonomía sostenida ni cierre del proyecto. El servicio
+identifica lo pendiente y [EVIDENCIA](docs/EVIDENCIA.md) registra las mediciones. No se declara autonomía sostenida ni cierre del proyecto. El servicio
 activo es `atlas-publico.service` en **la torre** (detalle en [docs/ESTADO.md](docs/ESTADO.md));
 los servicios anteriores (`atlas-servidor.service` en la torre hasta el 23-09, y `atlas-puente.service`
 junto al servicio del portátil del 23-09 al 24-09 08:35) están **deshabilitados**. Cada versión
@@ -47,7 +44,7 @@ La continuidad ecológica fuera de los barrios humanos sigue como trabajo V7 apl
 
 ## Revisión 2026-09-19
 
-Auditoría integral de 12 revisores independientes + refutación adversarial: [`docs/REVISION-2026-09-19.md`](docs/REVISION-2026-09-19.md) (12 hallazgos confirmados, 4 plausibles, 15 refutados). Las cinco quejas del autor y su causa raíz confirmada:
+Auditoría integral de 12 revisores independientes + refutación adversarial: `REVISION-2026-09-19.md` (retirada; en Git) (12 hallazgos confirmados, 4 plausibles, 15 refutados). Las cinco quejas del autor y su causa raíz confirmada:
 
 | Queja | Causa raíz confirmada | Dónde |
 |---|---|---|
@@ -248,7 +245,7 @@ npm run lab -- --replicas 8 --dias 25 --param cuerpo.riesgoSenescenciaDiario=0.0
 npm run lab:resumen -- --entrada artifacts/lab/mi-corrida --control artifacts/lab/base
 ```
 
-`npm run lab:replica` corre `scripts/lab/replica.ts` (una réplica de N días de 2400 ticks, **siempre con un `Store` SQLite temporal adjunto**: sin él las leyes de tecnología son distintas — hallazgo P3 de `docs/REVISION-2026-09-19.md` — la ventana de recetas residentes se llena a 256 y deja de poder inventar). Escribe `dia-NNN.json` por cada día (población, nacimientos, muertes por causa, fundadores vivos, generaciones vivas, diversidad de oficios, gini de recursos, fracción de celdas con comida, distancia media a agua, p50/p95 ms por tick, rss) y `replica.json` al terminar (parámetros resueltos, sha de git, digest sha256 del código de `src/world`). Salida determinista salvo tiempos y memoria.
+`npm run lab:replica` corre `scripts/lab/replica.ts` (una réplica de N días de 2400 ticks, **siempre con un `Store` SQLite temporal adjunto**: sin él las leyes de tecnología son distintas — hallazgo P3 de la revisión del 19-09 (`docs/REVISION-2026-09-19.md`, retirada; en Git) — la ventana de recetas residentes se llena a 256 y deja de poder inventar). Escribe `dia-NNN.json` por cada día (población, nacimientos, muertes por causa, fundadores vivos, generaciones vivas, diversidad de oficios, gini de recursos, fracción de celdas con comida, distancia media a agua, p50/p95 ms por tick, rss) y `replica.json` al terminar (parámetros resueltos, sha de git, digest sha256 del código de `src/world`). Salida determinista salvo tiempos y memoria.
 
 `npm run lab` corre `scripts/lab/barrido.ts`: encola réplicas como procesos hijos con concurrencia acotada (por defecto `availableParallelism()-2`), mata el grupo de procesos completo y marca "abortada" la réplica que supere `--timeout` (600 s por defecto), y al terminar invoca automáticamente `scripts/lab/resumen.ts` sobre la salida.
 

@@ -4,7 +4,7 @@
 
 Se retiran del código NAT-L (`poblacion.natalidadLocal`, `poblacion.radioProvision`;
 refutada en el cribado: [preregistro](preregistros/2026-09-23-natalidad-local.md),
-[EVIDENCIA](EVIDENCIA.md) del 24-09, [revisión](REVISION-2026-09-24.md)) y la vocación
+[EVIDENCIA](EVIDENCIA.md) del 24-09, revisión (`REVISION-2026-09-24.md`, retirada; en Git)) y la vocación
 de linaje (`conducta.vocacion`, `conducta.vocacionTope`; DETENER por seguridad:
 [EVIDENCIA](EVIDENCIA.md) del 24-09): parámetros, módulo `src/world/natalidad.ts`,
 ramas en `reproduce()`/`choose`, campo `Person.vocacion`, entradas del halo,
@@ -127,7 +127,7 @@ la incertidumbre. La previsión no consume ni reserva recursos.
 La selección para comer, las órdenes explícitas, los costes y los requisitos de
 reproducción conservan sus reglas. El trabajo parcial sólo se conserva en un sitio
 que siga siendo viable. La migración V8→V9 valida y copia el estado histórico sin
-reescribir existencias, genes o trabajo. [Controles y límites de V9](REVISION-CONTENCION-V9-2026-09-22.md).
+reescribir existencias, genes o trabajo. Controles y límites de V9 (`REVISION-CONTENCION-V9-2026-09-22.md`, retirada; en Git).
 La propuesta no acredita publicación ni una mejora general de reproducción.
 
 ## Candidato V8: provisión familiar local, 22 de septiembre de 2026
@@ -138,13 +138,13 @@ pequeña físicamente rentable, con las mismas rutas percibidas, esfuerzo, decad
 y asimilación del motor. La previsión no otorga comida ni energía. El objetivo
 validado no se reemplaza por trabajo parcial de otro objetivo. El filtro general
 para comer y las reglas reproductivas/corporales no cambian. Los costes, controles
-y límites están en la [revisión V8](REVISION-FAMILIA-V8-2026-09-22.md). Es una
+y límites están en la revisión V8 (`REVISION-FAMILIA-V8-2026-09-22.md`, retirada; en Git). Es una
 propuesta en evaluación; no acredita publicación ni sostenibilidad demográfica.
 
 ## Candidato V7, revisión del 22 de septiembre de 2026
 
 La fuente candidata declara **reglas 7, protocolo 9 y SQLite 4**. Aún no acredita una
-nueva publicación ni el cierre de la feature 002. Su [revisión y controles](REVISION-2026-09-22.md)
+nueva publicación ni el cierre de la feature 002. Su revisión y controles (`REVISION-2026-09-22.md`, retirada; en Git)
 separan los resultados de las referencias históricas que siguen abajo.
 
 Los vecinos fundadores expresan sus alelos mediante la misma ley que sus descendientes;

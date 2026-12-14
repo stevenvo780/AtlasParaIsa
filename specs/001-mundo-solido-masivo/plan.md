@@ -1,6 +1,6 @@
 # Implementation Plan: Mundo sólido y laboratorio masivo — SPRINT 3 h (2026-09-19)
 
-**Branch**: `001-mundo-solido-masivo` | **Date**: 2026-09-19 (rev. 2, tras la revisión integral) | **Spec**: [spec.md](spec.md) | **Revisión**: [`docs/REVISION-2026-09-19.md`](../../docs/REVISION-2026-09-19.md) | **Tareas**: [tasks.md](tasks.md)
+**Branch**: `001-mundo-solido-masivo` | **Date**: 2026-09-19 (rev. 2, tras la revisión integral) | **Spec**: [spec.md](spec.md) | **Revisión**: `docs/REVISION-2026-09-19.md` (`REVISION-2026-09-19.md`, retirada; en Git) | **Tareas**: [tasks.md](tasks.md)
 
 ## Summary
 La revisión integral (12 dimensiones + refutación adversarial, todo con ejecución real) encontró **la causa mecánica de cada queja**: los habitantes mueren por un **corte de edad incondicional** (10,45–14,70 días), la homogeneidad viene de que **la fabricación ignora la receta decidida** y de **fundadores homocigotos**, el entorno se satura porque la **regeneración no tiene capacidad de carga ni la fertilidad decaimiento**, el móvil muere por un **`state` de 465 KiB dos veces por segundo**, y el servidor incumple su presupuesto porque **clona y persiste el mundo entero cada tick**. Este plan sustituye al anterior: en vez de «instrumento → reglas → visual → refactor» en 4 h, corre **14 workstreams en paralelo** (vida/evolución/entorno + servidor/móvil + laboratorio) desde un único commit base, integra una vez, y usa el laboratorio para **calibrar** los defaults con evidencia. El refactor US5 se pospone con motivo (arquitectura de capas sana; riesgo de conflictos).

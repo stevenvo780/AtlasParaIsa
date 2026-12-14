@@ -3,7 +3,9 @@
 Única fuente de «qué está publicado». README, PLAN y CLAUDE.md/AGENTS.md enlazan aquí en vez de copiar
 estas cifras. Se actualiza en cada publicación, junto con su contrato
 `docs/evidencia-AAAA-MM-DD/publication*.json`; si este fichero y el contrato discrepan, manda
-el contrato.
+el contrato. Las revisiones narrativas por versión (`docs/REVISION-*.md`, 19-09 a 10-12-2026) se
+retiraron del árbol el 14-12-2026 y siguen íntegras en Git: `git show 0aac75f9:docs/<nombre>` (el campo
+`revisionReport` de algunos contratos apunta a ellas).
 
 ## Vigente (V35 · mundo iniciado el 14-12-2026 a las 10:26:50 -05; relevo telemetría Hz reales `54266cb1` a las 12:59:35 -05, en la torre)
 
@@ -24,7 +26,7 @@ V35 sirve **`54266cb1`** desde el worktree aislado `publico-v35-54266cb1`, **con
 
 ### V34 (del 10-12-2026 a las 08:30:46 -05 al 11-12-2026; relevada a V35 el 14-12-2026 a las 10:26:50 -05, en la torre)
 
-V34 sirvió `83059a49` (código integrado `8e6fd657`) desde el worktree aislado `publico-v34-83059a49`, **continuando el mismo mundo vivo de V33 (`v33-20261209-2302`) sin reinicio** porque no altera la física ni el formato del mundo (`0` cambios de reglas/simulación; únicamente telemetría de solo lectura y UI/UX). Su población mortal se extinguió antes del día `168` (`T403200`, `0` mortales con S e I intactos; autopsia en [EVIDENCIA.md](EVIDENCIA.md)); se detuvo limpiamente el 11-dic y se respaldó antes del relevo a V35 (`world-20261214-1022.sqlite.gz`, `140 MiB`, `gzip -t` OK; cinta `cinta-20261214T152222Z-fn9eV3LI`, `8,0 GiB`, `quick_check=ok`). Introduce el **Modo Consola a ventana completa entre barras** (`98,06 %` de ancho con botón Maximizar, tecla `F` y pila unificada de `Esc`, manteniendo barra superior y cinta DVR visibles, KPI Motor restaurado, chips de ancla ≤2 clics, banda `Historia / Presente`, ayuda `?` y salto al mapa con contracción y centrado descontando el cajón) y **100 % de verdad de datos en la interfaz** (baja de `32/33` hallazgos en Rendimiento en V33 a **`0` hallazgos en `60/60` vistas** verificados por la nueva puerta automatizada `puerta-verdad-ui-v34.mts`), eliminando fases en `0 ms`, `Proyección` congelada, bloques legados (`Química algebraica`, `technology.dynamics`, `Contador legado`, cansancio muerto de fauna V23) y métricas duplicadas, y cableando en vivo `ultimoGuardadoMs` atómico en `/health`, `gpuPercepcion` del addon nativo CUDA V32 y la telemetría de cinta V33 (`paginasDormidas`, `fmt=col`, `bloqueL0`, niveles y tamaño en disco). [Contrato de publicación](evidencia-2026-12-10/publication-v34.json) · [Revisión V34](REVISION-V34-2026-12-10.md).
+V34 sirvió `83059a49` (código integrado `8e6fd657`) desde el worktree aislado `publico-v34-83059a49`, **continuando el mismo mundo vivo de V33 (`v33-20261209-2302`) sin reinicio** porque no altera la física ni el formato del mundo (`0` cambios de reglas/simulación; únicamente telemetría de solo lectura y UI/UX). Su población mortal se extinguió antes del día `168` (`T403200`, `0` mortales con S e I intactos; autopsia en [EVIDENCIA.md](EVIDENCIA.md)); se detuvo limpiamente el 11-dic y se respaldó antes del relevo a V35 (`world-20261214-1022.sqlite.gz`, `140 MiB`, `gzip -t` OK; cinta `cinta-20261214T152222Z-fn9eV3LI`, `8,0 GiB`, `quick_check=ok`). Introduce el **Modo Consola a ventana completa entre barras** (`98,06 %` de ancho con botón Maximizar, tecla `F` y pila unificada de `Esc`, manteniendo barra superior y cinta DVR visibles, KPI Motor restaurado, chips de ancla ≤2 clics, banda `Historia / Presente`, ayuda `?` y salto al mapa con contracción y centrado descontando el cajón) y **100 % de verdad de datos en la interfaz** (baja de `32/33` hallazgos en Rendimiento en V33 a **`0` hallazgos en `60/60` vistas** verificados por la nueva puerta automatizada `puerta-verdad-ui-v34.mts`), eliminando fases en `0 ms`, `Proyección` congelada, bloques legados (`Química algebraica`, `technology.dynamics`, `Contador legado`, cansancio muerto de fauna V23) y métricas duplicadas, y cableando en vivo `ultimoGuardadoMs` atómico en `/health`, `gpuPercepcion` del addon nativo CUDA V32 y la telemetría de cinta V33 (`paginasDormidas`, `fmt=col`, `bloqueL0`, niveles y tamaño en disco). [Contrato de publicación](evidencia-2026-12-10/publication-v34.json).
 
 | Qué | Publicación V34 |
 |---|---|
@@ -38,37 +40,37 @@ V34 sirvió `83059a49` (código integrado `8e6fd657`) desde el worktree aislado 
 
 ### V33 (mundo iniciado el 09-12-2026 a las 23:02:05 -05; relevado a V34 el 10-12-2026 a las 08:30:40 -05, en la torre)
 
-V33 sirvió `69f9faaf` (código integrado `d2008e9e`) desde el worktree aislado `publico-v33-69f9faaf` sobre el mundo `AtlasParaIsa-anexo/mundos/v33-20261209-2302` (semilla `4200673908`, instancia `d9a57d2c-629a-4c42-9ae2-8aa8a91ec67f`), corrigiendo de raíz los cuadrados verdes `16×16` (`paginas_dormidas` en `cinta.idx.sqlite`, `fmt=col`, coherencia temporal `(epoca, tick)` hasta `320×240`) y la carga lenta (`immutable`, bootstrap HTML, `0` peticiones sin cámara, acceso localhost directo). [Contrato de publicación](evidencia-2026-12-10/publication-v33.json) · [Revisión V33](REVISION-V33-2026-12-10.md).
+V33 sirvió `69f9faaf` (código integrado `d2008e9e`) desde el worktree aislado `publico-v33-69f9faaf` sobre el mundo `AtlasParaIsa-anexo/mundos/v33-20261209-2302` (semilla `4200673908`, instancia `d9a57d2c-629a-4c42-9ae2-8aa8a91ec67f`), corrigiendo de raíz los cuadrados verdes `16×16` (`paginas_dormidas` en `cinta.idx.sqlite`, `fmt=col`, coherencia temporal `(epoca, tick)` hasta `320×240`) y la carga lenta (`immutable`, bootstrap HTML, `0` peticiones sin cámara, acceso localhost directo). [Contrato de publicación](evidencia-2026-12-10/publication-v33.json).
 
 Corrió `9 h 28 m` sin incidentes hasta el paso `297.799` (día `124,08`, guardado durable `297.600`, `0` violaciones duras, `0` recargas, `37.740` filas en `paginas_dormidas`). Se respaldó (`world-20261210-0829.sqlite.gz`, `158 MiB`, `gzip -t` OK; cinta `cinta-20261210T133013Z-1T5HHTo2`, `6,3 GiB`, `quick_check=ok`, `0` errores FK) y se detuvo limpiamente (`Result=success`, `status=0`, `world.sqlite` y `cinta.idx.sqlite` `quick_check=ok`) para continuar el mismo mundo bajo V34. Su worktree `publico-v33-69f9faaf` y entorno de vuelta `publicacion-v33-antes-de-v34.env` quedan conservados. **No arrancarlo en paralelo.**
 
 ### V32 (mundo del 9 de diciembre de 2026, 18:26:14 a 23:02:00 -05, en la torre)
 
-V32 sirvió `4abc7962` (código integrado `86e118c9`) desde el worktree aislado `publico-v32-4abc7962` sobre un **mundo nuevo limpio** con el perfil híbrido **CPU + GPU residente en VRAM (`CARTA_TORRE_PERFIL=v32`)** (`AtlasParaIsa-anexo/mundos/v32-20261209-1826`, semilla `714544687`, instancia `d3506ff9-5012-4ab8-8609-be5f65799832`). [Contrato de publicación](evidencia-2026-12-09/publication-v32.json) · [Revisión V32](REVISION-V32-2026-12-09.md) · [Diseño VRAM](DISENO-V32-GPU-VRAM-2026-12-08.md).
+V32 sirvió `4abc7962` (código integrado `86e118c9`) desde el worktree aislado `publico-v32-4abc7962` sobre un **mundo nuevo limpio** con el perfil híbrido **CPU + GPU residente en VRAM (`CARTA_TORRE_PERFIL=v32`)** (`AtlasParaIsa-anexo/mundos/v32-20261209-1826`, semilla `714544687`, instancia `d3506ff9-5012-4ab8-8609-be5f65799832`). [Contrato de publicación](evidencia-2026-12-09/publication-v32.json) · [Diseño VRAM](DISENO-V32-GPU-VRAM-2026-12-08.md).
 
 Alcanzó el día `112,58` (guardado durable `270.200`) con **`143` habitantes (`141` mortales), `1.601` animales, `1.893` obras y `32,7 %` celdas con comida `> 0,1`** (`0` violaciones duras, `0` recargas, confirmando en vivo la estabilidad ecológica de la Variante D). Se respaldó y detuvo limpiamente a las `23:02 -05` (`Result=success`, `status=0`, `world.sqlite` `quick_check=ok`, respaldo final `/mnt/Data2/respaldos-atlas-v32-20261209-1826/world-20261209-2301.sqlite.gz`, `128 MiB`, `gzip -t` OK, y cinta `cinta-20261210T040122Z-3t3zUivF`, `5,8 GiB`, `quick_check=ok`, `0` errores FK). Conservado intacto junto a su worktree `publico-v32-4abc7962` y su entorno de vuelta `publicacion-v32-antes-de-v33.env`. **No arrancarlo en paralelo.**
 
 ### V31 (mundo del 8 al 9 de diciembre de 2026, 17:13:34 a 18:26:10 -05, en la torre)
 
-V31 sirvió `f671bbf3` (código integrado `a591940a`) desde el worktree aislado `publico-v31-f671bbf3` sobre un **mundo nuevo limpio** con perfil CPU puro (`AtlasParaIsa-anexo/mundos/v31-20261208-1713`, semilla `1857068238`, instancia `1dfce166-cfa1-452f-8b02-86b2b13b8c8a`). [Contrato de publicación](evidencia-2026-12-08/publication-v31.json) · [Revisión V31](REVISION-V31-2026-12-08.md) · [Informe Frente 3](REVISION-V31-FRENTE3-2026-12-08.md).
+V31 sirvió `f671bbf3` (código integrado `a591940a`) desde el worktree aislado `publico-v31-f671bbf3` sobre un **mundo nuevo limpio** con perfil CPU puro (`AtlasParaIsa-anexo/mundos/v31-20261208-1713`, semilla `1857068238`, instancia `1dfce166-cfa1-452f-8b02-86b2b13b8c8a`). [Contrato de publicación](evidencia-2026-12-08/publication-v31.json).
 
 Su población mortal alcanzó `98` habitantes en día `53,6`, cayó a `5` ancianos en día `78,0` y se extinguió antes del día `140,5` (dejando solo S e I con `122` animales de las 5 especies) por sobrepastoreo de fauna (`foodGt01Pct` cayó al `6,5 %` porque el carnívoro se saciaba con un mordisco y `FRACCION_VIDA_GESTACION_FAUNA=0,30` triplicó los partos de herbívoros), defecto corregido en V32 (`0b91cea0`). Se respaldó y detuvo limpiamente el 9 de diciembre a las `18:26 -05` (`status=0/SUCCESS`, `world.sqlite` `quick_check=ok`, respaldo final `/mnt/Data2/respaldos-atlas-v31-20261208-1713/world-20261209-1825.sqlite.gz`, `104 MiB`, `gzip -t` OK, y cinta `cinta-20261209T232609Z-BxL2VyWx`, `5,1 GiB`, `quick_check=ok`, `0` errores FK). Conservado intacto junto a su worktree `publico-v31-f671bbf3` y su entorno `publicacion-v31-antes-de-v32.env`. **No arrancarlo en paralelo.**
 
 ### V30.1 (mundo del 7 al 8 de diciembre de 2026, 17:47:55 a 17:12:58 -05, en la torre)
 
-V30.1 sirvió `d851c19f` (hotfix demográfico `3495baa3` + ajuste de revisión cruzada `d851c19f`) desde el worktree aislado `publico-v30-1-d851c19f` sobre un **mundo nuevo limpio** con perfil CPU puro (`AtlasParaIsa-anexo/mundos/v30-1-20261207-1747`, semilla `2728652078`, instancia `8687843e-7dd3-4bfc-b171-b082c501f899`). [Contrato de publicación](evidencia-2026-12-07/publication-v30-1.json) · [Validación 5×35 d](evidencia-2026-12-07/v30-1-validacion-5x35d.json) · [Revisión V30](REVISION-V30-2026-12-07.md).
+V30.1 sirvió `d851c19f` (hotfix demográfico `3495baa3` + ajuste de revisión cruzada `d851c19f`) desde el worktree aislado `publico-v30-1-d851c19f` sobre un **mundo nuevo limpio** con perfil CPU puro (`AtlasParaIsa-anexo/mundos/v30-1-20261207-1747`, semilla `2728652078`, instancia `8687843e-7dd3-4bfc-b171-b082c501f899`). [Contrato de publicación](evidencia-2026-12-07/publication-v30-1.json) · [Validación 5×35 d](evidencia-2026-12-07/v30-1-validacion-5x35d.json).
 
 Alcanzó `313` habitantes (`G5–G8`), `1.382` animales y `737` obras en el guardado durable `140.400` (día `58,5`), antes de pausarse en `T140599` al rechazarse el guardado `140.600` (`VmHWM = 7,57 GiB`; los `23,9 GiB` del cgroup fueron caché de página de la cinta de `27 GB`). Se respaldó y detuvo limpiamente el 8 de diciembre a las `17:12:58 -05` (`status=0/SUCCESS`, `world.sqlite` `quick_check=ok`, respaldo final `/mnt/Data2/respaldos-atlas-v30-1-20261207-1747/world-20261208-1712.sqlite.gz`, `75 MiB`, `gzip -t` OK, y cinta `cinta-20261208T221255Z-xQGsIHUB`, `4,6 GiB`, `quick_check=ok`, `0` errores FK). Conservado intacto junto a su worktree `publico-v30-1-d851c19f` y su entorno `publicacion-v30-1-antes-de-v31.env`. **No arrancarlo en paralelo.**
 
 ### V30 (mundo del 7 de diciembre de 2026, 11:18:10 a 17:47:25 -05, en la torre)
 
-V30 sirvió `a7c8f458` (código integrado `f88d2463`) desde el worktree aislado `publico-v30-a7c8f458` sobre un **mundo nuevo limpio** con perfil CPU puro (`AtlasParaIsa-anexo/mundos/v30-20261207-1118`, semilla `3962961108`). [Contrato de publicación](evidencia-2026-12-07/publication-v30.json) · [Revisión V30](REVISION-V30-2026-12-07.md).
+V30 sirvió `a7c8f458` (código integrado `f88d2463`) desde el worktree aislado `publico-v30-a7c8f458` sobre un **mundo nuevo limpio** con perfil CPU puro (`AtlasParaIsa-anexo/mundos/v30-20261207-1118`, semilla `3962961108`). [Contrato de publicación](evidencia-2026-12-07/publication-v30.json).
 
 Su población mortal se extinguió el día `34,31` (paso `82.337`, dejando solo a S e I) porque `PESO_CRECIMIENTO = 0,5` en `src/world/decision/personas.ts` impidió que 26/33 hijos G1 y 6/9 G2 superaran `3,3–9,9 kg` (`salud < SALUD_FERTIL = 0,55`). Se respaldó y detuvo limpiamente el 7 de diciembre a las `17:47:25 -05` en el guardado durable `1.458.000` (`world.sqlite` `quick_check=ok`, respaldo final `/mnt/Data2/respaldos-atlas-v30-20261207-1118/world-20261207-1747.sqlite.gz`, 51 MiB, `gzip -t` OK, y cinta `cinta-20261207T224722Z-vBv502SK`, 2,3 GiB, `quick_check=ok`, `0` errores FK). Conservado intacto junto a su worktree `publico-v30-a7c8f458` y su entorno `publicacion-v30-antes-de-v30-1.env`. **No arrancarlo en paralelo.**
 
 ### V29 (mundo del 5 al 7 de diciembre de 2026, en la torre)
 
-V29 sirvió `bedd7c84` desde el worktree aislado `publico-v29-bedd7c84`. Conservó el mundo de V28 a partir del guardado confirmado **115.800**. Los refugios, obras y ruinas se distinguen al cambiar de escala y la cinta registra la acción real de los habitantes. [Contrato de publicación](evidencia-2026-12-05/publication-v29.json) · [Revisión V29](REVISION-V29-2026-12-05.md).
+V29 sirvió `bedd7c84` desde el worktree aislado `publico-v29-bedd7c84`. Conservó el mundo de V28 a partir del guardado confirmado **115.800**. Los refugios, obras y ruinas se distinguen al cambiar de escala y la cinta registra la acción real de los habitantes. [Contrato de publicación](evidencia-2026-12-05/publication-v29.json).
 
 | Qué | Publicación V29 |
 |---|---|
@@ -83,7 +85,7 @@ V29 se detuvo el 7 de diciembre de 2026 a las 11:16:59 -05 (parada solicitada a 
 
 ### V28 (mundo iniciado el 4 de diciembre de 2026, 23:49:12 -05)
 
-V28 sirvió `283c6cfd` desde el worktree aislado `publico-v28-283c6cf`. El visor agrupa los objetos del suelo, distingue obras y ruinas y aplica las respuestas de cinta solo para la cámara vigente. El motor corrige los cruces antes de publicar el frente compartido y la salud recupera el historial de incidencias tras un reinicio. [Contrato de publicación](evidencia-2026-12-05/publication-v28.json) · [Revisión V28](REVISION-V28-2026-12-05.md).
+V28 sirvió `283c6cfd` desde el worktree aislado `publico-v28-283c6cf`. El visor agrupa los objetos del suelo, distingue obras y ruinas y aplica las respuestas de cinta solo para la cámara vigente. El motor corrige los cruces antes de publicar el frente compartido y la salud recupera el historial de incidencias tras un reinicio. [Contrato de publicación](evidencia-2026-12-05/publication-v28.json).
 
 | Qué | Publicación V28 |
 |---|---|
@@ -99,7 +101,7 @@ V28 se detuvo tras rechazar el guardado del paso 116.000. Sus directorios origin
 
 ### V27 (mundo del 4 de diciembre de 2026, en la torre)
 
-V27 sirve el commit `87f4e27d` desde el worktree aislado `publico-v27-87f4e27`. Conserva las reglas 14, el protocolo 10, el perfil de 32 dueños CPU y las dos GPU, con 24 dueños asociados a la RTX 5070 Ti y 8 a la RTX 2060. Sigue en modo de observación. [Contrato de publicación](evidencia-2026-12-04/publication-v27.json) · [Revisión V27](REVISION-V27-2026-12-04.md).
+V27 sirve el commit `87f4e27d` desde el worktree aislado `publico-v27-87f4e27`. Conserva las reglas 14, el protocolo 10, el perfil de 32 dueños CPU y las dos GPU, con 24 dueños asociados a la RTX 5070 Ti y 8 a la RTX 2060. Sigue en modo de observación. [Contrato de publicación](evidencia-2026-12-04/publication-v27.json).
 
 | Qué | Publicación V27 |
 |---|---|
@@ -115,7 +117,7 @@ V27 cerró limpiamente a las 23:48:56 -05. Se verificó el mundo final en el pas
 
 ### V26 (mundo del 3 al 4 de diciembre de 2026, en la torre)
 
-Steven autorizó la fusión y publicación de **V26** con el perfil de máximo rendimiento. Se publicó `eb88876b` a las 09:19:44 -05, con mundo nuevo y cinta dedicada, tras la auditoría de Claude Opus 5.5 sobre `ed08d519` (**`APROBADO CON SALVEDADES`**, 0 bloqueantes y salvedades científicas S1–S4), el build y smoke de `scripts/deploy-check.sh eb88876b` y el respaldo final del mundo y la cinta de V25. [Informe V26](REVISION-V26-2026-12-02.md) · [Contrato de publicación V26](evidencia-2026-12-02/publication-v26.json) · [Panel 8 semillas](evidencia-2026-12-02/v26-panel-8semillas.json) · [Ritmo y GPU](evidencia-2026-12-02/v26-ritmo-gpu.json) · [Puerta viva](evidencia-2026-12-02/v26-puerta-viva.json).
+Steven autorizó la fusión y publicación de **V26** con el perfil de máximo rendimiento. Se publicó `eb88876b` a las 09:19:44 -05, con mundo nuevo y cinta dedicada, tras la auditoría de Claude Opus 5.5 sobre `ed08d519` (**`APROBADO CON SALVEDADES`**, 0 bloqueantes y salvedades científicas S1–S4), el build y smoke de `scripts/deploy-check.sh eb88876b` y el respaldo final del mundo y la cinta de V25. [Contrato de publicación V26](evidencia-2026-12-02/publication-v26.json) · [Panel 8 semillas](evidencia-2026-12-02/v26-panel-8semillas.json) · [Ritmo y GPU](evidencia-2026-12-02/v26-ritmo-gpu.json) · [Puerta viva](evidencia-2026-12-02/v26-puerta-viva.json).
 
 | Qué | Perfil de V26 |
 |---|---|
@@ -129,7 +131,7 @@ Steven autorizó la fusión y publicación de **V26** con el perfil de máximo r
 | Verificación en vivo | Dominio, LAN y VPN `200`, `/api/cinta/meta` sin sesión `401`. A los 64 s: `ok`, tick 4.606, `76,4 Hz`, ambas GPU `ok`. A las 24 h (04-dic 09:29 -05): tick 305.483 (día 127), `2,37 Hz` (media 3,5 Hz), RSS 11 GiB, 0 reinicios del servicio y estado **`degradado`** por **1 recuperación del motor**. El paso 244.921 falló a las 04:56 UTC del 4 de diciembre. El mundo volvió a 244.800 y siguió. La causa quedó sin determinar con los registros disponibles. |
 | Vuelta atrás | Copiar `~/.config/atlas-para-isa/publicacion-v25-8cbe455.env` sobre `publicacion-v24.env` y reiniciar el servicio; el mundo V25 quedó intacto. No arrancar ambos en paralelo. |
 
-El [seguimiento pospublicación](REVISION-POSTPUBLICACION-V26.md) compara los días simulados 14, 93 y 127 de esta ejecución y documenta la verificación del visor sobre el último respaldo.
+El seguimiento pospublicación (`REVISION-POSTPUBLICACION-V26.md`, retirado; en Git) compara los días simulados 14, 93 y 127 de esta ejecución y documenta la verificación del visor sobre el último respaldo.
 
 V26 cerró limpiamente a las 15:39:48 -05, tras observar el paso 329.666. El corte guardó `/mnt/Data2/respaldos-atlas-v26-20261203-0920/corte-v27-20261204-153940/world-20261204-1539.sqlite.gz` y `/mnt/Data2/respaldos-atlas-v26-20261203-0920/cinta/cinta-20261204T204019Z-VTOA8Ors`. La copia de cinta archiva n1–n4. El directorio original conserva también n0.
 
@@ -137,7 +139,7 @@ V26 cerró limpiamente a las 15:39:48 -05, tras observar el paso 329.666. El cor
 
 Mundo `AtlasParaIsa-anexo/mundos/v25-20261202-1532` detenido limpiamente el 3 de diciembre a las 09:19:19 -05 y conservado con su cinta, su worktree `publico-v25-8cbe455` y su respaldo previo al corte `/mnt/Data2/respaldos-atlas-v25-20261202-1532/world-20261203-0919.sqlite.gz` + cinta `cinta-20261203T141930Z-kxo3kyis`. **No arrancarlo en paralelo.**
 
-A las 15:32:17 -05 del 2 de diciembre se publicó **V25** (`8cbe455f`, código `ce98c869`) con mundo nuevo limpio y cinta CNT2 dedicada en la torre (`kratos`), tras auditar el corte con veredicto **`GO CON SALVEDADES`** de Claude Opus 5.5 (0 bloqueantes, 6 salvedades explícitas + 1 nota menor), pasar `scripts/deploy-check.sh 8cbe455f` (código `0`), completar `seed-99999` a 15/15 días con `verificar: true` (`0` violaciones, `1.158` organismos vivos `> 1.024` filas) y respaldar el mundo y la cinta previos de V24 antes del corte. [Informe V25](REVISION-V25-2026-12-02.md) · [Contrato de publicación V25](evidencia-2026-12-02/publication-v25.json) · [Rendimiento/GPU/RSS](evidencia-2026-12-02/v25-rendimiento-gpu-rss.json) · [A/B y puerta viva](evidencia-2026-12-02/v25-ab-y-puerta-viva.json) · [Panel semillas nuevas y 99999](evidencia-2026-12-02/v25-panel-semillas-nuevas-y-99999.json).
+A las 15:32:17 -05 del 2 de diciembre se publicó **V25** (`8cbe455f`, código `ce98c869`) con mundo nuevo limpio y cinta CNT2 dedicada en la torre (`kratos`), tras auditar el corte con veredicto **`GO CON SALVEDADES`** de Claude Opus 5.5 (0 bloqueantes, 6 salvedades explícitas + 1 nota menor), pasar `scripts/deploy-check.sh 8cbe455f` (código `0`), completar `seed-99999` a 15/15 días con `verificar: true` (`0` violaciones, `1.158` organismos vivos `> 1.024` filas) y respaldar el mundo y la cinta previos de V24 antes del corte. [Contrato de publicación V25](evidencia-2026-12-02/publication-v25.json) · [Rendimiento/GPU/RSS](evidencia-2026-12-02/v25-rendimiento-gpu-rss.json) · [A/B y puerta viva](evidencia-2026-12-02/v25-ab-y-puerta-viva.json) · [Panel semillas nuevas y 99999](evidencia-2026-12-02/v25-panel-semillas-nuevas-y-99999.json).
 
 | Qué | Perfil de V25 |
 |---|---|
@@ -152,7 +154,7 @@ A las 15:32:17 -05 del 2 de diciembre se publicó **V25** (`8cbe455f`, código `
 
 ### V24 (mundos del 27 de noviembre al 2 de diciembre de 2026, 15:32 -05, en la torre)
 
-Mundo `AtlasParaIsa-anexo/mundos/v24-inicio-20261127-1627` detenido limpiamente en el paso `170.268` (guardado durable `170.200`, `status=0`) y conservado intacto junto con su cinta `v24-inicio-20261127-1627-cinta`, su worktree `v24-auditoria-visor` (`be50290`) y su respaldo pre-corte `/mnt/Data2/respaldos-atlas-v24-inicio-20261127-1627/world-20261202-1531.sqlite.gz` (`gzip -t` OK) + cinta `cinta-20261202T203128Z-MuqR9OIp`. **No arrancarlo en paralelo.** Auditoría nocturna previa a V25: [REVISION-NOCTURNA-V24-2026-12-02.md](REVISION-NOCTURNA-V24-2026-12-02.md).
+Mundo `AtlasParaIsa-anexo/mundos/v24-inicio-20261127-1627` detenido limpiamente en el paso `170.268` (guardado durable `170.200`, `status=0`) y conservado intacto junto con su cinta `v24-inicio-20261127-1627-cinta`, su worktree `v24-auditoria-visor` (`be50290`) y su respaldo pre-corte `/mnt/Data2/respaldos-atlas-v24-inicio-20261127-1627/world-20261202-1531.sqlite.gz` (`gzip -t` OK) + cinta `cinta-20261202T203128Z-MuqR9OIp`. **No arrancarlo en paralelo.** Auditoría nocturna previa a V25: [auditoría estática](evidencia-2026-12-02/auditoria-estatica-v24.json) y [resumen de simulaciones](evidencia-2026-12-02/resumen-simulaciones-v24.json).
 
 El mundo anterior abrió con `de86ec9` y completó la observación de su primera hora a las 02:19:10 -05. A las 10:59:41 -05 se publicó `3188026` sobre el mismo mundo y la misma cinta. Al mediodía se verificó `5544fec`, con la barra compacta. A las 12:11:41 -05 se verificó `6547f12`, que abre la ficha detallada al seleccionar al habitante. A las 12:26:40 -05 se verificó `0b5889d`, con los refugios materiales de una celda y la recuperación de la ficha tras mover el cabezal. A las 16:24:39 -05 se verificó `5af48b2`, con las recetas y reacciones registradas en el panel de Oficios. [Publicación inicial de V24](evidencia-2026-11-27/publication-v24.json) · [Relevo del visor](evidencia-2026-11-27/publication-v24-visor.json) · [Barra y fichas](evidencia-2026-11-27/publication-v24-barra-fichas.json) · [Ficha con un clic](evidencia-2026-11-27/publication-v24-ficha-directa.json) · [Refugios y ficha al recorrer Historia](evidencia-2026-11-27/publication-v24-refugios-ficha.json) · [Técnica grabada](evidencia-2026-11-27/publication-v24-tecnica-grabada.json).
 
@@ -279,9 +281,6 @@ Lo que esta publicación **no** acredita: el criterio de 60 días de [GOAL.md](.
 
 ## Trabajo en curso
 
-- Revisiones vigentes: [REVISION-2026-09-24](REVISION-2026-09-24.md),
-  [REVISION-2026-09-22](REVISION-2026-09-22.md) y
-  [REVISION-NOCHE-2026-09-22](REVISION-NOCHE-2026-09-22.md).
 - `specs/002-mundo-ilimitado/`: etapas B–F descongeladas el 2026-09-23 (decisión de Steven: la escala en paralelo a
   la biología). Ya integrados en `main` y desplegados en V13 (`c7b3bb3`): PERF3 (sin copia del mundo en pasos sin
   gestos), bloque E.0 olas 1–2 (T141–T143 y `b5def74`), Etapa B tareas T111–T114 y T116 (halo, terreno SoA,

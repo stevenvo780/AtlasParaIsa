@@ -9,6 +9,8 @@
 > (coherencia, reserva familiar V8/V9, semilla por defecto y continuación de checkpoints), sus tests,
 > sus runbooks y los bancos de un solo uso se retiraron de main y se conservan en el tag
 > `archivo/campanas-20260922`; las evidencias JSON que produjeron siguen en `docs/evidencia-2026-09-22/`.
+> Las revisiones narrativas `docs/REVISION-*.md` que este registro cita como «retirada; en Git» salieron
+> del árbol el 14-12-2026; se recuperan con `git show 0aac75f9:docs/<nombre>`.
 
 ## 14 de diciembre de 2026 — Relevo sin reinicio a `54266cb1` (Hz reales en `/health` y `motor.hz`)
 
@@ -226,31 +228,31 @@ espejo de crónica reprodujeron sus fallos en `eb056f11`.
 
 ## 10 de diciembre de 2026 — publicación V34 (`83059a49`, Modo Consola entre barras, 100 % verdad de datos UI y puerta automatizada V34 continuando mundo V33)
 
-La [revisión V34](REVISION-V34-2026-12-10.md) documenta la entrega integrada `8e6fd657` (fusionada a `main` en `83059a49`, **0 cambios de física ni de formato de mundo**) en cuatro frentes aprobados en revisión cruzada multi-modelo: (A) telemetría veraz en servidor, motor y cinta (`fbd46b38`, Codex Sol → Opus 5.5: `resumenVivo` vivo bajo motor, publicación atómica sin `simulationMs=0`, `projectionMs` vivo en pasarela, `ultimoGuardadoMs` atómico en `/health`, `gpuPercepcion` CUDA V32 y `paginasDormidas`/`formatoColumnar`/`bloqueL0`/`cuantizada` en `/api/cinta/meta`), (C) Modo Consola a ventana completa entre barras (`f5fef81f`, Sonnet 5.5 → Muse Wonder: `98,06 %` de ancho entre barra superior y cinta DVR, tecla `F`, pila `Esc` por capas con `Notebook.closeTop`, KPI Motor restaurado, chips de ancla ≤2 clics, ayuda `?`, banda `Historia / Presente`, salto con contracción y limpieza CSS), (B) purga completa de 13 bloques rotos/`0 ms` y 8 obsoletos/duplicados + cableado total de datos reales con atributos `data-fuente`/`data-vivo`/`data-metrica` (`a0d4e801`, Sonnet 5.5 → Codex Sol), y (D) puerta automatizada `puerta-verdad-ui-v34.mts` pasando de `32/33` hallazgos en V33 a **`0` hallazgos en `60/60` vistas**, `puerta-visual-v30` ampliada (`79,15 %` móvil libre, `98,06 %` consola, `0` solapes), GPU 0 verificada en reposo (`loteMinimo=256`) y activa (`loteMinimo=1`), paridad `h=1` `7/7` (`0` CUDA) y `deploy-check.sh 83059a49` verde (`8e6fd657`, Codex Sol → Opus 5.5). Publicada continuando el mundo vivo `v33-20261209-2302` tras respaldos verificados (`158 MiB` mundo + `6,3 GiB` cinta), confirmando en vivo a día `124,21` (`T298093`, `11,68 Hz`) la **RTX 5070 Ti GPU 0 activa** (`4` dueños, `117.103` lotes aceptados, `139,1 MiB` VRAM, `ultimoGuardadoMs = 3.175 ms`, `0` duras, `5/5` entradas `200`). Contrato en [publication-v34.json](evidencia-2026-12-10/publication-v34.json).
+La revisión V34 ([evidencia](evidencia-2026-12-10/)) documenta la entrega integrada `8e6fd657` (fusionada a `main` en `83059a49`, **0 cambios de física ni de formato de mundo**) en cuatro frentes aprobados en revisión cruzada multi-modelo: (A) telemetría veraz en servidor, motor y cinta (`fbd46b38`, Codex Sol → Opus 5.5: `resumenVivo` vivo bajo motor, publicación atómica sin `simulationMs=0`, `projectionMs` vivo en pasarela, `ultimoGuardadoMs` atómico en `/health`, `gpuPercepcion` CUDA V32 y `paginasDormidas`/`formatoColumnar`/`bloqueL0`/`cuantizada` en `/api/cinta/meta`), (C) Modo Consola a ventana completa entre barras (`f5fef81f`, Sonnet 5.5 → Muse Wonder: `98,06 %` de ancho entre barra superior y cinta DVR, tecla `F`, pila `Esc` por capas con `Notebook.closeTop`, KPI Motor restaurado, chips de ancla ≤2 clics, ayuda `?`, banda `Historia / Presente`, salto con contracción y limpieza CSS), (B) purga completa de 13 bloques rotos/`0 ms` y 8 obsoletos/duplicados + cableado total de datos reales con atributos `data-fuente`/`data-vivo`/`data-metrica` (`a0d4e801`, Sonnet 5.5 → Codex Sol), y (D) puerta automatizada `puerta-verdad-ui-v34.mts` pasando de `32/33` hallazgos en V33 a **`0` hallazgos en `60/60` vistas**, `puerta-visual-v30` ampliada (`79,15 %` móvil libre, `98,06 %` consola, `0` solapes), GPU 0 verificada en reposo (`loteMinimo=256`) y activa (`loteMinimo=1`), paridad `h=1` `7/7` (`0` CUDA) y `deploy-check.sh 83059a49` verde (`8e6fd657`, Codex Sol → Opus 5.5). Publicada continuando el mundo vivo `v33-20261209-2302` tras respaldos verificados (`158 MiB` mundo + `6,3 GiB` cinta), confirmando en vivo a día `124,21` (`T298093`, `11,68 Hz`) la **RTX 5070 Ti GPU 0 activa** (`4` dueños, `117.103` lotes aceptados, `139,1 MiB` VRAM, `ultimoGuardadoMs = 3.175 ms`, `0` duras, `5/5` entradas `200`). Contrato en [publication-v34.json](evidencia-2026-12-10/publication-v34.json).
 
 ## 10 de diciembre de 2026 — publicación V33 (`69f9faaf`, cinta autosuficiente `paginas_dormidas`, coherencia temporal 320×240 y arranque web rápido + acceso localhost)
 
-La [revisión V33](REVISION-V33-2026-12-10.md) documenta la entrega integrada `d2008e9e` (fusionada a `main` en `69f9faaf`, **0 cambios en `src/world/`**) que elimina de raíz los cuadrados verdes `16×16` del terreno (reproducidos en `7/7` islas del día 47 por incompatibilidad entre el archivo 1-versión de `world.sqlite` y la lectura histórica de `lector-worker.ts`) y la lentitud de carga en `atlas.humanizar.tech`: (1) tabla `paginas_dormidas` en `cinta.idx.sqlite`, eliminación de `Store` en `lector-worker.ts`, cuantización visual, `bloqueL0=16`, formato columnar `fmt=col` (`256×160 n=30` en `671 KB` gzip vs `1` fotograma en JSON) y cancelación cooperativa por `SharedArrayBuffer` (`07627741`, Opus 5.5 → Muse Wonder), (2) sello `(epoca, tick)` por tesela en `ClientTileCache` y ventana real hasta `320×240` con poda DVR O(1) (`fe66e385`, Muse Wonder → Sonnet 5.5), y (3) bootstrap JSON seguro en HTML con CSP intacta, `/assets/*` `immutable` (`0 KB` en recargas), cero peticiones sin cámara y `cintaCabeza` por WS (`cd5f6056` + `d2008e9e`, Sonnet 5.5 + Opus 5.5 → Codex Sol). Medido a `440 ms` RTT / `450 KB/s`: mapa visible `2,68 s` frío / `1,74 s` repetido, `puerta-visual-v30` `79,15 %` móvil libre, `3.831` pruebas con `0` regresiones V33, `deploy-check.sh 69f9faaf` verde y 5 entradas en vivo (`https://localhost:3443` `3,4 ms`, `127.0.0.1:3443`, VPN, LAN y dominio). Contrato en [publication-v33.json](evidencia-2026-12-10/publication-v33.json).
+La revisión V33 ([evidencia](evidencia-2026-12-10/)) documenta la entrega integrada `d2008e9e` (fusionada a `main` en `69f9faaf`, **0 cambios en `src/world/`**) que elimina de raíz los cuadrados verdes `16×16` del terreno (reproducidos en `7/7` islas del día 47 por incompatibilidad entre el archivo 1-versión de `world.sqlite` y la lectura histórica de `lector-worker.ts`) y la lentitud de carga en `atlas.humanizar.tech`: (1) tabla `paginas_dormidas` en `cinta.idx.sqlite`, eliminación de `Store` en `lector-worker.ts`, cuantización visual, `bloqueL0=16`, formato columnar `fmt=col` (`256×160 n=30` en `671 KB` gzip vs `1` fotograma en JSON) y cancelación cooperativa por `SharedArrayBuffer` (`07627741`, Opus 5.5 → Muse Wonder), (2) sello `(epoca, tick)` por tesela en `ClientTileCache` y ventana real hasta `320×240` con poda DVR O(1) (`fe66e385`, Muse Wonder → Sonnet 5.5), y (3) bootstrap JSON seguro en HTML con CSP intacta, `/assets/*` `immutable` (`0 KB` en recargas), cero peticiones sin cámara y `cintaCabeza` por WS (`cd5f6056` + `d2008e9e`, Sonnet 5.5 + Opus 5.5 → Codex Sol). Medido a `440 ms` RTT / `450 KB/s`: mapa visible `2,68 s` frío / `1,74 s` repetido, `puerta-visual-v30` `79,15 %` móvil libre, `3.831` pruebas con `0` regresiones V33, `deploy-check.sh 69f9faaf` verde y 5 entradas en vivo (`https://localhost:3443` `3,4 ms`, `127.0.0.1:3443`, VPN, LAN y dominio). Contrato en [publication-v33.json](evidencia-2026-12-10/publication-v33.json).
 
 ## 9 de diciembre de 2026 — publicación V32 (`4abc7962`, arquitectura CPU + GPU residente en VRAM y calibración Variante D)
 
-La [revisión V32](REVISION-V32-2026-12-09.md) y el [diseño VRAM](DISENO-V32-GPU-VRAM-2026-12-08.md) documentan la entrega integrada `86e118c9` (fusionada a `main` en `4abc7962`) con cinco frentes aprobados en revisión cruzada multi-modelo y la enmienda constitucional `v2.1.0`: (1) addon nativo C++17/CUDA N-API cero-copia (`native/atlas-gpu/`, 0 Python, `RTLD_NODELETE`, `v8::BackingStore`, `cuFuncGetParamInfo`, `static_assert` ABI V8, aprobado por Codex Sol), (2) percepción y elección residente en VRAM sobre RTX 5070 Ti (`CU_EVENT_BLOCKING_SYNC`, caché `R_DER` ligada a VRAM, `loteMinimo=256`, **`2,95×`** a escala 5× real con 729 chunks, 6.000 fauna distinta y 1.500 personas, paridad `deepEqual` 100 %, aprobado por Opus 5.5 y Sonnet 5.5), (3) alisado LPT de fases `eco` (−90 % colisiones), `vistaDensa()` fija sin deopt GSAB y ruta directa `moverDirecto` con desborde en `ArenaLotes` (`+11 %` Hz en `T140400` CPU `13,52→15,18 Hz`, `f:F4 −52 %`, `b:F4 −57 %`, aprobado por Muse Wonder 1.0) y (4) calibración ecológica Variante D (`0b91cea0`, saciedad carnívora por distensión gástrica, Holling II `DENSIDAD_MEDIA_PASTO=0,02` y gestación `0,42`, llevando `1857068238` a `560` humanos y `31,6 %` vegetación en d52 y `402–785` humanos en las 5 semillas d38–52 con `0` duras, aprobado por Muse Wonder 1.0). Puertas finales (`puerta-visual-v30` `79,15 %` libre, paridad `h=1` reproducible `56575ee9…` con `0` CUDA, `deploy-check.sh 4abc7962` verde, `3.799` pruebas con `0` fallos atribuibles a V32) y contrato en `docs/evidencia-2026-12-09/publication-v32.json`.
+La revisión V32 ([evidencia](evidencia-2026-12-09/)) y el [diseño VRAM](DISENO-V32-GPU-VRAM-2026-12-08.md) documentan la entrega integrada `86e118c9` (fusionada a `main` en `4abc7962`) con cinco frentes aprobados en revisión cruzada multi-modelo y la enmienda constitucional `v2.1.0`: (1) addon nativo C++17/CUDA N-API cero-copia (`native/atlas-gpu/`, 0 Python, `RTLD_NODELETE`, `v8::BackingStore`, `cuFuncGetParamInfo`, `static_assert` ABI V8, aprobado por Codex Sol), (2) percepción y elección residente en VRAM sobre RTX 5070 Ti (`CU_EVENT_BLOCKING_SYNC`, caché `R_DER` ligada a VRAM, `loteMinimo=256`, **`2,95×`** a escala 5× real con 729 chunks, 6.000 fauna distinta y 1.500 personas, paridad `deepEqual` 100 %, aprobado por Opus 5.5 y Sonnet 5.5), (3) alisado LPT de fases `eco` (−90 % colisiones), `vistaDensa()` fija sin deopt GSAB y ruta directa `moverDirecto` con desborde en `ArenaLotes` (`+11 %` Hz en `T140400` CPU `13,52→15,18 Hz`, `f:F4 −52 %`, `b:F4 −57 %`, aprobado por Muse Wonder 1.0) y (4) calibración ecológica Variante D (`0b91cea0`, saciedad carnívora por distensión gástrica, Holling II `DENSIDAD_MEDIA_PASTO=0,02` y gestación `0,42`, llevando `1857068238` a `560` humanos y `31,6 %` vegetación en d52 y `402–785` humanos en las 5 semillas d38–52 con `0` duras, aprobado por Muse Wonder 1.0). Puertas finales (`puerta-visual-v30` `79,15 %` libre, paridad `h=1` reproducible `56575ee9…` con `0` CUDA, `deploy-check.sh 4abc7962` verde, `3.799` pruebas con `0` fallos atribuibles a V32) y contrato en `docs/evidencia-2026-12-09/publication-v32.json`.
 
 ## 8 de diciembre de 2026 — candidato V31 integrado (`sprint/v31`)
 
-La [revisión V31](REVISION-V31-2026-12-08.md) documenta el candidato integrado `a591940a` sobre `9a795e79` con tres frentes aprobados en revisión cruzada multi-modelo: (1) visualización invariante al zoom con mipmaps reales WebGL2/2D (`0,88 RGB` en `far→map`, `0 %` repintado en gesto, `0 %` histéresis de niebla y puerta visual V30 `79,15 %` móvil libre, aprobado por Codex Sol), (2) ecología y fauna autosostenible con leyes locales conservativas (abiertos 30 d `N/M = 3,68 / 1,19 / 1,02`, sed `−89 %` en `19101` d15, `0` extinciones, `0` duras, regresión `v26:201` cerrada, aprobado por Claude Opus 5.5) y (3) autopsia `T140599` + observabilidad/recuperación (`guardado-fallido.log` y `CARTA_PAUSA_MAX_S`), rendimiento en `T140400` (`aplicar −36 %`, RSS pico `−0,71` a `−0,82 GiB`) y obras sin piezas vacías (`0` vacías, cobijo `+75 % / +114 %`, aprobado por Muse Wonder 1.0). Paridad exacta `h=1` (`ca3619ea…`), `typecheck`, `build` y suite de `3.687` pruebas verificados. Evidencia JSON en `docs/evidencia-2026-12-08/`.
+La revisión V31 ([evidencia](evidencia-2026-12-08/)) documenta el candidato integrado `a591940a` sobre `9a795e79` con tres frentes aprobados en revisión cruzada multi-modelo: (1) visualización invariante al zoom con mipmaps reales WebGL2/2D (`0,88 RGB` en `far→map`, `0 %` repintado en gesto, `0 %` histéresis de niebla y puerta visual V30 `79,15 %` móvil libre, aprobado por Codex Sol), (2) ecología y fauna autosostenible con leyes locales conservativas (abiertos 30 d `N/M = 3,68 / 1,19 / 1,02`, sed `−89 %` en `19101` d15, `0` extinciones, `0` duras, regresión `v26:201` cerrada, aprobado por Claude Opus 5.5) y (3) autopsia `T140599` + observabilidad/recuperación (`guardado-fallido.log` y `CARTA_PAUSA_MAX_S`), rendimiento en `T140400` (`aplicar −36 %`, RSS pico `−0,71` a `−0,82 GiB`) y obras sin piezas vacías (`0` vacías, cobijo `+75 % / +114 %`, aprobado por Muse Wonder 1.0). Paridad exacta `h=1` (`ca3619ea…`), `typecheck`, `build` y suite de `3.687` pruebas verificados. Evidencia JSON en `docs/evidencia-2026-12-08/`.
 
 ## 7 de diciembre de 2026 — candidato V30 integrado (`sprint/v30`)
 
-La [revisión V30](REVISION-V30-2026-12-07.md) documenta el candidato integrado `f88d2463` (rendimiento radical CPU puro **3,56 Hz** con visor WS y `/api/cinta/chunk` p95 **120,2 ms**, rediseño visual HUD Grid **0 solapes** y **79,15 %** móvil libre, biología S1/S2/S4 y optimización `growPolyomino` 12,5×, mundo maduro V30 real a día 20 con `formaCruz: false` y compacidad 52,08 %, panel 4 semillas oficiales × 30 d `v23.*=true` en `fedora` con 4/4 vivas, 0 duras, 0 pasos > 30 s, 29 redescubrimientos S2 y salvedad M2/M4 en la ola senescente fundadora, paridad `h=1`, suite completa 3.528/3.632 sin fallos reales, salvedades explícitas de auditoría Claude Opus 5.5 y el contrato de vuelta atrás `VMPT v2`). Evidencia JSON en `docs/evidencia-2026-12-07/`.
+La revisión V30 ([evidencia](evidencia-2026-12-07/)) documenta el candidato integrado `f88d2463` (rendimiento radical CPU puro **3,56 Hz** con visor WS y `/api/cinta/chunk` p95 **120,2 ms**, rediseño visual HUD Grid **0 solapes** y **79,15 %** móvil libre, biología S1/S2/S4 y optimización `growPolyomino` 12,5×, mundo maduro V30 real a día 20 con `formaCruz: false` y compacidad 52,08 %, panel 4 semillas oficiales × 30 d `v23.*=true` en `fedora` con 4/4 vivas, 0 duras, 0 pasos > 30 s, 29 redescubrimientos S2 y salvedad M2/M4 en la ola senescente fundadora, paridad `h=1`, suite completa 3.528/3.632 sin fallos reales, salvedades explícitas de auditoría Claude Opus 5.5 y el contrato de vuelta atrás `VMPT v2`). Evidencia JSON en `docs/evidencia-2026-12-07/`.
 
 ## 5 de diciembre de 2026 — candidato V28, coherencia y recuperación
 
-La [revisión V28](REVISION-V28-2026-12-05.md) registra el contraste del fotograma de V27, las pruebas de cámara y cinta bajo latencia y la reproducción del fallo de coordinación del motor.
+La revisión V28 ([evidencia de V28 y V29](evidencia-2026-12-05/)) registra el contraste del fotograma de V27, las pruebas de cámara y cinta bajo latencia y la reproducción del fallo de coordinación del motor.
 
 ## 4 de diciembre de 2026 — candidato V27, continuidad visual
 
-La [revisión V27](REVISION-V27-2026-12-04.md) registra el contraste de cámara sobre el respaldo del día 127 de V26, el diagnóstico de recuperación y el perfil CPU/GPU sobre la misma copia.
+La revisión V27 ([evidencia](evidencia-2026-12-04/)) registra el contraste de cámara sobre el respaldo del día 127 de V26, el diagnóstico de recuperación y el perfil CPU/GPU sobre la misma copia.
 
 ## 3 de diciembre de 2026 — V26 T06, exposición local y mantenimiento
 
@@ -413,7 +415,7 @@ Preregistro: [`2026-11-18-estabilidad-tecnologia.md`](preregistros/2026-11-18-es
 *\*En 9603 y 9606 el brazo de control se extinguió antes del día 60 mientras tratamiento sobrevivió con 596 y 490 habitantes.*
 
 Evaluación estricta de puertas preregistradas Q1–Q5:
-- **Q4 (seguridad biológica)**: **CUMPLE** — `C1–C7` sube de **5/8** en control a **7/8** en tratamiento (0 extinciones extra; salvó `9603` y `9606` de la extinción), población mediana en semillas supervivientes `0,983×`, nacimientos `1,001×`. `C8` sigue `0/8` en ambos brazos (auditado como no alcanzable en mundos estacionarios en [REVISION-2026-09-24](REVISION-2026-09-24.md)).
+- **Q4 (seguridad biológica)**: **CUMPLE** — `C1–C7` sube de **5/8** en control a **7/8** en tratamiento (0 extinciones extra; salvó `9603` y `9606` de la extinción), población mediana en semillas supervivientes `0,983×`, nacimientos `1,001×`. `C8` sigue `0/8` en ambos brazos (auditado como no alcanzable en mundos estacionarios en `REVISION-2026-09-24.md` (retirada; en Git)).
 - **Q5 (paridad histórica)**: **CUMPLE** — con parámetros por defecto, digestos bit a bit idénticos a `main` en `tests/tecnologia-estabilidad.test.ts` (semillas 7, 42, 51926 × 1 200 pasos).
 - **Q1 (freno al spam)**: **NO CUMPLE** en la regla literal — aunque la mediana global cae **−85,7 %** (`0,143 ≤ 0,15`) y el ratio pareado mediano es `0,108` (−89,2 %), solo `5/8` semillas individuales bajan `< 0,15` (el umbral era `≥ 7/8`) porque `9603` y `9606` se extinguieron pronto en control; además la tasa agregada `rate41_60 > rate1_20` crece con el tamaño de la población (de 16 a ~600 personas), aunque la tasa *per cápita* baja.
 - **Q2 (bytes totales de `world.sqlite` a 60 días)**: **NO CUMPLE** — las filas append-only de `technology_definitions + technology_stats` caen **−79,9 %** de mediana (hasta −85,8 % en `9608`), pero el tamaño total de `world.sqlite` a 60 días es `1,57×` mayor en tratamiento porque >90 % del archivo a ese horizonte corresponde a la ventana acotada de 10 días de recibos de transporte de agua (`technology_executions`), que aumenta al sobrevivir más personas y usar más vasijas (624k–961k filas frente a 275k–477k en control). A escalas de miles de días (como V13) la ventaja de −80 % en definiciones sí dominaría, pero a 60 días Q2 no pasa.
@@ -475,7 +477,7 @@ pendiente y no se toca.
 
 ## 24 de septiembre de 2026 (noche) — V11 publicado, C8 v3 auditado, NAT-L refutada en el cribado
 
-Resumen y decisión pendiente en [REVISION-2026-09-24](REVISION-2026-09-24.md). Fuentes: bitácora del laboratorio;
+Resumen y decisión pendiente en `REVISION-2026-09-24.md` (retirada; en Git). Fuentes: bitácora del laboratorio;
 [`decision-c8-d20.json`](evidencia-2026-09-24/decision-c8-d20.json),
 [`decision-nat1.json`](evidencia-2026-09-24/decision-nat1.json) y
 [`criterio-f1c-d60.json`](evidencia-2026-09-24/criterio-f1c-d60.json) (evaluadores congelados); salidas de los
@@ -739,7 +741,7 @@ directorio inicialmente vacío (`AtlasParaIsa-worlds/v10-20260922`); el mundo V7
 quedan intactos. deploy-check verde, suite 1362/1366 (4 omitidos, 0 fallos), assets servidos = compilados,
 7 nacimientos en los primeros 1400 pasos, reinicio con la misma identidad y las leyes persistidas.
 [Contrato](evidencia-2026-09-22/publication-v10.json).
-[Revisión completa](REVISION-NOCHE-2026-09-22.md).
+Revisión completa (`REVISION-NOCHE-2026-09-22.md`, retirada; en Git).
 
 ## Límites persistidos compatibles, 22 de septiembre de 2026
 
@@ -750,21 +752,21 @@ historicos; el digesto incorpora esa clave. Seis paridades físicas de1200 ticks
 diez tablas exactas,42+2 controles independientes y cuatro cadenas legacy verdes.
 El ensayo2M y la resolución por hardware/admisión al activar todavía no cierran
 T100/A0. Una réplica V6 real falló en65792 teselas contra el límite viejo65536;
-ese resultado se conserva. [Gates y límites](REVISION-LIMITES-PERSISTIDOS-2026-09-22.md).
+ese resultado se conserva. Gates y límites (`REVISION-LIMITES-PERSISTIDOS-2026-09-22.md`, retirada; en Git).
 
 ## Copias verificadas y semilla pública a25 días, 22 de septiembre de 2026
 
 `efed3c7` valida la copia posterior a VACUUM y todos los registros diferidos de
 chunks e identidades. Diez negativos adicionales reproducían éxito incorrecto;
 ahora fallan cerrado. Suite1170/1170 sin omisiones, typecheck y build/smoke exactos.
-[Revisión y alcance](REVISION-BACKUP-2026-09-22.md).
+Revisión y alcance (`REVISION-BACKUP-2026-09-22.md`, retirada; en Git).
 
 Dos mundos nuevos V7/V9 con seed51926 y los22 parámetros públicos llegan a25 días:
 137→144 mortales,190→179 nacimientos,67→49 muertes y generaciones2–10 en ambos.
 Se verificaron50 ventanas y dos checkpoints con sus motores congelados. El
 gobernador no se ejecutó; no es una reproducción del resultado público. Cuatro
 backups públicos incluyen reproducción desactivada en t16300, pero no la historia
-completa de pausas. [Contraste y límites](REVISION-SEMILLA-PUBLICA-25D-2026-09-22.md).
+completa de pausas. Contraste y límites (`REVISION-SEMILLA-PUBLICA-25D-2026-09-22.md`, retirada; en Git).
 
 ## Persistencia paginada, 22 de septiembre de 2026
 
@@ -774,7 +776,7 @@ numéricos no finitos y recuperación validada antes de COMMIT. Suite final
 1200 ticks, conservando estado, orden, bits, aliases, parámetros y diez tablas.
 Se corrigió una diferencia de orden que la suite inicial no detectó; el primer
 verificador sufrió OOM y se reemplazó por uno acotado sin relajar su comparación.
-[Gates, incidente y límites](REVISION-PERSISTENCIA-PAGINADA-2026-09-22.md).
+Gates, incidente y límites (`REVISION-PERSISTENCIA-PAGINADA-2026-09-22.md`, retirada; en Git).
 T100/A0 siguen abiertos por límites y escala2M. El build público continúa en V7.
 
 ## Resultado del contraste V8→V9, 22 de septiembre de 2026
@@ -785,7 +787,7 @@ sin nacimientos. En1012 reduce nacimientos y generaciones vivas. En1013 las13
 ventanas físicas coinciden. El brazo V8 reproduce las39 ventanas del experimento
 anterior. Son semillas diagnósticas observadas, sin gobernador: este resultado
 no demuestra mejora demográfica ni justifica publicar V9 como solución al recambio.
-[Análisis y límites](REVISION-CONTENCION-V9-RESULTADOS-2026-09-22.md).
+Análisis y límites (`REVISION-CONTENCION-V9-RESULTADOS-2026-09-22.md`, retirada; en Git).
 
 ## Mundo público V7: recambio insuficiente, 22 de septiembre de 2026
 
@@ -804,12 +806,12 @@ que todavía no está en el build público.
 
 La integración `96e89b1` sobre la persistencia vigente pasó **981/981 pruebas sin
 omisiones**, typecheck, build/smoke exacto,18/18 Chromium y seis comparaciones de
-estado/archivo de1200ticks. [Gate y alcance](REVISION-INTEGRACION-V9-2026-09-22.md).
+estado/archivo de1200ticks. Gate y alcance (`REVISION-INTEGRACION-V9-2026-09-22.md`, retirada; en Git).
 Las fuentes incorporan V8/V9; el build público sigue en `3dd615e`. La comparación
 demográfica V8→V9 aún no termina y no se declara sostenibilidad.
 
 Base V8 `eaa2709b24ef02623921ba39bf32159a0892b4e1`; rama aislada
-`sprint/family-contention-v9-20260922`. El [informe de V9](REVISION-CONTENCION-V9-2026-09-22.md)
+`sprint/family-contention-v9-20260922`. El informe de V9 (`REVISION-CONTENCION-V9-2026-09-22.md`, retirada; en Git)
 separa el bloqueo demográfico observado del fallo local de planificación: en 1007,
 un segundo cosechador inicia sobre una fuente que otro visible ya está agotando.
 El prefijo natural 131 se reproduce con Store; la autonomía nueva cobra una
@@ -843,12 +845,12 @@ instrumento `12053834befc95ebedc4bf1bf4c4308ff49c040c21d233f585aa02d3f894f542`.
 La integración `bfdaa0f` conserva V7 y SQLite4: recupera sólo corrupción física,
 mantiene leyes V1 al migrar y conserva ceros negativos. **946/946 pruebas sin
 omisiones**, typecheck y build/smoke exactos, más controles independientes de archivo
-y snapshot. [Evidencia y límites](REVISION-PERSISTENCIA-2026-09-22.md).
+y snapshot. Evidencia y límites (`REVISION-PERSISTENCIA-2026-09-22.md`, retirada; en Git).
 T100 y A0 siguen abiertos; no se han activado segmentación ni límites por hardware.
 
 La comparación V7→V8 terminó las seis corridas de trece días: mortales finales
 0→0, 15→24 y 22→20. Sus 78 ventanas y seis checkpoints fueron auditados.
-[Resultado mixto y procedencia](REVISION-FAMILIA-V8-2026-09-22.md).
+Resultado mixto y procedencia (`REVISION-FAMILIA-V8-2026-09-22.md`, retirada; en Git).
 V8 se conservó como candidata hasta integrarla junto con V9; el build público continúa en `3dd615e`.
 
 ## Parámetros y persistencia técnica, 22 de septiembre de 2026
@@ -856,7 +858,7 @@ V8 se conservó como candidata hasta integrarla junto con V9; el build público 
 T102 queda cerrado: opciones tipadas y congeladas, todavía sin activar workers, GPU,
 deltas o nuevos límites. La validación de Store conserva las leyes persistidas en sus
 rutas de línea base/recuperación; el digesto calcula los mismos bytes por fragmentos,
-sin construir una string del mundo completo. [Cambios, controles y límites](REVISION-INTEGRACION-A0-2026-09-22.md).
+sin construir una string del mundo completo. Cambios, controles y límites (`REVISION-INTEGRACION-A0-2026-09-22.md`, retirada; en Git).
 La combinación sobre V7 (`6c9e88c`) pasó **923/923 tests sin omisiones**, typecheck,
 build/smoke del commit exacto y seis controles de estado/archivo contra V7 anterior.
 El candidato conjunto V8 tiene otro gate: 939/939 y 18/18 E2E. Se mantiene separado;
@@ -865,7 +867,7 @@ El build público continúa en `3dd615e`; estos gates no constituyen otra public
 
 ## Revisión y ejecución 2026-09-22
 
-La [revisión actual](REVISION-2026-09-22.md) registra controles de parentesco, agua
+La revisión actual (`REVISION-2026-09-22.md`, retirada; en Git) registra controles de parentesco, agua
 transportada inaccesible, expresión de fundadores, enseñanza útil, instrumentación,
 clon y CPU/GPU. La primera comparación de tres semillas a diez días es mixta: no
 demuestra estabilidad conjunta, transmisión sostenida ni cierre del objetivo. El
@@ -1302,7 +1304,7 @@ Los comandos reproducibles y la política de artefactos están en [README](../RE
 
 ## 2026-09-19 · Sprint «mundo sólido» (rama `001-mundo-solido-masivo`)
 
-Revisión integral previa: `docs/REVISION-2026-09-19.md` (12 hallazgos confirmados, 15 refutados, 4 huecos operativos; 45 agentes con verificación adversarial). Plan y tareas: `specs/001-mundo-solido-masivo/`. Todas las cifras de esta sección salen de ejecución real en la torre (32 hilos).
+Revisión integral previa: `docs/REVISION-2026-09-19.md` (retirada; en Git; 12 hallazgos confirmados, 15 refutados, 4 huecos operativos; 45 agentes con verificación adversarial). Plan y tareas: `specs/001-mundo-solido-masivo/`. Todas las cifras de esta sección salen de ejecución real en la torre (32 hilos).
 
 ### Línea de partida (SHA `aeada2e` → docs `10ac5c1` → Gate 0 `1619c6b`)
 | Métrica | Valor medido | Método |

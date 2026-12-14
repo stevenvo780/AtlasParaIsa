@@ -47,7 +47,7 @@ bash scripts/lab/panel-corto.sh --smoke "$sha" /ruta/nueva/smoke-panel-corto 14,
 
 ## Por qué SIEMPRE hay un `Store` (hallazgo P3)
 
-`docs/REVISION-2026-09-19.md` (P3) documenta que las leyes de tecnología dependen de si el mundo
+`docs/REVISION-2026-09-19.md` (P3; retirada, en Git) documenta que las leyes de tecnología dependen de si el mundo
 tiene un `Store` SQLite adjunto o no. **Corrección (revisión 2026-09-19 de T016):** una versión
 anterior de esta nota decía que con Store `world.technology.recipes` quedaba acotado a
 `memoryCapacity=32`; es falso — verificado en `src/world/technology-catalogue.ts`, `cacheRecipe`
@@ -403,7 +403,7 @@ corrección. Un crecimiento que **se aplana** (satura) conserva la potencia (99 
 corrección AR(1) lea la curvatura como autocorrelación.
 
 El techo experimental de población se retiró en V23. Las condiciones y resultados de las campañas
-que lo usaron están en la [evidencia histórica](../../docs/EVIDENCIA.md) y la [revisión del 22 de septiembre](../../docs/REVISION-NOCHE-2026-09-22.md).
+que lo usaron están en la [evidencia histórica](../../docs/EVIDENCIA.md) y la revisión de la noche del 22 de septiembre (`docs/REVISION-NOCHE-2026-09-22.md`, retirada; en Git).
 
 ## Instrumentos de medida (`instrumentos.ts`, ronda INSTR 2026-09-22)
 

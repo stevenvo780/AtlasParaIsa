@@ -137,7 +137,7 @@ Several feedbacks drive different communities toward similar mature economies:
 - Group culture is an average of members—[society.ts:820](../src/world/society.ts#L820). Splitting a group creates no new material niche. **V18 already has active fission**; the September “one giant community” diagnosis is historical, not an adequate explanation of V18.
 - Technology admission compares against the global resident recipe window as well as personal knowledge—[technology.ts:638](../src/world/technology.ts#L638). This can suppress locally meaningful independent discovery.
 
-Finally, [the C8 audit:25](REVISION-2026-09-24.md#L25) establishes a **measurement problem separate from these mechanisms**: a bounded index cannot keep increasing indefinitely in a healthy stationary regime. More communities or higher diversity do not automatically satisfy growing diversity.
+Finally, the C8 audit (`REVISION-2026-09-24.md`, line 25; retired, in Git) establishes a **measurement problem separate from these mechanisms**: a bounded index cannot keep increasing indefinitely in a healthy stationary regime. More communities or higher diversity do not automatically satisfy growing diversity.
 
 **2. Concrete V19 mechanisms and parameters**
 

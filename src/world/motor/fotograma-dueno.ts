@@ -13,6 +13,7 @@
  *    según las claves activas de `mundo.chunks` al cerrar el fotograma (semántica exacta de `fuente.ts`).
  *  - En migraciones/cesiones (`destino >= 0`), `A` no emite bajas y transfiere sus firmas `confirmado`/`tentativo`
  *    al receptor `B`, que las reconcilia en F1 contra el estado ya definitivo del tick anterior.
+ *    La base de celdas queda local: el nuevo dueño emite una página entera la primera vez que la escribe.
  */
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -35,7 +36,7 @@ import { tecnicaVisible } from '../../shared/tecnica-visible.js';
 import { selloObra, vistaEstructuraLenta } from '../materia/piezas.js';
 import { leerReceta } from '../materia/proceso.js';
 import { projectCraft } from '../projection.js';
-import { progresoConstruccion, projectTile, specialty, proyectarPersonaV23, proyectarAnimalV23, proyectarMundoV23, enriquecerReaccion, enriquecerReacciones, type MundoV23 } from '../proyeccion.js';
+import { progresoConstruccion, projectTileWithoutPosition, specialty, proyectarPersonaV23, proyectarAnimalV23, proyectarMundoV23, enriquecerReaccion, enriquecerReacciones, type MundoV23 } from '../proyeccion.js';
 import { reaccionObservadaDe, reaccionesObservadasDe } from '../materia/reaccion-observada.js';
 import { parcialActividad, parcialTecnicaMundo, perfilActividad, reducirActividad, type ParcialActividad, type ParcialTecnicaMundo } from '../statistics.js';
 import type { Person, World } from '../mundo/tipos.js';
@@ -87,6 +88,16 @@ function igualFirma(a: Uint8Array | undefined, b: Uint8Array): boolean {
   return true;
 }
 
+/** Campos escalares de la proyección de cinta. Los opcionales se omiten cuando valen undefined. */
+function mismaCelda(a: VistaPaginaFotograma[number], b: VistaPaginaFotograma[number]): boolean {
+  return a.terrain === b.terrain && a.biome === b.biome && a.feature === b.feature && a.species === b.species
+    && Object.is(a.elevation, b.elevation) && Object.is(a.moisture, b.moisture) && Object.is(a.food, b.food)
+    && Object.is(a.vegetation, b.vegetation) && Object.is(a.growth, b.growth) && Object.is(a.fertility, b.fertility)
+    && Object.is(a.wood, b.wood) && Object.is(a.stone, b.stone) && Object.is(a.variety, b.variety)
+    && Object.is(a.cultivation, b.cultivation) && Object.is(a.traffic, b.traffic) && Object.is(a.paved, b.paved)
+    && Object.is(a.drinkingWater, b.drinkingWater) && Object.is(a.fauna, b.fauna) && Object.is(a.life, b.life);
+}
+
 interface FirmaPersona {
   readonly vista: Uint8Array;
   readonly textos: Readonly<Record<string, string>>;
@@ -111,8 +122,6 @@ export interface EstadoCintaChunk {
   readonly epoca: number;
   readonly resync: number;
   readonly esperadoGen: number;
-  readonly paginaConfirmada: Uint8Array | null;
-  readonly paginaTentativa?: Uint8Array | null;
   readonly estructuras: readonly { id: string; confirmado: Uint8Array | null; tentativo?: Uint8Array | null }[];
   readonly personas: readonly { uid: number; confirmado: FirmaPersona | null; tentativo?: FirmaPersona | null }[];
   readonly animales: readonly { uid: number; confirmado: FirmaAnimal | null; tentativo?: FirmaAnimal | null }[];
@@ -244,7 +253,7 @@ interface ConfirmadoDueno {
   readonly personas: Map<number, FirmaPersona>;
   readonly animales: Map<number, FirmaAnimal>;
   readonly estructuras: Map<string, Uint8Array>;
-  readonly paginas: Map<string, Uint8Array>;
+  readonly paginas: Map<string, VistaPaginaFotograma>;
 }
 
 interface TentativoDueno {
@@ -256,7 +265,7 @@ interface TentativoDueno {
   readonly personas: Map<number, FirmaPersona | null>;
   readonly animales: Map<number, FirmaAnimal | null>;
   readonly estructuras: Map<string, Uint8Array | null>;
-  readonly paginas: Map<string, Uint8Array | null>;
+  readonly paginas: Map<string, VistaPaginaFotograma | null>;
 }
 
 interface PresupuestoEmpaquetado {
@@ -547,7 +556,9 @@ export class EmisorFotoDueno {
     this.reconciliar(c.tick, f.epoca, genEntregado, resync, true);
     const m = c.mundo, t = c.terreno, w = c.escritura;
     const vivo = w.u8('vivo'), dueno = w.i32('dueno'), paginaDe = w.i32('chunk');
+    const hayRetiradas = c.chunks.some(chunk => c.retiraChunk(chunk));
     const retiraPos = (x: number, y: number): boolean => {
+      if (!hayRetiradas) return false;
       const ch = paginaDeCoord(x >> 4, y >> 4);
       return ch >= 0 && c.retiraChunk(ch);
     };
@@ -765,7 +776,7 @@ export class EmisorFotoDueno {
           for (let x = px * PAGE_SIDE; x < (px + 1) * PAGE_SIDE; x++, indice++) {
             const tile = tileIn(x, y);
             if (!tile) throw new Error(`Falta la tesela ${x},${y} de la página del fotograma.`);
-            const { x: _x, y: _y, mat: _mat, T: _T, ...celda } = projectTile(tile, fast);
+            const celda = projectTileWithoutPosition(tile, fast);
             if (faunaLocal) {
               const fCelda = faunaLocal.get(baseCelda + indice);
               if (fCelda) { celda.fauna = fCelda.count; celda.species = fCelda.species; }
@@ -785,14 +796,22 @@ export class EmisorFotoDueno {
           // El coordinador emite la página ya parcheada con los cruces entrantes; invalidamos la firma local.
           tentativo.paginas.set(key, null);
         } else {
-          const suceso: SucesoFotograma = { tipo: 'pagina', id: key, vista: celdas as VistaPaginaFotograma };
-          const bytes = serialize(suceso);
-          const firma = firmaDeBytes(bytes);
           const previa = emitirTodo ? undefined : this.#confirmado.paginas.get(key);
-          if (emitirTodo || !igualFirma(previa, firma)) {
-            if (!altas.agregarBytes(bytes)) break;
+          if (previa) {
+            const cambios: [number, VistaPaginaFotograma[number]][] = [];
+            for (let i = 0; i < celdas.length; i++) {
+              if (!mismaCelda(previa[i]!, celdas[i]!)) cambios.push([i, celdas[i]!]);
+              else celdas[i] = previa[i]!;
+            }
+            if (!cambios.length) continue;
+            if (cambios.length * 2 < celdas.length) {
+              if (!altas.agregar({ tipo: 'parchePagina', id: key, celdas: cambios })) break;
+              tentativo.paginas.set(key, celdas);
+              continue;
+            }
           }
-          tentativo.paginas.set(key, firma);
+          if (!altas.agregar({ tipo: 'pagina', id: key, vista: celdas })) break;
+          tentativo.paginas.set(key, celdas);
         }
       }
     }
@@ -1002,13 +1021,8 @@ export class EmisorFotoDueno {
   ): EstadoCintaChunk {
     this.reconciliar(tickActual, epoca, genEntregado, resync, false);
     const t = this.#tentativo;
-    const paginaConfirmada = this.#confirmado.paginas.get(key) ?? null;
     this.#confirmado.paginas.delete(key);
-    let paginaTentativa: Uint8Array | null | undefined;
-    if (t && t.paginas.has(key)) {
-      paginaTentativa = t.paginas.get(key) ?? null;
-      t.paginas.delete(key);
-    }
+    t?.paginas.delete(key);
     const estructuras = estructurasIds.map(id => {
       const confirmado = this.#confirmado.estructuras.get(id) ?? null;
       this.#confirmado.estructuras.delete(id);
@@ -1037,13 +1051,11 @@ export class EmisorFotoDueno {
       epoca: this.#confirmado.epoca,
       resync: this.#resyncVisto,
       esperadoGen: t?.esperadoGen ?? 0,
-      paginaConfirmada,
-      ...(paginaTentativa !== undefined ? { paginaTentativa } : {}),
       estructuras, personas, animales,
     };
   }
 
-  /** F6 (`emigrar`): cuando un chunk se archiva (`destino < 0`), el dueño olvida su firma local de `pagina`
+  /** F6 (`emigrar`): cuando un chunk se archiva (`destino < 0`), el dueño olvida su base local de `pagina`
    * (la baja `pagina: null` la decide el coordinador según `mundo.chunks`), pero conserva las firmas de estructuras
    * en `#confirmado.estructuras` hasta que su baja se confirme. */
   alRetirarChunk(key: string, tickActual: number, epoca: number, genEntregado: number, resync: number): void {
@@ -1081,10 +1093,9 @@ export class EmisorFotoDueno {
     resync: number,
   ): void {
     this.reconciliar(tickActual, epoca, genEntregado, resync, true);
+    this.#confirmado.paginas.delete(key);
     if (!estado || estado.epoca !== epoca || estado.resync !== resync) return;
     const confirmo = estado.esperadoGen > 0 && genEntregado >= estado.esperadoGen;
-    const pag = confirmo && estado.paginaTentativa !== undefined ? estado.paginaTentativa : estado.paginaConfirmada;
-    if (pag) this.#confirmado.paginas.set(key, pag);
     for (const e of estado.estructuras) {
       const f = confirmo && e.tentativo !== undefined ? e.tentativo : e.confirmado;
       if (f) this.#confirmado.estructuras.set(e.id, f);

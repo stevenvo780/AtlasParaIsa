@@ -153,6 +153,7 @@ function cotejarEmision(t: TestContext, directos: boolean): void {
   const estadoRef = estadoVista(0);
   let seq = 0;
   let comparados = 0;
+  let parches = 0;
 
   // Oráculo síncrono: sobre el mismo fotograma binario y el mismo estado de mundo, compara `cortePorDuenos` vs `corte` reunido.
   motor.enlazar(descriptor, {
@@ -180,6 +181,12 @@ function cotejarEmision(t: TestContext, directos: boolean): void {
 
     const ok = leerFotograma(enlace, leidosAntes, (frame: Fotograma, sucesosDuenos: readonly Suceso[]) => {
       seq++;
+      for (const suceso of sucesosDuenos) {
+        if (suceso.tipo !== 'parchePagina') continue;
+        assert.equal(frame.completo, false, 'la base explícita de un fotograma completo nunca depende de un parche');
+        assert.ok(suceso.celdas.length > 0 && suceso.celdas.length < 128);
+        parches++;
+      }
       const corteDuenos = fotogramaAVista(estadoDuenos, frame, sucesosDuenos, seq);
       const accionesDelMundo = new Map(reunido.people.map(p => [p.id, p.action]));
       for (const persona of corteDuenos.vista.people) assert.equal(persona.action, accionesDelMundo.get(persona.id));
@@ -203,6 +210,7 @@ function cotejarEmision(t: TestContext, directos: boolean): void {
   }
 
   assert.equal(comparados, 6);
+  assert.ok(parches > 0, 'también se cotejan páginas incrementales');
   const traza = motor.trazaFotogramaDuenos!;
   assert.equal(traza.emitidos, 6);
   assert.equal(traza.reunionesEvitadas, 6);

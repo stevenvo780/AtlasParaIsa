@@ -119,7 +119,9 @@ export type SucesoVisible = SucesoVista | SucesoTexto;
 /** Registro sin pérdida: la crónica (`CtxDueno.suceso`), las sustancias que Q internó y lo visible. Lo junta el coordinador
  * en F0. Todo fotograma completo va precedido del estado lento entero (cada vista y cada texto vivos): con eso, quien
  * empieza a leer en una época nueva o tras pedir un completo rehace todo. */
-export type Suceso = { tipo: 'cronica'; evento: ChronicleEvent } | { tipo: 'sustancia'; sustancia: SustanciaVista } | SucesoVisible;
+export type Suceso = { tipo: 'cronica'; evento: ChronicleEvent } | { tipo: 'sustancia'; sustancia: SustanciaVista } | SucesoVisible
+  /** Solo en el enlace: reemplazos de celdas sobre la última página confirmada. */
+  | { tipo: 'parchePagina'; id: string; celdas: readonly (readonly [number, VistaPaginaFotograma[number]])[] };
 
 // ── Enlace entre el motor y la cinta ─────────────────────────────────────────────────────────────────────
 

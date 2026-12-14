@@ -373,6 +373,17 @@ class Composicion {
     for (let i = 0; i < this.n; i++) atomos += this.cant[i]! * atomosDeSustancia(q.sustancia(this.ids[i]!));
     return atomos > 0 ? this.calor[0]! / (CAPACIDAD_ATOMO * atomos) : 0;
   }
+  /** Ordena los pares por id (como `especiesDe`; cada id figura una vez), por inserción y sin asignar memoria. */
+  ordenarPorId(): this {
+    const ids = this.ids, cant = this.cant;
+    for (let a = 1; a < this.n; a++) {
+      const id = ids[a]!, q = cant[a]!;
+      let b = a - 1;
+      for (; b >= 0 && ids[b]! > id; b--) { ids[b + 1] = ids[b]!; cant[b + 1] = cant[b]!; }
+      ids[b + 1] = id; cant[b + 1] = q;
+    }
+    return this;
+  }
   /** Igual que `unidades`. */
   unidades(p: Plantilla): number {
     let u = Infinity;
@@ -380,7 +391,7 @@ class Composicion {
     return u === Infinity ? 0 : u;
   }
 }
-const TEJIDO = new Composicion(), RESERVA = new Composicion(), TUBO = new Composicion(), SED_TEJIDO = new Composicion();
+const TEJIDO = new Composicion(), RESERVA = new Composicion(), TUBO = new Composicion(), SED_TEJIDO = new Composicion(), EXCRETA = new Composicion(), ABSORBE = new Composicion();
 
 type VistaNecesidades = Pick<VistaCuerpo, 'hambre' | 'sed' | 'energia' | 'salud'>;
 
@@ -751,12 +762,16 @@ function tasaAbsorcion(q: ServicioQuimico, kappa: Kappa, id: SustanciaId, O2: Su
  * por ósmosis en los dos (`fluir`): lo bebido entra y un tubo vacío retiene su parte del agua libre, que sale con las heces. */
 function absorber(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, dt: number): void {
   const a = c.materia, q = c.quimica, S = entorno.sustancias(c), tubo = cuerpo.digestivo, azar = pasoDe(c).azar;
-  const T = temperaturaLote(c, tubo);
+  // Una lectura del tubo da su T (en orden de ranura, como `temperaturaLote`) y, ordenada por id, los cuantos de cada
+  // sustancia: absorber una sustancia exacta no cambia los cuantos de las demás (lo mismo que `cuantos` en cada vuelta).
+  const contenido = ABSORBE.leer(a, tubo, true), T = contenido.temperatura(q);
   if (T > 0) {
-    for (const id of especiesDe(a, tubo)) {
-      const k = tasaAbsorcion(q, p.kappa, id, S.O2, T);
+    contenido.ordenarPorId();
+    const ids = contenido.ids, cant = contenido.cant;
+    for (let i = 0, total = contenido.n; i < total; i++) {
+      const id = ids[i]!, k = tasaAbsorcion(q, p.kappa, id, S.O2, T);
       if (!(k > 0)) continue;
-      const n = entero(a.cuantos(tubo, id) * -Math.expm1(-k * dt), azar);
+      const n = entero(cant[i]! * -Math.expm1(-k * dt), azar);
       if (n > 0) a.moverParte(tubo, cuerpo.reserva, exacta(id, n));
     }
   }
@@ -934,9 +949,12 @@ function regularCalorFauna(c: CtxLeyMateria, cuerpo: Cuerpo, lugar: AmbienteFaun
 /** Tránsito: en `dt` sale al Suelo la fracción 1 − e^(−dt/TRANSITO_TICKS) de todo lo que queda en el tubo. */
 function excretar(c: CtxLeyMateria, cuerpo: Cuerpo, suelo: LoteRef, dt: number): void {
   const a = c.materia, azar = pasoDe(c).azar, f = -Math.expm1(-dt / TRANSITO_TICKS);
-  for (const id of especiesDe(a, cuerpo.digestivo)) {
-    const n = entero(a.cuantos(cuerpo.digestivo, id) * f, azar);
-    if (n > 0) a.moverParte(cuerpo.digestivo, suelo, exacta(id, n));
+  // Las sustancias del tubo en orden de id con sus cuantos, de una sola lectura: sacar una sustancia exacta (con su
+  // parte del calor) no cambia los cuantos de las demás, así que son los mismos que daría `cuantos` en cada vuelta.
+  const tubo = EXCRETA.leer(a, cuerpo.digestivo, false).ordenarPorId(), ids = tubo.ids, cant = tubo.cant;
+  for (let k = 0, n = tubo.n; k < n; k++) {
+    const id = ids[k]!, salen = entero(cant[k]! * f, azar);
+    if (salen > 0) a.moverParte(cuerpo.digestivo, suelo, exacta(id, salen));
   }
 }
 

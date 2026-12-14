@@ -38,6 +38,7 @@ import type { Aplicado, CtxLey, CtxLeyMateria, Ley } from '../motor/acceso.js';
 import { CAMPOS_CUERPO, CUERPO_ANCHO, REF_NULA, TipoIntento, slotDe, type Intento, type Registro } from '../motor/contratos.js';
 import { necesidadesDeVista } from '../needs.js';
 import { PAGE_CELLS, pageOf, pageOffset } from '../soa/region.js';
+import { ArenaLotes } from './arena.js';
 import { balanceada, copiar, crearPlantilla, leerPlantilla } from './copiar.js';
 import { fluir } from './fluir.js';
 import { aguaAbiertaDeCelda, conservacion, hojasDeCeldaMaterial, lotesDeCelda, refrescarCeldaMaterial, sustanciasDe, temperaturaDe, type LotesCelda } from './ley-mundo.js';
@@ -326,33 +327,91 @@ export function fundarCuerpo(c: CtxLeyMateria, plantilla: number, masaKg: number
 /** La plantilla de un cuerpo (leída del `Registro`). */
 export function plantillaDe(c: CtxLeyMateria, cuerpo: Cuerpo): Plantilla { return plantillaPorId(c, cuerpo.plantilla); }
 
+/**
+ * Composición de un lote leída UNA vez (sustancias, cuantos y, si se pide, calor) para derivar de ella varias sumas sin
+ * volver a resolver la referencia: las sumas recorren las sustancias en el mismo orden de ranura que `masaLote`,
+ * `reservaJ` y `atomosDe`, y `cuantosDe` da lo mismo que `ArenaMateria.cuantos` (cada sustancia figura una sola vez).
+ */
+class Composicion {
+  ids = new Uint32Array(32);
+  cant = new Float64Array(32);
+  readonly calor = new Float64Array(1);
+  n = 0;
+  leer(a: ArenaMateria, l: LoteRef, conCalor: boolean): this {
+    const lotes = a instanceof ArenaLotes ? a : null;
+    let n = lotes && conCalor ? lotes.especies(l, this.ids, this.cant, this.calor) : a.especies(l, this.ids, this.cant);
+    if (n > this.ids.length) {
+      this.ids = new Uint32Array(2 * n);
+      this.cant = new Float64Array(this.ids.length);
+      n = lotes && conCalor ? lotes.especies(l, this.ids, this.cant, this.calor) : a.especies(l, this.ids, this.cant);
+    }
+    if (conCalor && !lotes) this.calor[0] = a.calor(l);
+    this.n = n;
+    return this;
+  }
+  cuantosDe(id: SustanciaId): number {
+    if (id === 0) return 0;
+    const ids = this.ids, n = this.n;
+    for (let k = 0; k < n; k++) if (ids[k] === id) return this.cant[k]!;
+    return 0;
+  }
+  /** Igual que `masaLote`: Σ cuantos·masa (mg) en orden de ranura, en kg. */
+  masaKg(q: ServicioQuimico): number {
+    let mg = 0;
+    for (let i = 0; i < this.n; i++) mg += this.cant[i]! * q.sustancia(this.ids[i]!).masa;
+    return mg * MG;
+  }
+  /** Igual que `reservaJ`. */
+  julios(q: ServicioQuimico): number {
+    let j = 0;
+    for (let i = 0; i < this.n; i++) j += this.cant[i]! * q.sustancia(this.ids[i]!).prop.qOxidacion;
+    return j;
+  }
+  /** Igual que `temperaturaLote` (con el calor leído junto a la composición). */
+  temperatura(q: ServicioQuimico): number {
+    let atomos = 0;
+    for (let i = 0; i < this.n; i++) atomos += this.cant[i]! * atomosDeSustancia(q.sustancia(this.ids[i]!));
+    return atomos > 0 ? this.calor[0]! / (CAPACIDAD_ATOMO * atomos) : 0;
+  }
+  /** Igual que `unidades`. */
+  unidades(p: Plantilla): number {
+    let u = Infinity;
+    for (const t of p.partes) u = Math.min(u, this.cuantosDe(t.id) / t.nu);
+    return u === Infinity ? 0 : u;
+  }
+}
+const TEJIDO = new Composicion(), RESERVA = new Composicion(), TUBO = new Composicion();
+
 type VistaNecesidades = Pick<VistaCuerpo, 'hambre' | 'sed' | 'energia' | 'salud'>;
 
-/** Rellena las necesidades y la salud de tejido. Devuelve los kg de tejido para la vista completa. */
+/** Rellena las necesidades y la salud de tejido. Devuelve los kg de tejido para la vista completa. Deja leídos el tejido
+ * (con su calor) en `TEJIDO` y la reserva en `RESERVA` hasta la siguiente lectura: una sola lectura de cada lote (antes el
+ * tejido se leía 2 + |partes| veces y la reserva 3), con el mismo orden de suma y el mismo resultado bit a bit. */
 function vistaNecesidades(c: CtxLeyMateria, cuerpo: Cuerpo, out: VistaNecesidades): number {
-  const a = c.materia, S = entorno.sustancias(c), p = plantillaDe(c, cuerpo), d = datosDe(c, p);
-  const tejido = masaLote(c, cuerpo.tejido);
+  const a = c.materia, q = c.quimica, S = entorno.sustancias(c), p = plantillaDe(c, cuerpo), d = datosDe(c, p);
+  const tej = TEJIDO.leer(a, cuerpo.tejido, true), res = RESERVA.leer(a, cuerpo.reserva, false);
+  const tejido = tej.masaKg(q);
   // Los objetivos crecen con el tejido; sin tejido no hay objetivo y todo lo que falta, falta entero.
   const hay = tejido > 0;
-  const j = reservaJ(c, cuerpo);
+  const j = res.julios(q);
   out.hambre = hay ? 1 - clamp01(j / (RESERVA_OBJETIVO_J_KG * tejido)) : 1;
-  out.sed = hay ? 1 - clamp01(a.cuantos(cuerpo.reserva, S.H2O) * c.quimica.sustancia(S.H2O).masa * MG / (AGUA_OBJETIVO_KG_KG * tejido)) : 1;
+  out.sed = hay ? 1 - clamp01(res.cuantosDe(S.H2O) * q.sustancia(S.H2O).masa * MG / (AGUA_OBJETIVO_KG_KG * tejido)) : 1;
   // Lo que puede gastar de golpe lo limita el reactivo más escaso de `quemar`: el O₂ de la reserva o el combustible.
   // Sin combustible no hay trabajo que pagar aunque el pulmón esté lleno.
-  const o2J = a.cuantos(cuerpo.reserva, S.O2) * d.jPorO2;
+  const o2 = res.cuantosDe(S.O2), o2J = o2 * d.jPorO2;
   const lleno = CAPACIDAD_GAS_KG * FRACCION_O2_REFERENCIA * tejido;
-  out.energia = !hay ? 0 : d.jPorO2 > 0 ? clamp01(Math.min(o2J, j) / (lleno * d.jPorO2)) : clamp01(a.cuantos(cuerpo.reserva, S.O2) / lleno);
-  out.salud = clamp01(unidades(a, cuerpo.tejido, p) * d.masaMg * MG / p.masaAdulta);
+  out.energia = !hay ? 0 : d.jPorO2 > 0 ? clamp01(Math.min(o2J, j) / (lleno * d.jPorO2)) : clamp01(o2 / lleno);
+  out.salud = clamp01(tej.unidades(p) * d.masaMg * MG / p.masaAdulta);
   return tejido;
 }
 
 /** Rellena `out` con las vistas del cuerpo: lo que `choose` y la columna `cuerpo` del frente leen. `carga` queda en 0:
  * el cuerpo no sabe qué lleva su organismo (la pone quien tiene la lista, con `cargaKg`). */
 export function vistaCuerpo(c: CtxLeyMateria, cuerpo: Cuerpo, out: VistaCuerpo): VistaCuerpo {
-  const tejido = vistaNecesidades(c, cuerpo, out);
-  out.masa = tejido + masaLote(c, cuerpo.reserva) + masaLote(c, cuerpo.digestivo);
+  const tejido = vistaNecesidades(c, cuerpo, out), q = c.quimica;
+  out.masa = tejido + RESERVA.masaKg(q) + TUBO.leer(c.materia, cuerpo.digestivo, false).masaKg(q);
   out.carga = 0;
-  out.T = temperaturaLote(c, cuerpo.tejido);
+  out.T = TEJIDO.temperatura(q);
   return out;
 }
 

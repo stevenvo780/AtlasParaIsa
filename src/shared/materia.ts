@@ -93,7 +93,9 @@ export function formaDeCodigo(codigo: number): Forma {
 
 /** El campo `i` (0 largo, 1 ancho, 2 grueso, 3 hueco, 4 filo) de un código de forma, en niveles 0–63. */
 function campoDeCodigo(codigo: number, i: number): number { return Math.floor(codigo / NIVELES_CAMPO ** i) % NIVELES_CAMPO; }
-function longitudDeCampo(q: number): number { return q === 0 ? 0 : LONGITUD_MINIMA * 2 ** ((q - 1) / 3); }
+/** Longitud (m) de cada nivel 0–63, calculada al cargar con la misma expresión (mismos dobles que calcularla cada vez). */
+const LONGITUDES = Float64Array.from({ length: NIVELES_CAMPO }, (_, q) => q === 0 ? 0 : LONGITUD_MINIMA * 2 ** ((q - 1) / 3));
+function longitudDeCampo(q: number): number { return LONGITUDES[q]!; }
 
 /** `formaDeCodigo(codigo).hueco` sin armar la forma entera. */
 export function huecoDeCodigo(codigo: number): number { return campoDeCodigo(codigo, 3) / 63; }

@@ -658,3 +658,56 @@ test('#7 non-finite tile, structure and animal magnitudes never invent water, wi
   const nan = analyzeSoundscape(makeWorld({ tiles: grid(20, () => ({ vegetation: NaN, drinkingWater: NaN, wood: NaN } as Partial<Tile>)) }), cam);
   assert.equal(nan.water, plain.water); assert.equal(nan.wind, plain.wind); assert.equal(nan.birds, plain.birds);
 });
+
+// ───────────────────────────── Second cross-review (Codex GPT-6.2-Sol on 83adba72) ─────────────────────────────
+
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+test('#5 bis a native resume() that settles after the public wait still re-suspends a muted context', async () => {
+  const mock = mockAudioContext({ held: true });
+  const sound = new SpatialSoundscape({ createContext: () => mock.ctx, resumeWaitMs: 20 });
+  assert.equal(await sound.start(), true, 'the 20 ms public wait expires with resume() still pending');
+  assert.equal(mock.stats().state, 'suspended');
+  sound.setMuted(true);
+  const suspends = mock.stats().suspendCalls;
+  mock.allow(); // the native resume() from start() finally completes: the context runs...
+  await flush();
+  assert.ok(mock.stats().suspendCalls > suspends, '...and is suspended again by the reconcile on the native promise');
+  assert.equal(mock.stats().state, 'suspended');
+  sound.stop();
+});
+
+test('#5 bis quick unmute→mute and show→hide before resume() settles end suspended', async () => {
+  for (const toggle of ['muted', 'hidden'] as const) {
+    const mock = mockAudioContext({ held: true });
+    const sound = new SpatialSoundscape({ createContext: () => mock.ctx, resumeWaitMs: 20 });
+    const set = (on: boolean) => (toggle === 'muted' ? sound.setMuted(on) : sound.setHidden(on));
+    set(true);
+    assert.equal(await sound.start(), true);
+    set(false); // calls the native resume(), held
+    set(true);  // suspends again before it settles
+    mock.allow(); // the held resume() completes afterwards and would leave it running
+    await flush();
+    assert.equal(mock.stats().state, 'suspended', `${toggle}: the late resume() is reconciled`);
+    assert.equal(sound.running, false);
+    // And the normal path still works: unmuted/shown, the context runs.
+    set(false);
+    await flush();
+    assert.equal(mock.stats().state, 'running', `${toggle}: back on, it sounds`);
+    sound.stop();
+  }
+});
+
+test('#4 bis with densities the census is the overlap-weighted density: L3 (a notable in view) sounds like L4', () => {
+  // 4×4 camera inside one 16×16 chunk with 8 people: 8 · 16/256 = 0,5 people heard → 0,5/14 at full zoom.
+  const cam = { x: 4, y: 4, width: 4, height: 4, zoom: 36 };
+  const densidades = [{ chunkX: 0, chunkY: 0, personas: 8 }];
+  const notable = { id: 'n', name: 'N', role: 'neighbor', x: 5, y: 5, color: '#fff', action: 'rest', reason: '', energy: 1, hunger: 0, fatigue: 0, need: '', recentMemory: null } as const;
+  const l3 = analyzeSoundscape(makeWorld({ people: [notable], densidades }), cam);
+  const l4 = analyzeSoundscape(makeWorld({ people: [], densidades }), cam);
+  assert.equal(l3.settlement, l4.settlement, 'a notable body does not replace the census');
+  assert.ok(Math.abs(l4.settlement - 0.5 / 14) < 1e-12, `settlement ${l4.settlement} = 0,0357…`);
+  // Empty or absent densities: the visible bodies are the census again.
+  assert.ok(Math.abs(analyzeSoundscape(makeWorld({ people: [notable], densidades: [] }), cam).settlement - 1 / 14) < 1e-12);
+  assert.ok(Math.abs(analyzeSoundscape(makeWorld({ people: [notable] }), cam).settlement - 1 / 14) < 1e-12);
+});

@@ -146,8 +146,9 @@ export function analyzeSoundscape(world: WorldView, camera?: SoundCamera): Acous
       pushEvent('farm_water', p.x, p.y, 0.48, p.action === 'drink' ? 0.82 : 0.35);
     }
   }
-  // Summarized tape levels (L3/L4) carry people per 16×16 chunk and, at most, a few notable bodies: when densities
-  // exist they are the census. Each chunk counts by the share of its area inside the camera view.
+  // Summarized tape levels (L3/L4) carry people per 16×16 chunk and, at most, a few notable bodies: when valid densities
+  // exist they ARE the census (the notables are already inside them), so L3 and L4 sound the same. Each chunk counts by
+  // the share of its area inside the camera view; bodies count only when there are no densities.
   let densityPeople = 0;
   let hasDensity = false;
   if (Array.isArray(world.densidades)) {
@@ -160,7 +161,7 @@ export function analyzeSoundscape(world: WorldView, camera?: SoundCamera): Acous
       if (overlapX > 0 && overlapY > 0) densityPeople += d.personas * (overlapX * overlapY) / 256;
     }
   }
-  const heardPeople = hasDensity ? Math.max(visiblePeople, densityPeople) : visiblePeople;
+  const heardPeople = hasDensity ? densityPeople : visiblePeople;
   const settlement = clamp01((heardPeople / 14) * (0.3 + 0.7 * zoomFactor));
 
   // Wildlife cues (wolves at night/dusk, grazing herds & tame animals)
@@ -457,9 +458,15 @@ export class SpatialSoundscape {
     });
   }
 
-  /** ctx.resume() as a promise that never rejects (a refusal just leaves the context suspended). */
+  /**
+   * ctx.resume() as a promise that never rejects (a refusal just leaves the context suspended). Whenever the native
+   * resume settles — even after the public wait expired, or after a quick mute/unmute or hide/show — the context is
+   * reconciled: if this engine is muted or hidden by then, it is suspended again. A replaced context is left alone
+   * (`stop()` already closed it).
+   */
   private callResume(ctx: AudioContext): Promise<void> {
-    try { return Promise.resolve(ctx.resume?.()).then(() => undefined, () => undefined); } catch { return Promise.resolve(); }
+    const reconcile = (): void => { if (this.ctx === ctx) this.holdIfUnwanted(ctx); };
+    try { return Promise.resolve(ctx.resume?.()).then(reconcile, () => undefined); } catch { return Promise.resolve(); }
   }
 
   /** Muted or hidden while a resume() was resolving: suspend again right away. */

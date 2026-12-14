@@ -120,6 +120,8 @@ interface Estado {
   /** m² ocupados por celda propia (Σ huellas de los animales de este dueño). */
   ocupacion: Map<number, number>;
   /** Agua bebible desde una celda de tierra por tener una vecina de agua, por tick. */
+  /** Copia de `ocupacion` mientras se percibe en F2 (CPU). */
+  ocupacionF2: CacheCelda;
   aguaVecina: CacheCelda;
   aguaPotable: CacheCelda;
   aguaAbierta: CacheCelda;
@@ -174,7 +176,7 @@ const estados = new WeakMap<World, Estado>();
 function estado(c: CtxLey): Estado {
   let e = estados.get(c.mundo);
   if (!e) estados.set(c.mundo, e = {
-    filas: new Map(), muertes: muertesFaunaVacias(), porSlot: new Map(), plantillas: new Map(), jPorKgPasto: 0, ocupacion: new Map(), aguaVecina: new CacheCelda(),
+    filas: new Map(), muertes: muertesFaunaVacias(), porSlot: new Map(), plantillas: new Map(), jPorKgPasto: 0, ocupacion: new Map(), ocupacionF2: new CacheCelda(), aguaVecina: new CacheCelda(),
     aguaPotable: new CacheCelda(), aguaAbierta: new CacheCelda(), carrona: new CacheCelda(), partos: [], mordiscos: [], cruces: [], paginasFauna: new Set(), orden: [],
     lotes: { suelo: REF_NULA, agua: REF_NULA, vida: REF_NULA, aire: REF_NULA },
     buf: new Float64Array(16), paginasVista: new Float64Array(4), campos: null,
@@ -461,7 +463,8 @@ function disco(radio: number): readonly VistaDisco[] {
 
 /** `jPorKgCarne`: el de `prepararYo` si acaba de calcularse para esta fila sin cambios de materia entre medias (la
  * misma cuenta sobre la misma vista del tejido); si falta, se lee el tejido. */
-function percibir(c: CtxLeyMateria, e: Estado, f: Fila, jPorKgCarne?: number): void {
+function percibir(c: CtxLeyMateria, e: Estado, f: Fila, jPorKgCarne?: number,
+  ocupacion: { get(celda: number): number | undefined } = e.ocupacion): void {
   const a = f.animal, g = a.fauna!.genoma, p = f.percepcion, fr = c.frente, terreno = c.terreno, cols = campos(c, e);
   const acuatico = (g[GEN.acuatico] ?? 0) > 0.5, r = radioVista(g[GEN.percepcion] ?? 0.5), miSlot = slotDe(f.ref);
   const miCelda = terreno.celda(a.x, a.y), miHuella = huella(f.vista.masa);
@@ -513,7 +516,7 @@ function percibir(c: CtxLeyMateria, e: Estado, f: Fila, jPorKgCarne?: number): v
     cv.carronaJ = buscaCarrona && d > 0 && cv.habitable ? energiaCarrona(c, e, celda) : 0;
     cv.agua = cv.habitable ? Math.max(aguaPotable(c, e, cols, celda), aguaVecina(c, e, cols, x, y, celda)) : 0;
     if (acuatico && cv.habitable) cv.agua = Math.max(cv.agua, aguaAbierta(c, e, celda));
-    cv.libre = AREA_CELDA - (e.ocupacion.get(celda) ?? 0) + (celda === miCelda ? miHuella : 0);
+    cv.libre = AREA_CELDA - (ocupacion.get(celda) ?? 0) + (celda === miCelda ? miHuella : 0);
   }
   p.alarma = alarmaEn(c, miCelda);
   p.jPorKgPasto = e.jPorKgPasto;
@@ -1237,7 +1240,11 @@ export const leyFauna: Ley = {
       lote.preparacionMs = gpu.transcurrido(inicio);
       lotesGpu.set(e, lote);
     } else {
-      for (const f of e.filas.values()) { prepararYo(c, f); percibir(c, e, f, f.yo.jPorKgCarne); }
+      // `ocupacion` no cambia mientras se percibe: una copia por índice de celda la lee sin hash en cada celda del disco.
+      const ocupacion = e.ocupacionF2;
+      ocupacion.clear();
+      for (const [celda, m2] of e.ocupacion) ocupacion.set(celda, m2);
+      for (const f of e.filas.values()) { prepararYo(c, f); percibir(c, e, f, f.yo.jPorKgCarne, ocupacion); }
       if (gpu) cpuPercibirMs.set(e, gpu.transcurrido(inicio));
     }
   },

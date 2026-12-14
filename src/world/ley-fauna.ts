@@ -120,10 +120,10 @@ interface Estado {
   /** m² ocupados por celda propia (Σ huellas de los animales de este dueño). */
   ocupacion: Map<number, number>;
   /** Agua bebible desde una celda de tierra por tener una vecina de agua, por tick. */
-  aguaVecina: Map<number, number>;
-  aguaPotable: Map<number, number>;
-  aguaAbierta: Map<number, number>;
-  carrona: Map<number, number>;
+  aguaVecina: CacheCelda;
+  aguaPotable: CacheCelda;
+  aguaAbierta: CacheCelda;
+  carrona: CacheCelda;
   partos: Fila[];
   mordiscos: Intento[];
   cruces: { de: Ref; celda: number; nonce: number; huella: number; tickOrigen?: number }[];
@@ -134,12 +134,48 @@ interface Estado {
   paginasVista: Float64Array;
   campos: Campos | null;
 }
+/**
+ * Lo calculado este tick por celda (se vacía en F2, como los `Map` a los que sustituye): un valor por índice de celda con
+ * un sello de generación, sin hash ni asignar memoria por entrada. Las celdas del terreno son índices densos de página
+ * (ranura·256 + desplazamiento); una clave negativa, no entera o desmesurada va a un `Map` de reserva con la misma
+ * semántica, así que el valor que se guarda y se devuelve es siempre el mismo que con el `Map`.
+ */
+export class CacheCelda {
+  private valores = new Float64Array(0);
+  private sellos = new Uint32Array(0);
+  private sello = 1;
+  private readonly fuera = new Map<number, number>();
+  static readonly MAX = 1 << 26;
+  clear(): void {
+    this.fuera.clear();
+    if (++this.sello === 0xffffffff) { this.sellos.fill(0); this.sello = 1; }
+  }
+  /** El valor guardado para `celda` en esta generación, o `undefined`. */
+  get(celda: number): number | undefined {
+    if (celda >= 0 && celda < this.sellos.length && (celda | 0) === celda) {
+      return this.sellos[celda] === this.sello ? this.valores[celda]! : undefined;
+    }
+    return this.fuera.get(celda);
+  }
+  set(celda: number, valor: number): void {
+    if (!(celda >= 0 && celda < CacheCelda.MAX && (celda | 0) === celda)) { this.fuera.set(celda, valor); return; }
+    if (celda >= this.sellos.length) {
+      const n = Math.min(CacheCelda.MAX, Math.max(celda + 1, 2 * this.sellos.length, 1024));
+      const valores = new Float64Array(n), sellos = new Uint32Array(n);
+      valores.set(this.valores); sellos.set(this.sellos);
+      this.valores = valores; this.sellos = sellos;
+    }
+    this.sellos[celda] = this.sello;
+    this.valores[celda] = valor;
+  }
+}
+
 const estados = new WeakMap<World, Estado>();
 function estado(c: CtxLey): Estado {
   let e = estados.get(c.mundo);
   if (!e) estados.set(c.mundo, e = {
-    filas: new Map(), muertes: muertesFaunaVacias(), porSlot: new Map(), plantillas: new Map(), jPorKgPasto: 0, ocupacion: new Map(), aguaVecina: new Map(),
-    aguaPotable: new Map(), aguaAbierta: new Map(), carrona: new Map(), partos: [], mordiscos: [], cruces: [], paginasFauna: new Set(), orden: [],
+    filas: new Map(), muertes: muertesFaunaVacias(), porSlot: new Map(), plantillas: new Map(), jPorKgPasto: 0, ocupacion: new Map(), aguaVecina: new CacheCelda(),
+    aguaPotable: new CacheCelda(), aguaAbierta: new CacheCelda(), carrona: new CacheCelda(), partos: [], mordiscos: [], cruces: [], paginasFauna: new Set(), orden: [],
     lotes: { suelo: REF_NULA, agua: REF_NULA, vida: REF_NULA, aire: REF_NULA },
     buf: new Float64Array(16), paginasVista: new Float64Array(4), campos: null,
   });
@@ -370,8 +406,8 @@ function aguaVecina(c: CtxLeyMateria, e: Estado, cols: Campos, x: number, y: num
   if (hecha !== undefined) return hecha;
   let agua = 0;
   const terreno = c.terreno, dueno = terreno.duenoChunk[terreno.chunkDe(celda)];
-  for (const [dx, dy] of VECINAS) {
-    const v = terreno.celda(x + dx, y + dy);
+  for (let k = 0; k < 4; k++) {
+    const v = terreno.celda(x + VECINAS_DX[k]!, y + VECINAS_DY[k]!);
     if (v >= 0 && terreno.duenoChunk[terreno.chunkDe(v)] === dueno) {
       agua = Math.max(agua, aguaPotable(c, e, cols, v));
       if (dueno === c.hilo && cols.terreno?.[v] === T_AGUA) agua = Math.max(agua, aguaAbierta(c, e, v));
@@ -380,7 +416,8 @@ function aguaVecina(c: CtxLeyMateria, e: Estado, cols: Campos, x: number, y: num
   e.aguaVecina.set(celda, agua);
   return agua;
 }
-const VECINAS: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+/** Las cuatro cardinales, en este orden: este, oeste, sur, norte. */
+const VECINAS_DX = Int8Array.of(1, -1, 0, 0), VECINAS_DY = Int8Array.of(0, 0, 1, -1);
 function aguaAbierta(c: CtxLeyMateria, e: Estado, celda: number): number {
   const hecha = e.aguaAbierta.get(celda);
   if (hecha !== undefined) return hecha;
@@ -422,12 +459,17 @@ function disco(radio: number): readonly VistaDisco[] {
   return disco;
 }
 
-function percibir(c: CtxLeyMateria, e: Estado, f: Fila): void {
+/** `jPorKgCarne`: el de `prepararYo` si acaba de calcularse para esta fila sin cambios de materia entre medias (la
+ * misma cuenta sobre la misma vista del tejido); si falta, se lee el tejido. */
+function percibir(c: CtxLeyMateria, e: Estado, f: Fila, jPorKgCarne?: number): void {
   const a = f.animal, g = a.fauna!.genoma, p = f.percepcion, fr = c.frente, terreno = c.terreno, cols = campos(c, e);
   const acuatico = (g[GEN.acuatico] ?? 0) > 0.5, r = radioVista(g[GEN.percepcion] ?? 0.5), miSlot = slotDe(f.ref);
   const miCelda = terreno.celda(a.x, a.y), miHuella = huella(f.vista.masa);
-  const tejido = c.materia.vista(a.cuerpo!.tejido);
-  const buscaCarrona = prefiereCarne(g[GEN.carnivoria] ?? 0, tejido.masa > 0 ? tejido.energia / tejido.masa : 0, e.jPorKgPasto);
+  if (jPorKgCarne === undefined) {
+    const tejido = c.materia.vista(a.cuerpo!.tejido);
+    jPorKgCarne = tejido.masa > 0 ? tejido.energia / tejido.masa : 0;
+  }
+  const buscaCarrona = prefiereCarne(g[GEN.carnivoria] ?? 0, jPorKgCarne, e.jPorKgPasto);
   p.nAgentes = 0;
   const alcance = f.fertil ? Math.max(r, RADIO_PAREJA) : r;
   cercanos(c, a.x, a.y, alcance, 0, (slot, d2) => {
@@ -628,9 +670,9 @@ function beberAqui(c: CtxLeyMateria, e: Estado, f: Fila, celda: number, tope: nu
     const abierta = aguaAbiertaDeCelda(c, celda);
     if (abierta !== REF_NULA) bebido += beber(c, cu, abierta, kg - bebido);
   }
-  for (const [dx, dy] of VECINAS) {
+  for (let k = 0; k < 4; k++) {
     if (bebido >= kg) break;
-    const v = c.terreno.celda(f.animal.x + dx, f.animal.y + dy);
+    const v = c.terreno.celda(f.animal.x + VECINAS_DX[k]!, f.animal.y + VECINAS_DY[k]!);
     if (!propia(c, v)) continue;
     const agua = lotesDeCelda(c, v, e.lotes).agua;
     if (agua !== REF_NULA) bebido += beber(c, cu, agua, kg - bebido);
@@ -1195,7 +1237,7 @@ export const leyFauna: Ley = {
       lote.preparacionMs = gpu.transcurrido(inicio);
       lotesGpu.set(e, lote);
     } else {
-      for (const f of e.filas.values()) { prepararYo(c, f); percibir(c, e, f); }
+      for (const f of e.filas.values()) { prepararYo(c, f); percibir(c, e, f, f.yo.jPorKgCarne); }
       if (gpu) cpuPercibirMs.set(e, gpu.transcurrido(inicio));
     }
   },

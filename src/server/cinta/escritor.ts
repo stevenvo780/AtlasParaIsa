@@ -1,7 +1,6 @@
 import { existsSync, realpathSync, renameSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { isDeepStrictEqual as igual } from 'node:util';
 import { CINTA, type Apertura, type EntradaCatalogo, type Hito, type Nivel, type SeriePunto } from '../../shared/cinta.js';
 import type { PersonView, Tile, WorldView } from '../../shared/types.js';
 import {
@@ -10,8 +9,9 @@ import {
 } from './catalogo.js';
 import { clientDelta, crearCodificadorBloque, cotaIndiceBloque } from './formato.js';
 import { CuerpoBloqueCinta } from './bloque-temporal.js';
+import { claveDeTexto, claveTesela, EspejoTeselas } from './espejo-teselas.js';
 import { podar, RESERVA_DISCO } from './poda.js';
-import { cuantizarTeselaCinta, reducir, reducirTesela } from './reducir.js';
+import { cuantizadaIgual, cuantizarTeselaCinta, reducidaIgual, reducir, reducirTesela, teselaIgual } from './reducir.js';
 import type { CorteConBajas } from './vista.js';
 
 const FOTOGRAMAS_BLOQUE = 32;
@@ -79,11 +79,16 @@ export class EscritorCinta {
   private readonly memoriaCuerpoBloque: number;
   private readonly bloqueL0: number;
   private readonly cuantizar: (t: Tile) => Tile;
+  /** `isDeepStrictEqual(previa, cuantizar(t))` sin construir la cuantizada (V36). */
+  private readonly igualGrabada: (previa: Tile | undefined, t: Tile, previaPropia: boolean) => boolean;
   // Las teselas se siguen por coordenada para que un fotograma cueste lo que cambió y no lo que el mundo mide:
   // el espejo de L0, lo último grabado en L1 y L2, y lo tocado desde el último fotograma de L0, L1 y L2.
-  private readonly teselas = new Map<string, Tile>();
-  private readonly grabadas = [new Map<string, Tile>(), new Map<string, Tile>()];
-  private readonly sucias = [new Set<string>(), new Set<string>(), new Set<string>()];
+  private readonly espejo = new EspejoTeselas();
+  // Inspección de las pruebas de V23 (B1), que miran el espejo por su texto `"x,y"`: solo lectura.
+  private get teselas() { return this.espejo.inspeccion(0); }
+  private get grabadas() { return [this.espejo.inspeccion(1), this.espejo.inspeccion(2)]; }
+  private get sucias() { return [0, 1, 2].map(n => this.espejo.inspeccion(n as 0 | 1 | 2, true)); }
+  /** Bajas pendientes por nivel, con el texto `"x,y"` que llegó en el corte (es lo que viaja en `removedTiles`). */
   private readonly retiradas = [new Set<string>(), new Set<string>(), new Set<string>()];
   private readonly notables = new Set<string>();
   private readonly bloques: (BloquePendiente | undefined)[] = [];
@@ -112,6 +117,7 @@ export class EscritorCinta {
     }
     this.bloqueL0 = opciones.fotogramasBloqueL0 ?? FOTOGRAMAS_BLOQUE_L0;
     this.cuantizar = opciones.cuantizarTeselas ? cuantizarTeselaCinta : t => t;
+    this.igualGrabada = opciones.cuantizarTeselas ? cuantizadaIgual : teselaIgual;
     if (!Number.isSafeInteger(this.bloqueL0) || this.bloqueL0 < 1 || this.bloqueL0 > MAX_FOTOGRAMAS_BLOQUE_L0) {
       throw new Error('Fotogramas por bloque de L0 inválidos.');
     }
@@ -147,28 +153,17 @@ export class EscritorCinta {
   }
 
   private olvidarTeselas(): void {
-    this.teselas.clear();
-    for (const mapa of this.grabadas) mapa.clear();
-    for (const claves of this.sucias) claves.clear();
+    this.espejo.limpiar();
     for (const claves of this.retiradas) claves.clear();
   }
 
   /** Teselas del nivel que cambiaron desde su fotograma anterior; el orden de inserción es el del aplicador compartido. */
-  private parcheTeselas(nivel: Nivel): Tile[] {
-    const sucias = this.sucias[nivel];
-    if (!sucias) return [];
-    const grabadas = nivel === 0 ? undefined : this.grabadas[nivel - 1]!;
-    const parche: Tile[] = [];
-    for (const clave of sucias) {
-      const tesela = reducirTesela(nivel, this.teselas.get(clave)!)!;
-      if (grabadas) {
-        if (igual(grabadas.get(clave), tesela)) continue;
-        grabadas.set(clave, tesela);
-      }
-      parche.push(tesela);
-    }
-    sucias.clear();
-    return parche;
+  private parcheTeselas(nivel: Nivel): { teselas: Tile[]; lineas?: string[] } {
+    if (nivel === 0) return this.espejo.parcheL0();
+    if (nivel > 2) return { teselas: [] };
+    const n = nivel as 1 | 2;
+    // Se compara contra lo grabado sin construir la reducida; solo se construye la que entra al parche.
+    return { teselas: this.espejo.parche(n, (grabada, viva, propias) => reducidaIgual(n, grabada, viva, propias), viva => reducirTesela(n, viva)!) };
   }
 
   // Quien ya no vive no vuelve a L3: el conjunto no crece con la historia de la época.
@@ -177,9 +172,9 @@ export class EscritorCinta {
     for (const id of this.notables) if (!vivas.has(id)) this.notables.delete(id);
   }
 
-  private teselasDe(nivel: Nivel): Tile[] {
-    if (nivel === 0) return [...this.teselas.values()];
-    return [...this.grabadas[nivel - 1]?.values() ?? []];
+  private teselasDe(nivel: Nivel): { teselas: Tile[]; lineas?: string[] } {
+    if (nivel === 0) return this.espejo.baseL0();
+    return { teselas: nivel > 2 ? [] : this.espejo.valores(nivel as 1 | 2) };
   }
 
   registrar(corte: CorteConBajas, serieAutomatica = true): void {
@@ -206,33 +201,26 @@ export class EscritorCinta {
     if (completo) this.olvidarTeselas();
     const cambiadas = corte.tilesCambiadas === 'todas' ? corte.vista.tiles : corte.tilesCambiadas;
     if (corte.tilesRetiradas?.length) {
-      const activas = new Set(cambiadas.map(t => `${t.x},${t.y}`));
+      const activas = new Set(cambiadas.map(t => claveTesela(t.x, t.y)));
       // V33 · Lo último que L0 grabó de cada página que se duerme es lo que la cinta pinta mientras duerme.
       const finales = new Map<string, Tile[]>();
-      for (const clave of corte.tilesRetiradas) {
+      for (const texto of corte.tilesRetiradas) {
+        const clave = claveDeTexto(texto);
         if (activas.has(clave)) continue;
-        const final = this.teselas.get(clave);
+        const { final, niveles } = this.espejo.retirar(clave);
         if (final) {
           const pagina = paginaDe(final);
           let lista = finales.get(pagina);
           if (!lista) finales.set(pagina, lista = []);
           lista.push(final);
         }
-        if (this.teselas.delete(clave) && this.bloques[0]) this.retiradas[0]!.add(clave);
-        for (let i = 0; i < this.grabadas.length; i++) {
-          if (this.grabadas[i]!.delete(clave) && this.bloques[i + 1]) this.retiradas[i + 1]!.add(clave);
-        }
-        for (const claves of this.sucias) claves.delete(clave);
+        for (let i = 0; i < 3; i++) if (niveles & (1 << i) && this.bloques[i]) this.retiradas[i]!.add(texto);
       }
       for (const [clave, teselas] of finales) this.dormidas.push({ clave, t: corte.t, cuerpo: cuerpoDormida(teselas) });
     }
-    for (const original of cambiadas) {
-      const tesela = this.cuantizar(original);
-      const clave = `${tesela.x},${tesela.y}`;
-      if (igual(this.teselas.get(clave), tesela)) continue;
-      this.teselas.set(clave, tesela);
-      for (const claves of this.sucias) claves.add(clave);
-    }
+    const { espejo, igualGrabada, cuantizar } = this;
+    // Cuantizar no toca `x` ni `y`: la clave sale de la tesela recibida.
+    for (const original of cambiadas) espejo.ingresar(claveTesela(original.x, original.y), original, igualGrabada, cuantizar);
     for (const hito of corte.hitos) {
       this.hitos.push(hito);
       if (hito.tipo === 'suceso' && hito.importancia > 0) for (const id of hito.suceso.actors) this.notables.add(id);
@@ -247,7 +235,7 @@ export class EscritorCinta {
       if (nivel === 3) this.olvidarAusentes(corte.vista.people);
       // Las deltas se calculan sin teselas y llevan aparte el parche por coordenada.
       const vista = reducir(nivel, sinTeselas, this.notables);
-      const parche = this.parcheTeselas(nivel);
+      const { teselas: parche, lineas } = this.parcheTeselas(nivel);
       const retiradas = [...this.retiradas[nivel] ?? []];
       this.retiradas[nivel]?.clear();
       const bloque = this.bloques[nivel];
@@ -256,7 +244,7 @@ export class EscritorCinta {
         if (parche.length) delta.tilesPatch = parche;
         if (retiradas.length) delta.removedTiles = retiradas;
         if (bloque.cabe(delta)) {
-          bloque.codificador.agregar(delta);
+          bloque.codificador.agregar(delta, parche.length ? lineas : undefined);
           bloque.previo = vista;
           bloque.fotogramas++;
           if (bloque.fotogramas >= (nivel === 0 ? this.bloqueL0 : FOTOGRAMAS_BLOQUE)) this.escribir(nivel);
@@ -264,11 +252,12 @@ export class EscritorCinta {
         }
         this.escribir(nivel);
       }
-      const base = { ...vista, tiles: this.teselasDe(nivel) };
+      const { teselas: tiles, lineas: lineasBase } = this.teselasDe(nivel);
+      const base = { ...vista, tiles };
       const cabe = cotaIndiceBloque(base);
       const cuerpo = new CuerpoBloqueCinta(this.catalogo.directorio, this.memoriaCuerpoBloque, RESERVA_DISCO + this.margen);
       try {
-        const codificador = crearCodificadorBloque(nivel, base, parte => cuerpo.agregar(parte));
+        const codificador = crearCodificadorBloque(nivel, base, parte => cuerpo.agregar(parte), lineasBase);
         this.bloques[nivel] = { cuerpo, codificador, previo: vista, cabe, fotogramas: 1 };
         if (nivel === 0) this.l0AbiertoEn = performance.now();
       } catch (error) {

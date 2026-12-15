@@ -1,7 +1,7 @@
 // Autoprueba ligera del cimiento nativo: y = 2x + 1 sobre 16.384
 // floats (64 KiB) por defecto, con tiempos en microsegundos.
 import { disponible, type ErrorGpu } from './addon.js';
-import { DispositivoGpu, type OpcionesDispositivo } from './dispositivo.js';
+import { DispositivoGpu, indiceGpuConfigurado, type OpcionesDispositivo } from './dispositivo.js';
 
 /** PTX de y = 2x + 1 (version 7.0, target sm_75); espejo de native/atlas-gpu/kernels/autoprueba_ptx.h. */
 export const PTX_AUTOPRUEBA = `
@@ -55,14 +55,17 @@ export type ResultadoAutoprueba =
  * el addon no estan, devuelve { ok:false } sin lanzar.
  */
 export function autopruebaGpu(
-  indice = 0,
+  indice?: number,
   elementos = 16384,
   opciones: OpcionesDispositivo = {},
 ): ResultadoAutoprueba {
   if (!disponible()) {
     return { ok: false, error: { ok: false, codigo: -2, nombre: 'CUDA_NO_DISPONIBLE', mensaje: 'libcuda o addon no disponible' } };
   }
-  const apertura = DispositivoGpu.abrir(indice, opciones);
+  // Sin índice explícito, la GPU que el servicio usaría (`CARTA_GPU_DISPOSITIVO`, 0 por defecto).
+  const gpu = indice === undefined ? indiceGpuConfigurado() : { ok: true as const, indice };
+  if (!gpu.ok) return { ok: false, error: gpu.error };
+  const apertura = DispositivoGpu.abrir(gpu.indice, opciones);
   if (!apertura.ok) return { ok: false, error: apertura.error };
   const dispositivo = apertura.dispositivo;
   try {

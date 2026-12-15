@@ -4,7 +4,7 @@ export {
   type AddonCrudo, type ArgKernel, type DispositivoInfo, type ErrorGpu, type FuncionSpec, type Resultado, type TipoFirma,
 } from './addon.js';
 export {
-  DispositivoGpu, esOomGpu, listar, VRAM_MIN_LIBRE_DEFECTO,
+  DispositivoGpu, esOomGpu, indiceGpuConfigurado, listar, VRAM_MIN_LIBRE_DEFECTO,
   type AperturaDispositivo, type OpcionesDispositivo,
 } from './dispositivo.js';
 export { StagingDoble, PAGINA, HOLGURA_SAB } from './staging.js';

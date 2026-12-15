@@ -10,6 +10,21 @@ import type { CosteGpu } from './coste.js';
 
 export const VRAM_MIN_LIBRE_DEFECTO = 512 * 1024 * 1024;
 
+/**
+ * V36 · Índice CUDA de la GPU que abre el motor: `CARTA_GPU_DISPOSITIVO`, 0 si no está. Un valor que no es un entero
+ * entre 0 y 63 devuelve un error estructurado y la apertura degrada a CPU (como una GPU ausente), en vez de caer en
+ * silencio sobre la GPU 0, que puede ser justo la que el operador quiso evitar. Un índice que no existe lo rechaza el
+ * driver al abrir y también degrada. El modo reproducible (`h=1`) no abre GPU, sea cual sea este valor.
+ */
+export function indiceGpuConfigurado(env: NodeJS.ProcessEnv = process.env): { ok: true; indice: number } | { ok: false; error: ErrorGpu } {
+  const crudo = env.CARTA_GPU_DISPOSITIVO?.trim();
+  if (crudo === undefined || crudo === '') return { ok: true, indice: 0 };
+  const indice = /^\d{1,2}$/.test(crudo) ? Number(crudo) : NaN;
+  if (Number.isSafeInteger(indice) && indice >= 0 && indice < 64) return { ok: true, indice };
+  return { ok: false, error: { ok: false, codigo: -4, nombre: 'DISPOSITIVO_INVALIDO',
+    mensaje: `CARTA_GPU_DISPOSITIVO=${JSON.stringify(env.CARTA_GPU_DISPOSITIVO)} no es un índice de GPU (entero 0–63); sigo en CPU` } };
+}
+
 export interface OpcionesDispositivo {
   vramMinLibreBytes?: number;
   coste?: CosteGpu;

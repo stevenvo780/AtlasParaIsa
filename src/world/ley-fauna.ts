@@ -861,12 +861,15 @@ function alimentarse(c: CtxLeyMateria, e: Estado, f: Fila): void {
   if (!(tope > 0)) return;
   // Tragar agua de paso evita abandonar una charca para comer. La boca y la huella
   // se cargan antes del siguiente animal de la celda.
-  if (d.accion !== 'flee' && (d.accion === 'drink' || f.yo.sed > 0 && (aguaPotable(c, e, campos(c, e), celda) > 0
-    || aguaVecina(c, e, campos(c, e), a.x, a.y, celda) > 0))) {
+  const cols = campos(c, e);
+  const tomaDeLamina = f.yo.sed > 0 && (a.fauna!.genoma[GEN.acuatico] ?? 0) > 0.5 && aguaAbierta(c, e, celda) > 0;
+  if (d.accion !== 'flee' && (d.accion === 'drink' || tomaDeLamina || f.yo.sed > 0 && (aguaPotable(c, e, cols, celda) > 0
+    || aguaVecina(c, e, cols, a.x, a.y, celda) > 0))) {
     beberAqui(c, e, f, celda, tope);
     contarHuella(e, f, celda, masaDe(c, a.cuerpo!));
   }
-  const comeEnElAgua = d.accion === 'drink' && d.tx === a.x && d.ty === a.y && f.yo.hambre > 0;
+  const comeEnElAgua = d.accion === 'drink' && d.tx === a.x && d.ty === a.y
+    && f.yo.hambre > sedFauna(c, a.cuerpo!);
   const pasta = d.accion === 'graze' || comeEnElAgua;
   if (pasta || d.accion === 'hunt') {
     const carn = sat01(a.fauna!.genoma[GEN.carnivoria] ?? 0);

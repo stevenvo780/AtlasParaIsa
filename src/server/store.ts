@@ -813,7 +813,13 @@ export class Store {
       throw error;
     }
     for (const row of objects) if (!retained.has(row.key)) this.db.prepare('DELETE FROM main.metadata WHERE key=?').run(row.key);
-    this.db.prepare('DELETE FROM main.snapshot_parts WHERE digest NOT IN (SELECT value FROM json_each(?))').run(JSON.stringify([...pages]));
+    // Borrar solo las huérfanas por clave primaria: el `DELETE ... NOT IN (json_each)`
+    // histórico evaluaba la anti-unión contra cada fila en cada guardado aunque no
+    // hubiera ninguna huérfana. `SELECT digest` usa el índice PK sin materializar
+    // cuerpos y cada borrado toca solo su fila. El conjunto borrado es idéntico.
+    const borrarParte = this.db.prepare('DELETE FROM main.snapshot_parts WHERE digest=?');
+    for (const row of this.db.prepare('SELECT digest FROM main.snapshot_parts').all() as { digest: string }[])
+      if (!pages.has(row.digest)) borrarParte.run(row.digest);
   }
   private replayFloor(atTick: number): number | null {
     let floor = atTick;
@@ -2362,9 +2368,29 @@ export class Store {
       && sameChronicleStamp(this.snapshotPagesStamp, chronicleStamp)
       ? { dataVersion: chronicleStamp.dataVersion, schemaCookie: chronicleStamp.schemaCookie, tempSchemaCookie: chronicleStamp.tempSchemaCookie }
       : undefined;
-    // Las páginas limpias exigen además que no toque la revisión completa; la recogida de partes
-    // huérfanas solo necesita el sello (y, como aquellas, que no haya triggers: se retira al usarlo).
-    const pageReuseTicket: SnapshotReuseTicket | undefined = !deepValidation ? stampTicket : undefined;
+    // Vale de páginas limpias también en el guardado COMPLETO, con red periódica: esa
+    // ruta es profunda siempre (`deepValidation` forzado arriba), así que exigir «no
+    // profundo» la dejaba sin reutilización posible. La reutilización no salta ninguna
+    // revisión: `assertWorld` sigue recorriendo cada tesela en cada guardado completo,
+    // y `SnapshotParts.reusablePages` prueba dentro de esta misma transacción identidad
+    // de objetos, revisión lógica por tesela, sello paralelo, sello de base y presencia
+    // durable de cada página reutilizada; la lectura (`pageBody`) sigue verificando su
+    // SHA-256 al cargar. Como red acotada ante un futuro escritor que no subiera la
+    // revisión de una tesela, cada `DEEP_VALIDATION_EVERY_SAVES` guardados completos
+    // (contados en `this.saves`, igual que el profundo de `save()`) se retira el vale y
+    // ese guardado recodifica, re-hashea y compara en SQL todas las páginas,
+    // reconstruyendo el directorio para los siguientes. `save()` conserva intacto su
+    // contrato v18: su profundo 1-de-10 ya hacía exactamente eso.
+    // ALCANCE REAL DEL VALE: solo certifica teselas con `ResidentTopologyOwner`
+    // (token residente), p. ej. el guardado completo directo de `guardarConEntradas`
+    // sobre un mundo residente. En el persistidor en hilo (`guardado-worker.ts`),
+    // `materializarCorteTransferido` construye teselas planas sin owner, así que allí
+    // el vale no reutiliza ninguna página de teselas: la ganancia en esa ruta viene de
+    // la caché de tramos de materia y del borrado de huérfanas por PK, no de este vale.
+    const recodificadoPeriodicoCompleto = complete && this.saves > 0
+      && this.saves % DEEP_VALIDATION_EVERY_SAVES === 0;
+    const pageReuseTicket: SnapshotReuseTicket | undefined =
+      (!deepValidation || complete) && !recodificadoPeriodicoCompleto ? stampTicket : undefined;
     const replayEnabled = !complete && paramsOf(world).persistencia.paginasSucias;
     // A replay reads archives at the checkpoint's horizon, not merely at its
     // head. Bound pruning by every retained anchor, even after flag rollback.

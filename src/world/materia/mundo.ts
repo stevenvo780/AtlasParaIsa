@@ -1382,9 +1382,14 @@ export class MundoMaterial {
     const capAire = CAP_AIRE_TESELA * (i1 - i0);
     const relajacion = relajacionGas(G_SUELO, CAP_SUELO, capAire, dt);
     const pSuelo = relajacion * capAire / (CAP_SUELO + capAire), pAire = relajacion * CAP_SUELO / (CAP_SUELO + capAire);
+    const mar = this.mar[p]!, capacidadMar = this.reservaMar(p);
     for (let i = i0; i < i1; i++) {
       if (!dormida) this.intercambiarSuelo(this.suelo[i]!, a, capAire, dt, T, pSuelo, pAire);
       if (this.agua[i]! >= 0) fluir(c, this.agua[i]!, this.suelo[i]!, this.S.H2O, this.params.gCharca, this.params.escalas.agua, this.params.escalas.humedad, 0, dt);
+      else if (this.lamina[i] && capacidadMar > 0) {
+        // El sedimento bajo la lámina intercambia agua con ella, igual que el fondo de una charca.
+        fluir(c, mar, this.suelo[i]!, this.S.H2O, this.params.gCharca, capacidadMar, this.params.escalas.humedad, 0, dt);
+      }
     }
     this.vapor(p, dt, Taire, f.evapScale ?? 1);
     this.mezclarCielo(p, dt, Taire, f.evapScale ?? 1);
@@ -1591,12 +1596,13 @@ export class MundoMaterial {
     const sCol = this.vaporSaturado(this.gasesSecos(a, T), T) / nT, vCol = this.arena.cuantos(a, H2O) / nT;
     const r = -Math.expm1(-dt * escala / this.params.tauVapor), hum = this.params.escalas.humedad;
     for (let i = i0; i < i1; i++) {
+      // La lámina ya intercambia vapor con el cielo; el poro sumergido no está expuesto al aire.
+      if (this.lamina[i] && this.arena.cuantos(this.mar[p]!, H2O) > 0) continue;
       const abierta = this.charcaConAgua(i), sup = abierta ? this.agua[i]! : this.suelo[i]!;
       const actividad = abierta ? 1 : Math.min(1, this.arena.cuantos(sup, H2O) / hum);
       const deficit = actividad * sCol - vCol;
       // Solo la evaporación del suelo se frena bajo follaje y cobertura de cultivo.
-      // La lámina abierta intercambia con el cielo en mezclarCielo.
-      const sueloEvapora = deficit > 0 && !abierta && !this.lamina[i];
+      const sueloEvapora = deficit > 0 && !abierta;
       const expuesto = sueloEvapora ? (1 - this.cubierta(i)) / (1 + (this.motor?.cultivo?.(i) ?? 0)) : 1;
       const x = r * expuesto * deficit, k = entero(Math.abs(x), this.ctx.azar);
       if (k === 0) continue;

@@ -1,19 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Tile } from '../src/shared/types.js';
-import { CAPACIDAD_ATOMO, T_CUERPO } from '../src/shared/naturaleza.js';
-import { createWorld, stepWorld } from '../src/world/index.js';
+import { CAPACIDAD_ATOMO, RADIO_CONVIVENCIA_CELDAS, TAU_VINCULO, THETA_VINCULO, T_CUERPO } from '../src/shared/naturaleza.js';
+import { createWorld, stepWorld, TICKS_PER_DAY } from '../src/world/index.js';
 import { syncFauna } from '../src/world/animals.js';
 import { paramsDeEncender } from '../scripts/lab/encender.mjs';
 import { ctxMateriaDe } from '../src/world/motor/acceso.js';
-import { apetitoDeTejido, fundarCuerpo, masaLote, plantillaHumana, saciedadEnTransito } from '../src/world/materia/cuerpo.js';
+import { apetitoDeTejido, fundarCuerpo, masaLote, plantillaHumana, reservaJ, saciedadEnTransito } from '../src/world/materia/cuerpo.js';
 import { conservacion, lotesDeCelda, masaPastoDeCelda, sustanciasDe } from '../src/world/materia/ley-mundo.js';
 import { MundoMaterial, totalesVacios } from '../src/world/materia/mundo.js';
 import { crearServicioQuimico } from '../src/world/materia/servicio.js';
 import { Parte, Rol } from '../src/world/materia/tipos.js';
 import { unidadesVacias, vistaVacia } from '../src/world/materia/vistas.js';
-import { apoyoDeVecindad } from '../src/world/society.js';
+import { apoyoDeVecindad, cooperate, cooperationOpportunity } from '../src/world/society.js';
 import { choose } from '../src/world/decision/personas.js';
+import { actualizarLado, componentes } from '../src/world/comunidades.js';
+import { addEvent } from '../src/world/mundo/crear.js';
+import { estadoObra } from '../src/world/materia/piezas.js';
+import { personaMovida } from '../src/world/rejilla.js';
 
 const tesela = (x: number, overrides: Partial<Tile> = {}): Tile => ({
   x, y: 0, terrain: 'meadow', biome: 'grassland', elevation: 0.6,
@@ -108,7 +112,7 @@ test('un pez come biomasa en agua y su ingesta conserva el saldo del mundo', () 
   assert.deepEqual(hallado, esperado);
 });
 
-test('una presa solitaria compite por su rendimiento real cuando no hay alimento en el suelo', () => {
+test('la caza de una presa solitaria exige hambre real extrema y rendimiento positivo', () => {
   const mundo = createWorld(71001, paramsDeEncender({ regimen: 'abierto', hasta: 'fauna' }));
   const animal = mundo.animals.find(a => a.species === 'hare')!;
   mundo.animals = [animal];
@@ -127,8 +131,74 @@ test('una presa solitaria compite por su rendimiento real cuando no hay alimento
   Object.assign(mundo, { places: [], structures: [], cooperationEnabled: false, adaptationEnabled: false, reproductionEnabled: false });
   Object.assign(persona, { x: animal.x, y: animal.y, hunger: 0.72, thirst: 0.1, fatigue: 0.1, command: null });
   choose(mundo, persona);
+  assert.notEqual(persona.action, 'hunt');
+  persona.hunger = 0.86;
+  choose(mundo, persona);
   assert.equal(persona.action, 'hunt', persona.reason);
   assert.equal(persona.huntingPreyId, animal.id);
+  const { esperado, hallado } = conservacion(c);
+  assert.deepEqual(hallado, esperado);
+});
+
+test('el agua de la lámina repone el poro sumergido sin añadir átomos ni transformarla en agua potable', () => {
+  const q = crearServicioQuimico({ modo: 'inmediato' });
+  const agua = tesela(0, { terrain: 'water', biome: 'ocean', elevation: 0.36, moisture: 0, vegetation: 0, growth: 0.2 });
+  const m = MundoMaterial.levantar([agua], q, { semilla: 51926 });
+  const tot = totalesVacios(), lote = m.aguaAbierta(0, agua);
+  m.plegar(tot);
+  assert.ok(lote >= 0);
+  const antes = m.arena.cuantos(lote, m.S.H2O);
+  m.prepararPaso();
+  m.pasar({ dt: 120, luz: 0, lluvia: false });
+  m.plegar(tot);
+  const vista = m.vista(0, vistaVacia());
+  assert.ok(vista.moisture > 0);
+  assert.equal(vista.drinkingWater, 0);
+  assert.ok(m.arena.cuantos(lote, m.S.H2O) < antes);
+  assert.deepEqual(m.saldo(), tot.esperado);
+});
+
+test('la convivencia cierra dos tríadas locales y un contacto entre barrios no las fusiona', () => {
+  const r = RADIO_CONVIVENCIA_CELDAS;
+  const xs = [0, r / 2, r, 2 * r, 2.5 * r, 3 * r];
+  const lados = xs.map((): Record<string, number> => ({}));
+  const cercanos = xs.map((x, i) => new Set(xs.flatMap((otro, j) => i !== j && Math.abs(otro - x) <= r ? [String(j + 1)] : [])));
+  const ticks = Math.ceil(-TAU_VINCULO * TICKS_PER_DAY * Math.log1p(-THETA_VINCULO));
+  for (let t = 0; t < ticks; t++) for (let i = 0; i < lados.length; i++) actualizarLado(lados[i]!, cercanos[i]!);
+  const registros = xs.map((x, i) => ({ uid: i + 1, id: String(i + 1), nombre: String(i + 1), mortal: true, x, y: 0,
+    cultura: [0.5, 0.5, 0.5] as const,
+    fuertes: Object.entries(lados[i]!).filter(([, v]) => v >= THETA_VINCULO).map(([id]) => Number(id)) }));
+  assert.ok(registros[2]!.fuertes.includes(4) && registros[3]!.fuertes.includes(3));
+  assert.deepEqual(componentes(registros).map(c => c.mortales), [3, 3]);
+});
+
+test('un vecino ayuda en la obra material pendiente aunque su constructor esté descansando', () => {
+  const mundo = createWorld(7, paramsDeEncender({ regimen: 'abierto', hasta: 'intentos' }));
+  stepWorld(mundo);
+  mundo.learningEnabled = false;
+  const [constructor, ayudante] = mundo.people.filter(p => p.role === 'neighbor');
+  assert.ok(constructor && ayudante?.cuerpo);
+  const c = ctxMateriaDe(mundo), { x, y } = constructor;
+  Object.assign(constructor, { action: 'rest', communityId: 'comunidad-test' });
+  Object.assign(ayudante, { x, y, lastSocial: -1000, communityId: null });
+  personaMovida(mundo, ayudante);
+  const lote = c.materia.nuevo(Rol.Objeto, -1, 0), { SiO2 } = sustanciasDe(c);
+  c.materia.fuente(lote, Float64Array.of(SiO2, Math.round(60e6 / c.quimica.sustancia(SiO2).masa)), c.libro);
+  (ayudante.carga ??= []).push(lote);
+  const s = { x, y, id: `structure-${++mundo.structureCounter}`, name: 'Obra del barrio',
+    blueprintId: mundo.blueprints[0]!.id, components: [], condition: 0, water: 0, food: 0, uses: 0, builtAt: mundo.tick,
+    builderId: constructor.id, obraMaterial: { piezas: [], pendiente: null, agua: -1, comida: -1, terminada: false } };
+  mundo.structures.push(s);
+  assert.notEqual(cooperationOpportunity(mundo, ayudante)?.kind, 'site');
+  ayudante.communityId = constructor.communityId;
+  const oportunidad = cooperationOpportunity(mundo, ayudante);
+  assert.equal(oportunidad?.kind, 'site');
+  assert.equal(oportunidad.siteId, s.id);
+  const reserva = reservaJ(c, ayudante.cuerpo), ayudas = mundo.totals.constructionHelp ?? 0;
+  assert.ok(cooperate(mundo, ayudante, evento => addEvent(mundo, evento)));
+  assert.equal(mundo.totals.constructionHelp, ayudas + 1);
+  assert.ok(estadoObra(s)?.pendiente || estadoObra(s)?.piezas.length);
+  assert.ok(reservaJ(c, ayudante.cuerpo) < reserva);
   const { esperado, hallado } = conservacion(c);
   assert.deepEqual(hallado, esperado);
 });

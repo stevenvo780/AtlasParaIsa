@@ -570,44 +570,46 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
       const puedeCuidarTile = quiereCuidar && reachableDist[ri]! <= 2;
       // Sin `disputada` el orden ya crece en distancia (`cercanasPorVer === 0` al salir del radio 2);
       // con `disputada` puede quedar alguna celda <= 2 detrás y solo se saltan las lejanas intermedias.
-      if (!faunaMaterial && huntPlan && !puedeCuidarTile) continue;
+      if (huntPlan && !puedeCuidarTile) continue;
+      const abundancia = !cuerpo || (tile.fauna ?? 0) >= 2 || person.hunger > 0.8;
+      if (!abundancia && !puedeCuidarTile) continue;
       let victim: Animal | undefined;
       const enCelda = animalesVivosEnCelda(world, tile.x, tile.y);
       const animales = enCelda ?? world.animals;
-      // La rejilla devuelve el orden de slot; el menor id con desempate por slot es la
-      // víctima del `filter(...).sort(...)` de siempre, sin ordenar la celda entera.
-      for (let i = 0; i < animales.length; i++) {
-        const animal = animales[i]!;
+      const pagables: Animal[] = [];
+      for (const animal of animales) {
         if (!enCelda && (animal.x !== tile.x || animal.y !== tile.y || !(animal.health > 0))) continue;
         if (puedeCuidarTile && (!herdPlan || animal.id < herdPlan.id) && canTend(animal, person, world.tick)) herdPlan = animal;
-        if (faunaMaterial && evaluarPresa && animal.cuerpo) {
-          if (!huntable(animal, person.hunger) || !materia.materia.propio(animal.cuerpo.tejido)) continue;
-          const pasos = reachableSteps[ri]!;
+        if (!abundancia || huntPlan || ((emergente || faunaMaterial) && !huntable(animal, person.hunger))) continue;
+        if (faunaMaterial) {
+          if (animal.cuerpo && materia.materia.propio(animal.cuerpo.tejido)) pagables.push(animal);
+        } else if (!victim || animal.id < victim.id) victim = animal;
+      }
+      if (faunaMaterial && evaluarPresa && evaluarAlimento) {
+        // Se busca la primera celda pagable. Entre sus presas cuenta primero la que ya sigue,
+        // y se prueban las demás solo si la anterior no compensa el coste real de adquirirla.
+        const seguida = person.action === 'hunt' ? person.huntingPreyId : undefined;
+        pagables.sort((a, b) => Number(b.id === seguida) - Number(a.id === seguida) || (a.id < b.id ? -1 : Number(a.id > b.id)));
+        const pasos = reachableSteps[ri]!;
+        for (const animal of pagables) {
           const trabajo = huntWorkDuration(person, animal);
           if (!puedePagar(pasos, trabajo)) continue;
-          const aporte = evaluarPresa(animal.cuerpo.tejido, racionCaza);
+          const lote = animal.cuerpo!.tejido;
+          const aporte = evaluarPresa(lote, racionCaza);
           const coste = pasos * (pasoJ + 6 * basal) + trabajo * (TRABAJO_J_TICK + basal);
-          const combustible = evaluarAlimento!(animal.cuerpo.tejido, racionCaza);
+          const combustible = buscaNutriente ? evaluarAlimento(lote, racionCaza) : aporte;
           if (!(aporte > 0 && combustible > coste)) continue;
           const tasa = (buscaNutriente ? aporte : aporte - coste) / (tramo + pasos * 6 + trabajo);
-          const rastreada = person.action === 'hunt' && person.huntingPreyId === animal.id;
-          const mantener = person.action === 'hunt' && person.huntingPreyId === huntPlan?.victim.id;
-          if (!huntPlan || (!mantener && (rastreada || tasa > huntPlan.tasa))) huntPlan = { tile, victim: animal, work: trabajo, tasa };
-          continue;
+          huntPlan = { tile, victim: animal, work: trabajo, tasa };
+          break;
         }
-        if (faunaMaterial || huntPlan || (emergente && !huntable(animal, person.hunger))) continue;
-        if (!victim || animal.id < victim.id) victim = animal;
-      }
-      // V25/P2: la guarda antisobrecaza va ANTES de fijar el plan: una celda con el último animal no eclipsa otra pagable
-      // con ≥ 2 (ni inhibe `presaAjena`/`seekingFood` si ninguna cumple), salvo hambre extrema (el hambre real, no el apetito
-      // de tejido, que en una cría vale 1 con hambre leve).
-      if (!huntPlan && victim && (!cuerpo || (tile.fauna ?? 0) >= 2 || person.hunger > 0.8)) {
+      } else if (victim) {
         const work = Math.max(0, (emergente ? huntWorkDuration(person, victim) : baseWork)
           - (person.action === 'hunt' && distance(person.target, tile) === 0 ? person.work : 0));
         if (puedePagar(reachableSteps[ri]!, work)) huntPlan = { tile, victim, work, tasa: 0 };
       }
       if (puedeCuidarTile) cercanasPorVer--;
-      if (huntPlan && cercanasPorVer === 0 && (!faunaMaterial || huntPlan.victim.id === person.huntingPreyId)) break huntForecast;
+      if (huntPlan && cercanasPorVer === 0) break huntForecast;
     }
   }
   const prey = huntPlan?.tile;

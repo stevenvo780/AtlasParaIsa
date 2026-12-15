@@ -1,5 +1,6 @@
 import type { Tile } from '../../shared/types.js';
 import { lineaTesela } from './formato.js';
+import { listaLlana } from './reducir.js';
 
 /**
  * V36 · Clave de una tesela en el espejo del escritor: un entero para cualquier coordenada entera de ±2²⁵ (en ±2¹⁴, un
@@ -25,18 +26,55 @@ export function claveDeTexto(texto: string): ClaveTesela {
 
 /** Lo que el escritor recuerda de una coordenada: la tesela de L0, lo último grabado en L1 y L2, y sus marcas. */
 interface Entrada {
-  t0: Tile;
+  /** La tesela de L0; `undefined` solo en una entrada retirada (que ya no está en el mapa). */
+  t0: Tile | undefined;
   /** `lineaTesela(t0)` ya armada, si `t0` es propia. */
   l0: string | undefined;
-  /** `t0` la construyó el escritor (no es el objeto recibido): nadie más la muta y su línea se puede conservar. */
+  /** Nada de lo que `t0` serializa lo comparte con quien la envió: nadie más la muta y su línea se puede conservar. */
   propia: boolean;
   t1: Tile | undefined;
+  /** `t1` salió de una `t0` propia: sus listas también son del escritor. */
+  p1: boolean;
   t2: Tile | undefined;
   /** Generación de la lista de sucias de cada nivel en la que está la entrada (0: en ninguna). */
   s0: number;
   s1: number;
   s2: number;
   viva: boolean;
+}
+
+const primitivo = (v: unknown): boolean => v === null || (typeof v !== 'object' && typeof v !== 'function');
+
+/**
+ * ¿`t0` (lo que `reducir(original)` devolvió) no comparte nada mutable con `original`? Una copia de `cuantizar` es una
+ * copia superficial: si no reconstruyó `mat`, la lista y sus pares siguen siendo los del llamador, que puede mutarlos
+ * después. Entonces, si esa lista es llana (sin huecos, `toJSON` ni otras propiedades: su JSON es el de sus pares), se
+ * clona en la copia para que la tesela sea del escritor. Con cualquier otro campo no primitivo, o un `mat` de otra forma,
+ * la tesela no es propia y su línea se arma cada vez, como antes de V36. Las listas de una tesela propia son llanas por
+ * construcción: los comparadores no vuelven a verificar su forma (`previaPropia`, `propias`).
+ *
+ * Supone que `reducir` es `cuantizarTeselaCinta`: una lista `mat` distinta de la recibida es su `mat.map` a pares nuevos.
+ */
+function apropiar(t0: Tile, original: Tile): boolean {
+  if (t0 === original) return false;
+  const r = t0 as unknown as Record<string, unknown>;
+  for (const campo in r) {
+    const v = r[campo];
+    if (primitivo(v)) continue;
+    if (campo !== 'mat' || !Array.isArray(v) || Object.getPrototypeOf(v) !== Array.prototype) return false;
+    if (v === original.mat) {
+      // La del llamador: solo una lista llana de pares llanos de primitivos se puede clonar sin cambiar su JSON.
+      if (!listaLlana(v) || !v.every(par => listaLlana(par) && par.every(primitivo))) return false;
+      r.mat = v.map(par => (par as unknown[]).slice());
+      continue;
+    }
+    // Reconstruida por `cuantizar` (`mat.map` a pares nuevos `[id, f]`): llana salvo huecos, que `map` conserva.
+    for (let i = 0; i < v.length; i++) {
+      const par = v[i]; // un hueco se lee `undefined` y no es una lista
+      if (!Array.isArray(par) || !par.every(primitivo)) return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -72,21 +110,22 @@ export class EspejoTeselas {
   }
 
   /**
-   * Ingresa una tesela recibida. `igual(previa, original)` dice si lo que grabaría L0 no cambió; si cambió, se guarda
+   * Ingresa una tesela recibida. `igual(previa, original, previaPropia)` dice si lo que grabaría L0 no cambió; si cambió, se guarda
    * `reducir(original)` y la coordenada queda sucia en L0, L1 y L2.
    */
-  ingresar(clave: ClaveTesela, original: Tile, igual: (previa: Tile | undefined, t: Tile) => boolean, reducir: (t: Tile) => Tile): void {
+  ingresar(clave: ClaveTesela, original: Tile, igual: (previa: Tile | undefined, t: Tile, previaPropia: boolean) => boolean,
+    reducir: (t: Tile) => Tile): void {
     const e = this.mapa.get(clave);
     if (e === undefined) {
       const t0 = reducir(original);
-      const nueva: Entrada = { t0, l0: undefined, propia: t0 !== original, t1: undefined, t2: undefined, s0: 0, s1: 0, s2: 0, viva: true };
+      const nueva: Entrada = { t0, l0: undefined, propia: apropiar(t0, original), t1: undefined, p1: false, t2: undefined, s0: 0, s1: 0, s2: 0, viva: true };
       this.mapa.set(clave, nueva);
       this.ensuciar(nueva);
       return;
     }
-    if (igual(e.t0, original)) return;
+    if (igual(e.t0, original, e.propia)) return;
     e.t0 = reducir(original);
-    e.propia = e.t0 !== original;
+    e.propia = apropiar(e.t0, original);
     e.l0 = undefined;
     this.ensuciar(e);
   }
@@ -108,10 +147,16 @@ export class EspejoTeselas {
     this.mapa.delete(clave);
     e.viva = false;
     e.s0 = e.s1 = e.s2 = 0;
+    const final = e.t0;
     let niveles = 1;
-    if (e.t1 !== undefined) { niveles |= 2; this.muertas[0]!++; this.compactar(0, false); }
-    if (e.t2 !== undefined) { niveles |= 4; this.muertas[1]!++; this.compactar(1, false); }
-    return { final: e.t0, niveles };
+    if (e.t1 !== undefined) niveles |= 2;
+    if (e.t2 !== undefined) niveles |= 4;
+    // La entrada queda solo como marca en el orden de L1/L2 hasta compactar: suelta ya sus teselas y su línea.
+    e.t0 = e.t1 = e.t2 = undefined;
+    e.l0 = undefined;
+    if (niveles & 2) { this.muertas[0]!++; this.compactar(0, false); }
+    if (niveles & 4) { this.muertas[1]!++; this.compactar(1, false); }
+    return { final, niveles };
   }
 
   /** Quita del orden de L1 o L2 las entradas retiradas cuando pasan de la mitad (o de 4.096 al retirar). */
@@ -125,21 +170,21 @@ export class EspejoTeselas {
   }
 
   /**
-   * Las teselas del nivel que cambiaron desde su parche anterior, y vacía sus sucias. En L1 y L2, `igual(grabada, t0)`
+   * Las teselas del nivel que cambiaron desde su parche anterior, y vacía sus sucias. En L1 y L2, `igual(grabada, t0, propias)`
    * descarta lo que el nivel ya tiene grabado y `reducir(t0)` construye lo que entra al parche (y queda grabado).
    */
-  parche(nivel: 0 | 1 | 2, igual?: (grabada: Tile | undefined, t0: Tile) => boolean, reducir?: (t0: Tile) => Tile): Tile[] {
+  parche(nivel: 0 | 1 | 2, igual?: (grabada: Tile | undefined, t0: Tile, propias: boolean) => boolean, reducir?: (t0: Tile) => Tile): Tile[] {
     const lista = this.sucias[nivel], g = this.generacion[nivel]!, parche: Tile[] = [];
     for (let i = 0; i < lista.length; i++) {
       const e = lista[i]!;
       // Retirada (o retirada y vuelta a entrar como otra entrada) después de ensuciarse: ya no está en las sucias.
       if ((nivel === 0 ? e.s0 : nivel === 1 ? e.s1 : e.s2) !== g) continue;
-      if (nivel === 0) { parche.push(e.t0); continue; }
+      if (nivel === 0) { parche.push(e.t0!); continue; }
       const grabada = nivel === 1 ? e.t1 : e.t2;
-      if (igual!(grabada, e.t0)) continue;
-      const tesela = reducir!(e.t0);
+      if (igual!(grabada, e.t0!, nivel === 1 && e.propia && e.p1)) continue;
+      const tesela = reducir!(e.t0!);
       if (grabada === undefined) this.orden[nivel - 1]!.push(e);
-      if (nivel === 1) e.t1 = tesela; else e.t2 = tesela;
+      if (nivel === 1) { e.t1 = tesela; e.p1 = e.propia; } else e.t2 = tesela;
       parche.push(tesela);
     }
     lista.length = 0;
@@ -166,8 +211,8 @@ export class EspejoTeselas {
    * parche y a todas las bases siguientes mientras no cambie; la de una recibida tal cual se arma cada vez, como antes.
    */
   private linea(e: Entrada): string {
-    if (!e.propia) return lineaTesela(e.t0);
-    return e.l0 ??= lineaTesela(e.t0);
+    if (!e.propia) return lineaTesela(e.t0!);
+    return e.l0 ??= lineaTesela(e.t0!);
   }
 
   /** El parche de L0 y la línea de cada tesela. */
@@ -176,7 +221,7 @@ export class EspejoTeselas {
     for (let i = 0; i < lista.length; i++) {
       const e = lista[i]!;
       if (e.s0 !== g) continue;
-      teselas.push(e.t0);
+      teselas.push(e.t0!);
       lineas.push(this.linea(e));
     }
     lista.length = 0;
@@ -188,7 +233,7 @@ export class EspejoTeselas {
   baseL0(): { teselas: Tile[]; lineas: string[] } {
     const teselas = new Array<Tile>(this.mapa.size), lineas = new Array<string>(this.mapa.size);
     let i = 0;
-    for (const e of this.mapa.values()) { teselas[i] = e.t0; lineas[i++] = this.linea(e); }
+    for (const e of this.mapa.values()) { teselas[i] = e.t0!; lineas[i++] = this.linea(e); }
     return { teselas, lineas };
   }
 
@@ -197,7 +242,7 @@ export class EspejoTeselas {
     if (nivel === 0) {
       const teselas = new Array<Tile>(this.mapa.size);
       let i = 0;
-      for (const e of this.mapa.values()) teselas[i++] = e.t0;
+      for (const e of this.mapa.values()) teselas[i++] = e.t0!;
       return teselas;
     }
     const k = nivel === 1 ? 0 : 1, orden = this.orden[k];

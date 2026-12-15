@@ -139,7 +139,9 @@ test('V36 · el espejo conserva los órdenes de base, grabadas y parches del Map
     const op = r();
     if (op < 0.6) {
       const t = { ...coord(), terrain: elegir(['soil', 'meadow']), vegetation: Math.round(r() * 50) / 50, T: 280 + Math.round(r() * 6) / 4,
-        ...(r() < 0.3 ? { biome: 'forest' } : {}) } as Tile;
+        ...(r() < 0.3 ? { biome: 'forest' } : {}), moisture: elegir([0.5, 0.123]),
+        // `mat` reconstruido por cuantizar (fracciones de u8), conservado tal cual (0,2 = 51/255) o ausente.
+        ...(r() < 0.7 ? { mat: [[3, elegir([51, 102, Math.floor(r() * 256)]) / 255], ...(r() < 0.5 ? [[7, 1]] : [])] } : {}) } as Tile;
       espejo.ingresar(claveTesela(t.x, t.y), t, cuantizadaIgual, cuantizarTeselaCinta);
       ref.ingresar(t);
     } else if (op < 0.7) {
@@ -148,7 +150,7 @@ test('V36 · el espejo conserva los órdenes de base, grabadas y parches del Map
     } else if (op < 0.95) {
       const nivel = elegir([0, 0, 1, 2] as const);
       const parche = nivel === 0 ? espejo.parcheL0().teselas
-        : espejo.parche(nivel, (g, v) => reducidaIgual(nivel, g, v), v => reducirTesela(nivel, v)!);
+        : espejo.parche(nivel, (g, v, propias) => reducidaIgual(nivel, g, v, propias), v => reducirTesela(nivel, v)!);
       assert.deepEqual(parche, ref.parche(nivel), `parche L${nivel} en el paso ${paso}`);
     } else {
       assert.deepEqual(espejo.baseL0().teselas, ref.valores(0));
@@ -235,4 +237,97 @@ test('V36 · CARTA_GPU_DISPOSITIVO elige la GPU; un valor inválido degrada a CP
     assert.equal(r.ok, false, malo);
     if (!r.ok) assert.equal(r.error.nombre, 'DISPOSITIVO_INVALIDO');
   }
+});
+
+// ── Revisión cruzada de 5a988639 ────────────────────────────────────────────────────────────────────────────────────
+
+test('V36 · revisión: un mat compartido que el llamador muta después no deja una línea de L0 obsoleta', () => {
+  const espejo = new EspejoTeselas();
+  // `moisture` obliga a copiar la tesela, pero `mat` ya está en centésimas: la copia superficial compartiría la lista.
+  const mat: [number, number][] = [[3, 0.5], [4, 0.25]];
+  const recibida = { x: 1, y: 2, terrain: 'soil', moisture: 0.123, vegetation: 0, food: 0, mat } as Tile;
+  espejo.ingresar(claveTesela(1, 2), recibida, cuantizadaIgual, cuantizarTeselaCinta);
+  const { teselas: [grabada], lineas: [linea] } = espejo.parcheL0();
+  assert.notEqual(grabada!.mat, mat, 'la tesela del escritor no comparte la lista con la recibida');
+  assert.equal(linea, lineaTesela(grabada!));
+  mat[0]![1] = 0.75;
+  mat.push([9, 0.5]);
+  const base = espejo.baseL0();
+  assert.deepEqual(base.lineas, base.teselas.map(lineaTesela), 'la línea conservada es la de la tesela grabada');
+  assert.deepEqual(base.teselas[0]!.mat, [[3, 0.5], [4, 0.25]], 'lo grabado es lo recibido en su tick');
+
+  // Un campo no primitivo que no es `mat` (o un `mat` de otra forma): la tesela no es propia y su línea se arma cada vez.
+  const extra = { nota: 'a' };
+  const rara = { x: 2, y: 2, terrain: 'soil', moisture: 0.123, vegetation: 0, food: 0, extra } as unknown as Tile;
+  espejo.ingresar(claveTesela(2, 2), rara, cuantizadaIgual, cuantizarTeselaCinta);
+  espejo.parcheL0();
+  extra.nota = 'b';
+  const otra = espejo.baseL0();
+  assert.deepEqual(otra.lineas, otra.teselas.map(lineaTesela));
+  assert.match(otra.lineas[1]!, /"nota":"b"/);
+});
+
+test('V36 · revisión: mat con toJSON, propiedades extra, huecos, símbolos o prototipo distinto decide isDeepStrictEqual', () => {
+  class Lista<T> extends Array<T> {}
+  const con = <T extends object>(o: T, k: string | symbol, v: unknown, enumerable = true) =>
+    Object.defineProperty(o, k, { value: v, enumerable, configurable: true, writable: true });
+  const par = (): [number, number] => [3, 0.5];
+  const variantes: (() => unknown)[] = [
+    () => [par(), [4, 0.25]],
+    () => con([par(), [4, 0.25]], 'toJSON', () => 'x'),
+    () => con([par(), [4, 0.25]], 'extra', 1),
+    () => con([par(), [4, 0.25]], 'oculta', 1, false),
+    () => con([par(), [4, 0.25]], Symbol('s'), 1),
+    () => [con(par(), 'toJSON', () => 1), [4, 0.25]],
+    () => [con(par(), 'extra', 2), [4, 0.25]],
+    () => [con(par(), Symbol('s'), 2), [4, 0.25]],
+    // eslint-disable-next-line no-sparse-arrays
+    () => [, [4, 0.25]],
+    () => { const p = [3, 0.5]; delete p[1]; return [p, [4, 0.25]]; },
+    () => Lista.from([par(), [4, 0.25]]),
+    () => [Lista.from(par()), [4, 0.25]],
+    () => [[3, 0.123], [4, 0.25]],
+  ];
+  let casos = 0;
+  for (const a of variantes) for (const b of variantes) {
+    const tesela = (mat: unknown, moisture = 0.5) => ({ x: 0, y: 0, terrain: 'soil', moisture, vegetation: 0, food: 0, mat }) as unknown as Tile;
+    const previa = tesela(a()), t = tesela(b());
+    let esperado: boolean;
+    try { esperado = isDeepStrictEqual(previa, cuantizarTeselaCinta(t)); } catch { continue; }
+    const etiqueta = `${variantes.indexOf(a)} × ${variantes.indexOf(b)}`;
+    assert.equal(cuantizadaIgual(previa, t), esperado, `cuantizada ${etiqueta}`);
+    assert.equal(teselaIgual(previa, t), isDeepStrictEqual(previa, t), `identidad ${etiqueta}`);
+    assert.equal(reducidaIgual(1, previa, t), isDeepStrictEqual(previa, reducirTesela(1, t)), `L1 ${etiqueta}`);
+    casos++;
+  }
+  assert.ok(casos > 100);
+});
+
+test('V36 · revisión: retirar suelta de inmediato las teselas y la línea de la entrada', () => {
+  const espejo = new EspejoTeselas();
+  for (let i = 0; i < 1024; i++) {
+    const t = { x: i % 64, y: Math.floor(i / 64), terrain: 'soil', moisture: 0.123, vegetation: 0.5, food: 0.25, mat: [[3, 0.5]] } as Tile;
+    espejo.ingresar(claveTesela(t.x, t.y), t, cuantizadaIgual, cuantizarTeselaCinta);
+  }
+  espejo.parcheL0();
+  espejo.baseL0(); // arma y conserva las líneas
+  for (const nivel of [1, 2] as const) espejo.parche(nivel, (g, v) => reducidaIgual(nivel, g, v), v => reducirTesela(nivel, v)!);
+  for (let i = 0; i < 512; i++) {
+    const { final, niveles } = espejo.retirar(claveTesela(i % 64, Math.floor(i / 64)));
+    assert.ok(final);
+    assert.equal(niveles, 7);
+  }
+  type Marca = { viva: boolean; t0?: Tile; t1?: Tile; t2?: Tile; l0?: string };
+  const orden = (espejo as unknown as { orden: [Marca[], Marca[]] }).orden;
+  for (const lista of orden) {
+    const muertas = lista.filter(e => !e.viva);
+    assert.equal(muertas.length, 512, 'las marcas siguen hasta compactar');
+    for (const e of muertas) assert.deepEqual([e.t0, e.t1, e.t2, e.l0], [undefined, undefined, undefined, undefined]);
+  }
+  assert.equal(espejo.valores(1).length, 512);
+  assert.equal(orden[0].length, 1024, 'justo la mitad todavía no compacta');
+  espejo.retirar(claveTesela(0, 8));
+  assert.equal(espejo.valores(1).length, 511);
+  assert.equal(espejo.valores(2).length, 511);
+  assert.deepEqual([orden[0].length, orden[1].length], [511, 511], 'pasada la mitad, la base compacta las marcas');
 });

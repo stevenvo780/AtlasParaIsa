@@ -141,28 +141,45 @@ type Registro = Record<string, unknown>;
 const primitivo = (v: unknown): boolean => v === null || (typeof v !== 'object' && typeof v !== 'function');
 
 /**
- * Dos listas de primitivos o de listas de primitivos (la forma de `mat`): `true`/`false`, o `undefined` si alguna no es
- * de esa forma. Como el JSON que se graba, no mira propiedades no numéricas añadidas a una lista.
+ * Una lista llana: prototipo `Array.prototype`, sin huecos y sin más propiedades propias que sus índices y `length`
+ * (ni `toJSON`, ni otras con o sin enumerar, ni símbolos). Solo entre listas llanas un «iguales» del camino rápido
+ * equivale a `isDeepStrictEqual`; si alguna no lo es, decide él.
  */
-function listaPlanaIgual(a: unknown[], b: unknown[], profundidad = 0): boolean | undefined {
-  if (Object.getPrototypeOf(a) !== Array.prototype || Object.getPrototypeOf(b) !== Array.prototype) return undefined;
+export function listaLlana(a: unknown): a is unknown[] {
+  return Array.isArray(a) && Object.getPrototypeOf(a) === Array.prototype && Reflect.ownKeys(a).length === a.length + 1;
+}
+
+/** Con el prototipo (y el iterador) de `Array`. Los huecos se descubren al leer: un hueco se lee `undefined`. */
+const deArray = (a: unknown): a is unknown[] => Array.isArray(a) && Object.getPrototypeOf(a) === Array.prototype;
+
+/**
+ * Dos listas de primitivos o de listas de primitivos (la forma de `mat`): `true`/`false`, o `undefined` si deben decidir
+ * el comparador original. Un «distintas» por valor o longitud es exacto sin mirar la forma (`isDeepStrictEqual` también
+ * lo da); un «iguales» solo vale si todas las listas son llanas. `propias`: las dos son de teselas que el escritor
+ * construyó (llanas por construcción, véase `apropiar` en `espejo-teselas.ts`), y no hace falta verificarlas.
+ */
+function listaPlanaIgual(a: unknown[], b: unknown[], propias: boolean, profundidad = 0): boolean | undefined {
   if (a.length !== b.length) return false;
+  let anidadas = false;
   for (let i = 0; i < a.length; i++) {
-    if (!(i in a) || !(i in b)) return undefined;
     const x = a[i], y = b[i];
     if (primitivo(x) && primitivo(y)) { if (!Object.is(x, y)) return false; continue; }
     if (profundidad > 0 || !Array.isArray(x) || !Array.isArray(y)) return undefined;
-    const igual = listaPlanaIgual(x, y, 1);
+    const igual = listaPlanaIgual(x, y, propias, 1);
     if (igual !== true) return igual;
+    anidadas = true;
   }
+  if (propias) return true;
+  if (!listaLlana(a) || !listaLlana(b)) return undefined;
+  if (anidadas) for (let i = 0; i < a.length; i++) if (!listaLlana(a[i]) || !listaLlana(b[i])) return undefined;
   return true;
 }
 
 /** `isDeepStrictEqual` de dos valores de un campo: los primitivos por `Object.is`, como el modo estricto. */
-function valorIgual(a: unknown, b: unknown): boolean {
+function valorIgual(a: unknown, b: unknown, propias = false): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return false;
-  const rapida = Array.isArray(a) && Array.isArray(b) ? listaPlanaIgual(a, b) : undefined;
+  const rapida = Array.isArray(a) && Array.isArray(b) ? listaPlanaIgual(a, b, propias) : undefined;
   return rapida ?? isDeepStrictEqual(a, b);
 }
 
@@ -180,18 +197,26 @@ function esCentesima(campo: string): boolean {
   }
 }
 
-/** `mat` cuantizado contra el grabado: `true`/`false`, o `undefined` si la lista no tiene la forma de pares primitivos. */
-function matCuantizadoIgual(mat: readonly unknown[], previo: unknown): boolean | undefined {
+/**
+ * `mat` cuantizado contra el grabado: `true`/`false`, o `undefined` si debe decidir el comparador original.
+ *
+ * `cuantizar` lee `mat` con `some`/`map` y desestructura cada par: con una lista sin huecos de `Array` y pares de dos
+ * primitivos, se sabe exactamente qué valores tendrá la cuantizada. Entonces un «distintas» por valor es exacto. Un
+ * «iguales» exige además que lo comparado sea llano: lo grabado siempre, y la lista recibida solo si `cuantizar` la
+ * conserva (si la reconstruye, la cuantizada es una lista nueva y llana).
+ */
+function matCuantizadoIgual(mat: readonly unknown[], previo: unknown, previoPropio: boolean): boolean | undefined {
+  if (!deArray(mat)) return undefined;
   let cambia = false;
   for (let i = 0; i < mat.length; i++) {
-    const par = mat[i];
-    if (!Array.isArray(par) || par.length !== 2) return undefined;
+    const par = mat[i]; // un hueco de `mat` se lee `undefined` y no es una lista
+    if (!deArray(par) || par.length !== 2) return undefined;
     const id: unknown = par[0], f: unknown = par[1];
-    if ((typeof id === 'object' && id !== null) || (typeof f === 'object' && f !== null)) return undefined;
+    if ((id === undefined && !(0 in par)) || (f === undefined && !(1 in par))) return undefined;
+    if (!primitivo(id) || !primitivo(f)) return undefined;
     if (typeof f === 'number' && Number.isFinite(f) && centesima(f) !== f) cambia = true;
   }
-  if (Object.getPrototypeOf(mat) !== Array.prototype) return undefined;
-  if (!Array.isArray(previo) || Object.getPrototypeOf(previo) !== Array.prototype) return Array.isArray(previo) ? undefined : false;
+  if (!Array.isArray(previo)) return false; // la cuantizada lleva una lista
   if (previo.length !== mat.length) return false;
   for (let i = 0; i < mat.length; i++) {
     const par = mat[i] as unknown[], id = par[0], f = par[1], p: unknown = previo[i];
@@ -199,11 +224,16 @@ function matCuantizadoIgual(mat: readonly unknown[], previo: unknown): boolean |
     const q = cambia && typeof f === 'number' && Number.isFinite(f) ? centesima(f) : f;
     if (!Object.is(p[0], id) || !Object.is(p[1], q)) return false;
   }
+  if (!previoPropio && (!listaLlana(previo) || !previo.every(listaLlana))) return undefined;
+  if (!cambia && (!listaLlana(mat) || !mat.every(listaLlana))) return undefined;
   return true;
 }
 
-/** `isDeepStrictEqual(previa, cuantizarTeselaCinta(tesela))`, sin construir la cuantizada cuando no hace falta. */
-export function cuantizadaIgual(previa: Tile | undefined, tesela: Tile): boolean {
+/**
+ * `isDeepStrictEqual(previa, cuantizarTeselaCinta(tesela))`, sin construir la cuantizada cuando no hace falta.
+ * `previaPropia`: `previa` es una tesela que el escritor construyó y apropió (sus listas son llanas por construcción).
+ */
+export function cuantizadaIgual(previa: Tile | undefined, tesela: Tile, previaPropia = false): boolean {
   if (previa === undefined) return false;
   if (!plana(previa) || !plana(tesela)) return isDeepStrictEqual(previa, cuantizarTeselaCinta(tesela));
   const p = previa as unknown as Registro, t = tesela as unknown as Registro;
@@ -228,7 +258,7 @@ export function cuantizadaIgual(previa: Tile | undefined, tesela: Tile): boolean
         }
       }
     } else if (campo === 'mat' && valor !== undefined && valor !== null) {
-      const igual = Array.isArray(valor) ? matCuantizadoIgual(valor, p.mat) : undefined;
+      const igual = Array.isArray(valor) ? matCuantizadoIgual(valor, p.mat, previaPropia) : undefined;
       if (igual === undefined) return isDeepStrictEqual(previa, cuantizarTeselaCinta(tesela));
       if (!igual) return false;
       n++;
@@ -255,8 +285,11 @@ export function teselaIgual(previa: Tile | undefined, tesela: Tile): boolean {
   return cuentaClaves(p) === n;
 }
 
-/** `isDeepStrictEqual(previa, reducirTesela(nivel, tesela))` para L1 (bandeada) y L2 (terreno). */
-export function reducidaIgual(nivel: 1 | 2, previa: Tile | undefined, tesela: Tile): boolean {
+/**
+ * `isDeepStrictEqual(previa, reducirTesela(nivel, tesela))` para L1 (bandeada) y L2 (terreno). `propias`: las dos
+ * teselas son del escritor (la viva apropiada y la grabada derivada de una apropiada).
+ */
+export function reducidaIgual(nivel: 1 | 2, previa: Tile | undefined, tesela: Tile, propias = false): boolean {
   if (previa === undefined) return false;
   if (!plana(previa) || !plana(tesela)) return isDeepStrictEqual(previa, reducirTesela(nivel, tesela));
   const p = previa as unknown as Registro, t = tesela as unknown as Registro;
@@ -279,7 +312,7 @@ export function reducidaIgual(nivel: 1 | 2, previa: Tile | undefined, tesela: Ti
         q = (valor as number) <= 1 ? Math.min(1, banda) : banda;
       }
     }
-    if (q === undefined ? !Object.hasOwn(p, campo) || p[campo] !== undefined : !valorIgual(q, p[campo])) return false;
+    if (q === undefined ? !Object.hasOwn(p, campo) || p[campo] !== undefined : !valorIgual(q, p[campo], propias)) return false;
     n++;
   }
   return cuentaClaves(p) === n;

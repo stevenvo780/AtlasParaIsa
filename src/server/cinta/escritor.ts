@@ -80,7 +80,7 @@ export class EscritorCinta {
   private readonly bloqueL0: number;
   private readonly cuantizar: (t: Tile) => Tile;
   /** `isDeepStrictEqual(previa, cuantizar(t))` sin construir la cuantizada (V36). */
-  private readonly igualGrabada: (previa: Tile | undefined, t: Tile) => boolean;
+  private readonly igualGrabada: (previa: Tile | undefined, t: Tile, previaPropia: boolean) => boolean;
   // Las teselas se siguen por coordenada para que un fotograma cueste lo que cambió y no lo que el mundo mide:
   // el espejo de L0, lo último grabado en L1 y L2, y lo tocado desde el último fotograma de L0, L1 y L2.
   private readonly espejo = new EspejoTeselas();
@@ -163,7 +163,7 @@ export class EscritorCinta {
     if (nivel > 2) return { teselas: [] };
     const n = nivel as 1 | 2;
     // Se compara contra lo grabado sin construir la reducida; solo se construye la que entra al parche.
-    return { teselas: this.espejo.parche(n, (grabada, viva) => reducidaIgual(n, grabada, viva), viva => reducirTesela(n, viva)!) };
+    return { teselas: this.espejo.parche(n, (grabada, viva, propias) => reducidaIgual(n, grabada, viva, propias), viva => reducirTesela(n, viva)!) };
   }
 
   // Quien ya no vive no vuelve a L3: el conjunto no crece con la historia de la época.

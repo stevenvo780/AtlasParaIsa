@@ -19,7 +19,7 @@ import { ctxMateriaDe, type CtxLeyMateria } from '../motor/acceso.js';
 import { cargaKg, masaDe, pagar } from '../materia/cuerpo.js';
 import type { Cuerpo } from '../materia/tipos.js';
 import { calidadEmpedrado, desgastarEmpedrado } from '../materia/piezas.js';
-import { empedrar } from '../inventions.js';
+import { empedrar, guardarExcedenteDePaso } from '../inventions.js';
 import { ctxSi } from '../motor/acceso.js';
 import { anotarCruce, pisableAjena } from './frontera.js';
 
@@ -297,9 +297,12 @@ function darPaso(world: World, person: Person, nextStep: Point, tileIn: TileLook
   if (steppedTile) trampleTile(steppedTile);
   const alivio = physicalRoads && steppedTile ? (ley(world, 'obra') ? alivioCamino(c, steppedTile) : roadEffortFactor(steppedTile)) : 1;
   exertBody(person, { energy: 0, fatigue: 0.0007 * (1.2 - person.traits.resilience * 0.4) * alivio });
-  if (steppedTile && physicalRoads && ley(world, 'obra')) {
-    desgastarEmpedrado(c, steppedTile, pagadoJ);
-    if ((steppedTile.traffic ?? 0) >= 0.72 && empedrar(c, person, steppedTile)) count(world, 'roadsPaved');
+  if (steppedTile && ley(world, 'obra')) {
+    guardarExcedenteDePaso(c, person);
+    if (physicalRoads) {
+      desgastarEmpedrado(c, steppedTile, pagadoJ);
+      if (empedrar(c, person, steppedTile, true)) count(world, 'roadsPaved');
+    }
   }
   const visitedKey = `${person.x},${person.y}`;
   if (!person.visited.includes(visitedKey)) {

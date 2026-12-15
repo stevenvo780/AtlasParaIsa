@@ -5,16 +5,20 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { escalon } from '../src/shared/interruptores.js';
 import { createWorld, RULES_VERSION, TICKS_PER_DAY, type World } from '../src/world/index.js';
 import { blueprintCost } from '../src/world/inventions.js';
+import { unSoloDueno } from '../src/world/motor/contratos.js';
+import { crearMotor } from '../src/world/motor/coordinador.js';
+import { parseParams } from '../src/world/params.js';
 // El CLI vive en `.mts`; tsc no deja importar esa extensión. tsx sí la resuelve.
 // @ts-expect-error TS5097
-import { resumenMundoMaduro } from '../scripts/ops/resumen-mundo-maduro.mts';
+import { comunidadesDetalle, ecologiaNucleo, evolucion, resumenMundoMaduro, tecnica } from '../scripts/ops/resumen-mundo-maduro.mts';
 import { laboratorio, reescribirInstantanea } from './lib/store.js';
 
 const CLAVES_INFORME = ['base', 'tick', 'diaSimulado', 'versionReglas', 'demografia', 'acciones', 'obras', 'economiaCultura', 'fauna', 'territorio'] as const;
 const CLAVES_DEMOGRAFIA = ['poblacion', 'poblacionMortal', 'nacimientos', 'muertes', 'muertesPorCausa', 'comunidades'] as const;
-const CLAVES_OBRAS = ['total', 'vacia', 'parcial', 'terminada', 'terminadaConCobijo', 'terminadaSinCobijo', 'ruina', 'ruinaConPiezas', 'sinObraMaterial', 'tamanoMaxCeldas', 'conCobijoFuente'] as const;
+const CLAVES_OBRAS = ['total', 'vacia', 'parcial', 'terminada', 'terminadaConCobijo', 'terminadaSinCobijo', 'ruina', 'ruinaConPiezas', 'sinObraMaterial', 'tamanoMaxCeldas', 'conCobijoFuente', 'almacenamientoEscalarDisponible'] as const;
 const CLAVES_ECONOMIA = ['trade', 'constructionHelp', 'teaching', 'cooperation', 'conflicts', 'roadsPaved', 'repairs', 'ruins', 'recetasPerdidas', 'recetasRedescubiertas', 'inventionDynamics'] as const;
 const CLAVES_FAUNA = ['total', 'porEspecie', 'births', 'deaths', 'razonNacimientosMuertes', 'predations', 'humanHunts'] as const;
 const CLAVES_TERRITORIO = ['chunksActivos', 'chunksArchivados', 'chunksSolapeActivosArchivados', 'chunksUnion', 'chunksRetiradosEnMemoria', 'chunksDescubiertos', 'teselas', 'boundingBox', 'compacidadPorcentaje', 'cruz', 'snapshotBytes', 'tamanos'] as const;
@@ -118,6 +122,8 @@ function sembrarEmergencia(world: World) {
   n1.skills = { craft: 0.8 };
   n2.skills = { farm: 0.75 };
   n3.skills = { gather: 0.74 };
+  s.agreement = { partner: n1.id, x: s.x, y: s.y, tick: 0, metric: 'hunger', level: s.hunger };
+  n1.agreement = { partner: s.id, x: n1.x, y: n1.y, tick: 0, metric: 'thirst', level: n1.thirst };
 
   n1.technology.tecnica = {
     recetas: [receta(2, 1), receta(5, 2)],
@@ -189,13 +195,14 @@ test('V36 resumen: un mundo recién creado conserva los campos de la Puerta V30(
     afiliados: { mortalesAfiliados: 0, porcentajeMortalesAfiliados: 0 },
     tamano: null,
     culturaRango: null,
-    acuerdos: 0,
+    acuerdosVigentes: 0,
   });
+  assert.equal(informe.obras.almacenamientoEscalarDisponible, true);
   assert.equal(informe.obras.conAguaAlmacenada, 0);
   assert.equal(informe.obras.aguaAlmacenadaTotal, 0);
   assert.equal(informe.obras.conComidaAlmacenada, 0);
   assert.equal(informe.obras.comidaAlmacenadaTotal, 0);
-  assert.deepEqual(informe.obras.planos, { total: 1, areaMaxima: 1, usosMaximo: 0, generacionMaxima: 0 });
+  assert.deepEqual(informe.obras.planos, { total: 1, areaMaxima: null, usosMaximo: 0, generacionMaxima: 0 });
   assert.equal(informe.evolucion.generacion?.min, 0);
   assert.equal(informe.evolucion.generacion?.mediana, 0);
   assert.equal(informe.evolucion.generacion?.max, 0);
@@ -207,6 +214,7 @@ test('V36 resumen: un mundo recién creado conserva los campos de la Puerta V30(
     generacionMaxRecetaV23: 0,
     procesosEnCurso: 0,
     especialistas: { n: 0, porcentaje: 0 },
+    denominador: 'mortales',
   });
   assert.equal(informe.ecologiaNucleo.radio, 120);
   assert.ok(informe.ecologiaNucleo.teselasTierra > 0);
@@ -214,18 +222,16 @@ test('V36 resumen: un mundo recién creado conserva los campos de la Puerta V30(
 
 test('V36 resumen: calcula exactamente comunidades, obras, evolución, técnica y ecología de un mundo sembrado', t => {
   const world = createWorld(51926);
-  const { tierra, poblacion, mortales } = sembrarEmergencia(world);
+  const { tierra, mortales } = sembrarEmergencia(world);
   const { path } = guardar(t, world, 'atlas-v36-resumen-lleno-');
   mutarInstantanea(path, mundo => {
-    const totals = mundo.totals as Record<string, number>;
-    totals.agreements = 9;
     const people = mundo.people as Array<{ role?: string; genome?: { generation?: number } }>;
     const mortalesGuardados = people.filter(p => p.role === 'neighbor');
     mortalesGuardados[0]!.genome!.generation = 1;
     mortalesGuardados[1]!.genome!.generation = 1;
   });
   const informe = resumenMundoMaduro(path);
-  afirmarCompatibilidad(informe, { ...world, totals: { ...world.totals, agreements: 9 } } as World, path);
+  afirmarCompatibilidad(informe, world, path);
 
   assert.equal(informe.demografia.comunidades, 2);
   assert.deepEqual(informe.comunidadesDetalle, {
@@ -237,12 +243,13 @@ test('V36 resumen: calcula exactamente comunidades, obras, evolución, técnica 
       stewardship: { min: 0.2, max: 0.9 },
       openness: { min: 0.3, max: 0.4 },
     },
-    acuerdos: 9,
+    acuerdosVigentes: 2,
   });
 
   assert.equal(informe.obras.total, world.structures.length);
   assert.equal(informe.obras.sinObraMaterial, world.structures.length);
   assert.equal(world.structures.length, 7);
+  assert.equal(informe.obras.almacenamientoEscalarDisponible, true);
   assert.equal(informe.obras.conAguaAlmacenada, 2);
   assert.equal(informe.obras.aguaAlmacenadaTotal, 0.6);
   assert.equal(informe.obras.conComidaAlmacenada, 2);
@@ -257,14 +264,15 @@ test('V36 resumen: calcula exactamente comunidades, obras, evolución, técnica 
   });
 
   assert.deepEqual(informe.tecnica, {
-    personasConRecetasV23: { n: 2, porcentaje: 12.5 },
+    personasConRecetasV23: { n: 2, porcentaje: 14.29 },
     maxRecetasPorPersona: 2,
     generacionMaxRecetaV23: 5,
     procesosEnCurso: 1,
-    especialistas: { n: 3, porcentaje: 18.75 },
+    especialistas: { n: 2, porcentaje: 14.29 },
+    denominador: 'mortales',
   });
-  assert.equal(informe.tecnica.personasConRecetasV23.porcentaje, Math.round((2 / poblacion) * 10000) / 100);
-  assert.equal(informe.tecnica.especialistas.porcentaje, Math.round((3 / poblacion) * 10000) / 100);
+  assert.equal(informe.tecnica.personasConRecetasV23.porcentaje, Math.round((2 / mortales) * 10000) / 100);
+  assert.equal(informe.tecnica.especialistas.porcentaje, Math.round((2 / mortales) * 10000) / 100);
   assert.equal(mortales, 14);
 
   assert.equal(informe.ecologiaNucleo.radio, 120);
@@ -298,6 +306,7 @@ test('V36 resumen: 0 mortales, 0 recetas y comunidades vacías no producen NaN n
   assert.equal(informe.tecnica.generacionMaxRecetaV23, 0);
   assert.equal(informe.tecnica.maxRecetasPorPersona, 0);
   assert.equal(informe.tecnica.procesosEnCurso, 0);
+  assert.equal(informe.tecnica.denominador, 'mortales');
 });
 
 test('V36 resumen: una instantánea antigua sin planos, comunidades ni teselas de tierra rellena ceros y null', t => {
@@ -307,16 +316,14 @@ test('V36 resumen: una instantánea antigua sin planos, comunidades ni teselas d
     mundo.blueprints = [];
     delete mundo.communities;
     mundo.tiles = [];
-    const totals = mundo.totals as Record<string, number> | undefined;
-    if (totals) delete totals.agreements;
   });
   const informe = resumenMundoMaduro(path);
   afirmarFinito(informe);
-  assert.deepEqual(informe.obras.planos, { total: 0, areaMaxima: 0, usosMaximo: 0, generacionMaxima: 0 });
+  assert.deepEqual(informe.obras.planos, { total: 0, areaMaxima: null, usosMaximo: 0, generacionMaxima: 0 });
   assert.equal(informe.comunidadesDetalle.total, 0);
   assert.equal(informe.comunidadesDetalle.tamano, null);
   assert.equal(informe.comunidadesDetalle.culturaRango, null);
-  assert.equal(informe.comunidadesDetalle.acuerdos, 0);
+  assert.equal(informe.comunidadesDetalle.acuerdosVigentes, 0);
   assert.equal(informe.ecologiaNucleo.teselasTierra, 0);
   assert.equal(informe.ecologiaNucleo.comidaMedia, 0);
   assert.equal(informe.ecologiaNucleo.vegetacionMedia, 0);
@@ -324,6 +331,32 @@ test('V36 resumen: una instantánea antigua sin planos, comunidades ni teselas d
   assert.equal(informe.ecologiaNucleo.cultivadas, 0);
   assert.equal(informe.ecologiaNucleo.senderos, 0);
   assert.equal(informe.ecologiaNucleo.pavimentadas, 0);
+});
+
+test('V36 resumen: un mundo V23 real guardado por el motor anula el almacén escalar y coincide con el vivo', { timeout: 180_000 }, async t => {
+  const mundo = createWorld(7, parseParams({ v23: escalon('duenos') }));
+  const motor = crearMotor(mundo, unSoloDueno(7));
+  t.after(() => motor.cerrar());
+  for (let i = 0; i < 300; i++) motor.paso([]);
+  const instantanea = motor.instantanea(true);
+  const vivo = instantanea.world;
+  const { path, store } = laboratorio(t, 'atlas-v36-resumen-v23-');
+  store.guardar(instantanea);
+  store.close();
+  const informe = resumenMundoMaduro(path);
+  afirmarCompatibilidad(informe, vivo, path);
+  assert.equal(informe.obras.almacenamientoEscalarDisponible, false);
+  assert.equal(informe.obras.conAguaAlmacenada, null);
+  assert.equal(informe.obras.aguaAlmacenadaTotal, null);
+  assert.equal(informe.obras.conComidaAlmacenada, null);
+  assert.equal(informe.obras.comidaAlmacenadaTotal, null);
+  assert.deepEqual(informe.tecnica, tecnica(vivo));
+  assert.deepEqual(informe.evolucion, evolucion(vivo));
+  assert.deepEqual(informe.ecologiaNucleo, ecologiaNucleo(vivo));
+  assert.equal(informe.comunidadesDetalle.acuerdosVigentes, comunidadesDetalle(vivo).acuerdosVigentes);
+  assert.equal(informe.comunidadesDetalle.acuerdosVigentes, vivo.people.filter(p => p.agreement !== undefined).length);
+  assert.equal(informe.tecnica.denominador, 'mortales');
+  afirmarFinito(informe);
 });
 
 test('V36 resumen: el CLI escribe JSON válido con --base y --salida y sale 0', t => {

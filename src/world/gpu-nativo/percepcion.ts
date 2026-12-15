@@ -3,7 +3,7 @@ import type { World } from '../mundo/tipos.js';
 import { TICKS_PER_DAY } from '../mundo/tipos.js';
 import { cargarAddon, rutaAddonCargado, type ArgKernel, type FuncionSpec } from './addon.js';
 import { CosteGpu as ControladorCosteGpu } from './coste.js';
-import { DispositivoGpu } from './dispositivo.js';
+import { DispositivoGpu, indiceGpuConfigurado } from './dispositivo.js';
 import { ResidenciaVram, type TokenSubida } from './residencia.js';
 import { StagingDoble } from './staging.js';
 
@@ -129,7 +129,7 @@ const CALENTAR = `
   const estado = new Int32Array(d.estado);
   try {
     const addon = require(d.ruta);
-    const apertura = addon.abrirDispositivo(0, d.minimo);
+    const apertura = addon.abrirDispositivo(d.indice, d.minimo);
     if (!apertura.ok) throw new Error(apertura.nombre + ': ' + apertura.mensaje);
     parentPort.once('message', () => addon.cerrarDispositivo(apertura.devId));
     for (const [i, spec] of d.firmas.entries()) {
@@ -237,10 +237,12 @@ export class PercepcionGpu {
   #precalentar(): void {
     const ruta = rutaAddonCargado();
     if (!ruta) { this.#registrarFalloApertura(); return; }
+    const gpu = indiceGpuConfigurado();
+    if (!gpu.ok) { this.ultimoError = gpu.error.mensaje; this.#registrarFalloApertura(); return; }
     try {
       const estado = new Int32Array(new SharedArrayBuffer(4));
       const worker = new Worker(CALENTAR, { eval: true, execArgv: [],
-        workerData: { estado: estado.buffer, ruta, minimo: 512 * 1024 * 1024, firmas: FIRMA_PERCEPCION } });
+        workerData: { estado: estado.buffer, ruta, indice: gpu.indice, minimo: 512 * 1024 * 1024, firmas: FIRMA_PERCEPCION } });
       worker.on('message', error => { this.ultimoError = String(error); });
       worker.on('error', error => { this.ultimoError = error.message; Atomics.store(estado, 0, -1); });
       worker.on('exit', () => { if (Atomics.load(estado, 0) === 0) Atomics.store(estado, 0, -1); });
@@ -256,7 +258,8 @@ export class PercepcionGpu {
   abrir(): boolean {
     if (!this.habilitada || this.hilos === 1 || this.#cierre) return false;
     if (this.#sesion) return true;
-    const a = DispositivoGpu.abrir(0);
+    const gpu = indiceGpuConfigurado();
+    const a = gpu.ok ? DispositivoGpu.abrir(gpu.indice) : gpu;
     if (!a.ok) {
       this.ultimoError = a.error.mensaje;
       this.#registrarFalloApertura();

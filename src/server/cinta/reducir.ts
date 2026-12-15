@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { DESCRIPCION_NIVEL, type DensidadCinta, type Nivel } from '../../shared/cinta.js';
 import type { AnimalView, PersonView, Tile, WorldView } from '../../shared/types.js';
 import { CHUNK_SIZE } from '../../world/terrain.js';
@@ -126,6 +127,176 @@ export function cuantizarTeselaCinta(tesela: Tile): Tile {
     (r ??= { ...tesela }).mat = mat.map(([id, f]) => [id, typeof f === 'number' && Number.isFinite(f) ? centesima(f) : f]);
   }
   return r ?? tesela;
+}
+
+// V36 · Comparadores del escritor. Cada uno responde exactamente `isDeepStrictEqual(previa, f(tesela))` para su
+// reducción `f` (cuantizar, bandear, terreno o la identidad) sin construir la tesela reducida: en una página viva la
+// mayoría de las celdas no cambian lo que la cinta graba, y construirla y compararla con el comparador genérico de Node
+// costaba más que todo lo demás del fotograma. Fuera de la forma de una tesela (prototipo que no es `Object.prototype`,
+// `mat` que no es una lista de pares), delegan en la reducción y el comparador originales.
+const PROTOTIPO = Object.prototype;
+const plana = (o: object): boolean => Object.getPrototypeOf(o) === PROTOTIPO;
+type Registro = Record<string, unknown>;
+
+const primitivo = (v: unknown): boolean => v === null || (typeof v !== 'object' && typeof v !== 'function');
+
+/**
+ * Dos listas de primitivos o de listas de primitivos (la forma de `mat`): `true`/`false`, o `undefined` si alguna no es
+ * de esa forma. Como el JSON que se graba, no mira propiedades no numéricas añadidas a una lista.
+ */
+function listaPlanaIgual(a: unknown[], b: unknown[], profundidad = 0): boolean | undefined {
+  if (Object.getPrototypeOf(a) !== Array.prototype || Object.getPrototypeOf(b) !== Array.prototype) return undefined;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (!(i in a) || !(i in b)) return undefined;
+    const x = a[i], y = b[i];
+    if (primitivo(x) && primitivo(y)) { if (!Object.is(x, y)) return false; continue; }
+    if (profundidad > 0 || !Array.isArray(x) || !Array.isArray(y)) return undefined;
+    const igual = listaPlanaIgual(x, y, 1);
+    if (igual !== true) return igual;
+  }
+  return true;
+}
+
+/** `isDeepStrictEqual` de dos valores de un campo: los primitivos por `Object.is`, como el modo estricto. */
+function valorIgual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return false;
+  const rapida = Array.isArray(a) && Array.isArray(b) ? listaPlanaIgual(a, b) : undefined;
+  return rapida ?? isDeepStrictEqual(a, b);
+}
+
+function cuentaClaves(o: object): number {
+  let n = 0;
+  for (const _ in o) n++;
+  return n;
+}
+
+function esCentesima(campo: string): boolean {
+  switch (campo) {
+    case 'vegetation': case 'moisture': case 'food': case 'drinkingWater': case 'fertility': case 'growth':
+    case 'cultivation': case 'traffic': case 'paved': return true;
+    default: return false;
+  }
+}
+
+/** `mat` cuantizado contra el grabado: `true`/`false`, o `undefined` si la lista no tiene la forma de pares primitivos. */
+function matCuantizadoIgual(mat: readonly unknown[], previo: unknown): boolean | undefined {
+  let cambia = false;
+  for (let i = 0; i < mat.length; i++) {
+    const par = mat[i];
+    if (!Array.isArray(par) || par.length !== 2) return undefined;
+    const id: unknown = par[0], f: unknown = par[1];
+    if ((typeof id === 'object' && id !== null) || (typeof f === 'object' && f !== null)) return undefined;
+    if (typeof f === 'number' && Number.isFinite(f) && centesima(f) !== f) cambia = true;
+  }
+  if (Object.getPrototypeOf(mat) !== Array.prototype) return undefined;
+  if (!Array.isArray(previo) || Object.getPrototypeOf(previo) !== Array.prototype) return Array.isArray(previo) ? undefined : false;
+  if (previo.length !== mat.length) return false;
+  for (let i = 0; i < mat.length; i++) {
+    const par = mat[i] as unknown[], id = par[0], f = par[1], p: unknown = previo[i];
+    if (!Array.isArray(p) || p.length !== 2) return false;
+    const q = cambia && typeof f === 'number' && Number.isFinite(f) ? centesima(f) : f;
+    if (!Object.is(p[0], id) || !Object.is(p[1], q)) return false;
+  }
+  return true;
+}
+
+/** `isDeepStrictEqual(previa, cuantizarTeselaCinta(tesela))`, sin construir la cuantizada cuando no hace falta. */
+export function cuantizadaIgual(previa: Tile | undefined, tesela: Tile): boolean {
+  if (previa === undefined) return false;
+  if (!plana(previa) || !plana(tesela)) return isDeepStrictEqual(previa, cuantizarTeselaCinta(tesela));
+  const p = previa as unknown as Registro, t = tesela as unknown as Registro;
+  let n = 0;
+  for (const campo in t) {
+    const valor = t[campo];
+    let q = valor;
+    if (typeof valor === 'number' && Number.isFinite(valor)) {
+      // Como `cuantizarTeselaCinta`: si el valor ya está cuantizado (`===`, así que también un -0) queda tal cual.
+      if (campo === 'T') {
+        const c = Math.round(valor * 2) / 2 || 0;
+        if (c !== valor) q = c;
+      } else if (esCentesima(campo)) {
+        const c = centesima(valor);
+        if (c !== valor) {
+          // Una calzada que queda en 0 sale de la tesela cuantizada.
+          if (campo === 'paved' && c <= 0) {
+            if (Object.hasOwn(p, 'paved')) return false;
+            continue;
+          }
+          q = c;
+        }
+      }
+    } else if (campo === 'mat' && valor !== undefined && valor !== null) {
+      const igual = Array.isArray(valor) ? matCuantizadoIgual(valor, p.mat) : undefined;
+      if (igual === undefined) return isDeepStrictEqual(previa, cuantizarTeselaCinta(tesela));
+      if (!igual) return false;
+      n++;
+      continue;
+    }
+    if (q === undefined ? !Object.hasOwn(p, campo) || p[campo] !== undefined : !valorIgual(q, p[campo])) return false;
+    n++;
+  }
+  return cuentaClaves(p) === n;
+}
+
+/** `isDeepStrictEqual(previa, tesela)` para teselas planas (el escritor sin cuantizar). */
+export function teselaIgual(previa: Tile | undefined, tesela: Tile): boolean {
+  if (previa === undefined) return false;
+  if (previa === tesela) return true;
+  if (!plana(previa) || !plana(tesela)) return isDeepStrictEqual(previa, tesela);
+  const p = previa as unknown as Registro, t = tesela as unknown as Registro;
+  let n = 0;
+  for (const campo in t) {
+    const valor = t[campo];
+    if (valor === undefined ? !Object.hasOwn(p, campo) || p[campo] !== undefined : !valorIgual(valor, p[campo])) return false;
+    n++;
+  }
+  return cuentaClaves(p) === n;
+}
+
+/** `isDeepStrictEqual(previa, reducirTesela(nivel, tesela))` para L1 (bandeada) y L2 (terreno). */
+export function reducidaIgual(nivel: 1 | 2, previa: Tile | undefined, tesela: Tile): boolean {
+  if (previa === undefined) return false;
+  if (!plana(previa) || !plana(tesela)) return isDeepStrictEqual(previa, reducirTesela(nivel, tesela));
+  const p = previa as unknown as Registro, t = tesela as unknown as Registro;
+  if (nivel === 2) {
+    const { x, y, terrain, biome } = tesela;
+    // `terreno()` da exactamente {x, y, terrain} o {x, y, terrain, biome}.
+    return valorIgual(x, p.x) && valorIgual(y, p.y) && valorIgual(terrain, p.terrain)
+      && Object.hasOwn(p, 'x') && Object.hasOwn(p, 'y') && Object.hasOwn(p, 'terrain')
+      && (biome === undefined ? !Object.hasOwn(p, 'biome') && cuentaClaves(p) === 3
+        : Object.hasOwn(p, 'biome') && valorIgual(biome, p.biome) && cuentaClaves(p) === 4);
+  }
+  let n = 0;
+  for (const campo in t) {
+    const valor = t[campo];
+    let q = valor;
+    if (valor !== undefined) {
+      const ancho = anchoBanda(campo);
+      if (ancho) {
+        const banda = Math.round((valor as number) * 100 / ancho) * ancho / 100;
+        q = (valor as number) <= 1 ? Math.min(1, banda) : banda;
+      }
+    }
+    if (q === undefined ? !Object.hasOwn(p, campo) || p[campo] !== undefined : !valorIgual(q, p[campo])) return false;
+    n++;
+  }
+  return cuentaClaves(p) === n;
+}
+
+function anchoBanda(campo: string): number {
+  switch (campo) {
+    case 'cultivation': return BANDAS.cultivation;
+    case 'traffic': return BANDAS.traffic;
+    case 'food': return BANDAS.food;
+    case 'drinkingWater': return BANDAS.drinkingWater;
+    case 'vegetation': return BANDAS.vegetation;
+    case 'moisture': return BANDAS.moisture;
+    case 'growth': return BANDAS.growth;
+    case 'fertility': return BANDAS.fertility;
+    default: return 0;
+  }
 }
 
 /** La tesela tal como la graba cada nivel; L3 y L4 no graban teselas. */

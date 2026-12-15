@@ -61,7 +61,11 @@ const camposPosicion = ['x', 'y', 'cells', 'footprint'] as const;
 interface FilasSector { indices: number[]; valores: unknown[] }
 type ParteCodificada = Omit<Parte, 'offset'>;
 interface MarcoCodificado { tick: number; campos: number; partes: ParteCodificada[] }
-type EntradaMarco = { base: WorldView } | { delta: TapeClientDelta };
+/** `lineas`: la línea de cada tesela (`lineaTesela`) de `tiles` o `tilesPatch`, ya armada por quien la guarda (V36). */
+type EntradaMarco = ({ base: WorldView } | { delta: TapeClientDelta }) & { lineas?: readonly string[] };
+
+/** La fila de una tesela en su sector: `x,y:` y su JSON. El escritor la conserva para no volver a serializar la base. */
+export const lineaTesela = (t: Tile): string => `${t.x},${t.y}:${JSON.stringify(t)}`;
 
 function domicilio(sector: number, { x, y, cells, footprint }: Posicion): Domicilio {
   return { sector, x, y, cells, footprint };
@@ -69,10 +73,13 @@ function domicilio(sector: number, { x, y, cells, footprint }: Posicion): Domici
 
 /** Cota acumulada del índice. Un parche parcial conserva su sector de origen y no añade sectores. */
 export function cotaIndiceBloque(base: WorldView): (delta: TapeClientDelta) => boolean {
-  const sectores = new Set<string>();
+  // V36 · Clave entera (sin cadena por fila) para los sectores de ±2¹³; fuera de ese rango, la cadena de siempre.
+  const sectores = new Set<number | string>();
   const agregar = (x: number, y: number, margen: number): void => {
     const sx = sectorDe(x), sy = sectorDe(y);
-    if (Number.isSafeInteger(sx) && Number.isSafeInteger(sy)) sectores.add(`${sx},${sy},${margen}`);
+    if (!Number.isSafeInteger(sx) || !Number.isSafeInteger(sy)) return;
+    sectores.add(sx >= -8192 && sx < 8192 && sy >= -8192 && sy < 8192 && (margen === 0 || margen === 1)
+      ? ((sy + 8192) * 16384 + sx + 8192) * 2 + margen : `${sx},${sy},${margen}`);
   };
   for (const nombre of listasClave) {
     for (const fila of base[nombre] ?? []) agregar(fila.x, fila.y, margenDe(nombre));
@@ -107,10 +114,19 @@ function codificadorDeBloque(nivel: Nivel, original: number, guardar: (datos: Bu
   const sectores: Rectangulo[] = [];
   const porOrigen = [new Map<number, Map<number, number>>(), new Map<number, Map<number, number>>()];
   const domicilios = listasEspaciales.map(() => new Map<string, Domicilio>());
+  // V36 · Las filas llegan agrupadas por página: la última búsqueda de cada margen resuelve casi todas.
+  const ultimoSector = [{ sx: NaN, sy: NaN, i: 0 }, { sx: NaN, sy: NaN, i: 0 }];
   const sector = (x: number, y: number, margen = 0): number => {
     const sx = sectorDe(x), sy = sectorDe(y);
     // Sin una posición representable va con lo global, que se lee siempre; ninguna cámara la ve.
     if (!Number.isSafeInteger(sx) || !Number.isSafeInteger(sy)) return 0;
+    const ultimo = ultimoSector[margen]!;
+    if (ultimo.sx === sx && ultimo.sy === sy) return ultimo.i;
+    const i = buscarSector(sx, sy, margen);
+    ultimo.sx = sx; ultimo.sy = sy; ultimo.i = i;
+    return i;
+  };
+  const buscarSector = (sx: number, sy: number, margen: number): number => {
     const plano = porOrigen[margen]!;
     let fila = plano.get(sy);
     if (!fila) plano.set(sy, fila = new Map());
@@ -147,16 +163,26 @@ function codificadorDeBloque(nivel: Nivel, original: number, guardar: (datos: Bu
     const filasPorSector = new Map<number, Map<number, FilasSector>>();
     const agregar = <T>(campo: number, filas: readonly T[], ubicacion: (fila: T) => number) => {
       campos |= 1 << campo;
-      filas.forEach((fila, indice) => {
+      // Filas consecutivas del mismo sector comparten grupo: se busca solo al cambiar de sector (el orden de los
+      // mapas, que fija el de las partes y las líneas, es el mismo).
+      let ultimo = -1, grupo: FilasSector | undefined;
+      for (let indice = 0; indice < filas.length; indice++) {
+        if (!(indice in filas)) continue; // como `forEach`, sin huecos
+        const fila = filas[indice]!;
         const s = ubicacion(fila);
-        let sector = filasPorSector.get(s);
-        if (!sector) filasPorSector.set(s, sector = new Map());
-        let grupo = sector.get(campo);
-        if (!grupo) sector.set(campo, grupo = { indices: [], valores: [] });
+        if (grupo === undefined || s !== ultimo) {
+          let sector = filasPorSector.get(s);
+          if (!sector) filasPorSector.set(s, sector = new Map());
+          grupo = sector.get(campo);
+          if (!grupo) sector.set(campo, grupo = { indices: [], valores: [] });
+          ultimo = s;
+        }
         grupo.indices.push(indice);
         grupo.valores.push(fila);
-      });
+      }
     };
+    const filasTeselas = 'base' in entrada ? entrada.base.tiles : entrada.delta.tilesPatch;
+    const lineasTeselas = entrada.lineas && filasTeselas && entrada.lineas.length === filasTeselas.length ? entrada.lineas : undefined;
 
     if ('base' in entrada) {
       const { base } = entrada;
@@ -229,7 +255,7 @@ function codificadorDeBloque(nivel: Nivel, original: number, guardar: (datos: Bu
         const inicio = indices[0]!;
         const posiciones = indices.at(-1)! - inicio === indices.length - 1 ? inicio : `@${indices.join(',')}`;
         const json = campo === 0
-          ? (valores as Tile[]).map(t => `${t.x},${t.y}:${JSON.stringify(t)}`).join(SEPARADOR_TESELA)
+          ? (lineasTeselas ? indices.map(i => lineasTeselas[i]!) : (valores as Tile[]).map(lineaTesela)).join(SEPARADOR_TESELA)
           : JSON.stringify(valores).slice(1, -1);
         lineas.push(`${campo}:${posiciones}:${json}`);
       }
@@ -305,15 +331,18 @@ function prepararIndiceBloque(nivel: Nivel, original: number, sectores: Rectangu
   return { indiceEn, bytes };
 }
 
-function iniciarBloque(nivel: Nivel, base: WorldView, guardar: (datos: Buffer) => void) {
+function iniciarBloque(nivel: Nivel, base: WorldView, guardar: (datos: Buffer) => void, lineas?: readonly string[]) {
   const { agregarMarco, finalizar } = codificadorDeBloque(nivel, base.tick, guardar);
-  agregarMarco({ base });
-  return { agregar: (delta: TapeClientDelta) => agregarMarco({ delta }), finalizar };
+  agregarMarco({ base, lineas });
+  return { agregar: (delta: TapeClientDelta, lineas?: readonly string[]) => agregarMarco({ delta, lineas }), finalizar };
 }
 
-/** Emite cada fotograma por sectores y conserva solo el estado necesario para armar el índice al cerrar. */
-export function crearCodificadorBloque(nivel: Nivel, base: WorldView, guardar: (datos: Buffer) => void) {
-  const { agregar, finalizar } = iniciarBloque(nivel, base, guardar);
+/**
+ * Emite cada fotograma por sectores y conserva solo el estado necesario para armar el índice al cerrar. `lineas` (y el
+ * segundo argumento de `agregar`) es opcional: la `lineaTesela` de cada tesela de la base (o del parche), ya armada.
+ */
+export function crearCodificadorBloque(nivel: Nivel, base: WorldView, guardar: (datos: Buffer) => void, lineas?: readonly string[]) {
+  const { agregar, finalizar } = iniciarBloque(nivel, base, guardar, lineas);
   return {
     agregar,
     cerrar(): { indice: Buffer; bytes: number } {

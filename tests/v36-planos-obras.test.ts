@@ -6,12 +6,14 @@ import { codigoForma, formaDeCodigo } from '../src/shared/materia.js';
 import { CAPACIDAD_ATOMO } from '../src/shared/naturaleza.js';
 import { INTERVALO_ECOLOGIA_TICKS } from '../src/world/ecologia-constantes.js';
 import { createWorld, tileAt } from '../src/world/index.js';
-import { COLOCACION_J_POR_KG, completeConstruction, consumirDepositoObra, empedrar, guardarExcedenteDePaso, invent, inventionCandidates,
+import { COLOCACION_J_POR_KG, completeConstruction, consumirDepositoObra, empedrar, invent, inventionCandidates, inventionOpportunity,
   paretoCandidates, type PlanoObra } from '../src/world/inventions.js';
+import { move } from '../src/world/actuar/mover.js';
+import { choose } from '../src/world/decision/personas.js';
 import { comprobarInvariantes, comprobarLeyes } from '../src/world/invariantes.js';
 import { reservaJ } from '../src/world/materia/cuerpo.js';
-import { conservacion, lotesDeCelda, sustanciasDe } from '../src/world/materia/ley-mundo.js';
-import { calidadEmpedrado, celdaObra, colocarPieza, depositarEnObra, desgastarEmpedrado, leyObra, lotesEnObra, prestacionesObra,
+import { conservacion, lotesDeCelda, rocaDe, sustanciasDe } from '../src/world/materia/ley-mundo.js';
+import { calidadEmpedrado, celdaObra, colocarPieza, depositarEnObra, desgastarEmpedrado, leyObra, lotesEnObra, prestacionesDePiezas, prestacionesObra,
   stockObra, type EstadoObra } from '../src/world/materia/piezas.js';
 import { Rol } from '../src/world/materia/tipos.js';
 import { ctxMateriaDe } from '../src/world/motor/acceso.js';
@@ -46,7 +48,7 @@ function escena(t: TestContext, semilla = 51926, x = 24, y = 8) {
     assert.deepEqual([...comprobarInvariantes(mundo), ...comprobarLeyes(mundo, [leyObra])]
       .filter(v => v.gravedad === 'dura'), []);
   };
-  return { mundo, persona, punto, c, S, tile, celda, lote, balance };
+  return { mundo, persona, punto, c, S, tile, celda, lote, balance, motor };
 }
 
 test('el criterio V35 encadena 186 crecimientos de padres con cero usos en la misma planta libre', () => {
@@ -99,10 +101,33 @@ test('los ensayos pagados agotan los cambios útiles, y repiten sobre servicio o
   persona.thirst = 0; persona.fatigue = 1;
   const cubierta = mutaciones();
   assert.ok(cubierta.some(p => p.area < 4));
-  assert.ok(propuestas().some(p => formaDeCodigo(p.planoMaterial!.forma).hueco < 0.25));
   persona.fatigue = 0.4; persona.thirst = 0.8;
   assert.ok(mutaciones().some(p => formaDeCodigo(p.forma).grueso > 0.015));
   assert.ok(propuestas().every(p => p.planoMaterial!.area < 187));
+});
+
+test('la demanda de vecinos da servicio marginal a una planta que una sola persona no necesita', t => {
+  const { mundo, persona, punto, c, S, lote } = escena(t);
+  for (const tile of mundo.tiles) if (tile.x >= 16 && tile.x < 32 && tile.y >= 0 && tile.y < 16) tile.terrain = 'meadow';
+  const vecinos = mundo.people.filter(p => p !== persona);
+  assert.ok(vecinos.length >= 6);
+  for (const p of vecinos) {
+    Object.assign(p, { x: punto.x + 10, y: punto.y, hunger: 0, thirst: 0.2, fatigue: 0.6 });
+    personaMovida(mundo, p);
+  }
+  Object.assign(persona, { hunger: 0, thirst: 0.2, fatigue: 0.6, curiosity: 0.8 });
+  persona.carga = [lote(S.SiO2, 500_000, forma(0.12, 0.25))];
+  assert.ok(inventionCandidates(mundo, persona).every(p => p.planoMaterial!.area <= 1));
+  for (const [i, p] of vecinos.slice(0, 8).entries()) {
+    Object.assign(p, { x: punto.x + i % 3 - 1, y: punto.y + Math.floor(i / 3) - 1 });
+    personaMovida(mundo, p);
+  }
+  assert.equal(inventionCandidates(mundo, persona)[0]?.planoMaterial?.area, 2);
+  assert.ok(inventionOpportunity(mundo, persona)!.score > 0.4);
+  Object.assign(persona, { fatigue: 0, thirst: 0.1, hunger: 0 });
+  choose(mundo, persona);
+  assert.equal(persona.action, 'invent');
+  assert.deepEqual(conservacion(c).hallado, conservacion(c).esperado);
 });
 
 test('un plano salido del registro se construye con piezas pagadas y entrega cobijo', t => {
@@ -167,11 +192,32 @@ test('agua y alimento ocupan volúmenes físicos independientes y salen al cuerp
   const llena = depositarEnObra(c, s, 'agua', agua, 100);
   const capacidadAgua = prestacionesObra(c, s).volumen * 1000;
   assert.ok(llena > capacidadAgua - 0.0001 && llena <= capacidadAgua);
+  const madera = lote(S.madera, Math.ceil(6e6 / c.quimica.sustancia(S.madera).masa));
+  const maderaAntes = c.materia.cuantos(madera, S.madera);
+  const destino = { x: punto.x + 1, y: punto.y };
+  tileAt(mundo, punto)!.terrain = tileAt(mundo, destino)!.terrain = 'meadow';
+  const pasar = () => {
+    Object.assign(persona, destino, { action: 'explore', target: punto, hunger: 0 });
+    personaMovida(mundo, persona);
+    move(mundo, persona, (x, y) => tileAt(mundo, { x, y }));
+    assert.deepEqual({ x: persona.x, y: persona.y }, punto);
+  };
+  persona.carga = [madera];
+  pasar();
+  assert.equal(stockObra(c, s, 'comida'), 0);
+  assert.equal(mundo.inventionDynamics.foodStored, 0);
+
   const comida = lote(S.CH2, 100_000);
-  persona.carga = [comida];
-  guardarExcedenteDePaso(c, persona);
+  c.materia.fuente(comida, Float64Array.of(S.madera, 100), c.libro);
+  persona.carga.push(comida);
+  pasar();
+  Object.assign(persona, punto);
+  personaMovida(mundo, persona);
   assert.ok(stockObra(c, s, 'comida') > 0);
   assert.ok(c.materia.vista(comida).masa >= 0.5);
+  assert.equal(c.materia.cuantos(obra.comida, S.madera), 0);
+  assert.equal(c.materia.cuantos(madera, S.madera), maderaAntes);
+  assert.equal(c.materia.cuantos(comida, S.madera), 100);
   const cuantosAgua = c.materia.cuantos(obra.agua, S.H2O);
   assert.equal(cuantosAgua + c.materia.cuantos(agua, S.H2O), 4_000_000);
   const comer = consumirDepositoObra(c, persona, 'comida', 0.1);
@@ -189,11 +235,42 @@ test('agua y alimento ocupan volúmenes físicos independientes y salen al cuerp
   balance();
 });
 
+test('una despensa hueca heredada conserva el grano al reabrir una instantánea', t => {
+  const { mundo, persona, punto, c, S, celda, lote, motor } = escena(t);
+  const obra: EstadoObra = { piezas: [], pendiente: null, agua: -1, comida: -1, terminada: true };
+  const s: StructureView & { obraMaterial: EstadoObra } = {
+    ...punto, id: `structure-${++mundo.structureCounter}`, blueprintId: 'blueprint-base', cells: [punto],
+    name: 'Obra heredada', components: [], condition: 1, water: 0, food: 0, uses: 0, builtAt: 0,
+    builderId: persona.id, obraMaterial: obra,
+  };
+  mundo.structures.push(s);
+  colocarPieza(c, s.id, lote(S.SiO2, 500_000, forma(4, 0.6), celda), celda);
+  const servicio = prestacionesObra(c, s);
+  const pieza = c.materia.vista(obra.piezas[0]!.lote);
+  const fina = { ...pieza, forma: forma(0.12, 0.6) };
+  assert.equal(prestacionesDePiezas([fina], 1).volumenSeco, prestacionesDePiezas([pieza], 1).volumenSeco);
+  assert.ok(servicio.volumen > servicio.volumenSeco);
+  const masa = (servicio.volumen + servicio.volumenSeco) * 750 / 2;
+  const cuantos = Math.floor(masa * 1e6 / c.quimica.sustancia(S.CH2).masa);
+  obra.comida = lote(S.CH2, cuantos, 0, celda);
+  const corte = motor.instantanea();
+  motor.cargar(corte, mundo.tick);
+  const reabierto = ctxMateriaDe(mundo);
+  const cargada = reabierto.mundo.structures.find(estructura => estructura.id === s.id)! as typeof s;
+  reabierto.mundo.tick = INTERVALO_ECOLOGIA_TICKS;
+  leyObra.F4!(reabierto);
+  assert.equal(reabierto.materia.cuantos(cargada.obraMaterial.comida, S.CH2), cuantos);
+  const { hallado, esperado } = conservacion(reabierto);
+  assert.deepEqual(hallado, esperado);
+});
+
 test('el tráfico paga piedra disponible y la abrasión deja fragmentos sin borrar enseguida el firme', t => {
-  const { mundo, persona, c, S, tile, celda, balance } = escena(t, 42, 24, 8);
+  const { mundo, persona, c, S, tile, celda, lote, balance } = escena(t, 42, 24, 8);
   tile.terrain = 'meadow';
   assert.ok(tile.stone! > 0);
-  persona.carga = [];
+  const losa = lote(S.SiO2, 500_000, forma(0.12, 0));
+  persona.carga = [losa];
+  persona.action = 'build';
   tile.traffic = 0;
   assert.equal(empedrar(c, persona, tile, true), false);
   const rocaLatente = tile.stone!;
@@ -202,6 +279,8 @@ test('el tráfico paga piedra disponible y la abrasión deja fragmentos sin borr
   assert.ok(empedrar(c, persona, tile, true));
   assert.ok(reservaJ(c, persona.cuerpo!) < antes);
   assert.ok(tile.stone! < rocaLatente);
+  assert.deepEqual(persona.carga, [losa]);
+  assert.equal(c.materia.cuantos(losa, S.SiO2), 500_000);
   const calidad = calidadEmpedrado(c, tile);
   assert.ok(calidad > 0);
   const [piedra] = lotesEnObra(c, celda, Rol.Pieza);
@@ -216,5 +295,17 @@ test('el tráfico paga piedra disponible y la abrasión deja fragmentos sin borr
   for (const p of mundo.people) p.demography.age = mundo.tick - p.bornAt;
   leyObra.F4!(c);
   assert.ok(calidadEmpedrado(c, tile) > 0);
+  balance();
+});
+
+test('una vista de roca obsoleta no cobra trabajo si la extracción no entrega material', t => {
+  const { persona, c, tile, celda, balance } = escena(t, 42, 24, 8);
+  tile.terrain = 'meadow';
+  while (rocaDe(c, celda, 1e6) >= 0) { /* agotar la reserva por el débito normal */ }
+  tile.stone = 8;
+  tile.traffic = 0.5;
+  const reserva = reservaJ(c, persona.cuerpo!);
+  assert.equal(empedrar(c, persona, tile, true), false);
+  assert.equal(reservaJ(c, persona.cuerpo!), reserva);
   balance();
 });

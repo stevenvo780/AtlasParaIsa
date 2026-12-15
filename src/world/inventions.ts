@@ -1,8 +1,9 @@
+import { TICKS_PER_DAY } from './mundo/tipos.js';
 import { serialize } from 'node:v8';
 import type { BlueprintView, StructureComponent, StructureView } from '../shared/life.js';
 import type { StructureMaterialProfile, StructureSynergyView } from '../shared/chemistry.js';
 import { codigoForma, formaDeCodigo, type Forma } from '../shared/materia.js';
-import { C_MOVER, FORRAJEO_KG, KG_POR_UNIDAD_MATERIAL, SORBO_KG, BOCADO_KG, TRANSITO_TICKS, TRABAJO_J_TICK } from '../shared/naturaleza.js';
+import { C_MOVER, FORRAJEO_KG, KG_POR_UNIDAD_MATERIAL, MASA_ADULTA_HUMANA, SORBO_KG, BOCADO_KG, TRANSITO_TICKS, TRABAJO_J_TICK } from '../shared/naturaleza.js';
 import { calidadReposoAlAireLibre, exposicionClimatica } from './clima.js';
 import { blendMaterialProfile, compoundCarryUnits, enrichSoilFromLots, KILN_FUEL_POWER, unfiredCompoundShare } from './chemistry.js';
 import type { ChronicleEvent, Tile } from '../shared/types.js';
@@ -20,11 +21,11 @@ import { constructionWorkFactor, consumeConstructionTools, installTechnologyItem
 import { marcarTesela } from './soa/barrera-percepcion.js';
 import { ctxMateriaDe, refDeOrganismo, type CtxLeyMateria } from './motor/acceso.js';
 import { slotDe } from './motor/contratos.js';
-import { basalJ, beber, cargaKg, energiaAlimento, ingerirSelecto, masaDe, pagar, puedePagarAlgo, reservaJ, type EvaluarAlimento } from './materia/cuerpo.js';
+import { basalJ, beber, cargaKg, energiaAlimento, ingerirSelecto, masaDe, masaLote, pagar, puedePagarAlgo, reservaJ, type EvaluarAlimento } from './materia/cuerpo.js';
 import { aportarEscalar, extraerEscalar, lotesDeCelda, rocaDe, sustanciasDe } from './materia/ley-mundo.js';
 import {
   AREA_OBRA_M2, COBERTURA_COBIJO, DENSIDAD_AGUA_KG_M3, DENSIDAD_GRANO_KG_M3, FLUJO_CAPTACION_KG_M2_TICK, KG_POR_CUANTO_AGUA, MASA_PORTANTE_KG_M2,
-  areaPortante, calidadEmpedrado, calidadPiedraCamino, celdaObra, colocarPieza, depositarEnObra, esPiedraDeObra, estadoObra, loteDepositoObra, lotesEnObra,
+  areaPortante, calidadEmpedrado, celdaObra, colocarPieza, depositarEnObra, esPiedraDeObra, estadoObra, loteDepositoObra, lotesEnObra, masaComestibleObra,
   obraSinPieza, prestacionesDePiezas, prestacionesObra, registrarEmpedrado, stockObra, trasladarLoteObra, type DepositoObra, type EstadoObra,
 } from './materia/piezas.js';
 import { avanzarProceso, iniciarProceso } from './materia/proceso.js';
@@ -884,17 +885,29 @@ function candidatosObra(c: CtxLeyMateria, persona: Person): InventionCandidate[]
   const plantas = new Map<string, Point[] | false>();
   const firmas = new Set(mundo.blueprints.map(firmaPlanoObra));
   const impermeabilidad = muestra.sellado / (1 - formaDeCodigo(muestra.forma).hueco);
-  // Cada necesidad se satisface una vez por cuerpo. El tránsito da la escala de una reserva de bocados y sorbos.
+  let cuerpos = 0, descanso = 0, sed = 0, hambre = 0;
+  for (const vecino of vecinos(mundo, ancla, CONSTRUCTION_RADIUS, p => !!p.cuerpo && distance(ancla, p) <= CONSTRUCTION_RADIUS)) {
+    const tejido = vecino.cuerpo!.tejido;
+    if (!c.materia.propio(tejido)) continue;
+    const d = distance(ancla, vecino);
+    const peso = masaLote(c, tejido) / MASA_ADULTA_HUMANA / (1 + (d / CONSTRUCTION_RADIUS) ** 2);
+    cuerpos += peso;
+    descanso += peso * vecino.fatigue;
+    sed += peso * vecino.thirst;
+    hambre += peso * vecino.hunger;
+  }
+  if (!(cuerpos > 0)) return [];
   const valorar = (plano: Readonly<PlanoObra>) => {
     const forma = formaDeCodigo(plano.forma);
     const masa = masaPiezaDeObra(forma);
     const s = prestacionesDePiezas([{ ...muestra, masa, forma: plano.forma,
       sellado: impermeabilidad * (1 - forma.hueco) }], 1);
+    // Cada celda admite el descanso de un cuerpo adulto. Las reservas comparten la demanda del vecindario.
     const capacidad = (volumen: number, densidad: number, bocado: number) =>
-      clamp(volumen * densidad * plano.area / (bocado * TRANSITO_TICKS));
-    const abrigo = calidadCobijo(s) * persona.fatigue;
-    const almacen = capacidad(s.volumen, DENSIDAD_AGUA_KG_M3, SORBO_KG) * persona.thirst
-      + capacidad(s.volumenSeco, DENSIDAD_GRANO_KG_M3, BOCADO_KG) * persona.hunger;
+      clamp(volumen * densidad * plano.area / (cuerpos * bocado * TRANSITO_TICKS));
+    const abrigo = calidadCobijo(s) * descanso * clamp(plano.area * s.cobertura / cuerpos);
+    const almacen = capacidad(s.volumen, DENSIDAD_AGUA_KG_M3, SORBO_KG) * sed
+      + capacidad(s.volumenSeco, DENSIDAD_GRANO_KG_M3, BOCADO_KG) * hambre;
     // Colocar todas las piezas cuesta trabajo. El ensayo es la escala del desembolso que compara el inventor.
     const coste = Math.ceil(masa * COLOCACION_J_POR_KG) * plano.area;
     return { abrigo, almacen, coste, divisor: 1 + coste / costeEnsayoObraJ() };
@@ -987,8 +1000,13 @@ export function inventionOpportunity(world: World, person: Person): { score: num
     const c = ctxMateriaDe(world), ticks = Math.max(0, RESEARCH_WORK - (person.action === 'invent' ? person.work : 0));
     if (reservaJ(c, person.cuerpo) < costeEnsayoObraJ() + ticks * TRABAJO_J_TICK + basalJ(c, person.cuerpo, ticks)) return;
     const [plan] = candidatosObra(c, person);
-    if (plan) return { score: plan.value * plan.novelty * person.curiosity, target: { x: person.x, y: person.y },
-      reason: 'Una pieza real sugiere otra forma, volumen o reparto de la planta.' };
+    if (plan) {
+      const ganancia = plan.value * plan.novelty;
+      const tiempo = RESEARCH_WORK / TICKS_PER_DAY;
+      return { score: ganancia / (ganancia + tiempo) * (1 + person.curiosity) / 2,
+        target: { x: person.x, y: person.y },
+        reason: 'Una pieza real sugiere cómo cubrir mejor las necesidades de quienes viven cerca.' };
+    }
     return;
   }
   if (!world.noveltyEnabled || world.blueprints.length >= blueprintCap(world) || person.materials.wood < 1 || expertise(person) < 0.2
@@ -1706,25 +1724,21 @@ export function guardarEnObra(c: CtxLeyMateria, quien: Person, tipo: DepositoObr
   return guardado;
 }
 
-/** Descarga una ración de forrajeo sobrante al pasar junto a una despensa. */
+/** Conserva una ración de forrajeo en la carga y descarga el excedente comestible. */
 export function guardarExcedenteDePaso(c: CtxLeyMateria, quien: Person): void {
   if (quien.hunger >= 0.5 || !quien.carga?.length || !c.mundo.structures.length) return;
-  const lotes = quien.carga.filter(l => {
-    if (!c.materia.propio(l)) return false;
-    const v = c.materia.vista(l);
-    return !v.forma && v.digerible > 0;
-  });
-  let excedente = cargaKg(c, lotes) - FORRAJEO_KG;
-  for (const lote of lotes) {
+  const lotes = quien.carga.map(lote => ({ lote, kg: masaComestibleObra(c, lote) })).filter(l => l.kg > 0);
+  let excedente = lotes.reduce((total, l) => total + l.kg, 0) - FORRAJEO_KG;
+  for (const { lote, kg } of lotes) {
     if (excedente <= 0) return;
-    excedente -= guardarEnObra(c, quien, 'comida', lote, excedente);
+    excedente -= guardarEnObra(c, quien, 'comida', lote, Math.min(kg, excedente));
   }
 }
 
 const FORMA_GRAVA_ASENTADA = codigoForma({ largo: 1, ancho: 1, grueso: 0.01, hueco: 0, filo: 0 });
-const HUELLA_POR_PISADA = 0.025;
+export const HUELLA_POR_PISADA = 0.025;
 
-/** Asienta piedra propia. Al pasar, las huellas recientes estiman cuántas veces se amortizaría el trabajo. */
+/** Al pasar se usa la grava de la propia tesela. Las huellas estiman cuántas veces se amortiza el trabajo. */
 export function empedrar(c: CtxLeyMateria, quien: Person, tile: Tile, dePaso = false): boolean {
   const celda = celdaObra(c, tile), cuerpo = quien.cuerpo;
   if (!cuerpo || !puedeTrabajarEn(c, quien, celda) || distance(quien, tile) > 0.5
@@ -1732,24 +1746,27 @@ export function empedrar(c: CtxLeyMateria, quien: Person, tile: Tile, dePaso = f
   const traffic = tile.traffic ?? 0;
   const ahorroPorCalidad = dePaso ? traffic / HUELLA_POR_PISADA * C_MOVER * masaDe(c, cuerpo) * 0.15 : Infinity;
   const margen = dePaso ? Math.max(0, (0.55 - traffic * 0.45) / 0.15) : 1;
-  if (dePaso && ahorroPorCalidad * Math.min(margen, 1) < COLOCACION_J_POR_KG * MASA_PORTANTE_KG_M2) return false;
+  const masaLocal = Math.min(tile.stone ?? 0, MASA_PIEZA_KG_M2 * AREA_OBRA_M2);
+  const costePorKg = dePaso ? COLOCACION_J_POR_KG + C_MOVER : COLOCACION_J_POR_KG;
+  if (dePaso && (!(masaLocal > 0) || ahorroPorCalidad * Math.min(margen, 1) < costePorKg * MASA_PORTANTE_KG_M2)) return false;
+  const carga = quien.carga ?? [];
+  const i = dePaso ? -1 : carga.findIndex(l => c.materia.propio(l) && esPiedraDeObra(c, c.materia.vista(l)));
+  if (!dePaso && i < 0) return false;
   const calidad = calidadEmpedrado(c, tile);
   if (calidad >= Math.min(1, margen) || obraCercana(c.mundo, tile, 0.5).length) return false;
-  const carga = quien.carga ?? [];
-  const i = carga.findIndex(lote => c.materia.propio(lote) && esPiedraDeObra(c, c.materia.vista(lote)));
-  const cargada = carga[i];
-  const vista = cargada === undefined ? undefined : c.materia.vista(cargada);
-  const masa = vista?.masa ?? Math.min(tile.stone ?? 0, MASA_PIEZA_KG_M2 * AREA_OBRA_M2);
-  if (!(masa > 0) || (!vista && !dePaso)) return false;
-  // La grava local se extrae y se distribuye a ras de la propia celda, con el acarreo de su masa en esa celda.
-  const coste = Math.ceil(masa * (COLOCACION_J_POR_KG + (vista ? 0 : C_MOVER)));
-  const silice = vista ? undefined : c.quimica.sustancia(sustanciasDe(c).SiO2);
-  const aporte = vista ? calidadPiedraCamino(vista) : Math.min(1, masa / MASA_PORTANTE_KG_M2) * silice!.prop.dureza;
-  if (dePaso && Math.min(aporte, 1 - calidad, margen - calidad) * ahorroPorCalidad <= coste) return false;
-  if (pagar(c, cuerpo, coste) < coste) return false;
-  const lote = cargada ?? rocaDe(c, celda, masa);
+  if (dePaso) {
+    const silice = c.quimica.sustancia(sustanciasDe(c).SiO2);
+    const aporte = Math.min(1, masaLocal / MASA_PORTANTE_KG_M2) * silice.prop.dureza;
+    if (Math.min(aporte, 1 - calidad, margen - calidad) * ahorroPorCalidad <= Math.ceil(masaLocal * costePorKg)) return false;
+    if (!puedePagarAlgo(c, cuerpo)) return false;
+  }
+  const lote = dePaso ? rocaDe(c, celda, masaLocal) : carga[i]!;
   if (lote < 0) return false;
-  trasladarLoteObra(c, lote, Rol.Pieza, celda, vista?.forma ?? FORMA_GRAVA_ASENTADA);
+  const vista = c.materia.vista(lote);
+  const coste = Math.ceil(vista.masa * costePorKg);
+  // Si el cuerpo se queda sin reserva durante el trabajo, la grava extraída queda suelta en la celda.
+  if (pagar(c, cuerpo, coste) < coste) return false;
+  trasladarLoteObra(c, lote, Rol.Pieza, celda, dePaso ? FORMA_GRAVA_ASENTADA : vista.forma);
   if (i >= 0) carga.splice(i, 1);
   registrarEmpedrado(c, celda);
   c.propio.marcar(c.terreno.chunkDe(celda), true);

@@ -12,8 +12,10 @@ import type { Violacion } from '../invariantes.js';
 import type { CtxLey, CtxLeyMateria, Ley } from '../motor/acceso.js';
 import { CHUNK_SIZE } from '../terrain.js';
 import { marcarTesela } from '../soa/barrera-percepcion.js';
+import { plantillaHumana, provecho } from './cuerpo.js';
+import { especiesDe } from './proceso.js';
 import { fluirCalor } from './fluir.js';
-import { fuegoEn, kappaDeRol, lotesDeCelda } from './ley-mundo.js';
+import { fuegoEn, kappaDeRol, lotesDeCelda, sustanciasDe } from './ley-mundo.js';
 import { pasoLote, type CtxPaso } from './paso.js';
 import { rearmarMuestraReaccion } from './reaccion-observada.js';
 import { desprender } from './romper.js';
@@ -27,6 +29,8 @@ export const DENSIDAD_AGUA_KG_M3 = 1000;
 export const DENSIDAD_GRANO_KG_M3 = 750;
 export const FLUJO_CAPTACION_KG_M2_TICK = 0.001;
 const MG_POR_KG = 1e6;
+// Una capa bajo cubierta tiene espacio sobre el suelo aun con una cubierta delgada.
+const ALTURA_ACOPIO_M = Math.sqrt(AREA_OBRA_M2);
 const ABRASION_AMBIENTAL_J_M2_TICK = 1150;
 const ABRASION_USO_J = 900;
 export const KG_POR_CUANTO_AGUA = (2 * TABLA[ELEMENTOS.indexOf('H')].masa + TABLA[ELEMENTOS.indexOf('O')].masa) / MG_POR_KG;
@@ -141,7 +145,7 @@ export function areaPortante(pieza: VistaLote): number {
 
 export function prestacionesDePiezas(piezas: Iterable<VistaLote>, celdas: number, areaCubierta = Infinity): Prestaciones {
   const r: Prestaciones = { masa: 0, sellado: 0, aislamiento: 0, dureza: 0, tenacidad: 0, cobertura: 0, cobijo: 0, volumen: 0, volumenSeco: 0, calor: 0 };
-  let area = 0, volumen = 0, volumenSeco = 0, calor = 0;
+  let area = 0, volumen = 0, calor = 0;
   for (const v of piezas) {
     r.masa += v.masa;
     const soporte = areaPortante(v);
@@ -153,8 +157,6 @@ export function prestacionesDePiezas(piezas: Iterable<VistaLote>, celdas: number
     r.tenacidad += soporte * v.tenacidad;
     const f = formaDeCodigo(v.forma);
     volumen += soporte * f.grueso * f.hueco * v.sellado;
-    // Bajo la parte sólida de la cubierta cabe una capa seca de la profundidad de la pieza.
-    volumenSeco += soporte * f.grueso * (1 - f.hueco) * v.sellado;
     calor += soporte * v.dureza * Math.max(0, v.T - T_HOGAR_K);
   }
   if (!area || !celdas) return r;
@@ -163,7 +165,7 @@ export function prestacionesDePiezas(piezas: Iterable<VistaLote>, celdas: number
   if (r.cobertura < COBERTURA_COBIJO) return r;
   r.cobijo = r.cobertura * r.sellado;
   r.volumen = volumen;
-  r.volumenSeco = volumenSeco * Math.min(1, areaCubierta / area);
+  r.volumenSeco = r.cobijo * celdas * AREA_OBRA_M2 * ALTURA_ACOPIO_M;
   r.calor = calor / area;
   return r;
 }
@@ -207,6 +209,20 @@ export function stockObra(c: CtxLeyMateria, s: StructureView, tipo: DepositoObra
   return ref < 0 ? 0 : c.materia.vista(ref).masa;
 }
 
+/** El mismo aprovechamiento de la boca humana, sin la fibra estructural de las plantas. */
+function esAlimento(c: CtxLeyMateria, esp: SustanciaId): boolean {
+  return esp !== sustanciasDe(c).madera && provecho(c, plantillaHumana(c), esp) > 0;
+}
+
+export function masaComestibleObra(c: CtxLeyMateria, lote: LoteRef): number {
+  if (!c.materia.propio(lote) || c.materia.vista(lote).forma) return 0;
+  let mg = 0;
+  for (const esp of especiesDe(c, lote)) {
+    if (esAlimento(c, esp)) mg += c.materia.cuantos(lote, esp) * c.quimica.sustancia(esp).masa;
+  }
+  return mg / MG_POR_KG;
+}
+
 function moverKg(c: CtxLeyMateria, de: LoteRef, a: LoteRef, kg: number, tipo?: DepositoObra): number {
   const arena = c.materia;
   if (!(kg > 0)) return 0;
@@ -214,12 +230,12 @@ function moverKg(c: CtxLeyMateria, de: LoteRef, a: LoteRef, kg: number, tipo?: D
     const cuantos = Math.min(arena.vista(de).agua, Math.floor(kg / KG_POR_CUANTO_AGUA));
     return cuantos > 0 ? arena.moverParte(de, a, { parte: Parte.Agua, esp: 0, cuantos, kappa: null }) * KG_POR_CUANTO_AGUA : 0;
   }
-  if (tipo === 'comida' && arena.vista(de).digerible <= 0) return 0;
   let ids = new Uint32Array(1);
   let n = arena.especies(de, ids);
   if (n > ids.length) n = arena.especies(de, ids = new Uint32Array(n));
   let movido = 0;
   for (const esp of ids.subarray(0, n)) {
+    if (tipo === 'comida' && !esAlimento(c, esp)) continue;
     const masa = c.quimica.sustancia(esp).masa / MG_POR_KG;
     const redondear = tipo ? Math.floor : Math.ceil;
     const cuantos = Math.min(arena.cuantos(de, esp), redondear((kg - movido) / masa));
@@ -234,6 +250,7 @@ export function depositarEnObra(c: CtxLeyMateria, s: StructureView, tipo: Deposi
   const obra = estadoObra(s);
   const celda = celdaObra(c, s);
   if (!obra || celda < 0 || de === obra.agua || de === obra.comida || obra.piezas.some(p => p.lote === de)) return 0;
+  if (tipo === 'comida' && c.materia.vista(de).forma) return 0;
   const servicio = prestacionesObra(c, s);
   const volumen = tipo === 'agua' ? servicio.volumen : servicio.volumenSeco;
   const hueco = volumen - stockObra(c, s, tipo) / densidad(tipo);
@@ -284,7 +301,8 @@ function derramar(c: CtxLeyMateria, obra: EstadoObra, suelo: LoteRef, servicio: 
     const ref = obra[tipo];
     if (!c.materia.propio(ref)) continue;
     const masa = c.materia.vista(ref).masa;
-    const capacidad = (tipo === 'agua' ? servicio.volumen : servicio.volumenSeco) * densidad(tipo);
+    // Los granos ya depositados en el hueco de una pieza conservan ese espacio al reabrir un guardado.
+    const capacidad = (tipo === 'agua' ? servicio.volumen : Math.max(servicio.volumenSeco, servicio.volumen)) * densidad(tipo);
     if (capacidad <= 0 || masa <= 0) {
       c.materia.moverParte(ref, suelo, TODO);
       c.materia.liberar(ref);
@@ -433,6 +451,11 @@ function indiceCaminos(c: CtxLey): Map<number, Set<number>> {
   return indice;
 }
 
+export function hayEmpedradoLocal(c: CtxLey, punto: Punto): boolean {
+  const celda = celdaObra(c, punto);
+  return celda >= 0 && (caminosLocales.get(c.mundo)?.get(c.terreno.chunkDe(celda))?.has(celda) ?? false);
+}
+
 export function registrarEmpedrado(c: CtxLey, celda: number): void {
   const chunk = c.terreno.chunkDe(celda), indice = indiceCaminos(c);
   let celdas = indice.get(chunk);
@@ -456,7 +479,7 @@ export function esPiedraDeObra(c: CtxLeyMateria, vista: VistaLote): boolean {
   return sustancia.clase === ClaseSustancia.Unidad && sustancia.prop.qOxidacion <= 0;
 }
 
-export function calidadPiedraCamino(vista: VistaLote): number {
+function calidadPiedraCamino(vista: VistaLote): number {
   return areaPortante(vista) * vista.dureza / AREA_OBRA_M2;
 }
 

@@ -12,8 +12,10 @@ import type { Violacion } from '../invariantes.js';
 import type { CtxLey, CtxLeyMateria, Ley } from '../motor/acceso.js';
 import { CHUNK_SIZE } from '../terrain.js';
 import { marcarTesela } from '../soa/barrera-percepcion.js';
+import { plantillaHumana, provecho } from './cuerpo.js';
+import { especiesDe } from './proceso.js';
 import { fluirCalor } from './fluir.js';
-import { fuegoEn, kappaDeRol, lotesDeCelda } from './ley-mundo.js';
+import { fuegoEn, kappaDeRol, lotesDeCelda, sustanciasDe } from './ley-mundo.js';
 import { pasoLote, type CtxPaso } from './paso.js';
 import { rearmarMuestraReaccion } from './reaccion-observada.js';
 import { desprender } from './romper.js';
@@ -27,6 +29,8 @@ export const DENSIDAD_AGUA_KG_M3 = 1000;
 export const DENSIDAD_GRANO_KG_M3 = 750;
 export const FLUJO_CAPTACION_KG_M2_TICK = 0.001;
 const MG_POR_KG = 1e6;
+// Una capa bajo cubierta tiene espacio sobre el suelo aun con una cubierta delgada.
+const ALTURA_ACOPIO_M = Math.sqrt(AREA_OBRA_M2);
 const ABRASION_AMBIENTAL_J_M2_TICK = 1150;
 const ABRASION_USO_J = 900;
 export const KG_POR_CUANTO_AGUA = (2 * TABLA[ELEMENTOS.indexOf('H')].masa + TABLA[ELEMENTOS.indexOf('O')].masa) / MG_POR_KG;
@@ -50,7 +54,7 @@ export interface EstadoObra {
 
 export type DepositoObra = 'agua' | 'comida';
 type Propiedades = Pick<VistaLote, 'sellado' | 'aislamiento' | 'dureza' | 'tenacidad' | 'masa'>;
-type Prestaciones = Propiedades & { cobertura: number; cobijo: number; volumen: number; calor: number };
+type Prestaciones = Propiedades & { cobertura: number; cobijo: number; volumen: number; volumenSeco: number; calor: number };
 export const estadoObra = (s: StructureView): EstadoObra | undefined =>
   (s as StructureView & { obraMaterial?: EstadoObra }).obraMaterial;
 
@@ -140,7 +144,7 @@ export function areaPortante(pieza: VistaLote): number {
 }
 
 export function prestacionesDePiezas(piezas: Iterable<VistaLote>, celdas: number, areaCubierta = Infinity): Prestaciones {
-  const r: Prestaciones = { masa: 0, sellado: 0, aislamiento: 0, dureza: 0, tenacidad: 0, cobertura: 0, cobijo: 0, volumen: 0, calor: 0 };
+  const r: Prestaciones = { masa: 0, sellado: 0, aislamiento: 0, dureza: 0, tenacidad: 0, cobertura: 0, cobijo: 0, volumen: 0, volumenSeco: 0, calor: 0 };
   let area = 0, volumen = 0, calor = 0;
   for (const v of piezas) {
     r.masa += v.masa;
@@ -161,6 +165,7 @@ export function prestacionesDePiezas(piezas: Iterable<VistaLote>, celdas: number
   if (r.cobertura < COBERTURA_COBIJO) return r;
   r.cobijo = r.cobertura * r.sellado;
   r.volumen = volumen;
+  r.volumenSeco = r.cobijo * celdas * AREA_OBRA_M2 * ALTURA_ACOPIO_M;
   r.calor = calor / area;
   return r;
 }
@@ -182,7 +187,7 @@ export function prestacionesObra(c: CtxLeyMateria, s: StructureView, piezas?: Lo
   let cubierta = 0;
   for (const area of areas.values()) cubierta += area;
   const servicio = prestacionesDePiezas(vistas, s.cells?.length ?? 1, cubierta);
-  if (obra?.enRuinas) servicio.cobijo = servicio.volumen = servicio.calor = 0;
+  if (obra?.enRuinas) servicio.cobijo = servicio.volumen = servicio.volumenSeco = servicio.calor = 0;
   return servicio;
 }
 
@@ -204,6 +209,20 @@ export function stockObra(c: CtxLeyMateria, s: StructureView, tipo: DepositoObra
   return ref < 0 ? 0 : c.materia.vista(ref).masa;
 }
 
+/** El mismo aprovechamiento de la boca humana, sin la fibra estructural de las plantas. */
+function esAlimento(c: CtxLeyMateria, esp: SustanciaId): boolean {
+  return esp !== sustanciasDe(c).madera && provecho(c, plantillaHumana(c), esp) > 0;
+}
+
+export function masaComestibleObra(c: CtxLeyMateria, lote: LoteRef): number {
+  if (!c.materia.propio(lote) || c.materia.vista(lote).forma) return 0;
+  let mg = 0;
+  for (const esp of especiesDe(c, lote)) {
+    if (esAlimento(c, esp)) mg += c.materia.cuantos(lote, esp) * c.quimica.sustancia(esp).masa;
+  }
+  return mg / MG_POR_KG;
+}
+
 function moverKg(c: CtxLeyMateria, de: LoteRef, a: LoteRef, kg: number, tipo?: DepositoObra): number {
   const arena = c.materia;
   if (!(kg > 0)) return 0;
@@ -211,12 +230,12 @@ function moverKg(c: CtxLeyMateria, de: LoteRef, a: LoteRef, kg: number, tipo?: D
     const cuantos = Math.min(arena.vista(de).agua, Math.floor(kg / KG_POR_CUANTO_AGUA));
     return cuantos > 0 ? arena.moverParte(de, a, { parte: Parte.Agua, esp: 0, cuantos, kappa: null }) * KG_POR_CUANTO_AGUA : 0;
   }
-  if (tipo === 'comida' && arena.vista(de).digerible <= 0) return 0;
   let ids = new Uint32Array(1);
   let n = arena.especies(de, ids);
   if (n > ids.length) n = arena.especies(de, ids = new Uint32Array(n));
   let movido = 0;
   for (const esp of ids.subarray(0, n)) {
+    if (tipo === 'comida' && !esAlimento(c, esp)) continue;
     const masa = c.quimica.sustancia(esp).masa / MG_POR_KG;
     const redondear = tipo ? Math.floor : Math.ceil;
     const cuantos = Math.min(arena.cuantos(de, esp), redondear((kg - movido) / masa));
@@ -231,8 +250,10 @@ export function depositarEnObra(c: CtxLeyMateria, s: StructureView, tipo: Deposi
   const obra = estadoObra(s);
   const celda = celdaObra(c, s);
   if (!obra || celda < 0 || de === obra.agua || de === obra.comida || obra.piezas.some(p => p.lote === de)) return 0;
-  const ocupado = stockObra(c, s, 'agua') / densidad('agua') + stockObra(c, s, 'comida') / densidad('comida');
-  const hueco = prestacionesObra(c, s).volumen - ocupado;
+  if (tipo === 'comida' && c.materia.vista(de).forma) return 0;
+  const servicio = prestacionesObra(c, s);
+  const volumen = tipo === 'agua' ? servicio.volumen : servicio.volumenSeco;
+  const hueco = volumen - stockObra(c, s, tipo) / densidad(tipo);
   if (hueco <= 0) return 0;
   if (obra[tipo] >= 0 && !c.materia.propio(obra[tipo])) return 0;
   const nuevo = obra[tipo] < 0;
@@ -243,7 +264,7 @@ export function depositarEnObra(c: CtxLeyMateria, s: StructureView, tipo: Deposi
   return movido;
 }
 
-function pasoPieza(c: CtxLeyMateria, lote: LoteRef, celda: number, punto: Punto, cargaDeUso = 0): void {
+function pasoPieza(c: CtxLeyMateria, lote: LoteRef, celda: number, punto: Punto, cargaDeUso = 0, apoyada = false): void {
   const ctx: CtxPaso = { arena: c.materia, quimica: c.quimica, azar: () => c.azar() };
   rearmarMuestraReaccion(ctx, c.materia, () => c.tick);
   const entorno = lotesDeCelda(c, celda, { suelo: -1, agua: -1, vida: -1, aire: -1 });
@@ -259,8 +280,11 @@ function pasoPieza(c: CtxLeyMateria, lote: LoteRef, celda: number, punto: Punto,
   const humedad = c.terreno.campo('humedad')[celda];
   const abrasion = 1 / (1 + vista.dureza);
   const lluvia = exposicionClimatica(c.mundo, punto);
+  // Una pieza asentada contra el terreno no flecta como una cubierta. La humedad penetra por su parte permeable.
+  const exposicion = apoyada ? (1 - vista.sellado) * Math.max(0, (Number.isFinite(humedad) ? humedad : 0) + lluvia)
+    : 1 + (Number.isFinite(humedad) ? humedad : 0) + lluvia;
   const intemperie = ABRASION_AMBIENTAL_J_M2_TICK * f.largo * f.ancho * INTERVALO_ECOLOGIA_TICKS
-    * (1 + (Number.isFinite(humedad) ? humedad : 0) + lluvia) / (1 + vista.sellado);
+    * exposicion / (1 + vista.sellado);
   desprender(c.materia, c.quimica, lote, entorno.suelo, (termico + (intemperie + cargaDeUso) * abrasion) * (1 - vista.tenacidad), ctx.azar);
 }
 
@@ -272,12 +296,13 @@ function retirarPiezaVacia(c: CtxLeyMateria, lote: LoteRef, celda: number): bool
   return true;
 }
 
-function derramar(c: CtxLeyMateria, obra: EstadoObra, suelo: LoteRef, volumen: number): void {
+function derramar(c: CtxLeyMateria, obra: EstadoObra, suelo: LoteRef, servicio: Prestaciones): void {
   for (const tipo of ['agua', 'comida'] as const) {
     const ref = obra[tipo];
     if (!c.materia.propio(ref)) continue;
     const masa = c.materia.vista(ref).masa;
-    const capacidad = volumen * densidad(tipo);
+    // Los granos ya depositados en el hueco de una pieza conservan ese espacio al reabrir un guardado.
+    const capacidad = (tipo === 'agua' ? servicio.volumen : Math.max(servicio.volumenSeco, servicio.volumen)) * densidad(tipo);
     if (capacidad <= 0 || masa <= 0) {
       c.materia.moverParte(ref, suelo, TODO);
       c.materia.liberar(ref);
@@ -285,7 +310,6 @@ function derramar(c: CtxLeyMateria, obra: EstadoObra, suelo: LoteRef, volumen: n
       continue;
     }
     if (masa > capacidad) moverKg(c, ref, suelo, masa - capacidad);
-    volumen = Math.max(0, volumen - c.materia.vista(ref).masa / densidad(tipo));
   }
 }
 
@@ -321,7 +345,7 @@ function pasoObra(c: CtxLeyMateria): void {
     const lluvia = servicio.volumen > 0 ? exposicionClimatica(c.mundo, s) : 0;
     if (obra.agua >= 0 || obra.comida >= 0 || lluvia > 0) {
       const { suelo, agua } = lotesDeCelda(c, celda, { suelo: -1, agua: -1, vida: -1, aire: -1 });
-      derramar(c, obra, suelo, servicio.volumen);
+      derramar(c, obra, suelo, servicio);
       if (lluvia > 0) {
         c.mundo.inventionDynamics.waterCollected += depositarEnObra(c, s, 'agua', agua >= 0 ? agua : suelo,
           lluvia * FLUJO_CAPTACION_KG_M2_TICK * servicio.cobijo * (s.cells?.length ?? 1) * AREA_OBRA_M2 * INTERVALO_ECOLOGIA_TICKS);
@@ -335,7 +359,7 @@ function pasoObra(c: CtxLeyMateria): void {
       y: c.terreno.paginaY[chunk]! * CHUNK_SIZE + ((celda >> 4) & 15) };
     for (const l of lotesEnObra(c, celda, Rol.Pieza)) {
       if (!c.materia.propio(l) || ocupadas.has(l)) continue;
-      pasoPieza(c, l, celda, punto);
+      pasoPieza(c, l, celda, punto, 0, true);
       queda = !retirarPiezaVacia(c, l, celda) || queda;
       c.propio.marcar(chunk, true);
     }
@@ -427,6 +451,11 @@ function indiceCaminos(c: CtxLey): Map<number, Set<number>> {
   return indice;
 }
 
+export function hayEmpedradoLocal(c: CtxLey, punto: Punto): boolean {
+  const celda = celdaObra(c, punto);
+  return celda >= 0 && (caminosLocales.get(c.mundo)?.get(c.terreno.chunkDe(celda))?.has(celda) ?? false);
+}
+
 export function registrarEmpedrado(c: CtxLey, celda: number): void {
   const chunk = c.terreno.chunkDe(celda), indice = indiceCaminos(c);
   let celdas = indice.get(chunk);
@@ -450,6 +479,10 @@ export function esPiedraDeObra(c: CtxLeyMateria, vista: VistaLote): boolean {
   return sustancia.clase === ClaseSustancia.Unidad && sustancia.prop.qOxidacion <= 0;
 }
 
+function calidadPiedraCamino(vista: VistaLote): number {
+  return areaPortante(vista) * vista.dureza / AREA_OBRA_M2;
+}
+
 export function calidadEmpedrado(c: CtxLeyMateria, tesela: Tile): number {
   const celda = celdaObra(c, tesela);
   if (celda < 0 || tesela.terrain === 'water' || tesela.terrain === 'shelter') return 0;
@@ -459,9 +492,9 @@ export function calidadEmpedrado(c: CtxLeyMateria, tesela: Tile): number {
   let area = 0;
   for (const lote of lotes) if (c.materia.propio(lote)) {
     const v = c.materia.vista(lote);
-    if (esPiedraDeObra(c, v)) area += areaPortante(v) * v.dureza;
+    if (esPiedraDeObra(c, v)) area += calidadPiedraCamino(v);
   }
-  return Math.min(1, area / AREA_OBRA_M2);
+  return Math.min(1, area);
 }
 
 export function desgastarEmpedrado(c: CtxLeyMateria, tesela: Tile, trabajoJ: number): void {
@@ -470,7 +503,13 @@ export function desgastarEmpedrado(c: CtxLeyMateria, tesela: Tile, trabajoJ: num
   const lotes = lotesEnObra(c, celda, Rol.Pieza);
   const { suelo } = lotesDeCelda(c, celda, { suelo: -1, agua: -1, vida: -1, aire: -1 });
   for (const l of lotes) {
-    desprender(c.materia, c.quimica, l, suelo, trabajoJ / lotes.length, () => c.azar());
+    if (!c.materia.propio(l)) continue;
+    const v = c.materia.vista(l);
+    if (!esPiedraDeObra(c, v)) continue;
+    // Solo la fracción del contacto que disipa la piedra puede fracturarla.
+    const contacto = Math.min(areaPortante(v) / AREA_OBRA_M2, 1 / lotes.length);
+    const golpe = trabajoJ * contacto * (1 - v.dureza) * (1 - v.tenacidad);
+    desprender(c.materia, c.quimica, l, suelo, golpe, () => c.azar());
     retirarPiezaVacia(c, l, celda);
   }
   c.propio.marcar(c.terreno.chunkDe(celda), true);

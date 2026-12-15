@@ -14,12 +14,12 @@ import { trampleTile } from '../ecosystem.js';
 import { exertBody } from '../body.js';
 import { count } from '../statistics.js';
 import { ley } from '../params.js';
-import { C_MOVER } from '../../shared/naturaleza.js';
+import { C_MOVER, FORRAJEO_KG } from '../../shared/naturaleza.js';
 import { ctxMateriaDe, type CtxLeyMateria } from '../motor/acceso.js';
 import { cargaKg, masaDe, pagar } from '../materia/cuerpo.js';
 import type { Cuerpo } from '../materia/tipos.js';
-import { calidadEmpedrado, desgastarEmpedrado } from '../materia/piezas.js';
-import { empedrar } from '../inventions.js';
+import { calidadEmpedrado, desgastarEmpedrado, hayEmpedradoLocal } from '../materia/piezas.js';
+import { empedrar, guardarExcedenteDePaso, HUELLA_POR_PISADA } from '../inventions.js';
 import { ctxSi } from '../motor/acceso.js';
 import { anotarCruce, pisableAjena } from './frontera.js';
 
@@ -263,9 +263,9 @@ export function move(world: World, person: Person, tileInArg?: TileLookup, reade
 const pagoPendiente = new WeakMap<Person, number>();
 
 /** Alivio del camino con obra: el tráfico apisona y el empedrado es una pieza de piedra en la celda (t2). */
-function alivioCamino(c: CtxLeyMateria, tile: Tile | undefined): number {
+function alivioCamino(c: CtxLeyMateria, tile: Tile | undefined, empedrado = !!tile && hayEmpedradoLocal(c, tile)): number {
   if (!tile) return 1;
-  return 1 - Math.min(0.55, Math.max(0, tile.traffic ?? 0) * 0.45 + calidadEmpedrado(c, tile) * 0.15);
+  return 1 - Math.min(0.55, Math.max(0, tile.traffic ?? 0) * 0.45 + (empedrado ? calidadEmpedrado(c, tile) * 0.15 : 0));
 }
 
 /** Paga un paso de una celda: C_MOVER·(masa + carga) J por celda, con el alivio del camino donde empieza. Devuelve los
@@ -295,11 +295,17 @@ function darPaso(world: World, person: Person, nextStep: Point, tileIn: TileLook
   const steppedTile = tileIn(person.x, person.y);
   if (!steppedTile) anotarCruce(world, person, desde);
   if (steppedTile) trampleTile(steppedTile);
-  const alivio = physicalRoads && steppedTile ? (ley(world, 'obra') ? alivioCamino(c, steppedTile) : roadEffortFactor(steppedTile)) : 1;
+  const material = ley(world, 'obra');
+  const empedrado = !!steppedTile && material && physicalRoads && hayEmpedradoLocal(c, steppedTile);
+  const alivio = physicalRoads && steppedTile
+    ? (material ? alivioCamino(c, steppedTile, empedrado) : roadEffortFactor(steppedTile)) : 1;
   exertBody(person, { energy: 0, fatigue: 0.0007 * (1.2 - person.traits.resilience * 0.4) * alivio });
-  if (steppedTile && physicalRoads && ley(world, 'obra')) {
-    desgastarEmpedrado(c, steppedTile, pagadoJ);
-    if ((steppedTile.traffic ?? 0) >= 0.72 && empedrar(c, person, steppedTile)) count(world, 'roadsPaved');
+  if (steppedTile && material) {
+    if (person.hunger < 0.5 && person.carga?.length && world.structures.length
+      && cargaKg(c, person.carga) > FORRAJEO_KG) guardarExcedenteDePaso(c, person);
+    if (empedrado) desgastarEmpedrado(c, steppedTile, pagadoJ);
+    if (physicalRoads && (steppedTile.stone ?? 0) > 0 && (steppedTile.traffic ?? 0) > HUELLA_POR_PISADA
+      && empedrar(c, person, steppedTile, true)) count(world, 'roadsPaved');
   }
   const visitedKey = `${person.x},${person.y}`;
   if (!person.visited.includes(visitedKey)) {

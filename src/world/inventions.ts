@@ -1,8 +1,9 @@
+import { TICKS_PER_DAY } from './mundo/tipos.js';
 import { serialize } from 'node:v8';
 import type { BlueprintView, StructureComponent, StructureView } from '../shared/life.js';
 import type { StructureMaterialProfile, StructureSynergyView } from '../shared/chemistry.js';
-import { codigoForma, formaDeCodigo } from '../shared/materia.js';
-import { C_MOVER, KG_POR_UNIDAD_MATERIAL, TRABAJO_J_TICK } from '../shared/naturaleza.js';
+import { codigoForma, formaDeCodigo, type Forma } from '../shared/materia.js';
+import { C_MOVER, FORRAJEO_KG, KG_POR_UNIDAD_MATERIAL, MASA_ADULTA_HUMANA, SORBO_KG, BOCADO_KG, TRANSITO_TICKS, TRABAJO_J_TICK } from '../shared/naturaleza.js';
 import { calidadReposoAlAireLibre, exposicionClimatica } from './clima.js';
 import { blendMaterialProfile, compoundCarryUnits, enrichSoilFromLots, KILN_FUEL_POWER, unfiredCompoundShare } from './chemistry.js';
 import type { ChronicleEvent, Tile } from '../shared/types.js';
@@ -10,7 +11,7 @@ import type { Person, World } from './index.js';
 import { localRandom } from './genetics.js';
 import { tileAt } from './spatial.js';
 import { residentFastAccess } from './soa/terreno.js';
-import { CHUNK_SIZE, MAX_COORDINATE, chunkKey } from './terrain.js';
+import { CHUNK_SIZE, chunkKey } from './terrain.js';
 import { INTERVALO_ECOLOGIA_TICKS, SED_POR_UNIDAD } from './ecologia-constantes.js';
 import { algunoCerca, filtrarCerca } from './indice-puntos.js';
 import { esMiembro, techoDelArchivo } from './indices.js';
@@ -20,11 +21,11 @@ import { constructionWorkFactor, consumeConstructionTools, installTechnologyItem
 import { marcarTesela } from './soa/barrera-percepcion.js';
 import { ctxMateriaDe, refDeOrganismo, type CtxLeyMateria } from './motor/acceso.js';
 import { slotDe } from './motor/contratos.js';
-import { basalJ, beber, cargaKg, energiaAlimento, ingerirSelecto, pagar, puedePagarAlgo, reservaJ, type EvaluarAlimento } from './materia/cuerpo.js';
+import { basalJ, beber, cargaKg, energiaAlimento, ingerirSelecto, masaDe, masaLote, pagar, puedePagarAlgo, reservaJ, type EvaluarAlimento } from './materia/cuerpo.js';
 import { aportarEscalar, extraerEscalar, lotesDeCelda, rocaDe, sustanciasDe } from './materia/ley-mundo.js';
 import {
   AREA_OBRA_M2, COBERTURA_COBIJO, DENSIDAD_AGUA_KG_M3, DENSIDAD_GRANO_KG_M3, FLUJO_CAPTACION_KG_M2_TICK, KG_POR_CUANTO_AGUA, MASA_PORTANTE_KG_M2,
-  areaPortante, calidadEmpedrado, celdaObra, colocarPieza, depositarEnObra, esPiedraDeObra, estadoObra, loteDepositoObra, lotesEnObra,
+  areaPortante, calidadEmpedrado, celdaObra, colocarPieza, depositarEnObra, esPiedraDeObra, estadoObra, loteDepositoObra, lotesEnObra, masaComestibleObra,
   obraSinPieza, prestacionesDePiezas, prestacionesObra, registrarEmpedrado, stockObra, trasladarLoteObra, type DepositoObra, type EstadoObra,
 } from './materia/piezas.js';
 import { avanzarProceso, iniciarProceso } from './materia/proceso.js';
@@ -55,6 +56,11 @@ const REPAIR_CONDITION_LIMIT = 0.95;
  */
 const MARGEN_DESGASTE_PIEZA = 2;
 const MASA_PIEZA_KG_M2 = MARGEN_DESGASTE_PIEZA * MASA_PORTANTE_KG_M2;
+const basePieza = formaDeCodigo(FORMA_OBRA_INICIAL);
+const ESPESOR_SOLIDO_BASE = basePieza.grueso * (1 - basePieza.hueco);
+function masaPiezaDeObra(f: Forma, area = f.largo * f.ancho): number {
+  return area * MASA_PIEZA_KG_M2 * Math.max(1, f.grueso * (1 - f.hueco) / ESPESOR_SOLIDO_BASE);
+}
 export const REST_FATIGUE_RATE = 0.0018;
 export const REST_ENERGY_RATE = 0.0011;
 export const COMPONENTS: readonly StructureComponent[] = ['frame', 'roof', 'cistern', 'granary', 'garden', 'hearth'];
@@ -231,29 +237,6 @@ function fittingMaterial(world: World, anchor: Point, plano: Readonly<PlanoObra>
   const { cells, libre } = terrenoParaPlanta(world, anchor, existing);
   if (cells.length > plano.area || cells.some(p => !libre(p))) return false;
   return growPolyomino(cells, plano.area, plano.compacto, libre, anchor);
-}
-
-/** Cada orden de crecimiento agota las mismas celdas comunicadas con la planta inicial. Los ensayos solo necesitan
- * saber si caben: recorren esa unión una vez, avanzando hasta el mayor área consultada. Al construir se conserva la
- * elección ordenada de celdas de `growPolyomino`. */
-function areasPosibles(world: World, anchor: Point, existing?: StructureView): (area: number) => boolean {
-  const { cells, libre } = terrenoParaPlanta(world, anchor, existing);
-  if (cells.some(p => !libre(p))) return () => false;
-  const iniciales = cells.length, vistas = new Set(cells.map(cellKey));
-  let siguiente = 0;
-  return area => {
-    if (area < iniciales) return false;
-    while (siguiente < cells.length && cells.length < area) {
-      const celda = cells[siguiente++]!;
-      for (const [dx, dy] of ORTHOGONAL) {
-        const p = { x: celda.x + dx, y: celda.y + dy }, key = cellKey(p);
-        if (vistas.has(key)) continue;
-        vistas.add(key);
-        if (libre(p)) cells.push(p);
-      }
-    }
-    return !(cells.length < area);
-  };
 }
 
 export function isFootprintFree(world: World, cells: readonly Point[], ignoreStructureId?: string): boolean {
@@ -488,7 +471,7 @@ export function constructionCost(world: World, person: Person): BlueprintView['c
     const c = ctxMateriaDe(world);
     if (cargaDePieza(c, person) !== undefined) return { wood: 0, stone: 0, work: 1 };
     const forma = formaDeCodigo(planoSeleccionado(c, person).plano.forma);
-    return { wood: 0, stone: Math.ceil(MASA_PIEZA_KG_M2 * forma.largo * forma.ancho / KG_POR_UNIDAD_MATERIAL), work: 1 };
+    return { wood: 0, stone: Math.ceil(masaPiezaDeObra(forma) / KG_POR_UNIDAD_MATERIAL), work: 1 };
   }
   const modular = paramsOf(world).construccion.modular;
   const components = selectedBlueprint(world, person).components;
@@ -890,25 +873,44 @@ function candidatosObra(c: CtxLeyMateria, persona: Person): InventionCandidate[]
     ...obras.flatMap(s => estadoObra(s)!.piezas.map(p => p.lote)),
   ];
   const muestra = referencias.filter(l => c.materia.propio(l)).map(l => c.materia.vista(l))
-    .find(v => areaPortante(v) >= AREA_OBRA_M2 * COBERTURA_COBIJO);
+    .find(v => areaPortante(v) >= AREA_OBRA_M2 * COBERTURA_COBIJO && formaDeCodigo(v.forma).hueco < 1);
   if (!muestra) return [];
-  const ids = new Set(['blueprint-base', persona.blueprintId, ...obras.map(s => s.blueprintId)]);
-  const conocidos = mundo.blueprints.filter(b => ids.has(b.id) || b.inventorId === persona.id);
+  const ids = new Set([persona.blueprintId, ...obras.map(s => s.blueprintId)]);
+  const conocidos = mundo.blueprints.filter(b => b.id === 'blueprint-base'
+    || b.uses > 0 && (ids.has(b.id) || b.inventorId === persona.id));
   const sitio = obras.find(s => structureDistance(persona, s) <= 0.5);
   const ancla = sitio ?? persona;
-  // En el límite técnico se conserva el orden de consultas de la planta real: chunkKey valida cada coordenada.
-  const borde = ancla.x < -MAX_COORDINATE + CHUNK_SIZE || ancla.x >= MAX_COORDINATE - CHUNK_SIZE
-    || ancla.y < -MAX_COORDINATE + CHUNK_SIZE || ancla.y >= MAX_COORDINATE - CHUNK_SIZE;
-  let cabe: ReturnType<typeof areasPosibles> | undefined;
+  const terreno = terrenoParaPlanta(mundo, ancla, sitio);
+  const plantaNueva = [ancla];
+  const plantas = new Map<string, Point[] | false>();
   const firmas = new Set(mundo.blueprints.map(firmaPlanoObra));
+  const impermeabilidad = muestra.sellado / (1 - formaDeCodigo(muestra.forma).hueco);
+  let cuerpos = 0, descanso = 0, sed = 0, hambre = 0;
+  for (const vecino of vecinos(mundo, ancla, CONSTRUCTION_RADIUS, p => !!p.cuerpo && distance(ancla, p) <= CONSTRUCTION_RADIUS)) {
+    const tejido = vecino.cuerpo!.tejido;
+    if (!c.materia.propio(tejido)) continue;
+    const d = distance(ancla, vecino);
+    const peso = masaLote(c, tejido) / MASA_ADULTA_HUMANA / (1 + (d / CONSTRUCTION_RADIUS) ** 2);
+    cuerpos += peso;
+    descanso += peso * vecino.fatigue;
+    sed += peso * vecino.thirst;
+    hambre += peso * vecino.hunger;
+  }
+  if (!(cuerpos > 0)) return [];
   const valorar = (plano: Readonly<PlanoObra>) => {
     const forma = formaDeCodigo(plano.forma);
-    const huecoAnterior = formaDeCodigo(muestra.forma).hueco;
-    const sellado = huecoAnterior < 1 ? clamp(muestra.sellado / (1 - huecoAnterior) * (1 - forma.hueco)) : 0;
-    const s = prestacionesDePiezas([{ ...muestra, forma: plano.forma, sellado }], 1);
-    const valor = calidadCobijo(s) * persona.fatigue + clamp(s.volumen * DENSIDAD_AGUA_KG_M3) * persona.thirst
-      + clamp(s.volumen * DENSIDAD_GRANO_KG_M3) * persona.hunger;
-    return valor * plano.area;
+    const masa = masaPiezaDeObra(forma);
+    const s = prestacionesDePiezas([{ ...muestra, masa, forma: plano.forma,
+      sellado: impermeabilidad * (1 - forma.hueco) }], 1);
+    // Cada celda admite el descanso de un cuerpo adulto. Las reservas comparten la demanda del vecindario.
+    const capacidad = (volumen: number, densidad: number, bocado: number) =>
+      clamp(volumen * densidad * plano.area / (cuerpos * bocado * TRANSITO_TICKS));
+    const abrigo = calidadCobijo(s) * descanso * clamp(plano.area * s.cobertura / cuerpos);
+    const almacen = capacidad(s.volumen, DENSIDAD_AGUA_KG_M3, SORBO_KG) * sed
+      + capacidad(s.volumenSeco, DENSIDAD_GRANO_KG_M3, BOCADO_KG) * hambre;
+    // Colocar todas las piezas cuesta trabajo. El ensayo es la escala del desembolso que compara el inventor.
+    const coste = Math.ceil(masa * COLOCACION_J_POR_KG) * plano.area;
+    return { abrigo, almacen, coste, divisor: 1 + coste / costeEnsayoObraJ() };
   };
   const candidatos: InventionCandidate[] = [];
   for (const padre of conocidos) {
@@ -916,20 +918,40 @@ function candidatosObra(c: CtxLeyMateria, persona: Person): InventionCandidate[]
     const f = formaDeCodigo(plano.forma);
     const variaciones: PlanoObra[] = [
       { ...plano, area: plano.area + 1, compacto: !plano.compacto },
+      { ...plano, area: plano.area - 1 },
+      { ...plano, compacto: !plano.compacto },
       { ...plano, forma: codigoForma({ ...f, hueco: (1 + f.hueco) / 2 }) },
-      { ...plano, forma: codigoForma({ ...f, grueso: f.grueso * 2, hueco: f.hueco / 2 }) },
+      { ...plano, forma: codigoForma({ ...f, hueco: f.hueco / 2 }) },
+      { ...plano, forma: codigoForma({ ...f, grueso: f.grueso * 2 }) },
+      { ...plano, forma: codigoForma({ ...f, grueso: f.grueso / 2 }) },
       { ...plano, forma: muestra.forma },
     ];
-    const valorPadre = valorar(plano);
+    const evaluar = (p: Readonly<PlanoObra>, balance: ReturnType<typeof valorar>): number => {
+      const firma = `${p.area}/${Number(p.compacto)}`;
+      if (!plantas.has(firma)) {
+        // Una reducción se ensaya como planta nueva, desde el ancla de la existente.
+        const inicio = p.area < terreno.cells.length ? plantaNueva : terreno.cells;
+        plantas.set(firma, inicio.every(terreno.libre) && growPolyomino(inicio.slice(), p.area, p.compacto, terreno.libre, ancla));
+      }
+      const planta = plantas.get(firma);
+      if (!planta) return 0;
+      // El borde expuesto por celda aumenta la pérdida térmica. Se compara la geometría que cabe aquí.
+      const expuesto = polyominoGeometry(planta).perimeter / (4 * p.area);
+      return (balance.almacen + balance.abrigo / (1 + expuesto)) / balance.divisor;
+    };
+    const anterior = valorar(plano);
+    const valorPadre = evaluar(plano, anterior);
     for (const variacion of variaciones) {
+      if (variacion.area < 1) continue;
       const firma = `${variacion.area}/${Number(variacion.compacto)}/${variacion.forma}`;
-      if (firmas.has(firma) || (borde && !fittingMaterial(mundo, ancla, variacion, sitio))) continue;
-      const value = valorar(variacion);
-      if (value <= valorPadre || (!borde && !(cabe ??= areasPosibles(mundo, ancla, sitio))(variacion.area))) continue;
+      if (firmas.has(firma)) continue;
+      const balance = valorar(variacion);
+      if ((balance.abrigo + balance.almacen) / balance.divisor <= valorPadre) continue;
+      const value = evaluar(variacion, balance);
+      if (value <= valorPadre) continue;
       firmas.add(firma);
-      const masa = muestra.masa * variacion.area;
       candidatos.push({ components: [], parents: [padre.id], planoMaterial: variacion,
-        value, efficiency: value / (masa * COLOCACION_J_POR_KG), novelty: 1 - valorPadre / value });
+        value, efficiency: value * balance.divisor / balance.coste, novelty: 1 - valorPadre / value });
     }
   }
   return paretoCandidates(candidatos).sort((a, b) => b.efficiency - a.efficiency || b.value - a.value || b.novelty - a.novelty);
@@ -978,8 +1000,13 @@ export function inventionOpportunity(world: World, person: Person): { score: num
     const c = ctxMateriaDe(world), ticks = Math.max(0, RESEARCH_WORK - (person.action === 'invent' ? person.work : 0));
     if (reservaJ(c, person.cuerpo) < costeEnsayoObraJ() + ticks * TRABAJO_J_TICK + basalJ(c, person.cuerpo, ticks)) return;
     const [plan] = candidatosObra(c, person);
-    if (plan) return { score: plan.value * plan.novelty * person.curiosity, target: { x: person.x, y: person.y },
-      reason: 'Una pieza real sugiere otra forma, volumen o reparto de la planta.' };
+    if (plan) {
+      const ganancia = plan.value * plan.novelty;
+      const tiempo = RESEARCH_WORK / TICKS_PER_DAY;
+      return { score: ganancia / (ganancia + tiempo) * (1 + person.curiosity) / 2,
+        target: { x: person.x, y: person.y },
+        reason: 'Una pieza real sugiere cómo cubrir mejor las necesidades de quienes viven cerca.' };
+    }
     return;
   }
   if (!world.noveltyEnabled || world.blueprints.length >= blueprintCap(world) || person.materials.wood < 1 || expertise(person) < 0.2
@@ -1179,12 +1206,13 @@ function contribuirObraMaterial(c: CtxLeyMateria, persona: Person, s: StructureV
     const carga = cargaDePieza(c, persona, reparar);
     const vistaCarga = carga === undefined ? undefined : c.materia.vista(carga);
     const area = reparar ? AREA_OBRA_M2 - (p.area ?? 0) : forma.largo * forma.ancho;
+    const masa = reparar ? MASA_PIEZA_KG_M2 * area : masaPiezaDeObra(forma);
     const cantera = carga === undefined ? canteraCercana(c, p) : undefined;
     const origen = cantera?.celda ?? celda;
     // Arrastrar la roca hasta la obra cuesta C_MOVER·masa·distancia: sin con qué pagarlo no se arranca nada.
-    const acarreoJ = cantera ? Math.ceil(C_MOVER * MASA_PIEZA_KG_M2 * area * cantera.d) : 0;
+    const acarreoJ = cantera ? Math.ceil(C_MOVER * masa * cantera.d) : 0;
     if (acarreoJ > 0 && reservaJ(c, cuerpo) < 4 * acarreoJ) return false;
-    const lote = carga === undefined ? rocaDe(c, origen, MASA_PIEZA_KG_M2 * area) : carga;
+    const lote = carga === undefined ? rocaDe(c, origen, masa) : carga;
     if (lote < 0) return false;
     if (acarreoJ > 0) pagar(c, cuerpo, acarreoJ);
     const pieza = carga !== undefined || origen !== celda
@@ -1568,7 +1596,7 @@ export function comidaEnObra(c: CtxLeyMateria, cuerpo: NonNullable<Person['cuerp
   for (const s of obraCercana(c.mundo, punto, RADIO_DEPOSITO.comida)) {
     if (celdaDestino !== undefined && c.terreno.chunkDe(celdaObra(c, s)) !== c.terreno.chunkDe(celdaDestino)) continue;
     const lote = loteDepositoObra(c, s, 'comida');
-    if (lote >= 0 && prestacionesObra(c, s).volumen > 0) energia += evaluar(lote, kg);
+    if (lote >= 0 && prestacionesObra(c, s).volumenSeco > 0) energia += evaluar(lote, kg);
   }
   return energia;
 }
@@ -1663,7 +1691,9 @@ export function consumirDepositoObra(c: CtxLeyMateria, quien: Person, tipo: Depo
   if (!Number.isFinite(kg) || kg <= 0 || !cuerpo) return 0;
   let tomado = 0;
   for (const s of obraCercana(c.mundo, quien, tipo === 'agua' ? 0.5 : 1.5)) {
-    if (!puedeTrabajarEn(c, quien, celdaObra(c, s)) || prestacionesObra(c, s).volumen <= 0) continue;
+    if (!puedeTrabajarEn(c, quien, celdaObra(c, s))) continue;
+    const servicio = prestacionesObra(c, s);
+    if ((tipo === 'agua' ? servicio.volumen : servicio.volumenSeco) <= 0) continue;
     const lote = loteDepositoObra(c, s, tipo);
     if (lote < 0) continue;
     const resta = kg - tomado;
@@ -1694,19 +1724,50 @@ export function guardarEnObra(c: CtxLeyMateria, quien: Person, tipo: DepositoObr
   return guardado;
 }
 
-/** Asienta una piedra labrada de la carga en la celda por la que pasa la persona. */
-export function empedrar(c: CtxLeyMateria, quien: Person, tile: Tile): boolean {
-  const celda = celdaObra(c, tile), cuerpo = quien.cuerpo, carga = quien.carga;
-  if (!cuerpo || !carga || !puedeTrabajarEn(c, quien, celda) || distance(quien, tile) > 0.5
-    || tile.terrain === 'water' || tile.terrain === 'shelter' || obraCercana(c.mundo, tile, 0.5).length
-    || calidadEmpedrado(c, tile) >= 1) return false;
-  const i = carga.findIndex(lote => c.materia.propio(lote) && esPiedraDeObra(c, c.materia.vista(lote)));
-  if (i < 0) return false;
-  const lote = carga[i]!;
-  const coste = Math.ceil(cargaKg(c, [lote]) * COLOCACION_J_POR_KG);
+/** Conserva una ración de forrajeo en la carga y descarga el excedente comestible. */
+export function guardarExcedenteDePaso(c: CtxLeyMateria, quien: Person): void {
+  if (quien.hunger >= 0.5 || !quien.carga?.length || !c.mundo.structures.length) return;
+  const lotes = quien.carga.map(lote => ({ lote, kg: masaComestibleObra(c, lote) })).filter(l => l.kg > 0);
+  let excedente = lotes.reduce((total, l) => total + l.kg, 0) - FORRAJEO_KG;
+  for (const { lote, kg } of lotes) {
+    if (excedente <= 0) return;
+    excedente -= guardarEnObra(c, quien, 'comida', lote, Math.min(kg, excedente));
+  }
+}
+
+const FORMA_GRAVA_ASENTADA = codigoForma({ largo: 1, ancho: 1, grueso: 0.01, hueco: 0, filo: 0 });
+export const HUELLA_POR_PISADA = 0.025;
+
+/** Al pasar se usa la grava de la propia tesela. Las huellas estiman cuántas veces se amortiza el trabajo. */
+export function empedrar(c: CtxLeyMateria, quien: Person, tile: Tile, dePaso = false): boolean {
+  const celda = celdaObra(c, tile), cuerpo = quien.cuerpo;
+  if (!cuerpo || !puedeTrabajarEn(c, quien, celda) || distance(quien, tile) > 0.5
+    || tile.terrain === 'water' || tile.terrain === 'shelter') return false;
+  const traffic = tile.traffic ?? 0;
+  const ahorroPorCalidad = dePaso ? traffic / HUELLA_POR_PISADA * C_MOVER * masaDe(c, cuerpo) * 0.15 : Infinity;
+  const margen = dePaso ? Math.max(0, (0.55 - traffic * 0.45) / 0.15) : 1;
+  const masaLocal = Math.min(tile.stone ?? 0, MASA_PIEZA_KG_M2 * AREA_OBRA_M2);
+  const costePorKg = dePaso ? COLOCACION_J_POR_KG + C_MOVER : COLOCACION_J_POR_KG;
+  if (dePaso && (!(masaLocal > 0) || ahorroPorCalidad * Math.min(margen, 1) < costePorKg * MASA_PORTANTE_KG_M2)) return false;
+  const carga = quien.carga ?? [];
+  const i = dePaso ? -1 : carga.findIndex(l => c.materia.propio(l) && esPiedraDeObra(c, c.materia.vista(l)));
+  if (!dePaso && i < 0) return false;
+  const calidad = calidadEmpedrado(c, tile);
+  if (calidad >= Math.min(1, margen) || obraCercana(c.mundo, tile, 0.5).length) return false;
+  if (dePaso) {
+    const silice = c.quimica.sustancia(sustanciasDe(c).SiO2);
+    const aporte = Math.min(1, masaLocal / MASA_PORTANTE_KG_M2) * silice.prop.dureza;
+    if (Math.min(aporte, 1 - calidad, margen - calidad) * ahorroPorCalidad <= Math.ceil(masaLocal * costePorKg)) return false;
+    if (!puedePagarAlgo(c, cuerpo)) return false;
+  }
+  const lote = dePaso ? rocaDe(c, celda, masaLocal) : carga[i]!;
+  if (lote < 0) return false;
+  const vista = c.materia.vista(lote);
+  const coste = Math.ceil(vista.masa * costePorKg);
+  // Si el cuerpo se queda sin reserva durante el trabajo, la grava extraída queda suelta en la celda.
   if (pagar(c, cuerpo, coste) < coste) return false;
-  trasladarLoteObra(c, lote, Rol.Pieza, celda, c.materia.vista(lote).forma);
-  carga.splice(i, 1);
+  trasladarLoteObra(c, lote, Rol.Pieza, celda, dePaso ? FORMA_GRAVA_ASENTADA : vista.forma);
+  if (i >= 0) carga.splice(i, 1);
   registrarEmpedrado(c, celda);
   c.propio.marcar(c.terreno.chunkDe(celda), true);
   return true;

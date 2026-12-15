@@ -382,19 +382,24 @@ export class Piscina<Datos = unknown> {
     }
   }
 
-  ejecutar(fase: number): void {
+  /** El trabajo adicional del coordinador corre en la misma fase y queda cubierto por su barrera. */
+  ejecutar(fase: number, trabajoLocal?: () => void): void {
     if (this.#fallo) throw this.#fallo;
     if (this.#cerrada) throw new Error('Piscina cerrada.');
     if (this.#ejecutando) throw new Error('La piscina no admite fases superpuestas.');
     if (!Number.isInteger(fase) || fase !== (fase | 0)) throw new RangeError('La fase debe ser un entero de 32 bits.');
     this.#ejecutando = true;
     this.#fases++;
+    const local = trabajoLocal ? (tramo: number) => {
+      this.#local(tramo);
+      ejecutarSincrono(trabajoLocal, tramo);
+    } : this.#local;
     try {
       if (this.#equipo) {
-        this.#equipo.ejecutar(fase, this.#local);
+        this.#equipo.ejecutar(fase, local);
       } else {
         const inicio = performance.now();
-        this.#local(fase);
+        local(fase);
         this.#tiempoLocalMs = performance.now() - inicio;
       }
     } catch (error) {

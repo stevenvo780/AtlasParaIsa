@@ -300,10 +300,11 @@ export class SnapshotParts {
 
   /** Only one page's tuples and JSON string exist at once (certified clean pages materialize neither).
    * The caller owns the same transaction as journal writes and checkpoint rotation. With a reuse ticket
-   * from Store (intact DB stamp vs its last COMMIT, no SQL triggers, no deep validation), pages proved
+   * from Store (intact DB stamp vs its last COMMIT, no SQL triggers), pages proved
    * untouched since that COMMIT keep their confirmed digest/bytes without re-encode, re-hash or SQL body
    * comparison; every other page —and every page without a ticket— takes the full historical path, and
-   * the returned body/digest/bytes are byte-identical either way. */
+   * the returned body/digest/bytes are byte-identical either way. La revisión completa del mundo
+   * (`assertWorld`) no es parte de esta prueba ni se salta con ella: la decide y la ejecuta el Store. */
   write(prepared: PreparedSnapshot, reuse?: SnapshotReuseTicket): WrittenSnapshot {
     this.requireTransaction();
     assertSnapshotPartsSchema(this.db);
@@ -812,6 +813,17 @@ export class SnapshotParts {
     }
   }
 
+  /** Borra exactamente las partes que no están en `retained`, una a una por clave primaria.
+   * El `DELETE ... WHERE digest NOT IN (SELECT value FROM json_each(?))` histórico obligaba a
+   * SQLite a recorrer la tabla entera —cuerpos que suman cientos de MiB— en cada guardado,
+   * también cuando no había ninguna huérfana. Leer solo la columna `digest` (índice PK) y
+   * borrar por PK toca únicamente las filas que desaparecen; el conjunto borrado es idéntico. */
+  private deleteOrphanParts(retained: ReadonlySet<string>): void {
+    const borrar = this.db.prepare('DELETE FROM main.snapshot_parts WHERE digest=?');
+    for (const row of this.db.prepare('SELECT digest FROM main.snapshot_parts').all() as { digest: string }[])
+      if (!retained.has(row.digest)) borrar.run(row.digest);
+  }
+
   /** Recogida sin re-hashear cuerpos: solo con el vale del Store (sello completo intacto desde su
    * último COMMIT y sin triggers, recotejado aquí dentro de la transacción) y cuando cada slot es un
    * cuerpo ya probado por `collect` y confirmado, o el que `write` acaba de construir en esta misma
@@ -834,7 +846,7 @@ export class SnapshotParts {
     }
     for (const digest of this.references.keys()) if (!bodies.has(digest)) this.references.delete(digest);
     this.pendingSlots = bodies;
-    this.db.prepare('DELETE FROM main.snapshot_parts WHERE digest NOT IN (SELECT value FROM json_each(?))').run(JSON.stringify([...retained]));
+    this.deleteOrphanParts(retained);
     return true;
   }
 
@@ -884,7 +896,7 @@ export class SnapshotParts {
     this.pendingSlots = bodies;
     // Only the current reference set crosses the JS boundary; never materialize
     // the whole historical archive or mutate a table under a live SELECT cursor.
-    this.db.prepare('DELETE FROM main.snapshot_parts WHERE digest NOT IN (SELECT value FROM json_each(?))').run(JSON.stringify([...retained]));
+    this.deleteOrphanParts(retained);
   }
 }
 

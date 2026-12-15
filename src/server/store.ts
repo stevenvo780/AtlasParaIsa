@@ -813,7 +813,12 @@ export class Store {
       throw error;
     }
     for (const row of objects) if (!retained.has(row.key)) this.db.prepare('DELETE FROM main.metadata WHERE key=?').run(row.key);
-    this.db.prepare('DELETE FROM main.snapshot_parts WHERE digest NOT IN (SELECT value FROM json_each(?))').run(JSON.stringify([...pages]));
+    // Borrar solo las huérfanas por clave primaria: el `DELETE ... NOT IN (json_each)`
+    // histórico escaneaba la tabla entera (cuerpos de cientos de MiB) en cada guardado
+    // aunque no hubiera ninguna huérfana. El conjunto borrado es idéntico.
+    const borrarParte = this.db.prepare('DELETE FROM main.snapshot_parts WHERE digest=?');
+    for (const row of this.db.prepare('SELECT digest FROM main.snapshot_parts').all() as { digest: string }[])
+      if (!pages.has(row.digest)) borrarParte.run(row.digest);
   }
   private replayFloor(atTick: number): number | null {
     let floor = atTick;
@@ -2362,9 +2367,18 @@ export class Store {
       && sameChronicleStamp(this.snapshotPagesStamp, chronicleStamp)
       ? { dataVersion: chronicleStamp.dataVersion, schemaCookie: chronicleStamp.schemaCookie, tempSchemaCookie: chronicleStamp.tempSchemaCookie }
       : undefined;
-    // Las páginas limpias exigen además que no toque la revisión completa; la recogida de partes
-    // huérfanas solo necesita el sello (y, como aquellas, que no haya triggers: se retira al usarlo).
-    const pageReuseTicket: SnapshotReuseTicket | undefined = !deepValidation ? stampTicket : undefined;
+    // Vale de páginas limpias también en el guardado COMPLETO: esa ruta es profunda
+    // siempre (`deepValidation` forzado arriba), así que exigir «no profundo» la dejaba
+    // sin reutilización posible y cada guardado vivo recodificaba, re-hasheaba y
+    // comparaba en SQL las ~77 páginas de teselas (48 MB a día 89). La reutilización
+    // no salta ninguna revisión: `assertWorld` sigue recorriendo cada tesela en cada
+    // guardado completo, y `SnapshotParts.reusablePages` prueba dentro de esta misma
+    // transacción identidad de objetos, revisión lógica por tesela, sello paralelo,
+    // sello de base y presencia durable de cada página reutilizada; la lectura
+    // (`pageBody`) sigue verificando su SHA-256 al cargar. La ruta clásica `save()`
+    // conserva su contrato v18: su guardado profundo (1 de cada 10) recodifica todo
+    // y reconstruye el directorio. Sin vale intacto, el camino histórico completo.
+    const pageReuseTicket: SnapshotReuseTicket | undefined = !deepValidation || complete ? stampTicket : undefined;
     const replayEnabled = !complete && paramsOf(world).persistencia.paginasSucias;
     // A replay reads archives at the checkpoint's horizon, not merely at its
     // head. Bound pruning by every retained anchor, even after flag rollback.

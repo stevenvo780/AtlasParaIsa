@@ -32,6 +32,17 @@ export interface PreparedMatterParts {
 }
 type PartePreparada = Referencia & { readonly body: Uint8Array };
 const preparados = new WeakMap<PreparedMatterParts, readonly PartePreparada[]>();
+/** Caché de tramos del último `prepare` en este proceso, indexada por el SHA-256 del tramo
+ * CRUDO: un tramo byte a byte idéntico al de la preparación anterior reutiliza su cuerpo
+ * almacenado (comprimido o copia) y su digesto, sin repetir Zstd, SHA del cuerpo almacenado
+ * ni la copia del tramo. La validación estructural y de balance del checkpoint
+ * (`codificarCheckpointEnTramos`) se ejecuta entera en cada preparación, y `write` sigue
+ * cotejando en SQLite cada parte retenida: la caché solo ahorra trabajo de codificación,
+ * nunca una comprobación. Retiene como mucho un checkpoint de cuerpos almacenados y un
+ * tope de bytes, para no sumar memoria residente sin cota en el servidor vivo. */
+const RETENCION_TRAMOS_MAX_BYTES = 64 * 1024 * 1024;
+let tramosPrevios = new Map<string, PartePreparada>();
+const tramoStats = { hits: 0, misses: 0 };
 
 function error(message: string): never { throw new SnapshotPhysicalError(message); }
 
@@ -99,6 +110,11 @@ export class SnapshotMatterParts {
     ) STRICT`);
   }
 
+  /** Contadores acumulados de diagnóstico de la caché de tramos (ver `prepare`). */
+  static tramoReuseStats(): { hits: number; misses: number } {
+    return { ...tramoStats };
+  }
+
   /** La agenda conserva el SHA-256 del VMAT, incluido su CRC32. El vale posee sus bytes hasta write(). */
   static prepare(checkpoint: MateriaCheckpoint, maximo = MAX_SNAPSHOT_MATTER_PART_BYTES): PreparedMatterParts {
     if (!Number.isSafeInteger(maximo) || maximo < 1 || maximo > MAX_SNAPSHOT_MATTER_PART_BYTES)
@@ -106,16 +122,31 @@ export class SnapshotMatterParts {
     const { longitud, tramos } = codificarCheckpointEnTramos(checkpoint, maximo);
     const sha = createHash('sha256');
     const partes: PartePreparada[] = [];
+    const siguientes = new Map<string, PartePreparada>();
+    let siguientesBytes = 0;
     let bytesAlmacenados = HEADER_BYTES;
     for (const body of tramos) {
       sha.update(body);
-      const trama = body.byteLength >= MIN_BYTES_ZSTD ? zstdCompressSync(body, ZSTD_RAPIDO) : null;
-      const comprimida = trama !== null && trama.byteLength < body.byteLength;
-      // Buffer.slice() comparte memoria. La vista Uint8Array siempre hace una copia al cortar.
-      const almacenado = comprimida ? trama : new Uint8Array(body.buffer, body.byteOffset, body.byteLength).slice();
-      partes.push({ body: almacenado, bytes: body.byteLength, comprimida, digest: checksum(almacenado) });
-      bytesAlmacenados += ENTRY_BYTES + almacenado.byteLength;
+      const crudoDigest = checksum(body);
+      let parte = tramosPrevios.get(crudoDigest);
+      if (parte && parte.bytes === body.byteLength) {
+        tramoStats.hits++;
+      } else {
+        tramoStats.misses++;
+        const trama = body.byteLength >= MIN_BYTES_ZSTD ? zstdCompressSync(body, ZSTD_RAPIDO) : null;
+        const comprimida = trama !== null && trama.byteLength < body.byteLength;
+        // Buffer.slice() comparte memoria. La vista Uint8Array siempre hace una copia al cortar.
+        const almacenado = comprimida ? trama : new Uint8Array(body.buffer, body.byteOffset, body.byteLength).slice();
+        parte = { body: almacenado, bytes: body.byteLength, comprimida, digest: checksum(almacenado) };
+      }
+      partes.push(parte);
+      if (!siguientes.has(crudoDigest) && siguientesBytes + parte.body.byteLength <= RETENCION_TRAMOS_MAX_BYTES) {
+        siguientes.set(crudoDigest, parte);
+        siguientesBytes += parte.body.byteLength;
+      }
+      bytesAlmacenados += ENTRY_BYTES + parte.body.byteLength;
     }
+    tramosPrevios = siguientes;
     const preparado = Object.freeze({ [marcaPreparado]: true as const, digest: sha.digest('hex'), longitud, bytesAlmacenados });
     preparados.set(preparado, partes);
     return preparado;

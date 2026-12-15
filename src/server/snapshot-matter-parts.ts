@@ -115,10 +115,29 @@ export class SnapshotMatterParts {
     return { ...tramoStats };
   }
 
+  /** Vacía la caché de tramos: no retiene ningún cuerpo almacenado. La invoca
+   * `prepare` cuando una preparación aborta, para no conservar en memoria tramos
+   * de un checkpoint que nunca se completó; también queda expuesta para que un
+   * anfitrión la llame al cambiar de mundo o de época. */
+  static clearTramoCache(): void {
+    tramosPrevios = new Map();
+  }
+
   /** La agenda conserva el SHA-256 del VMAT, incluido su CRC32. El vale posee sus bytes hasta write(). */
   static prepare(checkpoint: MateriaCheckpoint, maximo = MAX_SNAPSHOT_MATTER_PART_BYTES): PreparedMatterParts {
     if (!Number.isSafeInteger(maximo) || maximo < 1 || maximo > MAX_SNAPSHOT_MATTER_PART_BYTES)
       throw new RangeError('Límite de bytes por parte de materia inválido.');
+    try {
+      return SnapshotMatterParts.prepararTramos(checkpoint, maximo);
+    } catch (error) {
+      // Una preparación abortada no deja tramos retenidos: ni los del checkpoint
+      // fallido ni los de la preparación anterior quedan huérfanos en memoria.
+      SnapshotMatterParts.clearTramoCache();
+      throw error;
+    }
+  }
+
+  private static prepararTramos(checkpoint: MateriaCheckpoint, maximo: number): PreparedMatterParts {
     const { longitud, tramos } = codificarCheckpointEnTramos(checkpoint, maximo);
     const sha = createHash('sha256');
     const partes: PartePreparada[] = [];

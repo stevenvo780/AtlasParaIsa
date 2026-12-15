@@ -304,7 +304,10 @@ export class SnapshotParts {
    * untouched since that COMMIT keep their confirmed digest/bytes without re-encode, re-hash or SQL body
    * comparison; every other page —and every page without a ticket— takes the full historical path, and
    * the returned body/digest/bytes are byte-identical either way. La revisión completa del mundo
-   * (`assertWorld`) no es parte de esta prueba ni se salta con ella: la decide y la ejecuta el Store. */
+   * (`assertWorld`) no es parte de esta prueba ni se salta con ella: la decide y la ejecuta el Store.
+   * Sin token residente (`ResidentTopologyOwner`) no hay certificación posible y ninguna página
+   * se reutiliza: es el caso de las teselas planas que `materializarCorteTransferido` construye
+   * para el persistidor en hilo, donde este vale no aporta ganancia. */
   write(prepared: PreparedSnapshot, reuse?: SnapshotReuseTicket): WrittenSnapshot {
     this.requireTransaction();
     assertSnapshotPartsSchema(this.db);
@@ -814,10 +817,11 @@ export class SnapshotParts {
   }
 
   /** Borra exactamente las partes que no están en `retained`, una a una por clave primaria.
-   * El `DELETE ... WHERE digest NOT IN (SELECT value FROM json_each(?))` histórico obligaba a
-   * SQLite a recorrer la tabla entera —cuerpos que suman cientos de MiB— en cada guardado,
-   * también cuando no había ninguna huérfana. Leer solo la columna `digest` (índice PK) y
-   * borrar por PK toca únicamente las filas que desaparecen; el conjunto borrado es idéntico. */
+   * El `DELETE ... WHERE digest NOT IN (SELECT value FROM json_each(?))` histórico evaluaba
+   * la anti-unión contra cada fila de la tabla en cada guardado, también cuando no había
+   * ninguna huérfana. Aquí `SELECT digest` se sirve del índice de la clave primaria sin
+   * materializar los cuerpos (índice cubriente para esa columna) y cada `DELETE` por PK
+   * toca únicamente la fila que desaparece; el conjunto borrado es idéntico. */
   private deleteOrphanParts(retained: ReadonlySet<string>): void {
     const borrar = this.db.prepare('DELETE FROM main.snapshot_parts WHERE digest=?');
     for (const row of this.db.prepare('SELECT digest FROM main.snapshot_parts').all() as { digest: string }[])

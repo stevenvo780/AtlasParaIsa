@@ -498,24 +498,34 @@ const RACION_TRUEQUE_COMIDA_KG = 1.0;
 const TOPE_COMIDA_ENTERA_KG = 2.5;
 const EPS_UNIDAD = 1e-4;
 const UMBRAL_EXCEDENTE_MATERIAL = 1.0 - EPS_UNIDAD;
+const UMBRAL_FALTA_MATERIAL = 0.5 - EPS_UNIDAD;
 const MEDIA_UNIDAD_MATERIAL_KG = 0.5 * KG_POR_UNIDAD_MATERIAL;
-const UMBRAL_UNIDAD_ENTERA_KG = 1.5 * KG_POR_UNIDAD_MATERIAL - EPS_UNIDAD * KG_POR_UNIDAD_MATERIAL;
+const UMBRAL_UNIDAD_ENTERA_KG = 1.5 * KG_POR_UNIDAD_MATERIAL;
 const PORCION_PREFERIDA_COMIDA_KG = 0.2;
 
 /** Alimento portátil seguro para trueque: sin forma (`forma === 0`), sin madera ni piedra mezclada, con materia
  * digerible real (al menos 15 % de su masa, lo que admite tanto alimento seco como carne/fruta fresca con agua tisular,
- * y excluye agua pura o trazas). */
-function esAlimentoDeTrueque(c: CtxLeyMateria, lote: LoteRef, v: VistaLote): boolean {
-  if (v.forma !== 0 || !(v.masa > 0)) return false;
+ * y excluye agua pura o trazas). Devuelve además si es entregable sin separar especies sin coste (mono-especie o compuesto ≤ 2,5 kg). */
+function clasificarAlimentoDeTrueque(c: CtxLeyMateria, lote: LoteRef, v: VistaLote): { esAlimento: boolean; entregable: boolean } {
+  if (v.forma !== 0 || !(v.masa > 0)) return { esAlimento: false, entregable: false };
   const S = sustanciasDe(c), ids = especiesDe(c, lote);
   let masaDigerible = 0;
   for (const id of ids) {
-    if (id === S.madera || id === S.SiO2 || id === S.CaCO3 || id === S.Fe2O3) return false;
+    if (id === S.madera || id === S.SiO2 || id === S.CaCO3 || id === S.Fe2O3) return { esAlimento: false, entregable: false };
     if (especieDigerible(c, id)) {
       masaDigerible += c.materia.cuantos(lote, id) * c.quimica.sustancia(id).masa * MG_A_KG;
     }
   }
-  return masaDigerible > 0 && masaDigerible >= v.masa * FRACCION_DIGERIBLE_MIN;
+  const esAlimento = masaDigerible > 0 && masaDigerible >= v.masa * FRACCION_DIGERIBLE_MIN;
+  return { esAlimento, entregable: esAlimento && (ids.length <= 1 || v.masa <= TOPE_COMIDA_ENTERA_KG) };
+}
+
+/** Defensa adicional: si tras un traslado parcial un lote marcado como carne dejara de ser alimento, retira la marca. */
+export function depurarMarcaCarne(c: CtxLeyMateria, person: Person, lote: LoteRef): void {
+  if (!esCarneACuestas(person, lote)) return;
+  if (!c.materia.propio(lote)) { desmarcarCarne(person, lote); return; }
+  const v = c.materia.vista(lote);
+  if (!clasificarAlimentoDeTrueque(c, lote, v).esAlimento) desmarcarCarne(person, lote);
 }
 
 function especieComidaPrincipal(c: CtxLeyMateria, lote: LoteRef, ids: Iterable<number>): number {
@@ -552,10 +562,15 @@ export function inventarioTrueque(c: CtxLeyMateria, person: Person): InventarioT
       else if (v.principal === S.SiO2 || v.principal === S.CaCO3 || v.principal === S.Fe2O3) { inv.lotes.stone.push(lote); inv.piedra += v.masa / KG_POR_UNIDAD_MATERIAL; }
       continue;
     }
-    if (v.forma === 0 && esAlimentoDeTrueque(c, lote, v)) {
-      inv.lotes.food.push(lote);
-      inv.comidaKg += v.masa;
-      (masasComida ??= new Map()).set(lote, v.masa);
+    if (v.forma === 0) {
+      const alim = clasificarAlimentoDeTrueque(c, lote, v);
+      if (alim.esAlimento) {
+        inv.comidaKg += v.masa;
+        if (alim.entregable) {
+          inv.lotes.food.push(lote);
+          (masasComida ??= new Map()).set(lote, v.masa);
+        }
+      }
     }
   }
   if (inv.lotes.food.length > 1 && masasComida) {
@@ -583,8 +598,8 @@ function mismoDuenoConCarga(c: CtxLeyMateria, a: Person, b: Person): boolean {
 
 const sobraMaderaInv = (i: InventarioTrueque) => (i.madera >= UMBRAL_EXCEDENTE_MATERIAL || i.lotes.wood.length >= 2) && i.lotes.wood.length > 0;
 const sobraPiedraInv = (i: InventarioTrueque) => (i.piedra >= UMBRAL_EXCEDENTE_MATERIAL || i.lotes.stone.length >= 2) && i.lotes.stone.length > 0;
-const faltaMaderaInv = (i: InventarioTrueque) => i.madera < 0.5 && (i.piedra >= UMBRAL_EXCEDENTE_MATERIAL || i.lotes.wood.length === 0);
-const faltaPiedraInv = (i: InventarioTrueque) => i.piedra < 0.5 && (i.madera >= UMBRAL_EXCEDENTE_MATERIAL || i.lotes.stone.length === 0);
+const faltaMaderaInv = (i: InventarioTrueque) => i.madera < UMBRAL_FALTA_MATERIAL && (i.piedra >= UMBRAL_EXCEDENTE_MATERIAL || i.lotes.wood.length === 0);
+const faltaPiedraInv = (i: InventarioTrueque) => i.piedra < UMBRAL_FALTA_MATERIAL && (i.madera >= UMBRAL_EXCEDENTE_MATERIAL || i.lotes.stone.length === 0);
 const sobraComidaInv = (i: InventarioTrueque) => i.lotes.food.length > 0 && i.hambre < 0.45 && (i.comidaKg >= 0.4 || i.lotes.food.length >= 2);
 const necesitaComidaInv = (receptor: InventarioTrueque, dador: InventarioTrueque) =>
   dador.hambre < receptor.hambre
@@ -661,8 +676,9 @@ function litrosCondensados(c: CtxLeyMateria, ids: Iterable<number>, cuantosDe: (
 }
 
 /** Lo que `pierna` entrega: entero (`Parte.Todo`) para útiles, lotes pequeños de material (< 1 unidad) o lotes comestibles
- * enteros (compuestos ≤ 2,5 kg o mono-especie ≤ 1 kg); parcial (`Parte.Exacta`) de 0,5 unidad si el lote de material está en
- * [1; 1,5) unidades (anti-pingpong), de 1 unidad si ≥ 1,5 unidades, o de la ración de 1 kg en lotes comestibles grandes. Si es
+ * enteros (compuestos ≤ 2,5 kg o mono-especie ≤ 1 kg; nunca separa especies sin coste en un compuesto > 2,5 kg); parcial
+ * (`Parte.Exacta`) de 0,5 unidad si el lote de material está en [1; 1,5) unidades o si dar 1 unidad dejaría < 0,5 unidades
+ * (anti-pingpong), de 1 unidad si ≥ 1,5 unidades, o de la ración de 1 kg en lotes comestibles mono-especie > 1 kg. Si es
  * parcial, el volumen es EXACTO con la T real: `moverParte` reparte el calor ⌊calor·átomos movidos/átomos del lote⌋, así
  * que lo que sale y lo que queda tienen cada uno su T (y pueden cruzar el punto de ebullición de alguna especie). */
 export function medidaPierna(c: CtxLeyMateria, pierna: PiernaTrueque): MedidaPierna {
@@ -676,7 +692,13 @@ export function medidaPierna(c: CtxLeyMateria, pierna: PiernaTrueque): MedidaPie
   let objetivoKg = KG_POR_UNIDAD_MATERIAL;
   let esp = v.principal;
   if (pierna.tipo === 'food') {
-    if ((ids.length > 1 && v.masa <= TOPE_COMIDA_ENTERA_KG) || (ids.length <= 1 && v.masa <= RACION_TRUEQUE_COMIDA_KG)) {
+    if (ids.length > 1) {
+      // Un lote compuesto solo se transfiere entero (≤ 2,5 kg); nunca se extrae una especie sola gratis.
+      if (v.masa > TOPE_COMIDA_ENTERA_KG) return { entero: true, esp, cuantos: 0, kg: 0, litros: 0, liberaLitros: 0 };
+      const litros = volumenLote(c, pierna.lote);
+      return { entero: true, esp, cuantos: 0, kg: v.masa, litros, liberaLitros: litros };
+    }
+    if (v.masa <= RACION_TRUEQUE_COMIDA_KG) {
       const litros = volumenLote(c, pierna.lote);
       return { entero: true, esp, cuantos: 0, kg: v.masa, litros, liberaLitros: litros };
     }
@@ -694,7 +716,11 @@ export function medidaPierna(c: CtxLeyMateria, pierna: PiernaTrueque): MedidaPie
   const q = c.quimica.sustancia(esp), kgPorCuanto = q.masa * MG_A_KG;
   const disponibles = c.materia.cuantos(pierna.lote, esp);
   if (!(disponibles > 0) || !(kgPorCuanto > 0)) return { entero: true, esp, cuantos: 0, kg: 0, litros: 0, liberaLitros: 0 };
-  const cuantos = Math.min(disponibles, Math.max(1, Math.floor(objetivoKg / kgPorCuanto)));
+  let cuantos = Math.min(disponibles, Math.max(1, Math.floor(objetivoKg / kgPorCuanto)));
+  if ((pierna.tipo === 'wood' || pierna.tipo === 'stone') && objetivoKg === KG_POR_UNIDAD_MATERIAL
+    && v.masa - cuantos * kgPorCuanto < MEDIA_UNIDAD_MATERIAL_KG) {
+    cuantos = Math.min(disponibles, Math.max(1, Math.floor(MEDIA_UNIDAD_MATERIAL_KG / kgPorCuanto)));
+  }
   if (ids.length === 1 && cuantos >= disponibles) {
     const litros = volumenLote(c, pierna.lote);
     return { entero: true, esp, cuantos: 0, kg: v.masa, litros, liberaLitros: litros };
@@ -874,6 +900,8 @@ export function trocarMaterialMismoDueno(world: World, a: Person, b: Person): bo
       c.materia.liberar(h.pierna.lote);
       if (i >= 0) de.carga!.splice(i, 1);
       if (eraCarne) desmarcarCarne(de, h.pierna.lote);
+    } else if (eraCarne) {
+      depurarMarcaCarne(c, de, h.pierna.lote);
     }
   }
   if (ley(world, 'obra')) { vistaMateriales(c, a); vistaMateriales(c, b); }

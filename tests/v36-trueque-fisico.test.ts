@@ -304,6 +304,67 @@ test('V36 trueque h=1: wood ↔ stone con umbral calibrado (1.0 u cada uno) inte
   assert.equal(trocarMaterialMismoDueno(mundo, b, a), false);
 });
 
+test('V36 trueque h=1: carne compuesta > 2,5 kg (0,5 kg proteína + 2,6 kg agua) nunca separa especies gratis ni bloquea lotes menores', () => {
+  const { mundo, c, a, b } = parejaH1();
+  const S = sustanciasDe(c);
+  const carneGrande = anadirLote(c, a, [[S.proteina, 0.5], [S.H2O, 2.6]], 0, 480_000);
+  marcarCarne(a, carneGrande);
+  anadirLote(c, b, [[S.madera, 8.0]], 0, 300_000);
+  const prot0 = c.materia.cuantos(carneGrande, S.proteina);
+  const agua0 = c.materia.cuantos(carneGrande, S.H2O);
+
+  // Medida directa rechaza fraccionar un compuesto > 2,5 kg (cero deshidratación gratuita).
+  assert.equal(medidaPierna(c, { tipo: 'food', lote: carneGrande }).kg, 0);
+  const invSoloGrande = inventarioTrueque(c, a);
+  assert.ok(invSoloGrande.comidaKg > 3.0, 'cuenta comidaKg real en carga');
+  assert.equal(invSoloGrande.lotes.food.length, 0, 'el compuesto > 2,5 kg no entra en lotes.food');
+  assert.equal(hayTruequeMaterial(mundo, a, b), false);
+  assert.equal(trocarMaterialMismoDueno(mundo, a, b), false);
+  assert.equal(c.materia.cuantos(carneGrande, S.proteina), prot0);
+  assert.equal(c.materia.cuantos(carneGrande, S.H2O), agua0);
+  assert.equal(esCarneACuestas(a, carneGrande), true);
+
+  // Si A lleva además un lote menor entregable (<= 2,5 kg), el grande NO lo bloquea y queda intacto.
+  const carneChica = anadirLote(c, a, [[S.proteina, 0.3], [S.CH2, 0.2], [S.H2O, 0.3]], 0, 210_000);
+  marcarCarne(a, carneChica);
+  const antes = conservacion(c);
+  assert.equal(hayTruequeMaterial(mundo, a, b), true);
+  assert.equal(trocarMaterialMismoDueno(mundo, a, b), true);
+  assert.ok(b.carga!.includes(carneChica), 'se entregó el lote menor compuesto entero');
+  assert.equal(esCarneACuestas(b, carneChica), true);
+  assert.equal(esCarneACuestas(a, carneChica), false);
+  assert.equal(c.materia.cuantos(carneGrande, S.proteina), prot0, 'el compuesto > 2,5 kg permanece intacto');
+  assert.equal(c.materia.cuantos(carneGrande, S.H2O), agua0);
+  assert.deepEqual(conservacion(c).hallado, antes.hallado);
+  cuadra(c);
+});
+
+test('V36 trueque h=1: borde 1,4999 unidades de madera entrega media unidad y conserva >= 0,5 unidades sin ping-pong', () => {
+  const { mundo, c, a, b } = parejaH1();
+  const S = sustanciasDe(c);
+  const masaBorde = 1.4999 * KG_POR_UNIDAD_MATERIAL; // 7.4995 kg (< 7.5 kg)
+  const madA = anadirLote(c, a, [[S.madera, masaBorde]], 0, 320_000);
+  const pieB = anadirLote(c, b, [[S.SiO2, masaBorde]], 0, 320_000);
+  const mA = medidaPierna(c, { tipo: 'wood', lote: madA });
+  const mB = medidaPierna(c, { tipo: 'stone', lote: pieB });
+  assert.equal(mA.entero, false);
+  assert.ok(Math.abs(mA.kg - 0.5 * KG_POR_UNIDAD_MATERIAL) < 0.01, `mA.kg=${mA.kg}`);
+  assert.ok(Math.abs(mB.kg - 0.5 * KG_POR_UNIDAD_MATERIAL) < 0.01, `mB.kg=${mB.kg}`);
+
+  const antes = conservacion(c);
+  assert.equal(trocarMaterialMismoDueno(mundo, a, b), true);
+  assert.ok(a.materials.wood >= 0.5 && Math.abs(a.materials.wood - 0.9999) < 0.01, JSON.stringify(a.materials));
+  assert.ok(a.materials.stone >= 0.499 && Math.abs(a.materials.stone - 0.5) < 0.01, JSON.stringify(a.materials));
+  assert.ok(b.materials.stone >= 0.5 && Math.abs(b.materials.stone - 0.9999) < 0.01, JSON.stringify(b.materials));
+  assert.ok(b.materials.wood >= 0.499 && Math.abs(b.materials.wood - 0.5) < 0.01, JSON.stringify(b.materials));
+  assert.deepEqual(conservacion(c).hallado, antes.hallado);
+  cuadra(c);
+
+  mundo.tick += ENFRIAMIENTO_TRUEQUE + 2;
+  assert.equal(hayTruequeMaterial(mundo, a, b), false);
+  assert.equal(hayTruequeMaterial(mundo, b, a), false);
+});
+
 // ── 3. Entre dueños (h=2): alcance 2.5, food ↔ wood/stone/tool, cause, marca de carne y anti-pingpong ────────────────
 
 test('V36 trueque h=2: ALCANCE_TRUEQUE = 2.5, food ↔ wood con carne marcada a distancia 2.0, cause y anti-pingpong', async t => {
@@ -553,6 +614,57 @@ test('V36 trueque h=2 resiliencia: si A se sobrecarga antes de F6 tras rechazo d
   assert.equal(m.cuantos(suelto[0]!, S.CH2), g0);
   assert.equal(m.calor(suelto[0]!), cal0);
   assert.equal(corte.world.totals.trade ?? 0, 0);
+  assert.equal(decodificarEnVuelo(corte.materia!.enVuelo).length, 0);
+  comprobarSaldoH2(d);
+});
+
+test('V36 trueque h=2 resiliencia: si A muere en F5 tras ofrecer carne, B la recibe íntegra y el contravalor cae en la celda de A', async t => {
+  const { motor, d, localA, a, b, deA, deB, params } = await escenaH2(t, (c, pA, pB) => {
+    const S = sustanciasDe(c);
+    fijarHambreFisica(c, pA, 0.10);
+    fijarHambreFisica(c, pB, 0.50);
+    const carne = anadirLote(c, pA, [[S.proteina, 0.45], [S.CH2, 0.25], [S.H2O, 0.40]], 0, 460_000);
+    const madera = anadirLote(c, pB, [[S.madera, 8.0]], 0, 510_000);
+    return { deA: carne, deB: madera };
+  });
+
+  assert.ok(localA, 'A es local en dueño 0');
+  marcarCarne(localA, deA);
+  const traits = demographicTraits(localA.genome, params.cuerpo);
+  const edad = Math.ceil(traits.maximumAge * 3);
+  localA.bornAt = d.tick - edad;
+  localA.demography.age = edad;
+  localA.demography.health = 1e-12;
+
+  const c = ctxMateriaDe(d.mundo), m = c.materia, S = sustanciasDe(c);
+  const { suelo } = lotesDeCelda(c, c.terreno.celda(localA.x, localA.y), { suelo: -1, agua: -1, vida: -1, aire: -1 });
+  const p0 = m.cuantos(deA, S.proteina), g0 = m.cuantos(deA, S.CH2), w0 = m.cuantos(deA, S.H2O), calA0 = m.calor(deA);
+  const mad0 = m.cuantos(deB, S.madera), calB0 = m.calor(deB), sueloMad0 = m.cuantos(suelo, S.madera);
+  const garantiasSuelo: Float64Array[] = [];
+  const abonar = m.abonar.bind(m);
+  m.abonar = (lote, garantia, libro) => {
+    if (lote === suelo) garantiasSuelo.push(garantia.slice());
+    abonar(lote, garantia, libro);
+  };
+  const depositados0 = d.balanceBuzones()!.depositados;
+
+  motor.paso([]);
+  const corte = motor.instantanea();
+  assert.equal(corte.world.people.some(p => p.id === a.id), false, 'A murió en F5');
+  assert.ok(corte.world.events.some(e => e.kind === 'death' && e.actors.includes(a.id)));
+  const finalB = corte.world.people.find(p => p.id === b.id)!;
+  const carneB = finalB.carga!.find(l => m.cuantos(l, S.proteina) > 0)!;
+  assert.ok(carneB !== undefined, 'B recibió la carne ofrecida');
+  assert.equal(m.cuantos(carneB, S.proteina), p0);
+  assert.equal(m.cuantos(carneB, S.CH2), g0);
+  assert.equal(m.cuantos(carneB, S.H2O), w0);
+  assert.equal(m.calor(carneB), calA0);
+  assert.equal(corte.world.totals.trade, 1);
+  assert.equal(d.balanceBuzones()!.depositados - depositados0, 1);
+  const madEnviada = mad0 - m.cuantos(deB, S.madera);
+  assert.ok(madEnviada > 0);
+  assert.equal(m.cuantos(suelo, S.madera) - sueloMad0, madEnviada);
+  assert.deepEqual(garantiasSuelo, [Float64Array.of(S.madera, madEnviada, 0, calB0 - m.calor(deB))]);
   assert.equal(decodificarEnVuelo(corte.materia!.enVuelo).length, 0);
   comprobarSaldoH2(d);
 });

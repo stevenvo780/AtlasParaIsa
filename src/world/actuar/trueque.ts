@@ -9,9 +9,9 @@ import { type Aplicado, type CtxLey, type CtxLeyMateria, type Ley, refDeOrganism
 import { Clase, DATO_LIQUIDAR_TRUEQUE, REF_NULA, TipoIntento, genDe, refDe, slotDe, type Intento, type Ref, type Slot } from '../motor/contratos.js';
 import { cercanos } from '../motor/vecinos.js';
 import {
-  ENFRIAMIENTO_TRUEQUE, cabeDespuesDeIntercambio, contextoDeTrueque, desmarcarCarne, esCarneACuestas,
-  inventarioParaElegirTrueque, inventarioTrueque, marcarCarne, marcarTruequePendiente, medidaPierna,
-  medirCargaTrueque, truequePendiente, vistaMateriales,
+  ENFRIAMIENTO_TRUEQUE, cabeDespuesDeIntercambio, contextoDeTrueque, depurarMarcaCarne, desmarcarCarne,
+  esCarneACuestas, inventarioParaElegirTrueque, inventarioTrueque, marcarCarne, marcarTruequePendiente,
+  medidaPierna, medirCargaTrueque, truequePendiente, vistaMateriales,
   type CargaTrueque, type InventarioTrueque, type MedidaPierna, type PiernaTrueque, type TipoTrueque,
 } from './recursos.js';
 
@@ -85,10 +85,11 @@ function visibles(inv: InventarioTrueque): InventarioVisible {
 }
 
 const UMBRAL_EXCEDENTE_MATERIAL = 1.0 - 1e-4;
+const UMBRAL_FALTA_MATERIAL = 0.5 - 1e-4;
 const sobraMadera = (i: InventarioVisible) => (i.madera >= UMBRAL_EXCEDENTE_MATERIAL || i.maderas >= 2) && i.maderas > 0;
 const sobraPiedra = (i: InventarioVisible) => (i.piedra >= UMBRAL_EXCEDENTE_MATERIAL || i.piedras >= 2) && i.piedras > 0;
-const faltaMadera = (i: InventarioVisible) => i.madera < 0.5 && (i.piedra >= UMBRAL_EXCEDENTE_MATERIAL || i.maderas === 0);
-const faltaPiedra = (i: InventarioVisible) => i.piedra < 0.5 && (i.madera >= UMBRAL_EXCEDENTE_MATERIAL || i.piedras === 0);
+const faltaMadera = (i: InventarioVisible) => i.madera < UMBRAL_FALTA_MATERIAL && (i.piedra >= UMBRAL_EXCEDENTE_MATERIAL || i.maderas === 0);
+const faltaPiedra = (i: InventarioVisible) => i.piedra < UMBRAL_FALTA_MATERIAL && (i.madera >= UMBRAL_EXCEDENTE_MATERIAL || i.piedras === 0);
 const sobraComida = (i: InventarioVisible) => i.comidas > 0 && i.hambre < 0.45 && (i.comidaKg >= 0.4 || i.comidas >= 2);
 const necesitaComida = (receptor: InventarioVisible, dador: InventarioVisible) =>
   dador.hambre < receptor.hambre
@@ -213,7 +214,11 @@ function acreditar(c: CtxLeyMateria, p: Person, forma: number, materia: Float64A
 
 function liberarSiVacio(c: CtxLeyMateria, p: Person, lote: LoteRef): void {
   const i = p.carga?.indexOf(lote) ?? -1;
-  if (i < 0 || !c.materia.propio(lote) || c.materia.vista(lote).masa > 0 || c.materia.calor(lote) !== 0) return;
+  if (i < 0 || !c.materia.propio(lote)) { desmarcarCarne(p, lote); return; }
+  if (c.materia.vista(lote).masa > 0 || c.materia.calor(lote) !== 0) {
+    depurarMarcaCarne(c, p, lote);
+    return;
+  }
   c.materia.liberar(lote);
   p.carga!.splice(i, 1);
   desmarcarCarne(p, lote);

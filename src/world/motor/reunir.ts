@@ -13,6 +13,7 @@
  *  - Ids: los da el contador común (`Contadores`), y `reunir` deja en el mundo el siguiente de cada uno.
  */
 import type { Tile } from '../../shared/types.js';
+import { completarLegadoDePlanos } from '../lineage.js';
 import type { World } from '../mundo/tipos.js';
 import { boundParamsOf, setParams } from '../params.js';
 import { bindWorldContext, worldContext } from '../spatial.js';
@@ -23,14 +24,15 @@ import { technologyFunctionCount } from '../technology-catalogue.js';
 
 /** Campos que cada dueño acumula sobre la copia de la cabecera. */
 const ADITIVOS = ['totals', 'demographyDynamics', 'animalDynamics', 'inventionDynamics', 'technology', 'chemistry',
-  'settlementCount', 'discoveredChunks', 'birthCounter', 'animalCounter', 'blueprintCounter'] as const satisfies readonly (keyof World)[];
+  'settlementCount', 'discoveredChunks', 'birthCounter', 'animalCounter'] as const satisfies readonly (keyof World)[];
 /** Listas que todos los dueños reciben enteras y a las que cada uno puede añadir. */
 const UNIDAS = ['memories', 'blueprints', 'places', 'whispers', 'invitations', 'reminders'] as const satisfies readonly (keyof World)[];
 /** Listas que solo lleva el coordinador: los demás empiezan vacíos. */
 const DEL_COORDINADOR = ['legacy', 'retiredLegacy', 'retiredChunks'] as const satisfies readonly (keyof World)[];
 
-const CAMPOS_BASE = [...UNIDAS, ...ADITIVOS] as const;
-const CAMPOS_PARTE = ['tick', 'tiles', 'people', 'animals', 'structures', 'chunks', ...ADITIVOS, ...UNIDAS, ...DEL_COORDINADOR] as const;
+const CAMPOS_FUNDIDOS = [...UNIDAS, ...ADITIVOS] as const;
+const CAMPOS_BASE = [...CAMPOS_FUNDIDOS, 'blueprintCounter'] as const;
+const CAMPOS_PARTE = ['tick', 'tiles', 'people', 'animals', 'structures', 'chunks', ...ADITIVOS, 'blueprintCounter', ...UNIDAS, ...DEL_COORDINADOR] as const;
 type TecnologiaSinCheckpoint = Omit<World['technology'], 'checkpoint'>;
 export type ParteMundo = Pick<World, Exclude<typeof CAMPOS_PARTE[number], 'technology'>> & {
   technology: TecnologiaSinCheckpoint;
@@ -237,8 +239,10 @@ export function reunir(coordinador: World, cabecera: BaseReunion, partes: readon
   const campos = mundo as unknown as Record<string, unknown>;
   for (const k of DEL_COORDINADOR) campos[k] = [...copia(coordinador[k]), ...partes.flatMap(p => p[k] as unknown[])];
   const tecnicas = todos.map(m => m.technology), escritor = exigirTecnicaDeUnDueno(cabecera.technology, tecnicas);
-  for (const k of CAMPOS_BASE) if (todos.some(m => m[k] !== undefined))
+  for (const k of CAMPOS_FUNDIDOS) if (todos.some(m => m[k] !== undefined))
     campos[k] = (k === 'technology' ? fundirTecnologia : fundir)(copia(cabecera[k]), todos.map(m => m[k]));
+  // El serial material viene del registro compartido: cada dueño conserva un máximo, no un delta de altas.
+  mundo.blueprintCounter = todos.reduce((maximo, dueno) => Math.max(maximo, dueno.blueprintCounter), cabecera.blueprintCounter);
   // El punto de control técnico describe a las personas de un solo heap: el siguiente paso lo vuelve a capturar.
   if (mundo.technology) mundo.technology = { ...conEscritorUnico(mundo.technology, tecnicas, escritor)!, checkpoint: undefined };
   mundo.siguienteUid = siguientes.uid;
@@ -248,6 +252,7 @@ export function reunir(coordinador: World, cabecera: BaseReunion, partes: readon
   const params = boundParamsOf(coordinador);
   if (params) setParams(mundo, params);
   bindWorldContext(mundo, worldContext(coordinador));
+  if (partes.length) completarLegadoDePlanos(mundo);
   if (incluirVistasV23) {
     vincularTecnicaDelCorte(mundo, coordinador);
     conservarVistasV23(mundo, [structuredClone(capturarVistasV23(coordinador)), ...partes.map(p => p.vistasV23)]);

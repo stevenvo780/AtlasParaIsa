@@ -9,16 +9,17 @@ import { type Aplicado, type CtxLey, type CtxLeyMateria, type Ley, refDeOrganism
 import { Clase, DATO_LIQUIDAR_TRUEQUE, REF_NULA, TipoIntento, genDe, refDe, slotDe, type Intento, type Ref, type Slot } from '../motor/contratos.js';
 import { cercanos } from '../motor/vecinos.js';
 import {
-  ENFRIAMIENTO_TRUEQUE, cabeDespuesDeIntercambio, contextoDeTrueque, inventarioParaElegirTrueque,
-  inventarioTrueque, marcarTruequePendiente, medidaPierna, medirCargaTrueque, truequePendiente, vistaMateriales,
+  ENFRIAMIENTO_TRUEQUE, cabeDespuesDeIntercambio, contextoDeTrueque, depurarMarcaCarne, desmarcarCarne,
+  esCarneACuestas, inventarioParaElegirTrueque, inventarioTrueque, marcarCarne, marcarTruequePendiente,
+  medidaPierna, medirCargaTrueque, truequePendiente, vistaMateriales,
   type CargaTrueque, type InventarioTrueque, type MedidaPierna, type PiernaTrueque, type TipoTrueque,
 } from './recursos.js';
 
 const COLUMNA = 'interacciones.trueque';
 const CAMPO = { listoEn: 0, madera: 1, piedra: 2, maderas: 3, piedras: 4, utiles: 5,
-  entregables: 6, duplicados: 7, formas: 8, iniciando: 9 } as const;
+  entregables: 6, duplicados: 7, formas: 8, iniciando: 9, comidaKg: 10, comidas: 11, hambre: 12 } as const;
 const ANCHO = Object.keys(CAMPO).length;
-export const ALCANCE_TRUEQUE = 1.5;
+export const ALCANCE_TRUEQUE = 2.5;
 
 interface InventarioVisible {
   madera: number;
@@ -28,11 +29,15 @@ interface InventarioVisible {
   utiles: number;
   entregables: number;
   duplicados: number;
+  comidaKg: number;
+  comidas: number;
+  hambre: number;
 }
 
 interface Oferta {
   tipo: TipoTrueque;
   forma: number;
+  carne: boolean;
   inventario: InventarioVisible;
   formas: Map<number, number>;
   medida: MedidaPierna;
@@ -43,7 +48,7 @@ interface Oferta {
   y: number;
 }
 
-interface Confirmado { id: string; texto: string; evento: string }
+interface Confirmado { id: string; texto: string; evento: string; carne?: boolean }
 
 export interface SocioTrueque {
   ref: Ref;
@@ -58,6 +63,8 @@ const PARES: readonly Par[] = [
   { sale: 'wood', entra: 'stone' }, { sale: 'stone', entra: 'wood' },
   { sale: 'tool', entra: 'wood' }, { sale: 'tool', entra: 'stone' }, { sale: 'tool', entra: 'tool' },
   { sale: 'wood', entra: 'tool' }, { sale: 'stone', entra: 'tool' },
+  { sale: 'food', entra: 'wood' }, { sale: 'food', entra: 'stone' }, { sale: 'food', entra: 'tool' },
+  { sale: 'wood', entra: 'food' }, { sale: 'stone', entra: 'food' }, { sale: 'tool', entra: 'food' },
 ];
 
 // Las ofertas aplicadas en A permanecen bajo custodia hasta el cierre de F5, después de las muertes.
@@ -73,20 +80,39 @@ function visibles(inv: InventarioTrueque): InventarioVisible {
     madera: inv.madera, piedra: inv.piedra, maderas: inv.lotes.wood.length, piedras: inv.lotes.stone.length,
     utiles: inv.utiles, entregables: herramientas.length,
     duplicados: herramientas.filter(lote => (inv.conteoForma.get(inv.formaDe.get(lote)!) ?? 0) >= 2).length,
+    comidaKg: inv.comidaKg, comidas: inv.lotes.food.length, hambre: inv.hambre,
   };
 }
 
+const UMBRAL_EXCEDENTE_MATERIAL = 1.0 - 1e-4;
+const UMBRAL_FALTA_MATERIAL = 0.5 - 1e-4;
+const sobraMadera = (i: InventarioVisible) => (i.madera >= UMBRAL_EXCEDENTE_MATERIAL || i.maderas >= 2) && i.maderas > 0;
+const sobraPiedra = (i: InventarioVisible) => (i.piedra >= UMBRAL_EXCEDENTE_MATERIAL || i.piedras >= 2) && i.piedras > 0;
+const faltaMadera = (i: InventarioVisible) => i.madera < UMBRAL_FALTA_MATERIAL && (i.piedra >= UMBRAL_EXCEDENTE_MATERIAL || i.maderas === 0);
+const faltaPiedra = (i: InventarioVisible) => i.piedra < UMBRAL_FALTA_MATERIAL && (i.madera >= UMBRAL_EXCEDENTE_MATERIAL || i.piedras === 0);
+const sobraComida = (i: InventarioVisible) => i.comidas > 0 && i.hambre < 0.45 && (i.comidaKg >= 0.4 || i.comidas >= 2);
+const necesitaComida = (receptor: InventarioVisible, dador: InventarioVisible) =>
+  dador.hambre < receptor.hambre
+  && ((receptor.hambre >= 0.30 && receptor.comidaKg < 0.4)
+    || (receptor.comidaKg < 0.25 && receptor.hambre >= 0.15));
+
 function complementarios(a: InventarioVisible, b: InventarioVisible, { sale, entra }: Par): boolean {
+  if (sale === 'food') {
+    if (!sobraComida(a) || !necesitaComida(b, a)) return false;
+    if (entra === 'wood') return a.madera < 1 && sobraMadera(b);
+    if (entra === 'stone') return a.piedra < 1 && sobraPiedra(b);
+    return entra === 'tool' && b.utiles >= 2 && b.entregables > 0;
+  }
+  if (entra === 'food') return complementarios(b, a, { sale: entra, entra: sale });
   if (sale === 'tool') {
     if (a.utiles < 2 || !a.entregables) return false;
     if (entra === 'tool') return b.utiles >= 2 && a.duplicados > 0 && b.duplicados > 0;
-    return entra === 'wood' ? a.madera < 1 && b.madera >= 1 && b.maderas > 0
-      : a.piedra < 1 && b.piedra >= 1 && b.piedras > 0;
+    return entra === 'wood' ? a.madera < 1 && sobraMadera(b)
+      : a.piedra < 1 && sobraPiedra(b);
   }
   if (entra === 'tool') return complementarios(b, a, { sale: entra, entra: sale });
   if (sale === 'stone') return complementarios(b, a, { sale: entra, entra: sale });
-  return (a.madera >= 1.5 || a.maderas >= 2) && a.piedra < 1
-    && (b.piedra >= 1.5 || b.piedras >= 2) && b.madera < 2;
+  return sobraMadera(a) && faltaPiedra(a) && sobraPiedra(b) && faltaMadera(b);
 }
 
 function legibles(col: ReturnType<CtxLey['frente']['col']>, s: Slot): InventarioVisible {
@@ -94,7 +120,8 @@ function legibles(col: ReturnType<CtxLey['frente']['col']>, s: Slot): Inventario
   return {
     madera: col[b + CAMPO.madera], piedra: col[b + CAMPO.piedra], maderas: col[b + CAMPO.maderas],
     piedras: col[b + CAMPO.piedras], utiles: col[b + CAMPO.utiles], entregables: col[b + CAMPO.entregables],
-    duplicados: col[b + CAMPO.duplicados],
+    duplicados: col[b + CAMPO.duplicados], comidaKg: col[b + CAMPO.comidaKg],
+    comidas: col[b + CAMPO.comidas], hambre: col[b + CAMPO.hambre],
   };
 }
 
@@ -125,7 +152,7 @@ export function sociosTrueque(world: World, p: Person, alcance: number): SocioTr
   if (!c || !p.cuerpo || !p.carga?.length || !c.frente.columnas.includes(COLUMNA)) return [];
   if (truequePendiente(p, c.tick)) return [];
   const inv = inventarioParaElegirTrueque(c, p);
-  if (!inv.lotes.wood.length && !inv.lotes.stone.length && inv.utiles < 2) return [];
+  if (!inv.lotes.wood.length && !inv.lotes.stone.length && !inv.lotes.food.length && inv.utiles < 2) return [];
   const col = c.frente.col(COLUMNA), f = c.frente, av = visibles(inv);
   const socios: SocioTrueque[] = [];
   cercanos(c, p.x, p.y, alcance, Clase.Persona, s => {
@@ -156,8 +183,10 @@ export function ofrecerTrueque(world: World, a: Person, b: SocioTrueque): boolea
   const medida = medidaPierna(c, pierna);
   if (!(medida.kg > 0)) return false;
   const oferta: Oferta = {
-    tipo: pierna.tipo, forma: inv.formaDe.get(pierna.lote) ?? 0, inventario: av,
-    formas: inv.conteoForma, medida, carga: medirCargaTrueque(c, a), id: a.id, nombre: a.name, x: a.x, y: a.y,
+    tipo: pierna.tipo, forma: inv.formaDe.get(pierna.lote) ?? 0,
+    carne: pierna.tipo === 'food' && esCarneACuestas(a, pierna.lote),
+    inventario: av, formas: inv.conteoForma, medida, carga: medirCargaTrueque(c, a),
+    id: a.id, nombre: a.name, x: a.x, y: a.y,
   };
   const bytes = serialize(oferta), nonce = c.id('nonce');
   const materia = reservar(c, pierna, medida);
@@ -173,20 +202,26 @@ function reservar(c: CtxLeyMateria, pierna: PiernaTrueque, m: MedidaPierna): Flo
     { parte: m.entero ? Parte.Todo : Parte.Exacta, esp: m.esp, cuantos: m.cuantos, kappa: null }, c.libro);
 }
 
-function acreditar(c: CtxLeyMateria, p: Person, forma: number, materia: Float64Array, lote = REF_NULA): void {
+function acreditar(c: CtxLeyMateria, p: Person, forma: number, materia: Float64Array, lote = REF_NULA): LoteRef {
   const carga = p.carga ??= [];
   if (!carga.includes(lote) || !c.materia.propio(lote)) {
     lote = c.materia.nuevo(Rol.Objeto, REF_NULA, forma);
     carga.push(lote);
   }
   c.materia.abonar(lote, materia, c.libro);
+  return lote;
 }
 
 function liberarSiVacio(c: CtxLeyMateria, p: Person, lote: LoteRef): void {
   const i = p.carga?.indexOf(lote) ?? -1;
-  if (i < 0 || !c.materia.propio(lote) || c.materia.vista(lote).masa > 0 || c.materia.calor(lote) !== 0) return;
+  if (i < 0 || !c.materia.propio(lote)) { desmarcarCarne(p, lote); return; }
+  if (c.materia.vista(lote).masa > 0 || c.materia.calor(lote) !== 0) {
+    depurarMarcaCarne(c, p, lote);
+    return;
+  }
   c.materia.liberar(lote);
   p.carga!.splice(i, 1);
+  desmarcarCarne(p, lote);
 }
 
 function guardarOferta(c: CtxLey, i: Intento): Aplicado {
@@ -240,21 +275,26 @@ function cerrarOfertas(base: CtxLey): void {
       && c.tick - b.lastSocial >= ENFRIAMIENTO_TRUEQUE && Math.hypot(a.x - b.x, a.y - b.y) <= ALCANCE_TRUEQUE) {
       const cambia = contrapartida(c, b, a);
       if (cambia) {
+        const carneB = cambia.pierna.tipo === 'food' && esCarneACuestas(b, cambia.pierna.lote);
         const materia = reservar(c, cambia.pierna, cambia.medida);
         if (materia.length) {
-          acreditar(c, b, a.forma, i.materia!);
+          const recibidoB = acreditar(c, b, a.forma, i.materia!);
+          if (a.carne) marcarCarne(b, recibidoB);
           liberarSiVacio(c, b, cambia.pierna.lote);
           if (ley(c.mundo, 'obra')) vistaMateriales(c, b);
-          const texto = `${a.nombre} y ${b.name} intercambiaron materiales que tenían de sobra.`;
+          const conAlimento = a.tipo === 'food' || cambia.pierna.tipo === 'food';
+          const texto = conAlimento
+            ? `${a.nombre} y ${b.name} intercambiaron alimento y materiales que cada uno necesitaba.`
+            : `${a.nombre} y ${b.name} intercambiaron materiales que tenían de sobra.`;
           const evento = c.suceso({ kind: 'cooperation', actors: [a.id, b.id], x: b.x, y: b.y, source: 'simulation',
-            text: texto, cause: 'Cada lote salió de una carga y pagó el otro. Los materiales y su calor se conservaron.' });
+            text: texto, cause: 'Trueque físico entre dueños: cada lote salió de una carga y pagó el otro. La materia y su calor se conservaron.' });
           confirmarLado(c, b, { id: a.id, texto, evento });
           count(c.mundo, 'trade');
           count(c.mundo, 'cooperation');
           respuesta.lote = REF_NULA;
           respuesta.materia = materia;
           respuesta.dato = new Float64Array([cambia.forma, origen, cambia.medida.kg, cambia.medida.litros]);
-          respuesta.bytes = serialize({ id: b.id, texto, evento } satisfies Confirmado);
+          respuesta.bytes = serialize({ id: b.id, texto, evento, carne: carneB } satisfies Confirmado);
         }
       }
     }
@@ -266,10 +306,13 @@ function liquidarOferta(base: CtxLey, i: Intento): Aplicado {
   const c = base as CtxLeyMateria, a = c.personas.get(slotDe(i.a))!;
   const dato = i.dato!, campos = DATO_LIQUIDAR_TRUEQUE;
   const forma = dato[campos.forma], origen = dato[campos.origen], materia = i.materia!;
+  const confirmado = i.bytes ? deserialize(i.bytes) as Confirmado : undefined;
   const cabe = cabeDespuesDeIntercambio(medirCargaTrueque(c, a),
     { kg: dato[campos.kg], litros: dato[campos.litros] }, { kg: 0, liberaLitros: 0 });
-  if (cabe) acreditar(c, a, forma, materia, i.lote);
-  else {
+  if (cabe) {
+    const recibidoA = acreditar(c, a, forma, materia, i.lote);
+    if (confirmado?.carne) marcarCarne(a, recibidoA);
+  } else {
     // Si la carga cambió después de la oferta, la garantía queda entera a sus pies.
     const actual = c.terreno.celda(a.x, a.y), celda = actual < 0 ? i.celda : actual;
     const dueno = c.terreno.duenoChunk[c.terreno.chunkDe(celda)];
@@ -280,9 +323,8 @@ function liquidarOferta(base: CtxLey, i: Intento): Aplicado {
         lote: REF_NULA, dato: Float64Array.of(Rol.Objeto, forma), bytes: null });
     }
   }
-  if (i.bytes || !cabe) liberarSiVacio(c, a, origen);
-  if (i.bytes) {
-    const confirmado: Confirmado = deserialize(i.bytes);
+  if (confirmado || !cabe) liberarSiVacio(c, a, origen);
+  if (confirmado) {
     if (!cabe) confirmado.texto += ' El contravalor quedó a sus pies porque ya no cabía en su carga.';
     confirmarLado(c, a, confirmado);
   }
@@ -307,6 +349,9 @@ function publicar(base: CtxLey): void {
     col[b + CAMPO.utiles] = resumen.utiles;
     col[b + CAMPO.entregables] = resumen.entregables;
     col[b + CAMPO.duplicados] = resumen.duplicados;
+    col[b + CAMPO.comidaKg] = resumen.comidaKg;
+    col[b + CAMPO.comidas] = resumen.comidas;
+    col[b + CAMPO.hambre] = resumen.hambre;
     for (const forma of inv.conteoForma.keys()) col[b + CAMPO.formas] |= bitForma(forma);
     col[b + CAMPO.iniciando] = Number(p.action === 'cooperate' && p.work >= 17);
   }

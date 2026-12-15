@@ -371,7 +371,7 @@ class MotorDuenos implements Motor {
   #epoca = 0;
   #enlace: DescriptorEnlace | null = null;
   #fuente?: FuenteFotograma;
-  readonly #partesFoto = new Map<Hilo, ParteFotoDueno>();
+  readonly #partesFoto: (ParteFotoDueno | undefined)[] = [];
   #ultimaCarasFoto = -1;
   readonly #trazaFotoDuenos: TrazaFotogramaDuenos = trazaFotogramaDuenosVacia();
   #limiteTotalFoto(): number {
@@ -406,7 +406,7 @@ class MotorDuenos implements Motor {
           const partes: ParteFotoDueno[] = [];
           let faltante = false, desbordado = false, compatFallback = false, totalBytes = 0;
           for (let h = 0; h < this.#hilos; h++) {
-            const parte = this.#partesFoto.get(h);
+            const parte = this.#partesFoto[h];
             if (!parte) { faltante = true; break; }
             if (parte.desbordado) desbordado = true;
             if (parte.compatFallback) compatFallback = true;
@@ -426,7 +426,7 @@ class MotorDuenos implements Motor {
             }
             const bajasConfirmadas = this.#bajasConfirmadas?.tick === this.#mundo.tick ? this.#bajasConfirmadas.bajas : [];
             const conCaras = this.#control[CTL.fotoCaras] === 1;
-            const altasTick = new Map(this.#altas);
+            const altasTick = this.#altas.length ? new Map(this.#altas) : undefined;
             const lote: LoteFotoDuenos & { readonly altasTick?: ReadonlyMap<number, string> } = {
               hilos: this.#hilos, cabecera: this.#cabecera, partes,
               clavesActivas, chunksActivos, conCaras, limiteBytesTotal: limiteTotal, bajasConfirmadas, altasTick,
@@ -500,6 +500,9 @@ class MotorDuenos implements Motor {
   readonly #historial: number[] = [];
   #tiemposReparto = new Float64Array(0);
   #pasosReparto = 0;
+  #ultimoSerialMs = 0;
+  #serialVentanaMs = 0;
+  #cargaFijaCoordinador = 0;
   // Lo que llega por la cola F0 del coordinador.
   #resultados: GestureResult[] = [];
   #partesTick: ParteTick[] = [];
@@ -546,10 +549,13 @@ class MotorDuenos implements Motor {
     this.#paginas.clear(); this.#cesiones = []; this.#historial.length = 0;
     this.#tiemposReparto = new Float64Array(this.#hilos);
     this.#pasosReparto = 0;
+    this.#ultimoSerialMs = 0;
+    this.#serialVentanaMs = 0;
+    this.#cargaFijaCoordinador = 0;
     this.#ultimoReparto = m.tick;
     this.#activacionesPendientes = 0;
     this.#despertaresPendientes = 0;
-    this.#resultados = []; this.#partesTick = []; this.#partesMundo.clear(); this.#partesFoto.clear(); this.#altas = [];
+    this.#resultados = []; this.#partesTick = []; this.#partesMundo.clear(); this.#partesFoto.length = 0; this.#altas = [];
     this.#ultimaCarasFoto = -1;
 
     // Memoria compartida de la época. La reserva de filas crece con el mundo que se carga: agotarla es fatal y la
@@ -699,7 +705,8 @@ class MotorDuenos implements Motor {
     if (!this.#piscina) this.#arrancar(null);
     const m = this.#mundo, d = this.#d, buzones = this.#buzones, control = this.#control, piscina = this.#piscina!;
     const perfilActuar = this.#perfilActuar, tramos: PerfilTramoMotor[] | undefined = perfilActuar && [];
-    const inicio = performance.now(), cpuF0 = perfilActuar && process.threadCpuUsage();
+    const medirSerial = this.#hilos >= 4 && d.params.v23.rebalanceo;
+    const inicio = performance.now(), cpuF0 = (perfilActuar || medirSerial) && process.threadCpuUsage();
     try {
       this.#ultimaInstantanea = null;
       if (!this.#ultimoCorteTransferido?.prefijoCronica) this.#ultimoCorteTransferido = null;
@@ -740,9 +747,11 @@ class MotorDuenos implements Motor {
       d.prepararMateriaAntesDeF1();
       control[CTL.lluvia] = Number(m.weather === 'rain');
       const f0 = performance.now();
+      let serialMs = 0;
       if (cpuF0) {
         const cpu = process.threadCpuUsage(cpuF0);
-        perfilActuar![this.#hilos + CPU_PERFIL_PERCEPCION.f0] = (cpu.user + cpu.system) / 1000;
+        serialMs = (cpu.user + cpu.system) / 1000;
+        if (perfilActuar) perfilActuar[this.#hilos + CPU_PERFIL_PERCEPCION.f0] = serialMs;
       }
       buzones.fijarFase(1); piscina.ejecutar(TRAMO.percibir);
       tramos?.push(medirTramo(piscina, 'percibir'));
@@ -755,7 +764,7 @@ class MotorDuenos implements Motor {
       const f5 = tramos && Array.from({ length: this.#hilos }, (_, h) => control[celdaDueno(h, CTL_DUENO.msAplicar)]!);
       buzones.fijarFase(6); piscina.ejecutar(TRAMO.publicar);
       tramos?.push(medirTramo(piscina, 'publicar'));
-      const desdeCierre = performance.now(), cpuCierre = perfilActuar && process.threadCpuUsage();
+      const desdeCierre = performance.now(), cpuCierre = (perfilActuar || medirSerial) && process.threadCpuUsage();
       this.#tabla.publicar(m.tick);
       // Cierre en serie: lo que los dueños mandaron al coordinador en el tick (la crónica en orden, altas, resultados).
       this.#recoger();
@@ -763,10 +772,10 @@ class MotorDuenos implements Motor {
       const fotoAbierta = control[CTL.fotoRanura]! >= 0;
       const fotoCompleta = control[CTL.fotoCompleto] === 1;
       if (fotoAbierta && this.#config.emisionFotogramaDuenos && this.#canalesCorte) {
-        for (const parte of this.#canalesCorte.recibirFotos(this.#epoca, m.tick)) this.#partesFoto.set(parte.hilo, parte);
+        for (const parte of this.#canalesCorte.recibirFotos(this.#epoca, m.tick)) this.#partesFoto[parte.hilo] = parte;
       }
       const fotoPerdida = d.cerrarFoto();
-      this.#partesFoto.clear();
+      this.#partesFoto.length = 0;
       if (fotoPerdida) {
         this.#t.fotogramasSaltados++;
         if (this.#config.emisionFotogramaDuenos && fotoAbierta) {
@@ -779,7 +788,9 @@ class MotorDuenos implements Motor {
       const fin = performance.now();
       if (cpuCierre) {
         const cpu = process.threadCpuUsage(cpuCierre);
-        perfilActuar![this.#hilos + CPU_PERFIL_PERCEPCION.cierre] = (cpu.user + cpu.system) / 1000;
+        const cierreMs = (cpu.user + cpu.system) / 1000;
+        if (perfilActuar) perfilActuar[this.#hilos + CPU_PERFIL_PERCEPCION.cierre] = cierreMs;
+        this.#ultimoSerialMs = medirSerial ? serialMs + cierreMs : 0;
       }
       const medicion = this.#medir(fin - inicio, f0 - inicio, desdeCierre - f0);
       if (tramos && perfilActuar && f5) this.#perfilPaso = {
@@ -802,7 +813,7 @@ class MotorDuenos implements Motor {
     const propia = this.#d.parteDelTick();
     if (propia) this.#partesTick.push(propia);
     const fotoLocal = this.#d.tomarParteFotoLocal();
-    if (fotoLocal) this.#partesFoto.set(0, fotoLocal);
+    if (fotoLocal) this.#partesFoto[0] = fotoLocal;
   }
 
   #aviso(clase: number, i: Intento): void {
@@ -810,7 +821,7 @@ class MotorDuenos implements Motor {
       case AVISO.resultado: this.#resultados.push(deserialize(i.bytes!) as GestureResult); break;
       case AVISO.tick: this.#partesTick.push(deserialize(i.bytes!) as ParteTick); break;
       case AVISO.parte: this.#partesMundo.set(i.dato![1]!, deserialize(i.bytes!) as World); break;
-      case AVISO.foto: this.#partesFoto.set(i.dato![1]!, deserialize(i.bytes!) as ParteFotoDueno); break;
+      case AVISO.foto: this.#partesFoto[i.dato![1]!] = deserialize(i.bytes!) as ParteFotoDueno; break;
       case AVISO.detalle: {
         const persona = i.bytes ? deserialize(i.bytes) as Person : null;
         for (const resolver of this.#detalles.get(i.dato![1]!) ?? []) resolver(persona);
@@ -833,18 +844,22 @@ class MotorDuenos implements Motor {
    * para el fotograma, y las altas del directorio se reparten en el F0 siguiente.
    */
   #cronica(): void {
-    const m = this.#mundo, d = this.#d, sucesos: ChronicleEvent[] = [];
-    const cultura: ParteCulturaLotes[] = [];
-    for (const parte of this.#partesTick.splice(0)) {
-      for (const suceso of parte.sucesos) sucesos.push(suceso);
+    const m = this.#mundo, d = this.#d;
+    let sucesos: ChronicleEvent[] | undefined, cultura: ParteCulturaLotes[] | undefined;
+    for (const parte of this.#partesTick) {
+      if (!sucesos && parte.sucesos.length) sucesos = parte.sucesos;
+      else if (sucesos) for (const suceso of parte.sucesos) sucesos.push(suceso);
       for (const visible of parte.visibles) d.visiblesTick.push(visible);
-      if (parte.cultura) cultura.push(parte.cultura);
+      if (parte.cultura) (cultura ??= []).push(parte.cultura);
       // Al cargar, un dueño puede comunicar más identificadores que los argumentos que admite V8.
       for (const alta of parte.altas) this.#altas.push(alta);
     }
-    sucesos.sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
-    for (const { id, tick: _tick, ...suceso } of sucesos) if (appendWorldEvent(m, suceso).id !== id) this.cronicaDesfasada++;
-    culturaLotesDe(d.registro)?.cerrar(m, cultura, suceso => appendWorldEvent(m, suceso));
+    this.#partesTick.length = 0;
+    if (sucesos) {
+      sucesos.sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
+      for (const { id, tick: _tick, ...suceso } of sucesos) if (appendWorldEvent(m, suceso).id !== id) this.cronicaDesfasada++;
+    }
+    if (cultura) culturaLotesDe(d.registro)?.cerrar(m, cultura, suceso => appendWorldEvent(m, suceso));
     this.#contadores.fijarCronica(m.eventCounter + 1);
   }
   /** Sucesos cuyo id en el diario no es el que su dueño dio (debe ser 0: ver `#cronica`). */
@@ -909,6 +924,7 @@ class MotorDuenos implements Motor {
     let dueno = vecino;
     if (ponderado) {
       const cargas = new Float64Array(this.#hilos);
+      cargas[0] = this.#cargaFijaCoordinador;
       for (const p of paginas) if (p.estado === 'activo') cargas[terreno.duenoChunk[p.chunk]!]! += p.peso;
       dueno = duenoPaginaNueva(cargas, vecino, peso);
     }
@@ -943,11 +959,14 @@ class MotorDuenos implements Motor {
       for (let h = 0; h < hilos; h++) {
         this.#tiemposReparto[h]! += control[celdaDueno(h, CTL_DUENO.msTick)]!;
       }
+      this.#serialVentanaMs += this.#ultimoSerialMs;
       this.#pasosReparto++;
     }
     if (m.tick % VENTANA_REPARTO_TICKS !== 0) return;
     const hiloMs = this.#pasosReparto >= VENTANA_REPARTO_TICKS / 2 && tiemposRepartoValidos(this.#tiemposReparto)
       ? this.#tiemposReparto.map(ms => ms / this.#pasosReparto) : undefined;
+    const serialMs = hiloMs ? this.#serialVentanaMs / this.#pasosReparto : 0;
+    this.#serialVentanaMs = 0;
     this.#tiemposReparto.fill(0);
     this.#pasosReparto = 0;
     const activas = [...this.#paginas.values()].filter(p => p.estado === 'activo' && p.activadaEn < m.tick);
@@ -963,14 +982,23 @@ class MotorDuenos implements Motor {
       p.peso = mediaMovil(p.peso, peso);
       cargaPorDueno[carga.dueno]! += p.peso;
     }
+    if (hiloMs) {
+      // Convierte la CPU que solo puede gastar el coordinador en el peso de página equivalente.
+      // Se calibra con el trabajo trasladable, sin imputar a sus páginas las esperas en barrera ni los cortes.
+      const paraleloMs = hiloMs.reduce((total, ms) => total + ms, 0);
+      this.#cargaFijaCoordinador = paraleloMs > 0 ? serialMs * cargaPorDueno.reduce((total, carga) => total + carga, 0) / paraleloMs : 0;
+    }
+    cargaPorDueno[0]! += this.#cargaFijaCoordinador;
     this.#t.desequilibrio = desequilibrio({
-      hiloMs: Float64Array.from(cargaPorDueno, (_, h) => control[celdaDueno(h, CTL_DUENO.msTick)]!) });
-    this.#historial.push(Math.max(desequilibrio({ hiloMs: cargaPorDueno }), hiloMs ? desequilibrio({ hiloMs }) : 1));
+      hiloMs: Float64Array.from(cargaPorDueno, (_, h) => control[celdaDueno(h, CTL_DUENO.msTick)]! + (h === 0 ? this.#ultimoSerialMs : 0)) });
+    const desequilibrioVentana = hiloMs ? desequilibrio({ hiloMs: hiloMs.map((ms, h) => ms + (h === 0 ? serialMs : 0)) }) : 1;
+    this.#historial.push(Math.max(desequilibrio({ hiloMs: cargaPorDueno }), desequilibrioVentana));
     if (this.#historial.length > VENTANAS_REPARTO) this.#historial.shift();
     if (m.tick - this.#ultimoReparto < VENTANA_REPARTO_TICKS || !tocaRebalancear(m.tick, this.#historial)) return;
     const medida = {
       px: Int32Array.from(activas, p => p.px), py: Int32Array.from(activas, p => p.py),
       pesos: Float64Array.from(activas, p => p.peso), dueno: Int16Array.from(filas, p => p.dueno), hiloMs,
+      cargaFijaCoordinador: this.#cargaFijaCoordinador,
       // La fase de eco de cada página sale de sus coordenadas (no depende del dueño): el reparto puede separar las que coinciden.
       eco: this.#d.materia ? { periodo, fase: Int32Array.from(activas, p => faseDePagina(p.px, p.py, periodo)), coste: costeEco } : undefined,
     };
@@ -1035,9 +1063,13 @@ class MotorDuenos implements Motor {
       // Con solape la admisión de REF exige autorización real de ticket en el escritor (o fallback FULL preventivo).
       const usarBasePesos = this.#config.basePesosCorte === true && opciones.prepararPersonas
         && !forzarPesosCompletos;
-      const solicitud = this.#barreraCorte(opciones, comprobarSolape, usarBasePesos)!;
-      const remoto = canales.retirarCorte(solicitud, epoca, tick);
       const pendientes = this.#d.pendientes();
+      let materia: MateriaCheckpoint | null = null;
+      const solicitud = this.#barreraCorte(opciones, comprobarSolape, usarBasePesos, () => {
+        // Los remotos empaquetan sin publicar en los buzones ni mutar la arena durante este corte.
+        materia = this.#d.instantaneaMateria(pendientes);
+      })!;
+      const remoto = canales.retirarCorte(solicitud, epoca, tick);
       // Recoger los avisos de la barrera puede añadir un retiro al archivo local.
       const hayLegado = coordinador.retiredLegacy.length > 0 || remoto.sobres.some(sobre => sobre.legadoSolape?.length);
       const prefijoCronica = comprobarSolape && diario && estadoAdmiteSolape(coordinador)
@@ -1048,7 +1080,7 @@ class MotorDuenos implements Motor {
         ? indexarLegadoCorte([this.#custodiaLegado.capturar(token), ...remoto.sobres.map(sobre => sobre.legadoSolape!)], tick)
         : undefined;
       const captura = prepararCorteTransferido({ coordinador, cabecera: this.#cabecera, siguientes: this.#contadores.siguientes(),
-        remoto, migrantes: migrantesDelCorte(pendientes), materia: this.#d.instantaneaMateria(pendientes),
+        remoto, migrantes: migrantesDelCorte(pendientes), materia,
         bajasPrevias, opciones, comprobarTecnologia, admiteSolape: prefijoCronica !== undefined });
       this.#ultimoCorteTransferido = comprobarTecnologia ? { ...token, prefijoCronica, legado } : null;
       return captura;
@@ -1082,10 +1114,10 @@ class MotorDuenos implements Motor {
   }
 
   #barreraCorte({ prepararFauna, prepararTeselas, prepararPersonas, incluirVistasV23 = true }: OpcionesReunionCorte,
-    comprobarSolape = false, usarBasePesos = false): bigint | undefined {
+    comprobarSolape = false, usarBasePesos = false, trabajoLocal?: () => void): bigint | undefined {
     const solicitud = this.#canalesCorte?.pedir(prepararFauna, prepararTeselas, prepararPersonas, comprobarSolape, usarBasePesos, incluirVistasV23);
     this.#buzones.fijarFase(0);
-    this.#piscina!.ejecutar(TRAMO.reunir);
+    this.#piscina!.ejecutar(TRAMO.reunir, trabajoLocal);
     this.#recoger();
     return solicitud;
   }

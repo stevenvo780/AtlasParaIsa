@@ -191,11 +191,13 @@ export interface FasesEco {
  * `Σ coste²` de las celdas, así que acaba. Conserva el dueño vigente en todo lo que no mueve y devuelve `dueno` tal cual
  * (misma referencia) si no mueve nada. No cambia la física: la fase solo depende de las coordenadas de la página.
  */
-export function alisarFasesEco(dueno: Int16Array, pesos: Float64Array, eco: FasesEco, hilos: number): Int16Array {
+export function alisarFasesEco(dueno: Int16Array, pesos: Float64Array, eco: FasesEco, hilos: number,
+  cargaFijaCoordinador = 0): Int16Array {
   const n = dueno.length, { fase, coste, periodo } = eco;
   if (hilos < 2 || n < 2 || fase.length !== n || coste.length !== n || !(periodo >= 1)) return dueno;
   const cargas = new Float64Array(hilos), celdas = new Map<number, number>();
-  let total = 0;
+  cargas[0] = cargaFijaCoordinador;
+  let total = cargaFijaCoordinador;
   for (let i = 0; i < n; i++) {
     cargas[dueno[i]!]! += pesos[i]!;
     total += pesos[i]!;
@@ -260,6 +262,8 @@ interface CargaReparto {
   eco?: FasesEco;
   /** Tiempo medio total por dueño de la última ventana, incluido el paso material. */
   hiloMs?: Float64Array;
+  /** Peso equivalente de F0 y del cierre. Solo consume presupuesto en el dueño 0. */
+  cargaFijaCoordinador?: number;
 }
 
 /** Una lectura inválida de cualquier dueño invalida la ventana para todos. */
@@ -270,8 +274,9 @@ export function tiemposRepartoValidos(hiloMs: Float64Array): boolean {
 /** Corrige el reparto vigente sin reconstruirlo. El alisado de eco conserva su propio presupuesto. */
 export function repartirPonderado(m: CargaReparto, hilos: number): Int16Array {
   if (hilos < 2 || m.dueno.length < 2) return m.dueno;
-  const base = repartirPorPeso(m, hilos);
-  return m.eco ? alisarFasesEco(base, m.pesos, m.eco, hilos) : base;
+  const cargaFija = m.cargaFijaCoordinador ?? 0;
+  const base = repartirPorPeso(m, hilos, cargaFija);
+  return m.eco ? alisarFasesEco(base, m.pesos, m.eco, hilos, cargaFija) : base;
 }
 
 /** Como máximo el 10 % de las páginas por ventana, con espacio para repoblar dueños vacíos en mundos pequeños. */
@@ -279,7 +284,7 @@ export function limiteTrasladosCarga(paginas: number, hilos: number): number {
   return Math.max(hilos - 1, Math.ceil(paginas * 0.1));
 }
 
-function repartirPorPeso(m: CargaReparto, hilos: number): Int16Array {
+function repartirPorPeso(m: CargaReparto, hilos: number, cargaFijaCoordinador: number): Int16Array {
   const n = m.pesos.length, cargas = new Float64Array(hilos), cantidades = new Uint32Array(hilos);
   for (let i = 0; i < n; i++) {
     cargas[m.dueno[i]!]! += m.pesos[i]!;
@@ -296,8 +301,10 @@ function repartirPorPeso(m: CargaReparto, hilos: number): Int16Array {
       cargas[h]! += Math.max(-margen, Math.min(margen, error * 0.5));
     }
   }
+  cargas[0]! += cargaFijaCoordinador;
+  const mediaEfectiva = media + cargaFijaCoordinador / hilos;
   // La página más cara es indivisible. Por debajo de ese suelo no hay una mejora del tramo crítico.
-  const objetivo = Math.max(media * 1.05, m.pesos.reduce((a, b) => Math.max(a, b), 0));
+  const objetivo = Math.max(mediaEfectiva * 1.05, m.pesos.reduce((a, b) => Math.max(a, b), 0));
   if (cargas.every(c => c <= objetivo)) return m.dueno;
 
   const orden = Int32Array.from({ length: n }, (_, i) => i).sort((a, b) => m.px[a]! - m.px[b]! || m.py[a]! - m.py[b]!);

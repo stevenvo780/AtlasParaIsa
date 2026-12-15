@@ -15,7 +15,7 @@
  *    al receptor `B`, que las reconcilia en F1 contra el estado ya definitivo del tick anterior.
  *    La base de celdas queda local: el nuevo dueño emite una página entera la primera vez que la escribe.
  */
-import { createHash } from 'node:crypto';
+import { hash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { serialize } from 'node:v8';
 import type { LegacyRecord } from '../../shared/demography.js';
@@ -43,6 +43,7 @@ import type { Person, World } from '../mundo/tipos.js';
 import type { OrganismosMundo } from '../soa/organismos-mundo.js';
 import { PAGE_SIDE } from '../soa/region.js';
 import { residentFastAccess } from '../soa/terreno.js';
+import { residentBackingArray } from '../soa/topologia.js';
 import { tileLookup } from '../tile-index.js';
 import type { CtxLey, CtxLeyMateria } from './acceso.js';
 import { Clase, REF_NULA, slotDe, type ChunkId, type Hilo, type Terreno } from './contratos.js';
@@ -79,7 +80,8 @@ export function sinCheckpointTecnologiaFoto(tech: World['technology'] | undefine
 }
 
 function firmaDeBytes(datos: Uint8Array): Uint8Array {
-  return Uint8Array.from(createHash('sha256').update(datos).digest().subarray(0, 16));
+  const firma = hash('sha256', datos, 'buffer');
+  return new Uint8Array(firma.buffer, firma.byteOffset, 16);
 }
 
 function igualFirma(a: Uint8Array | undefined, b: Uint8Array): boolean {
@@ -557,11 +559,10 @@ export class EmisorFotoDueno {
     const m = c.mundo, t = c.terreno, w = c.escritura;
     const vivo = w.u8('vivo'), dueno = w.i32('dueno'), paginaDe = w.i32('chunk');
     const hayRetiradas = c.chunks.some(chunk => c.retiraChunk(chunk));
-    const retiraPos = (x: number, y: number): boolean => {
-      if (!hayRetiradas) return false;
+    const retiraPos = hayRetiradas ? (x: number, y: number): boolean => {
       const ch = paginaDeCoord(x >> 4, y >> 4);
       return ch >= 0 && c.retiraChunk(ch);
-    };
+    } : undefined;
 
     const personasVivas: Person[] = [];
     for (const [s, p] of organismos.personas.mapa) {
@@ -579,7 +580,7 @@ export class EmisorFotoDueno {
     }
     const estructurasVivas: StructureView[] = [];
     for (const s of m.structures) {
-      if (retiraPos(s.x, s.y)) continue;
+      if (retiraPos?.(s.x, s.y)) continue;
       estructurasVivas.push(s);
     }
     const obrasVivas = new Set(estructurasVivas.map(s => s.id));
@@ -853,7 +854,7 @@ export class EmisorFotoDueno {
     personasVivas: readonly Person[],
     animalesVivos: World['animals'],
     estructurasVivas: readonly StructureView[],
-    retiraPos: (x: number, y: number) => boolean,
+    retiraPos: ((x: number, y: number) => boolean) | undefined,
     conCaras: boolean,
   ): ResumenFotoDueno {
     const m = c.mundo, cuerpo = paramsOf(m).cuerpo;
@@ -886,15 +887,15 @@ export class EmisorFotoDueno {
     }
 
     let freshWater = 0, cultivatedTiles = 0, trailTiles = 0, pavedTiles = 0;
-    const lectura = lecturaResidente(m.tiles);
+    const tiles = residentBackingArray(m.tiles), lectura = lecturaResidente(m.tiles);
     if (lectura) {
       const { fast, cells } = lectura;
       const biomeArr = fast.biomeArr, featureArr = fast.featureArr, waterArr = fast.drinkingWaterArr;
       const cultArr = fast.cultivationArr, trafficArr = fast.trafficArr;
       const biomeNames = fast.BIOME_NAMES, featureNames = fast.FEATURE_NAMES;
-      for (let i = 0; i < m.tiles.length; i++) {
-        const tile = m.tiles[i]!;
-        if (retiraPos(tile.x, tile.y)) continue;
+      for (let i = 0; i < tiles.length; i++) {
+        const tile = tiles[i]!;
+        if (retiraPos?.(tile.x, tile.y)) continue;
         if ((tile.paved ?? 0) >= 0.5) pavedTiles++;
         const cell = cells[i]!;
         if (cell >= 0) {
@@ -916,8 +917,8 @@ export class EmisorFotoDueno {
         }
       }
     } else {
-      for (const tile of m.tiles) {
-        if (retiraPos(tile.x, tile.y)) continue;
+      for (const tile of tiles) {
+        if (retiraPos?.(tile.x, tile.y)) continue;
         if ((tile.paved ?? 0) >= 0.5) pavedTiles++;
         const biome = tile.biome ?? 'grassland', feature = tile.feature ?? 'none';
         biomes[biome] = (biomes[biome] ?? 0) + 1;
@@ -972,7 +973,7 @@ export class EmisorFotoDueno {
       ...(reaccionObservadaDe((c as Partial<CtxLeyMateria>).materia)
         ? { reaccionObservada: enriquecerReaccion(c, reaccionObservadaDe((c as Partial<CtxLeyMateria>).materia)!),
             reacciones: enriquecerReacciones(c, reaccionesObservadasDe((c as Partial<CtxLeyMateria>).materia)) } : {}),
-      mundoV23: { lotes: lotes?.filter(l => !retiraPos(l.x, l.y)), sustancias, aire },
+      mundoV23: { lotes: retiraPos ? lotes?.filter(l => !retiraPos(l.x, l.y)) : lotes, sustancias, aire },
         actoresConInventario: personasVivas
           .filter(p => p.technology.items.length > 0 || p.technology.residue.wood !== 0 || p.technology.residue.stone !== 0 || p.technology.residue.water !== 0)
           .map(p => ({ id: p.id, x: p.x, y: p.y, technology: { items: p.technology.items, residue: p.technology.residue } })),

@@ -66,11 +66,65 @@ function leer(path: string): { world: World; snapshotBytes: number; tablas: Regi
   } finally { db.close(); }
 }
 
+const RADIO_NUCLEO = 120;
+
 interface ObraCruda {
   cells?: Array<{ x: number; y: number }>; condition?: number; site?: unknown;
+  water?: number; food?: number;
   faseObra?: { terminada: boolean; pendientes: unknown[]; enRuinas?: true; cobijo?: number };
   piezas?: unknown[]; obraMaterial?: { piezas: unknown[]; pendiente: unknown; terminada: boolean; enRuinas?: true };
 }
+
+interface PlanoCrudo {
+  cells?: unknown[]; area?: number; uses?: number; generation?: number;
+  planoMaterial?: { area?: number };
+}
+
+interface RecetaCruda { generacion?: number }
+interface TecnicaCruda { recetas?: RecetaCruda[]; proceso?: unknown }
+interface PersonaCruda {
+  role?: string; communityId?: string | null;
+  genome?: { generation?: number; mutations?: number; cooperation?: number; learningRate?: number };
+  traits?: { resilience?: number; curiosity?: number; sociability?: number; care?: number; industriousness?: number };
+  skills?: Record<string, number>;
+  tecnica?: TecnicaCruda;
+  technology?: { tecnica?: TecnicaCruda };
+}
+
+interface ComunidadCruda {
+  members?: unknown[];
+  culture?: { sharing?: number; stewardship?: number; openness?: number };
+}
+
+interface TeselaCruda {
+  x?: number; y?: number; terrain?: string;
+  food?: number; vegetation?: number; cultivation?: number; traffic?: number; paved?: number;
+}
+
+const magnitud = (n: unknown): number => typeof n === 'number' && Number.isFinite(n) ? n : 0;
+const redondear = (n: number, decimales: number): number => {
+  if (!Number.isFinite(n)) return 0;
+  const f = 10 ** decimales;
+  return Math.round(n * f) / f;
+};
+const areaPlano = (b: PlanoCrudo): number => magnitud(b.cells?.length ?? b.planoMaterial?.area ?? b.area ?? 1);
+const tecnicaDe = (p: PersonaCruda): TecnicaCruda | undefined => p.tecnica ?? p.technology?.tecnica;
+const mediana = (ns: number[]): number => { const s = [...ns].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)]! : 0; };
+const estadistica = (ns: number[]): { min: number; mediana: number; max: number } | null => {
+  if (!ns.length) return null;
+  return { min: Math.min(...ns), mediana: mediana(ns), max: Math.max(...ns) };
+};
+const rango = (ns: number[]): { min: number; max: number } | null => {
+  if (!ns.length) return null;
+  return { min: redondear(Math.min(...ns), 4), max: redondear(Math.max(...ns), 4) };
+};
+const media = (ns: number[], decimales: number): number | null => {
+  if (!ns.length) return null;
+  let s = 0;
+  for (const n of ns) s += n;
+  const m = s / ns.length;
+  return Number.isFinite(m) ? redondear(m, decimales) : 0;
+};
 
 /** Desglose de obras desde el estado guardado. `terminadaConCobijo` usa
  * `faseObra.cobijo` si el guardado lo trae y, si no, `condition > 0` como
@@ -79,9 +133,13 @@ interface ObraCruda {
 function obras(world: World) {
   const d = { total: 0, vacia: 0, parcial: 0, terminada: 0, terminadaConCobijo: 0, terminadaSinCobijo: 0,
     ruina: 0, ruinaConPiezas: 0, sinObraMaterial: 0, tamanoMaxCeldas: 0, conCobijoFuente: 'faseObra.cobijo|condition>0' };
+  let conAguaAlmacenada = 0, aguaAlmacenadaTotal = 0, conComidaAlmacenada = 0, comidaAlmacenadaTotal = 0;
   for (const s of world.structures as ObraCruda[]) {
     d.total++;
     d.tamanoMaxCeldas = Math.max(d.tamanoMaxCeldas, s.cells?.length ?? 1);
+    const water = magnitud(s.water), food = magnitud(s.food);
+    if (water > 0) { conAguaAlmacenada++; aguaAlmacenadaTotal += water; }
+    if (food > 0) { conComidaAlmacenada++; comidaAlmacenadaTotal += food; }
     const obra = s.obraMaterial;
     const piezas = obra?.piezas?.length ?? s.piezas?.length ?? 0;
     const terminada = obra?.terminada ?? s.faseObra?.terminada;
@@ -95,7 +153,18 @@ function obras(world: World) {
     } else if (piezas === 0 && !obra?.pendiente && !s.site) d.vacia++;
     else d.parcial++;
   }
-  return d;
+  const lista = Array.isArray(world.blueprints) ? world.blueprints as PlanoCrudo[] : [];
+  let areaMaxima = 0, usosMaximo = 0, generacionMaxima = 0;
+  for (const b of lista) {
+    areaMaxima = Math.max(areaMaxima, areaPlano(b));
+    usosMaximo = Math.max(usosMaximo, magnitud(b.uses));
+    generacionMaxima = Math.max(generacionMaxima, magnitud(b.generation));
+  }
+  return {
+    ...d, conAguaAlmacenada, aguaAlmacenadaTotal: redondear(aguaAlmacenadaTotal, 3),
+    conComidaAlmacenada, comidaAlmacenadaTotal: redondear(comidaAlmacenadaTotal, 3),
+    planos: { total: lista.length, areaMaxima, usosMaximo, generacionMaxima },
+  };
 }
 
 function acciones(world: World) {
@@ -120,7 +189,95 @@ function acciones(world: World) {
 }
 
 const parseClave = (k: string): [number, number] => { const [cx, cy] = k.split(',').map(Number); return [cx ?? 0, cy ?? 0]; };
-const mediana = (ns: number[]): number => { const s = [...ns].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)]! : 0; };
+
+function comunidadesDetalle(world: World) {
+  const lista = Array.isArray(world.communities) ? world.communities as ComunidadCruda[] : [];
+  const mortales = (world.people as PersonaCruda[]).filter(p => p.role === 'neighbor');
+  const mortalesAfiliados = mortales.filter(p => p.communityId != null).length;
+  const tamanos = lista.map(c => Array.isArray(c.members) ? c.members.length : 0);
+  const sharing = lista.map(c => magnitud(c.culture?.sharing));
+  const stewardship = lista.map(c => magnitud(c.culture?.stewardship));
+  const openness = lista.map(c => magnitud(c.culture?.openness));
+  return {
+    total: lista.length,
+    afiliados: {
+      mortalesAfiliados,
+      porcentajeMortalesAfiliados: pct(mortalesAfiliados, mortales.length),
+    },
+    tamano: estadistica(tamanos),
+    culturaRango: lista.length ? {
+      sharing: rango(sharing)!, stewardship: rango(stewardship)!, openness: rango(openness)!,
+    } : null,
+    acuerdos: magnitud((world.totals as Registro | undefined)?.agreements),
+  };
+}
+
+function evolucion(world: World) {
+  const mortales = (world.people as PersonaCruda[]).filter(p => p.role === 'neighbor');
+  const gens = mortales.map(p => p.genome?.generation).filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+  const muts = mortales.map(p => p.genome?.mutations).filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+  const rasgo = (leer: (p: PersonaCruda) => unknown) => media(mortales.map(p => magnitud(leer(p))), 4);
+  return {
+    generacion: estadistica(gens),
+    mutacionesMedia: media(muts, 4),
+    rasgosMedios: mortales.length ? {
+      resilience: rasgo(p => p.traits?.resilience)!,
+      curiosity: rasgo(p => p.traits?.curiosity)!,
+      sociability: rasgo(p => p.traits?.sociability)!,
+      care: rasgo(p => p.traits?.care)!,
+      industriousness: rasgo(p => p.traits?.industriousness)!,
+      cooperation: rasgo(p => p.genome?.cooperation)!,
+      learningRate: rasgo(p => p.genome?.learningRate)!,
+    } : null,
+  };
+}
+
+function tecnica(world: World) {
+  const personas = world.people as PersonaCruda[];
+  let conRecetas = 0, maxRecetasPorPersona = 0, generacionMaxRecetaV23 = 0, procesosEnCurso = 0, especialistas = 0;
+  for (const p of personas) {
+    const t = tecnicaDe(p);
+    const recetas = Array.isArray(t?.recetas) ? t.recetas : [];
+    if (recetas.length > 0) conRecetas++;
+    maxRecetasPorPersona = Math.max(maxRecetasPorPersona, recetas.length);
+    for (const r of recetas) generacionMaxRecetaV23 = Math.max(generacionMaxRecetaV23, magnitud(r.generacion));
+    if (t?.proceso != null) procesosEnCurso++;
+    const skills = p.skills ?? {};
+    let especialista = false;
+    for (const v of Object.values(skills)) if (magnitud(v) >= 0.75) { especialista = true; break; }
+    if (especialista) especialistas++;
+  }
+  const n = personas.length;
+  return {
+    personasConRecetasV23: { n: conRecetas, porcentaje: pct(conRecetas, n) },
+    maxRecetasPorPersona,
+    generacionMaxRecetaV23,
+    procesosEnCurso,
+    especialistas: { n: especialistas, porcentaje: pct(especialistas, n) },
+  };
+}
+
+function ecologiaNucleo(world: World) {
+  const teselas = Array.isArray(world.tiles) ? world.tiles as TeselaCruda[] : [];
+  let teselasTierra = 0, comida = 0, vegetacion = 0, conComida = 0, cultivadas = 0, senderos = 0, pavimentadas = 0;
+  for (const t of teselas) {
+    if (t.terrain === 'water' || Math.hypot(magnitud(t.x), magnitud(t.y)) > RADIO_NUCLEO) continue;
+    teselasTierra++;
+    const food = magnitud(t.food), veg = magnitud(t.vegetation);
+    comida += food; vegetacion += veg;
+    if (food > 0.1) conComida++;
+    if (magnitud(t.cultivation) > 0.05) cultivadas++;
+    if (magnitud(t.traffic) >= 0.25) senderos++;
+    if (magnitud(t.paved) >= 0.5) pavimentadas++;
+  }
+  return {
+    radio: RADIO_NUCLEO, teselasTierra,
+    comidaMedia: teselasTierra ? redondear(comida / teselasTierra, 4) : 0,
+    vegetacionMedia: teselasTierra ? redondear(vegetacion / teselasTierra, 4) : 0,
+    porcentajeConComida: pct(conComida, teselasTierra),
+    cultivadas, senderos, pavimentadas,
+  };
+}
 
 /** Geometría territorial sobre la unión activos ∪ tabla `chunks`. `formaCruz`
  * se decide con centro fijo (0,0): en cada dirección cardinal cuentan los
@@ -199,6 +356,10 @@ export function resumenMundoMaduro(base: string) {
       razonNacimientosMuertes: deaths > 0 ? Math.round((births / deaths) * 10000) / 10000 : null,
       predations: world.animalDynamics.predations ?? 0, humanHunts: world.animalDynamics.humanHunts ?? 0 },
     territorio: geometria(world, tablas, snapshotBytes, ruta, clavesChunksTabla),
+    comunidadesDetalle: comunidadesDetalle(world),
+    evolucion: evolucion(world),
+    tecnica: tecnica(world),
+    ecologiaNucleo: ecologiaNucleo(world),
   };
 }
 

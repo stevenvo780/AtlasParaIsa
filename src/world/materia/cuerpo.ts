@@ -1203,14 +1203,13 @@ const SIN_HAMBRE_DE_TEJIDO: HambreTejido = { apetito: 0, nutriente: null };
 export function hambreDeTejido(c: CtxLeyMateria, cuerpo: Cuerpo): HambreTejido {
   const p = plantillaDe(c, cuerpo);
   if (p !== humanas.get(c.globales.registro)) return SIN_HAMBRE_DE_TEJIDO;
-  const potencial = unidadesPotencialesEnTransito(c, cuerpo, p, G_SINTESIS, G_SINTESIS);
-  if (potencial <= 0) return SIN_HAMBRE_DE_TEJIDO;
-  const unidades = Math.ceil(potencial), peso = Math.min(1, potencial), a = c.materia;
+  const unidades = unidadesEnTransito(c, cuerpo, p), a = c.materia;
+  if (unidades <= 0) return SIN_HAMBRE_DE_TEJIDO;
   const { proteina, orgP, CaHPO4 } = entorno.sustancias(c);
   const faltaP = 1 - (cuantosEnCuerpo(a, cuerpo, orgP) + cuantosEnCuerpo(a, cuerpo, CaHPO4)) / (unidades * UNIDAD_HUMANA.orgP);
   const faltaProteina = 1 - cuantosEnCuerpo(a, cuerpo, proteina) / (unidades * UNIDAD_HUMANA.proteina);
-  if (faltaProteina > 0 && faltaProteina > faltaP) return { apetito: peso * faltaProteina, nutriente: 'proteina' };
-  if (faltaP > 0) return { apetito: peso * faltaP, nutriente: 'P' };
+  if (faltaProteina > 0 && faltaProteina > faltaP) return { apetito: faltaProteina, nutriente: 'proteina' };
+  if (faltaP > 0) return { apetito: faltaP, nutriente: 'P' };
   return SIN_HAMBRE_DE_TEJIDO;
 }
 

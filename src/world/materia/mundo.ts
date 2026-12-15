@@ -1495,7 +1495,7 @@ export class MundoMaterial {
       const sinN = o === 'tronco';
       const tasa = sinN ? G.tronco * Number(lenosa)
         : o === 'hoja' ? G.hoja + hojasDeFruto : G.fruto * (1 - reinversion);
-      let crece = tasa * base;
+      let crece = tasa * base * (sinN ? 1 : 1 + cultivo);
       if (dormida) {
         // Solo se capta luz para la síntesis accesible con el agua y carbono presentes en esta media ventana.
         const carbono = this.arena.cuantos(aire, this.S.CO2);

@@ -76,7 +76,6 @@ test('la saciedad anticipa únicamente lo ingerido y no modifica la reserva ni e
   assert.ok(corta.hambre > 0 && larga.hambre > corta.hambre);
   assert.ok(corta.sed > 0 && larga.sed > corta.sed);
   assert.deepEqual([a.cuantos(cuerpo.reserva, CH2), a.cuantos(cuerpo.reserva, H2O)], reservaAntes);
-  assert.ok(apetitoDeTejido(c, cuerpo) < 1);
   assert.equal(apetitoDeTejido(c, fundarCuerpo(c, pl.id, pl.m0, 0.7, 0.2)), 1);
   const { esperado, hallado } = conservacion(c);
   assert.deepEqual(hallado, esperado);

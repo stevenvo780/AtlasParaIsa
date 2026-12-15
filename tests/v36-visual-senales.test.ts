@@ -8,7 +8,8 @@ import type { CuerpoVisible, LoteVisible } from '../src/shared/vistas-v23.js';
 import { codigoForma } from '../src/shared/materia.js';
 import { PRESET_SETTINGS } from '../src/client/graphics-settings.js';
 import {
-  AGUA_GUARDADA, COMIDA_GUARDADA, REPARACION, nivelExistencias, paintStructureFromPieces, paintStructureOverview,
+  AGUA_GUARDADA, COMIDA_GUARDADA, REPARACION, extentExistencias, nivelExistencias, paintCaballete, paintStructureFromPieces, paintStructureOverview,
+  pieReparacion,
 } from '../src/client/structure-art.js';
 import {
   ACECHO, AYUDA_OBRA, BRASA, CHISPA_ROMPER, FARDO, GOTA_REMOJO, Landscape, VIRUTA_UNIR, claseVinculo, lineaDeCaza, nivelCarga, senalProceso,
@@ -94,17 +95,17 @@ test('V36 obra: la comida guardada pinta una despensa ámbar proporcional, y sin
   assert.ok(!poca.colores.has(AGUA_GUARDADA));
 });
 
-test('V36 obra: la reparación en curso marca su celda con un caballete, distinto del desgaste y del andamio', () => {
+test('V36 obra: el caballete de la reparación cae en su celda y no va en el ráster de la obra', () => {
   const reparando = { x: X + 1, y: Y };
-  const s = pintarObra(obra({ faseObra: { terminada: true, pendientes: [reparando], reparando } }));
-  const marcas = [...s.px].filter(([, c]) => c === REPARACION).map(([k]) => k.split(',').map(Number) as [number, number]);
+  const l = lienzo(); paintCaballete(l.g, reparando);
+  const marcas = [...l.px].filter(([, c]) => c === REPARACION).map(([k]) => k.split(',').map(Number) as [number, number]);
   assert.ok(marcas.length >= 6);
   assert.ok(marcas.every(([x, y]) => x >= reparando.x * 16 && x < (reparando.x + 1) * 16 && y >= reparando.y * 16 && y < (reparando.y + 1) * 16),
     'el caballete cae en la celda que se repara');
-  // El mismo desgaste sin reparación en curso no pinta caballete.
+  assert.equal(pieReparacion(reparando), reparando.y * 16 + 13, 'misma profundidad que el tramo de su fila');
+  // El ráster de la obra no lo lleva (se ordena aparte); el desgaste tampoco lo inventa.
+  assert.ok(!pintarObra(obra({ faseObra: { terminada: true, pendientes: [reparando], reparando } })).colores.has(REPARACION));
   assert.ok(!pintarObra(obra({ condition: .2 })).colores.has(REPARACION));
-  // Una ruina no se repara: aunque llegara el campo, no se pinta obra viva.
-  assert.ok(!pintarObra(obra({ faseObra: { terminada: true, pendientes: [], enRuinas: true, reparando } })).colores.has(REPARACION));
 });
 
 /* ------------------------------------------------------------------ */
@@ -128,6 +129,41 @@ function persona(extra: Partial<PersonView> = {}): PersonView {
     need: '', recentMemory: null, ...extra } as PersonView;
 }
 const cuerpoRender = (view: PersonView) => ({ view, x: view.x, y: view.y, seed: 3, stride: 0, moving: false });
+
+const empujar = (estructuras: StructureView[], limites: { x0: number; x1: number; y0: number; y1: number }) => {
+  const r = paisaje({ selection: null, visibleStructures: 0 }), sprites: any[] = [];
+  r.pushStructures(lienzo().g, { structures: estructuras }, sprites, limites);
+  return sprites;
+};
+
+test('V36 obra: la reparación es un sprite a la profundidad de su celda, también al reconstruir una ruina', () => {
+  const reparando = { x: X + 1, y: Y };
+  for (const enRuinas of [undefined, true] as const) {
+    const sprites = empujar([obra({ faseObra: { terminada: true, pendientes: [reparando], reparando, ...(enRuinas && { enRuinas }) } })], { x0: X - 2, x1: X + 4, y0: Y - 2, y1: Y + 4 });
+    const caballete = sprites.find(sp => sp.reparacion);
+    assert.ok(caballete, `caballete con enRuinas=${enRuinas}`);
+    assert.deepEqual(caballete.reparacion, reparando);
+    assert.equal(caballete.sortY, reparando.y * 16 + 13);
+    assert.ok(sprites.indexOf(caballete) > sprites.findIndex(sp => sp.structureLayer), 'tras las capas: el orden estable lo deja sobre su fila');
+  }
+  assert.ok(!empujar([obra()], { x0: X - 2, x1: X + 4, y0: Y - 2, y1: Y + 4 }).some(sp => sp.reparacion), 'sin reparación, sin caballete');
+  assert.ok(!empujar([obra({ faseObra: { terminada: true, pendientes: [], reparando: { x: X + 40, y: Y } } })], { x0: X - 2, x1: X + 4, y0: Y - 2, y1: Y + 4 })
+    .some(sp => sp.reparacion), 'fuera de cámara no se emite');
+});
+
+test('V36 obra: el descarte por cámara cuenta la tinaja y la despensa de la fila delantera', () => {
+  // Piezas solo en la fila Y; la fila delantera (Y + 1) aún sin pieza lleva la tinaja. Cámara solo sobre esa fila.
+  const enFila = (extra: Partial<StructureView>) => obra({ piezas: [{ ...pieza, x: X, y: Y }, { ...pieza, x: X + 1, y: Y }], ...extra });
+  const camara = { x0: X - 2, x1: X + 4, y0: Y + 1, y1: Y + 4 };
+  assert.equal(empujar([enFila({})], camara).filter(sp => sp.structureLayer).length, 0, 'sin existencias la capa queda fuera de cámara');
+  for (const extra of [{ water: 30 }, { food: 12 }]) {
+    const sprites = empujar([enFila(extra)], camara).filter(sp => sp.structureLayer);
+    assert.equal(sprites.length, 1, `con ${JSON.stringify(extra)} la capa delantera se emite`);
+  }
+  const caja = extentExistencias(enFila({ water: 30 }))!;
+  assert.ok(caja.top >= (Y + 1) * 16 && caja.bottom <= (Y + 2) * 16, 'la caja está en la fila delantera');
+  assert.equal(extentExistencias(enFila({ water: 0, food: 0 })), null);
+});
 
 /* ------------------------------------------------------------------ */
 /* 2. Carga física a cuestas                                            */
@@ -198,12 +234,17 @@ test('V36 proceso: brasa solo al calentar junto a un fuego real; gota, chispas y
   assert.equal(pinta(tecnica(null), conFuego).px.size, 0, 'proceso null: ni brasa ni chispas');
   assert.ok(pinta(tecnica(proceso('calentar')), conFuego).colores.has(BRASA));
   assert.equal(pinta(tecnica(proceso('calentar'))).px.size, 0, 'sin fuego en la celda no hay brasa');
-  const frio = { curr: { tick: 1, events: [], lotes: [{ ...fuego, rol: 'objeto', T: 290 }] } };
-  assert.equal(pinta(tecnica(proceso('calentar')), frio).px.size, 0, 'un lote frío no es fuego');
+  for (const T of [290, 1400]) {
+    const objeto = { curr: { tick: 1, events: [], lotes: [{ ...fuego, rol: 'objeto', T }] } };
+    assert.equal(pinta(tecnica(proceso('calentar')), objeto).px.size, 0, `un objeto a ${T} K sin fuego no es fuego`);
+  }
   for (const op of ['mojar', 'romper', 'unir'] as const) assert.ok(!pinta(tecnica(proceso(op)), conFuego).colores.has(BRASA), `${op} no lleva brasa`);
-  const agua = { tileAt: (x: number, y: number) => ({ x, y, terrain: 'water', moisture: 1, vegetation: 0, food: 0 }) };
-  assert.ok(pinta(tecnica(proceso('mojar')), agua).colores.has(GOTA_REMOJO));
+  const casilla = (terrain: string, drinkingWater?: number) => ({ tileAt: (x: number, y: number) => ({ x, y, terrain, moisture: 1, vegetation: 0, food: 0, drinkingWater }) });
+  assert.ok(pinta(tecnica(proceso('mojar')), casilla('meadow', .3)).colores.has(GOTA_REMOJO), 'vaso de tierra con agua');
   assert.equal(pinta(tecnica(proceso('mojar'))).px.size, 0, 'mojar en seco: nada');
+  assert.equal(pinta(tecnica(proceso('mojar')), casilla('water', 0)).px.size, 0, 'el mar no es un vaso');
+  assert.equal(pinta(tecnica(proceso('mojar')), casilla('water', 1)).px.size, 0, 'ni con agua potable informada');
+  assert.equal(pinta(tecnica(proceso('mojar')), casilla('meadow', 0)).px.size, 0, 'vaso seco');
   assert.ok(pinta(tecnica(proceso('romper'))).colores.has(CHISPA_ROMPER));
   assert.ok(pinta(tecnica(proceso('unir'))).colores.has(VIRUTA_UNIR));
 });
@@ -216,6 +257,18 @@ test('V36 proceso: con «reducir movimiento» la brasa queda quieta; con movimie
   const fotogramas = [0, .17, .34].map(t => pinta(false, t));
   assert.ok(fotogramas.every(f => f.size > 0));
   assert.ok(diferencia(fotogramas[0]!, fotogramas[1]!) + diferencia(fotogramas[1]!, fotogramas[2]!) > 0, 'el parpadeo existe con movimiento');
+});
+
+test('V36 proceso: el efecto técnico restaura el estado del contexto de escena', () => {
+  const llamadas: string[] = [];
+  let fillStyle = '#123456';
+  const pila: string[] = [];
+  const g = { get fillStyle() { return fillStyle; }, set fillStyle(v: string) { fillStyle = v; }, fillRect() { llamadas.push('fillRect'); },
+    save() { pila.push(fillStyle); llamadas.push('save'); }, restore() { fillStyle = pila.pop()!; llamadas.push('restore'); } } as unknown as CanvasRenderingContext2D;
+  const r = paisaje({ curr: { tick: 1, events: [], lotes: [fuego] } });
+  r.drawProcesoTecnico(g, persona({ tecnicaVista: { recetas: [], omitidas: 0, proceso: proceso('calentar'), intentos: 1 } }), 0, 3);
+  assert.equal(llamadas[0], 'save'); assert.equal(llamadas.at(-1), 'restore');
+  assert.equal(fillStyle, '#123456');
 });
 
 test('V36 proceso: el presupuesto acota las señales por fotograma y la capa Oficios sigue intacta', () => {
@@ -278,7 +331,7 @@ test('V36 vínculos: las causas que el motor emite siguen siendo las que el mapa
   assert.match(sociedad, /cause: `Estrategia \$\{opportunity\.kind\}; \$\{celdaAyuda \? 'celda de obra registrada; ' : ''\}/);
   assert.match(sociedad, /kind: 'supply' \| 'assist' \| 'teach' \| 'trade' \| 'tools' \| 'site'/);
   assert.match(sociedad, /'Confianza o apertura aprendida permiten coordinar el acceso; /);
-  assert.match(trueque, /cause: 'Cada lote salió de una carga y pagó el otro\./);
+  assert.match(trueque, /cause: '(?:Trueque físico entre dueños: c|C)ada lote salió de una carga y pagó el otro\./);
   assert.match(tecnica, /kind: 'learning', actors: \[teacher\.id, learner\.id\]/);
 });
 
@@ -287,6 +340,8 @@ test('V36 vínculos: trueque, enseñanza, ayuda en obra y acuerdos se reconocen 
   assert.equal(claseVinculo(evento('cooperation', `Estrategia trade; ${resto}`)), 'trade');
   assert.equal(claseVinculo(evento('cooperation', `Estrategia tools; ${resto}`)), 'trade');
   assert.equal(claseVinculo(evento('cooperation', 'Cada lote salió de una carga y pagó el otro. Los materiales y su calor se conservaron.')), 'trade');
+  assert.equal(claseVinculo(evento('cooperation', 'Trueque físico entre dueños: cada lote salió de una carga y pagó el otro. La materia y su calor se conservaron.')), 'trade');
+  assert.equal(claseVinculo(evento('cooperation', 'TRUEQUE FÍSICO ENTRE DUEÑOS: x')), 'trade', 'sin distinguir mayúsculas');
   assert.equal(claseVinculo(evento('cooperation', `Estrategia teach; ${resto}`)), 'learning');
   assert.equal(claseVinculo(evento('learning', 'Transmisión por demostración cercana: quien enseña paga el trabajo.')), 'learning');
   assert.equal(claseVinculo(evento('cooperation', `Estrategia site; celda de obra registrada; ${resto}`)), 'site');
@@ -305,7 +360,11 @@ test('V36 vínculos: el arco toma el glifo de su clase (trueque dorado, enseñan
   const gente = [persona(), persona({ id: 'p2', x: 12, y: 10 }), persona({ id: 'p3', x: 11, y: 12 })].map(cuerpoRender);
   const arcos = (events: ChronicleEvent[]) => { const r = paisaje({ curr: { tick: 100, events, people: [] } }); r.drawSocialLinks(gente); return r.overlay as Lienzo; };
   assert.ok(arcos([evento('cooperation', 'Estrategia teach; x')]).colores.has('#8ce0e6'), 'enseñar dentro de cooperar es enseñanza');
-  assert.ok(arcos([evento('cooperation', 'Cada lote salió de una carga y pagó el otro.')]).colores.has('#d9a441'), 'trueque de lotes');
+  assert.ok(arcos([evento('cooperation', 'Cada lote salió de una carga y pagó el otro.')]).colores.has('#d9a441'), 'trueque de lotes (grabaciones previas)');
+  assert.ok(arcos([evento('cooperation', 'Trueque físico entre dueños: cada lote salió de una carga.')]).colores.has('#d9a441'), 'trueque físico de F7');
+  // El trueque manda sobre una cooperación más reciente del mismo par.
+  const ambos = arcos([evento('cooperation', 'Trueque físico entre dueños: x', { tick: 90 }), evento('cooperation', 'Estrategia supply; x', { id: 'otro', tick: 99 })]);
+  assert.ok(ambos.colores.has('#d9a441') && !ambos.colores.has('#b8e288'));
   const verde = arcos([evento('cooperation', 'Estrategia supply; x')]);
   assert.ok(verde.colores.has('#b8e288') && !verde.colores.has('#d9a441'));
   const observacion = arcos([evento('learning', 'p1 compartió', { actors: ['p1', 'p2', 'p3'] })]);
@@ -341,6 +400,18 @@ test('V36 empedrado: las losas incipientes salen del empedrado medido y la calza
   assert.equal(losas(.6).px.size, 0, 'la calzada la pinta paintRoadTile');
   assert.ok(cuenta(losas(.45).px, LOSA) > cuenta(losas(.05).px, LOSA));
   assert.ok([...losas(.3).px.keys()].every(k => { const [x, y] = k.split(',').map(Number); return x! >= 64 && x! < 80 && y! >= 80 && y! < 96; }), 'dentro de su casilla');
+});
+
+test('V36 empedrado: cada nivel añade una losa en un sitio propio, sin coincidir (incluida la casilla 2,38)', () => {
+  const pinta = (x: number, y: number, paved: number) => { const l = lienzo(); paintEmpedradoIncipiente(l.g, tesela({ x, y, paved })); return l.px; };
+  const casillas: Array<[number, number]> = [[2, 38], [4, 5], [0, 0], [-7, 13]];
+  for (let x = 0; x < 12; x++) for (let y = 30; y < 42; y++) casillas.push([x, y]);
+  for (const [x, y] of casillas) {
+    const visibles = [.05, .2, .3, .45].map(p => [...pinta(x, y, p).values()].filter(c => c === LOSA || c === '#d2cbb8').length);
+    assert.deepEqual(visibles, [8, 16, 24, 32], `casilla ${x},${y}: losas sin solaparse`);
+  }
+  const una = pinta(2, 38, .05), dos = pinta(2, 38, .2);
+  assert.ok(diferencia(una, dos) >= 8, 'en 2,38 subir de 0,05 a 0,20 añade una losa distinguible');
 });
 
 test('V36 empedrado: la calzada proyecta la sombra de su bordillo y se distingue de la senda', () => {

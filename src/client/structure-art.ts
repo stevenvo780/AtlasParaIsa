@@ -857,7 +857,7 @@ function paintMaterialStructure(g: CanvasRenderingContext2D, s: ExtendedStructur
     if (recorte) g.restore();
   }
   const frontal = layer.extent.foot === materialStructureGeometry(s).extent.foot;
-  if (frontal) paintEstadoObra(g, s, borde);
+  if (frontal) paintExistenciasObra(g, s, borde);
   // Obra en montaje: andamio de madera cálida sobre la huella (la capa delantera lo pinta una sola vez).
   if (s.faseObra?.terminada === false && !ruina && frontal) {
     const celdas = footprintCells(s);
@@ -870,40 +870,53 @@ function paintMaterialStructure(g: CanvasRenderingContext2D, s: ExtendedStructur
   }
 }
 
-/** Lo que la obra guarda y repara de verdad: agua y comida en kg del depósito (`water`/`food`) y la celda en reparación.
- * Sin dato o con 0 no se pinta nada. Agua a la derecha y despensa a la izquierda de la fila delantera. */
-function paintEstadoObra(g: CanvasRenderingContext2D, s: ExtendedStructure, borde: string): void {
+/** Fila delantera de la planta (la de mayor y) y el pie donde se apoyan la tinaja y la despensa. */
+function filaDelantera(s: ExtendedStructure): { x0: number; x1: number; pie: number } {
+  const celdas = footprintCells(s), filaY = Math.max(...celdas.map(c => c.y)), fila = celdas.filter(c => c.y === filaY);
+  return { x0: Math.min(...fila.map(c => c.x)), x1: Math.max(...fila.map(c => c.x)), pie: (filaY + 1) * ART - 3 };
+}
+
+/** Caja de arte de la tinaja y la despensa (null sin existencias): el descarte por cámara la suma a la capa delantera. */
+export function extentExistencias(s: ExtendedStructure): StructureExtent | null {
+  if (!nivelExistencias(s.water) && !nivelExistencias(s.food)) return null;
+  const { x0, x1, pie } = filaDelantera(s);
+  return { left: x0 * ART, right: (x1 + 1) * ART, top: pie - 10, bottom: pie + 1, foot: pie };
+}
+
+/** Lo que la obra guarda de verdad: agua y comida en kg de su depósito (`water`/`food`). Sin dato o con 0 no se pinta
+ * nada. Agua a la derecha y despensa a la izquierda de la fila delantera. */
+function paintExistenciasObra(g: CanvasRenderingContext2D, s: ExtendedStructure, borde: string): void {
   const agua = nivelExistencias(s.water), comida = nivelExistencias(s.food);
-  const reparando = !s.faseObra?.enRuinas ? s.faseObra?.reparando : undefined;
-  if (!agua && !comida && !reparando) return;
-  if (agua || comida) {
-    const celdas = footprintCells(s), filaY = Math.max(...celdas.map(c => c.y)), fila = celdas.filter(c => c.y === filaY);
-    const pie = (filaY + 1) * ART - 3;
-    if (agua) {
-      // Tinaja de barro con el nivel del agua y su brillo en la superficie.
-      const x = (Math.max(...fila.map(c => c.x))) * ART + 10, y = pie - 8, tope = y + 7 - agua;
-      px(g, x - 1, y, 7, 1, borde); px(g, x, y, 5, 8, borde);
-      px(g, x + 1, y + 1, 3, 6, 'rgba(120,84,52,.95)');
-      px(g, x + 1, tope, 3, agua, AGUA_GUARDADA);
-      px(g, x + 1, tope, 1, 1, '#bfe6f2');
-    }
-    if (comida) {
-      // Cesta de mimbre con el montón de provisiones por encima del borde.
-      const x = (Math.min(...fila.map(c => c.x))) * ART + 1, monton = Math.ceil(comida * 3 / 5);
-      px(g, x, pie - 4, 6, 4, borde);
-      px(g, x + 1, pie - 3, 4, 2, '#a8743a'); px(g, x + 2, pie - 3, 1, 2, '#7a5028');
-      px(g, x, pie - 4 - monton, 6, monton, borde);
-      px(g, x + 1, pie - 4 - monton, 4, monton, COMIDA_GUARDADA);
-      px(g, x + 2, pie - 4 - monton, 1, 1, '#f6d58a');
-    }
+  if (!agua && !comida) return;
+  const { x0, x1, pie } = filaDelantera(s);
+  if (agua) {
+    // Tinaja de barro con el nivel del agua y su brillo en la superficie.
+    const x = x1 * ART + 10, y = pie - 8, tope = y + 7 - agua;
+    px(g, x - 1, y, 7, 1, borde); px(g, x, y, 5, 8, borde);
+    px(g, x + 1, y + 1, 3, 6, 'rgba(120,84,52,.95)');
+    px(g, x + 1, tope, 3, agua, AGUA_GUARDADA);
+    px(g, x + 1, tope, 1, 1, '#bfe6f2');
   }
-  if (reparando) {
-    // Caballete con una tabla nueva: obra viva sobre la celda que se repara, distinto del andamio del montaje.
-    const x = reparando.x * ART, pie = (reparando.y + 1) * ART - 3;
-    for (const pata of [x + 4, x + 11]) { px(g, pata, pie - 5, 1, 5, borde); px(g, pata + (pata === x + 4 ? 1 : -1), pie - 4, 1, 4, REPARACION); }
-    px(g, x + 3, pie - 7, 10, 3, borde); px(g, x + 4, pie - 6, 8, 1, REPARACION);
-    px(g, x + 5, pie - 9, 6, 2, borde); px(g, x + 6, pie - 9, 4, 1, '#f0c478');
+  if (comida) {
+    // Cesta de mimbre con el montón de provisiones por encima del borde.
+    const x = x0 * ART + 1, monton = Math.ceil(comida * 3 / 5);
+    px(g, x, pie - 4, 6, 4, borde);
+    px(g, x + 1, pie - 3, 4, 2, '#a8743a'); px(g, x + 2, pie - 3, 1, 2, '#7a5028');
+    px(g, x, pie - 4 - monton, 6, monton, borde);
+    px(g, x + 1, pie - 4 - monton, 4, monton, COMIDA_GUARDADA);
+    px(g, x + 2, pie - 4 - monton, 1, 1, '#f6d58a');
   }
+}
+
+/** Pie del caballete de la celda `faseObra.reparando`: el mismo que el tramo de esa fila, para ordenarlo a su profundidad. */
+export const pieReparacion = (celda: FootprintCell): number => (celda.y + 1) * ART - 3;
+/** Caballete con una tabla nueva sobre la celda en reparación (también al reconstruir una ruina, que el motor repara):
+ * obra viva, distinta del andamio del montaje y del desgaste. Se pinta como sprite propio, no dentro del ráster de la obra. */
+export function paintCaballete(g: CanvasRenderingContext2D, celda: FootprintCell): void {
+  const borde = '#2f241d', x = celda.x * ART, pie = pieReparacion(celda);
+  for (const pata of [x + 4, x + 11]) { px(g, pata, pie - 5, 1, 5, borde); px(g, pata + (pata === x + 4 ? 1 : -1), pie - 4, 1, 4, REPARACION); }
+  px(g, x + 3, pie - 7, 10, 3, borde); px(g, x + 4, pie - 6, 8, 1, REPARACION);
+  px(g, x + 5, pie - 9, 6, 2, borde); px(g, x + 6, pie - 9, 4, 1, '#f0c478');
 }
 
 /** Parts change layout and capacity; material tones describe the blueprint cost, never an invented alloy. */

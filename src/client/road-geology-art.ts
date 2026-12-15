@@ -149,11 +149,13 @@ function paintCobble(g: CanvasRenderingContext2D, tile: Tile, ox: number, oy: nu
   if (hash3(tile.x, tile.y, 77) % 4 === 0) px(g, ox + 5 + hash3(tile.x, tile.y, 78) % 6, oy + 5 + hash3(tile.x, tile.y, 79) % 6, 1, 1, S.moss);
 }
 
-/** Losas reales sueltas (más cuanto más empedrado medido) sobre la senda o el suelo; devuelve cuántas pintó. */
+/** Losas reales sueltas (más cuanto más empedrado medido) sobre la senda o el suelo; devuelve cuántas pintó. Cada losa
+ * ocupa su propio cuadrante de la casilla (orden rotado por casilla), así que subir de nivel siempre añade una losa visible. */
 export function paintEmpedradoIncipiente(g: CanvasRenderingContext2D, tile: Tile): number {
-  const losas = losasEmpedrado(tile), ox = tile.x * ART, oy = tile.y * ART;
+  const losas = losasEmpedrado(tile), ox = tile.x * ART, oy = tile.y * ART, giro = hash3(tile.x, tile.y, 90) & 3;
   for (let i = 0; i < losas; i++) {
-    const x = ox + 3 + hash3(tile.x, tile.y, 90 + i) % 8, y = oy + 3 + hash3(tile.x, tile.y, 95 + i) % 9;
+    const cuadrante = (giro + i) & 3;
+    const x = ox + 3 + (cuadrante & 1) * 5 + hash3(tile.x, tile.y, 91 + i) % 2, y = oy + 3 + (cuadrante >> 1) * 5 + hash3(tile.x, tile.y, 95 + i) % 2;
     px(g, x, y + 2, 4, 1, 'rgba(70,62,48,.55)');
     px(g, x, y, 4, 2, LOSA);
     px(g, x, y, 1, 1, '#d2cbb8');

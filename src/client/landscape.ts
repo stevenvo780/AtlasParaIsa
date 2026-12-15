@@ -33,7 +33,7 @@ import { cropSignature, cropStage, cropWorkMode, drawCropWork, paintCropField } 
 import { losasEmpedrado, paintEmpedradoIncipiente, paintGeologyVeins, paintRoadTile, paintVetasComposicion } from './road-geology-art.js';
 import { footprintBox, footprintCells, isModular, paintCompactAccessories, paintConstructionSite, paintModularHall, structureExtent, type ExtendedStructure,
   claveLote, figuraDeLote, humoDeFuego, paintFuego, paintLote, LOTE_SPRITE, materialStructureAt, materialStructureGeometry,
-  nivelExistencias, paintStructureFromPieces, paintStructureOverview, paintPiezasColocadas, structureCoversBody, type FiguraLote, type StructureLayer } from './structure-art.js';
+  extentExistencias, nivelExistencias, paintCaballete, pieReparacion, paintStructureFromPieces, paintStructureOverview, paintPiezasColocadas, structureCoversBody, type FiguraLote, type StructureLayer } from './structure-art.js';
 import { brilloTermico, classifyTerrainPixel, colorCuerpoNegro, escarcha, hash3, materialNoise, newFieldPixel, prepareTerrainStencil, rnd,
   sustanciaDelPixel, umbralBayer as umbralTrama, waterDepthTone, type FieldSample, type Rgb } from './terrain-field.js';
 
@@ -102,8 +102,8 @@ export function nivelCarga(kg: number | undefined): 0 | 1 | 2 {
 /** Colores de las señales de paso técnico, exportados para distinguirlos en las pruebas. */
 export const BRASA = '#ffe3a1', GOTA_REMOJO = '#4f8fb8', CHISPA_ROMPER = '#efe4c8', VIRUTA_UNIR = '#c9a06a';
 export interface SenalProceso { op: PasoVisible['op']; x: number; y: number; paso: number; total: number }
-/** V36: el paso técnico en curso en su celda, si quien lo hace está a ≤ 1,5 celdas. Calentar solo con calor real en la celda
- * (fuego o lote al rojo) y mojar solo con agua real: el motor deja esos pasos en espera sin su fuente, y no se pintan. */
+/** V36: el paso técnico en curso en su celda, si quien lo hace está a ≤ 1,5 celdas. Calentar solo con un fuego ardiendo en la
+ * celda y mojar solo con agua en un vaso de tierra: el motor deja esos pasos en espera sin su fuente, y no se pintan. */
 export function senalProceso(proceso: ProcesoVisible | null | undefined, persona: { x: number; y: number },
   hayCalor: (x: number, y: number) => boolean, hayAgua: (x: number, y: number) => boolean): SenalProceso | null {
   const op = proceso?.pasos[proceso.paso]?.op;
@@ -122,8 +122,9 @@ export function lineaDeCaza(view: Pick<PersonView, 'action' | 'x' | 'y' | 'targe
 }
 
 export type ClaseVinculo = 'conflict' | 'learning' | 'trade' | 'site' | 'agreement' | 'cooperate' | 'bond';
-/** Causas exactas que emite el motor: el trueque de lotes (`actuar/trueque.ts`) y el turno acordado (`society.ts`). */
-const CAUSA_TRUEQUE_LOTES = 'Cada lote salió de una carga y pagó el otro.';
+/** Causas exactas que emite el motor: el trueque de lotes (`actuar/trueque.ts`: «Trueque físico entre dueños: …» desde
+ * V36 F7, «Cada lote salió de una carga…» en grabaciones anteriores) y el turno acordado (`society.ts`). */
+const CAUSA_TRUEQUE_LOTES = /^(?:trueque físico entre dueños:|cada lote salió de una carga y pagó el otro\.)/i;
 const CAUSA_ACUERDO = 'Confianza o apertura aprendida permiten coordinar el acceso';
 /** V36: qué vínculo enseña un evento de la crónica. `cooperate()` emite `cooperation` con `Estrategia <tipo>;` al inicio:
  * `teach` es enseñanza, `trade`/`tools` trueque y `site` ayuda en obra. `null` = no es un vínculo entre personas. */
@@ -133,7 +134,7 @@ export function claseVinculo(ev: Pick<ChronicleEvent, 'kind' | 'cause'>): ClaseV
   if (ev.kind === 'care') return 'cooperate';
   if (ev.kind !== 'cooperation') return null;
   const estrategia = /^Estrategia (\w+);/.exec(ev.cause)?.[1];
-  if (estrategia === 'trade' || estrategia === 'tools' || ev.cause.startsWith(CAUSA_TRUEQUE_LOTES)) return 'trade';
+  if (estrategia === 'trade' || estrategia === 'tools' || CAUSA_TRUEQUE_LOTES.test(ev.cause)) return 'trade';
   if (estrategia === 'teach') return 'learning';
   if (estrategia === 'site') return 'site';
   return ev.cause.startsWith(CAUSA_ACUERDO) ? 'agreement' : 'cooperate';
@@ -591,6 +592,7 @@ const enum SpriteKind {
   Animal = 4,
   Structure = 5,
   Lote = 6,
+  Reparacion = 7,
 }
 
 interface Sprite {
@@ -606,6 +608,8 @@ interface Sprite {
   animal?: RenderAnimal;
   structure?: StructureView;
   structureLayer?: StructureLayer;
+  /** V36: celda `faseObra.reparando`; su caballete se ordena a la profundidad de esa celda. */
+  reparacion?: { x: number; y: number };
   tree?: TreeForm;
   lote?: LoteVisible;
   figuraLote?: FiguraLote;
@@ -3155,6 +3159,7 @@ export class Landscape {
         this.drawCachedTree(g, s, t, behind(s, s.tree!.height, s.tree!.width));
       }
       else if (s.animal) this.drawAnimal(g, s.animal, t);
+      else if (s.reparacion) paintCaballete(g, s.reparacion);
       else if (s.structure) {
         const extent = s.structureLayer?.extent ?? structureExtent(s.structure);
         const height = Math.max(28, extent.foot - extent.top), width = Math.max(30, extent.right - extent.left);
@@ -3612,9 +3617,20 @@ export class Landscape {
       };
       if (material) {
         const count = sprites.length;
-        if (ext.piezas?.length) for (const layer of materialStructureGeometry(ext).layers) push(layer.extent, layer);
-        // Con piezas, el caballete de la reparación va en el ráster de la obra; sin ellas queda la marca en el suelo.
-        if (phase?.reparando && !ext.piezas?.length) this.drawStructureMark(g, phase.reparando, 'repair');
+        if (ext.piezas?.length) {
+          // La tinaja y la despensa van en la capa delantera: su caja entra en el descarte, el pie sigue siendo el de la capa.
+          const { extent, layers } = materialStructureGeometry(ext), existencias = extentExistencias(ext);
+          for (const layer of layers) {
+            const e = layer.extent, delantera = existencias && e.foot === extent.foot;
+            push(delantera ? { left: Math.min(e.left, existencias.left), right: Math.max(e.right, existencias.right),
+              top: Math.min(e.top, existencias.top), bottom: Math.max(e.bottom, existencias.bottom), foot: e.foot } : e, layer);
+          }
+        }
+        const reparando = phase?.reparando;
+        if (reparando && reparando.x + 1 >= x0 && reparando.x <= x1 + 1 && reparando.y + 1 >= y0 && reparando.y <= y1 + 1) {
+          const pie = pieReparacion(reparando);
+          sprites.push({ kind: SpriteKind.Reparacion, sortY: pie, ax: reparando.x * ART + 8, ay: pie, seed: 0, size: 0, person: null, reparacion: reparando });
+        }
         if (phase && selected && footprintCells(ext).some(c => c.x === selected.x && c.y === selected.y)) {
           if (phase.enRuinas) this.drawStructureMark(g, selected, 'ruin');
           else if (!phase.terminada) {
@@ -3635,14 +3651,13 @@ export class Landscape {
     colorPieza: (id: number) => string, layer: StructureLayer | undefined, recorte: boolean): void {
     const capa = layer ?? materialStructureGeometry(ext);
     if (typeof document === 'undefined' || !Number.isFinite(capa.extent.left)) { vista(g, ext, colorPieza, layer, recorte, this.atomosSustancia); return; }
-    const agua = nivelExistencias(ext.water), comida = nivelExistencias(ext.food), reparando = ext.faseObra?.reparando;
-    const MARGEN = 18, clave = `${vista === paintStructureFromPieces ? 'd' : 'p'}:${recorte ? 1 : 0}:${this.paleta.version}`
-      + `:${agua}:${comida}:${reparando ? `${reparando.x},${reparando.y}` : ''}`;
+    const agua = nivelExistencias(ext.water), comida = nivelExistencias(ext.food);
+    const MARGEN = 18, clave = `${vista === paintStructureFromPieces ? 'd' : 'p'}:${recorte ? 1 : 0}:${this.paleta.version}:${agua}:${comida}`;
     let porCapa = this.obraRasters.get(capa);
     if (!porCapa) { porCapa = new Map(); this.obraRasters.set(capa, porCapa); }
     // El andamio de una obra en montaje cubre toda su huella, no solo las piezas colocadas: los límites la incluyen.
-    // Igual la tinaja, la despensa y el caballete, que se apoyan en la fila delantera o en una celda aún sin pieza.
-    const huella = [...(ext.faseObra?.terminada === false || agua || comida ? footprintCells(ext) : []), ...(reparando ? [reparando] : [])];
+    // Igual la tinaja y la despensa, que se apoyan en la fila delantera aunque esta aún no tenga pieza.
+    const huella = ext.faseObra?.terminada === false || agua || comida ? footprintCells(ext) : [];
     const xs = huella.map(c => c.x), ys = huella.map(c => c.y);
     const ex = huella.length
       ? { left: Math.min(capa.extent.left, Math.min(...xs) * ART), right: Math.max(capa.extent.right, (Math.max(...xs) + 1) * ART),
@@ -3697,12 +3712,12 @@ export class Landscape {
     }
   }
 
-  private drawStructureMark(g: CanvasRenderingContext2D, cell: { x: number; y: number }, kind: 'repair' | 'ruin' | 'site'): void {
+  private drawStructureMark(g: CanvasRenderingContext2D, cell: { x: number; y: number }, kind: 'ruin' | 'site'): void {
     const x = cell.x * ART, y = cell.y * ART;
-    const color = css(kind === 'ruin' ? P.trunk : kind === 'repair' ? P.amber : P.paper, .8);
+    const color = css(kind === 'ruin' ? P.trunk : P.paper, .8);
     for (const dx of [3, 10]) {
       px(g, x + dx, y + 12, 3, 1, color);
-      if (kind !== 'ruin') px(g, x + dx + (dx === 3 ? 0 : 2), y + (kind === 'repair' ? 9 : 10), 1, kind === 'repair' ? 4 : 3, color);
+      if (kind !== 'ruin') px(g, x + dx + (dx === 3 ? 0 : 2), y + 10, 1, 3, color);
     }
   }
 
@@ -3936,6 +3951,7 @@ export class Landscape {
     sprites.sort((a, b) => a.sortY - b.sortY);
     for (const s of sprites) {
       if (s.structure) this.drawStructure(ctx, s.structure, t, true, s.structureLayer);
+      else if (s.reparacion) paintCaballete(ctx, s.reparacion);
       else if (s.lote) this.drawLote(ctx, s.lote, s.ax, s.ay, t, s.figuraLote);
       else if (s.person || s.animal) {
         this.perf.bodiesDrawn++;
@@ -4378,21 +4394,22 @@ export class Landscape {
     if (view.tecnicaVista?.proceso) this.drawProcesoTecnico(g, view, t, p.seed);
   }
 
-  /** ¿Hay en la celda un fuego o un lote al rojo de los que viajan en esta vista? Se indexa una vez por lista de lotes. */
+  /** ¿Arde un fuego en la celda (`rol: 'fuego'`, lo que busca `fuegoEn`)? Un objeto caliente no basta. Se indexa una vez por lista. */
   private hayCalorEn(x: number, y: number): boolean {
     const lotes = this.curr?.lotes;
     if (!lotes?.length) return false;
     if (this.celdasConCalor?.lotes !== lotes) {
       const celdas = new Set<number>();
-      for (const l of lotes) if (l.rol === 'fuego' || brilloTermico(l.T) > 0) celdas.add(cellKey(Math.floor(l.x), Math.floor(l.y)));
+      for (const l of lotes) if (l.rol === 'fuego') celdas.add(cellKey(Math.floor(l.x), Math.floor(l.y)));
       this.celdasConCalor = { lotes, celdas };
     }
     return this.celdasConCalor.celdas.has(cellKey(x, y));
   }
 
+  /** Agua en un vaso de tierra (`drinkingWater > 0`, nunca el mar): el lote de agua en el que el motor moja. */
   private hayAguaEn(x: number, y: number): boolean {
     const tile = this.tileAt(x, y);
-    return !!tile && (tile.terrain === 'water' || (tile.drinkingWater ?? 0) > 0);
+    return !!tile && tile.terrain !== 'water' && (tile.drinkingWater ?? 0) > 0;
   }
 
   private senalDeProceso(view: PersonView): SenalProceso | null {
@@ -4408,6 +4425,7 @@ export class Landscape {
     this.senalesOficio++;
     const animar = !this.reduceMotion && this.actionActive, fase = animar ? Math.floor(t * 6 + seed) % 3 : 1;
     const cx = senal.x * ART + 8, pie = senal.y * ART + 13;
+    g.save();
     if (senal.op === 'calentar') {
       px(g, cx - 5, pie - 2, 11, 4, `rgba(255,140,48,${(.16 + fase * .05).toFixed(2)})`);
       px(g, cx - 3, pie - 1, 7, 2, `rgba(255,186,92,${(.38 + fase * .08).toFixed(2)})`);
@@ -4423,6 +4441,7 @@ export class Landscape {
       for (let i = 0; i < 3; i++) px(g, cx + [-4, 3, -1][i]!, pie + [-3, -4, -6][(i + fase) % 3]!, 1, 1, color);
       if (senal.op === 'unir') px(g, cx - 2, pie - 1, 5, 1, 'rgba(201,160,106,.8)');
     }
+    g.restore();
   }
 
   /** Tras dibujar los cuerpos: si la caché está llena, no acertó ni una vez y no admitió ninguna pose nueva, solo guarda poses obsoletas y se vacía. */

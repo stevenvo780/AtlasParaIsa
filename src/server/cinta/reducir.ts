@@ -146,7 +146,20 @@ const primitivo = (v: unknown): boolean => v === null || (typeof v !== 'object' 
  * equivale a `isDeepStrictEqual`; si alguna no lo es, decide él.
  */
 export function listaLlana(a: unknown): a is unknown[] {
-  return Array.isArray(a) && Object.getPrototypeOf(a) === Array.prototype && Reflect.ownKeys(a).length === a.length + 1;
+  if (!Array.isArray(a) || Object.getPrototypeOf(a) !== Array.prototype) return false;
+  // Todos los índices propios, más `length`, y nada más: ni huecos ni claves extra (un hueco y un `toJSON` se compensan
+  // en la cuenta de `ownKeys`, por eso se miran los índices uno a uno).
+  for (let i = 0; i < a.length; i++) if (!Object.hasOwn(a, i)) return false;
+  return Reflect.ownKeys(a).length === a.length + 1;
+}
+
+/**
+ * Lo que `cuantizarTeselaCinta` usa de `mat` y de sus pares sale de `Array.prototype`: `some`, `map` y su `constructor`
+ * (la especie del resultado de `map`) en `mat`, y el iterador que desestructura cada par. Uno propio cambia el resultado.
+ */
+export function sinMetodosPropios(mat: object): boolean {
+  return !Object.hasOwn(mat, 'map') && !Object.hasOwn(mat, 'some') && !Object.hasOwn(mat, 'constructor')
+    && !Object.hasOwn(mat, Symbol.iterator);
 }
 
 /** Con el prototipo (y el iterador) de `Array`. Los huecos se descubren al leer: un hueco se lee `undefined`. */
@@ -206,11 +219,11 @@ function esCentesima(campo: string): boolean {
  * conserva (si la reconstruye, la cuantizada es una lista nueva y llana).
  */
 function matCuantizadoIgual(mat: readonly unknown[], previo: unknown, previoPropio: boolean): boolean | undefined {
-  if (!deArray(mat)) return undefined;
+  if (!deArray(mat) || !sinMetodosPropios(mat)) return undefined;
   let cambia = false;
   for (let i = 0; i < mat.length; i++) {
     const par = mat[i]; // un hueco de `mat` se lee `undefined` y no es una lista
-    if (!deArray(par) || par.length !== 2) return undefined;
+    if (!deArray(par) || par.length !== 2 || Object.hasOwn(par, Symbol.iterator)) return undefined;
     const id: unknown = par[0], f: unknown = par[1];
     if ((id === undefined && !(0 in par)) || (f === undefined && !(1 in par))) return undefined;
     if (!primitivo(id) || !primitivo(f)) return undefined;

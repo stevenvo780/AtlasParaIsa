@@ -1,6 +1,6 @@
 import type { Tile } from '../../shared/types.js';
 import { lineaTesela } from './formato.js';
-import { listaLlana } from './reducir.js';
+import { listaLlana, sinMetodosPropios } from './reducir.js';
 
 /**
  * V36 · Clave de una tesela en el espejo del escritor: un entero para cualquier coordenada entera de ±2²⁵ (en ±2¹⁴, un
@@ -68,7 +68,11 @@ function apropiar(t0: Tile, original: Tile): boolean {
       r.mat = v.map(par => (par as unknown[]).slice());
       continue;
     }
-    // Reconstruida por `cuantizar` (`mat.map` a pares nuevos `[id, f]`): llana salvo huecos, que `map` conserva.
+    // Reconstruida por `cuantizar` (`mat.map` a pares nuevos `[id, f]`): llana salvo huecos, que `map` conserva. Solo si
+    // ese `map` es el de `Array.prototype` (sin `map`, `constructor` ni iterador propios en la lista recibida): uno propio
+    // podría devolver una lista compartida.
+    const recibida: unknown = original.mat;
+    if (!Array.isArray(recibida) || Object.getPrototypeOf(recibida) !== Array.prototype || !sinMetodosPropios(recibida)) return false;
     for (let i = 0; i < v.length; i++) {
       const par = v[i]; // un hueco se lee `undefined` y no es una lista
       if (!Array.isArray(par) || !par.every(primitivo)) return false;

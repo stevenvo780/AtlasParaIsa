@@ -16,7 +16,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { claveDeTexto, claveTesela, EspejoTeselas } from '../src/server/cinta/espejo-teselas.js';
 import { EscritorCinta } from '../src/server/cinta/escritor.js';
 import { codificarBloque, crearCodificadorBloque, decodificarBloque, lineaTesela } from '../src/server/cinta/formato.js';
-import { cuantizadaIgual, cuantizarTeselaCinta, reducidaIgual, reducirTesela, teselaIgual } from '../src/server/cinta/reducir.js';
+import { cuantizadaIgual, cuantizarTeselaCinta, listaLlana, reducidaIgual, reducirTesela, teselaIgual } from '../src/server/cinta/reducir.js';
 import type { CorteConBajas } from '../src/server/cinta/vista.js';
 import type { Tile, WorldView } from '../src/shared/types.js';
 import { indiceGpuConfigurado } from '../src/world/gpu-nativo/dispositivo.js';
@@ -330,4 +330,59 @@ test('V36 · revisión: retirar suelta de inmediato las teselas y la línea de l
   assert.equal(espejo.valores(1).length, 511);
   assert.equal(espejo.valores(2).length, 511);
   assert.deepEqual([orden[0].length, orden[1].length], [511, 511], 'pasada la mitad, la base compacta las marcas');
+});
+
+// ── Re-revisión (b12a19cf) ──────────────────────────────────────────────────────────────────────────────────────────
+
+test('V36 · re-revisión: un hueco más una clave extra no pasan por lista llana', () => {
+  // eslint-disable-next-line no-sparse-arrays
+  const rara = Object.assign([3, , 0.5], { toJSON: () => 'x' });
+  assert.equal(Reflect.ownKeys(rara).length, rara.length + 1, 'la cuenta de ownKeys sola no lo distingue');
+  assert.equal(listaLlana(rara), false);
+  assert.equal(listaLlana([3, 0.5]), true);
+  const previa = { x: 0, y: 0, terrain: 'soil', mat: [[3, undefined, 0.5]] } as unknown as Tile;
+  for (const t of [{ ...previa, mat: [rara] }, { ...previa, mat: rara }] as unknown as Tile[]) {
+    assert.equal(teselaIgual(previa, t), isDeepStrictEqual(previa, t));
+    assert.equal(reducidaIgual(1, previa, t), isDeepStrictEqual(previa, reducirTesela(1, t)));
+  }
+});
+
+test('V36 · re-revisión: map, some, constructor o iterador propios en mat deciden isDeepStrictEqual', () => {
+  const base = () => [[3, 0.123], [4, 0.25]] as [number, number][];
+  const con = (o: object, k: PropertyKey, v: unknown) => Object.defineProperty(o, k, { value: v, enumerable: false, writable: true, configurable: true });
+  const variantes: (() => unknown)[] = [
+    () => con(base(), 'map', () => [[3, 0.12], [4, 0.25]]),
+    () => con(base(), 'map', () => [[9, 9]]),
+    () => con(base(), 'some', () => false),
+    () => con(base(), 'constructor', { [Symbol.species]: function () { return [[3, 0.12], [4, 0.25]]; } }),
+    () => [con([3, 0.123], Symbol.iterator, function* () { yield 3; yield 0.12; }), [4, 0.25]],
+    () => [con([3, 0.123], Symbol.iterator, function* () { yield 9; yield 9; }), [4, 0.25]],
+  ];
+  for (const [i, variante] of variantes.entries()) {
+    for (const grabado of [[[3, 0.12], [4, 0.25]], [[9, 9]], [[3, 0.123], [4, 0.25]]]) {
+      const previa = { x: 0, y: 0, terrain: 'soil', mat: grabado } as unknown as Tile;
+      const t = { x: 0, y: 0, terrain: 'soil', mat: variante() } as unknown as Tile;
+      let esperado: boolean;
+      try { esperado = isDeepStrictEqual(previa, cuantizarTeselaCinta(t)); } catch { continue; }
+      assert.equal(cuantizadaIgual(previa, t), esperado, `variante ${i} contra ${JSON.stringify(grabado)}`);
+      assert.equal(cuantizadaIgual(previa, t, true), esperado, `variante ${i} (grabada propia) contra ${JSON.stringify(grabado)}`);
+    }
+  }
+});
+
+test('V36 · re-revisión: un map propio que devuelve una lista compartida no deja la tesela como propia', () => {
+  const compartida: [number, number][] = [[3, 0.12]];
+  const mat = Object.defineProperty([[3, 0.123]], 'map', { value: () => compartida, enumerable: false });
+  const especie = Object.defineProperty([[3, 0.123]], 'constructor',
+    { value: { [Symbol.species]: function () { return compartida; } }, enumerable: false });
+  for (const [i, lista] of [mat, especie].entries()) {
+    const espejo = new EspejoTeselas();
+    const t = { x: i, y: 0, terrain: 'soil', moisture: 0.5, vegetation: 0, food: 0, mat: lista } as unknown as Tile;
+    espejo.ingresar(claveTesela(i, 0), t, cuantizadaIgual, cuantizarTeselaCinta);
+    espejo.parcheL0();
+    compartida[0]![1] = 0.75;
+    const base = espejo.baseL0();
+    assert.deepEqual(base.lineas, base.teselas.map(lineaTesela), `caso ${i}: la línea es la de la tesela grabada`);
+    compartida[0]![1] = 0.12;
+  }
 });

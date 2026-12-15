@@ -237,17 +237,17 @@ export const SALUD_FERTIL = 0.55;
 /** Días seguidos con la reserva por debajo del gasto basal de un día que provocan el aborto (los átomos vuelven al digestivo). */
 export const DIAS_ABORTO = 1;
 /** τ, en días: un vínculo decae como v·e^(−Δt/τ). */
-export const TAU_VINCULO = 2;
-/** θ: vínculo mutuo mínimo para concebir y para que dos personas queden en la misma comunidad. */
-export const THETA_VINCULO = 0.3;
+export const TAU_VINCULO = 3;
+/** θ: vínculo mutuo mínimo para que una arista pueda entrar en la red de comunidades. */
+export const THETA_VINCULO = 0.22;
 /** Por debajo de este valor un vínculo se borra: limpieza numérica, no tope. */
 export const VINCULO_MINIMO = 0.01;
 /** Mortales que hacen falta para que una componente de vínculos sea comunidad: es la definición, no un tope. */
 export const MORTALES_COMUNIDAD = 3;
 /** Solape con una componente previa desde el que la comunidad conserva su identidad. */
 export const SOLAPE_IDENTIDAD = 0.5;
-/** celdas: distancia a la que dos personas conviven (la misma a la que ya se comparte comida). Carril s. */
-export const RADIO_CONVIVENCIA_CELDAS = 2;
+/** celdas: distancia a la que dos personas perciben convivencia en el carril s. */
+export const RADIO_CONVIVENCIA_CELDAS = 3;
 /** Días: τ_m de una receta = TAU_RECETA_BASE + TAU_RECETA_APRENDIZAJE·learningRate (heredable). */
 export const TAU_RECETA_BASE = 1;
 /** Días por unidad de learningRate en τ_m. */

@@ -397,6 +397,7 @@ class Composicion {
     return u === Infinity ? 0 : u;
   }
 }
+const SACIEDAD = new Composicion();
 const TEJIDO = new Composicion(), RESERVA = new Composicion(), TUBO = new Composicion(), SED_TEJIDO = new Composicion(), EXCRETA = new Composicion(), ABSORBE = new Composicion();
 
 type VistaNecesidades = Pick<VistaCuerpo, 'hambre' | 'sed' | 'energia' | 'salud'>;
@@ -782,6 +783,26 @@ function absorber(c: CtxLeyMateria, cuerpo: Cuerpo, p: Plantilla, dt: number): v
     }
   }
   fluir(pasoDe(c), tubo, cuerpo.reserva, S.H2O, ABSORCION_AGUA * REPARTO_AGUA_TUBO, REPARTO_AGUA_TUBO, 1, 0, dt);
+}
+
+/** Fracción del objetivo corporal que puede cubrir lo ya ingerido durante el próximo tramo de acción. */
+export function saciedadEnTransito(c: CtxLeyMateria, cuerpo: Cuerpo, masa: number, ticks: number): { hambre: number; sed: number } {
+  if (!(masa > 0)) return { hambre: 0, sed: 0 };
+  const a = c.materia, q = c.quimica, p = plantillaDe(c, cuerpo), { H2O, O2 } = entorno.sustancias(c);
+  const tubo = SACIEDAD.leer(a, cuerpo.digestivo, true), T = tubo.temperatura(q);
+  let julios = 0;
+  if (T > 0) for (let i = 0; i < tubo.n; i++) {
+    const id = tubo.ids[i]!, k = tasaAbsorcion(q, p.kappa, id, O2, T);
+    if (!(k > 0)) continue;
+    const salida = k + 1 / TRANSITO_TICKS;
+    julios += tubo.cant[i]! * q.sustancia(id).prop.qOxidacion * (k / salida) * -Math.expm1(-salida * ticks);
+  }
+  const exceso = Math.max(0, tubo.cuantosDe(H2O) - REPARTO_AGUA_TUBO * a.cuantos(cuerpo.reserva, H2O));
+  const agua = exceso / (1 + REPARTO_AGUA_TUBO) * -Math.expm1(-ABSORCION_AGUA * (1 + REPARTO_AGUA_TUBO) * ticks);
+  return {
+    hambre: julios / (RESERVA_OBJETIVO_J_KG * masa),
+    sed: agua * q.sustancia(H2O).masa * MG / (AGUA_OBJETIVO_KG_KG * masa),
+  };
 }
 
 /** Qué gases cruzan el pulmón: los que a T_CUERPO son gas y no arden con O₂ (O₂, CO₂, N₂…). Un gas combustible o con N

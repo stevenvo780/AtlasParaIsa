@@ -17,7 +17,8 @@ import { primerVecino, vecinos } from './rejilla.js';
 import { tileLookup } from './tile-index.js';
 import { residentFastAccess } from './soa/terreno.js';
 import { defaultChemistryState, exchangeComplementaryCompounds } from './chemistry.js';
-import { VINCULO_MINIMO } from '../shared/naturaleza.js';
+import { THETA_VINCULO, VINCULO_MINIMO } from '../shared/naturaleza.js';
+import { estadoObra } from './materia/piezas.js';
 import { ctxSi } from './motor/acceso.js';
 import { REF_NULA, slotDe, TipoIntento } from './motor/contratos.js';
 
@@ -572,6 +573,12 @@ function productExchange(world: World, seller: Person, buyer: Person): Opportuni
   if (!material) return;
   return { itemId: item.id, material, amount: 1 };
 }
+export function apoyoDeVecindad(person: Pick<Person, 'id' | 'bonds'>, peers: readonly Pick<Person, 'id' | 'bonds'>[]): number {
+  let sinApoyo = 1;
+  for (const p of peers) sinApoyo *= 1 - Math.min(person.bonds[p.id] ?? 0, p.bonds[person.id] ?? 0);
+  return 1 - sinApoyo;
+}
+
 /** A home is an observed useful place, not a birth faction or a movement boundary. */
 export function settlementOpportunity(world: World, person: Person): { target: {x:number;y:number}; score: number; reason: string } | undefined {
   if (!world.cooperationEnabled) return;
@@ -607,7 +614,11 @@ export function settlementOpportunity(world: World, person: Person): { target: {
       : filtrarCerca(world.structures, place, 5, s=>distance(s,place)<=4 && s.condition>0.1);
     food += facilities.reduce((sum,s)=>sum+s.food,0); water += facilities.reduce((sum,s)=>sum+s.water,0);
     const peers = vecinos(world, place, 7, p=>p!==person && distance(p,place)<=6, 'settlementOpportunity');
-    const trust = peers.reduce((sum,p)=>sum+(person.bonds[p.id]??0.15),0)/Math.max(1,peers.length);
+    // Para volver al mismo sitio cuenta encontrar al menos un vínculo recíproco que ya se sostuvo allí.
+    // La llegada de desconocidos no diluye esa evidencia.
+    const trust = ley(world, 'comunidades')
+      ? apoyoDeVecindad(person, peers)
+      : peers.reduce((sum,p)=>sum+(person.bonds[p.id]??0.15),0)/Math.max(1,peers.length);
     let provision = Math.min(clamp(food/0.8),clamp(water/0.12));
     // H-B: sólo el parche ya percibido modifica la provisión; con r=0 no se lee trabajo.
     if (r > 0) provision *= 1 - r * (1 - clamp((wood + stone) / 12 + fauna / 2));
@@ -628,7 +639,7 @@ export function settlementOpportunity(world: World, person: Person): { target: {
   const confidence=Math.max(0,1-(world.tick-home.observedAt)/2400), quality=home.quality*confidence;
   if (quality<0.2 || Math.max(person.hunger,person.thirst)>0.82 || person.socialLoad>0.75) return;
   const away=distance(person,home);
-  if (away<2) return;
+  if (away < (ley(world, 'comunidades') ? 1 : 2)) return;
   return {target:{x:home.x,y:home.y},score:quality*(0.55+person.sociability*0.25+(1-person.curiosity)*0.2)+Math.min(0.18,away*0.012),reason:'Vuelve a un lugar conocido con agua, alimento, techo o cooperación; compara esos beneficios con sus necesidades actuales.'};
 }
 /** `alcanzable` (V23): ¿hay camino hasta la celda pendiente de una obra? Una obra a la que no se llega se descarta ANTES
@@ -647,7 +658,26 @@ function evaluateCooperation(world: World, person: Person, alcanzable?: (p: { x:
   let practiced: string[] | undefined;
   if (world.tick - person.lastSocial < 30) return;
   const { construccion, v23 } = paramsOf(world);
-  for (const other of vecinos(world, person, 8, other => !(other === person || distance(person, other) > 7), 'cooperationOpportunity')) {
+  const vecinosLocales = vecinos(world, person, 8, other => other !== person && distance(person, other) <= 7, 'cooperationOpportunity');
+  if (v23.obra && vecinosLocales.length) {
+    for (const structure of filtrarCerca(world.structures, person, 8, s => {
+      const obra = estadoObra(s);
+      return !!obra && (!obra.terminada || !!obra.ampliando);
+    })) {
+      const p = celdaPendienteDe(world, structure);
+      if (!p || distance(person, p) > 7 || (alcanzable && !alcanzable(p))) continue;
+      const socio = vecinosLocales.find(other => other.id === structure.builderId &&
+        ((person.communityId !== null && person.communityId === other.communityId)
+          || Math.min(person.bonds[other.id] ?? 0, other.bonds[person.id] ?? 0) >= THETA_VINCULO
+          || (other.action === 'build' && distance(other, p) <= 0.5)));
+      if (!socio || !puedeAyudarObraMaterial(world, person, structure)) continue;
+      const confianza = person.bonds[socio.id] ?? 0.2;
+      const apertura = person.communityId === socio.communityId ? 1 : person.culture.openness;
+      const score = 0.52 + person.genome.cooperation * 0.35 + confianza * 0.16 + apertura * 0.07;
+      opportunities.push({ person: socio, kind: 'site', siteId: structure.id, siteCell: p, score });
+    }
+  }
+  for (const other of vecinosLocales) {
     const same = person.communityId && person.communityId === other.communityId;
     const trust = person.bonds[other.id] ?? 0.2;
     const openness = other.communityId !== person.communityId && !same ? person.culture.openness : 1;
@@ -662,13 +692,6 @@ function evaluateCooperation(world: World, person: Person, alcanzable?: (p: { x:
           || (site.depositedStone < site.requiredStone && person.materials.stone + stored.stone > 0)
           || (site.completedWork < site.requiredWork && (person.work > 0 || person.energy >= 0.005)))) {
         opportunities.push({ person: other, kind: 'site', siteId: structure.id, score: score + 0.3 });
-      }
-    }
-    if (v23.obra && other.action === 'build') {
-      // V23: ayudar es colocar piezas de verdad, desde la celda pendiente (a ≤ 0,5): se ofrece solo quien puede pagarlo.
-      const structure = activeSiteAt(world, other), p = structure && celdaPendienteDe(world, structure);
-      if (structure && p && distance(person, p) <= 4 && (!alcanzable || alcanzable(p)) && puedeAyudarObraMaterial(world, person, structure)) {
-        opportunities.push({ person: other, kind: 'site', siteId: structure.id, siteCell: { x: p.x, y: p.y }, score: score + 0.3 });
       }
     }
     // El coste de obra sólo se lee cuando el otro construye (las dos ramas de abajo); calcularlo

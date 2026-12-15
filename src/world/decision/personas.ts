@@ -33,8 +33,8 @@ import { FOOD_PER_ANIMAL } from '../ecosystem.js';
 import { evaluatePolicySingle, policyActionBias, updatePolicyPlasticity } from '../politica.js';
 import { activeWhisperForPerson } from '../whispers.js';
 import { escuchaDe } from '../genetics.js';
-import { AGUA_OBJETIVO_KG_KG, C_MOVER, RESERVA_OBJETIVO_J_KG, TRABAJO_J_TICK } from '../../shared/naturaleza.js';
-import { aguaParaTejido, basalJ, cargaKg, evaluadorAlimento, hambreDeTejido, masaDe, masaLote, reservaJ } from '../materia/cuerpo.js';
+import { AGUA_OBJETIVO_KG_KG, CARNE_A_CUESTAS_KG, C_MOVER, RESERVA_OBJETIVO_J_KG, TRABAJO_J_TICK } from '../../shared/naturaleza.js';
+import { aguaParaTejido, basalJ, cargaKg, evaluadorAlimento, hambreDeTejido, masaDe, masaLote, reservaJ, saciedadEnTransito } from '../materia/cuerpo.js';
 import { ctxMateriaDe, ctxSi } from '../motor/acceso.js';
 import { esCeldaAjena, esTeselaAjena, faunaAjena, parejaAjena, personasAjenasCerca, teselaAjena } from '../actuar/frontera.js';
 import { estadoObra, KG_POR_CUANTO_AGUA } from '../materia/piezas.js';
@@ -153,7 +153,6 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   }
   const payload = cuerpo ? 0 : containedWaterQuanta(person) / 1000;
   const tejido = cuerpo && materia ? hambreDeTejido(materia, cuerpo) : undefined;
-  const apetito = Math.max(person.hunger, tejido?.apetito ?? 0);
   const obra = ley(world, 'obra');
   const tramo = 30;
   const carga = person.carga ?? [];
@@ -163,10 +162,15 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   const reserva = cuerpo && materia ? reservaJ(materia, cuerpo) : 0;
   const masa = cuerpo && materia ? masaLote(materia, cuerpo.tejido) : 0;
   const supervivencia = basal * TICKS_PER_DAY;
+  const saciedad = cuerpo && materia ? saciedadEnTransito(materia, cuerpo, masa, tramo) : undefined;
+  // En privación severa decide con la reserva actual. La previsión no paga movimiento ni síntesis.
+  const hambre = saciedad && person.hunger < 0.89 ? Math.max(0, person.hunger - saciedad.hambre) : person.hunger;
+  const sedReserva = saciedad && person.thirst < 0.89 ? Math.max(0, person.thirst - saciedad.sed) : person.thirst;
+  const apetito = Math.max(hambre, tejido?.apetito ?? 0);
   const nutriente = tejido && nutrientePrioritario(tejido, person.hunger, reserva, masa, supervivencia);
   const evaluarNutriente = cuerpo && materia && nutriente ? evaluadorAlimento(materia, cuerpo, nutriente) : undefined;
   const sed = cuerpo && materia && masa > 0
-    ? Math.max(person.thirst, clamp(aguaParaTejido(materia, cuerpo) / (AGUA_OBJETIVO_KG_KG * masa))) : person.thirst;
+    ? Math.max(sedReserva, clamp(aguaParaTejido(materia, cuerpo) / (AGUA_OBJETIVO_KG_KG * masa))) : person.thirst;
   const pasoJ = cuerpo && materia ? C_MOVER * (masaDe(materia, cuerpo) + cargaKg(materia, carga)) : 0;
   const puedePagar = (pasos: number, trabajo = 0) => cuerpo
     ? reserva >= pasos * (pasoJ + 6 * basal) + trabajo * (TRABAJO_J_TICK + basal)
@@ -247,7 +251,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   // fusión CONFL + perf elige exactamente la misma celda que el `filter().sort()[0]` de la rama CONFL.
   // Lo percibido es la mejor celda de un filtro f32 algo más ancho que la ley (planes.ts): si cumple la ley y las
   // condiciones propias, es también la mejor de las que las cumplen; si no, se busca como siempre.
-  let food = percibida(CONSULTA.comida), comidaJ = 0, buscaNutriente = false;
+  let food = percibida(CONSULTA.comida), comidaJ = 0, tasaComida = 0, buscaNutriente = false;
   if (cuerpo && materia) {
     food = undefined;
     const hayDeposito = obra && hayDepositoObraEnDisco(materia.mundo, person, RADIUS, 'comida');
@@ -269,15 +273,15 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
         if (!puedePagar(pasos)) continue;
         const racion = aporte(i, cargado, evaluar);
         const valor = Math.min(racion, maximo) / (tramo + pasos * 6 + recelo(tile) * 6);
-        if (valor > mejor) { mejor = valor; elegido = i; comidaJ = racion; }
+        if (valor > mejor) { mejor = valor; elegido = i; comidaJ = racion; tasaComida = valor; }
       }
       return elegido;
     };
     let elegido = evaluarNutriente ? elegirComida(nutrienteCargado, evaluarNutriente, Infinity) : -1;
     buscaNutriente = elegido >= 0;
     if (!buscaNutriente) {
-      const hambre = evaluarNutriente ? person.hunger : apetito;
-      const prevista = Math.max(basal * tramo, hambre * RESERVA_OBJETIVO_J_KG * masa);
+      const demanda = evaluarNutriente ? hambre : apetito;
+      const prevista = Math.max(basal * tramo, demanda * RESERVA_OBJETIVO_J_KG * masa);
       elegido = elegirComida(comidaCargada, evaluarAlimento, prevista);
     }
     if (elegido >= 0) {
@@ -298,10 +302,12 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
       if (!food || key < foodKey) { food = tile; foodKey = key; }
     }
   }
+  let comerCandidato: Candidate | undefined;
   if (food || (!cuerpo && (person.inventory > 0.01 || foodAvailable(world,person)>0))) {
-    const hambre = evaluarNutriente && !buscaNutriente && food && !esTeselaAjena(food) ? person.hunger : apetito;
-    candidates.push({ action: 'eat', target: food ?? person, score: Math.max(0, hambre - 0.22) * 2.5 - (food ? distance(person, food) * 0.02 : 0),
-      reason: buscaNutriente ? 'Busca los nutrientes que le faltan para formar tejido.' : 'El hambre orienta su camino hacia alimento que puede percibir.' });
+    const demanda = evaluarNutriente && !buscaNutriente && food && !esTeselaAjena(food) ? hambre : apetito;
+    comerCandidato = { action: 'eat', target: food ?? person, score: Math.max(0, demanda - 0.22) * 2.5 - (food ? distance(person, food) * 0.02 : 0),
+      reason: buscaNutriente ? 'Busca los nutrientes que le faltan para formar tejido.' : 'El hambre orienta su camino hacia alimento que puede percibir.' };
+    candidates.push(comerCandidato);
   }
   const body = copyBody(person, own ? chooseBody : { hunger: 0, thirst: 0, fatigue: 0, energy: 0 });
   const forecastBody = own ? chooseForecast : { hunger: 0, thirst: 0, fatigue: 0, energy: 0 };
@@ -527,10 +533,14 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   const genteCerca = nearbyPeople.length + (leyCoh && frontera ? personasAjenasCerca(frontera, person.x, person.y, RADIUS) : 0);
   if (leyCoh) for (const candidato of candidatosCohesion(world, person, { genteCerca })) candidates.push(candidato);
   if (localWater && damage > 0) candidates.push({ action: 'drink', target: person,
-    score: Math.max(0, person.thirst - .18) * 3.1, reason: 'Puede beber una reserva local ahora para aliviar la privación corporal.' });
-  let huntPlan: { tile: Tile; victim: Animal; work: number } | undefined;
+    score: Math.max(0, sedReserva - .18) * 3.1, reason: 'Puede beber una reserva local ahora para aliviar la privación corporal.' });
+  let huntPlan: { tile: Tile; victim: Animal; work: number; tasa: number } | undefined;
+  const faunaMaterial = cuerpo && materia && ley(world, 'fauna');
+  const evaluarPresa = buscaNutriente ? evaluarNutriente : evaluarAlimento;
+  const racionCaza = CARNE_A_CUESTAS_KG * escala;
+  const quiereCazar = !faunaMaterial || (comidaCargada <= basal * tramo && apetito > 0.22) || person.command?.order === 'hunt';
   let herdPlan: Animal | undefined;
-  huntForecast: {
+  huntForecast: if (quiereCazar) {
     const emergente = params.quimica.emergente;
     // Con `v23.fauna` el cuidado pasa por la ley moderna (`extraerDeAnimal`); con química y `v23.fauna`
     // apagada solo puede entrar `herdPlan` si la persona es elegible y el animal está a distancia <= 2.
@@ -561,25 +571,42 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
       // Sin `disputada` el orden ya crece en distancia (`cercanasPorVer === 0` al salir del radio 2);
       // con `disputada` puede quedar alguna celda <= 2 detrás y solo se saltan las lejanas intermedias.
       if (huntPlan && !puedeCuidarTile) continue;
+      const abundancia = !cuerpo || (tile.fauna ?? 0) >= 2 || person.hunger > 0.8;
+      if (!abundancia && !puedeCuidarTile) continue;
       let victim: Animal | undefined;
       const enCelda = animalesVivosEnCelda(world, tile.x, tile.y);
       const animales = enCelda ?? world.animals;
-      // La rejilla devuelve el orden de slot; el menor id con desempate por slot es la
-      // víctima del `filter(...).sort(...)` de siempre, sin ordenar la celda entera.
-      for (let i = 0; i < animales.length; i++) {
-        const animal = animales[i]!;
+      const pagables: Animal[] = [];
+      for (const animal of animales) {
         if (!enCelda && (animal.x !== tile.x || animal.y !== tile.y || !(animal.health > 0))) continue;
         if (puedeCuidarTile && (!herdPlan || animal.id < herdPlan.id) && canTend(animal, person, world.tick)) herdPlan = animal;
-        if (huntPlan || (emergente && !huntable(animal, person.hunger))) continue;
-        if (!victim || animal.id < victim.id) victim = animal;
+        if (!abundancia || huntPlan || ((emergente || faunaMaterial) && !huntable(animal, person.hunger))) continue;
+        if (faunaMaterial) {
+          if (animal.cuerpo && materia.materia.propio(animal.cuerpo.tejido)) pagables.push(animal);
+        } else if (!victim || animal.id < victim.id) victim = animal;
       }
-      // V25/P2: la guarda antisobrecaza va ANTES de fijar el plan: una celda con el último animal no eclipsa otra pagable
-      // con ≥ 2 (ni inhibe `presaAjena`/`seekingFood` si ninguna cumple), salvo hambre extrema (el hambre real, no el apetito
-      // de tejido, que en una cría vale 1 con hambre leve).
-      if (!huntPlan && victim && (!cuerpo || (tile.fauna ?? 0) >= 2 || person.hunger > 0.8)) {
+      if (faunaMaterial && evaluarPresa && evaluarAlimento) {
+        // Se busca la primera celda pagable. Entre sus presas cuenta primero la que ya sigue,
+        // y se prueban las demás solo si la anterior no compensa el coste real de adquirirla.
+        const seguida = person.action === 'hunt' ? person.huntingPreyId : undefined;
+        pagables.sort((a, b) => Number(b.id === seguida) - Number(a.id === seguida) || (a.id < b.id ? -1 : Number(a.id > b.id)));
+        const pasos = reachableSteps[ri]!;
+        for (const animal of pagables) {
+          const trabajo = huntWorkDuration(person, animal);
+          if (!puedePagar(pasos, trabajo)) continue;
+          const lote = animal.cuerpo!.tejido;
+          const aporte = evaluarPresa(lote, racionCaza);
+          const coste = pasos * (pasoJ + 6 * basal) + trabajo * (TRABAJO_J_TICK + basal);
+          const combustible = buscaNutriente ? evaluarAlimento(lote, racionCaza) : aporte;
+          if (!(aporte > 0 && combustible > coste)) continue;
+          const tasa = (buscaNutriente ? aporte : aporte - coste) / (tramo + pasos * 6 + trabajo);
+          huntPlan = { tile, victim: animal, work: trabajo, tasa };
+          break;
+        }
+      } else if (victim) {
         const work = Math.max(0, (emergente ? huntWorkDuration(person, victim) : baseWork)
           - (person.action === 'hunt' && distance(person.target, tile) === 0 ? person.work : 0));
-        if (puedePagar(reachableSteps[ri]!, work)) huntPlan = { tile, victim, work };
+        if (puedePagar(reachableSteps[ri]!, work)) huntPlan = { tile, victim, work, tasa: 0 };
       }
       if (puedeCuidarTile) cercanasPorVer--;
       if (huntPlan && cercanasPorVer === 0) break huntForecast;
@@ -595,15 +622,24 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   // Si hay una ración que aporta el limitante, el déficit de tejido ya orienta hacia ese bocado.
   // Con reserva insegura y combustible al alcance tampoco premia una caza costosa.
   const cazaPorHambre = buscaNutriente || (cuerpo && tejido?.nutriente && !nutriente && comidaJ > 0);
-  const apetitoCaza = cazaPorHambre ? person.hunger : apetito;
+  const apetitoCaza = !faunaMaterial && cazaPorHambre ? person.hunger : apetito;
+  const motivoCaza = Math.max(0, apetitoCaza - 0.22) * 2.5;
+  const tasaCaza = huntPlan?.tasa ?? 0;
+  const ventajaCaza = tasaCaza > 0 ? (tasaCaza - tasaComida) / (tasaCaza + tasaComida) : 0;
+  if (faunaMaterial && comerCandidato && tasaCaza > 0) comerCandidato.score -= Math.max(0, ventajaCaza) * motivoCaza;
   if (prey && (cuerpo ? comidaCargada <= basal * tramo : person.inventory < 0.18)) candidates.push({ action: 'hunt', target: prey,
     score: (cuerpo
-      // V23: la demanda real es el apetito del tejido; no se caza el último animal percibido salvo hambre extrema.
-      ? Math.max(0, apetitoCaza - 0.22) * 2.5 - distance(person, prey) * 0.02 + person.traits.industriousness * 0.18 + Math.max(0, apetitoCaza - person.hunger) * 0.25
+      ? motivoCaza * (1 + Math.min(0, ventajaCaza)) - distance(person, prey) * 0.02
+        + (faunaMaterial ? 0 : person.traits.industriousness * 0.18 + Math.max(0, apetitoCaza - person.hunger) * 0.25)
       : Math.max(0, person.hunger - 0.18) * 2 + person.traits.industriousness * 0.18 + (food && foodOf(food, fast ? soaCell(fast, food.x, food.y, food) : -1) > 0.2 ? 0 : 0.2))
       - (person.hunger < 0.8 && (prey.fauna ?? 0) <= 1 ? person.culture.stewardship * 0.15 : 0),
     reason: 'Percibe fauna; cazar cuesta trabajo, retira un animal y proporciona alimento limitado.' });
   // Fauna que solo se percibe al otro lado de la frontera: acercarse a ella (la caza se decide ya cedida, en local).
+  const rastro = faunaMaterial && person.action === 'hunt' && !prey ? destinoRastroPresa(person, world.tick) : undefined;
+  if (rastro && stepsTo(rastro) !== undefined && puedePagar(stepsTo(rastro)!)) {
+    candidates.push({ action: 'hunt', target: rastro, score: motivoCaza,
+      reason: 'Vuelve al último lugar en que vio la presa, donde puede recuperar la carne.' });
+  }
   const presaAjena = !food && !prey && meal === 0 && frontera && apetito > 0.22 ? faunaAjena(frontera, person, RADIUS, stepsTo) : undefined;
   if (presaAjena && puedePagar(presaAjena.pasos)) candidates.push({ action: 'approach', target: { x: presaAjena.x, y: presaAjena.y },
     score: Math.max(0, apetito - 0.22) * 2.5 - distance(person, presaAjena) * 0.02,
@@ -880,6 +916,11 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
         forecast.thirst = clamp(person.thirst - Math.min(kg, tramo * SORBO_KG * escala) / (AGUA_OBJETIVO_KG_KG * masa));
       } else forecast = drinkingBody(world, person, candidate.target, forecastBody);
     }
+    if (faunaMaterial && candidate.action === 'hunt' && huntPlan?.victim.cuerpo && !buscaNutriente) {
+      work = huntPlan.work;
+      const aporte = tasaCaza * (tramo + travel * 6 + work);
+      forecast.hunger = clamp(person.hunger - aporte / (RESERVA_OBJETIVO_J_KG * masa));
+    }
     // Historical worlds defer to an immediate plant meal; V23 compares paid yield.
     if (!cuerpo && candidate.action === 'hunt' && huntPlan && (params.quimica.emergente
       ? person.hunger > 0.28 || animalBiomass(huntPlan.victim) * 0.8 / Math.max(1, huntPlan.work) > Math.min(FORAGE_AMOUNT, food?.food ?? 0) / forageDuration(person)
@@ -957,7 +998,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
       const essentialShelter = candidate.action === 'build' && !shelter;
       const strategic = candidate === homeCandidate || (!protectedBond && !essentialShelter
         && (candidate.action === 'explore' || candidate.action === 'gather' || candidate.action === 'farm'
-          || candidate.action === 'hunt' || candidate.action === 'build' || candidate.action === 'cooperate'
+          || (!faunaMaterial && candidate.action === 'hunt') || candidate.action === 'build' || candidate.action === 'cooperate'
           || candidate.action === 'research' || candidate.action === 'craft' || candidate.action === 'share'
           || candidate.action === 'invent' || candidate.action === 'repair'));
       if (softenHeuristics && strategic) candidate.score *= heuristicScale;
@@ -1048,7 +1089,7 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
     && (selected !== familyForage || distance(person.target, selected.target) === 0)
     && (selected.action!=='forage' || foodStock(tileIn(person.target.x, person.target.y), soaCell(fast, person.target.x, person.target.y, tileIn(person.target.x, person.target.y)), fast)>=MIN_FORAGE_STOCK)) selected.target=person.target;
   if (person.action !== selected.action || distance(person.target, selected.target) > 0
-    && !(params.quimica.emergente && selected.action === 'hunt' && huntPlan && person.huntingPreyId === huntPlan.victim.id)) person.work = 0;
+    && !((params.quimica.emergente || faunaMaterial) && selected.action === 'hunt' && huntPlan && person.huntingPreyId === huntPlan.victim.id)) person.work = 0;
   if (params.quimica.emergente || ley(world, 'fauna')) {
     // Con la ley de fauna la presa también queda atada a la decisión: el rastro del cadáver solo vale para ESA presa.
     if (selected.action !== 'hunt') abandonarCaza(person);

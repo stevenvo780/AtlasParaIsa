@@ -774,6 +774,15 @@ const VELO_TEXTURA: Record<TexturaCubierta, string> = {
 };
 /** Andamio de una obra en montaje (madera cálida); exportado para distinguirlo en las pruebas. */
 export const ANDAMIO = 'rgba(176,122,66,.88)';
+/** Caballete de una reparación en curso, el agua guardada y la despensa: colores propios para distinguirlos en las pruebas. */
+export const REPARACION = '#d8964a';
+export const AGUA_GUARDADA = '#4f8fb8';
+export const COMIDA_GUARDADA = '#e0a640';
+/** Kilos de una existencia en 0 (nada) y 1–5 niveles: crece con la masa y satura, sin inventar una capacidad. */
+export function nivelExistencias(kg: number | undefined): number {
+  if (!(typeof kg === 'number' && kg > 0 && Number.isFinite(kg))) return 0;
+  return Math.max(1, Math.min(5, Math.ceil(5 * kg / (kg + 20))));
+}
 export type AtomosDe = (principal: number) => readonly number[];
 
 function paintMaterialStructure(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string,
@@ -847,8 +856,10 @@ function paintMaterialStructure(g: CanvasRenderingContext2D, s: ExtendedStructur
     }
     if (recorte) g.restore();
   }
+  const frontal = layer.extent.foot === materialStructureGeometry(s).extent.foot;
+  if (frontal) paintExistenciasObra(g, s, borde);
   // Obra en montaje: andamio de madera cálida sobre la huella (la capa delantera lo pinta una sola vez).
-  if (s.faseObra?.terminada === false && !ruina && layer.extent.foot === materialStructureGeometry(s).extent.foot) {
+  if (s.faseObra?.terminada === false && !ruina && frontal) {
     const celdas = footprintCells(s);
     const x0 = Math.min(...celdas.map(c => c.x)) * ART + 1, x1 = (Math.max(...celdas.map(c => c.x)) + 1) * ART - 2;
     const pieY = (Math.max(...celdas.map(c => c.y)) + 1) * ART - 3, alto = 12;
@@ -857,6 +868,55 @@ function paintMaterialStructure(g: CanvasRenderingContext2D, s: ExtendedStructur
     px(g, x0, pieY - alto + 5, x1 - x0 + 1, 1, 'rgba(176,122,66,.55)');
     for (let i = 0; i < Math.min(6, Math.floor((x1 - x0) / 4)); i++) px(g, x0 + 1 + i * 4, pieY - alto + 1 + (i % 2) * 2, 2, 1, 'rgba(234,190,124,.6)');
   }
+}
+
+/** Fila delantera de la planta (la de mayor y) y el pie donde se apoyan la tinaja y la despensa. */
+function filaDelantera(s: ExtendedStructure): { x0: number; x1: number; pie: number } {
+  const celdas = footprintCells(s), filaY = Math.max(...celdas.map(c => c.y)), fila = celdas.filter(c => c.y === filaY);
+  return { x0: Math.min(...fila.map(c => c.x)), x1: Math.max(...fila.map(c => c.x)), pie: (filaY + 1) * ART - 3 };
+}
+
+/** Caja de arte de la tinaja y la despensa (null sin existencias): el descarte por cámara la suma a la capa delantera. */
+export function extentExistencias(s: ExtendedStructure): StructureExtent | null {
+  if (!nivelExistencias(s.water) && !nivelExistencias(s.food)) return null;
+  const { x0, x1, pie } = filaDelantera(s);
+  return { left: x0 * ART, right: (x1 + 1) * ART, top: pie - 10, bottom: pie + 1, foot: pie };
+}
+
+/** Lo que la obra guarda de verdad: agua y comida en kg de su depósito (`water`/`food`). Sin dato o con 0 no se pinta
+ * nada. Agua a la derecha y despensa a la izquierda de la fila delantera. */
+function paintExistenciasObra(g: CanvasRenderingContext2D, s: ExtendedStructure, borde: string): void {
+  const agua = nivelExistencias(s.water), comida = nivelExistencias(s.food);
+  if (!agua && !comida) return;
+  const { x0, x1, pie } = filaDelantera(s);
+  if (agua) {
+    // Tinaja de barro con el nivel del agua y su brillo en la superficie.
+    const x = x1 * ART + 10, y = pie - 8, tope = y + 7 - agua;
+    px(g, x - 1, y, 7, 1, borde); px(g, x, y, 5, 8, borde);
+    px(g, x + 1, y + 1, 3, 6, 'rgba(120,84,52,.95)');
+    px(g, x + 1, tope, 3, agua, AGUA_GUARDADA);
+    px(g, x + 1, tope, 1, 1, '#bfe6f2');
+  }
+  if (comida) {
+    // Cesta de mimbre con el montón de provisiones por encima del borde.
+    const x = x0 * ART + 1, monton = Math.ceil(comida * 3 / 5);
+    px(g, x, pie - 4, 6, 4, borde);
+    px(g, x + 1, pie - 3, 4, 2, '#a8743a'); px(g, x + 2, pie - 3, 1, 2, '#7a5028');
+    px(g, x, pie - 4 - monton, 6, monton, borde);
+    px(g, x + 1, pie - 4 - monton, 4, monton, COMIDA_GUARDADA);
+    px(g, x + 2, pie - 4 - monton, 1, 1, '#f6d58a');
+  }
+}
+
+/** Pie del caballete de la celda `faseObra.reparando`: el mismo que el tramo de esa fila, para ordenarlo a su profundidad. */
+export const pieReparacion = (celda: FootprintCell): number => (celda.y + 1) * ART - 3;
+/** Caballete con una tabla nueva sobre la celda en reparación (también al reconstruir una ruina, que el motor repara):
+ * obra viva, distinta del andamio del montaje y del desgaste. Se pinta como sprite propio, no dentro del ráster de la obra. */
+export function paintCaballete(g: CanvasRenderingContext2D, celda: FootprintCell): void {
+  const borde = '#2f241d', x = celda.x * ART, pie = pieReparacion(celda);
+  for (const pata of [x + 4, x + 11]) { px(g, pata, pie - 5, 1, 5, borde); px(g, pata + (pata === x + 4 ? 1 : -1), pie - 4, 1, 4, REPARACION); }
+  px(g, x + 3, pie - 7, 10, 3, borde); px(g, x + 4, pie - 6, 8, 1, REPARACION);
+  px(g, x + 5, pie - 9, 6, 2, borde); px(g, x + 6, pie - 9, 4, 1, '#f0c478');
 }
 
 /** Parts change layout and capacity; material tones describe the blueprint cost, never an invented alloy. */

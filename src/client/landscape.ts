@@ -16,7 +16,7 @@ import { valorCrudo, posicionEnRampa, type Capa as LegacyCapa } from './calor.js
 import { CAMARA_CINTA_MAX } from '../shared/cinta.js';
 import { geologyAt } from '../shared/chemistry.js';
 import { PROTOCOL_VERSION } from '../shared/types.js';
-import type { AnimalView, PersonView, PlaceView, StructureView, Terrain, Tile, Viewport, WorldView } from '../shared/types.js';
+import type { AnimalView, ChronicleEvent, PersonView, PlaceView, StructureView, Terrain, Tile, Viewport, WorldView } from '../shared/types.js';
 import { BoundedCache, GpuTerrain, buildMipChain, mipBytes, mipLevel, type GpuStatus, type TerrainRaster } from './gpu-terrain.js';
 import { animalActions, paintAnimal, paintStructure, paintTree, treeForm, type TreeForm, type AnimalVisualTraits,
   escalaDeCuerpo, escalaDeFauna, extraccionVisible, fraccionGestacion, madurezDeFauna, nombreDeFauna, paintEmbarazo, paintMarcaExtraccion,
@@ -24,15 +24,16 @@ import { animalActions, paintAnimal, paintStructure, paintTree, treeForm, type T
 import { bodySeed, animalPose, daylightAt, intensidadLluvia, newEventAccents, AtmosphereSmoother, CadenceEstimator, MotionTracker, PlaybackBuffer, VISUAL_BUDGET, EVENT_LIFETIME_MS, type EventAccent } from './visual-state.js';
 import { CHUNK_SIZE as TILE_CACHE_CHUNK, firmaMat, mismaMat, PaletaSustancias, type ClientTileCache } from './tile-cache.js';
 import type { AireVisible, CuerpoVisible, LoteVisible } from '../shared/vistas-v23.js';
+import type { PasoVisible, ProcesoVisible } from '../shared/tecnica-visible.js';
 import type { Capability } from '../shared/technology.js';
 import { decidirModo, rendererProfile, type Modo } from './modo.js';
 import { dibujarCalor, type Capa, type RangoCalor } from './calor.js';
 import { claveRegion, LADO_REGION } from './regiones.js';
 import { cropSignature, cropStage, cropWorkMode, drawCropWork, paintCropField } from './crop-art.js';
-import { paintGeologyVeins, paintRoadTile, paintVetasComposicion } from './road-geology-art.js';
+import { losasEmpedrado, paintEmpedradoIncipiente, paintGeologyVeins, paintRoadTile, paintVetasComposicion } from './road-geology-art.js';
 import { footprintBox, footprintCells, isModular, paintCompactAccessories, paintConstructionSite, paintModularHall, structureExtent, type ExtendedStructure,
   claveLote, figuraDeLote, humoDeFuego, paintFuego, paintLote, LOTE_SPRITE, materialStructureAt, materialStructureGeometry,
-  paintStructureFromPieces, paintStructureOverview, paintPiezasColocadas, structureCoversBody, type FiguraLote, type StructureLayer } from './structure-art.js';
+  extentExistencias, nivelExistencias, paintCaballete, pieReparacion, paintStructureFromPieces, paintStructureOverview, paintPiezasColocadas, structureCoversBody, type FiguraLote, type StructureLayer } from './structure-art.js';
 import { brilloTermico, classifyTerrainPixel, colorCuerpoNegro, escarcha, hash3, materialNoise, newFieldPixel, prepareTerrainStencil, rnd,
   sustanciaDelPixel, umbralBayer as umbralTrama, waterDepthTone, type FieldSample, type Rgb } from './terrain-field.js';
 
@@ -90,6 +91,55 @@ export function muestraHerramientaEnMano(args: { hayVistaInventario: boolean; pr
   return args.inventarioVacio && (args.llevaCarga || args.usaTecnica);
 }
 
+/** V36: kilos a cuestas (`cuerpoVisto.carga`) en tres tallas de sprite: 0 sin carga, 1 fardo ligero, 2 pesado (desde 3 kg). */
+export const FARDO_PESADO_KG = 3;
+export const FARDO = '#9a7146';
+export function nivelCarga(kg: number | undefined): 0 | 1 | 2 {
+  if (!(typeof kg === 'number' && kg > 0 && Number.isFinite(kg))) return 0;
+  return kg >= FARDO_PESADO_KG ? 2 : 1;
+}
+
+/** Colores de las señales de paso técnico, exportados para distinguirlos en las pruebas. */
+export const BRASA = '#ffe3a1', GOTA_REMOJO = '#4f8fb8', CHISPA_ROMPER = '#efe4c8', VIRUTA_UNIR = '#c9a06a';
+export interface SenalProceso { op: PasoVisible['op']; x: number; y: number; paso: number; total: number }
+/** V36: el paso técnico en curso en su celda, si quien lo hace está a ≤ 1,5 celdas. Calentar solo con un fuego ardiendo en la
+ * celda y mojar solo con agua en un vaso de tierra: el motor deja esos pasos en espera sin su fuente, y no se pintan. */
+export function senalProceso(proceso: ProcesoVisible | null | undefined, persona: { x: number; y: number },
+  hayCalor: (x: number, y: number) => boolean, hayAgua: (x: number, y: number) => boolean): SenalProceso | null {
+  const op = proceso?.pasos[proceso.paso]?.op;
+  if (!proceso || !op) return null;
+  const x = Math.floor(proceso.x ?? Math.round(persona.x)), y = Math.floor(proceso.y ?? Math.round(persona.y));
+  if (Math.hypot(x - persona.x, y - persona.y) > 1.5) return null;
+  if (op === 'calentar' ? !hayCalor(x, y) : op === 'mojar' && !hayAgua(x, y)) return null;
+  return { op, x, y, paso: proceso.paso, total: proceso.total };
+}
+
+/** V36: caza humana activa hacia su objetivo real, ni encima (≤ 0,6) ni lejos (> 10 celdas). */
+export function lineaDeCaza(view: Pick<PersonView, 'action' | 'x' | 'y' | 'target'>): { x: number; y: number } | null {
+  if (view.action !== 'hunt' || !view.target || !Number.isFinite(view.target.x) || !Number.isFinite(view.target.y)) return null;
+  const d = Math.hypot(view.target.x - view.x, view.target.y - view.y);
+  return d > .6 && d <= 10 ? view.target : null;
+}
+
+export type ClaseVinculo = 'conflict' | 'learning' | 'trade' | 'site' | 'agreement' | 'cooperate' | 'bond';
+/** Causas exactas que emite el motor: el trueque de lotes (`actuar/trueque.ts`: «Trueque físico entre dueños: …» desde
+ * V36 F7, «Cada lote salió de una carga…» en grabaciones anteriores) y el turno acordado (`society.ts`). */
+const CAUSA_TRUEQUE_LOTES = /^(?:trueque físico entre dueños:|cada lote salió de una carga y pagó el otro\.)/i;
+const CAUSA_ACUERDO = 'Confianza o apertura aprendida permiten coordinar el acceso';
+/** V36: qué vínculo enseña un evento de la crónica. `cooperate()` emite `cooperation` con `Estrategia <tipo>;` al inicio:
+ * `teach` es enseñanza, `trade`/`tools` trueque y `site` ayuda en obra. `null` = no es un vínculo entre personas. */
+export function claseVinculo(ev: Pick<ChronicleEvent, 'kind' | 'cause'>): ClaseVinculo | null {
+  if (ev.kind === 'conflict' || ev.kind === 'learning') return ev.kind;
+  if (ev.kind === 'meeting') return 'bond';
+  if (ev.kind === 'care') return 'cooperate';
+  if (ev.kind !== 'cooperation') return null;
+  const estrategia = /^Estrategia (\w+);/.exec(ev.cause)?.[1];
+  if (estrategia === 'trade' || estrategia === 'tools' || CAUSA_TRUEQUE_LOTES.test(ev.cause)) return 'trade';
+  if (estrategia === 'teach') return 'learning';
+  if (estrategia === 'site') return 'site';
+  return ev.cause.startsWith(CAUSA_ACUERDO) ? 'agreement' : 'cooperate';
+}
+
 const tintBucket = (tint: string | undefined): string => chemicalColor(tint)?.replace(/[\da-f]/gi, c => Math.floor(parseInt(c, 16) / 4).toString(16)) ?? '';
 
 /* ------------------------------------------------------------------ */
@@ -141,6 +191,12 @@ const LOADING_DELAY_MS = 250, LOADING_MAX_MS = 6000;
 /** V22: por debajo de estos px/tesela (zoom lejano) no se dibujan recortes, vaivenes ni sombras y el arbolado va en una capa estática. */
 const FAR_ZOOM = 14;
 const DETAIL_ZOOM = 48;
+/** V36: como mucho tantos pasos técnicos con brasa, gota o chispas por fotograma, y sus puntos de progreso desde este zoom. */
+const PRESUPUESTO_OFICIOS = 48;
+const ZOOM_PROGRESO_OFICIO = 24;
+/** V36: líneas de caza humana por fotograma (multitudes) y colores de acecho y de ayuda en obra. */
+const PRESUPUESTO_CAZA = 24;
+export const ACECHO = '#c9783c', AYUDA_OBRA = 'rgba(169,196,106,.9)';
 /**
  * V24 — nivel «mapa»: por debajo de estos px/tesela, o si el nivel lejano necesitaría más de `FAR_CHUNK_CAP` trozos de suelo
  * visibles, el suelo y el arbolado se vuelcan por bloques de `MAP_BLOCK` teselas y los cuerpos como puntos. V31: el bloque es
@@ -536,6 +592,7 @@ const enum SpriteKind {
   Animal = 4,
   Structure = 5,
   Lote = 6,
+  Reparacion = 7,
 }
 
 interface Sprite {
@@ -551,6 +608,8 @@ interface Sprite {
   animal?: RenderAnimal;
   structure?: StructureView;
   structureLayer?: StructureLayer;
+  /** V36: celda `faseObra.reparando`; su caballete se ordena a la profundidad de esa celda. */
+  reparacion?: { x: number; y: number };
   tree?: TreeForm;
   lote?: LoteVisible;
   figuraLote?: FiguraLote;
@@ -747,6 +806,9 @@ export class Landscape {
   private ambientKey = '';
   private eventAccents: EventAccent[] = [];
   private effects = { water: 0, vegetation: 0, rain: 0, events: 0, shadows: 0 };
+  /** V36: señales de paso técnico pintadas en este fotograma (tope `PRESUPUESTO_OFICIOS`) y celdas con calor del fotograma. */
+  private senalesOficio = 0;
+  private celdasConCalor: { lotes: readonly LoteVisible[]; celdas: Set<number> } | null = null;
   private actionActive = false;
   private lighting = { shadowX: 4, shadowY: 3, shadowAlpha: .14 };
   private craftVisuals = new Map<string, CraftVisual>();
@@ -1869,7 +1931,7 @@ export class Landscape {
         | (t.food > .3 ? 256 : 0) | (t.food > .72 ? 512 : 0)
         | ((t.wood ?? 0) > 0 ? 1024 : 0) | ((t.wood ?? 0) > .05 ? 2048 : 0)
         | (gEff > .55 && t.moisture > .35 ? 4096 : 0)
-        | ((t.traffic ?? 0) >= .25 ? 8192 : 0) | ((t.paved ?? 0) >= .5 ? 16384 : 0) | ((t.paved ?? 0) > 0 ? 32768 : 0);
+        | ((t.traffic ?? 0) >= .25 ? 8192 : 0) | ((t.paved ?? 0) >= .5 ? 16384 : 0) | ((t.paved ?? 0) > 0 ? 32768 : 0) | (losasEmpedrado(t) << 16);
       h = Math.imul(h ^ flags, 16777619) >>> 0;
       const stock = (Math.round((t.wood ?? 0) * 2) & 0xff) | ((Math.round((t.stone ?? 0) * 2) & 0xff) << 8)
         | (((t.variety ?? 0) & 0xff) << 16) | ((t.elevation !== undefined ? Math.round(t.elevation * 32) & 0xff : 0) << 24);
@@ -2338,6 +2400,7 @@ export class Landscape {
     // V31 (S2): los vecinos del camino salen de la fuente anclada al mundo, como la firma del trozo: un borde de ventana no
     // hornea un camino roto que la firma luego da por bueno.
     paintRoadTile(g, tile, { n: this.terrainNeighbour(tile.x, tile.y - 1), e: this.terrainNeighbour(tile.x + 1, tile.y), s: this.terrainNeighbour(tile.x, tile.y + 1), w: this.terrainNeighbour(tile.x - 1, tile.y) });
+    paintEmpedradoIncipiente(g, tile);
   }
 
   private isCropAt(x: number, y: number): boolean { const t = this.terrainNeighbour(x, y); return t !== undefined && cropStage(t) !== null; }
@@ -2982,7 +3045,7 @@ export class Landscape {
     this.drawActiveLayers(g, x0, x1, y0, y1);
     pintarCalor(g, this.teselasVisibles(x0, x1, y0, y1), this.capaCalor, this.rangoCalor);
 
-    this.effects.water = this.effects.vegetation = this.effects.shadows = 0;
+    this.effects.water = this.effects.vegetation = this.effects.shadows = 0; this.senalesOficio = 0;
     this.visibleAnimals = 0; this.visibleStructures = 0;
     // V22: lo que solo depende de rejilla + estructuras + ventana se calcula una vez por cambio, no por fotograma.
     const props = this.scenePropsFor(world, x0, x1, y0, y1);
@@ -3096,6 +3159,7 @@ export class Landscape {
         this.drawCachedTree(g, s, t, behind(s, s.tree!.height, s.tree!.width));
       }
       else if (s.animal) this.drawAnimal(g, s.animal, t);
+      else if (s.reparacion) paintCaballete(g, s.reparacion);
       else if (s.structure) {
         const extent = s.structureLayer?.extent ?? structureExtent(s.structure);
         const height = Math.max(28, extent.foot - extent.top), width = Math.max(30, extent.right - extent.left);
@@ -3553,8 +3617,20 @@ export class Landscape {
       };
       if (material) {
         const count = sprites.length;
-        if (ext.piezas?.length) for (const layer of materialStructureGeometry(ext).layers) push(layer.extent, layer);
-        if (phase?.reparando) this.drawStructureMark(g, phase.reparando, 'repair');
+        if (ext.piezas?.length) {
+          // La tinaja y la despensa van en la capa delantera: su caja entra en el descarte, el pie sigue siendo el de la capa.
+          const { extent, layers } = materialStructureGeometry(ext), existencias = extentExistencias(ext);
+          for (const layer of layers) {
+            const e = layer.extent, delantera = existencias && e.foot === extent.foot;
+            push(delantera ? { left: Math.min(e.left, existencias.left), right: Math.max(e.right, existencias.right),
+              top: Math.min(e.top, existencias.top), bottom: Math.max(e.bottom, existencias.bottom), foot: e.foot } : e, layer);
+          }
+        }
+        const reparando = phase?.reparando;
+        if (reparando && reparando.x + 1 >= x0 && reparando.x <= x1 + 1 && reparando.y + 1 >= y0 && reparando.y <= y1 + 1) {
+          const pie = pieReparacion(reparando);
+          sprites.push({ kind: SpriteKind.Reparacion, sortY: pie, ax: reparando.x * ART + 8, ay: pie, seed: 0, size: 0, person: null, reparacion: reparando });
+        }
         if (phase && selected && footprintCells(ext).some(c => c.x === selected.x && c.y === selected.y)) {
           if (phase.enRuinas) this.drawStructureMark(g, selected, 'ruin');
           else if (!phase.terminada) {
@@ -3575,11 +3651,13 @@ export class Landscape {
     colorPieza: (id: number) => string, layer: StructureLayer | undefined, recorte: boolean): void {
     const capa = layer ?? materialStructureGeometry(ext);
     if (typeof document === 'undefined' || !Number.isFinite(capa.extent.left)) { vista(g, ext, colorPieza, layer, recorte, this.atomosSustancia); return; }
-    const MARGEN = 18, clave = `${vista === paintStructureFromPieces ? 'd' : 'p'}:${recorte ? 1 : 0}:${this.paleta.version}`;
+    const agua = nivelExistencias(ext.water), comida = nivelExistencias(ext.food);
+    const MARGEN = 18, clave = `${vista === paintStructureFromPieces ? 'd' : 'p'}:${recorte ? 1 : 0}:${this.paleta.version}:${agua}:${comida}`;
     let porCapa = this.obraRasters.get(capa);
     if (!porCapa) { porCapa = new Map(); this.obraRasters.set(capa, porCapa); }
     // El andamio de una obra en montaje cubre toda su huella, no solo las piezas colocadas: los límites la incluyen.
-    const huella = ext.faseObra?.terminada === false ? footprintCells(ext) : [];
+    // Igual la tinaja y la despensa, que se apoyan en la fila delantera aunque esta aún no tenga pieza.
+    const huella = ext.faseObra?.terminada === false || agua || comida ? footprintCells(ext) : [];
     const xs = huella.map(c => c.x), ys = huella.map(c => c.y);
     const ex = huella.length
       ? { left: Math.min(capa.extent.left, Math.min(...xs) * ART), right: Math.max(capa.extent.right, (Math.max(...xs) + 1) * ART),
@@ -3634,12 +3712,12 @@ export class Landscape {
     }
   }
 
-  private drawStructureMark(g: CanvasRenderingContext2D, cell: { x: number; y: number }, kind: 'repair' | 'ruin' | 'site'): void {
+  private drawStructureMark(g: CanvasRenderingContext2D, cell: { x: number; y: number }, kind: 'ruin' | 'site'): void {
     const x = cell.x * ART, y = cell.y * ART;
-    const color = css(kind === 'ruin' ? P.trunk : kind === 'repair' ? P.amber : P.paper, .8);
+    const color = css(kind === 'ruin' ? P.trunk : P.paper, .8);
     for (const dx of [3, 10]) {
       px(g, x + dx, y + 12, 3, 1, color);
-      if (kind !== 'ruin') px(g, x + dx + (dx === 3 ? 0 : 2), y + (kind === 'repair' ? 9 : 10), 1, kind === 'repair' ? 4 : 3, color);
+      if (kind !== 'ruin') px(g, x + dx + (dx === 3 ? 0 : 2), y + 10, 1, 3, color);
     }
   }
 
@@ -3846,7 +3924,7 @@ export class Landscape {
     const y0 = Math.max(this.originY, v.y0), y1 = Math.min(this.originY + this.worldH - 1, v.y1);
     this.perf.farFrames++;
     this.visibleTiles = Math.max(0, x1 - x0 + 1) * Math.max(0, y1 - y0 + 1);
-    this.effects.water = this.effects.vegetation = this.effects.shadows = 0;
+    this.effects.water = this.effects.vegetation = this.effects.shadows = 0; this.senalesOficio = 0;
     this.bodyCutaways = 0;
     ctx.save();
     ctx.setTransform(k, 0, 0, k, (this.cssW / 2 - this.cam.x * this.cam.zoom) * this.dpr, (this.cssH / 2 - this.cam.y * this.cam.zoom) * this.dpr);
@@ -3873,6 +3951,7 @@ export class Landscape {
     sprites.sort((a, b) => a.sortY - b.sortY);
     for (const s of sprites) {
       if (s.structure) this.drawStructure(ctx, s.structure, t, true, s.structureLayer);
+      else if (s.reparacion) paintCaballete(ctx, s.reparacion);
       else if (s.lote) this.drawLote(ctx, s.lote, s.ax, s.ay, t, s.figuraLote);
       else if (s.person || s.animal) {
         this.perf.bodiesDrawn++;
@@ -4283,7 +4362,7 @@ export class Landscape {
       const key = `${p.seed}|${view.color ?? ''}|${view.role}|${view.lifeStage ?? ''}|${view.action}|${p.moving ? 1 : 0}|${step}|${beat}|${community ?? ''}`
         + `|${craft ? `${craft.tint ?? ''},${craft.packTint ?? ''},${craft.lightPack ? 1 : 0},${craft.glint && glint ? 1 : 0}` : ''}`
         + `|${this.carriedProducts.get(view.id) ?? ''}|${this.secondaryProducts.get(view.id) ?? ''}|${this.carriedWater.get(view.id) ? 1 : 0}`
-        + `|${this.curr?.technology?.items !== undefined ? 1 : 0}|${(this.curr?.technology?.items?.length ?? 0) === 0 ? 1 : 0}|${(view.tecnicaVista?.recetas.length ?? 0) > 0 || view.tecnicaVista?.proceso ? 1 : 0}|${(view.cuerpoVisto?.carga ?? 0) > 0 ? 1 : 0}|${(view.materials?.stone ?? 0) > 0 ? 1 : 0}|${(view.foodReserve ?? 0) > 0 ? 1 : 0}`
+        + `|${this.curr?.technology?.items !== undefined ? 1 : 0}|${(this.curr?.technology?.items?.length ?? 0) === 0 ? 1 : 0}|${(view.tecnicaVista?.recetas.length ?? 0) > 0 || view.tecnicaVista?.proceso ? 1 : 0}|${nivelCarga(view.cuerpoVisto?.carga)}|${(view.materials?.stone ?? 0) > 0 ? 1 : 0}|${(view.foodReserve ?? 0) > 0 ? 1 : 0}`
         + `|${view.controlMode === 'directed' ? 1 : 0}|${(view.thirst ?? 0) >= .82 ? 1 : (view.hunger ?? 0) >= .82 ? 2 : 0}|${health}`;
       const cache = this.personSprites ??= new BoundedCache<HTMLCanvasElement>(PERSON_SPRITE_LIMIT, canvas => { canvas.width = canvas.height = 0; });
       let sprite = cache.get(key);
@@ -4312,6 +4391,57 @@ export class Landscape {
       px(g,ax-5,baseY+4,10,2,css(P.ink,.65)); px(g,ax-5,baseY+4,Math.max(1,Math.round(clamp01(view.workProgress)*10)),1,css(P.amber));
     }
     if (cropWork) drawCropWork(g, { mode: cropWork, ax, baseY, t, seed: p.seed, animate: !this.reduceMotion && this.actionActive, workProgress: view.workProgress, ring: this.cam.zoom >= 18 });
+    if (view.tecnicaVista?.proceso) this.drawProcesoTecnico(g, view, t, p.seed);
+  }
+
+  /** ¿Arde un fuego en la celda (`rol: 'fuego'`, lo que busca `fuegoEn`)? Un objeto caliente no basta. Se indexa una vez por lista. */
+  private hayCalorEn(x: number, y: number): boolean {
+    const lotes = this.curr?.lotes;
+    if (!lotes?.length) return false;
+    if (this.celdasConCalor?.lotes !== lotes) {
+      const celdas = new Set<number>();
+      for (const l of lotes) if (l.rol === 'fuego') celdas.add(cellKey(Math.floor(l.x), Math.floor(l.y)));
+      this.celdasConCalor = { lotes, celdas };
+    }
+    return this.celdasConCalor.celdas.has(cellKey(x, y));
+  }
+
+  /** Agua en un vaso de tierra (`drinkingWater > 0`, nunca el mar): el lote de agua en el que el motor moja. */
+  private hayAguaEn(x: number, y: number): boolean {
+    const tile = this.tileAt(x, y);
+    return !!tile && tile.terrain !== 'water' && (tile.drinkingWater ?? 0) > 0;
+  }
+
+  private senalDeProceso(view: PersonView): SenalProceso | null {
+    return senalProceso(view.tecnicaVista?.proceso, view, (x, y) => this.hayCalorEn(x, y), (x, y) => this.hayAguaEn(x, y));
+  }
+
+  /** V36: el paso técnico en curso sobre su celda: brasa al calentar junto a un fuego real, gota al mojar en agua real,
+   * chispas al romper y virutas al unir. Con «reducir movimiento» queda quieto. */
+  private drawProcesoTecnico(g: CanvasRenderingContext2D, view: PersonView, t: number, seed: number): void {
+    if (this.senalesOficio >= PRESUPUESTO_OFICIOS) return;
+    const senal = this.senalDeProceso(view);
+    if (!senal) return;
+    this.senalesOficio++;
+    const animar = !this.reduceMotion && this.actionActive, fase = animar ? Math.floor(t * 6 + seed) % 3 : 1;
+    const cx = senal.x * ART + 8, pie = senal.y * ART + 13;
+    g.save();
+    if (senal.op === 'calentar') {
+      px(g, cx - 5, pie - 2, 11, 4, `rgba(255,140,48,${(.16 + fase * .05).toFixed(2)})`);
+      px(g, cx - 3, pie - 1, 7, 2, `rgba(255,186,92,${(.38 + fase * .08).toFixed(2)})`);
+      px(g, cx - 1, pie - 1, 3, 1, BRASA);
+      px(g, cx - 2 + fase, pie - 4 - fase, 1, 1, '#ffb347');
+    } else if (senal.op === 'mojar') {
+      const caida = animar ? fase : 0;
+      px(g, cx - 2, pie, 5, 1, 'rgba(111,184,224,.55)');
+      px(g, cx, pie - 5 + caida, 1, 1, '#bfe6f2');
+      px(g, cx - 1, pie - 4 + caida, 3, 2, GOTA_REMOJO);
+    } else {
+      const color = senal.op === 'romper' ? CHISPA_ROMPER : VIRUTA_UNIR;
+      for (let i = 0; i < 3; i++) px(g, cx + [-4, 3, -1][i]!, pie + [-3, -4, -6][(i + fase) % 3]!, 1, 1, color);
+      if (senal.op === 'unir') px(g, cx - 2, pie - 1, 5, 1, 'rgba(201,160,106,.8)');
+    }
+    g.restore();
   }
 
   /** Tras dibujar los cuerpos: si la caché está llena, no acertó ni una vez y no admitió ninguna pose nueva, solo guarda poses obsoletas y se vacía. */
@@ -4565,6 +4695,14 @@ export class Landscape {
       add(ax - 6, baseY - legH - height, craft.lightPack ? 3 : 4, height, craft.packTint, true);
       add(ax - 5, baseY - legH - height, 1, height, '#d9bf8c', false);
     }
+    // V23: la carga física real a la espalda cuando no hay lote químico que ya la pinte; el pesado sube y lleva correa.
+    const carga = craft?.packTint ? 0 : nivelCarga(view.cuerpoVisto?.carga);
+    if (carga) {
+      const alto = carga === 2 ? 6 : 3, ancho = carga === 2 ? 4 : 3, x = ax - 3 - ancho, y = baseY - legH - alto - (carga === 2 ? 1 : 0);
+      add(x, y, ancho, alto, FARDO, true);
+      add(x + 1, y + Math.floor(alto / 2), ancho - 1, 1, '#d9bf8c', false);
+      if (carga === 2) add(ax - 2, torsoTop, 1, torsoH, '#5c3d22', false);
+    }
     const product = this.carriedProducts.get(view.id);
     const secondary = this.secondaryProducts.get(view.id);
     if (secondary) {
@@ -4782,7 +4920,7 @@ export class Landscape {
     const byId = new Map<string, RenderPerson>();
     for (const p of people) byId.set(p.view.id, p);
     const drawnPairs = new Set<string>();
-    const drawArc = (a: RenderPerson, b: RenderPerson, kind: 'conflict' | 'learning' | 'cooperate' | 'bond' | 'trade'): void => {
+    const drawArc = (a: RenderPerson, b: RenderPerson, kind: Exclude<ClaseVinculo, 'site'>): void => {
       const pairKey = a.view.id < b.view.id ? `${a.view.id}:${b.view.id}` : `${b.view.id}:${a.view.id}`;
       if (drawnPairs.has(pairKey)) return;
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
@@ -4819,31 +4957,35 @@ export class Landscape {
       } else if (kind === 'learning') {
         ctx.fillRect(gx - 1, gy - 3, 2, 6);
         ctx.fillRect(gx - 3, gy - 1, 6, 2);
+      } else if (kind === 'trade') {
+        // Dos piezas que cambian de mano.
+        ctx.fillRect(gx - 3, gy - 3, 3, 3);
+        ctx.fillRect(gx, gy, 3, 3);
+      } else if (kind === 'agreement') {
+        // Turno acordado: dos barras iguales.
+        ctx.fillRect(gx - 3, gy - 2, 6, 2);
+        ctx.fillRect(gx - 3, gy + 1, 6, 2);
       } else {
         ctx.fillRect(gx - 2, gy - 2, 4, 4);
       }
       ctx.restore();
     };
 
-    // Entre los eventos visibles del par, conservar el último intercambio mientras dure su marca.
+    // Entre los eventos visibles del par, conservar el último intercambio mientras dure su marca (el trueque manda).
     const recentCutoff = this.curr.tick - 30;
-    const ultimoPorPar = new Map<string, (typeof this.curr.events)[number]>();
-    const trueque = (ev: (typeof this.curr.events)[number]) => ev.kind === 'cooperation' && /Estrategia (trade|tools);|trueque/i.test(ev.cause);
+    const ultimoPorPar = new Map<string, { tick: number; clase: ClaseVinculo; a: string; b: string }>();
     for (const ev of this.curr.events) {
       if (ev.tick < recentCutoff || ev.tick > this.curr.tick || ev.actors.length < 2) continue;
-      if (ev.kind !== 'conflict' && ev.kind !== 'learning' && ev.kind !== 'cooperation' && ev.kind !== 'care' && ev.kind !== 'meeting') continue;
-      const par = ev.actors[0]! < ev.actors[1]! ? `${ev.actors[0]}:${ev.actors[1]}` : `${ev.actors[1]}:${ev.actors[0]}`;
-      const previo = ultimoPorPar.get(par);
-      if (!previo || (trueque(ev) !== trueque(previo) ? trueque(ev) : ev.tick >= previo.tick)) ultimoPorPar.set(par, ev);
+      const clase = claseVinculo(ev);
+      // Quien aprende por observación es el último actor: el evento cita también a quien compartió.
+      const a = ev.actors[0]!, b = ev.actors[ev.actors.length - 1]!;
+      if (!clase || a === b) continue;
+      const par = a < b ? `${a}:${b}` : `${b}:${a}`, previo = ultimoPorPar.get(par), trueque = clase === 'trade';
+      if (!previo || (trueque !== (previo.clase === 'trade') ? trueque : ev.tick >= previo.tick)) ultimoPorPar.set(par, { tick: ev.tick, clase, a, b });
     }
-    for (const ev of ultimoPorPar.values()) {
-      const a = byId.get(ev.actors[0]!), b = byId.get(ev.actors[1]!);
-      if (!a || !b) continue;
-      if (ev.kind === 'conflict') drawArc(a, b, 'conflict');
-      else if (ev.kind === 'learning') drawArc(a, b, 'learning');
-      else if (trueque(ev)) drawArc(a, b, 'trade');
-      else if (ev.kind === 'cooperation' || ev.kind === 'care') drawArc(a, b, 'cooperate');
-      else if (ev.kind === 'meeting') drawArc(a, b, 'bond');
+    for (const { clase, a, b } of ultimoPorPar.values()) {
+      const pa = byId.get(a), pb = byId.get(b);
+      if (pa && pb) drawArc(pa, pb, clase === 'site' ? 'cooperate' : clase);
     }
 
     // 2. Acciones vivas (compartir, cooperar, acompañar, acercarse) y la cercanía S↔I.
@@ -4933,21 +5075,73 @@ export class Landscape {
       const s = this.worldToScreen(pr.x + .5, pr.y + .5);
       ctx.save(); ctx.fillStyle = 'rgba(217,164,65,.9)'; ctx.beginPath(); ctx.arc(s.x, s.y - 10, 3, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     }
-    // Solo el ayudante y la celda acreditados por el evento. La cinta anterior no identifica la celda.
+    // Paso técnico en curso: puntos de progreso (hechos, el actual en el color de su operación, pendientes) bajo su celda.
+    if (this.cam.zoom >= ZOOM_PROGRESO_OFICIO) {
+      let n = 0;
+      for (const p of people) {
+        if (n >= PRESUPUESTO_OFICIOS) break;
+        const senal = p.view.tecnicaVista?.proceso ? this.senalDeProceso(p.view) : null;
+        if (!senal || senal.total < 1 || senal.x < x0 - 1 || senal.x > x1 + 1 || senal.y < y0 - 1 || senal.y > y1 + 1) continue;
+        n++;
+        const s = this.worldToScreen(senal.x + .5, senal.y + 1), actual = Math.min(senal.paso, senal.total - 1);
+        const color = { calentar: '#ff9a3c', mojar: '#6fb8e0', romper: '#efe4c8', unir: '#c9a06a' }[senal.op];
+        ctx.save();
+        if (senal.total <= 8) {
+          const ancho = senal.total * 4 - 1, x = Math.round(s.x - ancho / 2), y = Math.round(s.y) + 2;
+          ctx.fillStyle = '#1f1a15cc'; ctx.fillRect(x - 1, y - 1, ancho + 2, 5);
+          for (let i = 0; i < senal.total; i++) {
+            ctx.fillStyle = i < actual ? '#d9a441' : i === actual ? color : 'rgba(242,223,176,.35)';
+            ctx.fillRect(x + i * 4, y, 3, 3);
+          }
+        } else {
+          const x = Math.round(s.x) - 12, y = Math.round(s.y) + 2;
+          ctx.fillStyle = '#1f1a15cc'; ctx.fillRect(x - 1, y - 1, 26, 4);
+          ctx.fillStyle = color; ctx.fillRect(x, y, Math.max(1, Math.round(24 * (actual + 1) / senal.total)), 2);
+        }
+        ctx.restore();
+      }
+    }
+    // Ayuda en obra: solo el ayudante y la celda acreditados por el evento (la cinta anterior no identifica la celda).
     const porId = new Map(people.map(p => [p.view.id, p]));
     for (const ev of world.events) {
       if (ev.kind !== 'cooperation' || tick - ev.tick < 0 || tick - ev.tick > 30 || !ev.cause.startsWith('Estrategia site; celda de obra registrada;')) continue;
-      if (ev.x === undefined || ev.y === undefined) continue;
-      const b = this.worldToScreen(ev.x + .5, ev.y + .5), p = porId.get(ev.actors[0]!);
-      ctx.save(); ctx.strokeStyle = 'rgba(176,214,132,.65)'; ctx.setLineDash([3, 3]); ctx.beginPath();
-      ctx.arc(b.x, b.y, 5, 0, Math.PI * 2);
+      if (ev.x === undefined || ev.y === undefined || ev.x < x0 - 2 || ev.x > x1 + 2 || ev.y < y0 - 2 || ev.y > y1 + 2) continue;
+      const b = this.worldToScreen(ev.x + .5, ev.y + .5), p = porId.get(ev.actors[0]!), lado = Math.round(Math.max(8, Math.min(18, this.cam.zoom * .6)));
+      ctx.save(); ctx.strokeStyle = AYUDA_OBRA; ctx.lineWidth = 1.5;
       if (p) {
         const a = this.worldToScreen(p.x + .5, p.y + .5);
-        ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+        ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]);
       }
-      ctx.stroke(); ctx.restore();
+      ctx.strokeRect(Math.round(b.x - lado / 2) + .5, Math.round(b.y - lado / 2) + .5, lado, lado);
+      ctx.restore();
     }
     // Persecución fauna→presa: ya la dibuja drawCuerposV23 desde v23.persigue (flecha tenue al uid).
+  }
+
+  /** V36: caza humana activa: línea de acecho discontinua hacia su objetivo real cercano, con punta. Acotada en multitudes. */
+  private drawCazaHumana(people: RenderPerson[]): void {
+    const ctx = this.labelCtx;
+    let n = 0;
+    for (const p of people) {
+      if (n >= PRESUPUESTO_CAZA) break;
+      const objetivo = lineaDeCaza(p.view);
+      if (!objetivo) continue;
+      const a = this.worldToScreen(p.x + .5, p.y + .6), b = this.worldToScreen(objetivo.x + .5, objetivo.y + .6);
+      if (Math.max(a.x, b.x) < -20 || Math.min(a.x, b.x) > this.cssW + 20 || Math.max(a.y, b.y) < -20 || Math.min(a.y, b.y) > this.cssH + 20) continue;
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (d < 4) continue;
+      n++;
+      const ux = dx / d, uy = dy / d;
+      ctx.save(); ctx.lineCap = 'round'; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(Math.round(a.x), Math.round(a.y)); ctx.lineTo(Math.round(b.x - ux * 3), Math.round(b.y - uy * 3));
+      ctx.globalAlpha = .45; ctx.strokeStyle = '#1f1a15'; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.globalAlpha = .9; ctx.strokeStyle = ACECHO; ctx.lineWidth = 1.25; ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha = 1; ctx.fillStyle = ACECHO;
+      ctx.beginPath(); ctx.moveTo(b.x, b.y);
+      ctx.lineTo(b.x - ux * 6 - uy * 3, b.y - uy * 6 + ux * 3); ctx.lineTo(b.x - ux * 6 + uy * 3, b.y - uy * 6 - ux * 3);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
   }
 
   /** Selección e insignias: en píxeles de pantalla, para que el texto no se pixele. */
@@ -4961,6 +5155,7 @@ export class Landscape {
     this.drawMarcadoresV26(people);
     this.drawVinculos(people);
     if (tier !== 'map') this.drawCuerposV23(people, animals, tier === 'near');
+    if (tier !== 'map') this.drawCazaHumana(people);
 
     if (this.pendingTarget) {
       const mark = this.worldToScreen(this.pendingTarget.x + .5, this.pendingTarget.y + .5);

@@ -5,6 +5,7 @@
  * vez dentro del trozo de terreno en caché (`landscape.ts`), así que no cuesta nada por fotograma.
  *
  *  - `paintRoadTile`: senda de tierra pisada (tráfico) y calzada empedrada (`paved`), autoconectadas con los vecinos N/E/S/O.
+ *  - `paintEmpedradoIncipiente`: las losas reales ya asentadas (0 < `paved` < 0,5) que aún no forman calzada.
  *  - `paintGeologyVeins`: vetas de hierro, cal y sal deducidas de `geologyAt(seed, …)` (la misma función que usa el servidor).
  */
 import { geologyAt } from '../shared/chemistry.js';
@@ -35,6 +36,13 @@ export function roadKind(tile: RoadTileLike | null | undefined): RoadKind | null
   return finite(tile.traffic) >= DIRT_TRAFFIC ? 'dirt' : null;
 }
 
+/** V23: por debajo de la calzada, `paved` ya mide piedra de obra asentada en la casilla: 0 sin piedra, 1–4 losas sueltas. */
+export function losasEmpedrado(tile: RoadTileLike | null | undefined): number {
+  const paved = finite(tile?.paved);
+  if (!tile || tile.terrain === 'water' || !(paved > 0) || paved >= PAVED_LEVEL) return 0;
+  return Math.max(1, Math.min(4, Math.ceil(paved / PAVED_LEVEL * 4)));
+}
+
 export interface RoadLinks { n: boolean; e: boolean; s: boolean; w: boolean }
 /** Qué lados continúan en camino (senda o calzada): la autoconexión de 4 vecinos. */
 export function roadLinks(neighbors: RoadNeighbors): RoadLinks {
@@ -50,6 +58,8 @@ function px(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: num
 const D = {
   earth: '#b39467', earthEdge: '#8d7149', earthLight: '#c9ae82', rut: '#7a6240', pebble: '#dccaa0', pebbleDark: '#6f5a3b',
 } as const;
+/** Losa suelta del empedrado incipiente: tono propio, sin bordillo ni juntas de calzada. */
+export const LOSA = '#aaa293';
 const S = {
   curb: '#6f6a5c', curbLight: '#948d7b', flag: '#b9b2a0', flagAlt: '#a89f8b', flagLight: '#cfc8b5', mortar: '#625c4e', moss: '#7d8a5a',
 } as const;
@@ -131,8 +141,26 @@ function paintCobble(g: CanvasRenderingContext2D, tile: Tile, ox: number, oy: nu
     const block = hash3(Math.floor((wx + (course % 2) * 3) / 6), course, 76);
     px(g, wx, wy, 1, 1, block % 3 === 0 ? S.flagAlt : block % 7 === 0 ? S.flagLight : S.flag);
   }
+  // Sombra del bordillo al sur y al este: la calzada se levanta sobre el suelo y no se confunde con la senda.
+  for (let by = 1; by < ART; by++) for (let bx = 1; bx < ART; bx++) {
+    if (!inside(bx, by) && (inside(bx, by - 1) || inside(bx - 1, by))) px(g, ox + bx, oy + by, 1, 1, 'rgba(40,34,26,.32)');
+  }
   // Un adoquín cubierto de musgo por casilla, determinista.
   if (hash3(tile.x, tile.y, 77) % 4 === 0) px(g, ox + 5 + hash3(tile.x, tile.y, 78) % 6, oy + 5 + hash3(tile.x, tile.y, 79) % 6, 1, 1, S.moss);
+}
+
+/** Losas reales sueltas (más cuanto más empedrado medido) sobre la senda o el suelo; devuelve cuántas pintó. Cada losa
+ * ocupa su propio cuadrante de la casilla (orden rotado por casilla), así que subir de nivel siempre añade una losa visible. */
+export function paintEmpedradoIncipiente(g: CanvasRenderingContext2D, tile: Tile): number {
+  const losas = losasEmpedrado(tile), ox = tile.x * ART, oy = tile.y * ART, giro = hash3(tile.x, tile.y, 90) & 3;
+  for (let i = 0; i < losas; i++) {
+    const cuadrante = (giro + i) & 3;
+    const x = ox + 3 + (cuadrante & 1) * 5 + hash3(tile.x, tile.y, 91 + i) % 2, y = oy + 3 + (cuadrante >> 1) * 5 + hash3(tile.x, tile.y, 95 + i) % 2;
+    px(g, x, y + 2, 4, 1, 'rgba(70,62,48,.55)');
+    px(g, x, y, 4, 2, LOSA);
+    px(g, x, y, 1, 1, '#d2cbb8');
+  }
+  return losas;
 }
 
 /** `#rrggbb` + alfa → `rgba(...)`; cualquier otra cosa se devuelve tal cual. */

@@ -639,7 +639,7 @@ export function settlementOpportunity(world: World, person: Person): { target: {
   const confidence=Math.max(0,1-(world.tick-home.observedAt)/2400), quality=home.quality*confidence;
   if (quality<0.2 || Math.max(person.hunger,person.thirst)>0.82 || person.socialLoad>0.75) return;
   const away=distance(person,home);
-  if (away < (ley(world, 'comunidades') ? 1 : 2)) return;
+  if (away < 2) return;
   return {target:{x:home.x,y:home.y},score:quality*(0.55+person.sociability*0.25+(1-person.curiosity)*0.2)+Math.min(0.18,away*0.012),reason:'Vuelve a un lugar conocido con agua, alimento, techo o cooperación; compara esos beneficios con sus necesidades actuales.'};
 }
 /** `alcanzable` (V23): ¿hay camino hasta la celda pendiente de una obra? Una obra a la que no se llega se descarta ANTES

@@ -7,7 +7,7 @@ import type { Person, World } from './index.js';
 import { ALLELE_COUNT, assertGenome, type Genome } from './genetics.js';
 import { demographicTraits, exposureDamage, updateDemography, type DetalleDemografia } from './demography.js';
 import { ley, paramsOf } from './params.js';
-import { tileAt } from './spatial.js';
+import { tileAt, worldContext } from './spatial.js';
 import { BROKEN_CONDITION } from './inventions.js';
 import { consumeInsulationTools } from './technology.js';
 import { abrigoContraLluvia, bodilyShelter } from './decision/sentidos.js';
@@ -228,6 +228,25 @@ export function retainLegacy(world: World): void {
   }
   newest.length = kept;
   world.legacy = newest;
+}
+
+/** Un dueño puede podar la ficha de quien inventó en otro heap. El corte ya tiene
+ * todos los planos y vuelve a incluir la ficha auténtica, sin alterar la cola de bajas. */
+export function completarLegadoDePlanos(world: World): void {
+  if (world.version < 5 || !world.blueprints.some(plano => plano.inventorId !== null)) return;
+  const presentes = new Set(world.people.map(persona => persona.id));
+  for (const registro of world.legacy) presentes.add(registro.id);
+  const pendientes = new Map(world.retiredLegacy.map(registro => [registro.id, registro]));
+  const { loadLegacy } = worldContext(world);
+  for (const { inventorId } of world.blueprints) {
+    if (inventorId === null || presentes.has(inventorId)) continue;
+    presentes.add(inventorId);
+    const registro = pendientes.get(inventorId) ?? loadLegacy?.(inventorId, world.tick);
+    if (!registro) continue;
+    assertLegacyRecord(registro, world.tick);
+    if (registro.id !== inventorId) fail();
+    world.legacy.push(registro);
+  }
 }
 
 export function assertPopulation(world: World): void {

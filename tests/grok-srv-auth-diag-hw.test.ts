@@ -16,7 +16,7 @@ import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import test, { mock } from 'node:test';
+import test, { mock, type TestContext } from 'node:test';
 import { performance } from 'node:perf_hooks';
 import { cookie, hashToken, makeToken, passwordRecord, passwordVerifier, sessionHash } from '../src/server/auth.js';
 import { PRODUCTION_PARAMS, deploymentParams, paramsNuevosDeDespliegue } from '../src/server/deployment-params.js';
@@ -128,18 +128,28 @@ function presupuesto(memory: HostMemory): number {
   return Math.min(Math.min(cota(memory.fisicaBytes), cota(memory.cgroupBytes)) * HOST_RAM_SHARE, cota(memory.heapBytes) * HEAP_SHARE);
 }
 
-function cgroupDe(propio: string, limites: Record<string, string>): { mount: string; self: string; raiz: string } {
+function cgroupDe(
+  t: TestContext,
+  propio: string,
+  limites: Record<string, string>,
+): { mount: string; self: string; raiz: string } {
   const raiz = mkdtempSync(join(tmpdir(), 'grok-srv-'));
-  const mount = join(raiz, 'fs');
-  mkdirSync(join(mount, propio.slice(1)), { recursive: true });
-  for (const [relativo, valor] of Object.entries(limites)) {
-    const directorio = join(mount, relativo);
-    mkdirSync(directorio, { recursive: true });
-    writeFileSync(join(directorio, 'memory.max'), valor);
+  t.after(() => rmSync(raiz, { recursive: true, force: true }));
+  try {
+    const mount = join(raiz, 'fs');
+    mkdirSync(join(mount, propio.slice(1)), { recursive: true });
+    for (const [relativo, valor] of Object.entries(limites)) {
+      const directorio = join(mount, relativo);
+      mkdirSync(directorio, { recursive: true });
+      writeFileSync(join(directorio, 'memory.max'), valor);
+    }
+    const self = join(raiz, 'self-cgroup');
+    writeFileSync(self, `0::${propio}\n`);
+    return { mount, self, raiz };
+  } catch (error) {
+    rmSync(raiz, { recursive: true, force: true });
+    throw error;
   }
-  const self = join(raiz, 'self-cgroup');
-  writeFileSync(self, `0::${propio}\n`);
-  return { mount, self, raiz };
 }
 
 test('hashToken es SHA-256 y makeToken cabe en la cookie de sesión', () => {
@@ -917,12 +927,10 @@ test('cgroupMemory toma el mínimo de la cadena y descarta lecturas que no son u
     { limites: { [servicio.slice(1)]: '1e3\n' }, esperado: 1000 },
   ];
   for (const caso of casos) {
-    const arbol = cgroupDe(servicio, caso.limites);
-    t.after(() => rmSync(arbol.raiz, { recursive: true, force: true }));
+    const arbol = cgroupDe(t, servicio, caso.limites);
     assert.equal(cgroupMemory(arbol.mount, arbol.self), caso.esperado, JSON.stringify(caso.limites));
   }
-  const v1 = cgroupDe(servicio, { [servicio.slice(1)]: `${2 * GiB}\n` });
-  t.after(() => rmSync(v1.raiz, { recursive: true, force: true }));
+  const v1 = cgroupDe(t, servicio, { [servicio.slice(1)]: `${2 * GiB}\n` });
   writeFileSync(v1.self, `12:memory:${servicio}\n`);
   assert.equal(cgroupMemory(v1.mount, v1.self), undefined);
   writeFileSync(v1.self, '0::relativo\n');

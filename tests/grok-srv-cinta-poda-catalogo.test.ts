@@ -10,7 +10,7 @@
  * Toda base y todo temporal nace en `mkdtemp` y se borra en `finally`.
  */
 import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import {
   closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readSync, readdirSync, readlinkSync, rmSync, statSync,
   writeFileSync, writeSync,
@@ -45,8 +45,21 @@ const HOLGURA_WAL = 32 * 1024;
 const DIA_MS = 86_400_000;
 const FIJACION_MS = 14 * DIA_MS;
 const FIJACION_TICKS = 14 * TICKS_PER_DAY;
-const RUIDO = randomBytes(40 * 1024).toString('base64');
-const GORDO = randomBytes(160 * 1024).toString('base64');
+/** Relleno pseudoaleatorio repetible. Cada bloque es SHA-256 del anterior: incompresible para zstd. */
+function bytesSemilla(n: number, semilla: string): Buffer {
+  const salida = Buffer.alloc(n);
+  let bloque = createHash('sha256').update(semilla).digest();
+  for (let escrito = 0; escrito < n;) {
+    const trozo = Math.min(bloque.length, n - escrito);
+    bloque.copy(salida, escrito, 0, trozo);
+    escrito += trozo;
+    bloque = createHash('sha256').update(bloque).digest();
+  }
+  return salida;
+}
+
+const RUIDO = bytesSemilla(40 * 1024, 'grok-srv-cinta-ruido').toString('base64');
+const GORDO = bytesSemilla(160 * 1024, 'grok-srv-cinta-gordo').toString('base64');
 const PERFIL = 'b2de73dd-8efd-434d-b876-d8ec6084ae46';
 const OTRO = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const LIBRE_HOLGADO = (): number => 1e15;

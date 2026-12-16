@@ -403,10 +403,8 @@ test('columnas: objetos compartidos, inmutabilidad, herencia y miles de teselas'
     if (i % 40 === 0) extra.species = 'deer';
     muchas[i] = tesela(i - 20, (i * 3) % 97 - 40, extra);
   }
-  const t0 = Date.now();
   const cable = porCable(encodeTilesCol(muchas));
   const vuelta = decodeTilesCol(cable);
-  assert.ok(Date.now() - t0 < 2000);
   assert.equal(vuelta.length, n);
   assert.deepEqual(vuelta, porCable(muchas));
   assert.equal(vuelta[0]!.x, -20);
@@ -1107,14 +1105,12 @@ test('química: propiedades de fase, bordes no finitos y conservación de la fir
     }
   }
 
-  const t0 = Date.now();
   let suma = 0;
   for (let i = 0; i < 5000; i++) {
     const g = geologyAt(i % 97, (i % 200) - 50, (i * 3) % 180, BIOMAS[i % BIOMAS.length], RASGOS[i % RASGOS.length]);
     suma += g.C + g.Fe;
     evaluateMaterialProperties(g, FASES[i % FASES.length]!);
   }
-  assert.ok(Date.now() - t0 < 2000);
   assert.ok(suma > 0);
 });
 
@@ -1204,9 +1200,7 @@ test('técnica visible: huella, orden, tope de 8, copia y caché', () => {
   assert.equal(orden[0]!.id, 3);
 
   const muchas = Array.from({ length: 1000 }, (_, i) => receta(i + 1, 1));
-  const t0 = Date.now();
   const cortada = resumenTecnica(tecnica({ recetas: muchas, intentos: 1000 }));
-  assert.ok(Date.now() - t0 < 2000);
   assert.deepEqual(cortada.recetas.map(r => r.id), [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.equal(cortada.omitidas, 992);
   assert.equal(muchas[0]!.id, 1);

@@ -5,14 +5,15 @@
  * temporal y se borra al terminar.
  */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
   auditarCalidad,
+  medirFuncionesArchivo,
   type CoberturaJsDoc,
   type FuncionCompleja,
   type InformeCalidad,
@@ -54,6 +55,62 @@ function correr(args: readonly string[]): SalidaCli {
   const stdout = typeof res.stdout === 'string' ? res.stdout : '';
   const stderr = typeof res.stderr === 'string' ? res.stderr : '';
   return { codigo: res.status ?? 1, stdout, stderr };
+}
+
+function correrLento(args: readonly string[]): Promise<SalidaCli> {
+  return new Promise((resolver, rechazar) => {
+    const child = spawn(process.execPath, ['--import', 'tsx', 'scripts/ops/auditar-calidad.mts', ...args], {
+      cwd: RAIZ,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const salida = child.stdout;
+    if (!salida) {
+      rechazar(new Error('el CLI no expuso stdout'));
+      return;
+    }
+    const trozos: Buffer[] = [];
+    const errores: Buffer[] = [];
+    let pendientes = 0;
+    let cerrado = false;
+    let codigo = 1;
+    const cerrar = (): void => {
+      if (!cerrado || pendientes !== 0) return;
+      resolver({
+        codigo,
+        stdout: Buffer.concat(trozos).toString('utf8'),
+        stderr: Buffer.concat(errores).toString('utf8'),
+      });
+    };
+    salida.on('data', (chunk: Buffer) => {
+      pendientes += 1;
+      salida.pause();
+      setTimeout(() => {
+        trozos.push(chunk);
+        pendientes -= 1;
+        salida.resume();
+        cerrar();
+      }, 10);
+    });
+    child.stderr?.on('data', (chunk: Buffer) => {
+      errores.push(chunk);
+    });
+    child.on('error', rechazar);
+    child.on('close', (code) => {
+      cerrado = true;
+      codigo = code ?? 1;
+      cerrar();
+    });
+  });
+}
+
+function arbolJsonGrande(): Record<string, string> {
+  const archivos: Record<string, string> = {};
+  const cola = 'x'.repeat(180);
+  for (let i = 0; i < 450; i += 1) {
+    const n = String(i).padStart(4, '0');
+    archivos[`src/shared/mod${n}.ts`] = `export function muerto${n}${cola}(): number { return ${i}; }\n`;
+  }
+  return archivos;
 }
 
 function lineaDe(src: string, aguja: string): number {
@@ -345,6 +402,16 @@ describe('fronteras de capas', () => {
       assert.equal(cli.codigo, 1);
     });
   });
+
+  it('no confirma un cruce hacia un archivo que no existe en disco', () => {
+    conFixture({
+      'src/shared/algo.ts': "import { fantasma } from '../world/no-existe.js';\nexport const eco = fantasma;\n",
+    }, (dir) => {
+      const informe = auditarCalidad(dir);
+      assert.equal(informe.capas.violaciones.some((v) => v.destino === 'src/world/no-existe.ts'), false);
+      assert.equal(informe.capas.violaciones.length, 0);
+    });
+  });
 });
 
 describe('ciclos de importación', () => {
@@ -380,6 +447,43 @@ describe('ciclos de importación', () => {
       assert.equal(auditarCalidad(dir, { estricto: true }).ok, true);
     });
   });
+
+  it('typeof import() e import().Tipo son aristas de tipo y no rompen --estricto', () => {
+    conFixture({
+      'src/world/a.ts': [
+        "import { b, type AMod, type Otro } from './b.js';",
+        'export const a = b;',
+        'export interface Tipo { n: number }',
+        'type Usa = AMod | Otro;',
+        '',
+      ].join('\n'),
+      'src/world/b.ts': [
+        'export const b = 1;',
+        "export type AMod = typeof import('./a.js');",
+        "type ConProp = typeof import('./a.js').Tipo;",
+        "export type Otro = import('./a.js').Tipo;",
+        '',
+      ].join('\n'),
+    }, (dir) => {
+      const informe = auditarCalidad(dir);
+      assert.equal(informe.ciclos.valor.length, 0);
+      assert.ok(informe.ciclos.tipo.length > 0);
+      assert.equal(informe.exportsMuertos.items.length, 0);
+      const estricto = correr(['--raiz', dir, '--estricto']);
+      assert.equal(estricto.codigo, 0);
+      assert.equal(auditarCalidad(dir, { estricto: true }).ok, true);
+    });
+  });
+
+  it('import().then() es arista de valor', () => {
+    conFixture({
+      'src/world/a.ts': "import { b } from './b.js';\nexport const a = b;\n",
+      'src/world/b.ts': "export const b = 1;\nvoid import('./a.js').then((m) => m.a);\n",
+    }, (dir) => {
+      const informe = auditarCalidad(dir);
+      assert.ok(informe.ciclos.valor.length > 0);
+    });
+  });
 });
 
 describe('exportaciones muertas', () => {
@@ -401,6 +505,23 @@ describe('exportaciones muertas', () => {
       assert.equal(auditarCalidad(dir, { estricto: true }).ok, false);
     });
   });
+
+  it('no cuenta un import que solo reaparece como parámetro sombreado', () => {
+    conFixture({
+      'src/world/a.ts': 'export const x = 1;\nexport const y = 2;\n',
+      'src/world/b.ts': [
+        "import { x, y } from './a.js';",
+        'export const usa = (x: number) => x + 1;',
+        'void y;',
+        '',
+      ].join('\n'),
+    }, (dir) => {
+      const informe = auditarCalidad(dir);
+      const deA = informe.exportsMuertos.items.filter((e) => e.archivo === 'src/world/a.ts').map((e) => e.nombre);
+      assert.deepEqual(deA, ['x']);
+      assert.equal(informe.exportsMuertos.items.some((e) => e.nombre === 'y'), false);
+    });
+  });
 });
 
 describe('cobertura JSDoc', () => {
@@ -417,6 +538,40 @@ describe('cobertura JSDoc', () => {
       assert.equal(cubos.server.porcentaje, 0);
       assert.equal(cubos.client.porcentaje, 66.7);
       assert.equal(cubos.total.porcentaje, 60);
+    });
+  });
+
+  it('atribuye el JSDoc inmediato anterior a los decoradores de una clase exportada', () => {
+    conFixture({
+      'src/shared/decoradas.ts': [
+        'function dec(..._args: unknown[]): void { return; }',
+        'const ns = { dec };',
+        '',
+        '/** Antes del decorador. */',
+        '@dec',
+        'export class Antes {}',
+        '',
+        '/** Entre export y el decorador. */',
+        'export @dec class Medio {}',
+        '',
+        '/** Default con decorador. */',
+        'export default @dec class PorDefecto {}',
+        '',
+        '/** Decorador invocado. */',
+        '@dec(ns)',
+        'export class Llamada {}',
+        '',
+        '/** Decorador con espacio de nombres. */',
+        '@ns.dec(ns)',
+        'export class ConNs {}',
+        '',
+        'export class SinDoc {}',
+        '',
+      ].join('\n'),
+    }, (dir) => {
+      const cubos = auditarCalidad(dir).jsdocExports;
+      exigirCubo(cubos.shared, 5, 6);
+      exigirCubo(cubos.total, 5, 6);
     });
   });
 });
@@ -456,6 +611,44 @@ describe('puntos calientes', () => {
       assert.equal(informe.hotspots.funcionesMasComplejas.some((f) => f.nombre === '(anonima)'), false);
     });
   });
+
+  it('la anidación de una función interna no infla anidacionMaxima de la externa', () => {
+    const texto = [
+      'export function externa(): void {',
+      '  function interna(): void {',
+      '    if (true) {',
+      '      if (true) {',
+      '        if (true) {',
+      '          return;',
+      '        }',
+      '      }',
+      '    }',
+      '  }',
+      '  if (false) return;',
+      '  void interna;',
+      '}',
+      '',
+      'export function conCallback(): void {',
+      '  const f = (): void => {',
+      '    if (true) {',
+      '      if (true) {',
+      '        if (true) {',
+      '          return;',
+      '        }',
+      '      }',
+      '    }',
+      '  };',
+      '  void f;',
+      '}',
+      '',
+    ].join('\n');
+    const funcs = medirFuncionesArchivo('src/world/anidacion.ts', texto);
+    const porNombre = new Map(funcs.map((f) => [f.nombre, f]));
+    assert.equal(porNombre.get('externa')?.anidacionMaxima, 1);
+    assert.equal(porNombre.get('interna')?.anidacionMaxima, 3);
+    assert.equal(porNombre.get('conCallback')?.anidacionMaxima, 0);
+    assert.equal(porNombre.get('f')?.anidacionMaxima, 3);
+  });
 });
 
 describe('opciones CLI', () => {
@@ -488,6 +681,59 @@ describe('opciones CLI', () => {
       assert.match(ayuda.stdout, /Uso:/);
       assert.match(ayuda.stdout, /--json/);
     });
+  });
+
+  it('--json con un flag inválido emite { ok: false, error } y sale 1', () => {
+    const res = correr(['--json', '--no-es-un-flag']);
+    assert.equal(res.codigo, 1);
+    const cuerpo = JSON.parse(res.stdout) as { ok: boolean; error: string };
+    assert.equal(cuerpo.ok, false);
+    assert.match(cuerpo.error, /Flag desconocido: --no-es-un-flag/);
+    assert.equal(res.stderr.includes('auditar-calidad:'), false);
+  });
+
+  it('--json informa una raíz inválida o ilegible por stdout', () => {
+    conFixture({ 'src/shared/a.ts': 'export const a = 1;\n' }, (dir) => {
+      const malo = correr(['--json', '--raiz', join(dir, 'ausente')]);
+      assert.equal(malo.codigo, 1);
+      const ausente = JSON.parse(malo.stdout) as { ok: boolean; error: string };
+      assert.equal(ausente.ok, false);
+      assert.match(ausente.error, /no existe/);
+
+      if (process.getuid?.() !== 0) {
+        const scripts = join(dir, 'scripts');
+        mkdirSync(scripts);
+        chmodSync(scripts, 0o000);
+        try {
+          const ilegible = correr(['--json', '--raiz', dir]);
+          assert.equal(ilegible.codigo, 1);
+          const cuerpo = JSON.parse(ilegible.stdout) as { ok: boolean; error: string };
+          assert.equal(cuerpo.ok, false);
+          assert.match(cuerpo.error, /No se pudo leer|EACCES/);
+        } finally {
+          chmodSync(scripts, 0o700);
+        }
+      }
+    });
+  });
+
+  it('no trunca un JSON grande cuando stdout se lee despacio', { timeout: 60_000 }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'auditar-calidad-'));
+    try {
+      escribir(dir, arbolJsonGrande());
+      const cli = await correrLento(['--raiz', dir, '--json']);
+      assert.ok(cli.stdout.length > 64 * 1024, `stdout mide ${cli.stdout.length}`);
+      const informe = JSON.parse(cli.stdout) as InformeCalidad;
+      assert.equal(cli.codigo, informe.ok ? 0 : 1);
+      assert.equal(informe.ok, true);
+      assert.equal(informe.resumen.archivosSrc, 450);
+      assert.equal(informe.resumen.exportsMuertos, 450);
+      assert.equal(informe.exportsMuertos.items.length, 450);
+      assert.equal(informe.capas.violaciones.length, 0);
+      assert.ok(cli.stdout.endsWith('\n'));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -544,16 +790,22 @@ describe('repositorio real', () => {
       assert.ok(fn.lineas >= 1, fn.nombre);
       assert.ok(fn.anidacionMaxima >= 0, fn.nombre);
       assert.ok(fn.linea + fn.lineas - 1 <= totales, `${fn.archivo}:${fn.linea} ${fn.nombre} lineas=${fn.lineas} archivo=${totales}`);
-      if (fn.archivo === 'src/client/landscape.ts' && fn.nombre === 'pintarCalor') {
-        assert.ok(fn.lineas <= 10, `pintarCalor midió ${fn.lineas}`);
-      }
-      if (fn.archivo === 'src/server/store.ts' && fn.nombre === 'validateStoreOptions') {
-        assert.ok(fn.lineas <= 30, `validateStoreOptions midió ${fn.lineas}`);
-      }
-      if (fn.archivo === 'src/world/materia/arena.ts' && fn.nombre === '(anonima)') {
-        assert.fail(`arena.ts reporta (anonima) con ${fn.lineas} líneas`);
-      }
     }
+
+    const calor = medirFuncionesArchivo('src/client/landscape.ts', readFileSync(join(RAIZ, 'src/client/landscape.ts'), 'utf8'))
+      .find((f) => f.nombre === 'pintarCalor');
+    assert.ok(calor, 'falta pintarCalor');
+    assert.ok(calor.lineas <= 10, `pintarCalor midió ${calor.lineas}`);
+
+    const validar = medirFuncionesArchivo('src/server/store.ts', readFileSync(join(RAIZ, 'src/server/store.ts'), 'utf8'))
+      .find((f) => f.nombre === 'validateStoreOptions');
+    assert.ok(validar, 'falta validateStoreOptions');
+    assert.ok(validar.lineas <= 30, `validateStoreOptions midió ${validar.lineas}`);
+
+    const arena = medirFuncionesArchivo('src/world/materia/arena.ts', readFileSync(join(RAIZ, 'src/world/materia/arena.ts'), 'utf8'));
+    assert.ok(arena.length > 20, 'arena.ts debe medirse entero, no solo el top 20');
+    const anonimas = arena.filter((f) => f.nombre === '(anonima)');
+    assert.deepEqual(anonimas.map((f) => `${f.linea}:${f.lineas}`), []);
   });
 });
 

@@ -5,7 +5,7 @@
  * tiene que dejar de cumplirse: hoy todas pasan y no deben romper `npm test`.
  */
 import assert from 'node:assert/strict';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -105,6 +105,19 @@ function textoDe(fn: () => void): string {
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
+}
+
+/** Relleno pseudoaleatorio repetible. Cada bloque es SHA-256 del anterior: incompresible para zstd. */
+function bytesSemilla(n: number, semilla: string): Buffer {
+  const salida = Buffer.alloc(n);
+  let bloque = createHash('sha256').update(semilla).digest();
+  for (let escrito = 0; escrito < n;) {
+    const trozo = Math.min(bloque.length, n - escrito);
+    bloque.copy(salida, escrito, 0, trozo);
+    escrito += trozo;
+    bloque = createHash('sha256').update(bloque).digest();
+  }
+  return salida;
 }
 
 function conTemporal(prefijo: string, cuerpo: (dir: string) => void): void {
@@ -475,6 +488,13 @@ test('P3-01 sed ≥ 0,5 cancela el pastoreo aunque el hambre sea mayor', () => {
   };
   const lobo = decidir(yo(4), [aquiConPasto, aguaAlLado], [presa]);
   const loboSinAgua = decidir(yo(4), [aquiConPasto, sueloAlLado], [presa]);
+  // Escena empírica de una sola llamada a elegirFaunaV23: prioridad de drink
+  // sobre graze/hunt con sed 0,51 y hambre 0,99, comida en la celda actual y
+  // agua en (1, 0). No es una corrida multi-tick hasta la muerte.
+  // ticksBasal y ticksCamino no se simulan: son la cota analítica derivada de
+  // las constantes del motor. ticksBasal (48) es la reserva al 1 %.
+  // ticksCamino = 0,3 / dropSed + 6 / v es el escenario teórico de referencia
+  // en que la sed baja de 0,80 a 0,50 y el agua está a 6 celdas.
   const masa = FUNDADORES[1]!.masa;
   const v = velocidadDe(masa, FUNDADORES[1]!.genes[0]!);
   const dropSed = TASA_BEBER * masa ** -0.25 / (AGUA_OBJETIVO_KG_KG * (1 + REPARTO_AGUA_TUBO));
@@ -622,7 +642,7 @@ test('P4-01 la siembra de páginas dormidas ignora el tope y deja la cinta sin p
     const escritor = new EscritorCinta({ directorio, topeBytes });
     const epoca = escritor.abrir({ instanciaId: 'repro-p4', epoca: 0, tMundo: 0, motivo: 'reinicio' });
     const grupos = Array.from({ length: 40 }, (_, cx) => {
-      const ruido = randomBytes(24_000).toString('base64');
+      const ruido = bytesSemilla(24_000, `p4-01-pagina-${cx}`).toString('base64');
       const teselas: Tile[] = [];
       for (let i = 0; i < 4; i++) {
         teselas.push({ x: cx * 16 + i, y: 0, terrain: 'soil', moisture: 0, vegetation: 0, food: 0, ruido } as Tile);

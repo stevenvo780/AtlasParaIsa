@@ -15,12 +15,16 @@
  *
  * Códigos de salida:
  * - 0 con `--help` / `-h`;
- * - 1 si la raíz no existe, no es un directorio, no contiene `src/`, o el flag
- *   es desconocido o le falta el argumento;
+ * - 1 si la raíz no existe, no es un directorio, no contiene `src/`, no se puede
+ *   leer, o el flag es desconocido o le falta el argumento. Con `--json`, ese
+ *   error sale por stdout como `{ ok: false, error }`;
  * - 1 si hay violaciones de capas (`capas.violaciones`);
  * - con `--estricto`, también 1 si hay ciclos de valor (`ciclos.valor`) o
  *   exportaciones muertas (`exportsMuertos.items`). Los ciclos que solo cierran
  *   por aristas de tipo se informan en `ciclos.tipo` y no cambian el código.
+ *
+ * El CLI asigna `process.exitCode` después de drenar stdout/stderr. No llama a
+ * `process.exit`, para no truncar un JSON grande cuando el lector del pipe es lento.
  */
 import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
@@ -117,7 +121,8 @@ export interface OpcionesAuditar {
 }
 
 /**
- * La raíz pedida no existe, no es un directorio o no contiene `src/` como directorio.
+ * La raíz pedida no existe, no es un directorio, no contiene `src/` como directorio
+ * o un directorio del árbol no se puede leer.
  * El CLI la traduce a un mensaje en stderr (o a JSON si se pasó `--json`) y sale con 1.
  */
 export class RaizInvalidaError extends Error {
@@ -474,19 +479,29 @@ function resolverSpec(desdeAbs: string, spec: string, raiz: string): Resuelto {
     cacheResolucion.set(memoria, hallado);
     return hallado;
   }
+  // Sin archivo en disco no hay `abs`: el `rel` lógico no confirma un cruce de capa.
   const logico = relPosix(raiz, lista[0] ?? '');
   const hallado = { rel: logico };
   cacheResolucion.set(memoria, hallado);
   return hallado;
 }
 
+function mensajeDe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function codigoFs(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const code = (error as NodeJS.ErrnoException).code;
+  return typeof code === 'string' ? code : undefined;
+}
+
 function recoger(dir: string, exts: Set<string>, acc: string[]): void {
   let entradas;
   try {
     entradas = readdirSync(dir, { withFileTypes: true });
-  } catch {
-    // Un directorio ilegible no aporta módulos; la auditoría sigue con el resto.
-    return;
+  } catch (error) {
+    throw new RaizInvalidaError(`No se pudo leer ${dir}: ${mensajeDe(error)}`);
   }
   for (const entrada of entradas) {
     if (IGNORAR_DIR.has(entrada.name)) continue;
@@ -498,6 +513,19 @@ function recoger(dir: string, exts: Set<string>, acc: string[]): void {
     if (!entrada.isFile()) continue;
     if (entrada.name.endsWith('.d.ts')) continue;
     if (exts.has(extname(entrada.name))) acc.push(ruta);
+  }
+}
+
+/**
+ * `scripts/` y `tests/` son opcionales solo si no existen.
+ * Un directorio presente que no se puede leer es un error de la raíz.
+ */
+function esDirectorioOpcional(dir: string): boolean {
+  try {
+    return statSync(dir).isDirectory();
+  } catch (error) {
+    if (codigoFs(error) === 'ENOENT') return false;
+    throw new RaizInvalidaError(`No se pudo leer ${dir}: ${mensajeDe(error)}`);
   }
 }
 
@@ -1311,6 +1339,80 @@ function mirarImport(toks: readonly Tok[], i: number, ctx: Acumulado): void {
   ctx.vinculos.push({ local, spec: desde.spec, importado: 'default', esNs: false });
 }
 
+/** El JSDoc de `export`, o el del `@` si los decoradores van pegados justo antes. */
+function jsdocPegadoAlExport(toks: readonly Tok[], i: number): boolean {
+  let doc = Boolean(toks[i]?.jsdoc);
+  let j = i - 1;
+  while (j >= 0) {
+    const at = indiceArrobaAntes(toks, j);
+    if (at === undefined) break;
+    doc = doc || Boolean(toks[at]?.jsdoc);
+    j = at - 1;
+  }
+  return doc;
+}
+
+function indiceMenorAntes(toks: readonly Tok[], mayor: number): number | undefined {
+  let an = 0;
+  for (let j = mayor; j >= 0; j -= 1) {
+    const k = toks[j]?.kind;
+    if (k === SyntaxKind.GreaterThanToken) an += 1;
+    else if (k === SyntaxKind.GreaterThanGreaterThanToken) an += 2;
+    else if (k === SyntaxKind.GreaterThanGreaterThanGreaterThanToken) an += 3;
+    else if (k === SyntaxKind.LessThanToken) {
+      an -= 1;
+      if (an <= 0) return j;
+    }
+  }
+  return undefined;
+}
+
+/** Último token de `@dec`, `@ns.dec` o `@dec(...)` → índice del `@`. */
+function indiceArrobaAntes(toks: readonly Tok[], fin: number): number | undefined {
+  let j = fin;
+  if (toks[j]?.kind === SyntaxKind.CloseParenToken) {
+    const abre = emparejar(toks, j, SyntaxKind.OpenParenToken, SyntaxKind.CloseParenToken);
+    if (abre === undefined) return undefined;
+    j = abre - 1;
+    const cierre = toks[j]?.kind;
+    if (
+      cierre === SyntaxKind.GreaterThanToken
+      || cierre === SyntaxKind.GreaterThanGreaterThanToken
+      || cierre === SyntaxKind.GreaterThanGreaterThanGreaterThanToken
+    ) {
+      const menor = indiceMenorAntes(toks, j);
+      if (menor === undefined) return undefined;
+      j = menor - 1;
+    }
+  }
+  if (!toks[j] || !esNombre(toks[j].kind)) return undefined;
+  j -= 1;
+  while (toks[j]?.kind === SyntaxKind.DotToken && toks[j - 1] && esNombre(toks[j - 1].kind)) j -= 2;
+  return toks[j]?.kind === SyntaxKind.AtToken ? j : undefined;
+}
+
+/** Salta `declare` / `abstract` / `async` y decoradores hasta la declaración. */
+function avanzarHastaDeclaracion(toks: readonly Tok[], desde: number): { j: number; jsdoc: boolean } {
+  let j = desde;
+  let jsdoc = false;
+  while (j < toks.length) {
+    const k = toks[j]?.kind;
+    if (k === SyntaxKind.DeclareKeyword || k === SyntaxKind.AbstractKeyword || k === SyntaxKind.AsyncKeyword) {
+      j += 1;
+      continue;
+    }
+    if (k === SyntaxKind.AtToken) {
+      jsdoc = jsdoc || Boolean(toks[j]?.jsdoc);
+      const sig = saltarUnDecorador(toks, j);
+      if (sig <= j) break;
+      j = sig;
+      continue;
+    }
+    break;
+  }
+  return { j, jsdoc };
+}
+
 function registrarListaConst(toks: readonly Tok[], j: number, clase: string, linea: number, ctx: Acumulado): void {
   let k = j;
   while (k < toks.length) {
@@ -1331,7 +1433,7 @@ function mirarExport(toks: readonly Tok[], i: number, ctx: Acumulado): void {
   const base = toks[i];
   if (!base) return;
   const linea = base.linea;
-  const jsdoc = base.jsdoc;
+  const jsdoc = jsdocPegadoAlExport(toks, i);
   let j = i + 1;
   let tipoSolo = false;
   if (toks[j]?.kind === SyntaxKind.TypeKeyword && (toks[j + 1]?.kind === SyntaxKind.OpenBraceToken || toks[j + 1]?.kind === SyntaxKind.AsteriskToken)) {
@@ -1368,33 +1470,37 @@ function mirarExport(toks: readonly Tok[], i: number, ctx: Acumulado): void {
   }
   if (toks[j]?.kind === SyntaxKind.DefaultKeyword) {
     j += 1;
-    while (toks[j]?.kind === SyntaxKind.DeclareKeyword || toks[j]?.kind === SyntaxKind.AbstractKeyword || toks[j]?.kind === SyntaxKind.AsyncKeyword) j += 1;
+    const avanzado = avanzarHastaDeclaracion(toks, j);
+    j = avanzado.j;
+    const doc = jsdoc || avanzado.jsdoc;
     if (toks[j]?.kind === SyntaxKind.FunctionKeyword) {
       anadirPropio(ctx.propios, ctx.localesDecl, 'default', 'funcion', linea);
-      anotarApi(ctx, 'funcion', 'default', jsdoc);
+      anotarApi(ctx, 'funcion', 'default', doc);
       return;
     }
     if (toks[j]?.kind === SyntaxKind.ClassKeyword) {
       anadirPropio(ctx.propios, ctx.localesDecl, 'default', 'clase', linea);
-      anotarApi(ctx, 'clase', 'default', jsdoc);
+      anotarApi(ctx, 'clase', 'default', doc);
       return;
     }
     anadirPropio(ctx.propios, ctx.localesDecl, 'default', 'default', linea);
     return;
   }
-  while (toks[j]?.kind === SyntaxKind.DeclareKeyword || toks[j]?.kind === SyntaxKind.AbstractKeyword || toks[j]?.kind === SyntaxKind.AsyncKeyword) j += 1;
+  const avanzado = avanzarHastaDeclaracion(toks, j);
+  j = avanzado.j;
+  const doc = jsdoc || avanzado.jsdoc;
   const k = toks[j]?.kind;
   if (k === SyntaxKind.FunctionKeyword) {
     const nom = nombreTrasFuncion(toks, j);
     anadirPropio(ctx.propios, ctx.localesDecl, nom.nombre, 'funcion', nom.linea);
-    anotarApi(ctx, 'funcion', nom.nombre, jsdoc);
+    anotarApi(ctx, 'funcion', nom.nombre, doc);
     return;
   }
   if (k === SyntaxKind.ClassKeyword) {
     const nom = toks[j + 1];
     if (nom && esNombre(nom.kind)) {
       anadirPropio(ctx.propios, ctx.localesDecl, nom.valor, 'clase', nom.linea);
-      anotarApi(ctx, 'clase', nom.valor, jsdoc);
+      anotarApi(ctx, 'clase', nom.valor, doc);
     }
     return;
   }
@@ -1402,7 +1508,7 @@ function mirarExport(toks: readonly Tok[], i: number, ctx: Acumulado): void {
     const nom = toks[j + 1];
     if (nom && esNombre(nom.kind)) {
       anadirPropio(ctx.propios, ctx.localesDecl, nom.valor, 'interfaz', nom.linea);
-      anotarApi(ctx, 'interfaz', nom.valor, jsdoc);
+      anotarApi(ctx, 'interfaz', nom.valor, doc);
     }
     return;
   }
@@ -1482,6 +1588,350 @@ function bindingsObjeto(toks: readonly Tok[], ini: number, fin: number): string[
   return nombres;
 }
 
+/**
+ * `import()` seguido de una llamada (`.then(`, `?.foo(`, `['x'](`) es ejecución.
+ * Un `.Tipo` suelto, sin `(`, es la forma de tipo `import('./m').Tipo`.
+ */
+function accesoEsLlamada(toks: readonly Tok[], cierre: number): boolean {
+  let k = cierre;
+  const limite = Math.min(toks.length, cierre + 48);
+  while (k + 1 < limite) {
+    const n = toks[k + 1]?.kind;
+    if (n === SyntaxKind.DotToken || n === SyntaxKind.QuestionDotToken) {
+      const prop = toks[k + 2];
+      if (!prop || !esNombre(prop.kind)) return false;
+      if (toks[k + 3]?.kind === SyntaxKind.OpenParenToken) return true;
+      k += 2;
+      continue;
+    }
+    if (n === SyntaxKind.OpenBracketToken) {
+      const prop = toks[k + 2];
+      if (prop?.kind === SyntaxKind.StringLiteral && toks[k + 3]?.kind === SyntaxKind.CloseBracketToken) {
+        if (toks[k + 4]?.kind === SyntaxKind.OpenParenToken) return true;
+        k += 3;
+        continue;
+      }
+      return false;
+    }
+    if (n === SyntaxKind.OpenParenToken) return true;
+    return false;
+  }
+  return false;
+}
+
+/** `type Nombre =` o `type Nombre<T> =`, no una asignación de valor. */
+function igualDeAliasDeTipo(toks: readonly Tok[], eq: number): boolean {
+  let j = eq - 1;
+  const mayor = toks[j]?.kind;
+  if (
+    mayor === SyntaxKind.GreaterThanToken
+    || mayor === SyntaxKind.GreaterThanGreaterThanToken
+    || mayor === SyntaxKind.GreaterThanGreaterThanGreaterThanToken
+  ) {
+    let an = mayor === SyntaxKind.GreaterThanToken ? 1 : mayor === SyntaxKind.GreaterThanGreaterThanToken ? 2 : 3;
+    j -= 1;
+    while (j >= 0 && an > 0) {
+      const k = toks[j]?.kind;
+      if (k === SyntaxKind.LessThanToken) an -= 1;
+      else if (k === SyntaxKind.GreaterThanToken) an += 1;
+      else if (k === SyntaxKind.GreaterThanGreaterThanToken) an += 2;
+      else if (k === SyntaxKind.GreaterThanGreaterThanGreaterThanToken) an += 3;
+      j -= 1;
+    }
+  }
+  return Boolean(toks[j] && esNombre(toks[j].kind) && toks[j - 1]?.kind === SyntaxKind.TypeKeyword);
+}
+
+function profundidadHaciaAtras(
+  kind: SyntaxKind | undefined,
+  pa: number,
+  ll: number,
+  co: number,
+  an: number,
+): { pa: number; ll: number; co: number; an: number; roto: boolean } {
+  if (kind === SyntaxKind.CloseParenToken) return { pa: pa + 1, ll, co, an, roto: false };
+  if (kind === SyntaxKind.OpenParenToken) return { pa: pa - 1, ll, co, an, roto: pa - 1 < 0 };
+  if (kind === SyntaxKind.CloseBraceToken) return { pa, ll: ll + 1, co, an, roto: false };
+  if (kind === SyntaxKind.OpenBraceToken) return { pa, ll: ll - 1, co, an, roto: ll - 1 < 0 };
+  if (kind === SyntaxKind.CloseBracketToken) return { pa, ll, co: co + 1, an, roto: false };
+  if (kind === SyntaxKind.OpenBracketToken) return { pa, ll, co: co - 1, an, roto: co - 1 < 0 };
+  if (kind === SyntaxKind.GreaterThanToken) return { pa, ll, co, an: an + 1, roto: false };
+  if (kind === SyntaxKind.GreaterThanGreaterThanToken) return { pa, ll, co, an: an + 2, roto: false };
+  if (kind === SyntaxKind.GreaterThanGreaterThanGreaterThanToken) return { pa, ll, co, an: an + 3, roto: false };
+  if (kind === SyntaxKind.LessThanToken) return { pa, ll, co, an: an - 1, roto: an - 1 < 0 };
+  return { pa, ll, co, an, roto: false };
+}
+
+function cortaContextoTipo(kind: SyntaxKind | undefined): boolean {
+  return kind === SyntaxKind.SemicolonToken
+    || kind === SyntaxKind.EqualsToken
+    || kind === SyntaxKind.EqualsGreaterThanToken
+    || kind === SyntaxKind.CommaToken
+    || kind === SyntaxKind.OpenBraceToken
+    || kind === SyntaxKind.ColonToken;
+}
+
+/** El `?` de un ternario de valor. Un `T extends U ?` es condicional de tipo. */
+function esTernarioDeValor(toks: readonly Tok[], colon: number): boolean {
+  let pa = 0;
+  let ll = 0;
+  let co = 0;
+  let an = 0;
+  for (let j = colon - 1; j >= 0; j -= 1) {
+    const sig = profundidadHaciaAtras(toks[j]?.kind, pa, ll, co, an);
+    if (sig.roto) return false;
+    pa = sig.pa;
+    ll = sig.ll;
+    co = sig.co;
+    an = sig.an;
+    if (pa !== 0 || ll !== 0 || co !== 0 || an !== 0) continue;
+    const k = toks[j]?.kind;
+    if (k === SyntaxKind.QuestionToken) return !extendsAntesDePregunta(toks, j);
+    if (cortaContextoTipo(k)) return false;
+  }
+  return false;
+}
+
+function extendsAntesDePregunta(toks: readonly Tok[], pregunta: number): boolean {
+  let pa = 0;
+  let ll = 0;
+  let co = 0;
+  let an = 0;
+  for (let j = pregunta - 1; j >= 0; j -= 1) {
+    const sig = profundidadHaciaAtras(toks[j]?.kind, pa, ll, co, an);
+    if (sig.roto) return false;
+    pa = sig.pa;
+    ll = sig.ll;
+    co = sig.co;
+    an = sig.an;
+    if (pa !== 0 || ll !== 0 || co !== 0 || an !== 0) continue;
+    const k = toks[j]?.kind;
+    if (k === SyntaxKind.ExtendsKeyword) return true;
+    if (cortaContextoTipo(k)) return false;
+  }
+  return false;
+}
+
+/**
+ * `{ clave: import() }` en un objeto de valor no es una anotación.
+ * `{ clave: import().T }` dentro de un tipo sí. Las llaves de bloque y de clase no cuentan.
+ */
+function enObjetoValor(toks: readonly Tok[], idx: number): boolean {
+  let pa = 0;
+  let ll = 0;
+  let co = 0;
+  let an = 0;
+  for (let j = idx - 1; j >= 0; j -= 1) {
+    const sig = profundidadHaciaAtras(toks[j]?.kind, pa, ll, co, an);
+    if (sig.roto) return false;
+    pa = sig.pa;
+    ll = sig.ll;
+    co = sig.co;
+    an = sig.an;
+    if (pa !== 0 || ll !== 0 || co !== 0 || an !== 0) continue;
+    if (toks[j]?.kind !== SyntaxKind.OpenBraceToken) continue;
+    const brace = toks[j];
+    if (!brace || brace.bloque || brace.cuerpoClase) return false;
+    return !llaveEsLiteralDeTipo(toks, j);
+  }
+  return false;
+}
+
+function llaveEsLiteralDeTipo(toks: readonly Tok[], brace: number): boolean {
+  const prev = toks[brace - 1]?.kind;
+  if (
+    prev === SyntaxKind.AsKeyword
+    || prev === SyntaxKind.SatisfiesKeyword
+    || prev === SyntaxKind.ExtendsKeyword
+    || prev === SyntaxKind.ImplementsKeyword
+    || prev === SyntaxKind.IsKeyword
+    || prev === SyntaxKind.KeyOfKeyword
+    || prev === SyntaxKind.TypeOfKeyword
+    || prev === SyntaxKind.ReadonlyKeyword
+    || prev === SyntaxKind.InferKeyword
+    || prev === SyntaxKind.LessThanToken
+  ) return true;
+  if (prev === SyntaxKind.EqualsToken) return igualDeAliasDeTipo(toks, brace - 1);
+  if (prev === SyntaxKind.ColonToken) return colonEsAnotacion(toks, brace - 1);
+  if (prev === SyntaxKind.BarToken || prev === SyntaxKind.AmpersandToken) return !enObjetoValor(toks, brace - 1);
+  return false;
+}
+
+function colonEsAnotacion(toks: readonly Tok[], colon: number): boolean {
+  if (toks[colon]?.bloque) return false;
+  if (esTernarioDeValor(toks, colon)) return false;
+  return !enObjetoValor(toks, colon);
+}
+
+/**
+ * `import('…')` en posición de tipo no carga el módulo.
+ * `typeof import`, `import().Tipo`, `as` / `satisfies` / `extends` / `implements`,
+ * anotaciones, alias `type X =` y genéricos. Una llamada (`.then(`) o un `await` es valor.
+ */
+function importEnTipo(toks: readonly Tok[], i: number): boolean {
+  const prev = toks[i - 1]?.kind;
+  if (prev === SyntaxKind.AwaitKeyword) return false;
+  if (prev === SyntaxKind.TypeOfKeyword) return true;
+  if (
+    prev === SyntaxKind.AsKeyword
+    || prev === SyntaxKind.SatisfiesKeyword
+    || prev === SyntaxKind.ImplementsKeyword
+    || prev === SyntaxKind.ExtendsKeyword
+    || prev === SyntaxKind.KeyOfKeyword
+    || prev === SyntaxKind.InferKeyword
+    || prev === SyntaxKind.ReadonlyKeyword
+    || prev === SyntaxKind.UniqueKeyword
+  ) return true;
+  if (accesoEsLlamada(toks, i + 3)) return false;
+  const cadena = leerCadena(toks, i + 3);
+  if (Array.isArray(cadena) && cadena.length > 0 && toks[i + 4]?.kind === SyntaxKind.DotToken) return true;
+  if (prev === SyntaxKind.EqualsToken && igualDeAliasDeTipo(toks, i - 1)) return true;
+  if (prev === SyntaxKind.ColonToken && colonEsAnotacion(toks, i - 1)) return true;
+  if ((prev === SyntaxKind.LessThanToken || prev === SyntaxKind.CommaToken) && importEnGenerico(toks, i)) return true;
+  if ((prev === SyntaxKind.BarToken || prev === SyntaxKind.AmpersandToken) && unionEnTipo(toks, i - 1)) return true;
+  return false;
+}
+
+/** El `import()` cae dentro de `Nombre<…>` y el `>` cierra ese genérico. */
+function importEnGenerico(toks: readonly Tok[], i: number): boolean {
+  if (!menorDeNombreHaciaAtras(toks, i - 1)) return false;
+  return cierraGenerico(toks, i + 4);
+}
+
+function menorDeNombreHaciaAtras(toks: readonly Tok[], desde: number): boolean {
+  let an = 0;
+  let pa = 0;
+  let ll = 0;
+  let co = 0;
+  for (let j = desde; j >= 0; j -= 1) {
+    const k = toks[j]?.kind;
+    if (pa === 0 && ll === 0 && co === 0 && an === 0 && k === SyntaxKind.LessThanToken) {
+      const ante = toks[j - 1]?.kind;
+      return ante !== undefined && esNombre(ante);
+    }
+    if (k === SyntaxKind.GreaterThanToken) an += 1;
+    else if (k === SyntaxKind.GreaterThanGreaterThanToken) an += 2;
+    else if (k === SyntaxKind.GreaterThanGreaterThanGreaterThanToken) an += 3;
+    else if (k === SyntaxKind.LessThanToken) {
+      if (an === 0) {
+        const ante = toks[j - 1]?.kind;
+        return ante !== undefined && esNombre(ante);
+      }
+      an -= 1;
+    } else if (k === SyntaxKind.OpenParenToken) {
+      pa -= 1;
+      if (pa < 0) return false;
+    } else if (k === SyntaxKind.CloseParenToken) pa += 1;
+    else if (k === SyntaxKind.OpenBraceToken) {
+      ll -= 1;
+      if (ll < 0) return false;
+    } else if (k === SyntaxKind.CloseBraceToken) ll += 1;
+    else if (k === SyntaxKind.OpenBracketToken) {
+      co -= 1;
+      if (co < 0) return false;
+    } else if (k === SyntaxKind.CloseBracketToken) co += 1;
+    else if (pa === 0 && ll === 0 && co === 0 && an === 0 && (k === SyntaxKind.SemicolonToken || k === SyntaxKind.EqualsToken || k === SyntaxKind.EqualsGreaterThanToken)) {
+      return false;
+    }
+  }
+  return false;
+}
+
+function cierraGenerico(toks: readonly Tok[], desde: number): boolean {
+  let an = 0;
+  let pa = 0;
+  let ll = 0;
+  let co = 0;
+  const limite = Math.min(toks.length, desde + 400);
+  for (let j = desde; j < limite; j += 1) {
+    const k = toks[j]?.kind;
+    if (pa === 0 && ll === 0 && co === 0 && an === 0) {
+      if (
+        k === SyntaxKind.GreaterThanToken
+        || k === SyntaxKind.GreaterThanGreaterThanToken
+        || k === SyntaxKind.GreaterThanGreaterThanGreaterThanToken
+      ) return true;
+      if (
+        k === SyntaxKind.SemicolonToken
+        || k === SyntaxKind.EqualsToken
+        || k === SyntaxKind.EqualsGreaterThanToken
+        || k === SyntaxKind.CloseParenToken
+        || k === SyntaxKind.CloseBraceToken
+        || k === SyntaxKind.CloseBracketToken
+        || k === SyntaxKind.BarBarToken
+        || k === SyntaxKind.AmpersandAmpersandToken
+      ) return false;
+    }
+    if (k === SyntaxKind.LessThanToken) an += 1;
+    else if (k === SyntaxKind.GreaterThanToken) an = Math.max(0, an - 1);
+    else if (k === SyntaxKind.GreaterThanGreaterThanToken) an = Math.max(0, an - 2);
+    else if (k === SyntaxKind.GreaterThanGreaterThanGreaterThanToken) an = Math.max(0, an - 3);
+    else if (k === SyntaxKind.OpenParenToken) pa += 1;
+    else if (k === SyntaxKind.CloseParenToken) {
+      pa -= 1;
+      if (pa < 0) return false;
+    } else if (k === SyntaxKind.OpenBraceToken) ll += 1;
+    else if (k === SyntaxKind.CloseBraceToken) {
+      ll -= 1;
+      if (ll < 0) return false;
+    } else if (k === SyntaxKind.OpenBracketToken) co += 1;
+    else if (k === SyntaxKind.CloseBracketToken) {
+      co -= 1;
+      if (co < 0) return false;
+    }
+  }
+  return false;
+}
+
+/** `Foo | import(…)` dentro de un tipo. `a | import(…)` como bitwise sigue siendo valor. */
+function unionEnTipo(toks: readonly Tok[], op: number): boolean {
+  let pa = 0;
+  let ll = 0;
+  let co = 0;
+  let an = 0;
+  for (let j = op - 1; j >= 0; j -= 1) {
+    const k = toks[j]?.kind;
+    if (pa === 0 && ll === 0 && co === 0 && an === 0) {
+      if (
+        k === SyntaxKind.TypeKeyword
+        || k === SyntaxKind.ExtendsKeyword
+        || k === SyntaxKind.ImplementsKeyword
+        || k === SyntaxKind.AsKeyword
+        || k === SyntaxKind.SatisfiesKeyword
+      ) return true;
+      if (k === SyntaxKind.ColonToken && colonEsAnotacion(toks, j)) return true;
+      if (k === SyntaxKind.EqualsToken) return igualDeAliasDeTipo(toks, j);
+      if (
+        k === SyntaxKind.SemicolonToken
+        || k === SyntaxKind.OpenBraceToken
+        || k === SyntaxKind.EqualsGreaterThanToken
+        || k === SyntaxKind.ReturnKeyword
+        || k === SyntaxKind.QuestionToken
+      ) return false;
+    }
+    if (k === SyntaxKind.CloseParenToken) pa += 1;
+    else if (k === SyntaxKind.OpenParenToken) {
+      pa -= 1;
+      if (pa < 0) return false;
+    } else if (k === SyntaxKind.CloseBraceToken) ll += 1;
+    else if (k === SyntaxKind.OpenBraceToken) {
+      ll -= 1;
+      if (ll < 0) return false;
+    } else if (k === SyntaxKind.CloseBracketToken) co += 1;
+    else if (k === SyntaxKind.OpenBracketToken) {
+      co -= 1;
+      if (co < 0) return false;
+    } else if (k === SyntaxKind.GreaterThanToken) an += 1;
+    else if (k === SyntaxKind.GreaterThanGreaterThanToken) an += 2;
+    else if (k === SyntaxKind.GreaterThanGreaterThanGreaterThanToken) an += 3;
+    else if (k === SyntaxKind.LessThanToken) {
+      an -= 1;
+      if (an < 0) return false;
+    }
+  }
+  return false;
+}
+
 function asignacionDinamica(toks: readonly Tok[], iImport: number): { tipo: 'ns'; local: string } | { tipo: 'nombres'; nombres: string[] } | { tipo: 'expr' } {
   let j = iImport - 1;
   if (toks[j]?.kind === SyntaxKind.AwaitKeyword) j -= 1;
@@ -1526,12 +1976,13 @@ function mirarDinamico(toks: readonly Tok[], i: number, ctx: Acumulado): void {
   if (toks[i + 1]?.kind !== SyntaxKind.OpenParenToken || toks[i + 2]?.kind !== SyntaxKind.StringLiteral || toks[i + 3]?.kind !== SyntaxKind.CloseParenToken) return;
   const spec = toks[i + 2]?.valor ?? '';
   const linea = toks[i]?.linea ?? 1;
-  const conAwait = toks[i - 1]?.kind === SyntaxKind.AwaitKeyword;
-  const cadena = leerCadena(toks, i + 3);
-  const puntoTipo = !conAwait && Array.isArray(cadena) && cadena.length > 0 && cadena[0] !== undefined;
-  if (puntoTipo && toks[i + 4]?.kind === SyntaxKind.DotToken) {
+  const cierre = i + 3;
+  const cadena = leerCadena(toks, cierre);
+  if (importEnTipo(toks, i)) {
     ctx.clausulas.push({ linea, spec, esValor: false, esTipo: true });
-    ctx.extras.push({ spec, nombre: cadena[0] ?? '' });
+    if (Array.isArray(cadena) && cadena.length > 0 && toks[cierre + 1]?.kind === SyntaxKind.DotToken) {
+      ctx.extras.push({ spec, nombre: cadena[0] ?? '' });
+    } else ctx.totales.push(spec);
     return;
   }
   ctx.clausulas.push({ linea, spec, esValor: true, esTipo: false });
@@ -1545,46 +1996,526 @@ function mirarDinamico(toks: readonly Tok[], i: number, ctx: Acumulado): void {
     ctx.vinculos.push({ local: asignacion.local, spec, importado: '*', esNs: true });
     return;
   }
-  if (cadena === 'total' || cadena.length === 0) ctx.totales.push(spec);
+  if (cadena === 'total' || cadena.length === 0 || accesoEsLlamada(toks, cierre)) ctx.totales.push(spec);
   else ctx.cadenasDyn.push({ spec, cadena });
 }
 
-function llaveDeClausula(toks: readonly Tok[], i: number): boolean {
+interface RangoNombre { desde: number; hasta: number }
+interface NombreIdx { idx: number; nombre: string }
+interface CuerpoFn { abre: number; cierra: number }
+
+function clausulaDe(toks: readonly Tok[], i: number): 'import' | 'export' | 'export-from' | undefined {
   let d = 0;
   for (let j = i; j >= 0; j -= 1) {
     const k = toks[j]?.kind;
     if (k === SyntaxKind.CloseBraceToken) d += 1;
     else if (k === SyntaxKind.OpenBraceToken) {
       if (d === 0) {
-        const ante = toks[j - 1]?.kind;
-        return ante === SyntaxKind.ImportKeyword || ante === SyntaxKind.ExportKeyword || ante === SyntaxKind.TypeKeyword;
+        let p = j - 1;
+        if (toks[p]?.kind === SyntaxKind.TypeKeyword) p -= 1;
+        const ante = toks[p]?.kind;
+        if (ante === SyntaxKind.ImportKeyword) return 'import';
+        if (ante === SyntaxKind.ExportKeyword) {
+          const fin = saltarDelimitador(toks, j, SyntaxKind.OpenBraceToken, SyntaxKind.CloseBraceToken);
+          return fin !== undefined && toks[fin]?.kind === SyntaxKind.FromKeyword ? 'export-from' : 'export';
+        }
+        return undefined;
       }
       d -= 1;
     }
   }
+  return undefined;
+}
+
+function cierresDeBloque(toks: readonly Tok[]): CuerpoFn[] {
+  const bloques: CuerpoFn[] = [];
+  const pila: number[] = [];
+  for (let i = 0; i < toks.length; i += 1) {
+    const t = toks[i];
+    if (!t) continue;
+    if (t.kind === SyntaxKind.OpenBraceToken && t.bloque) pila.push(i);
+    else if (t.kind === SyntaxKind.CloseBraceToken && t.bloque) {
+      const abre = pila.pop();
+      if (abre !== undefined) bloques.push({ abre, cierra: i });
+    }
+  }
+  return bloques;
+}
+
+function mapaCierres(bloques: readonly CuerpoFn[]): Map<number, number> {
+  const mapa = new Map<number, number>();
+  for (const b of bloques) mapa.set(b.abre, b.cierra);
+  return mapa;
+}
+
+function rangoContenedor(cuerpos: readonly CuerpoFn[], idx: number, len: number): { desde: number; hasta: number } {
+  let desde = 0;
+  let hasta = len;
+  for (const c of cuerpos) {
+    if (c.abre < idx && idx < c.cierra && c.abre >= desde) {
+      desde = c.abre;
+      hasta = c.cierra + 1;
+    }
+  }
+  return { desde, hasta };
+}
+
+function finExpresionIdx(toks: readonly Tok[], desde: number): number {
+  let pa = 0;
+  let ll = 0;
+  let co = 0;
+  let j = desde;
+  while (j < toks.length) {
+    const t = toks[j];
+    if (!t) break;
+    if (pa === 0 && ll === 0 && co === 0 && (
+      t.kind === SyntaxKind.CommaToken
+      || t.kind === SyntaxKind.SemicolonToken
+      || t.kind === SyntaxKind.CloseParenToken
+      || t.kind === SyntaxKind.CloseBraceToken
+      || t.kind === SyntaxKind.CloseBracketToken
+    )) return j;
+    const sig = ajustarProfundidad(t.kind, pa, ll, co, 0);
+    pa = sig.pa;
+    ll = sig.ll;
+    co = sig.co;
+    j += 1;
+  }
+  return j;
+}
+
+function saltarHastaSeparador(toks: readonly Tok[], j: number, fin: number): number {
+  let pa = 0;
+  let ll = 0;
+  let co = 0;
+  let an = 0;
+  while (j < fin) {
+    const k = toks[j]?.kind;
+    if (pa === 0 && ll === 0 && co === 0 && an === 0 && (
+      k === SyntaxKind.CommaToken
+      || k === SyntaxKind.CloseBraceToken
+      || k === SyntaxKind.CloseBracketToken
+      || k === SyntaxKind.CloseParenToken
+    )) return j;
+    const sig = ajustarProfundidad(k, pa, ll, co, an);
+    pa = sig.pa;
+    ll = sig.ll;
+    co = sig.co;
+    an = sig.an;
+    j += 1;
+  }
+  return j;
+}
+
+function indiceCierreEn(toks: readonly Tok[], i: number, fin: number): number {
+  const abre = toks[i]?.kind;
+  const cierra = abre === SyntaxKind.OpenBraceToken ? SyntaxKind.CloseBraceToken : SyntaxKind.CloseBracketToken;
+  if (abre !== SyntaxKind.OpenBraceToken && abre !== SyntaxKind.OpenBracketToken) return i;
+  let n = 0;
+  for (let j = i; j < fin; j += 1) {
+    if (toks[j]?.kind === abre) n += 1;
+    else if (toks[j]?.kind === cierra) {
+      n -= 1;
+      if (n === 0) return j;
+    }
+  }
+  return fin;
+}
+
+function recogerNombresPatron(toks: readonly Tok[], i: number, fin: number, out: NombreIdx[]): number {
+  if (i >= fin) return i;
+  const t = toks[i];
+  if (!t) return i + 1;
+  if (t.kind === SyntaxKind.OpenBraceToken || t.kind === SyntaxKind.OpenBracketToken) {
+    const cierre = indiceCierreEn(toks, i, fin);
+    let j = i + 1;
+    while (j < cierre) {
+      const aquí = toks[j];
+      if (!aquí || aquí.kind === SyntaxKind.CommaToken) {
+        j += 1;
+        continue;
+      }
+      if (aquí.kind === SyntaxKind.DotDotDotToken) {
+        j = recogerNombresPatron(toks, j + 1, cierre, out);
+        continue;
+      }
+      if (esNombre(aquí.kind) && toks[j + 1]?.kind === SyntaxKind.ColonToken) {
+        j = recogerNombresPatron(toks, j + 2, cierre, out);
+        if (toks[j]?.kind === SyntaxKind.EqualsToken) j = saltarHastaSeparador(toks, j + 1, cierre);
+        continue;
+      }
+      if (esNombre(aquí.kind)) {
+        out.push({ idx: j, nombre: aquí.valor });
+        j += 1;
+        if (toks[j]?.kind === SyntaxKind.QuestionToken) j += 1;
+        if (toks[j]?.kind === SyntaxKind.EqualsToken) j = saltarHastaSeparador(toks, j + 1, cierre);
+        continue;
+      }
+      if (aquí.kind === SyntaxKind.OpenBraceToken || aquí.kind === SyntaxKind.OpenBracketToken) {
+        j = recogerNombresPatron(toks, j, cierre, out);
+        continue;
+      }
+      j += 1;
+    }
+    return Math.min(fin, cierre + 1);
+  }
+  if (esNombre(t.kind)) {
+    out.push({ idx: i, nombre: t.valor });
+    return i + 1;
+  }
+  return i + 1;
+}
+
+function recogerParams(toks: readonly Tok[], abre: number, cierra: number, out: NombreIdx[]): void {
+  let j = abre + 1;
+  while (j < cierra) {
+    while (j < cierra && (MOD_MIEMBRO.has(toks[j]?.kind ?? SyntaxKind.Unknown) || toks[j]?.kind === SyntaxKind.DotDotDotToken)) j += 1;
+    if (j >= cierra) break;
+    const antes = j;
+    j = recogerNombresPatron(toks, j, cierra, out);
+    if (toks[j]?.kind === SyntaxKind.QuestionToken) j += 1;
+    if (toks[j]?.kind === SyntaxKind.ColonToken) j = saltarHastaSeparador(toks, j + 1, cierra);
+    if (toks[j]?.kind === SyntaxKind.EqualsToken) j = saltarHastaSeparador(toks, j + 1, cierra);
+    if (toks[j]?.kind === SyntaxKind.CommaToken) j += 1;
+    if (j === antes) j += 1;
+  }
+}
+
+function anotarRango(locales: Set<string>, rangos: Map<string, RangoNombre[]>, nombre: string, desde: number, hasta: number): void {
+  if (!locales.has(nombre) || hasta <= desde) return;
+  const rango = { desde, hasta };
+  const lista = rangos.get(nombre);
+  if (lista) lista.push(rango);
+  else rangos.set(nombre, [rango]);
+}
+
+function cubierto(rangos: Map<string, RangoNombre[]>, nombre: string, idx: number): boolean {
+  const lista = rangos.get(nombre);
+  if (!lista) return false;
+  for (const r of lista) if (idx >= r.desde && idx < r.hasta) return true;
   return false;
 }
 
+function esFuncionDeclaracion(toks: readonly Tok[], i: number): boolean {
+  let p = i - 1;
+  if (toks[p]?.kind === SyntaxKind.AsyncKeyword) p -= 1;
+  const k = toks[p]?.kind;
+  if (k === SyntaxKind.DefaultKeyword) return false;
+  return k === undefined
+    || k === SyntaxKind.SemicolonToken
+    || k === SyntaxKind.OpenBraceToken
+    || k === SyntaxKind.CloseBraceToken
+    || k === SyntaxKind.ExportKeyword
+    || k === SyntaxKind.ElseKeyword;
+}
+
+function indiceForDeDeclaracion(toks: readonly Tok[], decl: number): number | undefined {
+  let j = decl - 1;
+  if (toks[j]?.kind !== SyntaxKind.OpenParenToken) return undefined;
+  j -= 1;
+  if (toks[j]?.kind === SyntaxKind.AwaitKeyword) j -= 1;
+  return toks[j]?.kind === SyntaxKind.ForKeyword ? j : undefined;
+}
+
+function finSentencia(toks: readonly Tok[], desde: number, cierres: Map<number, number>): number {
+  let pa = 0;
+  let ll = 0;
+  let co = 0;
+  let j = desde;
+  while (j < toks.length) {
+    const t = toks[j];
+    if (!t) break;
+    if (pa === 0 && ll === 0 && co === 0 && t.kind === SyntaxKind.SemicolonToken) return j + 1;
+    if (pa === 0 && ll === 0 && co === 0 && t.kind === SyntaxKind.OpenBraceToken && t.bloque) {
+      const cierra = cierres.get(j);
+      return cierra === undefined ? toks.length : cierra + 1;
+    }
+    const sig = ajustarProfundidad(t.kind, pa, ll, co, 0);
+    pa = sig.pa;
+    ll = sig.ll;
+    co = sig.co;
+    j += 1;
+  }
+  return j;
+}
+
+function finDeFor(toks: readonly Tok[], forIdx: number, cierres: Map<number, number>): number {
+  let j = forIdx + 1;
+  if (toks[j]?.kind === SyntaxKind.AwaitKeyword) j += 1;
+  if (toks[j]?.kind !== SyntaxKind.OpenParenToken) return forIdx + 1;
+  const tras = saltarDelimitador(toks, j, SyntaxKind.OpenParenToken, SyntaxKind.CloseParenToken);
+  if (tras === undefined) return toks.length;
+  const sig = toks[tras];
+  if (sig?.kind === SyntaxKind.OpenBraceToken && sig.bloque) {
+    const cierra = cierres.get(tras);
+    return cierra === undefined ? toks.length : cierra + 1;
+  }
+  return finSentencia(toks, tras, cierres);
+}
+
+function sombrasDeFlechas(toks: readonly Tok[], cierres: Map<number, number>, locales: Set<string>, rangos: Map<string, RangoNombre[]>, cuerposFn: CuerpoFn[]): void {
+  for (let i = 0; i < toks.length; i += 1) {
+    if (toks[i]?.kind !== SyntaxKind.EqualsGreaterThanToken) continue;
+    const nombres: NombreIdx[] = [];
+    let j = i - 1;
+    if (toks[j]?.kind !== SyntaxKind.CloseParenToken) {
+      const paren = indiceParenAntesTipoRetorno(toks, j);
+      if (paren !== undefined) j = paren;
+    }
+    if (toks[j]?.kind === SyntaxKind.CloseParenToken) {
+      const abre = emparejar(toks, j, SyntaxKind.OpenParenToken, SyntaxKind.CloseParenToken);
+      if (abre === undefined) continue;
+      recogerParams(toks, abre, j, nombres);
+    } else if (
+      toks[j] && esNombre(toks[j].kind)
+      && toks[j - 1]?.kind !== SyntaxKind.DotToken
+      && toks[j - 1]?.kind !== SyntaxKind.QuestionDotToken
+    ) {
+      nombres.push({ idx: j, nombre: toks[j].valor });
+    } else continue;
+    const cuerpo = i + 1;
+    const sig = toks[cuerpo];
+    let hasta = toks.length;
+    if (sig?.kind === SyntaxKind.OpenBraceToken && sig.bloque) {
+      const cierra = cierres.get(cuerpo);
+      if (cierra === undefined) continue;
+      hasta = cierra + 1;
+      cuerposFn.push({ abre: cuerpo, cierra });
+    } else hasta = finExpresionIdx(toks, cuerpo);
+    for (const n of nombres) anotarRango(locales, rangos, n.nombre, n.idx, hasta);
+  }
+}
+
+function sombrasDeFunciones(toks: readonly Tok[], bloques: readonly CuerpoFn[], cierres: Map<number, number>, locales: Set<string>, rangos: Map<string, RangoNombre[]>, cuerposFn: CuerpoFn[]): void {
+  for (let i = 0; i < toks.length; i += 1) {
+    if (toks[i]?.kind !== SyntaxKind.FunctionKeyword) continue;
+    let k = i + 1;
+    if (toks[k]?.kind === SyntaxKind.AsteriskToken) k += 1;
+    let nombreIdx = -1;
+    let nombre = '';
+    if (toks[k] && esNombre(toks[k].kind) && toks[k]?.kind !== SyntaxKind.OpenParenToken) {
+      nombreIdx = k;
+      nombre = toks[k]?.valor ?? '';
+      k += 1;
+    }
+    if (toks[k]?.kind === SyntaxKind.LessThanToken) {
+      const despues = saltarAngulos(toks, k);
+      if (despues === undefined) continue;
+      k = despues;
+    }
+    if (toks[k]?.kind !== SyntaxKind.OpenParenToken) continue;
+    const tras = saltarDelimitador(toks, k, SyntaxKind.OpenParenToken, SyntaxKind.CloseParenToken);
+    if (tras === undefined) continue;
+    const nombres: NombreIdx[] = [];
+    recogerParams(toks, k, tras - 1, nombres);
+    const cuerpo = indiceCuerpoTrasParams(toks, tras);
+    if (cuerpo === undefined) continue;
+    const cierra = cierres.get(cuerpo);
+    if (cierra === undefined) continue;
+    const hasta = cierra + 1;
+    cuerposFn.push({ abre: cuerpo, cierra });
+    for (const n of nombres) anotarRango(locales, rangos, n.nombre, n.idx, hasta);
+    if (nombreIdx >= 0) {
+      anotarRango(locales, rangos, nombre, nombreIdx, hasta);
+      if (esFuncionDeclaracion(toks, i)) {
+        const blq = rangoContenedor(bloques, i, toks.length);
+        anotarRango(locales, rangos, nombre, blq.desde, blq.hasta);
+      }
+    }
+  }
+}
+
+function saltarUnDecorador(toks: readonly Tok[], i: number): number {
+  let j = i + 1;
+  if (toks[j] && esNombre(toks[j].kind)) {
+    j += 1;
+    while (toks[j]?.kind === SyntaxKind.DotToken && toks[j + 1] && esNombre(toks[j + 1].kind)) j += 2;
+  }
+  if (toks[j]?.kind === SyntaxKind.LessThanToken) {
+    const despues = saltarAngulos(toks, j);
+    if (despues !== undefined) j = despues;
+  }
+  if (toks[j]?.kind === SyntaxKind.OpenParenToken) {
+    const tras = saltarDelimitador(toks, j, SyntaxKind.OpenParenToken, SyntaxKind.CloseParenToken);
+    if (tras !== undefined) j = tras;
+  }
+  return j;
+}
+
+function anotarParamsDeCuerpo(toks: readonly Tok[], nombreIdx: number, cierra: number, locales: Set<string>, rangos: Map<string, RangoNombre[]>): void {
+  let j = nombreIdx + 1;
+  if (toks[j]?.kind === SyntaxKind.QuestionToken) j += 1;
+  if (toks[j]?.kind === SyntaxKind.LessThanToken) {
+    const despues = saltarAngulos(toks, j);
+    if (despues === undefined) return;
+    j = despues;
+  }
+  if (toks[j]?.kind !== SyntaxKind.OpenParenToken) return;
+  const tras = saltarDelimitador(toks, j, SyntaxKind.OpenParenToken, SyntaxKind.CloseParenToken);
+  if (tras === undefined) return;
+  const nombres: NombreIdx[] = [];
+  recogerParams(toks, j, tras - 1, nombres);
+  const hasta = cierra + 1;
+  for (const n of nombres) anotarRango(locales, rangos, n.nombre, n.idx, hasta);
+}
+
+function sombrasDeMetodos(toks: readonly Tok[], cierres: Map<number, number>, locales: Set<string>, rangos: Map<string, RangoNombre[]>, cuerposFn: CuerpoFn[]): void {
+  const pila: { tipo: 'clase' | 'objeto' | 'otro' }[] = [];
+  let pa = 0;
+  let co = 0;
+  let miembro = false;
+  for (let i = 0; i < toks.length; i += 1) {
+    const t = toks[i];
+    if (!t) continue;
+    if (t.kind === SyntaxKind.OpenBraceToken) {
+      if (t.cuerpoClase) {
+        pila.push({ tipo: 'clase' });
+        miembro = true;
+      } else if (!t.bloque) {
+        pila.push({ tipo: 'objeto' });
+        miembro = true;
+      } else {
+        pila.push({ tipo: 'otro' });
+        miembro = false;
+      }
+      continue;
+    }
+    if (t.kind === SyntaxKind.CloseBraceToken) {
+      pila.pop();
+      const cima = pila[pila.length - 1];
+      miembro = cima?.tipo === 'clase' || cima?.tipo === 'objeto';
+      continue;
+    }
+    if (t.kind === SyntaxKind.OpenParenToken) {
+      pa += 1;
+      continue;
+    }
+    if (t.kind === SyntaxKind.CloseParenToken) {
+      pa = Math.max(0, pa - 1);
+      continue;
+    }
+    if (t.kind === SyntaxKind.OpenBracketToken) {
+      co += 1;
+      continue;
+    }
+    if (t.kind === SyntaxKind.CloseBracketToken) {
+      co = Math.max(0, co - 1);
+      continue;
+    }
+    const cima = pila[pila.length - 1];
+    if (!cima || cima.tipo === 'otro' || pa !== 0 || co !== 0) continue;
+    if (t.kind === SyntaxKind.CommaToken && cima.tipo === 'objeto') {
+      miembro = true;
+      continue;
+    }
+    if (t.kind === SyntaxKind.SemicolonToken && cima.tipo === 'clase') {
+      miembro = true;
+      continue;
+    }
+    if (!miembro) continue;
+    if (t.kind === SyntaxKind.AtToken) {
+      i = saltarUnDecorador(toks, i) - 1;
+      continue;
+    }
+    if ((t.kind === SyntaxKind.GetKeyword || t.kind === SyntaxKind.SetKeyword) && toks[i + 1] && esNombre(toks[i + 1].kind) && toks[i + 1]?.kind !== SyntaxKind.OpenParenToken) {
+      continue;
+    }
+    if (MOD_MIEMBRO.has(t.kind) || t.kind === SyntaxKind.AsteriskToken) continue;
+    if (esNombre(t.kind) || t.kind === SyntaxKind.StringLiteral || t.kind === SyntaxKind.PrivateIdentifier) {
+      const cuerpo = indiceCuerpoDesdeNombre(toks, i);
+      const cierra = cuerpo === undefined ? undefined : cierres.get(cuerpo);
+      if (cuerpo !== undefined && cierra !== undefined && toks[cuerpo]?.bloque) {
+        cuerposFn.push({ abre: cuerpo, cierra });
+        anotarParamsDeCuerpo(toks, i, cierra, locales, rangos);
+      }
+      miembro = false;
+      continue;
+    }
+    miembro = false;
+  }
+}
+
+function sombrasDeCatch(toks: readonly Tok[], cierres: Map<number, number>, locales: Set<string>, rangos: Map<string, RangoNombre[]>): void {
+  for (let i = 0; i < toks.length; i += 1) {
+    if (toks[i]?.kind !== SyntaxKind.CatchKeyword || toks[i + 1]?.kind !== SyntaxKind.OpenParenToken) continue;
+    const abre = i + 1;
+    const tras = saltarDelimitador(toks, abre, SyntaxKind.OpenParenToken, SyntaxKind.CloseParenToken);
+    if (tras === undefined) continue;
+    const nombres: NombreIdx[] = [];
+    recogerNombresPatron(toks, abre + 1, tras - 1, nombres);
+    if (toks[tras]?.kind !== SyntaxKind.OpenBraceToken || !toks[tras]?.bloque) continue;
+    const cierra = cierres.get(tras);
+    if (cierra === undefined) continue;
+    for (const n of nombres) anotarRango(locales, rangos, n.nombre, n.idx, cierra + 1);
+  }
+}
+
+function sombrasDeDeclaraciones(toks: readonly Tok[], bloques: readonly CuerpoFn[], cierres: Map<number, number>, cuerposFn: readonly CuerpoFn[], locales: Set<string>, rangos: Map<string, RangoNombre[]>): void {
+  for (let i = 0; i < toks.length; i += 1) {
+    const k = toks[i]?.kind;
+    if (k !== SyntaxKind.ConstKeyword && k !== SyntaxKind.LetKeyword && k !== SyntaxKind.VarKeyword) continue;
+    if (toks[i - 1]?.kind === SyntaxKind.AsKeyword) continue;
+    const esVar = k === SyntaxKind.VarKeyword;
+    const nombres: NombreIdx[] = [];
+    let j = i + 1;
+    while (j < toks.length) {
+      const antes = j;
+      j = recogerNombresPatron(toks, j, toks.length, nombres);
+      if (toks[j]?.kind === SyntaxKind.ColonToken) j = saltarTipo(toks, j + 1);
+      if (toks[j]?.kind === SyntaxKind.EqualsToken) j = saltarExpr(toks, j + 1);
+      if (toks[j]?.kind === SyntaxKind.CommaToken) {
+        j += 1;
+        continue;
+      }
+      if (j === antes) j += 1;
+      break;
+    }
+    const forIdx = esVar ? undefined : indiceForDeDeclaracion(toks, i);
+    let desde = i;
+    let hasta = toks.length;
+    if (forIdx !== undefined) {
+      hasta = finDeFor(toks, forIdx, cierres);
+      desde = nombres.reduce((min, n) => Math.min(min, n.idx), i);
+    } else if (esVar) {
+      const fn = rangoContenedor(cuerposFn, i, toks.length);
+      desde = fn.desde;
+      hasta = fn.hasta;
+    } else {
+      const blq = rangoContenedor(bloques, i, toks.length);
+      desde = blq.desde;
+      hasta = blq.hasta;
+    }
+    for (const n of nombres) anotarRango(locales, rangos, n.nombre, desde, hasta);
+  }
+}
+
+function rangosDeSombra(toks: readonly Tok[], locales: Set<string>): Map<string, RangoNombre[]> {
+  const bloques = cierresDeBloque(toks);
+  const cierres = mapaCierres(bloques);
+  const rangos = new Map<string, RangoNombre[]>();
+  const cuerposFn: CuerpoFn[] = [];
+  sombrasDeFlechas(toks, cierres, locales, rangos, cuerposFn);
+  sombrasDeFunciones(toks, bloques, cierres, locales, rangos, cuerposFn);
+  sombrasDeMetodos(toks, cierres, locales, rangos, cuerposFn);
+  sombrasDeCatch(toks, cierres, locales, rangos);
+  sombrasDeDeclaraciones(toks, bloques, cierres, cuerposFn, locales, rangos);
+  return rangos;
+}
+
 function registrarUsos(toks: readonly Tok[], locales: Set<string>, usos: Map<string, UsoLocal>): void {
+  const rangos = rangosDeSombra(toks, locales);
   for (let i = 0; i < toks.length; i += 1) {
     const t = toks[i];
     if (!t || !esNombre(t.kind) || !locales.has(t.valor)) continue;
     const prev = toks[i - 1]?.kind;
     const next = toks[i + 1]?.kind;
     if (prev === SyntaxKind.DotToken || prev === SyntaxKind.QuestionDotToken) continue;
-    if (prev === SyntaxKind.AsKeyword) continue;
     if (prev === SyntaxKind.ImportKeyword && (next === SyntaxKind.FromKeyword || next === SyntaxKind.CommaToken || next === SyntaxKind.EqualsToken)) continue;
-    if ((prev === SyntaxKind.ConstKeyword || prev === SyntaxKind.LetKeyword || prev === SyntaxKind.VarKeyword) && (next === SyntaxKind.EqualsToken || next === SyntaxKind.ColonToken)) {
-      continue;
-    }
-    if (prev === SyntaxKind.TypeKeyword && (next === SyntaxKind.CloseBraceToken || next === SyntaxKind.CommaToken || next === SyntaxKind.AsKeyword || next === SyntaxKind.EqualsToken)) {
-      continue;
-    }
-    if ((prev === SyntaxKind.OpenBraceToken || prev === SyntaxKind.CommaToken)
-      && (next === SyntaxKind.CloseBraceToken || next === SyntaxKind.CommaToken || next === SyntaxKind.AsKeyword)
-      && llaveDeClausula(toks, i)) {
-      continue;
-    }
+    if (prev === SyntaxKind.TypeKeyword && next === SyntaxKind.EqualsToken) continue;
+    const clausula = clausulaDe(toks, i);
+    if (clausula === 'import' || clausula === 'export-from') continue;
+    if (prev === SyntaxKind.AsKeyword && clausula === 'export') continue;
+    if (cubierto(rangos, t.valor, i)) continue;
     let uso = usos.get(t.valor);
     if (!uso) {
       uso = { total: false, cadenas: [] };
@@ -1804,13 +2735,18 @@ function registrarCuerpos(toks: readonly Tok[]): { cuerpos: Map<number, MetaCuer
       if (sig?.kind === SyntaxKind.OpenBraceToken && sig.bloque) anotar(i + 1, meta.nombre, meta.linea);
       else {
         const fin = finExpresion(toks, i);
-        sueltas.push({
-          archivo: '',
-          nombre: meta.nombre,
-          linea: meta.linea,
-          lineas: Math.max(1, fin - meta.linea + 1),
-          anidacionMaxima: 0,
-        });
+        const lineas = Math.max(1, fin - meta.linea + 1);
+        // Un `=>` sin nombre y de una sola línea es un callback o un tipo, no un hotspot.
+        // Uno más largo sigue contando: es la señal de un cuerpo que no cerró.
+        if (!(meta.nombre === '(anonima)' && lineas === 1)) {
+          sueltas.push({
+            archivo: '',
+            nombre: meta.nombre,
+            linea: meta.linea,
+            lineas,
+            anidacionMaxima: 0,
+          });
+        }
       }
     }
     const cima = llaves[llaves.length - 1];
@@ -1874,7 +2810,8 @@ function medirFunciones(toks: readonly Tok[], rel: string, cuerpos: Map<number, 
       const meta = cuerpos.get(i);
       if (meta) abiertas.push({ nombre: meta.nombre, linea: meta.linea, nivel: blockDepth, max: 0 });
       else {
-        for (const f of abiertas) f.max = Math.max(f.max, blockDepth - f.nivel);
+        const tope = abiertas[abiertas.length - 1];
+        if (tope) tope.max = Math.max(tope.max, blockDepth - tope.nivel);
       }
     } else if (t.kind === SyntaxKind.CloseBraceToken && t.bloque) {
       while (abiertas.length > 0) {
@@ -1891,7 +2828,8 @@ function medirFunciones(toks: readonly Tok[], rel: string, cuerpos: Map<number, 
       }
       blockDepth = Math.max(0, blockDepth - 1);
     } else if (CONTROLES.has(t.kind)) {
-      for (const f of abiertas) f.max = Math.max(f.max, blockDepth - f.nivel + 1);
+      const tope = abiertas[abiertas.length - 1];
+      if (tope) tope.max = Math.max(tope.max, blockDepth - tope.nivel + 1);
     }
   }
   for (const suelta of sueltas) funcs.push({ ...suelta, archivo: rel });
@@ -1939,7 +2877,8 @@ function analizarArchivo(rel: string, abs: string, raiz: string, esSrc: boolean)
     const res = resolverSpec(abs, spec, raiz);
     const destino = res.rel;
     const destCapa = destino ? capaDe(destino) : undefined;
-    if (esSrc && origenCapa && destCapa && destino && prohibido(origenCapa, destCapa)) {
+    const enDisco = Boolean(res.abs && esArchivo(res.abs));
+    if (esSrc && origenCapa && destCapa && destino && enDisco && prohibido(origenCapa, destCapa)) {
       analisis.violaciones.push({
         origen: rel,
         destino,
@@ -1950,10 +2889,10 @@ function analizarArchivo(rel: string, abs: string, raiz: string, esSrc: boolean)
         especificador: spec,
       });
     }
-    if (destino && destino.startsWith('src/') && res.abs && esArchivo(res.abs) && (esValor || esTipo)) {
+    if (destino && destino.startsWith('src/') && enDisco && (esValor || esTipo)) {
       analisis.enlaces.push({ destino, esValor, esTipo });
     }
-    return destino && destino.startsWith('src/') && res.abs && esArchivo(res.abs) ? destino : undefined;
+    return destino && destino.startsWith('src/') && enDisco ? destino : undefined;
   };
   for (const clausula of ctx.clausulas) {
     const destino = aplicar(clausula.spec, clausula.linea, clausula.esValor, clausula.esTipo);
@@ -2091,9 +3030,11 @@ function sembrarVivos(modulos: Map<string, Analisis>): Set<string> {
         else for (const cadena of uso.cadenas) aplicarCadena(imp.modulo, cadena, modulos, vivo);
         continue;
       }
+      // La cláusula sola, o un nombre que solo reaparece sombreado, no mantiene viva la exportación.
+      if (!uso) continue;
       vivo.add(clave(imp.modulo, imp.importado));
       const ns = resolverNs(imp.modulo, imp.importado, modulos, new Set());
-      if (!ns || !uso) continue;
+      if (!ns) continue;
       if (uso.total) marcarTodos(ns, modulos, vivo);
       else for (const cadena of uso.cadenas) aplicarCadena(ns, cadena, modulos, vivo);
     }
@@ -2318,25 +3259,38 @@ function cerrarCobertura(cobertura: CoberturaJsDoc): void {
 }
 
 /**
+ * Mide todas las funciones de un archivo ya leído.
+ * No recorta al top 20 de {@link InformeCalidad.hotspots}.
+ */
+export function medirFuncionesArchivo(rel: string, texto: string): FuncionCompleja[] {
+  const tok = tokenizar(texto);
+  const registrado = registrarCuerpos(tok.toks);
+  return medirFunciones(tok.toks, rel, registrado.cuerpos, registrado.sueltas);
+}
+
+/**
  * Audita `raiz` (un checkout con `src/`) y devuelve el informe de capas, ciclos,
  * exportaciones muertas, JSDoc y hotspots. No escribe archivos ni cambia el proceso.
- * @throws {RaizInvalidaError} si `raiz` no es un directorio que contenga `src/`.
+ * @throws {RaizInvalidaError} si `raiz` no es un directorio que contenga `src/`,
+ * o si `src/`, `scripts/` o `tests/` existen y no se pueden leer.
  */
 export function auditarCalidad(raizEntrada: string, opciones?: OpcionesAuditar): InformeCalidad {
   const raiz = resolve(raizEntrada);
   let st;
   try {
     st = statSync(raiz);
-  } catch {
-    throw new RaizInvalidaError(`La raíz ${raiz} no existe`);
+  } catch (error) {
+    if (codigoFs(error) === 'ENOENT') throw new RaizInvalidaError(`La raíz ${raiz} no existe`);
+    throw new RaizInvalidaError(`No se pudo leer ${raiz}: ${mensajeDe(error)}`);
   }
   if (!st.isDirectory()) throw new RaizInvalidaError(`La raíz ${raiz} no es un directorio`);
   const srcDir = join(raiz, 'src');
   let stSrc;
   try {
     stSrc = statSync(srcDir);
-  } catch {
-    throw new RaizInvalidaError(`La raíz ${raiz} no contiene un directorio src/`);
+  } catch (error) {
+    if (codigoFs(error) === 'ENOENT') throw new RaizInvalidaError(`La raíz ${raiz} no contiene un directorio src/`);
+    throw new RaizInvalidaError(`No se pudo leer ${srcDir}: ${mensajeDe(error)}`);
   }
   if (!stSrc.isDirectory()) throw new RaizInvalidaError(`La raíz ${raiz} no contiene un directorio src/ válido`);
 
@@ -2346,18 +3300,8 @@ export function auditarCalidad(raizEntrada: string, opciones?: OpcionesAuditar):
   recoger(srcDir, EXT_SRC, srcAbs);
   const scriptsDir = join(raiz, 'scripts');
   const testsDir = join(raiz, 'tests');
-  if (esArchivo(scriptsDir) === false) {
-    try {
-      if (statSync(scriptsDir).isDirectory()) recoger(scriptsDir, EXT_REF, scriptsAbs);
-    } catch {
-      // `scripts/` es opcional: sin ese directorio no hay referencias externas que contar.
-    }
-  }
-  try {
-    if (statSync(testsDir).isDirectory()) recoger(testsDir, EXT_REF, testsAbs);
-  } catch {
-    // `tests/` es opcional: sin ese directorio las exportaciones solo se contrastan con `src/` y `scripts/`.
-  }
+  if (esDirectorioOpcional(scriptsDir)) recoger(scriptsDir, EXT_REF, scriptsAbs);
+  if (esDirectorioOpcional(testsDir)) recoger(testsDir, EXT_REF, testsAbs);
 
   const modulos = new Map<string, Analisis>();
   const cargar = (abs: string, esSrc: boolean): void => {
@@ -2504,10 +3448,29 @@ function parsearOpciones(argv: readonly string[]): OpcionesCli | { error: string
   return { json, estricto, ayuda, salida, raiz };
 }
 
+class ErrorCli extends Error {
+  readonly json: boolean;
+  readonly mensaje: string;
+
+  constructor(json: boolean, mensaje: string) {
+    super(mensaje);
+    this.name = 'ErrorCli';
+    this.json = json;
+    this.mensaje = mensaje;
+  }
+}
+
 function emitirError(json: boolean, mensaje: string): never {
-  if (json) process.stdout.write(`${JSON.stringify({ ok: false, error: mensaje })}\n`);
-  else process.stderr.write(`auditar-calidad: ${mensaje}\n`);
-  process.exit(1);
+  throw new ErrorCli(json, mensaje);
+}
+
+async function escribirYDrenar(stream: NodeJS.WriteStream, texto: string): Promise<void> {
+  await new Promise<void>((res, rej) => {
+    stream.write(texto, (err) => {
+      if (err) rej(err);
+      else res();
+    });
+  });
 }
 
 function formatearLista(lineas: readonly string[], limite: number): string[] {
@@ -2585,11 +3548,11 @@ function escribirSalida(ruta: string, cuerpo: string, json: boolean): void {
   }
 }
 
-function main(argv: readonly string[]): number {
+async function main(argv: readonly string[]): Promise<number> {
   const opciones = parsearOpciones(argv);
-  if ('error' in opciones) emitirError(false, opciones.error);
+  if ('error' in opciones) emitirError(argv.includes('--json'), opciones.error);
   if (opciones.ayuda) {
-    process.stdout.write(textoAyuda());
+    await escribirYDrenar(process.stdout, textoAyuda());
     return 0;
   }
   let informe: InformeCalidad;
@@ -2601,8 +3564,21 @@ function main(argv: readonly string[]): number {
   }
   const json = `${JSON.stringify(informe, null, 2)}\n`;
   if (opciones.salida) escribirSalida(opciones.salida, json, opciones.json);
-  process.stdout.write(opciones.json ? json : `${formatearInforme(informe)}\n`);
+  await escribirYDrenar(process.stdout, opciones.json ? json : `${formatearInforme(informe)}\n`);
   return informe.ok ? 0 : 1;
+}
+
+async function mainCli(argv: readonly string[]): Promise<number> {
+  try {
+    return await main(argv);
+  } catch (error) {
+    if (!(error instanceof ErrorCli)) throw error;
+    const texto = error.json
+      ? `${JSON.stringify({ ok: false, error: error.mensaje })}\n`
+      : `auditar-calidad: ${error.mensaje}\n`;
+    await escribirYDrenar(error.json ? process.stdout : process.stderr, texto);
+    return 1;
+  }
 }
 
 function invocadoDirectamente(): boolean {
@@ -2616,4 +3592,8 @@ function invocadoDirectamente(): boolean {
   }
 }
 
-if (invocadoDirectamente()) process.exit(main(process.argv.slice(2)));
+if (invocadoDirectamente()) {
+  mainCli(process.argv.slice(2)).then((code) => {
+    process.exitCode = code;
+  });
+}

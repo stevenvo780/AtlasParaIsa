@@ -1079,4 +1079,3 @@ flowchart LR
   paisaje --> lienzo["Canvas 2D obras y respaldo"]
   paisaje --> audio["SpatialSoundscape"]
 ```
-

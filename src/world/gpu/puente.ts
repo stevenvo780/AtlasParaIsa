@@ -1,3 +1,7 @@
+/**
+ * Puente de percepción y ecología residente: reparte lotes entre tarjetas y un worker
+ * mantiene en VRAM la topología de páginas, con el mismo resultado por celda en cualquier dispositivo.
+ */
 import { Worker } from 'node:worker_threads';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +20,7 @@ interface TransferenciaPercepcion {
   bajados: number;
   ms: number;
 }
+/** Transferencia medida de un tramo de percepción: dispositivo, actores, bytes y tiempo. */
 export interface LoteGpuMedido extends TransferenciaPercepcion {
   dispositivo: Dispositivo;
   actores: number;
@@ -49,7 +54,7 @@ export class PuentePercepcion implements Percibidor {
 
   constructor(private readonly cpu: Percibidor, private readonly tarjetas: readonly TarjetaPercepcion[], private readonly v23 = false,
     { porCoste, reloj = () => performance.now() }: OpcionesPuentePercepcion = {}) {
-    // Arranque de la torre según el spike. Cada tarjeta corrige la estimación con sus propios lotes.
+    // Tasas iniciales de la torre (gpu0 más rápida). Cada tarjeta corrige la estimación con sus propios lotes.
     this.#tasas = tarjetas.map(({ percibidor }, i) => percibidor.dispositivo === 'gpu0' ? 16
       : percibidor.dispositivo === 'gpu1' ? 1 : 1 / (i + 1));
     this.#reloj = reloj;
@@ -252,6 +257,7 @@ export function crearPuentePercepcion(dispositivos: readonly number[], frente: F
   };
 }
 
+/** Columnas de página ecológica y su ancho en el ABI residente, el mismo que lee el worker Python. */
 export const GPU_FIELDS = [
   { name: 'moisture', bytes: 8 }, { name: 'vegetation', bytes: 8 }, { name: 'food', bytes: 8 },
   { name: 'wood', bytes: 8 }, { name: 'growth', bytes: 8 }, { name: 'fertility', bytes: 8 },
@@ -260,12 +266,14 @@ export const GPU_FIELDS = [
   { name: 'life', bytes: 8 },
 ] as const;
 
+/** Contadores del último paso del puente residente: bytes, kernel, dispositivos y tipo de sync. */
 export interface GpuBridgeStats {
   uploadedBytes: number; downloadedBytes: number; syncUploadedBytes: number;
   kernelMs: number; devices: readonly number[]; lastPass: 'ecologia' | 'kernel' | null;
   /** Cómo se llevó la VRAM a la topología de este paso: completo, incremental (`delta`), nada que subir (`noop`) o sin cambio (`null`). */
   syncKind: 'full' | 'delta' | 'noop' | null;
 }
+/** Resultado de un paso residente: estadísticas del puente y páginas que debe ver la barrera. */
 export interface GpuRunResult extends GpuBridgeStats {
   dirtyPages: readonly { pageX: number; pageY: number }[];
 }
@@ -588,7 +596,7 @@ class ResidentTopology {
     this.scratchMask = new Uint32Array(slots * 8); this.scratchFlag = new Uint8Array(slots);
   }
 
-  /** Sync completo: propiedad inicial por tramos contiguos del orden del anfitrión (como antes). */
+  /** Sync completo: propiedad inicial por tramos contiguos del orden del anfitrión. */
   static full(identity: boolean, weights: readonly number[], ranges: readonly [number, number][], cells: Int32Array, total: number,
     hostAround: Int32Array, hostPX: Int32Array, hostPY: Int32Array, slots: number, capacityCells: number, version: number): { topo: ResidentTopology; plan: FullPlan } {
     const topo = new ResidentTopology(identity, slots, capacityCells, weights);
@@ -812,7 +820,7 @@ class ResidentTopology {
   }
 }
 
-/** Puente GPU persistente (T122): un worker JS que posee un subproceso Python con VRAM residente. */
+/** Puente GPU persistente: un worker JS posee un subproceso Python con VRAM residente. */
 export class ResidentGpuBridge {
   readonly devices: readonly number[];
   private readonly worker: Worker;
@@ -866,7 +874,7 @@ export class ResidentGpuBridge {
   invalidate(): void { this.synced = null; this.syncedDirtyBuffer = null; this.topo = null; }
 
   private weights(): number[] {
-    // Peso medido en la torre: 5070 Ti ≈79%, 2060 ≈21% (T122/T124). Con otros pares, a partes iguales.
+    // Peso medido en la torre: 5070 Ti ≈79%, 2060 ≈21%. Con otros pares, a partes iguales.
     const raw = (this.customWeights && this.customWeights.length === this.devices.length)
       ? [...this.customWeights]
       : this.devices.map(d => this.devices.includes(0) && this.devices.includes(1) ? (d === 0 ? 0.79 : d === 1 ? 0.21 : 1 / this.devices.length) : 1 / this.devices.length);
@@ -979,7 +987,7 @@ export class ResidentGpuBridge {
   }
 
   /**
-   * `options.climate` (V22, solo `ecologia`): `regionalClimateFactor` por ranura de página
+   * `options.climate` (solo `ecologia`): `regionalClimateFactor` por ranura de página
    * (`slots*3` dobles, calculados en JS); con él se lanza `ecology_pass1_seasonal` en vez de `ecology_pass1`.
    */
   run(terrain: SharedTerrain, pageSetVersion: number, pass: 'ecologia' | 'kernel', params: Record<string, unknown>, regionSide: number = 256, options?: { climate?: Float64Array }): GpuRunResult {
@@ -1012,10 +1020,10 @@ export class ResidentGpuBridge {
   }
 
   /**
-   * T122 opción (b): ejecuta las dos pasadas del tick ecológico (`ecology_pass1` + `ecology_pass2`)
+   * Ejecuta las dos pasadas del tick ecológico (`ecology_pass1` + `ecology_pass2`)
    * en VRAM sobre la misma cola CUDA y descarga solo los halos de consumidores CPU activos
    * (`downloadSlots`), manteniendo el resto del mundo autoritativo en VRAM hasta `flushToHost()`.
-   * Con la VRAM autoritativa, un cambio de topología resincroniza entero desde el anfitrión (como antes).
+   * Con la VRAM autoritativa, un cambio de topología resincroniza entero desde el anfitrión.
    */
   runTick(terrain: SharedTerrain, pageSetVersion: number, pass1Params: Record<string, unknown>, pass2Params: Record<string, unknown>, regionSide: number = 256, options?: { downloadSlots?: readonly number[] }): GpuRunResult {
     if (this.closed) throw new Error('ResidentGpuBridge cerrado.');
@@ -1042,7 +1050,7 @@ export class ResidentGpuBridge {
     return this.finish(buffers, dirtyArr, 'kernel', plan?.kind ?? null);
   }
 
-  /** Materializa en RAM del anfitrión todas las páginas autoritativas residentes en VRAM (T122 opción b). */
+  /** Materializa en RAM del anfitrión todas las páginas autoritativas residentes en VRAM. */
   flushToHost(terrain: SharedTerrain): void {
     if (this.closed) throw new Error('ResidentGpuBridge cerrado.');
     if (this.broken) throw this.broken;
@@ -1074,9 +1082,11 @@ export class ResidentGpuBridge {
   }
 }
 
+/** Hay NVRTC: `COMPUTE_NVRTC` o la biblioteca estándar de CUDA. */
 export function gpuNvrtcAvailable(): boolean {
   return !!process.env.COMPUTE_NVRTC || existsSync('/opt/cuda/lib64/libnvrtc.so');
 }
+/** Motivo para omitir el backend GPU cuando no hay NVRTC: skip, nunca un pass fingido. */
 export function gpuNvrtcSkipReason(): string {
   return 'COMPUTE_NVRTC no está definido y /opt/cuda/lib64/libnvrtc.so no existe: backend GPU omitido (skip, nunca pass).';
 }

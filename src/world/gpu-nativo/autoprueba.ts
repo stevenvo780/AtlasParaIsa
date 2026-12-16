@@ -1,5 +1,7 @@
-// Autoprueba ligera del cimiento nativo: y = 2x + 1 sobre 16.384
-// floats (64 KiB) por defecto, con tiempos en microsegundos.
+/**
+ * Autoprueba ligera del cimiento nativo: y = 2x + 1 sobre 16.384
+ * floats (64 KiB) por defecto, con tiempos en microsegundos.
+ */
 import { disponible, type ErrorGpu } from './addon.js';
 import { DispositivoGpu, indiceGpuConfigurado, type OpcionesDispositivo } from './dispositivo.js';
 
@@ -36,6 +38,7 @@ $L__salida:
 }
 `;
 
+/** Tiempos de la autoprueba en microsegundos, más elementos, bytes y errores. */
 export interface MedicionAutoprueba {
   elementos: number;
   errores: number;
@@ -46,6 +49,7 @@ export interface MedicionAutoprueba {
   totalUs: number;
 }
 
+/** Medición si CUDA respondió, o ErrorGpu si fallan el addon, el índice o el kernel. */
 export type ResultadoAutoprueba =
   | { ok: true; medicion: MedicionAutoprueba }
   | { ok: false; error: ErrorGpu };

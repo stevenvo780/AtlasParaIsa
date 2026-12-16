@@ -1,11 +1,13 @@
+/**
+ * Evaluador de políticas 12→8→12 en GPU: el hilo principal espera un SAB y un worker posee
+ * el stdio binario de un proceso Python/NVRTC persistente, sin proceso ni JIT por lote.
+ */
 import { Worker } from 'node:worker_threads';
 import { closeSync, existsSync, openSync, readSync, unlinkSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertPolicyBatch, evaluatePoliciesCpu, POLICY_WEIGHTS } from '../politica.js';
 
-// Like puente.ts: main thread waits on a SAB; a JS worker owns asynchronous
-// binary stdio to one persistent Python/NVRTC process. No per-batch process/JIT.
 const WORKER_CODE = String.raw`
 const { parentPort, workerData } = require('node:worker_threads');
 const { spawn } = require('node:child_process');
@@ -136,6 +138,7 @@ parentPort.on('message',async job=>{
 });
 `;
 
+/** Opciones del batcher: NVRTC, plazo de espera del anfitrión, transporte y reparto entre dispositivos. */
 export interface PolicyGpuOptions {
   /** Explicit overrides also allow deterministic failure-path tests. */
   nvrtc?: string;
@@ -547,6 +550,7 @@ export interface ResidentPolicyActor {
   obs: Float64Array;
   bias: Float64Array;
 }
+/** Contadores del registro de slots: llamadas, residentes, huecos libres, altas, bajas y compactaciones. */
 export interface ResidentPolicyRegistryStats {
   calls: number; residentActors: number; highWater: number; freeSlots: number;
   syncedRows: number; lastSyncedRows: number; evictedRows: number; compactions: number;

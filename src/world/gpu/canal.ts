@@ -1,3 +1,7 @@
+/**
+ * Canal con el servidor CUDA: el lote vive en un fichero de `/dev/shm` y las órdenes van por dos FIFO.
+ * El vigía mata a Python si desaparece el hilo que lo lanzó o si vence el plazo de una respuesta.
+ */
 import { execFileSync } from 'node:child_process';
 import {
   closeSync, constants, existsSync, ftruncateSync, mkdtempSync, openSync, readSync, rmdirSync, unlinkSync, writeSync,
@@ -89,6 +93,7 @@ function servidorGpu(): string {
   throw new Error('No se encontró servidor-gpu.py.');
 }
 
+/** Script del servidor, biblioteca NVRTC y entorno del proceso Python. Script y NVRTC omitidos salen del checkout y de `COMPUTE_NVRTC`. */
 export interface OpcionesCanalGpu {
   script?: string;
   nvrtc?: string;
@@ -184,8 +189,11 @@ export class CanalCompartido implements CanalGpu {
     });
   }
 
+  /** Tamaño en bytes del fichero de datos. */
   get bytes(): number { return this.#bytes; }
+  /** PID del servidor Python, o `null` hasta que el vigía lo publique. */
   get pid(): number | null { return Atomics.load(this.#control, PID) || null; }
+  /** Multiprocesadores anunciados al confirmar el arranque; 1 hasta entonces. */
   get multiprocesadores(): number { return this.#multiprocesadores; }
 
   #error(mensaje: string): ErrorDispositivo { return new ErrorDispositivo(`gpu${this.dispositivo}`, mensaje); }
@@ -202,6 +210,7 @@ export class CanalCompartido implements CanalGpu {
     closeSync(this.#shm);
   }
 
+  /** Crece el fichero compartido. Un pedido menor o igual al tamaño actual no lo trunca. */
   crecer(bytes: number): void {
     this.#vivo();
     if (!Number.isSafeInteger(bytes) || bytes < 0) throw new RangeError('Tamaño de canal inválido.');
@@ -219,6 +228,7 @@ export class CanalCompartido implements CanalGpu {
     return new Uint8Array(datos.buffer, datos.byteOffset, datos.byteLength);
   }
 
+  /** Copia `datos` al fichero compartido desde el byte `desde`. */
   escribir(desde: number, datos: ArrayBufferView): void {
     const vista = this.#vista(desde, datos);
     try {
@@ -230,6 +240,7 @@ export class CanalCompartido implements CanalGpu {
     } catch (error) { throw this.#error('Escritura en memoria compartida: ' + String(error)); }
   }
 
+  /** Lee el fichero compartido hacia `destino` desde el byte `desde`. */
   leer(desde: number, destino: ArrayBufferView): void {
     const vista = this.#vista(desde, destino);
     try {
@@ -241,6 +252,7 @@ export class CanalCompartido implements CanalGpu {
     } catch (error) { throw this.#error('Lectura en memoria compartida: ' + String(error)); }
   }
 
+  /** Envía un marco de como máximo 4096 bytes. Si la FIFO no lo admite entero, cierra el canal. */
   enviar(orden: Uint8Array): void {
     this.#vivo();
     if (orden.byteLength > MAX_ORDEN) throw new RangeError('Orden demasiado grande para la tubería GPU.');
@@ -337,12 +349,14 @@ export class CanalCompartido implements CanalGpu {
     this.#listo = true;
   }
 
+  /** Espera a que el servidor confirme el arranque dentro del plazo. */
   iniciar(plazoMs: number): void {
     if (!Number.isFinite(plazoMs) || plazoMs < 0) throw new RangeError('Plazo GPU inválido.');
     this.#iniciar(performance.now() + plazoMs);
     this.#vivo();
   }
 
+  /** Devuelve el siguiente marco de respuesta, o falla si vence el plazo o cae el servidor. */
   recibir(plazoMs: number): Uint8Array {
     if (this.#pendientes === 0) {
       this.#vivo();
@@ -356,6 +370,7 @@ export class CanalCompartido implements CanalGpu {
     return respuesta;
   }
 
+  /** Cierra las tuberías del motor y espera, como máximo 1 s, a que el vigía recoja al hijo. */
   cerrar(): void {
     if (this.#cerrado) return;
     this.#cerrado = true;
@@ -373,6 +388,7 @@ export class CanalCompartido implements CanalGpu {
   }
 }
 
+/** Serializa la orden a JSON y la escribe en la FIFO del canal. */
 export function enviarOrden(canal: CanalGpu, orden: object): void {
   canal.enviar(Buffer.from(JSON.stringify(orden)));
 }
@@ -389,12 +405,14 @@ function decodificar<T>(canal: CanalGpu, datos: Uint8Array): T {
   return respuesta as T;
 }
 
+/** Espera un marco y exige un JSON objeto sin campo `error`. */
 export function recibirRespuesta<T>(canal: CanalGpu, plazoMs: number): T {
   return decodificar<T>(canal, canal.recibir(plazoMs));
 }
 
 const canalesOcupados = new WeakSet<CanalGpu>();
 
+/** El canal ya tiene un despacho sin cerrar; no se reserva dos veces. */
 export class CanalGpuOcupado extends ErrorDispositivo {
   constructor(canal: CanalGpu) { super(`gpu${canal.dispositivo}`, 'El canal GPU ya tiene un despacho pendiente.'); }
 }

@@ -1,7 +1,12 @@
+/**
+ * Parches incrementales de la tabla R_DER: estáticas por diferencia y
+ * dinámicos (ocupación, carroña, agua) que cambian sin versionVisible.
+ */
 import type { TerrenoPercepcion } from '../decision/terreno-percepcion.js';
 import type { PaquetePercepcion } from './percepcion.js';
 
 const CELDAS = 256;
+/** Ocho columnas SoA por celda: terreno estático y ocupación, carroña y agua. */
 export const COLUMNAS_DERIVADAS = 8;
 // Columnas estaticas/de terreno: se re-suben por pagina solo si cambia su version.
 // El agua (potable y abierta) NO es estatica: sale de los cuantos de materia de
@@ -28,6 +33,7 @@ export function parchearTerreno(terreno: TerrenoPercepcion, paginas: Iterable<nu
   }
 }
 
+/** Ocupación, carroña y agua del tick. No son columnas estáticas de la página. */
 export interface DinamicosDerivados {
   /** Ocupacion actual por celda (solo celdas ocupadas). */
   ocupacion: ReadonlyMap<number, number>;
@@ -84,6 +90,10 @@ export class CamposDerivados {
     else { const fila = new Float64Array(COLUMNAS_DERIVADAS).fill(NaN); fila[columna] = valor; this.#residente.set(celda, fila); }
   }
 
+  /**
+   * Sube el lote: estáticas por lectura ligera, dinámicos del tick y limpieza
+   * de ocupación o carroña que ya no está. Si la tabla VRAM cambió, tira la copia.
+   */
   actualizarLote(celdas: ReadonlySet<number>, paginas: ReadonlySet<number>, terreno: TerrenoPercepcion,
     tabla: TablaParches, paquete: PaquetePercepcion,
     leer: (celda: number, salida: Float64Array) => void, dinamicos: DinamicosDerivados,

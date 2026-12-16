@@ -1,3 +1,7 @@
+/**
+ * Invariante duro `m3.percepcion`, cada 60 ticks: decisiones de fauna válidas y lote
+ * de percepción del tick alineado en celdas, referencias y utilidades.
+ */
 import { registrar } from '../registro-invariantes.js';
 import { REF_NULA, type LotePercepcion, type Percepcion } from '../motor/contratos.js';
 import type { World } from '../mundo/tipos.js';
@@ -5,6 +9,7 @@ import type { World } from '../mundo/tipos.js';
 import type { DecisionFaunaV23 } from '../decision/fauna.js';
 
 const muestrasFauna = new WeakMap<World, { tick: number; decisiones: readonly DecisionFaunaV23[] }>();
+/** Guarda las decisiones de fauna de este tick para el invariante `m3.percepcion`. */
 export function observarFaunaGpu(mundo: World, decisiones: readonly DecisionFaunaV23[]): void {
   muestrasFauna.set(mundo, { tick: mundo.tick, decisiones });
 }

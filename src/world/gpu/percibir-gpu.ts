@@ -1,3 +1,7 @@
+/**
+ * Percepción en una tarjeta CUDA: empaqueta planes y actores, mantiene espejos residentes
+ * (terreno, cerebro y organismos CSR) y lee el resultado little endian del canal.
+ */
 import {
   CEREBRO, COLUMNAS_CEREBRO, COLUMNAS_FIJAS, ErrorDispositivo, RASGOS_ANCHO,
   type CanalGpu, type Col, type Dispositivo, type FrentePublico, type LotePercepcion, type Percepcion,
@@ -7,6 +11,7 @@ import { CanalGpuOcupado, DespachoGpuDescartado, enviarOrden, recibirRespuesta, 
 
 const RADIO = 7;
 const LADO = 2 * RADIO + 1, CENTRO = RADIO * LADO + RADIO;
+/** Celdas de la ventana cuadrada de percepción (radio 7, lado 15). */
 export const CELDAS_VENTANA_GPU = LADO * LADO;
 const CENTRO_FUERA = 253, SIN_RUTA_GPU = 254;
 const PESOS_RED = COLUMNAS_CEREBRO.politica;
@@ -160,11 +165,13 @@ function tamanoResultado(n: number, q: number, v: number, a: number): number {
   return alinear(n * q * 10, 8) + n * (v * 8 + a * 4);
 }
 
+/** Percepción más la ventana BFS y la celda de terreno de cada casilla. */
 export interface PercepcionConVentanas extends Percepcion {
   readonly ventana: Int16Array;
   readonly ventanaCelda: Int32Array;
 }
 
+/** Estrecha a `PercepcionConVentanas` si ambas ventanas son los arrays tipados esperados. */
 export function tieneVentanas(p: Percepcion): p is PercepcionConVentanas {
   return 'ventana' in p && p.ventana instanceof Int16Array && 'ventanaCelda' in p && p.ventanaCelda instanceof Int32Array;
 }
@@ -543,6 +550,7 @@ function copiarDistinta(origen: Col, desde: number, destino: Float32Array, hasta
   return cambio;
 }
 
+/** Percibidor de una tarjeta: empaqueta el lote, parchea los espejos residentes y espera la respuesta. */
 export class PercibidorGpu implements Percibidor {
   readonly dispositivo: Dispositivo;
   private readonly binario = new Empaquetador();

@@ -1,3 +1,7 @@
+/**
+ * Despacho y recogida de la decisión de fauna en GPU: empaqueta la entrada
+ * (51 f64), el frente (21 f64) y R_DER, y valida la salida (56 bytes por actor).
+ */
 import {
   CAPACIDAD_DIGESTIVO, EXPONENTE_PASTOREO, TASA_INGESTA, TASA_PASTOREO, TRANSITO_TICKS,
 } from '../../shared/naturaleza.js';
@@ -14,7 +18,9 @@ import { PaquetePercepcion, gpuU32, type PendientePercepcion, type PercepcionGpu
 const ANCHO_ENTRADA = 51, ANCHO_FRENTE = 21, ANCHO_SALIDA = 56;
 const sat = (x: number) => Math.min(1, Math.max(0, x));
 
+/** Animal que entra al kernel: referencia viva, estado propio y alarma. */
 export interface ActorFauna { ref: Ref; yo: YoFauna; alarma: number }
+/** Fotografía del tick que alimenta el kernel: terreno, frente, derivados y lecturas dinámicas. */
 export interface LecturaFauna {
   tick: number;
   semilla: number;
@@ -59,6 +65,10 @@ function actualizarFrente(fr: FrentePublico, s: number, tabla: object & { id: nu
   }
 }
 
+/**
+ * Empaqueta actores, frente y derivados del halo y lanza el kernel de fauna.
+ * Rechaza un radio de vista mayor que 6. Con CARTA_GPU_VERIFICAR_DERIVADOS=1 comprueba el 0-drift.
+ */
 export function lanzarFauna(gpu: PercepcionGpu, despacho: number, actores: readonly ActorFauna[], l: LecturaFauna): PendientePercepcion {
   const n = actores.length, terreno = l.terreno, fr = l.frente;
   const der = gpu.tabla('fauna', 'R_DER', terreno.paginas * 256 * COLUMNAS_DERIVADAS);
@@ -94,7 +104,6 @@ export function lanzarFauna(gpu: PercepcionGpu, despacho: number, actores: reado
     if (r > 6) throw new Error('Radio de vista de fauna mayor que 6');
     const carn = sat(g[GEN.carnivoria] ?? 0);
     const desde = paquete.entradas + i * ANCHO_ENTRADA, p = paquete.datos;
-    // Escrituras indexadas directas, sin arrays temporales por actor.
     p[desde] = a.x; p[desde + 1] = a.y; p[desde + 2] = a.uid; p[desde + 3] = slot; p[desde + 4] = r; p[desde + 5] = +acu;
     p[desde + 6] = a.masa; p[desde + 7] = huella(a.masa); p[desde + 8] = velocidadDe(a.masa, g[GEN.velocidad] ?? 0.5);
     p[desde + 9] = g[GEN.cautela] ?? 0.5; p[desde + 10] = carn; p[desde + 11] = +a.fertil; p[desde + 12] = a.hambre;
@@ -141,6 +150,10 @@ export function lanzarFauna(gpu: PercepcionGpu, despacho: number, actores: reado
       gpuU32(indice), gpuU32(n), gpuU32(32), gpuU32(l.semilla >>> 0), salida] });
 }
 
+/**
+ * Lee la salida del kernel (56 bytes por actor) y la contrasta con el frente
+ * vivo: generación, presa, alcance y coherencia de la acción.
+ */
 export function recibirFauna(gpu: PercepcionGpu, pendiente: PendientePercepcion, actores: readonly ActorFauna[],
   l: LecturaFauna): DecisionFaunaV23[] {
   const r = gpu.recibir(pendiente, l.tick), fr = l.frente;

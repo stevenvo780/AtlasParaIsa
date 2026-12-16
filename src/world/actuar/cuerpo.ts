@@ -180,6 +180,7 @@ export function actuarPersona(world: World, person: Person, paso: PasoPersona): 
   anotarNecesidad(person);
 }
 
+/** Etiqueta de necesidad que ve el anfitrión: agua, alimento, descanso, espacio, compañía o recorrer. */
 function anotarNecesidad(person: Person): void {
   person.need = person.thirst > 0.6 ? 'Agua dulce' : person.hunger > 0.6 ? 'Alimento' : person.fatigue > 0.55 || person.energy < 0.35 ? 'Descanso' : person.socialLoad > 0.7 ? 'Espacio propio' : person.closeness > 0.5 && person.role !== 'neighbor' ? 'Compañía' : 'Recorrer';
 }

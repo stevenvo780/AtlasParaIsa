@@ -33,6 +33,7 @@ export function roadEffortFactor(tile: { traffic?: number; paved?: number } | un
   return 1 - Math.min(0.55, Math.max(0, tile?.traffic ?? 0) * 0.45 + Math.max(0, tile?.paved ?? 0) * 0.15);
 }
 
+/** Búsqueda local de ruta: cuadrado de radio 24, a lo sumo 2048 nodos, 4 vecinos cardinales. */
 const ROUTE_RADIUS = 24;
 const ROUTE_MAX_NODES = 2048;
 const ROUTE_SIDE = 2 * ROUTE_RADIUS + 1;
@@ -47,6 +48,7 @@ const routeVisited = new Uint16Array(ROUTE_CELLS);
 let routeGeneration = 0;
 let routeInUse = false;
 
+/** ¿Se puede pisar (x, y)? `fromStart` es true en el primer paso (para puntuar caminos). */
 type Walkable = (x: number, y: number, fromStart: boolean) => boolean;
 
 function routeCoordinate(n: number): boolean {
@@ -136,6 +138,7 @@ function coordinateFirstStep(start: Point, person: Person, world: World, coast: 
   return best;
 }
 
+/** Primer paso de la ruta local: rejilla entera si el origen es representable; si no, por coordenadas. */
 function firstStep(start: Point, person: Person, world: World, coast: boolean, walkable: Walkable): Point | null {
   if (routeInUse || !routeCoordinate(start.x) || !routeCoordinate(start.y)) return coordinateFirstStep(start, person, world, coast, walkable);
   routeInUse = true;
@@ -144,8 +147,8 @@ function firstStep(start: Point, person: Person, world: World, coast: boolean, w
 }
 
 
-/** Breadth-first movement takes one adjacent land cell. It never crosses water or teleports. Con varios dueños, la tierra
- * de un chunk ajeno también se pisa (terreno compartido, sin tocar sus teselas) y `Dueno.emigrar` cede a la persona en F6. */
+/** Un paso BFS a una celda de tierra adyacente: no cruza agua ni teletransporta. Con varios dueños también se pisa
+ * tierra de un chunk ajeno (terreno compartido, sin tocar sus teselas) y `Dueno.emigrar` cede a la persona en F6. */
 export function move(world: World, person: Person, tileInArg?: TileLookup, readerArg?: ResidentTileReader | null): void {
   if (distance(person, person.target) < 0.5) return;
   const key = (p: Point) => `${p.x},${p.y}`;
@@ -260,8 +263,6 @@ export function move(world: World, person: Person, tileInArg?: TileLookup, reade
   }
 }
 
-
-// ── V23: andar con un cuerpo de átomos ───────────────────────────────────────────────────────────────────
 
 /** J ya pagados de un paso que aún no se dio: quien no alcanza a pagar uno entero lo completa en los siguientes. */
 const pagoPendiente = new WeakMap<Person, number>();

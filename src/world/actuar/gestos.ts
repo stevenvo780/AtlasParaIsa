@@ -84,7 +84,7 @@ export function validateWhisper(world: World, req: DivineWhisperRequest): Person
 }
 
 /**
- * V24 — Mensajes Divinos. Un mensaje se deja en el mundo entre pasos (nunca dentro de uno) y queda
+ * Mensajes divinos. Un mensaje se deja en el mundo entre pasos (nunca dentro de uno) y queda
  * `latent`: nadie lo oye en el acto. Lo valida el anfitrión (`parseWhisperRequest`); aquí se comprueba lo
  * que sólo el mundo sabe: que el destino sea una coordenada del mundo, que no sea agua conocida y que el
  * destinatario siga vivo. No toca el RNG del mundo.
@@ -101,6 +101,7 @@ export const WHISPER_INTENT_LABEL: Record<DivineWhisperIntent, string> = {
   build: 'construir allí', craft: 'trabajar un oficio allí', tend: 'cuidar a los animales de allí',
 };
 
+/** Causa en español de cada motivo por el que un mensaje divino se desvanece. */
 const WHISPER_FADE_CAUSE: Record<WhisperFadeReason, string> = {
   gone: 'quien debía oírlo ya no vive', unreachable: 'el destino no se alcanza por tierra',
   deadline: 'pasaron tres días desde que lo oyó', unheard: 'pasaron tres días sin que nadie lo oyera',
@@ -129,6 +130,7 @@ export function advanceWhispers(world: World): void {
   for (const { whisper, reason } of outcome.faded) addEvent(world, sucesoDesvanecido(whisper, reason));
 }
 
+/** ¿Queda algún mensaje latente u oído que aún hay que resolver? */
 function hayPendientes(whispers: readonly WhisperRecord[]): boolean {
   for (const w of whispers) if (w.status === 'latent' || w.status === 'heard') return true;
   return false;
@@ -158,11 +160,11 @@ function sucesoDesvanecido(whisper: DivineWhisper, reason: WhisperFadeReason): S
     cause: `Mensaje divino ${whisper.id}: ${WHISPER_FADE_CAUSE[reason]}.` };
 }
 
-// ── V23: gestos y susurros con dueños (ley de actuar) ────────────────────────────────────────────────────
-
 /** Columna del frente con lo que un susurro necesita de cada persona y no está en las fijas. */
 export const COLUMNA_OIDO = 'act.oido';
+/** Offsets de `COLUMNA_OIDO`: escucha heredada, fatiga, si explora, y el objetivo (x, y). */
 export const CAMPOS_OIDO = { escucha: 0, fatiga: 1, explora: 2, objetivoX: 3, objetivoY: 4 } as const;
+/** Ancho de una fila de `COLUMNA_OIDO` (cinco campos). */
 export const OIDO_ANCHO = 5;
 
 /** Lo que viaja en un intento `Gesto` de la ley de actuar (bytes v8). */

@@ -28,6 +28,7 @@ import { CAMPOS_FAUNA, COLUMNA_FAUNA, FAUNA_ANCHO } from '../soa/fauna-v23.js';
 /** Receta elemental (fracción de masa) del lote orgánico que deja un cadáver cazado. */
 export const HUNT_ORGANIC: ElementVector = { C: 0.48, H: 0.28, Ca: 0.16, S: 0.05, Si: 0.02, Fe: 0.01 };
 
+/** Receta elemental (fracción de masa) de la fibra que deja un cuidado no letal (ordeño/esquila). */
 const TEND_ORGANIC: ElementVector = { C: 0.56, H: 0.34, Ca: 0.06, S: 0.04, Si: 0, Fe: 0 };
 
 /** ¿Se puede cazar este animal con el hambre actual? La habituación alta lo protege salvo hambre extrema. */
@@ -61,10 +62,10 @@ export function canTend(a: Animal, person: Person, tick: number): boolean {
     && (a.lastHunted === undefined || tick - a.lastHunted >= 120) && distance(a, person) <= 2;
 }
 
+/** Animal habituado a ≤ 2 celdas que consentiría un cuidado ahora (menor `id` si hay varios). */
 function tendingAnimal(world: World, person: Person): Animal | undefined {
   let best: Animal | undefined;
-  // Fase serial: reutiliza la rejilla de fauna viva, vecindario de dos celdas.
-  // El fallback lineal cubre llamadas fuera de stepWorld.
+  // Rejilla de fauna viva, vecindario de dos celdas; el lineal cubre llamadas fuera de stepWorld.
   for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
     if (Math.abs(dx) + Math.abs(dy) > 2) continue;
     const nearby = animalesVivosEnCelda(world, person.x + dx, person.y + dy);
@@ -147,14 +148,11 @@ export function pursuePrey(world: World, person: Person, tileIn: TileLookup): vo
   }
 }
 
-// ── V23 (`v23.fauna`): caza por la ley de romper y extracción no letal, por intentos ──────────────────────────
-//
-// La presa es un organismo de otro (aunque sea del mismo hilo): se le golpea con un `Golpear` y se le pide reserva o
-// fibra con un `Tomar` (`leyFauna.aplicar`). Lo que cuesta se paga quemando la reserva propia. Nada lee especie.
-
-// ── Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí ─────────────────────
+// Caza por intentos: `Golpear` el tejido de la presa y `Tomar` reserva o fibra (`leyFauna.aplicar`). El coste se paga
+// quemando la reserva propia. Nada lee especie.
 import { TASA_EXTRACCION } from '../../shared/naturaleza.js';
 import { leyFauna } from '../ley-fauna.js';
+/** kg extraídos por tick en ordeño/esquila: TASA_EXTRACCION·masa^0,75 (SI; vive en `shared/naturaleza`). */
 export { TASA_EXTRACCION };
 
 /** El contexto de materia del dueño de `world`, si el motor ya lo enlazó. */

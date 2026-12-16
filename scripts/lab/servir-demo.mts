@@ -1,3 +1,6 @@
+/** HTTP local de solo lectura para una cinta de demo sellada: API `/api/cinta/*` más el cliente estático.
+ * Uso: `node --import tsx scripts/lab/servir-demo.mts <dir-demo> [puerto=3130] [cliente=dist/client]`.
+ */
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';

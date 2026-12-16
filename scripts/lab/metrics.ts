@@ -1,3 +1,6 @@
+/** Métricas de actividad tecnológica durable sobre el archivo de recibos (tras `store.save()`).
+ * Exporta `assertExecutionsRetainedAfter` y `durableActivityMetrics(world, db, afterTick)`.
+ */
 import type { DatabaseSync } from 'node:sqlite';
 import type { World } from '../../src/world/index.js';
 import type { TechnologyExecution } from '../../src/shared/technology.js';

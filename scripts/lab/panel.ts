@@ -1,3 +1,7 @@
+/** Panel de laboratorio M1–M6: evalúa umbrales, permutación entre brazos y corre réplicas en paralelo.
+ * Uso: `tsx scripts/lab/panel.ts [--semillas …] [--replicas N] [--dias D] [--brazo DIR] [--salida DIR]`.
+ * También exporta `configurarPanel`, `evaluarPanel` y `permutacionEstratificada`.
+ */
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';

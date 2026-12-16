@@ -548,7 +548,7 @@ export function barraAtomos(atomos: readonly number[]): string {
   const cuotas = ELEMENTOS.map((_, i) => Math.max(0, atomos[i] ?? 0) / total * 16);
   const pixeles = cuotas.map(Math.floor);
   let resto = 16 - pixeles.reduce((a, b) => a + b, 0);
-  for (const i of cuotas.map((c, k) => k).sort((a, b) => (cuotas[b]! - pixeles[b]!) - (cuotas[a]! - pixeles[a]!))) { if (resto <= 0) break; pixeles[i]!++; resto--; }
+  for (const i of cuotas.map((_, k) => k).sort((a, b) => (cuotas[b]! - pixeles[b]!) - (cuotas[a]! - pixeles[a]!))) { if (resto <= 0) break; pixeles[i]!++; resto--; }
   const trozos = pixeles.map((n, i) => n > 0 ? `<i style="flex:${n} 1 0;background:${COLOR_ELEMENTO[i]}" title="${esc(`${NOMBRE_ELEMENTO[i]} · ${number(atomos[i] ?? 0)} átomos`)}"></i>` : '').join('');
   return `<span class="atomos-barra" role="img" aria-label="${esc(ELEMENTOS.map((s, i) => `${s} ${number(atomos[i] ?? 0)}`).join(' · '))}">${trozos}</span>`;
 }

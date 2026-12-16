@@ -16,7 +16,7 @@ import { valorCrudo, posicionEnRampa, type Capa as LegacyCapa } from './calor.js
 import { CAMARA_CINTA_MAX } from '../shared/cinta.js';
 import { geologyAt } from '../shared/chemistry.js';
 import { PROTOCOL_VERSION } from '../shared/types.js';
-import type { AnimalView, ChronicleEvent, PersonView, PlaceView, StructureView, Terrain, Tile, Viewport, WorldView } from '../shared/types.js';
+import type { AnimalView, ChronicleEvent, PersonView, PlaceView, StructureView, Tile, Viewport, WorldView } from '../shared/types.js';
 import { BoundedCache, GpuTerrain, buildMipChain, mipBytes, mipLevel, type GpuStatus, type TerrainRaster } from './gpu-terrain.js';
 import { animalActions, paintAnimal, paintStructure, paintTree, treeForm, type TreeForm, type AnimalVisualTraits,
   escalaDeCuerpo, escalaDeFauna, extraccionVisible, fraccionGestacion, madurezDeFauna, nombreDeFauna, paintEmbarazo, paintMarcaExtraccion,
@@ -257,8 +257,6 @@ const MIGRACION_DESTELLO_MS = 1500;
 const PERSON_SPRITE = { w: 32, h: 32, ox: 16, oy: 22 } as const;
 /** V33: ventana pedida en vivo por WS (la mayor que acepta `spatial.ts:normalizeViewport`): solo en modo vivo. */
 export const LIVE_REQUEST_WINDOW = { w: 96, h: 64 } as const;
-/** V24: alias histórico del tamaño vivo. */
-const REQUEST_WINDOW = LIVE_REQUEST_WINDOW;
 /** V33: límites de la ventana pedida a la cinta (modo DVR): cubre la vista real más un trozo de margen. La cota es
  * `CAMARA_CINTA_MAX`, la misma que validan el servidor y el lector. */
 export const TAPE_REQUEST_LIMITS = { maxW: CAMARA_CINTA_MAX.ancho, maxH: CAMARA_CINTA_MAX.alto, maxArea: CAMARA_CINTA_MAX.area, marginTiles: 16, snap: 16 } as const;
@@ -786,8 +784,6 @@ export class Landscape {
   private unsubscribeCache: (() => void) | null = null;
   /** V31: sube cuando cambia lo que se conoce de la caché (la niebla se rehace con él, igual que firmas y rasters). */
   private knowledgeRevision = 0;
-  /** V31: nivel de mip (en unidades del raster de 16 px/tesela) con el que se dibujó el suelo en el último fotograma. */
-  private terrainLevelDrawn = 0;
   private personSprites: BoundedCache<HTMLCanvasElement> | null = null;
   private spriteHits = 0; private spriteDirect = 0; private spriteFresh = 0;
   private communityColors = new Map<string, string>();
@@ -2879,7 +2875,6 @@ export class Landscape {
     // `mipLevel`; Canvas2D vuelca el mismo nivel de la cadena horneada. Ni raster reducido por escala ni espera a que el zoom
     // se asiente. En el mapa, los bloques (mips del mismo raster) van por Canvas2D en ambos caminos.
     const rasters = tier === 'map' ? [] : this.chunks;
-    this.terrainLevelDrawn = this.terrainLevel();
     // Fuera del mapa sus bloques dejan de estar a la vista: la caché vuelve a su tope nominal.
     if (tier !== 'map') { this.mapCache.protect(null); this.shielded.map = null; }
     if (tier !== 'far') { this.canopyCache.protect(null); this.shielded.canopy = null; }

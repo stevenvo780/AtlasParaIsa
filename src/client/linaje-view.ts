@@ -47,7 +47,7 @@ export function vidasQueTerminaron(view: WorldView): string {
 type Extra = Pick<PersonDetail, 'familia' | 'edades'> | null | undefined;
 
 /** Ficha › Historia › «Herencia y genealogía»: progenitores y descendencia en todo el mundo, con enlaces. */
-export function genealogiaFicha(p: PersonView, view: WorldView, extra: Extra): { progenitores: string; descendencia: string } {
+export function genealogiaFicha(_p: PersonView, view: WorldView, extra: Extra): { progenitores: string; descendencia: string } {
   const pariente = (h: { id: string; nombre: string | null; vivo: boolean | null; generacion: number | null }): string =>
     h.nombre ? `<button class="lineage-person${h.vivo ? '' : ' is-absent'}" data-parent="${esc(h.id)}">${esc(h.nombre)}${h.generacion !== null ? ` · G${esc(h.generacion)}` : ''}${h.vivo === false ? ' · murió' : view.people.some(x => x.id === h.id) ? '' : ' · fuera de esta vista'} ${icon.arrow}</button>`
       : '<span class="lineage-absent">Un registro que el mundo ya no conserva</span>';

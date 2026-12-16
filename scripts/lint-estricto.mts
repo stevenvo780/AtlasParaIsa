@@ -96,10 +96,6 @@ function relArchivo(abs: string): string {
   return abs.split(path.sep).join("/");
 }
 
-function rutaNorm(abs: string): string {
-  return abs.split(path.sep).join("/");
-}
-
 function esSrc(rel: string): boolean {
   return rel === "src" || rel.startsWith("src/") || rel.includes("/src/");
 }
@@ -320,10 +316,16 @@ function tieneCabecera(texto: string): boolean {
   return (lineas[i] ?? "").trimStart().startsWith("/**");
 }
 
-function parseTscLine(line: string): { archivo: string; codigo: string } | undefined {
-  const m = line.match(/^(.*?)\(\d+,\d+\):\s+(error|warning)\s+(TS\d+):/);
+function parseTscLine(line: string): {
+  archivo: string;
+  linea: number;
+  columna: number;
+  codigo: string;
+  texto: string;
+} | undefined {
+  const m = line.match(/^(.*?)\((\d+),(\d+)\):\s+(error|warning)\s+(TS\d+):\s*(.*)$/);
   if (!m) return undefined;
-  return { archivo: m[1], codigo: m[3] };
+  return { archivo: m[1], linea: Number(m[2]), columna: Number(m[3]), codigo: m[5], texto: m[6] };
 }
 
 function correrTsc(
@@ -389,9 +391,9 @@ function correrTsc(
       regla: "ts-estricto",
       severidad: sev,
       archivo: rel,
-      linea: 1,
-      columna: 1,
-      mensaje: line.trim(),
+      linea: p.linea,
+      columna: p.columna,
+      mensaje: `${p.codigo}: ${p.texto}`,
     });
   }
 }

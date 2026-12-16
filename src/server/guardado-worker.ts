@@ -1,3 +1,8 @@
+/**
+ * Hilo `carta-guardado`: materializa el corte y hace el COMMIT en SQLite fuera de la simulación.
+ * El solicitante lleva un corte en vuelo; el escritor retiene como mucho dos tickets F64, autorizados
+ * antes de transferir buffers. Si la base se revoca después, el corte se reconstruye desde la retenida.
+ */
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, readlinkSync } from 'node:fs';
@@ -30,6 +35,7 @@ interface AfinidadPersistidor {
   tid: number | null;
 }
 
+/** Tiempos y diagnóstico de un guardado en el hilo persistidor: afinidad, fases y base F64 si está activa. */
 export interface PerfilPersistidor extends AfinidadPersistidor {
   materializar: TiempoPersistidor;
   guardar: TiempoPersistidor;
@@ -49,12 +55,14 @@ export interface PerfilPersistidor extends AfinidadPersistidor {
   publicarBasePesosMs?: number;
 }
 
+/** Respuesta de autorizar un ticket: el token solo existe si el escritor lo retuvo. */
 export interface ResultadoAutorizacionTicket {
   readonly autorizado: boolean;
   readonly tokenAutorizacion?: string;
   readonly motivo?: string;
 }
 
+/** Acuse del COMMIT: crónica, perfil del persistidor y, si se publicó, el descriptor de la base F64. */
 export type GuardadoConfirmado = AcuseCorteTransferido & {
   readonly cronica: ChronicleJournal;
   readonly perfilPersistidor: PerfilPersistidor;
@@ -79,6 +87,7 @@ class GuardadoIndeterminado extends Error {
   }
 }
 
+/** Ruta de un mundo ya inicializado, afinidad del hilo y opciones de laboratorio de la base F64. */
 export interface OpcionesPersistidor extends OpcionesDisco {
   path: string;
   onProgress?: () => void;
@@ -153,6 +162,7 @@ interface AutorizacionPendiente {
   rechazar: (error: Error) => void;
 }
 
+/** Puente del hilo principal hacia el worker de guardado: un corte pendiente y una autorización a la vez. */
 export class PersistidorGuardado {
   private readonly ready: Promise<void>;
   private readonly hilo: Worker;
@@ -293,6 +303,7 @@ export class PersistidorGuardado {
     }).catch(() => undefined);
   }
 
+  /** Entrega el corte al hilo. Rechaza si ya hay otro o el cierre empezó; el solape exige que el corte lo admita. */
   guardar(captura: CapturaCorteTransferido, solapado = false, tokenAutorizacion?: string): Promise<GuardadoConfirmado> {
     const identidad = identidadDe(captura.corte);
     if (this.fallo) return Promise.reject(this.fallo);
@@ -346,6 +357,7 @@ export class PersistidorGuardado {
     }).catch(() => undefined);
   }
 
+  /** Espera el corte ya enviado y pide el cierre ordenado del hilo. */
   cerrar(): Promise<void> {
     return this.cierre ??= this.cerrarHilo();
   }

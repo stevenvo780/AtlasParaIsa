@@ -15,6 +15,7 @@ import { demographicTraits } from '../world/demography.js';
 import { ley, paramsOf } from '../world/params.js';
 import { POPULATION_HARD_LIMIT } from '../shared/life.js';
 
+/** Cada cuántos pasos el servidor recalcula los resúmenes vivos. */
 export const CADA_PASOS = 50;
 /** Reserva mínima de alimento de cada progenitor para criar (`fertile()`, world/index.ts). Fijada por prueba. */
 export const RESERVA_PARA_CRIAR = 0.1;
@@ -24,8 +25,10 @@ export const RAZON_CORTEJO = 'Recuerda el vínculo con ';
 export const RAZON_REUNION = 'Tiene reservas y busca ';
 export const RAZON_PREPARA = 'Prepara alimento para una posible crianza con ';
 
+/** Conteos de fertilidad y la ley numérica de natalidad de este mundo, en un instante. */
 export type Natalidad = NonNullable<RuntimeStats['natalidad']>;
 
+/** Cuenta fértiles, cortejos, preparaciones y reuniones. Solo lectura: no escribe ni avanza el mundo. */
 export function resumenNatalidad(world: World): Natalidad {
   let fertiles = 0, cortejando = 0, preparando = 0, reuniendose = 0;
   for (const person of world.people) {
@@ -96,6 +99,7 @@ export interface DespachoVivo {
   hilos: number; gpu: number[]; soaTerreno: boolean; particionarPersonas: boolean;
   natalidadVecindad: boolean; radioVecindadNatalidad: number; maxComunidades: number;
 }
+/** Copia el despacho y las leyes que este proceso está sirviendo. O(1) y solo lectura. */
 export function resumenDespacho(world: World): DespachoVivo {
   const params = paramsOf(world), motor = params.motor;
   return {

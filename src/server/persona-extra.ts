@@ -64,6 +64,7 @@ export function tecnica(world: World, id: string, person = world.people.find(p =
   return { procedimientos, inventadas: world.technology.recipes.filter(recipe => recipe.inventorId === id).length };
 }
 
+/** Ficha de un habitante para la interfaz: biografía más lo que la cámara no ve. Solo lee el mundo. */
 export function enriquecerPersona(world: World, id: string, delDueno?: Person): PersonDetail | undefined {
   const person = delDueno ?? world.people.find(p => p.id === id);
   if (!person) return undefined;

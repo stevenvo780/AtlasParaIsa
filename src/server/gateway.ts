@@ -1,3 +1,7 @@
+/**
+ * Transporte del hilo principal. Solo cruza una proyección autenticada e inmutable desde el
+ * worker de simulación. El archivo se abre en WAL y solo lectura: aquí nunca se carga ni se guarda un World.
+ */
 import { Worker } from 'node:worker_threads';
 import { existsSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
@@ -20,6 +24,7 @@ import type { RuntimeStats, SaludServidor, Tile, Viewport, WorldView } from '../
 import type { TelemetriaMotor } from '../world/motor/contratos.js';
 import type { World } from '../world/index.js';
 
+/** La estructura entra en la ventana si la toca un vértice, una celda o su huella, con un margen de una casilla. */
 export function estructuraVisible(s: NonNullable<WorldView['structures']>[number], v: Viewport): boolean {
   const visible = (p: { x: number; y: number }) => p.x >= v.x - 1 && p.y >= v.y - 1
     && p.x < v.x + v.width + 1 && p.y < v.y + v.height + 1;
@@ -29,6 +34,7 @@ export function estructuraVisible(s: NonNullable<WorldView['structures']>[number
     && s.x + huella.width > v.x - 1 && s.y + huella.height > v.y - 1;
 }
 
+/** Opciones del gateway: la app de solo lectura, el worker de simulación y el retardo de prueba del espejo. */
 export interface WorkerGatewayOptions extends GatewayAppOptions, SimWorkerOptions {
   /** Solo pruebas: demora asíncrona dentro de `applyMirror` para verificar contrapresión de 1 espejo en vuelo. */
   testMirrorApplyDelayMs?: number;
@@ -36,11 +42,8 @@ export interface WorkerGatewayOptions extends GatewayAppOptions, SimWorkerOption
 type Session = { expires: number; flag: Int32Array };
 type TilePage = { data: Uint8Array; tiles?: Tile[] };
 
-/**
- * Main-thread transport. Only an authenticated, immutable projection crosses from the
- * simulation worker. Its archive connection is WAL/read-only: never load/save a World here.
- */
 type MedicionSalud = Pick<MirrorUpdate, 'salud' | 'saludMedidaEn'>;
+/** Salud que ve HTTP: envejece la medición del espejo con el reloj de pared y con la operación de guardado en curso. */
 export function saludDelEspejo(medicion: MedicionSalud, avance: OperacionWorker, detenido: boolean, ahora: number): SaludServidor {
   const { operacion, medidaEn } = avance;
   const segundos = medicion.salud.segundosDesdeUltimoPaso + Math.max(0, ahora - medicion.saludMedidaEn) / 1000;
@@ -51,15 +54,16 @@ export function saludDelEspejo(medicion: MedicionSalud, avance: OperacionWorker,
   const estado = detenido || silencio > PASO_PARADO_S ? 'parado'
     : operacion && operacion.tipo !== 'guardando' || segundos > PASO_PARADO_S || medicion.salud.estado === 'degradado' ? 'degradado' : 'ok';
   const guardado = medidaEn >= medicion.saludMedidaEn ? avance.guardado : undefined;
-  // V34: paso, hora y coste del guardado viajan juntos; si llega un guardado nuevo sin coste medido, el de la lectura anterior no se queda.
+  // Paso, hora y coste del guardado viajan juntos; si llega un guardado nuevo sin coste medido, el de la lectura anterior no se queda.
   const { ultimoGuardadoMs: _anterior, ...base } = medicion.salud;
   return { ...(guardado ? base : medicion.salud), ...guardado, segundosDesdeUltimoPaso: segundos, estado, operacion };
 }
 
+/** Arranca el worker de simulación y el HTTP de solo lectura. Las credenciales se validan antes de crear el hilo. */
 export function createWorkerGateway(options: WorkerGatewayOptions) {
   let mirror: MirrorUpdate | undefined;
   let archive: Store | undefined;
-  /** V21: same rule as the worker (`tickMs: 0` is turbo; the tape follows turbo unless set). */
+  /** `tickMs: 0` es turbo; la cinta sigue el turbo salvo que se indique aparte, igual que en el worker. */
   const turbo = !!options.turbo || options.tickMs === 0;
   /** Lectores de la cinta que graba `carta-tape`: el DVR nunca manda una RPC a la simulación. */
   const directorio = cintaDeMundo(options.worldPath, options.tapeDirectory);
@@ -98,7 +102,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
   let pendingChunks = new Map<string, Chunk>();
   const scenery = new Map<string, Chunk>();
   const events = new EventEmitter();
-  /** V24: minimap summaries arrive with each mirror post (computed in the worker from the projected pages). */
+  /** Los resúmenes del minimapa llegan con cada espejo; el worker los calcula desde las páginas proyectadas. */
   const atlas = new MinimapAtlas(), atlasBuilder = new WorldMapCache();
   let worldmapCache: { mirror: MirrorUpdate; version: number; value: WorldMapResponse } | undefined;
   let directoryCache: { mirror: MirrorUpdate; value: WorldDirectoryResponse } | undefined;
@@ -143,7 +147,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
     worldmapCache = { mirror: current, version: atlas.version, value };
     return value;
   }
-  /** The mirror carries the FULL population (it is never clipped to a camera): the directory is global. */
+  /** El espejo trae la población completa (no se recorta a la cámara): el directorio es global. */
   function directory(): WorldDirectoryResponse {
     const current = loadedMirror();
     solicitarEspejo();
@@ -160,11 +164,11 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
   let applying = Promise.resolve();
   let readyResolve!: () => void, readyReject!: (error: Error) => void;
   const ready = new Promise<void>((yes, no) => { readyResolve = yes; readyReject = no; });
-  // close() before a caller awaits ready must not create an unhandled rejection.
+  // Cerrar antes de que alguien espere `ready` no debe dejar un rechazo sin manejar.
   void ready.catch(() => undefined);
   function rpc<T>(method: string, ...args: unknown[]): Promise<T> {
     if (fatal) return Promise.reject(fatal);
-    // After a clean shutdown nothing answers: a late call must settle, never hang its caller.
+    // Tras un cierre limpio nadie responde: una llamada tardía debe resolverse, nunca colgar a quien llama.
     if (workerExited) return Promise.reject(new HttpError(503, 'La simulación ya terminó.'));
     const id = ++nextId;
     return new Promise<T>((resolve, reject) => {
@@ -204,7 +208,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
   function chunkAt(key: string, cx: number, cy: number): Chunk {
     const pending = pendingChunks.get(key);
     if (pending) return pending;
-    // Do not cache archived reads across ticks: the sole writer can retire/revisit a chunk.
+    // No se cachean lecturas de archivo entre ticks: el único escritor puede retirar o revisitar una región.
     const saved = archive?.loadChunk(key, mirror!.view.tick);
     if (saved) return saved;
     let generated = scenery.get(key);
@@ -301,11 +305,11 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
     },
     whisper: async (request: DivineWhisperRequest, hash: string): Promise<DivineWhisper> => {
       if (!valid(hash)) throw new HttpError(401, 'La sesión terminó.');
-      // The worker checks the session again when the step applies the message and inside its save
-      // transaction, and replies only once that save committed.
+      // El worker vuelve a comprobar la sesión al aplicar el mensaje y dentro de la transacción de guardado,
+      // y responde solo cuando ese guardado hizo COMMIT.
       const created = await rpc<DivineWhisper>('whisper', request, hash);
-      // The step that applied it posted its mirror BEFORE the reply (one FIFO port): once that mirror is
-      // applied, a following GET /api/whispers or /api/worldmap already shows the new whisper.
+      // El paso que lo aplicó publicó su espejo ANTES de la respuesta (un puerto FIFO): cuando ese espejo
+      // ya se aplicó, un GET /api/whispers o /api/worldmap siguiente ya muestra el susurro nuevo.
       await applying;
       return created;
     },
@@ -325,7 +329,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
         instancia: mirror?.view.instanceId, fondo: mirror && { seed: mirror.seed, cuencas: mirror.cuencas } }, senal) };
     },
   };
-  // Validate credentials/origins before spawning, so configuration errors cannot orphan a worker.
+  // Valida credenciales y orígenes antes de crear el worker, para que un error de configuración no deje un hilo huérfano.
   const transport = createReadOnlyApp(options, backend);
   let moduleURL = new URL('./sim-worker.js', import.meta.url);
   const sourceLoader = new URL(import.meta.url).pathname.endsWith('.ts');
@@ -359,7 +363,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
   async function applyMirror(update: MirrorUpdate) {
     try {
       if (options.testMirrorApplyDelayMs) await new Promise<void>(resolve => setTimeout(resolve, options.testMirrorApplyDelayMs));
-      // Yield between bounded pages: even a full census refresh must not monopolize HTTP.
+      // Cede entre páginas acotadas: ni un censo completo puede monopolizar el HTTP.
       for (const page of update.pages) {
         if (closing) return;
         const values = deserialize(page.data) as unknown[];
@@ -376,7 +380,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
       for (const key of update.activeKeys) next[key] = true;
       for (const key of pages.keys()) if (!next[key]) pages.delete(key);
       for (const page of update.chunks) pages.set(page.key, { data: page.data });
-      // Retired chunks cross once; the keys say which of the earlier ones are still pending an archive.
+      // Las regiones retiradas cruzan una vez; las claves dicen cuáles de las anteriores siguen pendientes de archivo.
       const pending = new Map<string, Chunk>();
       for (const key of update.pendingKeys) { const chunk = pendingChunks.get(key); if (chunk) pending.set(key, chunk); }
       for (const chunk of update.pendingChunks) pending.set(chunk.key, chunk);
@@ -469,7 +473,7 @@ export function createWorkerGateway(options: WorkerGatewayOptions) {
     get observador(): TrazaObservador { return { ...ultimaTraza }; },
     worldmap, directory, whispers,
     whisper: (request: DivineWhisperRequest, hash: string) => backend.whisper!(request, hash),
-    /** V21: the worker writes its buffered tape frames now (tests, and readers that need the newest tick). */
+    /** El worker escribe ahora los fotogramas de cinta en búfer (pruebas y lectores que necesitan el tick más nuevo). */
     flushTape(): Promise<{ enabled: boolean; frames: number; latestTick: number }> { return rpc('flushTape'); },
     close() {
       if (closePromise) return closePromise;

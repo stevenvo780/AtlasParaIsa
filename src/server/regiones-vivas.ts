@@ -9,6 +9,7 @@ import type { Viewport } from '../shared/types.js';
 import type { World } from '../world/index.js';
 import { CHUNK_SIZE } from '../world/terrain.js';
 
+/** Claves «cx,cy» de las regiones vivas que tocan la ventana. Solo lectura. */
 export function clavesVivasEn(world: Pick<World, 'chunks'>, v: Viewport): string[] {
   const cx0 = Math.floor(v.x / CHUNK_SIZE), cx1 = Math.floor((v.x + v.width - 1) / CHUNK_SIZE);
   const cy0 = Math.floor(v.y / CHUNK_SIZE), cy1 = Math.floor((v.y + v.height - 1) / CHUNK_SIZE);

@@ -1,3 +1,7 @@
+/**
+ * V19 fase 1: las leyes de fauna F, R y M, aisladas y juntas en un hábitat de
+ * depredadores, con deuda de reserva de 0,06 por cría.
+ */
 // V19 fase 1 — fauna: F (`fauna.contactoContinuo`), R (`fauna.reservaReproductiva`), M (`fauna.encuentroFertil`).
 //
 // · Cada ley, aislada, con un escenario mínimo y verificable.

@@ -1,3 +1,7 @@
+/**
+ * V18: la ficha de emergencia y el censo solo usan datos que ya viajan en la vista;
+ * la política aprendida se lee por la marca al final de `reason`.
+ */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, projectWorld } from '../src/world/index.js';

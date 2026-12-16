@@ -1,3 +1,7 @@
+/**
+ * V20: los operadores de la química emergente conservan la masa elemental, acotan
+ * el registro de fórmulas y rechazan un estado corrupto.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

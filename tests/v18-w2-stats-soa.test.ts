@@ -1,3 +1,12 @@
+/**
+ * V18 ola 2 (carril C): `statistics.ts` y `agua.ts` leen los arrays SoA residentes (`residentFastAccess`)
+ * en vez de disparar, por tesela y campo, el accesor de `terreno.ts` (>1,1 M de llamadas en un mundo de
+ * 278 016 teselas), y el BFS de `distanciaMediaAgua` recorre chunks de 16 × 16 sin `Map` de teselas.
+ *
+ * Cota de equivalencia (0 ULP, `Object.is`): cada métrica sobre el mundo residente (`ResidentTopologyOwner`
+ * + `TileStore`) coincide bit a bit con la misma métrica sobre una copia en objetos `Tile` planos, que
+ * sigue por el camino histórico (sin `fast`).
+ */
 import assert from 'node:assert/strict';
 import test, { after, type TestContext } from 'node:test';
 import type { Tile } from '../src/shared/types.js';
@@ -10,15 +19,6 @@ import { ResidentTopologyOwner } from '../src/world/soa/topologia.js';
 import { residentFastAccess, residentTileReader, TileStore } from '../src/world/soa/terreno.js';
 import { closeEcosystemWorkers } from '../src/world/ecosystem.js';
 
-/**
- * V18 ola 2 (carril C): `statistics.ts` y `agua.ts` leen los arrays SoA residentes (`residentFastAccess`)
- * en vez de disparar, por tesela y campo, el accesor de `terreno.ts` (>1,1 M de llamadas en un mundo de
- * 278 016 teselas), y el BFS de `distanciaMediaAgua` recorre chunks de 16 × 16 sin `Map` de teselas.
- *
- * Cota de equivalencia (0 ULP, `Object.is`): cada métrica sobre el mundo residente (`ResidentTopologyOwner`
- * + `TileStore`) coincide bit a bit con la misma métrica sobre una copia en objetos `Tile` planos, que
- * sigue por el camino histórico (sin `fast`).
- */
 after(async () => { await closeEcosystemWorkers(); });
 
 function rng(seed: number): () => number {

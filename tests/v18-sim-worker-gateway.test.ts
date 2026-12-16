@@ -1,3 +1,7 @@
+/**
+ * V18: el gateway del worker mantiene HTTP y WebSocket vivos durante un paso largo,
+ * con sesiones privadas, gestos idempotentes y paridad exacta al cerrar.
+ */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';

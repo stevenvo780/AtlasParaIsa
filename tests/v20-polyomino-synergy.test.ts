@@ -1,3 +1,7 @@
+/**
+ * V20: el crecimiento en poliominós y las sinergias conservan celdas, costes enteros
+ * y stocks, y la validación estricta rechaza plantas o masas mal formadas.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { BlueprintView, StructureComponent, StructureView } from '../src/shared/life.js';

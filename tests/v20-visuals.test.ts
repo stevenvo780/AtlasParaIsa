@@ -1,3 +1,7 @@
+/**
+ * V20: sendas, vetas y poliominós se pintan y se leen en el inspector, la telemetría
+ * y la capa de calor solo con los campos que la vista trae.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { PersonView, StructureView, Tile, WorldStats, WorldView } from '../src/shared/types.js';

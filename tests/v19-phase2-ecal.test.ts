@@ -1,3 +1,7 @@
+/**
+ * V19 fase 2: clima regional determinista, reserva reproductiva calibrada de los
+ * herbívoros y crédito causal de una entrega de servicio observada.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cloneWorld, createWorld, ecology } from '../src/world/index.js';

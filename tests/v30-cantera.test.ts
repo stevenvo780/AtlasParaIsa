@@ -1,3 +1,7 @@
+/**
+ * V30: una obra nueva acarrea roca a dos o tres celdas, paga el esfuerzo y conserva la materia.
+ * No abre otra obra mientras haya una sin terminar a la vista.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { escalon } from '../src/shared/interruptores.js';

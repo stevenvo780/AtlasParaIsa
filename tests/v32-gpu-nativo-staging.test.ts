@@ -1,3 +1,7 @@
+/**
+ * V32: el staging de doble búfer alinea el SAB y la residencia publica la versión solo al completar el evento CUDA.
+ * Al salir el último worker, el .node sigue mapeado y el registro pinned huérfano se reintenta.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';

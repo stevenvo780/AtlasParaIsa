@@ -1,3 +1,7 @@
+/**
+ * V31: sed, caza, pastoreo y gestación de la fauna conservan agua, carne y ración cuanto por cuanto.
+ * Una pareja fértil no se confunde con una amenaza, y la carroña no resta lo que aún se puede morder.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { balanceConservacion, paramsDeEncender } from '../scripts/lab/encender.mjs';

@@ -1,3 +1,7 @@
+/**
+ * V26: rebalanceo por peso de página, rastro de caza que sobrevive al corte y compacidad de la arena al verificar.
+ * El trueque en F3 usa el mismo cupo de volumen caliente en ambos sentidos y cada tarjeta separa su respaldo.
+ */
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { setTimeout as esperarGpu } from 'node:timers/promises';

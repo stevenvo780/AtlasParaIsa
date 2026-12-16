@@ -1,3 +1,7 @@
+/**
+ * V32: sin CUDA usable, listar y abrir degradan sin lanzar, y un piso de VRAM imposible se rechaza limpio.
+ * El coste cede a CPU por latencia, error u OOM y se rearma solo tras la sonda espaciada.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

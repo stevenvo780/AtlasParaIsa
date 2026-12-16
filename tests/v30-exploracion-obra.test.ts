@@ -1,3 +1,7 @@
+/**
+ * V30: explorar reparte destinos sin desempate léxico, prefiere el agua visible y deriva en vez de clavar una recta.
+ * El rumbo es determinista en semilla, persona y tick, y no consume azar del mundo.
+ */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Tile } from '../src/shared/types.js';

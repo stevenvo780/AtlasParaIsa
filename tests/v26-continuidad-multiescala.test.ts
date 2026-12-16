@@ -1,3 +1,7 @@
+/**
+ * V26: la luz y la materia de una página dormida integran el mismo reloj que el paso fino.
+ * Al despertar o cederse, el saldo cuadra y no se vuelve a integrar el tramo ya contado.
+ */
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { balanceConservacion, paramsDeEncender } from '../scripts/lab/encender.mjs';

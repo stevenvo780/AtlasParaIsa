@@ -1,3 +1,7 @@
+/**
+ * `projectWorld` recorta personas, miembros y planos a la cámara; `stats.census` cuenta
+ * el mundo entero y no depende del viewport.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, projectWorld, type World } from '../src/world/index.js';

@@ -1,3 +1,7 @@
+/**
+ * Contrato de `agua.memoria`: volver al último aguadero cuando la sed prevista al llegar
+ * supera el umbral, y no mover el mundo cuando el parámetro queda en el default.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

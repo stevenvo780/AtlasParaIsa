@@ -1,3 +1,7 @@
+/**
+ * Tras copiar, el respaldo valida cada registro perezoso de `chunks` y `legacy` (checksum
+ * y semántica) y conserva los bytes ya escritos aunque la validación falle.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, statSync } from 'node:fs';

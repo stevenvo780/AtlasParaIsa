@@ -1,3 +1,7 @@
+/**
+ * El censo de la vista lee `stats.census`, no la cámara: lejos de la gente el mundo sigue
+ * contado, y estar fuera de cuadro no es una muerte.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, projectWorld, stepWorld } from '../src/world/index.js';

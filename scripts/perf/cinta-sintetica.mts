@@ -1,3 +1,7 @@
+/**
+ * Utilidades del banco de cinta (no es un CLI): `azarCinta(semilla=7)`, `natural`, `directorioBanco(base, bytes, prefijo)` y `escenaCinta(personas, fauna, lado)`.
+ * `directorioBanco` exige espacio libre y crea un temporal; `escenaCinta` arma cortes deterministas de personas, fauna y teselas.
+ */
 import { mkdirSync, mkdtempSync, statfsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Corte } from '../../src/shared/cinta.js';

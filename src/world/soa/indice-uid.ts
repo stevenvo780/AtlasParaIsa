@@ -1,6 +1,12 @@
+/**
+ * Índice abierto uid → ranura del frente publicado: cada casilla guarda `ranura + 1` y cero está vacía.
+ * Solo el coordinador lo reconstruye en la barrera; las consultas usan la columna uid de ese mismo frente.
+ */
+
 import type { Col } from '../motor/contratos.js';
 import { crearSAB, crecerSAB } from './arena.js';
 
+/** Tope de filas del frente. La tabla de hash reserva el doble y su longitud es potencia de dos. */
 export const MAX_FILAS_INDICE_UID = 2 ** 29;
 const bytesPorRanura = Uint32Array.BYTES_PER_ELEMENT;
 
@@ -49,6 +55,7 @@ export class IndiceUid {
     }
   }
 
+  /** Vacía y rellena el índice con las filas vivas de `[0, alta)`. Un uid repetido se queda con la última. */
   reconstruir(vivo: Col, uids: Col, alta: number): void {
     if (!Number.isSafeInteger(alta) || alta < 0 || alta > Math.min(MAX_FILAS_INDICE_UID, vivo.length, uids.length)) {
       throw new RangeError('Alta inválida para el índice UID.');
@@ -64,6 +71,7 @@ export class IndiceUid {
     }
   }
 
+  /** Ranura de `uid` en el frente con el que se reconstruyó, o `-1` si no está. */
   ranuraDe(uid: number, uids: Col): number {
     const ranuras = this.#ranuras;
     return ranuras[buscar(ranuras, uid, uids, ranuras.length - 1)]! - 1;

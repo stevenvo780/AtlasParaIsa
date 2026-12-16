@@ -1,8 +1,13 @@
+/**
+ * Máscara de presencia del terreno SoA: la celda cuenta solo si su sello es la versión de la carga en curso.
+ * Retirar no reescribe ranuras; al agotar `2^32` se borran los sellos y la versión vuelve a empezar.
+ */
+
 import { PageArena } from './arena.js';
 import { PAGE_CELLS } from './region.js';
 
 /**
- * Máscara de presencia del SoA de terreno (T112). Una celda está en el conjunto activo si y sólo si su
+ * Máscara de presencia del SoA de terreno. Una celda está en el conjunto activo si y sólo si su
  * sello vale la versión vigente (`Uint32`, +1 en cada carga). Es obligatoria: `buildTopology` da `-1` a
  * todo vecino fuera del conjunto activo, y una página reservada puede tener celdas ausentes (chunks
  * parciales de los mundos antiguos) o valores rancios de su uso anterior; sin la máscara esas ranuras
@@ -48,7 +53,9 @@ export class Presence {
     this.pages[slot] = this.version; return true;
   }
 
+  /** La celda pertenece al conjunto activo de esta carga. */
   present(cell: number): boolean { return this.cells[cell] === this.version; }
+  /** La página fue sellada en esta carga. */
   pagePresent(slot: number): boolean { return this.pages[slot] === this.version; }
   /** Sellos vigentes para el bucle caliente (se comparan con `version`). */
   get stamps(): Uint32Array { return this.cells; }

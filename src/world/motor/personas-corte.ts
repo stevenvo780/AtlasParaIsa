@@ -1,3 +1,7 @@
+/**
+ * Transporte directo de personas en el corte: filas WPF1, pesos FULL o referencias a la base F64.
+ * Si el árbol no es plano o comparte identidad con otra rama del sobre, el camino directo no se usa.
+ */
 import { types } from 'node:util';
 import {
   conservarFilasWpf1, marcarPoliticaBasePesos, olvidarPoliticaBasePesos, preparePackedPerson,
@@ -12,17 +16,20 @@ import {
 } from './base-pesos-corte.js';
 import type { ParteMundo } from './reunir.js';
 
+/** Lector de la base F64 publicada y el contexto con el que el dueño acepta sus referencias. */
 export interface BasePesosActiva {
   readonly lector: LectorBasePesosCorte;
   readonly contexto: ContextoBasePesos;
 }
 
+/** Identidad de la base y pares fila–índice de las filas que no viajaron con sus pesos. */
 export interface ReferenciasBloquePersonasCorte {
   readonly identidad: IdentidadBasePesos;
   /** Pares (filaEnBloque, indiceEnBase) en su propio ArrayBuffer transferible. */
   readonly pares: Uint32Array;
 }
 
+/** Tramo directo: máscara y JSON en `cuerpo`, pesos FULL de las filas marcadas y, si aplica, refs F64. */
 export interface BloquePersonasCorte {
   readonly filas: number;
   /** Máscara WPF1 (bit menos significativo primero), seguida de una fila JSON por línea. */
@@ -33,6 +40,7 @@ export interface BloquePersonasCorte {
   readonly refs?: ReferenciasBloquePersonasCorte;
 }
 
+/** La referencia F64 no tiene autoridad: falta la base, o no coinciden época, publicación, uid o índice. */
 export class RechazoBasePesosError extends Error {
   readonly motivo: MotivoRechazoRefPesos;
   constructor(motivo: MotivoRechazoRefPesos, detalle?: string) {
@@ -42,11 +50,13 @@ export class RechazoBasePesosError extends Error {
   }
 }
 
+/** Filas WPF1 ya comprobadas, desde un índice del array reconstruido. */
 export interface TramoPersonasVerificadas {
   readonly desde: number;
   readonly filas: readonly PackedPersonRow[];
 }
 
+/** Tramos comprobados de un array de personas y las personas que se marquen después, por identidad del array. */
 export interface PersonasCorteVerificadas {
   readonly tramos: readonly TramoPersonasVerificadas[];
   readonly modificadas: ReadonlySet<Person>;
@@ -61,14 +71,17 @@ const subvistaU8 = Uint8Array.prototype.subarray;
 const lookupGetter: (this: object, key: PropertyKey) => unknown =
   Object.getOwnPropertyDescriptor(Object.prototype, '__lookupGetter__')!.value;
 
+/** Liga la verificación a este array. El escritor la reconoce por identidad, no por una copia. */
 export function vincularPersonasVerificadas(personas: readonly Person[], datos: PersonasCorteVerificadas): void {
   verificadas.set(personas, datos);
 }
 
+/** Lee la verificación ligada sin retirarla. */
 export function personasVerificadasDe(personas: readonly Person[]): PersonasCorteVerificadas | undefined {
   return verificadas.get(personas);
 }
 
+/** Retira la verificación ligada. Quien la pide se queda con la única copia. */
 export function tomarPersonasVerificadas(personas: readonly Person[]): PersonasCorteVerificadas | undefined {
   const datos = verificadas.get(personas);
   verificadas.delete(personas);
@@ -189,6 +202,7 @@ function empaquetar(
     : { filas: filas.length, cuerpo, pesos };
 }
 
+/** Empaqueta `people` en bloques directos, o `undefined` si la forma o un alias impiden ese camino. */
 export function prepararPersonasDirectas(parte: ParteMundo, basePesos?: BasePesosActiva): BloquePersonasCorte[] | undefined {
   if (types.isProxy(parte) || !registro(parte) || Object.getPrototypeOf(parte) !== Object.prototype) return undefined;
   const people: unknown = datoPropio(parte, 'people')?.value;

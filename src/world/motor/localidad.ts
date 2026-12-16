@@ -1,5 +1,9 @@
+/**
+ * Planificación de localidad para el laboratorio: compara el reparto vigente con Morton y su transposición.
+ */
 import { desequilibrio, repartir, type MedidaReparto } from './rebalanceo.js';
 
+/** Costes medidos de halo, dominio ajeno y cesión, para estimar un paso sin correr el motor. */
 export interface CalibracionLocalidad {
   /** La cesión se paga una vez. Se amortiza sobre los pasos de esta ventana. */
   pasos: number;
@@ -9,6 +13,7 @@ export interface CalibracionLocalidad {
   cesionMsPorExtremo: number;
 }
 
+/** Dominios de caché y tiempos con los que el laboratorio quiere puntuar los planes. */
 export interface OpcionesLocalidad {
   /** Dominio de caché de cada dueño según la asignación que va a medir el laboratorio. */
   dominioPorHilo?: readonly number[];

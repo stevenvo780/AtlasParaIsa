@@ -1,3 +1,8 @@
+/**
+ * Filas de personas en la tabla común: el objeto manda y el frente lleva lo que leen los percibidores.
+ * Salir del mundo sube `gen` y pone la ranura en cuarentena; el cerebro no se copia al publicar.
+ */
+
 import { CAMPOS_CUERPO, COLUMNAS_CEREBRO, CUERPO_ANCHO, Clase, REF_NULA, TIPO_CEREBRO, genDe, slotDe, type FrenteEscritura, type Ref } from '../motor/contratos.js';
 import type { Uids } from './fauna.js';
 import type { TablaOrganismosSoA } from './organismos.js';
@@ -34,9 +39,13 @@ export class PersonasSoA<P extends PersonaFrente = PersonaFrente> {
     tabla.columna('revisionPolitica', 'i32', 1, true);
   }
 
+  /** Ranura de la persona en esta copia, o `-1` si no está registrada aquí. */
   slot(persona: P): number { const fila = this.filas.get(persona); return fila ? slotDe(fila.ref) : -1; }
+  /** `Ref` vigente, o `REF_NULA` si esta copia no la tiene. */
   ref(persona: P): Ref { return this.filas.get(persona)?.ref ?? REF_NULA; }
+  /** Persona residente en la ranura, si este dueño la registró o la adoptó. */
   persona(slot: number): P | undefined { return this.residentes.get(slot); }
+  /** Ranuras de las personas de este dueño. */
   get ranuras(): IterableIterator<number> { return this.residentes.keys(); }
   get ranurasSinPesos(): IterableIterator<number> {
     // La primera petición llega al activar la política. Los mundos sin ella no mantienen la cola.
@@ -52,8 +61,10 @@ export class PersonasSoA<P extends PersonaFrente = PersonaFrente> {
   /** Las personas de este dueño por ranura (`CtxDueno.personas`). */
   get mapa(): ReadonlyMap<number, P> { return this.residentes; }
 
+  /** Los pesos publicados de la ranura corresponden a este `gen`. */
   pesosAlDia(slot: number, gen: number): boolean { return this.pesosGen[slot] === gen; }
 
+  /** El cerebro de la ranura ya está publicado en este `gen` y sale de la cola de pendientes. */
   marcarPesosPublicados(slot: number, gen: number): void {
     this.pesosGen[slot] = gen;
     this.pendientesPesos?.delete(slot);
@@ -140,6 +151,7 @@ export class PersonasSoA<P extends PersonaFrente = PersonaFrente> {
     return true;
   }
 
+  /** Vuelca uid, posición, hambre, sed, energía y `decideEn` de las personas de este dueño. */
   escribir(w: FrenteEscritura): void {
     const uid = w.f64('uid'), x = w.f32('x'), y = w.f32('y'), cuerpo = w.f32('cuerpo'), decideEn = w.f64('decideEn');
     for (const [slot, p] of this.residentes) {
@@ -153,6 +165,7 @@ export class PersonasSoA<P extends PersonaFrente = PersonaFrente> {
     }
   }
 
+  /** Sella las filas vivas cuando la tabla verifica y esta clase no se reescribe. */
   sellar(w: FrenteEscritura): void {
     for (const slot of this.residentes.keys()) w.fila(slot);
   }

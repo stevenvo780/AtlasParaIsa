@@ -1,3 +1,7 @@
+/**
+ * Registro de bytes canónicos deduplicados. Con varios hilos vive en un SAB y un solo escritor publica bajo cerrojo.
+ * La carga solo vale sobre un registro vacío, antes de arrancar los dueños.
+ */
 import { conCerrojo, ErrorFatalMotor } from '../paralelo/barrera.js';
 import { crecerSAB, crearSAB } from '../soa/arena.js';
 import type { Registro } from './contratos.js';
@@ -21,6 +25,7 @@ function preparar(memoria: MemoriaRegistro, fin: number, n: number): void {
   } catch (error) { throw new ErrorFatalMotor(error); }
 }
 
+/** Vistas compartidas: cerrojo del escritor, ids publicados, fines acumulados y bytes canónicos. */
 export interface MemoriaRegistro {
   readonly escritor: Int32Array;
   readonly publicados: BigUint64Array;
@@ -28,6 +33,7 @@ export interface MemoriaRegistro {
   readonly datos: Uint8Array;
 }
 
+/** Un hilo guarda copias locales; varios comparten la memoria y serializan el alta con el cerrojo. */
 export class RegistroContenido implements Registro {
   readonly memoria: MemoriaRegistro | null;
   private readonly indices = new Map<string, number>();
@@ -82,6 +88,7 @@ export class RegistroContenido implements Registro {
     return this.memoria ? conCerrojo(this.memoria.escritor, 0, 'el escritor del registro', f) : f();
   }
 
+  /** Devuelve el id ya publicado de esos bytes, o publica una copia bajo el cerrojo del escritor. */
   insertar(canonico: Uint8Array): number {
     const copia = new Uint8Array(canonico);
     const hash = clave(copia);
@@ -93,6 +100,7 @@ export class RegistroContenido implements Registro {
     });
   }
 
+  /** Publica solo si la firma sigue libre y `aceptar` responde que sí, ya dentro del cerrojo. */
   insertarNuevo(canonico: Uint8Array, aceptar: () => boolean): number | undefined {
     const copia = new Uint8Array(canonico);
     const hash = clave(copia);

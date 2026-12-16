@@ -1,3 +1,7 @@
+/**
+ * Sube un mundo guardado hasta `RULES_VERSION` sin reescribir su historia.
+ * Cada escalón conserva el estado ya existente e inicializa solo lo que esa versión introduce.
+ */
 import { type WorldContext, type World, RULES_VERSION } from './tipos.js';
 import { assertWorld, assertCommon } from './validar.js';
 import { seededTraits, initializePerson } from './crear.js';
@@ -17,7 +21,10 @@ import { initialDemography } from '../demography.js';
 import { emptyWaterLedger } from '../technology-water.js';
 
 
-/** V1/V2 conversion preserves existing fields and initializes only newly introduced mechanisms. */
+/**
+ * Convierte un mundo de cualquier versión admitida a las reglas vigentes.
+ * Conserva los campos ya existentes e inicializa solo los mecanismos que esa versión aún no tenía.
+ */
 export function migrateWorld(value: unknown, context: WorldContext = {}): World {
   const world = migrateWorldState(value, context);
   enableChronicleJournal(world);
@@ -78,8 +85,8 @@ function migrateWorldState(value: unknown, context: WorldContext = {}): World {
     return migrateWorldState(world, context);
   }
   if (version === 6) {
-    // Recovery tools may read a valid old world without rewriting its history or
-    // founders. Published test versions still start a separate world by policy.
+    // Las herramientas de recuperación pueden leer un mundo viejo válido sin reescribir su historia ni
+    // a sus fundadores. Las versiones de prueba publicadas siguen abriendo un mundo aparte, por política.
     assertWorld(value, 6, context);
     const world = cloneWorld(value, context); upgradeV7(world); upgradeV8(world);
     return migrateWorldState(world, context);
@@ -103,8 +110,8 @@ function migrateWorldState(value: unknown, context: WorldContext = {}): World {
   }
   assertCommon(value, true);
   const world = structuredClone(value);
-  // V1 is the one migration that cannot use cloneWorld yet. Preserve its laws
-  // before generating any terrain or ecosystem fields; WeakMaps do not clone.
+  // V1 es la única migración que todavía no puede usar cloneWorld. Hay que conservar sus leyes
+  // antes de generar terreno o campos de ecosistema: los WeakMap no se clonan.
   setParams(world, paramsOf(value));
   bindWorldContext(world, context);
   world.version = RULES_VERSION; world.chunks = {}; world.retiredChunks = [];
@@ -113,8 +120,8 @@ function migrateWorldState(value: unknown, context: WorldContext = {}): World {
   const originalTiles = new Map(world.tiles.map(t => [`${t.x},${t.y}`, t]));
   world.tiles = [];
   for (let cy = 0; cy < 2; cy++) for (let cx = 0; cx < 3; cx++) {
-    // T035 ronda de arreglo: coherencia con `paramsOf` (equivalente hoy a `DEFAULT_PARAMS.agua
-    // .cuencas`, ningún `World` migrado tiene params propios fijados todavía en este punto).
+    // Coherencia con `paramsOf` (equivalente hoy a `DEFAULT_PARAMS.agua
+    // .cuencas`: ningún `World` migrado tiene params propios fijados todavía en este punto).
     const chunk = generateChunk(world.seed, cx, cy, paramsOf(world).agua.cuencas);
     const { tiles, ...meta } = chunk;
     meta.discovered = true; meta.lastTick = world.tick;
@@ -164,7 +171,7 @@ function upgradeV7(world: World): void { world.version = 7; }
 
 function upgradeV8(world: World): void { world.version = 8; }
 
-/** V9 changes only local family planning; stored bodies, work and resources remain historical. */
+/** V9 solo cambia la planificación familiar local; cuerpos, trabajo y recursos guardados siguen siendo históricos. */
 function upgradeV9(world: World): void { world.version = 9; }
 
 /** V10 prepara las leyes nuevas; al migrar sólo cambia la etiqueta, el estado guardado queda intacto. */

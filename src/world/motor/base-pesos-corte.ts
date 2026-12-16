@@ -1,19 +1,29 @@
+/**
+ * Base F64 inmutable de pesos de política en SAB: se publica tras un acuse durable y se cita por REF bit a bit.
+ * El descriptor solo viaja por un canal de trabajadores de confianza; el digesto SHA-256 detecta bytes alterados.
+ */
 import { createHash, hash as cryptoHash, randomUUID } from 'node:crypto';
 import { types } from 'node:util';
 import { isPackedPersonWeight, WPF1_WEIGHT_BYTES, WPF1_WEIGHT_COUNT } from '../../server/snapshot-packed-people.js';
 import { decodePolicyWeightPage, POLICY_UIDS_PER_PAGE } from '../../server/snapshot-policy-pages.js';
 
+/** Versión del esquema de la base F64 de pesos de política. */
 export const VERSION_BASE_PESOS_CORTE = 1;
+/** Float64 por persona en la fila de política empaquetada. */
 export const PESOS_POR_PERSONA = WPF1_WEIGHT_COUNT;
+/** Bytes de una fila de pesos, en little-endian. */
 export const BYTES_PESOS_PERSONA = WPF1_WEIGHT_BYTES;
+/** Filas de un slab si el anfitrión no fija otra cota: una página de UIDs de política. */
 export const FILAS_POR_SLAB_DEFECTO = POLICY_UIDS_PER_PAGE;
 
+/** Estado del control atómico: pendiente de acuse, publicada o revocada para siempre. */
 export const ESTADO_BASE_PESOS = {
   PENDIENTE_ACUSE: 0,
   PUBLICADA: 1,
   REVOCADA: 2,
 } as const;
 
+/** Estado publicado en el control SAB de la base. */
 export type EstadoBasePesos = (typeof ESTADO_BASE_PESOS)[keyof typeof ESTADO_BASE_PESOS];
 
 const MAX_TEXTO_ID_LEN = 128;
@@ -40,6 +50,7 @@ const copiarBytesU8 = Uint8Array.prototype.set;
 const rellenarBytesU8 = Uint8Array.prototype.fill;
 const subvistaU8 = Uint8Array.prototype.subarray;
 
+/** Límites de filas, bytes y tamaño de slab de una base. */
 export interface CotasBasePesos {
   readonly maxFilas: number;
   readonly maxBytesPesos: number;
@@ -47,6 +58,7 @@ export interface CotasBasePesos {
   readonly pesosPorFila: number;
 }
 
+/** Cotas por defecto: dos millones de filas y slabs del tamaño de la página de política. */
 export const COTAS_BASE_PESOS_DEFECTO: Readonly<CotasBasePesos> = Object.freeze({
   maxFilas: 2_000_000,
   maxBytesPesos: 2_000_000 * BYTES_PESOS_PERSONA,
@@ -54,6 +66,7 @@ export const COTAS_BASE_PESOS_DEFECTO: Readonly<CotasBasePesos> = Object.freeze(
   pesosPorFila: PESOS_POR_PERSONA,
 });
 
+/** Identidad irrepetible de una publicación: la comparten acuse, REF y descriptor. */
 export interface IdentidadBasePesos {
   readonly version: number;
   /** Identificador irrepetible generado al construir la base: impide cruzar REFs entre publicaciones. */
@@ -64,16 +77,19 @@ export interface IdentidadBasePesos {
   readonly digesto: string;
 }
 
+/** Instancia, época y secuencia con las que se construye la base, antes de conocer el digesto. */
 export interface MetadatosPublicacionBasePesos {
   readonly instancia: string;
   readonly epoca: number;
   readonly secuencia: number;
 }
 
+/** Acuse del persistidor: repite la identidad completa y confirma el COMMIT. */
 export interface AcuseDurableBasePesos extends IdentidadBasePesos {
   readonly confirmado: true;
 }
 
+/** Contexto que el dueño y el receptor contrastan con la base publicada. */
 export interface ContextoBasePesos {
   readonly publicacion: string;
   readonly instancia: string;
@@ -101,24 +117,29 @@ export interface DescriptorBasePesosCorte extends IdentidadBasePesos {
   readonly slabs: readonly SharedArrayBuffer[];
 }
 
+/** Página WGP1 ya leída: cuerpo y cantidad de filas de una cubeta. */
 export interface PaginaWgp1Entrada {
   readonly body: Uint8Array;
   readonly count: number;
 }
 
+/** Fila WGP1 comprobada: UID y vista sobre los bytes de pesos, sin copiarlos todavía. */
 export interface FilaWgp1Comprobada {
   readonly uid: number;
   readonly body: Uint8Array;
   readonly offset: number;
 }
 
+/** Fila de pesos comparable: arreglo de números, Float64Array o bytes F64LE. */
 export type PesosF64Entrada = readonly number[] | Float64Array | Uint8Array;
 
+/** REF plana: identidad de la base más el UID y su índice en el SAB. */
 export interface ReferenciaPesosCorte extends IdentidadBasePesos {
   readonly uid: number;
   readonly indice: number;
 }
 
+/** Fallo común de identidad o de estado antes de comparar pesos o aceptar una REF. */
 export type MotivoBasePesosComun =
   | 'sin_base'
   | 'identidad_ausente'
@@ -130,6 +151,7 @@ export type MotivoBasePesosComun =
   | 'secuencia_distinta'
   | 'digesto_distinto';
 
+/** Motivo por el que el dueño emite la fila FULL en vez de una REF. */
 export type MotivoFallbackPesos =
   | MotivoBasePesosComun
   | 'uid_invalido'
@@ -137,10 +159,12 @@ export type MotivoFallbackPesos =
   | 'pesos_invalidos'
   | 'pesos_modificados';
 
+/** Decisión del dueño: REF si los Float64 coinciden bit a bit, o FULL con el motivo. */
 export type DecisionRefPesos =
   | { readonly modo: 'REF'; readonly referencia: ReferenciaPesosCorte }
   | { readonly modo: 'FULL'; readonly motivo: MotivoFallbackPesos };
 
+/** Motivo por el que el receptor rechaza una REF sin leer buffers embebidos. */
 export type MotivoRechazoRefPesos =
   | MotivoBasePesosComun
   | 'referencia_invalida'
@@ -149,6 +173,7 @@ export type MotivoRechazoRefPesos =
   | 'uid_no_coincide'
   | 'indice_invalido';
 
+/** Resultado del receptor: REF aceptada con UID e índice, o motivo de rechazo. */
 export type ResultadoAceptacionRefPesos =
   | { readonly aceptada: true; readonly uid: number; readonly indice: number }
   | { readonly aceptada: false; readonly motivo: MotivoRechazoRefPesos };
@@ -243,14 +268,15 @@ function validarYCopiarFilaWgp1(
   copiarBytesU8.call(destino, subvistaU8.call(origen, offset, offset + BYTES_PESOS_PERSONA), offsetDestino);
 }
 
+type VerificarCopiaFila = (indice: number, uid: number, bytes: Uint8Array) => void;
+
+/** La copia de una fila no coincide con los bytes o el UID sellados en la base. */
+export class ErrorIntegridadFilaBasePesos extends Error {}
+
 /**
  * Controlador de publicación inmutable de una base F64 en SAB.
  * Separado de la aceptación de REF: nace en PENDIENTE_ACUSE y solo publica tras acuse durable exacto.
  */
-type VerificarCopiaFila = (indice: number, uid: number, bytes: Uint8Array) => void;
-
-export class ErrorIntegridadFilaBasePesos extends Error {}
-
 export class PublicadorBasePesos {
   readonly #descriptor: DescriptorBasePesosCorte;
   readonly #control: Int32Array<SharedArrayBuffer>;
@@ -457,6 +483,7 @@ export class LectorBasePesosCorte {
     return Atomics.load(this.#control, CONTROL_ESTADO) as EstadoBasePesos;
   }
 
+  /** True solo en PUBLICADA. Pendiente de acuse y revocada cuentan como falso. */
   estaPublicada(): boolean {
     return this.estado() === ESTADO_BASE_PESOS.PUBLICADA;
   }
@@ -496,10 +523,12 @@ export class LectorBasePesosCorte {
     this.verificarCopiaEn(indice, uidEsperado, destino, offset);
   }
 
+  /** Si el escritor retuvo huellas, contrasta la copia con el UID y los bytes durables. */
   verificarCopiaEn(indice: number, uidEsperado: number, destino: Uint8Array, offset: number): void {
     this.verificarCopia?.(indice, uidEsperado, subvistaU8.call(destino, offset, offset + BYTES_PESOS_PERSONA));
   }
 
+  /** Copia por UID. Devuelve false si la base no está publicada o el UID no está. */
   copiarPesosPorUid(uid: number, destino: Uint8Array, offset: number): boolean {
     if (!this.estaPublicada()) return false;
     const indice = this.buscarIndicePorUid(uid);
@@ -669,6 +698,7 @@ export function identidadBasePesosValida(valor: unknown): valor is IdentidadBase
     && typeof valor.digesto === 'string' && DIGESTO_HEX.test(valor.digesto);
 }
 
+/** Las dos identidades nombran la misma publicación, digesto incluido. */
 export function mismaIdentidadBasePesos(a: IdentidadBasePesos, b: IdentidadBasePesos): boolean {
   return a.version === b.version
     && a.publicacion === b.publicacion

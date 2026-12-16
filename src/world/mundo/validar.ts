@@ -1,3 +1,7 @@
+/**
+ * Rechaza al cargar un mundo corrupto o de reglas incompatibles, en vez de sustituirlo en silencio.
+ * `assertCommon` cubre el núcleo; `assertWorld` añade terreno, genealogía, cuerpos y técnica.
+ */
 import { RULES_VERSION, type World, COOLDOWN, MAX_EVENTS, MAX_EXPERIENCES, MAX_HABITS, type WorldContext, type Person } from './tipos.js';
 import type { Point } from './geometria.js';
 import { walkable } from './crear.js';
@@ -75,7 +79,7 @@ function assertCarga(value: unknown): void {
 }
 
 
-/** Reject corruption on load rather than silently replacing a world. */
+/** Rechaza la corrupción al cargar en vez de reemplazar el mundo en silencio. Con `legacy`, admite la forma V1. */
 export function assertCommon(value: unknown, legacy = false, expectedVersion = RULES_VERSION): asserts value is World {
   const fail = (): never => { throw new Error('Estado del mundo inválido o versión de reglas incompatible.'); };
   const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -124,6 +128,10 @@ export function assertCommon(value: unknown, legacy = false, expectedVersion = R
 }
 
 
+/**
+ * Exige un mundo procedural íntegro de `expectedVersion`: identidades, terreno, cuerpos,
+ * genealogía y autoría de recetas. Cualquier fallo lanza; no corrige campos.
+ */
 export function assertWorld(value: unknown, expectedVersion = RULES_VERSION, context?: WorldContext): asserts value is World {
   assertCommon(value, false, expectedVersion);
   const w = value;
@@ -147,8 +155,8 @@ export function assertWorld(value: unknown, expectedVersion = RULES_VERSION, con
       || whisper.bestDistance !== undefined && !(Number.isFinite(whisper.bestDistance) && whisper.bestDistance >= 0)
       || whisper.stalledChecks !== undefined && !(Number.isSafeInteger(whisper.stalledChecks) && whisper.stalledChecks >= 0)) fail();
   }
-  // assertCommon has already rejected duplicate live IDs. Resolve live references
-  // once rather than scanning the roster for every bond and recipe author.
+  // assertCommon ya rechazó ids vivos duplicados. Las referencias vivas se resuelven
+  // una vez, en vez de recorrer el censo en cada vínculo y cada autor de receta.
   const alive = new Map(w.people.map(person => [person.id, person]));
   const identities = new Map<string, Person | LegacyRecord | undefined>(alive);
   const identity = (id: string): Person | LegacyRecord | undefined => {
@@ -297,11 +305,11 @@ export function assertWorld(value: unknown, expectedVersion = RULES_VERSION, con
       for (const id of event.parentRecipeIds) recipeIds.add(id);
       for (const catalyst of event.catalysts) if (catalyst.recipeId) recipeIds.add(catalyst.recipeId);
     }
-    // assertTechnology already re-checked every id here against `recipes`/`pending` (the
-    // exact source of `ownRecipes`) by shape, signature and ancestry; this loop only adds
-    // the author-identity check. A Map built once turns each lookup below into O(1) instead
-    // of the two full-array scans `resolveTechnologyRecipe` repeats per id — the disk-backed
-    // reader stays reserved for ids retired from both arrays.
+    // assertTechnology ya revalidó aquí cada id contra `recipes`/`pending` (el origen
+    // exacto de `ownRecipes`) por forma, firma y linaje; este bucle solo añade
+    // la identidad del autor. Un Map construido una vez deja cada búsqueda en O(1) en vez
+    // de los dos recorridos que `resolveTechnologyRecipe` repite por id: el lector
+    // en disco queda reservado a los ids retirados de ambos arreglos.
     const ownRecipesById = new Map(ownRecipes.map(recipe => [recipe.id, recipe] as const));
     for (const id of recipeIds) {
       const recipe = ownRecipesById.get(id) ?? resolveTechnologyRecipe(w, id, { cache: false });

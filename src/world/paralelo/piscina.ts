@@ -1,3 +1,7 @@
+/**
+ * Piscina de hilos de cálculo con barrera de fase. Los datos del despacho viajan en `SharedArrayBuffer`.
+ * Un fallo permanente no se reintenta: hilo muerto, plazo vencido o memoria compartida agotada.
+ */
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { threadId, Worker, type MessagePort } from 'node:worker_threads';
@@ -26,6 +30,7 @@ export interface OpcionesPiscina<Datos> extends ModuloCalculo {
   crear(hilo: number, datos: Datos): EjecutarFase;
 }
 
+/** Diagnóstico de una `Piscina`: hilos, fases corridas y tiempos de actividad, total y de espera en barrera. */
 export interface DiagnosticoPiscina {
   hilos: number;
   threadIds: number[];
@@ -36,10 +41,12 @@ export interface DiagnosticoPiscina {
   fatal: boolean;
 }
 
+/** Módulo de cálculo y número de workers del pool estático, sin el hilo coordinador. */
 export interface StaticWorkerPoolOptions extends ModuloCalculo {
   workers: number;
 }
 
+/** Trabajo por regiones y buffers compartidos que reparte `StaticWorkerPool`. */
 export interface StaticWorkerJob<Params = unknown> {
   regions: readonly StaticRegion[];
   buffers: Record<string, SharedArrayBuffer>;
@@ -49,10 +56,12 @@ export interface StaticWorkerJob<Params = unknown> {
   retardoMs?: number;
 }
 
+/** El mismo trabajo más el índice del hilo que lo ejecuta. */
 export interface StaticWorkerHandlerJob<Params = unknown> extends StaticWorkerJob<Params> {
   workerIndex: number;
 }
 
+/** Contadores del pool estático: hilos, despachos, ocupación y tiempos de pared, activo y de barrera. */
 export interface StaticWorkerDiagnostics {
   workers: number;
   threadIds: number[];
@@ -79,6 +88,7 @@ export function aceleracionAmdahlTeorica(fraccionSerial: number, hilos: number):
   return 1 / (fraccionSerial + (1 - fraccionSerial) / hilos);
 }
 
+/** Ocupación en [0, 1]: suma de tiempos activos partida por hilos y por el tiempo de pared. 0 si la pared no es positiva. */
 export function calcularOcupacionWorkers(tiemposActivosMs: readonly number[], wallMs: number): number {
   if (!Number.isFinite(wallMs) || wallMs <= 0 || tiemposActivosMs.length === 0) return 0;
   let suma = 0;
@@ -86,6 +96,7 @@ export function calcularOcupacionWorkers(tiemposActivosMs: readonly number[], wa
   return Math.max(0, Math.min(1, suma / (tiemposActivosMs.length * wallMs)));
 }
 
+/** Fracción serial observada en [0, 1]. Con un solo hilo y sin GPU, o sin trabajo paralelo, es 1. */
 export function calcularFraccionSerialReal(tiempoSerialMs: number, tiempoParaleloMs: number, hilos: number, dispositivosGpu = 0): number {
   if (!Number.isFinite(tiempoSerialMs) || !Number.isFinite(tiempoParaleloMs)) throw new RangeError('Los tiempos de la fracción serial deben ser finitos.');
   if (hilos <= 1 && dispositivosGpu <= 0) return 1;
@@ -410,6 +421,7 @@ export class Piscina<Datos = unknown> {
     }
   }
 
+  /** Instantánea de hilos y tiempos. No espera ni altera la barrera. */
   diagnostico(): DiagnosticoPiscina {
     const equipo = this.#equipo;
     return {
@@ -424,6 +436,7 @@ export class Piscina<Datos = unknown> {
     };
   }
 
+  /** Pide el cierre del supervisor. Falla si una fase sigue en curso. */
   cerrar(): Promise<void> {
     if (this.#ejecutando) throw new Error('La piscina todavía está ejecutando una fase.');
     this.#cerrada = true;
@@ -439,6 +452,7 @@ export class StaticWorkerPool {
     this.#equipo = new HilosPersistentes(options);
   }
 
+  /** Reparte las regiones entre los workers y espera el fin de la barrera. */
   run<Params>(job: StaticWorkerJob<Params>): void {
     for (const [name, buffer] of Object.entries(job.buffers)) {
       if (!(buffer instanceof SharedArrayBuffer)) throw new TypeError(`El buffer ${name} requiere SharedArrayBuffer.`);
@@ -447,6 +461,7 @@ export class StaticWorkerPool {
     this.#equipo.ejecutar({ queues, buffers: job.buffers, params: job.params });
   }
 
+  /** Lee los contadores de la barrera. Orden y retardos adversarios quedan vacíos. */
   diagnostics(): StaticWorkerDiagnostics {
     const equipo = this.#equipo;
     const tiempoActivoWorkersMs = equipo.leerHilos(WORKER_CELL.activoUs).map(us => us / 1000);
@@ -467,5 +482,6 @@ export class StaticWorkerPool {
     };
   }
 
+  /** Pide el cierre del supervisor y de sus hilos. */
   close(): Promise<void> { return this.#equipo.cerrar(); }
 }

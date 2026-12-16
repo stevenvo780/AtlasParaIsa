@@ -1,3 +1,7 @@
+/**
+ * Páginas de materia dormida en un directorio privado de la instancia: se enfrían a disco y vuelven a la arena.
+ * Cada página lleva huella; si la escritura falla, los lotes siguen en RAM. VMAT es el guardado durable.
+ */
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
@@ -26,8 +30,10 @@ export class ArchivoMateriaFria {
     this.contenido = typeof reserva === 'number' ? new PageArena(reserva) : reserva;
   }
 
+  /** Hay sello de esa página fría. */
   tiene(pagina: number): boolean { return this.#paginas.has(pagina); }
 
+  /** Composición del lote en la página de esa celda. La huella del archivo tiene que coincidir. */
   leer(ref: LoteRef, celda: number): Float64Array {
     const pagina = Math.floor(celda / 256);
     const pares = this.#leerPagina(pagina).get(ref);
@@ -35,6 +41,7 @@ export class ArchivoMateriaFria {
     return pares;
   }
 
+  /** Recorrido para el punto de control: invalida la caché y vuelve a comprobar la huella de cada página. */
   fuenteCheckpoint(arena: ArenaLotes, celdaMundo: (celda: number) => number,
     paginaLocal: (pagina: number) => number): RecorridoPaginas | undefined {
     if (!this.#paginas.size) return undefined;
@@ -70,6 +77,7 @@ export class ArchivoMateriaFria {
     };
   }
 
+  /** Guarda la composición y aparca los lotes. Si aparcar falla, los repone y borra la página. */
   enfriar(arena: ArenaLotes, pagina: number, referencias: readonly LoteRef[]): void {
     if (!referencias.length || this.#errorEscritura || this.#errorLimpieza || this.tiene(pagina)) return;
     const lotes = new Map<LoteRef, Float64Array>();
@@ -118,6 +126,7 @@ export class ArchivoMateriaFria {
     return true;
   }
 
+  /** Repone en la arena los lotes aparcados y retira la página fría. */
   calentar(arena: ArenaLotes, pagina: number): void {
     if (!this.tiene(pagina)) return;
     const lotes = this.#leerPagina(pagina);
@@ -132,6 +141,7 @@ export class ArchivoMateriaFria {
     this.#borrar(pagina);
   }
 
+  /** Páginas, lotes, bytes en disco y el último error de escritura o de limpieza. */
   medidas() {
     let bytesEnDisco = 0, lotesFrios = 0;
     for (const p of this.#paginas.values()) { bytesEnDisco += p.bytes; lotesFrios += p.lotes; }
@@ -140,6 +150,7 @@ export class ArchivoMateriaFria {
       lecturasArchivo: this.#lecturasArchivo, errorEscritura: this.#errorEscritura, errorLimpieza: this.#errorLimpieza };
   }
 
+  /** Suelta los sellos y borra el directorio temporal de esta instancia. */
   cerrar(): void {
     this.#cache = undefined;
     this.#paginas.clear();

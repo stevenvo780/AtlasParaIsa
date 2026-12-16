@@ -1,9 +1,8 @@
-// CONGELADOS desde el 2026-11-24 (firma de Claude Opus tras la revisión de GPT-6.1 Sol; refirmados por Claude Opus el mismo día tras la pasada adversarial de Gemini 4 Neon): cambiar cualquier contrato de V23 (este fichero, materia/tipos.ts y shared/{materia,naturaleza,cinta,fotograma}.ts) exige pasar por el integrador.
-// ENMIENDA 2 del motor (2026-11-24, integración de M1, M2b, M3 y M2a; integrador Claude Opus 5.5), pedida en
-// archivo/v23-orquesta/fin/{m2b.cierre2,pedidos-contratos-ola1}.md: dominio de coordenadas; columnas del cerebro en f64
-// escritas en F2; W opcional en un plan con cerebro; utilidad = softSign(capa2 + sesgo) + W·rasgos (la ley vigente); eco
-// de tick y despacho en lote y salida; qué vale tras esperar o tras un ErrorDispositivo; DATO_TOMAR con los 4 κ de la
-// materia. Cada cambio lleva su porqué junto a él.
+/**
+ * Contratos congelados del motor V23: un intento, un libro, fases F0–F6 y contextos de dueño.
+ * Cambiar este fichero o los de materia, naturaleza, cinta y fotograma exige pasar por el integrador.
+ * Cada porqué de la enmienda 2 queda junto al símbolo que afecta.
+ */
 /**
  * Contratos del motor V23 (ARQ-motor §2), congelados en la ola 0 con la reconciliación de PLAN-V23 §1.2 y
  * AJUSTES-ORQUESTADOR aplicadas: un solo `Intento` (la materia viaja como pares [SustanciaId, cuantos]), sin
@@ -33,12 +32,16 @@ export type ChunkId = number;
 
 /** Destino o referencia ausente: «a» o «lote» de un intento que no los usa, `CtxLectura.ref` de un uid que no vive. */
 export const REF_NULA = -1;
+/** Compone `gen·2³² + slot`. Caduca cuando la fila cambia de generación. */
 export const refDe = (s: Slot, gen: number): Ref => gen * 4294967296 + s;
+/** Slot contenido en una `Ref`. */
 export const slotDe = (r: Ref): Slot => r % 4294967296;
+/** Generación contenida en una `Ref`. */
 export const genDe = (r: Ref): number => Math.floor(r / 4294967296);
 
 /** Clase de organismo en la columna `clase` (la de las sustancias es `ClaseSustancia`). */
 export const Clase = { Persona: 1, Animal: 2 } as const;
+/** Persona o animal, el valor que guarda la columna `clase`. */
 export type Clase = (typeof Clase)[keyof typeof Clase];
 
 // ── Tabla de organismos y frente público ─────────────────────────────────────────────────────────────────
@@ -55,8 +58,10 @@ export const GENOMA_ANCHO = 16;
 export const RASGOS_ANCHO = 8;
 /** Posición de cada campo de `VistaCuerpo` dentro de la columna `cuerpo`. */
 export const CAMPOS_CUERPO = { hambre: 0, sed: 1, energia: 2, salud: 3, masa: 4, carga: 5, T: 6 } as const satisfies Record<keyof VistaCuerpo, number>;
+/** Ancho de la columna `cuerpo`: un `VistaCuerpo` por slot. */
 export const CUERPO_ANCHO = 7;
 
+/** Tipo de elemento de una columna del frente o del terreno. */
 export type TipoColumna = 'f32' | 'f64' | 'i32' | 'u16' | 'u8';
 
 /** Tipo y ancho congelados de las columnas fijas de `FrentePublico`, en el orden en que encabezan `FrentePublico.columnas`:
@@ -157,6 +162,7 @@ export interface Terreno {
   chunkDe(celda: number): ChunkId;
   campo(nombre: string): Col;            // indexado por `celda`
 }
+/** Terreno del dueño: escribe solo las 256 celdas de un chunk suyo y marca qué cambió. */
 export interface TerrenoDueno extends Terreno {
   /** Subarray de las 256 celdas del chunk `c`, indexado por `celda & 255` (`ly·16 + lx`); verifica dueño en modo verificar. */
   escribible(nombre: string, c: ChunkId): Float64Array | Float32Array | Int32Array | Uint8Array;
@@ -194,6 +200,7 @@ export const TipoIntento = {
   Cruzar: 13, Admitido: 14,                                         // huella animal: petición a la celda y permiso al animal
   OfrecerTrueque: 15, LiquidarTrueque: 16,
 } as const;
+/** Código numérico de `Intento.tipo`. El significado de `dato` y `bytes` depende de él. */
 export type TipoIntento = (typeof TipoIntento)[keyof typeof TipoIntento];
 
 /** Órdenes del coordinador a un dueño (`Gesto`, dato[0]). */
@@ -351,6 +358,7 @@ export interface Percepcion {
   celda: Int32Array; pasos: Int16Array; valor: Float32Array; organismo: Float64Array; utilidad: Float32Array;
 }
 
+/** Dónde corrió un lote de percepción: CPU o una tarjeta concreta. */
 export type Dispositivo = 'cpu' | `gpu${number}`;
 
 /** Implementan: M2b (CPU, `decision/percepcion.ts`) y M3 (GPU, `gpu/percibir-gpu.ts`). Consumen: M2b (T=1) y M4a.
@@ -457,6 +465,7 @@ export interface Motor {
   cerrar(): Promise<void>;
 }
 
+/** Carga de una página en la barrera de muestreo: dueño, residentes y vencimientos anunciados. */
 export interface CargaChunk {
   chunk: ChunkId;
   px: number;
@@ -472,6 +481,7 @@ export interface CargaChunk {
   faunaVence: number;
 }
 
+/** Muestreo entre pasos, sin reunir ni copiar el mundo: frente confirmado y fases del último tick. */
 export interface MuestraCargaMotor {
   fuente: 'frenteConfirmado';
   tick: number;
@@ -485,6 +495,7 @@ export interface MuestraCargaMotor {
   fasesPorDuenoMs: { F1: number; eco: number; F2: number; F3F4: number; F5F6: number; total: number }[] | null;
 }
 
+/** Tiempo de pared de un tramo del paso y espera del coordinador hasta cerrar su barrera. */
 export interface PerfilTramoMotor {
   readonly tramo: 'percibir' | 'actuar' | 'aplicar' | 'publicar';
   readonly paredMs: number;
@@ -492,6 +503,7 @@ export interface PerfilTramoMotor {
   readonly esperaCoordinadorMs: number;
 }
 
+/** Tiempos sin suavizar del último paso confirmado. El reloj no entra en la simulación. */
 export interface PerfilPasoMotor {
   readonly tick: number;
   readonly epoca: number;
@@ -543,6 +555,7 @@ export interface TelemetriaBrokerGpu {
   bajadaServidorBytes?: number;
 }
 
+/** Estado de una tarjeta del corredor y, si se pide, el detalle de sus contadores. */
 export interface TelemetriaDispositivoBrokerGpu {
   dispositivo: number;
   lista: boolean;
@@ -573,6 +586,7 @@ export interface TelemetriaGpuPercepcion {
   esperaMs: number;
 }
 
+/** Lectura del motor para el panel: ritmo, fases, ocupación, GPU, intentos y fotogramas saltados. */
 export interface TelemetriaMotor {
   tick: number; hz: number; diasPorMinuto: number; hilos: number; desequilibrio: number;
   faseMs: Record<'F0' | 'eco' | 'percibir' | 'actuar' | 'aplicar', number>; esperaBarreraMs: number;
@@ -640,4 +654,5 @@ export interface MotorConfig {
 /** AJUSTES §1: con un solo dueño, sin GPU y con semilla, dos corridas dan el mismo mundo; las leyes no leen el reloj
  * de pared ni usan azar sin sembrar. Es el modo de las pruebas. */
 export const reproducible = (c: MotorConfig): boolean => c.hilos === 1 && c.gpu.length === 0 && c.semilla !== null;
+/** Un solo dueño, con verificación y semilla: el modo reproducible de las pruebas. */
 export const unSoloDueno = (semilla: number): MotorConfig => ({ hilos: 1, gpu: [], decisionGpu: 'siempre', verificar: true, semilla });

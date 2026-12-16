@@ -1,3 +1,7 @@
+/**
+ * Obra material: piezas con forma, depósitos de agua y alimento, cobijo y empedrado.
+ * El desgaste suelta átomos al suelo con su calor; una obra sin pieza no retiene materia.
+ */
 import { deserialize } from 'node:v8';
 import type { StructureView } from '../../shared/life.js';
 import { ClaseSustancia, codigoForma, formaDeCodigo, type SustanciaId } from '../../shared/materia.js';
@@ -22,25 +26,35 @@ import { desprender } from './romper.js';
 import { Parte, Rol, type LoteRef, type Pedido, type ProcesoMaterial, type VistaLote } from './tipos.js';
 
 export { AREA_OBRA_M2, MASA_PORTANTE_KG_M2, COBERTURA_COBIJO };
+/** Conductancia térmica de una pieza, J/(K·tick·m²), antes del factor de forma y de aislamiento. */
 export const CONDUCTANCIA_PIEZA_J_POR_K_TICK_M2 = 0.25;
+/** Fracción del calor intercambiado que se gasta en fractura térmica. */
 export const FRACCION_FRACTURA_TERMICA = 0.01;
+/** Temperatura de hogar, K: el exceso de la pieza sobre este valor aporta calor de servicio. */
 export const T_HOGAR_K = 330;
+/** Densidad del agua almacenada, kg/m³. */
 export const DENSIDAD_AGUA_KG_M3 = 1000;
+/** Densidad del grano almacenado, kg/m³. */
 export const DENSIDAD_GRANO_KG_M3 = 750;
+/** Lluvia que puede captar la cubierta, kg/(m²·tick); la exposición climática se aplica aparte. */
 export const FLUJO_CAPTACION_KG_M2_TICK = 0.001;
 const MG_POR_KG = 1e6;
 // Una capa bajo cubierta tiene espacio sobre el suelo aun con una cubierta delgada.
 const ALTURA_ACOPIO_M = Math.sqrt(AREA_OBRA_M2);
 const ABRASION_AMBIENTAL_J_M2_TICK = 1150;
 const ABRASION_USO_J = 900;
+/** Masa de un cuanto de agua (H₂O), en kg. */
 export const KG_POR_CUANTO_AGUA = (2 * TABLA[ELEMENTOS.indexOf('H')].masa + TABLA[ELEMENTOS.indexOf('O')].masa) / MG_POR_KG;
 
 type Punto = { x: number; y: number };
+/** Pieza ya asentada: tesela y lote con forma. */
 export interface PiezaColocada extends Punto { lote: LoteRef }
+/** Pieza en preparación: proceso en curso y trabajo ya pagado, en julios. */
 export interface PiezaPendiente extends PiezaColocada {
   proceso: ProcesoMaterial | null;
   trabajoJ: number;
 }
+/** Estado material de una estructura: piezas, depósitos, cobertura y usos que aún no desgastaron. */
 export interface EstadoObra {
   piezas: PiezaColocada[];
   pendiente: PiezaPendiente | null;
@@ -52,9 +66,11 @@ export interface EstadoObra {
   usosPendientes?: number;
 }
 
+/** Depósito de la obra: agua líquida o alimento suelto. */
 export type DepositoObra = 'agua' | 'comida';
 type Propiedades = Pick<VistaLote, 'sellado' | 'aislamiento' | 'dureza' | 'tenacidad' | 'masa'>;
 type Prestaciones = Propiedades & { cobertura: number; cobijo: number; volumen: number; volumenSeco: number; calor: number };
+/** Obra material colgada de la estructura, si la tiene. */
 export const estadoObra = (s: StructureView): EstadoObra | undefined =>
   (s as StructureView & { obraMaterial?: EstadoObra }).obraMaterial;
 
@@ -94,11 +110,13 @@ export function materializarRefugioInicial(c: CtxLeyMateria, tile: Tile, silice:
   c.propio.marcar(c.terreno.chunkDe(celda), true);
 }
 
+/** Celda de la tesela si este hilo es dueño del chunk; si no, −1. */
 export function celdaObra(c: CtxLey, p: Punto): number {
   const celda = c.terreno.celda(p.x, p.y);
   return celda >= 0 && c.terreno.duenoChunk[c.terreno.chunkDe(celda)] === c.hilo ? celda : -1;
 }
 
+/** Referencias de `rol` en la celda de obra. */
 export function lotesEnObra(c: CtxLeyMateria, celda: number, rol: Rol): Float64Array {
   let refs = new Float64Array(1);
   const n = c.materia.lotes(celda, rol, refs);
@@ -117,6 +135,7 @@ export function trasladarLoteObra(c: CtxLeyMateria, lote: LoteRef, rol: Rol, cel
   return destino;
 }
 
+/** Asienta un lote propio con forma y masa como pieza de la obra, en su celda. */
 export function colocarPieza(c: CtxLeyMateria, estructura: string, lote: LoteRef, celda: number): void {
   const s = c.mundo.structures.find(s => s.id === estructura);
   const obra = s && estadoObra(s);
@@ -131,6 +150,7 @@ export function colocarPieza(c: CtxLeyMateria, estructura: string, lote: LoteRef
   c.propio.marcar(c.terreno.chunkDe(celda), true);
 }
 
+/** Lotes de pieza propios de la estructura, escritos en `out`. */
 export function piezasDe(c: CtxLeyMateria, estructura: string, out: LoteRef[]): LoteRef[] {
   const s = c.mundo.structures.find(s => s.id === estructura);
   out.length = 0;
@@ -138,11 +158,13 @@ export function piezasDe(c: CtxLeyMateria, estructura: string, out: LoteRef[]): 
   return out;
 }
 
+/** Metros cuadrados que apoyan. Cero si el lote es líquido, gas, o no tiene dureza ni tenacidad. */
 export function areaPortante(pieza: VistaLote): number {
   if (pieza.dureza <= 0 && pieza.tenacidad <= 0 || pieza.fase === 1 || pieza.fase === 2) return 0;
   return areaPortantePorForma(formaDeCodigo(pieza.forma), pieza.masa);
 }
 
+/** Cobertura, cobijo, volumen y calor de hogar, ponderados por el área portante. */
 export function prestacionesDePiezas(piezas: Iterable<VistaLote>, celdas: number, areaCubierta = Infinity): Prestaciones {
   const r: Prestaciones = { masa: 0, sellado: 0, aislamiento: 0, dureza: 0, tenacidad: 0, cobertura: 0, cobijo: 0, volumen: 0, volumenSeco: 0, calor: 0 };
   let area = 0, volumen = 0, calor = 0;
@@ -170,6 +192,7 @@ export function prestacionesDePiezas(piezas: Iterable<VistaLote>, celdas: number
   return r;
 }
 
+/** Prestaciones de las piezas propias. En ruinas no hay cobijo, volumen ni calor. */
 export function prestacionesObra(c: CtxLeyMateria, s: StructureView, piezas?: LoteVisible[]): Prestaciones {
   const obra = estadoObra(s);
   const vistas: VistaLote[] = [], areas = new Map<number, number>();
@@ -191,6 +214,7 @@ export function prestacionesObra(c: CtxLeyMateria, s: StructureView, piezas?: Lo
   return servicio;
 }
 
+/** Sellado, aislamiento, dureza, tenacidad y masa que presta la obra. */
 export function servicioDe(c: CtxLeyMateria, estructura: string): Propiedades {
   const s = c.mundo.structures.find(s => s.id === estructura);
   const { masa, sellado, aislamiento, dureza, tenacidad } = s ? prestacionesObra(c, s) : prestacionesDePiezas([], 0);
@@ -199,11 +223,13 @@ export function servicioDe(c: CtxLeyMateria, estructura: string): Propiedades {
 
 const densidad = (tipo: DepositoObra) => tipo === 'agua' ? DENSIDAD_AGUA_KG_M3 : DENSIDAD_GRANO_KG_M3;
 
+/** Lote del depósito si sigue vivo y es propio; si no, −1. */
 export function loteDepositoObra(c: CtxLeyMateria, s: StructureView, tipo: DepositoObra): LoteRef {
   const ref = estadoObra(s)?.[tipo] ?? -1;
   return c.materia.propio(ref) ? ref : -1;
 }
 
+/** Masa del depósito, en kg. */
 export function stockObra(c: CtxLeyMateria, s: StructureView, tipo: DepositoObra): number {
   const ref = loteDepositoObra(c, s, tipo);
   return ref < 0 ? 0 : c.materia.vista(ref).masa;
@@ -214,6 +240,7 @@ function esAlimento(c: CtxLeyMateria, esp: SustanciaId): boolean {
   return esp !== sustanciasDe(c).madera && provecho(c, plantillaHumana(c), esp) > 0;
 }
 
+/** Kilogramos comestibles del lote, sin la madera y sin un lote que ya tiene forma. */
 export function masaComestibleObra(c: CtxLeyMateria, lote: LoteRef): number {
   if (!c.materia.propio(lote) || c.materia.vista(lote).forma) return 0;
   let mg = 0;
@@ -245,6 +272,7 @@ function moverKg(c: CtxLeyMateria, de: LoteRef, a: LoteRef, kg: number, tipo?: D
 }
 
 /** El llamador aporta un lote propio y alcanzable, con agua o alimento para su depósito. */
+/** Mueve hasta `kg` de agua o alimento propio al depósito, sin pasar del volumen de la cubierta. Devuelve los kg movidos. */
 export function depositarEnObra(c: CtxLeyMateria, s: StructureView, tipo: DepositoObra, de: LoteRef, kg: number): number {
   if (!Number.isFinite(kg) || kg <= 0 || !c.materia.propio(de)) return 0;
   const obra = estadoObra(s);
@@ -321,7 +349,7 @@ function pasoObra(c: CtxLeyMateria): void {
     const obra = estadoObra(s);
     const celda = celdaObra(c, s);
     if (!obra || celda < 0) continue;
-    // Una obra registrada sin pieza (el mundo V30.1 ya tiene decenas) se retira: no hay nada que continuar ni que pagar.
+    // Una obra registrada sin pieza se retira: no hay nada que continuar ni que pagar.
     if (obraSinPieza(s, c)) { (huerfanas ??= []).push(s); continue; }
     const cargaDeUso = ABRASION_USO_J * (obra.usosPendientes ?? 0) / Math.max(1, obra.piezas.length);
     delete obra.usosPendientes;
@@ -451,11 +479,13 @@ function indiceCaminos(c: CtxLey): Map<number, Set<number>> {
   return indice;
 }
 
+/** La tesela tiene piezas sueltas anotadas como camino de este mundo. */
 export function hayEmpedradoLocal(c: CtxLey, punto: Punto): boolean {
   const celda = celdaObra(c, punto);
   return celda >= 0 && (caminosLocales.get(c.mundo)?.get(c.terreno.chunkDe(celda))?.has(celda) ?? false);
 }
 
+/** Anota la celda como empedrado local de su chunk. */
 export function registrarEmpedrado(c: CtxLey, celda: number): void {
   const chunk = c.terreno.chunkDe(celda), indice = indiceCaminos(c);
   let celdas = indice.get(chunk);
@@ -473,6 +503,7 @@ function cargarEmpedrados(c: CtxLeyMateria, chunk: number): void {
   }
 }
 
+/** Unidad mineral con área portante y dureza, que no se oxida. */
 export function esPiedraDeObra(c: CtxLeyMateria, vista: VistaLote): boolean {
   if (areaPortante(vista) <= 0 || vista.dureza <= 0) return false;
   const sustancia = c.quimica.sustancia(vista.principal);
@@ -483,6 +514,7 @@ function calidadPiedraCamino(vista: VistaLote): number {
   return areaPortante(vista) * vista.dureza / AREA_OBRA_M2;
 }
 
+/** Fracción de la tesela cubierta por piedra de obra, en [0, 1]. Cero en agua, cobijo o planta de obra. */
 export function calidadEmpedrado(c: CtxLeyMateria, tesela: Tile): number {
   const celda = celdaObra(c, tesela);
   if (celda < 0 || tesela.terrain === 'water' || tesela.terrain === 'shelter') return 0;
@@ -497,6 +529,7 @@ export function calidadEmpedrado(c: CtxLeyMateria, tesela: Tile): number {
   return Math.min(1, area);
 }
 
+/** Fractura el empedrado con el trabajo de contacto, en julios, y suelta esa materia al suelo. */
 export function desgastarEmpedrado(c: CtxLeyMateria, tesela: Tile, trabajoJ: number): void {
   const celda = celdaObra(c, tesela);
   if (!(trabajoJ > 0) || calidadEmpedrado(c, tesela) <= 0) return;
@@ -526,6 +559,7 @@ function proyectarObra(c: CtxLeyMateria, vista: WorldView): void {
   });
 }
 
+/** Ley t2: envejece las piezas, derrama lo que no cabe, capta lluvia y proyecta la obra. */
 export const leyObra: Ley = {
   id: 't2', interruptor: 'obra', sustituye: ['estructuras'],
   F0: c => {

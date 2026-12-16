@@ -1,3 +1,7 @@
+/**
+ * Archivo tecnológico sobre SQLite: definiciones, estadísticas y recibos con digesto,
+ * cadena y leyes de forma. El anfitrión posee las transacciones; este módulo no las abre.
+ */
 import * as nodeCrypto from 'node:crypto';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
@@ -13,7 +17,7 @@ const MATERIALS = ['wood', 'stone', 'water'];
 const CATALYSTS: Record<string, string[]> = { combine: ['binding'], separate: ['cutting', 'abrasion'], form: ['cutting', 'abrasion'],
   abrade: ['abrasion'], heat: ['insulation'], cool: ['storage'], compress: ['cultivation'], weave: ['binding'] };
 // `crypto.hash` (Node ≥ 21.7) es el mismo SHA-256 hexadecimal sobre el mismo UTF-8 que
-// `createHash().update().digest()`, sin crear un objeto Hash por fila (V18 ola 2: 1,4 M filas por carga).
+// `createHash().update().digest()`, sin crear un objeto Hash por fila.
 const checksum: (body: string) => string = typeof nodeCrypto.hash === 'function'
   ? body => nodeCrypto.hash('sha256', body, 'hex') : body => createHash('sha256').update(body).digest('hex');
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -23,7 +27,7 @@ const text = (value: unknown, max = 100): value is string => typeof value === 's
 const identifier = (value: unknown): value is string => text(value) && !/\s/.test(value);
 const keys = (value: unknown, required: string[], optional: string[] = []): value is Record<string, unknown> => object(value)
   && required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
-/** La misma ley que `keys` sin alocar nada por llamada (V18 ola 2, camino caliente de los recibos): toda clave
+/** La misma ley que `keys` sin alocar nada por llamada: toda clave
  * requerida es propia (enumerable o no) y toda clave propia enumerable está permitida. `for…in` recorre las
  * propias enumerables y además las heredadas enumerables, que se descartan con `Object.hasOwn`: el conjunto
  * que se examina es exactamente el de `Object.keys`. */
@@ -50,8 +54,7 @@ function serialAt(value: string, start: number): number | null {
   }
   return Number.isSafeInteger(serial) ? serial : null;
 }
-// Sprint noche-arch 2026-09-23: `serialOf` construía un `new RegExp` en cada llamada; V18 ola 2: ni RegExp ni
-// `slice`, mismo lenguaje aceptado (prefijo exacto, sin cero inicial, entero seguro).
+// Serie sin `RegExp` ni `slice`: el mismo lenguaje (prefijo exacto, sin cero inicial, entero seguro).
 const SERIAL_PREFIXES = { process: 'process-', recipe: 'recipe-', product: 'product-', transfer: 'transfer-' } as const;
 const serialOf = (value: unknown, prefix: keyof typeof SERIAL_PREFIXES): number | null => {
   if (typeof value !== 'string') return null;
@@ -64,7 +67,7 @@ function tick(value: unknown): asserts value is number { if (!integer(value)) fa
 const ids = (value: unknown, max: number, check = recipeId): value is string[] => Array.isArray(value)
   && value.length <= max && value.every(check) && new Set(value).size === value.length;
 
-/** Frozen V1 representation: do not silently reinterpret old definitions using future engine laws. */
+/** Representación V1 congelada: no reinterpretar en silencio definiciones viejas con leyes futuras del motor. */
 function assertProgram(value: unknown): asserts value is TechnologyProgram {
   if (!keys(value, ['inputs', 'steps']) || !Array.isArray(value.inputs) || value.inputs.length < 1 || value.inputs.length > 4
     || !Array.isArray(value.steps) || value.steps.length < 1 || value.steps.length > 12) fail('program');
@@ -108,8 +111,8 @@ const BASIC_RESOURCES: ReadonlySet<string> = new Set(['raw', 'residue', 'spent']
 /** `/^(raw|residue|spent):(wood|stone|water)$/`, `unclassified` o `recipe:` + un id de receta canónico. */
 const resourceId = (value: unknown): boolean => typeof value === 'string'
   && (BASIC_RESOURCES.has(value) || value.startsWith('recipe:recipe-') && serialAt(value, 14) !== null);
-/** Masa total de una lista de recursos válida, o −1 si la lista no es válida. Repeated resource lines are
- * legal (two substrates or substrate plus fuel). Cada línea tiene exactamente `resourceId` y `mass` propios;
+/** Masa total de una lista de recursos válida, o −1 si la lista no es válida. Las líneas repetidas son
+ * legales (dos sustratos, o sustrato más combustible). Cada línea tiene exactamente `resourceId` y `mass` propios;
  * los huecos de un arreglo disperso (imposibles en JSON) se rechazan en vez de saltarse. */
 function resourceMass(value: unknown): number {
   if (!Array.isArray(value) || value.length > 64) return -1;
@@ -139,9 +142,8 @@ function serialIds(value: unknown, max: number, prefix: keyof typeof SERIAL_PREF
   }
   return true;
 }
-/** Verifica la forma y las leyes locales de un recibo y devuelve su serie. Las mismas condiciones que la
- * versión anterior basada en `keys`/`every`/`Set` (sprint noche-arch 2026-09-23), en el mismo orden de
- * mensajes, sin alocar nada por recibo (V18 ola 2: 1,4 M recibos por carga). Sólo es más estricta en
+/** Verifica la forma y las leyes locales de un recibo y devuelve su serie. Las mismas condiciones que
+ * `keys`/`every`/`Set`, en el mismo orden de mensajes, sin alocar nada por recibo. Sólo es más estricta en
  * objetos que JSON no puede producir: claves de balance no enumerables, huecos de arreglos dispersos,
  * `kind` no cadena convertible con `String`, y `nestedExecutionIds` heredado en vez de propio. */
 function executionSerial(value: unknown): number {
@@ -190,16 +192,22 @@ function decode(row: { body: string; digest: string }): unknown {
   try { return JSON.parse(row.body); } catch { return fail('JSON'); }
 }
 const monotone = (a: TechnologyStats, b: TechnologyStats) => a.uses <= b.uses && a.utility <= b.utility && a.manufactured <= b.manufactured;
+/** Totales del catálogo más el mapa de bits de funciones ya vistas. */
 export type TechnologyDefinitionSummary = TechnologyCatalogueTotals & { functions: number[] };
 /** Un recibo leído y verificado junto con el digesto de su fila: el anfitrión encadena esos digestos. */
 export interface TechnologyExecutionRecord { execution: TechnologyExecution; digest: string; }
+/** Tipos de recibo que el archivo acepta, en el orden del sello canónico. */
 export const TECHNOLOGY_EXECUTION_KINDS = ['research', 'craft', 'use', 'recycle', 'estate', 'transfer', 'water'] as const;
+/** Conteos por tipo de recibo. */
 export type TechnologyExecutionCounts = Record<TechnologyExecution['kind'], number>;
+/** Conteos en cero para cada tipo de recibo. */
 export const emptyTechnologyExecutionCounts = (): TechnologyExecutionCounts => ({
   research: 0, craft: 0, use: 0, recycle: 0, estate: 0, transfer: 0, water: 0,
 });
+/** JSON estable de los conteos, en el orden de `TECHNOLOGY_EXECUTION_KINDS`. */
 export const canonicalTechnologyExecutionCounts = (counts: TechnologyExecutionCounts): string =>
   JSON.stringify(Object.fromEntries(TECHNOLOGY_EXECUTION_KINDS.map(kind => [kind, counts[kind]])));
+/** Entrada del sello de poda: frontera, tick, digesto, cantidad y conteos por tipo. */
 export interface TechnologyPruneSealInput {
   startsAfter: number; through: number; tick: number; digest: string; count: number; byKind: TechnologyExecutionCounts;
 }
@@ -211,15 +219,16 @@ export const technologyPruneSeal = (value: TechnologyPruneSealInput): string => 
 /** Lo que devuelve podar un prefijo: el pliegue de la cadena a través de lo borrado, su último tick y sus tipos. */
 export interface TechnologyPruneResult { digest: string; count: number; tick: number; byKind: TechnologyExecutionCounts; }
 /**
- * Lo que el archivo necesita saber del anfitrión (sprint noche-arch 2026-09-23). El anfitrión puede podar un
+ * Lo que el archivo necesita saber del anfitrión. El anfitrión puede podar un
  * prefijo de recibos ya verificado (retención por ventana) y guarda esa frontera en sus propios metadatos;
  * el archivo la consulta cada vez que la necesita —nunca la recuerda— para aceptar una ejecución anidada
  * ausente sólo si su serie quedó en el prefijo podado, igual que hoy acepta las anteriores al origen. Sin
  * anfitrión (archivo suelto) no hay poda y la ley es la de siempre.
  */
 export interface TechnologyArchiveHost { prunedThrough(): number | null; }
-/** Cadena V2: cada fila autentica tanto el cuerpo como el tick que ordena y limita los intervalos. */
+/** Cabeza vacía de la cadena V2: cada fila autentica el cuerpo y el tick que ordena y limita los intervalos. */
 export const TECHNOLOGY_CHAIN_EMPTY = '0'.repeat(64);
+/** Paso V2: digesto anterior, digesto de la fila y el tick que la ordena. */
 export const technologyChainStep = (previous: string, digest: string, atTick: number): string =>
   checksum(`${previous}\n${digest}\n${atTick}`);
 /** Sólo para verificar y actualizar una cabeza V1 no podada; nunca se escribe de nuevo. */
@@ -240,8 +249,8 @@ const sameDatabase = (a: ArchiveStamp, b: ArchiveStamp) => a.dataVersion === b.d
 const sameStamp = (a: ArchiveStamp, b: ArchiveStamp) => sameDatabase(a, b) && a.totalChanges === b.totalChanges && a.transaction === b.transaction;
 const copySummary = (value: TechnologyDefinitionSummary): TechnologyDefinitionSummary => ({ ...value, functions: [...value.functions] });
 
-/** Índice compacto en memoria de definiciones ya verificadas durante un barrido completo desde el origen
- * (A2, plan de estabilidad): evita re-leer y re-decodificar (SHA-256 + JSON.parse) cada padre en
+/** Índice compacto en memoria de definiciones ya verificadas durante un barrido completo desde el origen:
+ * evita re-leer y re-decodificar (SHA-256 + JSON.parse) cada padre en
  * `definitionParents` y cada definición al recorrer `technology_stats`. Usa arreglos tipados indexados por
  * serie 1..N (16 B/receta, sin presión GC, enteros seguros exactos hasta MAX_SAFE_INTEGER) y se libera al
  * terminar el barrido. */
@@ -271,11 +280,11 @@ class VerifiedDefinitionIndex {
   }
 }
 
-/** Persistence primitives only. The host owns transactions, pending queues, checkpoints,
- * cache eviction and causal analysis. Definition IDs form a contiguous allocation prefix.
- * Execution serials may have historical gaps; their completeness must be checked against
- * the host's opening checkpoint, never inferred from definition coverage.
- * No constructor/read operation changes SQLite. */
+/** Solo primitivas de persistencia. El anfitrión posee transacciones, colas pendientes, puntos de control,
+ * desalojo de caché y el análisis causal. Los ids de definición forman un prefijo de asignación contiguo.
+ * Las series de recibos pueden tener huecos históricos; su completitud se comprueba contra el punto de
+ * control de apertura del anfitrión, nunca se infiere de la cobertura de definiciones.
+ * Ni el constructor ni una lectura modifican SQLite. */
 export class TechnologyArchive {
   private verifiedStamp: ArchiveStamp | null = null;
   private definitionProof: DefinitionProof | null = null;
@@ -283,10 +292,10 @@ export class TechnologyArchive {
   private compactedStatsThrough: number | null = null;
   private hostTransaction = false;
   private readDepth = 0;
-  /** A fixed set of SQL programs, never cached rows or validation results. Each get
-   * still reads the current SQLite snapshot and every stamp check remains in place.
-   * Streaming statements stay separate: a nested read must not reset an iterator.
-   * Also holds non-streaming writes run to completion (`putExecution`'s INSERT). */
+  /** Conjunto fijo de programas SQL, nunca filas cacheadas ni resultados de validación. Cada lectura
+   * sigue viendo la instantánea SQLite vigente y cada comprobación de sello permanece.
+   * Las sentencias que iteran se quedan aparte: una lectura anidada no debe reiniciar un iterador.
+   * También guarda escrituras que corren hasta el final (el INSERT de `putExecution`). */
   private readonly readStatements = new Map<string, StatementSync>();
   constructor(private readonly db: DatabaseSync, private readonly host: TechnologyArchiveHost | null = null) {}
 
@@ -309,17 +318,16 @@ export class TechnologyArchive {
     this.verifiedStamp = null; this.definitionProof = null; this.summaryProof = null;
     this.referenceMemo = null; this.compactedStatsThrough = null; this.proofGeneration++;
   }
+  /** Olvida pruebas, transacción anfitriona y sello de época. */
   invalidateVerification(): void { this.clearProofs(); this.hostTransaction = false; this.epochMemo = null; }
-  /** Sello de la base para la memoria de lecturas del anfitrión (Store, sprint noche-perf 2026-09-22):
-   * el mismo `stamp()` que invalida las pruebas de este archivo, serializado; `null` dentro de una
-   * transacción, donde el anfitrión no debe recordar nada. Cualquier escritura propia (total_changes),
-   * ajena (data_version) o de esquema cambia el sello. */
+  /** Sello de la base para la memoria de lecturas del anfitrión: el mismo `stamp()` que invalida las
+   * pruebas de este archivo, serializado; `null` dentro de una transacción, donde el anfitrión no debe
+   * recordar nada. Cualquier escritura propia (`total_changes`), ajena (`data_version`) o de esquema cambia el sello. */
   readEpoch(): string | null {
-    // Sprint noche-perf2 2026-09-22: con ~230 habitantes se piden ~900 sellos por paso y cada uno eran
-    // cuatro sentencias (5,8 µs). Ahora cada llamada lee sólo `data_version` (escrituras ajenas) y
-    // `total_changes()` (escrituras propias), 2,5 µs, y relee los dos esquemas cuando cualquiera de los
-    // dos cambia. Lo único que cambia un esquema sin mover ninguno de los dos es DDL propio fuera de una
-    // transacción: después de construir el Store sólo lo hace `installSchema`, que olvida el sello.
+    // Cada llamada lee sólo `data_version` (escrituras ajenas) y `total_changes()` (escrituras propias),
+    // y relee los dos esquemas cuando cualquiera de los dos cambia. Lo único que cambia un esquema sin
+    // mover ninguno de los dos es DDL propio fuera de una transacción: después de construir el Store
+    // sólo lo hace `installSchema`, que olvida el sello.
     if (this.db.isTransaction) return null;
     const dataVersion = (this.readStatement('PRAGMA main.data_version').get() as { data_version: number }).data_version;
     const totalChanges = (this.readStatement('SELECT total_changes() AS n').get() as { n: number }).n;
@@ -362,9 +370,9 @@ export class TechnologyArchive {
     finally { this.readDepth--; if (!this.retainProofs()) this.clearProofs(); }
   }
 
-  /** The synchronous Store owns this transaction until acknowledgeHostCommit or invalidation.
-   * Generic callers retain no proofs computed inside raw transactions: rollback+begin cannot
-   * be distinguished using SQLite's cumulative change counters alone.
+  /** El Store síncrono posee esta transacción hasta `acknowledgeHostCommit` o una invalidación.
+   * Quien llama en crudo no conserva pruebas calculadas dentro de la transacción: un rollback seguido
+   * de begin no se distingue solo con los contadores acumulados de cambios de SQLite.
    */
   beginHostTransaction(): void {
     this.transaction();
@@ -373,7 +381,7 @@ export class TechnologyArchive {
     if (!prior || prior.transaction || !sameDatabase(prior, current) || prior.totalChanges !== current.totalChanges) this.clearProofs();
     this.hostTransaction = true; this.verifiedStamp = current;
   }
-  /** callback is trusted, synchronous SQL on non-technology tables; no transaction boundaries. */
+  /** `callback` es SQL síncrono de confianza sobre tablas que no son del archivo; sin fronteras de transacción. */
   observeHostWrites<T>(callback: () => T): T {
     this.transaction();
     const before = this.synchronize(), triggers = this.hasTriggers();
@@ -387,7 +395,7 @@ export class TechnologyArchive {
       return result;
     } catch (error) { this.invalidateVerification(); throw error; }
   }
-  /** Cache optimization only. A durable COMMIT must never be reported as failed by this hook. */
+  /** Solo optimiza la caché de pruebas. Un COMMIT durable nunca debe informarse como fallido desde este gancho. */
   acknowledgeHostCommit(): void {
     try {
       const current = this.stamp(), prior = this.verifiedStamp;
@@ -405,6 +413,7 @@ export class TechnologyArchive {
     this.verifiedStamp = after;
   }
 
+  /** Crea tablas e índices del archivo dentro de la transacción anfitriona y comprueba el esquema. */
   installSchema(): void {
     this.transaction(); this.epochMemo = null;
     this.db.exec(`CREATE TABLE IF NOT EXISTS technology_definitions (
@@ -422,6 +431,7 @@ export class TechnologyArchive {
     this.assertSchema();
   }
 
+  /** Verdadero si existen `technology_definitions_order` y `technology_stats_tick`. */
   hasPerformanceIndexes(): boolean {
     const row = this.db.prepare(
       "SELECT COUNT(*) AS n FROM main.sqlite_schema WHERE type='index' AND name IN ('technology_definitions_order','technology_stats_tick')"
@@ -429,7 +439,7 @@ export class TechnologyArchive {
     return row.n === 2;
   }
 
-  /** Crea los índices no únicos de rendimiento (A1/A2) en bases existentes schemaVersion >= 4 abiertas en modo
+  /** Crea los índices no únicos de rendimiento en bases existentes schemaVersion >= 4 abiertas en modo
    * escritura. Requiere transacción anfitriona; nunca se invoca en conexiones readOnly. */
   ensurePerformanceIndexes(): void {
     this.transaction();
@@ -462,6 +472,7 @@ export class TechnologyArchive {
     }
   }
 
+  /** Origen durable de la historia (`technology_origin`), o `null` si todavía no se fijó. */
   getHistoryOrigin(): TechnologyHistoryOrigin | null {
     const rows = this.readStatement('SELECT id,body,digest FROM technology_origin LIMIT 2').all() as { id: number; body: string; digest: string }[];
     if (!rows.length) return null;
@@ -471,8 +482,8 @@ export class TechnologyArchive {
     return { version: 1, startsAfter: value.startsAfter };
   }
 
-  /** Establish the boundary before archiving anything. It cannot be advanced or
-   * rewound in a live archive; a recovery copy is a separate explicit host operation. */
+  /** Fija la frontera antes de archivar nada. En un archivo vivo no se adelanta ni se rebobina;
+   * recuperar una copia es otra operación explícita del anfitrión. */
   initializeHistory(startsAfter: number): void {
     this.transaction(); tick(startsAfter);
     const before = this.synchronize();
@@ -516,8 +527,8 @@ export class TechnologyArchive {
   }
   private definitionFunction(value: TechnologyDefinition, functions: readonly number[]): number {
     const code = technologyFunctionCode(value.capacities), seen = !!(functions[code >>> 5]! & (1 << (code & 31)));
-    // Program signatures are independently unique. The frozen 'function' tag may
-    // describe an actual first occurrence, but cannot invent a second one.
+    // Las firmas de programa son únicas por su cuenta. La etiqueta congelada 'function' puede
+    // describir una primera aparición real, pero no puede inventar una segunda.
     const reportsFunctionNovelty = value.novelty === 'both' || value.novelty === 'function';
     if (reportsFunctionNovelty !== !seen) fail('definition novelty');
     return code;
@@ -526,21 +537,21 @@ export class TechnologyArchive {
     verifiedDefs?: VerifiedDefinitionIndex): DefinitionProof {
     if (!opening) {
       this.assertSchema();
-      // SQLite INTEGER affinity is not a STRICT-table guarantee. An undatable row cannot
-      // silently disappear behind the as-of predicate, even when its JSON has a valid digest.
+      // La afinidad INTEGER de SQLite no es la garantía de una tabla STRICT. Una fila sin fecha
+      // no puede desaparecer en silencio tras el predicado «a fecha de», aunque su JSON tenga digesto válido.
       if (this.db.prepare("SELECT 1 FROM technology_definitions WHERE typeof(tick)<>'integer' OR tick<0 OR tick>? LIMIT 1").get(MAX_TICK)) fail('definition tick');
     }
-    // An opening proof belongs to the unchanged database stamp checked by read/synchronize.
-    // Its schema, every stored tick's type, and earlier edges are already verified. Copy its
-    // bounded bitmap so a rejected extension cannot certify a partially inspected suffix.
+    // Una prueba de apertura pertenece al sello de base sin cambios que comprueban read/synchronize.
+    // Su esquema, el tipo de cada tick guardado y las aristas anteriores ya están verificados. Se copia
+    // su mapa de bits acotado para que una extensión rechazada no certifique un sufijo inspeccionado a medias.
     const proof: DefinitionProof = opening ? { ...opening, throughTick: asOfTick, functions: [...opening.functions] }
       : { throughTick: asOfTick, recipes: 0, maxGeneration: 0, lastTick: -1,
         functionalDiversity: 0, functions: Array<number>(TECHNOLOGY_FUNCTION_WORDS).fill(0) };
     const verified = opening ? undefined : (verifiedDefs ?? new VerifiedDefinitionIndex());
-    // Canonical IDs sort numerically without retaining any ancestor stack.
-    // `+tick<=?` prevents SQLite from choosing `technology_definitions_tick` + `TEMP B-TREE`
-    // when `technology_definitions_order` is present, while still falling back safely on old
-    // read-only databases without that index.
+    // Los ids canónicos se ordenan en número sin retener una pila de ancestros.
+    // `+tick<=?` impide que SQLite elija `technology_definitions_tick` + `TEMP B-TREE`
+    // cuando existe `technology_definitions_order`, y sigue cayendo bien en bases viejas
+    // de solo lectura que no tienen ese índice.
     const rows = opening
       ? this.db.prepare('SELECT id,tick,signature,body,digest FROM technology_definitions WHERE tick>? AND tick<=? ORDER BY length(id),id').iterate(opening.throughTick, asOfTick)
       : this.db.prepare('SELECT id,tick,signature,body,digest FROM technology_definitions WHERE +tick<=? ORDER BY length(id),id').iterate(asOfTick);
@@ -568,6 +579,7 @@ export class TechnologyArchive {
     }
     return this.scanDefinitions(asOfTick, undefined, proof ?? undefined);
   }
+  /** Definición vigente a `asOfTick`, verificada contra el prefijo contiguo de recetas. */
   getDefinition(id: string, asOfTick = MAX_TICK): TechnologyDefinition | null {
     if (!recipeId(id)) fail('definition lookup'); tick(asOfTick);
     return this.read(() => {
@@ -577,6 +589,7 @@ export class TechnologyArchive {
       return value;
     });
   }
+  /** Definición por firma de programa, o `null` si no existe a esa fecha. */
   findDefinitionBySignature(value: string, asOfTick = MAX_TICK): TechnologyDefinition | null {
     if (!text(value, 16000)) fail('signature lookup'); tick(asOfTick);
     return this.read(() => {
@@ -585,6 +598,7 @@ export class TechnologyArchive {
       return this.getDefinition(row.id, asOfTick);
     });
   }
+  /** Archiva una definición inmutable; un cuerpo distinto para el mismo id es conflicto. */
   putDefinition(value: TechnologyDefinition): void {
     this.transaction(); assertDefinition(value);
     const before = this.synchronize(); this.definitionParents(value);
@@ -600,7 +614,7 @@ export class TechnologyArchive {
       proof.functions[word] = (proof.functions[word]! | (1 << (code & 31))) >>> 0;
       proof.recipes++; proof.lastTick = value.tick; proof.maxGeneration = Math.max(proof.maxGeneration, value.generation);
       proof.functionalDiversity = technologyFunctionCount(proof.functions); this.definitionProof = proof;
-      // A new definition has no statistics until its matching putStats; no complete summary exists yet.
+      // Una definición nueva no tiene estadísticas hasta su `putStats`; todavía no hay un resumen completo.
       this.summaryProof = null;
     });
   }
@@ -624,6 +638,7 @@ export class TechnologyArchive {
     const after = this.readStatement('SELECT recipeId,tick,body,digest FROM technology_stats WHERE recipeId=? AND tick>? AND tick<=? ORDER BY tick LIMIT 1').get(row.recipeId, row.tick, asOfTick) as StatsRow | undefined;
     if (before && !monotone(this.stats(before), value) || after && !monotone(value, this.stats(after))) fail('statistics regression');
   }
+  /** Última estadística de la receta con tick ≤ `asOfTick`, monótona respecto de sus vecinas. */
   getStats(recipe: string, asOfTick = MAX_TICK): TechnologyStatsRecord | null {
     if (!recipeId(recipe)) fail('statistics lookup'); tick(asOfTick);
     return this.read(() => {
@@ -635,8 +650,8 @@ export class TechnologyArchive {
     });
   }
 
-  /** Exact counters/bitmap, finite utility, and only the latest validated statistic per definition.
-   * inspect always streams every definition, even when a prior summary is reusable.
+  /** Contadores y mapa de bits exactos, utilidad finita, y solo la última estadística validada por definición.
+   * `inspect` recorre siempre cada definición, aunque un resumen previo sea reutilizable.
    */
   summarizeDefinitions(asOfTick: number, inspect?: (definition: TechnologyDefinition) => void): TechnologyDefinitionSummary {
     tick(asOfTick); if (inspect !== undefined && typeof inspect !== 'function') fail('definition inspector');
@@ -674,6 +689,7 @@ export class TechnologyArchive {
       return copySummary(result);
     });
   }
+  /** Inserta una estadística inmutable; rechaza regresión y una definición que no exista a ese tick. */
   putStats(recipe: string, atTick: number, value: TechnologyStats): void {
     this.transaction(); if (!recipeId(recipe)) fail('statistics identity'); tick(atTick); assertStats(value);
     const token = this.synchronize();
@@ -700,7 +716,7 @@ export class TechnologyArchive {
   }
 
   /**
-   * Compactación incremental de `technology_stats` (A1, plan de estabilidad): dentro de una transacción
+   * Compactación incremental de `technology_stats`: dentro de una transacción
    * anfitriona borra como mucho `maxRows` filas estrictamente superadas cuya receta ya tiene otra fila más
    * reciente `<= beforeTick`. Conserva SIEMPRE la última fila `<= beforeTick` de cada receta y todas las
    * filas con `tick > beforeTick`, y valida checksum, forma, referencia a definición y monotonicidad antes
@@ -801,23 +817,17 @@ export class TechnologyArchive {
     return execution;
   }
   /**
-   * Referencias verificadas durante una transacción anfitriona (sprint noche-perf2 2026-09-22). Cada
-   * guardado archiva cientos de ejecuciones y cada una volvía a leer, decodificar y verificar —con dos
-   * sellos de cuatro sentencias— las mismas definiciones que referencia: 3–5 ms por paso amortizados
-   * con ~230 habitantes. Una definición archivada es inmutable (`putDefinition` rechaza cualquier otro
-   * cuerpo; sólo `truncateAfter`, de recuperación, borra filas y limpia las pruebas), así que dentro de
-   * la transacción anfitriona —donde toda escritura pasa por las mutaciones propias o por
-   * `observeHostWrites`, que mantienen el sello verificado— la respuesta de `getDefinition(id, t)` para
-   * un id ya verificado es siempre la misma: la definición si su tick ≤ t y si no `null`. La primera
-   * lectura de cada id sigue siendo la completa, con sellos y verificación. Nada de esto entra en el mundo
-   * ni en disco.
+   * Referencias verificadas durante una transacción anfitriona. Una definición archivada es inmutable
+   * (`putDefinition` rechaza cualquier otro cuerpo; sólo `truncateAfter`, de recuperación, borra filas y
+   * limpia las pruebas), así que dentro de la transacción —donde toda escritura pasa por las mutaciones
+   * propias o por `observeHostWrites`, que mantienen el sello verificado— `getDefinition(id, t)` para un
+   * id ya verificado no cambia: la definición si su tick ≤ t, si no `null`. La primera lectura de cada id
+   * sigue siendo la completa, con sellos y verificación. Nada de esto entra en el mundo ni en disco.
    *
-   * V18 ola 2: la memoria iba atada al OBJETO de prueba de definiciones, y cada extensión de esa prueba
-   * (una definición referenciada por primera vez con un tick posterior) la tiraba entera aunque el sello
-   * no hubiera cambiado; con 1 841 definiciones la carga la reconstruía cientos de veces. Ahora va atada a
-   * la generación de pruebas: `clearProofs` —sello inesperado o ajeno, escritura no contabilizada, disparadores,
-   * error, `truncateAfter`, fin o invalidación de la transacción— la incrementa y la memoria deja de valer.
-   * Extender la prueba sobre el mismo sello no retira nada verificado: las filas ya leídas no cambian.
+   * La memoria va atada a la generación de pruebas, no al objeto de la prueba: `clearProofs` —sello
+   * inesperado o ajeno, escritura no contabilizada, disparadores, error, `truncateAfter`, fin o
+   * invalidación de la transacción— la incrementa y la memoria deja de valer. Extender la prueba sobre
+   * el mismo sello no retira nada verificado: las filas ya leídas no cambian.
    */
   private proofGeneration = 0;
   private referenceMemo: ReferenceMemo | null = null;
@@ -843,9 +853,9 @@ export class TechnologyArchive {
     const pruned = this.host?.prunedThrough() ?? null;
     return pruned === null ? origin.startsAfter : Math.max(origin.startsAfter, pruned);
   }
-  /** `origin`/`unverifiable` se leen una vez por página y no por fila (296 793 lecturas del origen, 6,1 s
-   * en la carga del mundo público); `page` son los recibos ya decodificados y verificados de esa misma
-   * página: una anidada comparte tick con su padre y casi siempre va justo antes, así que no se relee. */
+  /** `origin` y `unverifiable` se leen una vez por página y no por fila. `page` son los recibos ya
+   * decodificados y verificados de esa misma página: una anidada comparte tick con su padre y casi
+   * siempre va justo antes, así que no se relee. */
   private executionReferences(value: TechnologyExecution, origin = this.getHistoryOrigin(),
     unverifiable = this.unverifiableThrough(origin), page?: ReadonlyMap<string, TechnologyExecution>): void {
     // Cada id distinto se comprueba una vez y en el mismo orden de primera visita que el antiguo
@@ -871,9 +881,9 @@ export class TechnologyArchive {
       if (!child) {
         const row = this.executionRow(id);
         if (!row) {
-          // Preserve the original reference, without manufacturing a receipt or
-          // certifying its causal meaning outside the explicitly archived interval
-          // (before the origin, or inside a verified prefix the host pruned).
+          // Conserva la referencia original, sin fabricar un recibo ni
+          // certificar su sentido causal fuera del intervalo archivado de forma explícita
+          // (antes del origen, o dentro de un prefijo verificado que el anfitrión podó).
           if (unverifiable !== null && serialOf(id, 'process')! <= unverifiable) continue;
           fail('missing nested execution');
         }
@@ -911,6 +921,7 @@ export class TechnologyArchive {
     const after = this.readStatement(EXECUTION_AFTER).get(row.serial, asOfTick) as ExecutionRow | undefined;
     if (before && this.execution(before).tick > row.tick || after && this.execution(after).tick < row.tick) fail('execution chronology');
   }
+  /** Recibo verificado (forma, cronología y referencias), o `null` si no está a esa fecha. */
   getExecution(id: string, asOfTick = MAX_TICK): TechnologyExecution | null {
     if (serialOf(id, 'process') === null) fail('execution lookup'); tick(asOfTick);
     const row = this.executionRow(id); if (!row) return null;
@@ -918,12 +929,12 @@ export class TechnologyArchive {
     const value = this.execution(row); this.executionTimeline(row, asOfTick); this.executionReferences(value);
     return value;
   }
+  /** Página de recibos verificados, sin los digestos de fila. */
   listExecutions(query: TechnologyExecutionQuery = {}): TechnologyExecution[] {
     return this.listExecutionRecords(query).map(record => record.execution);
   }
   /**
-   * Una página verificada con el digesto de cada fila. Mismas leyes que `getExecution` fila a fila, con el
-   * coste por fila recortado (sprint noche-arch 2026-09-23: 3,11 decodificaciones por fila en la carga):
+   * Una página verificada con el digesto de cada fila. Mismas leyes que `getExecution` fila a fila:
    * - Cronología: `executionTimeline` compara cada fila con su vecina anterior y posterior entre las filas
    *   con `tick <= asOfTick`, en orden de serie. Dentro de la página esas vecinas SON la fila de al lado,
    *   ya decodificada y verificada; sólo la primera y la última piden su vecina de fuera (2 por página).
@@ -932,7 +943,7 @@ export class TechnologyArchive {
    */
   listExecutionRecords({ afterSerial = 0, asOfTick = MAX_TICK, limit = 256 }: TechnologyExecutionQuery = {}): TechnologyExecutionRecord[] {
     tick(afterSerial); tick(asOfTick); if (!integer(limit) || limit < 1 || limit > 10000) fail('execution page limit');
-    // V18 ola 2: toda la página es UNA lectura verificada. `read` sincroniza el sello al empezar (cualquier
+    // Toda la página es UNA lectura verificada. `read` sincroniza el sello al empezar (cualquier
     // escritura propia, ajena o de esquema desde la llamada anterior borra las pruebas y la memoria de
     // referencias, también dentro de la transacción anfitriona) y exige el mismo sello al terminar; las
     // lecturas de definiciones anidadas ya no sellan dos veces cada una.
@@ -976,7 +987,7 @@ export class TechnologyArchive {
     return digest;
   }
   /**
-   * Retención (sprint noche-arch 2026-09-23): borra los recibos de serie `(afterSerial, throughSerial]`,
+   * Retención: borra los recibos de serie `(afterSerial, throughSerial]`,
    * que el anfitrión ya verificó y que nada del mundo lee, y devuelve el pliegue de la cadena de digestos a
    * través de ellos desde `digest`. Antes de borrar comprueba que el tramo está completo (series
    * consecutivas), en orden cronológico y que cada cuerpo sigue siendo el de su digesto: lo que se descarta
@@ -1005,7 +1016,7 @@ export class TechnologyArchive {
     return { digest, count, tick: lastTick, byKind };
   }
 
-  /** Recovery of a caller-owned copy. Validate retained references before deleting any future row. */
+  /** Recuperación de una copia que posee quien llama. Valida las referencias que se quedan antes de borrar cualquier fila futura. */
   truncateAfter(atTick: number): void {
     this.transaction(); tick(atTick);
     this.synchronize();

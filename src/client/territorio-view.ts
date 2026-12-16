@@ -1,5 +1,5 @@
 /**
- * M10: territorio que crece. Regiones exploradas (todas las que alguien descubrió), activas (las que el
+ * Territorio que crece. Regiones exploradas (todas las que alguien descubrió), activas (las que el
  * servidor simula ahora, cerca de los habitantes) y asentamientos; sus curvas desde `stats.history`; y
  * las medidas de agua y comida que ya viajaban en `stats` con el paso en que se midieron (`statsTick`).
  */

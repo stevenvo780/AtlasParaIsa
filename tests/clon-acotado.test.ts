@@ -1,3 +1,4 @@
+/** Clon acotado del mundo: reactivar un chunk dormido compartido no muta el confirmado ni su archivo, y el borrador conserva el compartir de objetos del clon estructural. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cloneWorld, createWorld, stepWorld, type World } from '../src/world/index.js';

@@ -1,3 +1,4 @@
+/** Decisión preregistrada de C8 y linaje: conjunción de criterios, precedencia entre brazos, contraste, identidad de controles y semillas fuera de muestra. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';

@@ -1,3 +1,4 @@
+/** Cadena cultural: el intermedio pagado se aprende y fabrica antes del procedimiento final, con sustrato local, y solo el paso autónomo ejecuta el trabajo. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

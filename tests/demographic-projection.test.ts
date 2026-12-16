@@ -1,3 +1,4 @@
+/** Proyección demográfica: la etapa de vida sale de los umbrales heredados sin mutar el mundo, y el censo cubre a toda la población con independencia de la cámara. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, projectWorld } from '../src/world/index.js';

@@ -1,3 +1,4 @@
+/** S2: una receta perdida se redescubre por equivalencia funcional (perfil del producto), no por bytes idénticos. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { escalon } from '../src/shared/interruptores.js';
@@ -11,8 +12,6 @@ import { celdaPropia, iniciarProceso } from '../src/world/materia/proceso.js';
 import { sustanciasDe } from '../src/world/materia/ley-mundo.js';
 import { type Person } from '../src/world/mundo/tipos.js';
 import { craftTechnology, mantenerTecnica, researchTechnology, tecnicaDe } from '../src/world/technology.js';
-
-// S2: una receta perdida se redescubre por equivalencia funcional (perfil del producto), no por bytes idénticos.
 
 const forma = { largo: 0.2, ancho: 0.05, grueso: 0.01, hueco: 0, filo: 0.8 };
 const otraForma = { largo: 0.01, ancho: 0.01, grueso: 0.01, hueco: 0.9, filo: 0 };

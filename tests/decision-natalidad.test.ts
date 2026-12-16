@@ -1,3 +1,4 @@
+/** Decisión preregistrada de natalidad local: validez del panel, adopción, precedencia, mecanismo pareado y confirmación fuera de muestra en la misma semilla. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';

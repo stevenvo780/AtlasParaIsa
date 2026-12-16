@@ -1,3 +1,4 @@
+/** Diario de crónica en el almacén: un paso certifica el estallido entero, un commit fallido no pierde colas y un prefijo alterado no se reconoce. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';

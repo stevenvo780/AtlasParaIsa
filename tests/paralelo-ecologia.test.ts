@@ -1,3 +1,4 @@
+/** Núcleo ecológico en paralelo: hilos y SoA reproducen el oráculo de objetos en bytes FP64, y un fallo de worker conserva el frente para reintentar. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Feature, Tile } from '../src/shared/types.js';

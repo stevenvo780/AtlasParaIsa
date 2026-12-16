@@ -1,7 +1,6 @@
 /**
- * Carril w, funciones puras: el freno de nutrientes, la luz de una ventana, la calibración de las constantes nuevas, el
- * sorteo del tiempo y lo que las funciones heredadas del ecosistema hacen con y sin el puente material. No levanta
- * ningún mundo ni da pasos.
+ * Carril w en funciones puras: freno de Liebig, luz de una ventana, calibración de agua y nutrientes, sorteo del tiempo
+ * y puente material de las funciones heredadas del ecosistema. No levanta ningún mundo ni da pasos.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';

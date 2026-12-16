@@ -1,3 +1,4 @@
+/** Ficha a demanda: posición fuera de cámara, familia de vivos y difuntos, y procedencia de los procedimientos, sin cambiar el digesto. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, projectWorld, personDetail } from '../src/world/index.js';

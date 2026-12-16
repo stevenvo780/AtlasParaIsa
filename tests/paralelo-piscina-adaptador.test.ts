@@ -1,3 +1,4 @@
+/** Adaptador de la piscina estática: el bootstrap es sintaxis Node, cuatro workers dan FP64 idéntico por cola, y un throw espera a los handlers async. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

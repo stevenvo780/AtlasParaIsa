@@ -1,13 +1,11 @@
 /**
- * M5: la crónica con memoria. Cada estado trae solo los últimos 40 episodios (unos pocos segundos de
- * mundo, dominados por inventos y adaptaciones). Este módulo puro los acumula sin duplicados mientras
- * el navegador está conectado, los clasifica por tipo con el `kind` y prefijos estables del texto que
- * escribe la ley (fijados por prueba), y resume lo que cambió desde la última visita con contadores
- * del estado real. Nada se inventa: lo que este navegador no vio, se dice que no lo vio.
+ * Crónica con memoria de esta visita. Cada estado trae solo los últimos 40 episodios; este módulo puro los acumula sin duplicados, los clasifica por `kind` y por prefijos estables del texto de la ley (fijados por prueba), y resume el cambio desde la última visita con contadores reales.
+ * Nada se inventa: lo que este navegador no vio, se dice que no lo vio.
  */
 import type { ChronicleEvent, WorldView } from '../shared/types.js';
 import { number } from './ui-catalog.js';
 
+/** Grupo con el que se filtra la crónica. */
 export type GrupoCronica = 'hitos' | 'convivencia' | 'tecnica' | 'paisaje' | 'otros';
 export const GRUPOS: { id: GrupoCronica | 'todo'; nombre: string }[] = [
   { id: 'todo', nombre: 'Todo' }, { id: 'hitos', nombre: 'Hitos' }, { id: 'convivencia', nombre: 'Convivencia' },
@@ -48,6 +46,7 @@ export function clasificar(event: Pick<ChronicleEvent, 'kind' | 'text'>): { grup
   }
 }
 
+/** El episodio cae en el grupo de hitos. */
 export const esHito = (event: Pick<ChronicleEvent, 'kind' | 'text'>): boolean => clasificar(event).grupo === 'hitos';
 
 /** «Día 3 · paso 5.496», con el mismo día que `projectWorld` (2400 pasos por día). */
@@ -85,12 +84,14 @@ export class CronicaBuffer {
   }
 }
 
+/** Episodios del grupo pedido, o todos si el grupo es `todo`. */
 export function filtrar(events: readonly ChronicleEvent[], grupo: GrupoCronica | 'todo'): ChronicleEvent[] {
   return grupo === 'todo' ? [...events] : events.filter(event => clasificar(event).grupo === grupo);
 }
 
 /** Contadores del estado real que permiten decir qué cambió entre dos visitas. */
 export interface ContadoresVisita { tick: number; births: number; deaths: number; conflicts: number; regions: number; recipes: number }
+/** Contadores del estado, o `null` si falta un dato necesario para comparar dos visitas. */
 export function contadoresDe(view: WorldView): ContadoresVisita | null {
   // `totals` crea cada clave al primer suceso (statistics.ts `count`): una clave ausente con `totals` presente es cero.
   const births = view.stats ? view.stats.totals.births ?? 0 : undefined, deaths = view.demography?.deaths, conflicts = view.stats?.totals.conflicts ?? 0;

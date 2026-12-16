@@ -1,14 +1,12 @@
 /**
- * Una carta para Isa — mapa de calor de recursos (FR-010, US3 escenario 3).
- *
- * Módulo puro: sin DOM global, sin estado. `dibujarCalor` recibe la subselección
- * de teselas visibles que ya calculó el renderizador (mismo criterio que
- * `landscape.ts`) y pinta un rectángulo por tesela con `ctx.fillRect`. El
- * orquestador de T024 cablea la tecla `H`, el `view` real (cámara) y la leyenda.
+ * Mapa de calor de recursos. Módulo puro, sin DOM ni estado: pinta un rectángulo por tesela
+ * ya visible (el llamador filtra, con el mismo criterio que el paisaje) y estira la leyenda
+ * sobre el rango de valores realmente recibido.
  */
 import type { Tile } from '../shared/types.js';
 
 export const capasDeCalor = ['comida', 'vegetacion', 'agua', 'fertilidad', 'madera', 'caminos'] as const;
+/** Capa de recurso que el mapa de calor puede pintar. */
 export type Capa = typeof capasDeCalor[number];
 
 // Cota máxima de `tile.wood` fijada por el contrato del mundo (validation.ts:
@@ -24,7 +22,7 @@ export function valorCrudo(tile: Tile, capa: Capa): number {
     case 'agua': return tile.drinkingWater ?? 0;
     case 'fertilidad': return tile.fertility ?? 0;
     case 'madera': return tile.wood ?? 0;
-    // V20: red de caminos emergente; el empedrado pesa más que las huellas de paso (0..1).
+    // El empedrado pesa más que las huellas de paso; el resultado queda en 0..1.
     case 'caminos': return Math.min(1, (tile.traffic ?? 0) * 0.7 + (tile.paved ?? 0) * 0.5);
   }
 }
@@ -54,8 +52,9 @@ function conAlpha(colorHex: string, alpha: number): string {
   return `rgba(${r},${g},${b},${alpha})`;
 }
 
+/** Cámara en teselas: origen, lado de tesela y escala con la que se proyecta el calor. */
 export interface VistaCalor { x0: number; y0: number; tileSize: number; scale: number; }
-/** M10: rango de valores realmente recibido (mínimo y máximo crudos) sobre el que se estira la rampa. */
+/** Mínimo y máximo crudos realmente recibidos, sobre los que se estira la rampa. */
 export interface RangoCalor { min: number; max: number }
 
 /** Posición 0..1 de un valor crudo: sobre el rango recibido si lo hay (y no es plano), si no sobre la cota. */
@@ -76,6 +75,7 @@ export function dibujarCalor(ctx: CanvasRenderingContext2D, tiles: readonly Tile
 export const TITULOS: Record<Capa, string> = { comida: 'Comida', vegetacion: 'Vegetación', agua: 'Agua potable', fertilidad: 'Fertilidad', madera: 'Madera', caminos: 'Caminos y calzadas' };
 const ETIQUETAS = ['nulo', 'escaso', 'moderado', 'abundante', 'máximo'] as const;
 
+/** Leyenda fija de cinco paradas (nulo → máximo) sobre la rampa de la capa, sin mirar los datos visibles. */
 export function leyendaCalor(capa: Capa): { titulo: string; paradas: { valor: number; color: string; etiqueta: string }[] } {
   const paradas = ETIQUETAS.map((etiqueta, i) => {
     const valor = i / (ETIQUETAS.length - 1);
@@ -94,7 +94,7 @@ export function totalesPorRegion(tiles: readonly Tile[], capa: Capa, tamRegion =
   return totales;
 }
 
-/** M10: mínimo y máximo crudos de la capa en las teselas recibidas (null si no llegó ninguna). */
+/** Mínimo y máximo crudos de la capa en las teselas recibidas (`null` si no llegó ninguna usable). */
 export function rangoRecibido(tiles: readonly Tile[], capa: Capa): RangoCalor | null {
   if (!tiles.length) return null;
   let min = Infinity, max = -Infinity;
@@ -107,7 +107,7 @@ const formato: Record<Capa, (v: number) => string> = {
   agua: v => `${v.toLocaleString('es-CO', { maximumFractionDigits: 2 })} u.`, madera: v => `${v.toLocaleString('es-CO', { maximumFractionDigits: 1 })} u.`, caminos: v => `${Math.round(v * 100)} %`,
 };
 
-/** M10: leyenda con los valores reales de lo que se ve: cinco paradas entre el mínimo y el máximo recibidos,
+/** Leyenda con los valores reales de lo que se ve: cinco paradas entre el mínimo y el máximo recibidos,
  * con el mismo color que la rampa estirada. Si todo vale lo mismo, una sola parada. */
 export function leyendaEnRango(capa: Capa, rango: RangoCalor | null): { titulo: string; paradas: { color: string; etiqueta: string }[]; nota: string } {
   const titulo = TITULOS[capa];

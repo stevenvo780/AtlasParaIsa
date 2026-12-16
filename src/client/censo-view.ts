@@ -1,13 +1,11 @@
 /**
- * M1 (censo fiel): desde el protocolo 10 `world.people` llega RECORTADO a la cámara; el censo de
- * toda la población viaja en `stats.census` (statistics.ts, calculado sobre `world.people` entero).
- * Este módulo es puro (sin DOM ni estado): cuenta el mundo con el censo y rotula como «en esta vista»
- * lo que sale de `people`. Si el censo no llegó, lo dice con «—»; nunca cuenta la vista como si fuera
- * el mundo ni convierte una ausencia en cero.
+ * Censo de toda la población. Desde el protocolo 10 `world.people` llega recortado a la cámara; el total viaja en `stats.census` (statistics.ts, sobre `world.people` entero).
+ * Módulo puro: el mundo se cuenta con el censo y `people` solo rotula «en esta vista». Sin censo se dice «—»; nunca se cuenta la vista como el mundo ni una ausencia como cero.
  */
 import type { CommunityView, WorldView } from '../shared/types.js';
 import { esc, NO_APLICA, number, porcentajeMarcado } from './ui-catalog.js';
 
+/** Censo global servido: vecinos, identidades S/I, protegidos y etapas de vida. */
 export interface Censo {
   /** Vecinos + identidades S/I: todas las vidas humanas del mundo servido. */
   total: number; neighbors: number; identities: number; protectedCount: number;
@@ -47,7 +45,7 @@ export function demographicSummary(received: WorldView): string {
   const neighbors = censo?.neighbors;
   const stages = censo?.lifeStage;
   const known = stages ? stages.juvenile + stages.adult + stages.senescent : 0;
-  // V23: con cuerpos de átomos la fertilidad se paga con reserva y no hay cupo; sin ellos no se afirma nada de eso.
+  // Con cuerpos de átomos la fertilidad se paga con reserva y no hay cupo; sin ellos no se afirma nada de eso.
   const conCuerpos = received.people.some(p => p.cuerpoVisto !== undefined);
   const replacement = !censo ? 'Sin censo recibido: no se puede evaluar el recambio.'
     : !censo.neighbors ? 'No hay vecinos para evaluar el recambio.'
@@ -77,14 +75,15 @@ export function ausenteEstado(view: WorldView, id: string, alive: boolean | unde
   return alive === true ? 'fuera' : alive === false ? 'no-servido' : 'comprobando';
 }
 
-/* ----- Cultura viva (V18): los tres ejes que ya viajan en `culture` -----
- * Orden fijo y lectura causal tomada de la ley (world/index.ts + society.ts):
+/* Los tres ejes de `culture`, en orden fijo y con la lectura de la ley (world/index.ts + society.ts):
  * compartir se refuerza cuando compartir/cooperar sale bien; el cuidado del
  * entorno pesa al cultivar y frena la caza cuando la fauna escasea; la apertura
  * facilita cooperar y turnarse con gente de otra comunidad. La cultura de una
  * comunidad es la media de la de sus miembros vivos (society.ts). Un eje que no
  * llegó, no es finito o sale de [0,1] se trata como ausente (`null`), nunca 0. */
+/** Clave de un eje cultural tal como viaja en `culture`. */
 export type EjeCulturalClave = 'sharing' | 'stewardship' | 'openness';
+/** Un eje ya validado: `valor` es `null` si faltó, no es finito o sale de [0,1]. */
 export interface EjeCultural { clave: EjeCulturalClave; etiqueta: string; valor: number | null; lectura: string }
 
 const EJES_CULTURA: ReadonlyArray<Omit<EjeCultural, 'valor'>> = [
@@ -112,6 +111,7 @@ export function ejeDominante(culture: CulturaRecibida): EjeCultural | null {
   return mejor;
 }
 
+/** Mínimo, máximo y amplitud de un eje entre comunidades con perfil completo. */
 export interface RangoCultural { clave: EjeCulturalClave; etiqueta: string; min: number; max: number; amplitud: number }
 
 /** Divergencia entre comunidades: rango (mín.–máx.) de cada eje sobre los perfiles COMPLETOS
@@ -151,6 +151,7 @@ export function comunidadesOrdenadas<T extends Pick<CommunityView, 'name' | 'mem
 export const MAX_FILAS_LISTA = 120;
 export const MAX_MIEMBROS_NOMBRADOS = 24;
 
+/** Primeras `max` filas de una lista y cuántas quedan fuera de la cota de DOM. */
 export function ventanaLista<T>(items: readonly T[], max: number = MAX_FILAS_LISTA): { visibles: T[]; restantes: number } {
   const limite = Number.isSafeInteger(max) && max >= 0 ? max : MAX_FILAS_LISTA;
   return { visibles: items.slice(0, limite), restantes: Math.max(0, items.length - limite) };

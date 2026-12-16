@@ -1,10 +1,6 @@
 /**
- * M7: cooperación por tipo y desacuerdos con quién cedió y por qué. Módulo puro sobre el estado real:
- * `stats.totals` (society.ts: cada cooperación suma a `cooperation` y, según su estrategia, a
- * `teaching`, `trade` o `constructionHelp` —ninguno si aporta material—; un turno solo suma a
- * `cooperation`), `tecnicaMundo` (V23, recetas que el mundo recuerda), `stats.inventionDynamics.foodStored/foodTaken`,
- * `performance.comidaCompartida` (Σ encuentros de los lugares vivos) y los episodios que recibió este
- * navegador. Una resta que la identidad no sostenga no se dibuja.
+ * Cooperación por tipo y desacuerdos, con quién cedió y por qué. Módulo puro: cada cooperación suma a `cooperation` y, según su estrategia, a `teaching`, `trade` o `constructionHelp` (nada extra si aporta material; un turno solo suma a `cooperation`, society.ts).
+ * También lee las recetas que el mundo recuerda, el alimento de los graneros, la comida compartida de los lugares vivos (Σ de sus encuentros) y los episodios de este navegador. Una resta que esa identidad no sostenga no se dibuja.
  */
 import type { ChronicleEvent, WorldView } from '../shared/types.js';
 import { esc, number } from './ui-catalog.js';
@@ -12,6 +8,7 @@ import { clasificar, momento, quienCedio } from './cronica.js';
 import { enClaro } from './textos.js';
 import { personLink } from './world-evidence.js';
 
+/** Conteos de cooperación por tipo. `aportesYTurnos` es nulo cuando la resta de los contadores no cuadra. */
 export interface Juntos { ensenanzas: number; trueques: number; ayudas: number; aportesYTurnos: number | null; cooperacion: number }
 
 /** Desglose de `cooperation` por tipo. `aportesYTurnos` = cooperation − teaching − trade − constructionHelp,
@@ -34,7 +31,7 @@ export function seccionJuntos(view: WorldView, recibidos: readonly ChronicleEven
   const compartidaVivos = view.performance?.comidaCompartida;
   const dinamica = view.stats?.inventionDynamics;
   const filas: [string, number, string, string][] = [
-    // V34: el contador heredado `technology.dynamics.shared` (siempre 0 en V23) ya no se lee; las enseñanzas salen de `totals.teaching`.
+    // El contador heredado `technology.dynamics.shared` queda en cero y ya no se lee; las enseñanzas salen de `totals.teaching`.
     ['Enseñanzas', d.ensenanzas, 'Recetas y técnicas mostradas a alguien cerca.', 'teaching'],
     ['Trueques', d.trueques, 'Madera por piedra, u objetos a cambio de material.', 'trade'],
     ['Ayuda en obras y cacerías · histórico mixto', d.ayudas, 'Contador histórico único (constructionHelp): en los datos guardados suma la ayuda a obras (site) y a cacerías (assist), sin desglose posible. Las cazas totales van aparte.', 'help-obra'],

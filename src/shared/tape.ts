@@ -1,13 +1,13 @@
 /**
- * V21 — Shared contract for Uncapped Turbo Simulation, Recorded DVR Tape,
- * 60 fps Cinema Player, and Observer-Only Mode (server + client).
+ * Contrato compartido V21 (servidor y cliente): simulación turbo sin tope, cinta DVR
+ * grabada, reproductor de cine a 60 fps y modo solo observador.
  */
 import type { WorldView } from './types.js';
 import type { TapeChunkEncoding, TapeClientDelta } from './tape-delta.js';
 export type { TapeClientDelta } from './tape-delta.js';
 export { applyClientTapeDelta, indexTiles } from './tape-delta.js';
 
-/** Lightweight summary point for the DVR timeline scrubber and sparkline. */
+/** Punto ligero de la línea de tiempo: lo que usan el scrubber y la chispa del DVR. */
 export interface TapeTimelinePoint {
   tick: number;
   day: number;
@@ -22,7 +22,7 @@ export interface TapeTimelinePoint {
   simHz: number;
 }
 
-/** Response of GET /api/tape/meta. */
+/** Respuesta de `GET /api/tape/meta`. */
 export interface TapeMetaResponse {
   enabled: boolean;
   observerOnly: boolean;
@@ -37,7 +37,7 @@ export interface TapeMetaResponse {
   timeline: TapeTimelinePoint[];
 }
 
-/** Response of GET /api/tape/chunk?fromTick=T&count=N&x=..&y=..&width=..&height=..[&encoding=full|delta] */
+/** Respuesta de `GET /api/tape/chunk?fromTick=T&count=N&x=..&y=..&width=..&height=..[&encoding=full|delta]`. */
 export interface TapeChunkResponse {
   fromTick: number;
   toTick: number;
@@ -45,7 +45,7 @@ export interface TapeChunkResponse {
   maxTick: number;
   simHz: number;
   hasMore: boolean;
-  /** V22: `'full'` (default) populates `frames`; `'delta'` populates `baseFrame` + `deltas` (50x smaller). */
+  /** V22: `'full'` (por defecto) llena `frames`; `'delta'` llena `baseFrame` y `deltas` (unas 50 veces menor). */
   encoding?: TapeChunkEncoding;
   frames: WorldView[];
   baseFrame?: WorldView;

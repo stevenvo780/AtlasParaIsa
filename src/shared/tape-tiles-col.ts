@@ -26,6 +26,7 @@ export interface ColumnaTeselas {
   v: unknown[];
 }
 
+/** Encuadre en columnas: cuántas teselas, coordenadas en diferencias y una columna por campo. */
 export interface TilesColumnar {
   n: number;
   x: number[];
@@ -69,6 +70,7 @@ function escalaExacta(valores: readonly number[]): number | undefined {
 
 interface Recogida { pos: number[]; val: unknown[]; textos: boolean; numeros: boolean }
 
+/** Pasa la lista de teselas al formato en columnas. Con `decodeTilesCol`, la ida y vuelta tras JSON es exacta. */
 export function encodeTilesCol(tiles: readonly Tile[]): TilesColumnar {
   const n = tiles.length;
   const xs = new Array<number>(n), ys = new Array<number>(n);
@@ -117,6 +119,7 @@ export function encodeTilesCol(tiles: readonly Tile[]): TilesColumnar {
   return { n, x: diferencias(xs), y: diferencias(ys), c: columnas };
 }
 
+/** Reconstruye las teselas. Falla si faltan coordenadas o valores, o si una posición cae fuera de rango. */
 export function decodeTilesCol(col: TilesColumnar): Tile[] {
   const { n } = col;
   const xs = acumulados(col.x), ys = acumulados(col.y);

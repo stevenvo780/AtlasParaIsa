@@ -1,70 +1,86 @@
-/** Technology is a bounded physical model, not a catalogue of named inventions.
- * One material unit is 1000 mass quanta. Composition is conserved exactly. */
+/** La tecnología es un modelo físico acotado, no un catálogo de inventos con nombre.
+ * Una unidad de material son 1000 cuantos de masa. La composición se conserva exactamente. */
+/** Material del modelo. Una unidad son 1000 cuantos de masa. */
 export type Material = 'wood' | 'stone' | 'water';
+/** Masa por material, en cuantos. Se conserva exactamente. */
 export type Composition = Record<Material, number>;
+/** Capacidad que un lote puede prestar: corte, guarda, aislamiento, cultivo, atado o abrasión. */
 export type Capability = 'cutting' | 'storage' | 'insulation' | 'cultivation' | 'binding' | 'abrasion';
+/** Operación física de un programa. */
 export type PhysicalOperation = 'combine' | 'separate' | 'form' | 'abrade' | 'heat' | 'cool' | 'compress' | 'weave';
+/** Forma que una operación puede imponer al material. */
 export type MaterialShape = 'edge' | 'hollow' | 'sheet' | 'rod' | 'granular';
+/** Propiedades físicas de un lote: dureza, filo, contención, cohesión, temperatura y las demás del modelo. */
 export interface MaterialProperties {
   hardness: number; toughness: number; porosity: number; flexibility: number;
   edge: number; containment: number; insulation: number; leverage: number;
   cohesion: number; temperature: number; alignment: number; firing: number;
 }
+/** Lote con composición, masa y procedencia. `contents` es líquido libre y no entra en la composición. */
 export interface MaterialBatch {
   id: string; recipeId: string | null; composition: Composition; mass: number;
   properties: MaterialProperties; generation: number; madeAt: number;
   parentItems: string[]; initialMass: number;
-  /** V6 free liquid, never composition.water. One environmental water unit is
-   * 50 material units (50,000 mass quanta); coefficients are simulated, not calibrated. */
+  /** Líquido libre de V6: nunca es `composition.water`. Una unidad de agua ambiental son
+   * 50 unidades de material (50 000 cuantos); los coeficientes se simulan, no están calibrados. */
   contents?: ContainedWater;
-  /** V23: emergent chemical alloy/compound provenance forged into this tool/vessel/pack (real colorHex + properties). */
+  /** V23: procedencia de aleación o compuesto químico emergente forjada en esta herramienta, vasija o fardo (`colorHex` y propiedades reales). */
   materialTint?: string;
   chemFormulaId?: string;
   chemPhase?: import('./chemistry.js').ThermalPhase;
 }
+/** Agua contenida en un lote: cuantos, resto de fuga y último tick. */
 export interface ContainedWater { version: 1; water: number; leakRemainder: number; lastTick: number; }
+/** Libro de agua: llenado, consumo, pérdida ambiental, trabajo y energía. */
 export interface WaterLedger {
   version: 1; policyVersion: 1; filled: number; consumed: number; environmentalLoss: number; work: number; energy: number;
 }
+/** Stock de líquido de un ítem, en cuantos. */
 export interface WaterStock { itemId: string; quanta: number; }
-/** Independent liquid envelope; legacy dry envelopes and definition signatures retain their meaning. */
+/** Sobre de líquido independiente. Los sobres secos heredados y las firmas de definición conservan su sentido. */
 export interface WaterExecution {
   version: 1; policyVersion: 1; action: 'fill' | 'drink' | 'leak' | 'spill' | 'transfer' | 'carry';
   opening: WaterStock[]; closing: WaterStock[]; filled: number; consumed: number; lost: number; received: number; sent: number;
   source?: { x: number; y: number; opening: number; closing: number };
 }
+/** Exigencia de masa de una entrada: materia prima, producto o residuo. */
 export interface MaterialRequirement {
   source: 'raw' | 'product' | 'residue'; material?: Material;
   recipeId?: string; mass: number;
 }
+/** Un paso del programa: operación, intensidad y, si aplica, forma, material y catalizador. */
 export interface OperationInstruction {
   op: PhysicalOperation; intensity: number; shape?: MaterialShape; material?: Material;
   catalyst?: Capability; requiredCatalyst?: Capability;
 }
+/** Programa: entradas y pasos. Es lo que una definición sabe hacer. */
 export interface TechnologyProgram { inputs: MaterialRequirement[]; steps: OperationInstruction[]; }
+/** Receta descubierta: programa, firma, linaje, capacidades y contadores de uso. */
 export interface TechnologyRecipe {
   id: string; name: string; program: TechnologyProgram; signature: string;
   parents: string[]; generation: number; inventorId: string; tick: number;
   x: number; y: number; novelty: 'program' | 'function' | 'both';
   capacities: Record<Capability, number>; uses: number; utility: number; manufactured: number;
 }
-/** What a snapshot can afford about a definition: who it is and what it can do, never its program.
- * The steps travel only when a client asks for one procedure; absence is not an empty program. */
+/** Lo que una instantánea puede decir de una definición: quién es y qué puede hacer, nunca su programa.
+ * Los pasos viajan solo cuando un cliente pide un procedimiento; la ausencia no es un programa vacío. */
 export type TechnologyRecipeSummary = Pick<TechnologyRecipe, 'id' | 'name' | 'generation' | 'capacities'>;
+/** Proyecto en curso: investigar un programa nuevo o fabricar una receta conocida. */
 export interface TechnologyProject {
   kind: 'research' | 'craft'; program: TechnologyProgram; parents: string[];
   recipeId: string | null; progress: number; requiredWork: number; energyPaid: number;
   startedAt: number;
 }
+/** Lo que una persona sabe y tiene: recetas, lotes, residuo, proyecto y competencia. */
 export interface TechnologyKnowledge {
   knownRecipes: string[]; items: MaterialBatch[]; residue: Composition;
   attempts: number; lastAttempt: number; project: TechnologyProject | null;
   learnedFrom: { recipeId: string; teacherId: string; tick: number }[];
   competence: Record<string, { attempts: number; successes: number; work: number; benefit: number }>;
-  /** One finite liquid handling action per actor and simulation tick. */
+  /** Como máximo una acción finita de manejo de líquido por actor y tick de simulación. */
   waterActionAt?: number;
   waterCarryAt?: number;
-  /** Bounded autonomous preparation at a perceived local source; no liquid is reserved in advance. */
+  /** Preparación autónoma acotada en una fuente local percibida; no se reserva líquido por adelantado. */
   waterPreparation?: { itemId: string; sourceX: number; sourceY: number; initialQuanta: number; targetQuanta: number; startedAt: number };
   /** V23 (`v23.tecnica`): recetas recordadas y proceso en curso sobre lotes. Ausente con la ley apagada. */
   tecnica?: TecnicaPersona;
@@ -88,6 +104,7 @@ export interface ProcesoEnCurso {
    * si su producto resulta una novedad. En fabricación, `receta` es el id del registro y esto falta. */
   original?: readonly PasoTecnico[];
 }
+/** Técnica de una persona: recetas que recuerda, proceso en curso e intentos. */
 export interface TecnicaPersona {
   recetas: RecetaRecordada[];
   proceso: ProcesoEnCurso | null;
@@ -96,7 +113,9 @@ export interface TecnicaPersona {
   intentos: number;
   ultimoIntento: number;
 }
+/** Masa de un recurso citada en una ejecución. */
 export interface ResourceMass { resourceId: string; mass: number; }
+/** Recibo de una ejecución: entradas, salidas, energía, éxito y balance de stocks. */
 export interface TechnologyExecution {
   id: string; kind: 'research' | 'craft' | 'use' | 'recycle' | 'estate' | 'transfer' | 'water'; tick: number; actorId: string;
   transferId?: string; counterpartyId?: string;
@@ -105,69 +124,75 @@ export interface TechnologyExecution {
   parentRecipeIds: string[];
   catalysts: { executionId: string; itemId: string; recipeId: string | null; wear: number; required: boolean }[];
   benefit: number;
-  /** Exact nested receipts included between this transaction's opening and closing stocks. */
+  /** Recibos anidados exactos incluidos entre el stock de apertura y el de cierre de esta transacción. */
   nestedExecutionIds?: string[];
   water?: WaterExecution;
   balance: { opening: ResourceMass[]; closing: ResourceMass[]; externalInputs: ResourceMass[]; externalLoss: ResourceMass[] };
 }
+/** Topes del modelo: recetas, pasos, entradas, ítems, historia, generación y masa por entrada. */
 export interface TechnologyBudgets {
   maxRecipes: number; maxSteps: number; maxInputs: number; maxItems: number;
   maxHistory: number; maxGeneration: number; maxMassPerInput: number;
 }
-/** Physical stock at the end of a tick. Receipts before this boundary are excluded. */
+/** Stock físico al cierre de un tick. Los recibos anteriores a esta frontera quedan fuera. */
 export interface TechnologyCheckpoint {
   version: 1; tick: number; executionCounter: number;
   reason: 'initial' | 'migration' | 'history-gap' | 'roster-change';
   inventories: { actorId: string; items: Pick<MaterialBatch, 'id' | 'recipeId' | 'mass' | 'composition' | 'contents'>[]; residue: Composition }[];
   water?: WaterLedger;
 }
+/** Estado durable de la tecnología del mundo: recetas, historia, punto de control y libros. */
 export interface TechnologyState {
   version: 1; recipes: TechnologyRecipe[]; history: TechnologyExecution[]; historyDropped: number;
-  /** Optional only for loading older V5 snapshots and standalone unanchored hosts. */
+  /** Opcional solo al cargar instantáneas V5 antiguas y anfitriones sueltos sin ancla. */
   checkpoint?: TechnologyCheckpoint;
-  /** Durable receipt coverage starts after this serial; pending receipts share the live objects until commit. */
+  /** La cobertura durable de recibos empieza después de este serial; los pendientes comparten los objetos vivos hasta el commit. */
   journal?: TechnologyJournal;
-  /** Resident recipes are a bounded cache when this durable catalogue is present. */
+  /** Las recetas residentes son una caché acotada cuando este catálogo durable está presente. */
   catalogue?: TechnologyCatalogueState;
-  /** Required by world rules V6; absent in historical V5 snapshots. */
+  /** Lo exigen las reglas de mundo V6; ausente en instantáneas históricas V5. */
   water?: WaterLedger;
   recipeCounter: number; itemCounter: number; executionCounter: number;
   ledger: { imported: Composition; estateLoss: Composition; work: number; energy: number; fuelMass: number;
     attempts: number; failures: number; crafted: number; toolUses: number; shared: number; recycled: number };
   budgets: TechnologyBudgets;
 }
+/** Diario de recibos: serial de arranque, último comprometido y pendientes de commit. */
 export interface TechnologyJournal {
   version: 1;
   startsAfter: number;
   committedThrough: number;
   pending: TechnologyExecution[];
 }
+/** Totales agregados del catálogo durable de definiciones. */
 export interface TechnologyCatalogueTotals {
   recipes: number; maxGeneration: number; manufactured: number; uses: number;
   utility: number; functionalDiversity: number;
 }
+/** Catálogo durable: definiciones ya comprometidas, pendientes de COMMIT y mapa de funciones. */
 export interface TechnologyCatalogueState {
   version: 1;
-  /** All definitions through this identity have been committed to the host archive. */
+  /** Todas las definiciones hasta esta identidad ya se comprometieron en el archivo del anfitrión. */
   committedThrough: number;
-  /** Complete new/modified records, independent of eviction, acknowledged only after COMMIT. */
+  /** Registros nuevos o modificados completos, independientes del desalojo; se reconocen solo tras COMMIT. */
   pending: TechnologyRecipe[];
   totals: TechnologyCatalogueTotals;
-  /** Fixed bitmap of the existing six quantized capability coordinates, not invention names. */
+  /** Mapa de bits fijo de las seis coordenadas de capacidad cuantizadas, no nombres de inventos. */
   functions: number[];
   memoryCapacity: number;
 }
+/** Proyección pública. Los programas no viajan aquí: el resumen dice quién es la definición y qué puede hacer. */
 export interface TechnologyView {
-  /** Summaries only; ask the server for one definition to read its program. */
+  /** Solo resúmenes; el cliente pide al servidor una definición para leer su programa. */
   recipes: TechnologyRecipeSummary[];
-  /** Only each present actor's learned instructions, independent of the detail sample. */
+  /** Solo las instrucciones aprendidas de cada actor presente, aparte de la muestra de detalle. */
   knowledge?: { actorId: string; recipeIds: string[] }[];
   items: { id: string; ownerId: string; x: number; y: number; recipeId: string | null; mass: number; generation: number; capacities: Record<Capability, number>;
-    /** Absent in older projections; never infer an empty container from missing data.
-     * In version 1 the optional constants default to 50000 and 1000000 respectively.
-     * Protocol 9 omits them; readers also accept the previous complete representation. */
+    /** Ausente en proyecciones antiguas; no se infiere un recipiente vacío de un dato que falta.
+     * En la versión 1 las constantes opcionales valen 50000 y 1000000.
+     * El protocolo 9 las omite; los lectores también aceptan la representación completa anterior. */
     water?: { version: 1; quanta: number; capacityQuanta: number; quantaPerUnit?: 50000; leakageNumerator: number; leakageDenominator?: 1000000 };
-    /** V23: emergent chemical compound color & provenance forged into this artifact. */
+    /** V23: color y procedencia del compuesto químico emergente forjado en este artefacto. */
     materialTint?: string;
     chemFormulaId?: string;
     chemPhase?: import('./chemistry.js').ThermalPhase;

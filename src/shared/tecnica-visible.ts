@@ -5,7 +5,9 @@
  */
 import type { PasoTecnico, TecnicaPersona } from './technology.js';
 
+/** Paso tal como se muestra: la operación y el texto de lo que sí quedó grabado. */
 export interface PasoVisible { op: PasoTecnico['op']; texto: string }
+/** Receta citada en el resumen: linaje y último uso. Los pasos solo si el registro del mismo tick los devolvió. */
 export interface RecetaVisible {
   id: number;
   generacion: number;
@@ -15,6 +17,7 @@ export interface RecetaVisible {
   /** Definida solo si el registro del mismo tick devolvió la receta. */
   pasos?: PasoVisible[];
 }
+/** Investigación o fabricación en curso, con los pasos que el registro guardó en ese tick. */
 export interface ProcesoVisible {
   tipo: 'research' | 'craft';
   receta: number;
@@ -27,6 +30,7 @@ export interface ProcesoVisible {
   x?: number;
   y?: number;
 }
+/** Resumen público que viaja en `PersonView.tecnicaVista`: recetas recientes, proceso e intentos. */
 export interface TecnicaVisible {
   recetas: RecetaVisible[];
   /** Recordadas y no listadas (el resumen cabe las más recientes). */

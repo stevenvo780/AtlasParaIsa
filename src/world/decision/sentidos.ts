@@ -1,3 +1,5 @@
+/** Lecturas y previsiones de la decisión: cobijo, comida, agua, daño evitable y tasas de necesidad.
+ * Pronostican sin debitar reservas; quien gasta sigue siendo el cuerpo al actuar. */
 import { type Point, type TileLookup, distance } from '../mundo/geometria.js';
 import { type Memory, type World, type Person, TICKS_PER_DAY, RADIUS } from '../mundo/tipos.js';
 import type { Action, PersonView, Tile, PlaceView } from '../../shared/types.js';
@@ -23,6 +25,7 @@ import { portableInsulationPower, toolEffectsEnabled } from '../technology.js';
 import { utilPortatil } from '../materia/proceso.js';
 
 
+/** Acción candidata de `choose`: objetivo, puntuación, motivo y, si aplica, recuerdo o delta de la política. */
 export interface Candidate { action: Action; target: Point; score: number; reason: string; memory?: Memory; directed?: boolean; policyDelta?: number; prePolicyScore?: number; }
 
 /** Ley DIV (`conducta.aptitud`): qué rasgo heredable hace a alguien apto para
@@ -68,10 +71,12 @@ function readResidentNumber(arr: Float64Array, cell: number): number | undefined
   return v === v ? v : undefined;
 }
 
+/** ¿La tesela es desierto? Con celda válida lee el bioma del SoA. */
 export function tileIsDesert(tile: Tile, cell: number, fast?: ResidentFastAccess): boolean {
   return fast && cell >= 0 ? fast.biomeArr[cell] === fast.BIOME_DESERT : tile.biome === 'desert';
 }
 
+/** Exposición climática de la tesela. Con materia el cobijo del cuerpo la atenúa; un techo de terreno la anula. */
 export function tileExposure(world: World, tile: Tile, cell: number, fast?: ResidentFastAccess, point: Point = tile): number {
   const exposure = exposicionClimatica(world, point);
   if (exposure === 0) return 0;
@@ -127,10 +132,10 @@ export function bodilyShelter(world: World, point: Point, lookup?: TileLookup, f
 }
 
 
-/** One model day converts damage/tick into the same normalized units as health.
- * D/(health+D) is bounded even near death. The horizon and existing 3.1 need-score
- * scale are planning heuristics, not biological calibration or changes to damage.
- * Raw damage also keeps protected S/I responsive despite their survival floor. */
+/** Un día del modelo convierte daño/tick a las mismas unidades normalizadas que la salud.
+ * D/(health+D) queda acotado incluso cerca de la muerte. El horizonte y el factor 3,1 son
+ * heurísticas de planificación, no calibración biológica ni un cambio del daño. El daño crudo
+ * mantiene a S e I protegidos sensibles pese a su suelo de supervivencia. */
 export function avoidedDamageScore(person: Person, before: number, after: number, delay = 0): number {
   const damage = Math.max(0, before - after) * Math.max(0, TICKS_PER_DAY - delay);
   return damage > 0 ? 3.1 * damage / (person.demography.health + damage) : 0;
@@ -146,6 +151,7 @@ export function abrigoContraLluvia(world: World, person: Person, shelter: number
   return { shelter: Math.min(1, shelter + insulation * 0.55), util };
 }
 
+/** Daño evitable en un tick (hambre, sed, intemperie). La senescencia queda fuera: comida, agua y techo siguen valiendo en la vejez. */
 export function bodilyDamage(world: World, person: Person, body: Pick<Person, 'hunger' | 'thirst' | 'fatigue' | 'energy'>,
   shelter: number, point: Point = person): number {
   const cuerpo = paramsOf(world).cuerpo;
@@ -155,13 +161,11 @@ export function bodilyDamage(world: World, person: Person, body: Pick<Person, 'h
     hunger: body.hunger, thirst: body.thirst, fatigue: body.fatigue, energy: body.energy },
     { exposure, shelter, protected: person.role !== 'neighbor',
       seed: world.seed, tick: world.tick, senescence: cuerpo }, 1);
-  // Senescence remains separate from avoidable bodily damage so elders still value food, water and shelter.
   return transition.damage.starvation + transition.damage.dehydration + transition.damage.exposure;
 }
 
 
-/** Read-only preview of the current cell's meal, including the existing reserve split.
- * This is only a decision forecast. bodyAndAction still owns every actual debit. */
+/** Previsión de la comida de esta celda, con el reparto a reserva. Solo pronostica: `bodyAndAction` es quien debita. */
 export function immediateMeal(world: World, person: { x: number; y: number; inventory: number; hunger: number }, lookup?: TileLookup, fast?: ResidentFastAccess): number {
   const tileIn = lookup ?? tileLookup(world.tiles);
   const tile = tileIn(person.x, person.y);
@@ -178,8 +182,8 @@ export function immediateMeal(world: World, person: { x: number; y: number; inve
 export const ROUTE_CELLS = (2 * RADIUS + 1) * (2 * RADIUS + 1);
 
 
-/** Predict the exact finite drinking dose without touching stocks or receipts.
- * Content was maintained before choose; handling still requires its real effort. */
+/** Predice la dosis finita de agua sin tocar existencias ni recibos.
+ * El contenido ya se mantuvo antes de `choose`; el manejo sigue exigiendo su esfuerzo real. */
 export function drinkingBody(world: World, person: Person, point: Point, out?: BodyState) {
   const body = copyBody(person, out ?? { hunger: 0, thirst: 0, fatigue: 0, energy: 0 });
   const needed = Math.min(.006, body.thirst / SED_POR_UNIDAD), ambient = Math.min(waterAvailable(world, point), needed);
@@ -196,8 +200,8 @@ export function drinkingBody(world: World, person: Person, point: Point, out?: B
 }
 
 
-// Internal consumers finish reading before the next call. The family forecast keeps its
-// componentwise maximum in a separate object; the public API still returns an owned value.
+/** Tasas reutilizables: quien las lee termina antes de la siguiente llamada. El pronóstico familiar guarda
+ * su máximo en otro objeto; la API pública sigue devolviendo un valor propio. */
 export const needRatesScratch: BodyRates = { hunger: 0, thirst: 0, energy: 0.00007, stressEnergy: 0.00015, fatigue: 0 };
 
 /** Con `v23.cuerpos` el hambre y la sed de una persona son vistas de su cuerpo de átomos y nadie las suma: estas tasas
@@ -214,6 +218,7 @@ function needRatesDelCuerpo(world: World, exposure: number, out: BodyRates): Bod
   return out;
 }
 
+/** Tasas de necesidad del tick. Con `cuerpos` son las basales del cuerpo de átomos; si no, hambre y sed escalares con demanda heredable y extra de desierto. */
 export function needRates(world: World, desert: boolean, exposure: number, physiology: ReturnType<typeof demographicTraits>, out: BodyRates = needRatesScratch): BodyRates {
   if (ley(world, 'cuerpos')) return needRatesDelCuerpo(world, exposure, out);
   out.hunger = HAMBRE_POR_PASO * physiology.foodDemand;
@@ -223,18 +228,20 @@ export function needRates(world: World, desert: boolean, exposure: number, physi
   return out;
 }
 
+/** Tasas de la tesela (desierto y exposición de la celda). Copia el buffer para no aliasar `needRatesScratch`. */
 export function bodilyNeedRates(world: World, tile: Tile, physiology: ReturnType<typeof demographicTraits>) {
   return { ...needRates(world, tile.biome === 'desert', tileExposure(world, tile, -1), physiology) };
 }
 
 
+/** Calidad del descanso que ofrece la instalación local. */
 export function localRestQuality(world: World, person: Person): number {
   return facilityRestQuality(world, person);
 }
 
 
-/** A local paid pause is useful only if its real recovery can enable handling within
- * the next decision interval. This predicts capacity, never hydration or new contents. */
+/** ¿Una pausa pagada local permite recuperar el manejo de agua contenida en el intervalo de decisión?
+ * Pronostica capacidad, no hidratación ni contenido nuevo. */
 export function canRecoverWaterHandling(world: World, person: Person, lookup?: TileLookup, fast?: ResidentFastAccess): boolean {
   const forecast = {
     id: person.id, x: person.x, y: person.y, hunger: person.hunger, thirst: person.thirst, fatigue: person.fatigue, energy: person.energy,
@@ -247,7 +254,7 @@ export function canRecoverWaterHandling(world: World, person: Person, lookup?: T
   const rates = needRates(world, tileIsDesert(here, hereCell, fast), tileExposure(world, here, hereCell, fast, person), demographicTraits(person.genome, paramsOf(world).cuerpo));
   for (let elapsed = 1; elapsed <= 30; elapsed++) {
     restBody(forecast, { fatigue: REST_FATIGUE_RATE, energy: REST_ENERGY_RATE }, quality);
-    // The next choice happens after the following tick's basal needs, as in bodyAndAction.
+    // La siguiente elección ocurre después de las necesidades basales del tick siguiente, como en bodyAndAction.
     advanceNeeds(forecast, rates);
     if (canHandleContainedWater(forecast, world.tick + elapsed)) return true;
   }
@@ -255,12 +262,10 @@ export function canRecoverWaterHandling(world: World, person: Person, lookup?: T
 }
 
 
-/** `world.people.find(p => p.id === id)` sin recorrer la población por cada vínculo (sprint noche-perf
- * 2026-09-22; la ley de cortejo lo hacía por vínculo, persona y decisión: O(P·B·P)). `world.people` sólo
- * cambia por `push` (nacimientos) o reasignación (muertes), así que el índice se invalida por identidad
- * y longitud, como `tileAt`; guarda la PRIMERA persona de cada id, como `find`. */
 const peopleById = new WeakMap<Person[], { length: number; byId: Map<string, Person> }>();
 
+/** Persona por id. `world.people` solo cambia por `push` o reasignación, así que el índice se invalida por
+ * identidad y longitud; guarda la primera persona de cada id, como `find`. */
 export function personById(world: World, id: string): Person | undefined {
   let index = peopleById.get(world.people);
   if (!index || index.length !== world.people.length) {
@@ -275,6 +280,7 @@ export function personById(world: World, id: string): Person | undefined {
 
 const placesById = new WeakMap<PlaceView[], { length: number; byId: Map<string, PlaceView> }>();
 
+/** Primer lugar de cada id, con el mismo índice por identidad y longitud que `personById`. */
 export function placeById(world: World, id: string): PlaceView | undefined {
   let index = placesById.get(world.places);
   if (!index || index.length !== world.places.length) {
@@ -286,6 +292,7 @@ export function placeById(world: World, id: string): PlaceView | undefined {
   return index.byId.get(id);
 }
 
+/** Copia hambre, sed, fatiga y energía de `from` a `to` y devuelve `to`. */
 export function copyBody(from: BodyState, to: BodyState): BodyState {
   to.hunger = from.hunger; to.thirst = from.thirst; to.fatigue = from.fatigue; to.energy = from.energy;
   return to;

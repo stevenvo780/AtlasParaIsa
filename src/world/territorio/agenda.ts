@@ -1,3 +1,7 @@
+/** Agenda territorial de un solo escritor: un vencimiento por par región/evento, en orden de tick,
+ * restaurable solo desde un corte de la misma época y el mismo tick. */
+
+/** Vencimiento pendiente: región, evento, tick en que vence y generación que lo identifica. */
 export interface EventoTerritorial {
   readonly region: string;
   readonly evento: string;
@@ -5,6 +9,7 @@ export interface EventoTerritorial {
   readonly generacion: number;
 }
 
+/** Corte durable: época, tick, última generación y vencimientos pendientes, para restaurar sin mezclar épocas. */
 export interface CorteAgendaTerritorial {
   readonly version: 1;
   readonly epoca: number;
@@ -74,6 +79,7 @@ export class AgendaTerritorial {
     return vencidos;
   }
 
+  /** Instantánea ordenada de los pendientes. Solo es durable junto al estado de la misma época y tick. */
   corte(epoca: number): CorteAgendaTerritorial {
     if (!entero(epoca)) throw new RangeError('Época de agenda inválida');
     return { version: 1, epoca, tick: this.#tick, ultimaGeneracion: this.#ultimaGeneracion,

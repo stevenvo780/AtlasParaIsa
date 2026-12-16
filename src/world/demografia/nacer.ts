@@ -1,3 +1,5 @@
+/** Nacimientos del paso heredado y de la cría de `v23.natalidad`. Lo aprendido en vida no entra en los genes;
+ * lo que la cría trae sale de lo que la gestante ya pagó. */
 import type { World, Person } from '../mundo/tipos.js';
 import { clamp, distance } from '../mundo/geometria.js';
 import { addEvent, remember } from '../mundo/crear.js';
@@ -16,10 +18,10 @@ import { primeroCerca } from '../indice-puntos.js';
 import { vecinos } from '../rejilla.js';
 
 
-/** Resource-dependent, bounded simulated descendants; learned episodes are not copied into genes. */
 // TODO params: activar/desactivar elección por afinidad vs. primer elegible
 const ELECCION_POR_AFINIDAD = true;
 
+/** Descendientes acotados por recursos. Lo aprendido no se copia a los genes. Con `v23.natalidad` este paso no nace a nadie. */
 export function reproduce(world: World): void {
   // Con `v23.natalidad` este paso está sustituido por `leyNatalidad`: aunque alguien lo llame, no hace nacer a nadie.
   if (ley(world, 'natalidad')) return;
@@ -60,7 +62,7 @@ export function reproduce(world: World): void {
     child.partnerMemory = undefined;
     child.agreement = undefined;
     child.compounds = undefined;
-    // Lastre de la ley retirada (vocación, ola 1): una cría nunca hereda ese campo.
+    // Una cría nunca hereda el campo de vocación.
     if ((child as unknown as Record<string, unknown>).vocacion !== undefined) (child as unknown as Record<string, unknown>).vocacion = undefined;
     // Política evolutiva V12: la plasticidad adquirida en vida (efecto Baldwin) jamás se hereda.
     child.policy = undefined;

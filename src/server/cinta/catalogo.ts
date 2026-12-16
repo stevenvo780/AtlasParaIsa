@@ -21,6 +21,7 @@ export const INDICE_CINTA = 'cinta.idx.sqlite';
 export const VERSION_CATALOGO = 4;
 /** Tope de bytes de un archivo `seg-NNNNNN.cnt` antes de abrir el siguiente. */
 export const MAX_SEGMENTO = 64 * 1024 ** 2;
+/** Ventana de `writeSync` al anexar un bloque CNT2. */
 const VENTANA_ESCRITURA = 1024 ** 2;
 
 /** Ganchos de prueba: corte a mitad de append, tras `fdatasync` del bloque, o tras podar el catálogo. */
@@ -39,7 +40,7 @@ export interface BloqueCinta {
   offset: number; bytes: number; crc: number; fotogramas: number;
 }
 /**
- * V33 · Una página (chunk 16×16) que deja de estar activa en `t`: sus teselas finales tal como las grabó L0. El
+ * Una página (chunk 16×16) que deja de estar activa en `t`: sus teselas finales tal como las grabó L0. El
  * lector la pinta desde `t` hasta que la página vuelve a la cinta, sin abrir `world.sqlite`.
  */
 export interface PaginaDormida { clave: string; t: number; teselas: readonly Tile[] }
@@ -55,6 +56,7 @@ export const teselasDormida = (cuerpo: Uint8Array): Tile[] => JSON.parse(zstdDec
 
 /** Filas de páginas dormidas por transacción al sembrar. */
 const LOTE_SIEMBRA = 512;
+/** Clave de página `cx,cy` (enteros de hasta 8 dígitos). */
 const CLAVE_CHUNK = /^-?\d{1,8},-?\d{1,8}$/;
 /** Por qué un grupo de la siembra no vale (una clave de chunk `cx,cy`, la misma en todas sus versiones, ticks enteros en
  * `[0, tMundo]` y teselas en lista de objetos), o `''` si vale. */
@@ -102,6 +104,7 @@ export type BloqueAislado = Pick<BloqueCinta, 'segmento' | 'offset' | 'epoca' | 
 export function rutaSegmento(directorio: string, nivel: Nivel, id: number): string {
   return join(directorio, `n${nivel}`, `seg-${String(id).padStart(6, '0')}.cnt`);
 }
+/** Nombre `seg-*.cnt` en el directorio de un nivel. */
 const esSegmento = (nombre: string): boolean => /^seg-\d+\.cnt$/.test(nombre);
 
 /** `fsync` del directorio: hace durable un `rename`/`unlink` o un `seg-*.cnt` recién creado. */
@@ -110,6 +113,7 @@ export function sincronizarDirectorio(path: string): void {
   try { fsyncSync(fd); } finally { closeSync(fd); }
 }
 
+/** Anexa `[desde, hasta)` del bloque en `offset` del segmento, por ventanas. */
 function escribir(fd: number, leer: LeerBytes, offset: number, desde: number, hasta: number): void {
   for (let pos = desde; pos < hasta; pos += VENTANA_ESCRITURA) {
     const buffer = leer(pos, Math.min(VENTANA_ESCRITURA, hasta - pos));
@@ -121,7 +125,10 @@ function escribir(fd: number, leer: LeerBytes, offset: number, desde: number, ha
   }
 }
 
-// La apertura normal relee el CRC del último segmento de cada nivel. La verificación explícita relee también los sellados.
+/**
+ * Relee el CRC del último segmento de cada nivel. Con `aislar`, relee también los sellados y
+ * manda el bloque dañado a cuarentena en vez de abortar.
+ */
 function verificarSegmento(path: string, segmento: SegmentoCinta, bloques: BloqueCinta[], ultimo: boolean,
   aislados: ReadonlySet<number>, aislar?: (fila: BloqueCinta, motivo: string) => void): void {
   let fd: number | undefined;
@@ -178,6 +185,7 @@ function verificarSegmento(path: string, segmento: SegmentoCinta, bloques: Bloqu
 export class CatalogoCinta {
   readonly db: DatabaseSync;
 
+  /** Abre o crea el índice; `verificar` relee también los segmentos sellados. */
   constructor(readonly directorio: string, private readonly punto?: (p: PuntoEscritura) => void, verificar = false) {
     mkdirSync(directorio, { recursive: true });
     for (const nivel of NIVELES) mkdirSync(join(directorio, `n${nivel}`), { recursive: true });
@@ -245,7 +253,7 @@ export class CatalogoCinta {
         nivel INTEGER NOT NULL, t0 INTEGER NOT NULL, t1 INTEGER NOT NULL, motivo TEXT NOT NULL,
         PRIMARY KEY (segmento,offset)
       ) STRICT`);
-      // V33 · Las páginas dormidas viven en el índice: la cinta se lee sin `world.sqlite`. Sin cambio de versión, como
+      // Las páginas dormidas viven en el índice: la cinta se lee sin `world.sqlite`. Sin cambio de versión, como
       // `cuarentena`; un lector de una cinta anterior comprueba que la tabla exista.
       this.db.exec(`CREATE TABLE IF NOT EXISTS paginas_dormidas (
           epoca INTEGER NOT NULL REFERENCES epocas(id),
@@ -261,6 +269,7 @@ export class CatalogoCinta {
     } catch (error) { this.db.close(); throw error; }
   }
 
+  /** Comprueba el índice, relee segmentos, aísla dañados y borra `seg-*.cnt` huérfanos. */
   private recuperar(verificar: boolean): void {
     if (this.db.prepare('PRAGMA quick_check').all().some(fila => fila.quick_check !== 'ok')
       || this.db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Catálogo de cinta corrupto.');
@@ -300,6 +309,7 @@ export class CatalogoCinta {
       .map(fila => ({ ...fila })) as unknown as BloqueAislado[];
   }
 
+  /** `BEGIN IMMEDIATE` / `COMMIT`; `ROLLBACK` si `escribir` lanza. */
   private transaccion(escribir: () => void): void {
     this.db.exec('BEGIN IMMEDIATE');
     try { escribir(); this.db.exec('COMMIT'); }
@@ -337,6 +347,7 @@ export class CatalogoCinta {
     return id;
   }
 
+  /** Inserta el hito; un conflicto `(epoca,tipo,id)` se ignora. */
   private hito(epoca: number, h: Hito): void {
     const id = h.tipo === 'suceso' ? h.suceso.id : String(h.t);
     this.db.prepare('INSERT INTO hitos VALUES (?,?,?,?,?,?) ON CONFLICT(epoca,tipo,id) DO NOTHING')
@@ -390,7 +401,7 @@ export class CatalogoCinta {
     };
     for (const grupo of grupos) {
       if (!grupo.length) continue;
-      // V33: cada grupo se valida y se comprime ANTES de la transacción del lote: uno malo se descarta solo y no
+      // Cada grupo se valida y se comprime ANTES de la transacción del lote: uno malo se descarta solo y no
       // aborta los válidos que van con él.
       const motivo = motivoGrupoDormidoInvalido(grupo, tMundo);
       if (motivo) { descartados++; primerMotivo ||= motivo; continue; }

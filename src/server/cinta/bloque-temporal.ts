@@ -7,8 +7,10 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { LeerBytes } from './formato.js';
 
+/** Ventana de lectura al recuperar el temporal a RAM. */
 const VENTANA_TEMPORAL = 1024 ** 2;
 
+/** Abre `.cnt2-*.tmp` (`wx+`, 0o600) en el volumen y lo desvincula al instante. */
 function abrirTemporal(directorio: string): number {
   const ruta = join(directorio, `.cnt2-${randomUUID()}.tmp`);
   const fd = openSync(ruta, 'wx+', 0o600);
@@ -18,6 +20,7 @@ function abrirTemporal(directorio: string): number {
   return fd;
 }
 
+/** Escribe `buffer` en `desde` hasta completar (el cuerpo temporal no puede quedar a medias). */
 function escribir(fd: number, buffer: Buffer, desde: number): void {
   for (let i = 0; i < buffer.length;) {
     const n = writeSync(fd, buffer, i, buffer.length - i, desde + i);
@@ -26,6 +29,7 @@ function escribir(fd: number, buffer: Buffer, desde: number): void {
   }
 }
 
+/** Lee el cuerpo temporal en `buffer` desde `desde`; un recorte lanza. */
 function leer(fd: number, buffer: Buffer, copiados: number, desde: number): void {
   for (let i = copiados; i < buffer.length;) {
     const n = readSync(fd, buffer, i, buffer.length - i, desde + i - copiados);
@@ -41,8 +45,10 @@ export class CuerpoBloqueCinta {
   private fd: number | null = null;
   private topeTemporal: number | undefined;
 
+  /** `presupuesto`: tope en RAM. `reservaDisco`: bytes que el volumen debe dejar libres. */
   constructor(private readonly directorio: string, private readonly presupuesto: number, private readonly reservaDisco: number) {}
 
+  /** Bytes libres en el volumen menos `reservaDisco`. */
   private disponible(): number {
     const disco = statfsSync(this.directorio);
     return disco.bavail * disco.bsize - this.reservaDisco;
@@ -71,6 +77,7 @@ export class CuerpoBloqueCinta {
     this.bytes = total;
   }
 
+  /** Copia el temporal a RAM y cierra el descriptor (cuando el destino no cabe junto a él). */
   private volverARam(): void {
     if (this.fd === null) return;
     const partes: Buffer[] = [];

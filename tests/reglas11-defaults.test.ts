@@ -1,3 +1,4 @@
+/** Reglas 11: los defaults solo adoptan las cuatro claves sociales de disputa, y el mismo paquete explícito da el mismo digesto a 1200 pasos. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld } from '../src/world/index.js';

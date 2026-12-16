@@ -1,3 +1,4 @@
+/** Legibilidad de obra y paisaje: la ficha separa diseño, cubierta y cobijo, y el corte del terreno solo revela la materia seleccionada. */
 import {test} from 'node:test';
 import {existsSync} from 'node:fs';
 import assert from 'node:assert/strict';

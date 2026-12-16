@@ -1,3 +1,4 @@
+/** Alcance demográfico en la presentación: el censo es el del mundo, la etapa la dicta el servidor y salir de cuadro no cuenta como muerte. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync, mkdirSync, writeFileSync} from 'node:fs';
@@ -223,7 +224,6 @@ test('una vista recortada dice 23 vidas en el mundo y no 0, y quien sale de cuad
       await expect(summary.locator('.stat-card').filter({hasText:'S/I protegidos'}).locator('strong')).toHaveText('2');
       await page.locator('#population-toggle').click();
       await expect(page.locator('#population-count')).toHaveText('0 en esta vista · 23 en el mundo');
-      // S no está en cuadro: su ficha pregunta al servidor y dice que vive fuera de la vista.
       await page.locator('#inspector-toggle').click();
       await expect(page.locator('#inhabitant-card')).toContainText('Vive fuera de esta vista');
       await expect(page.locator('#inhabitant-card')).not.toContainText('ya no aparece');

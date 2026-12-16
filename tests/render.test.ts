@@ -1,3 +1,4 @@
+/** Render del paisaje: luz continua, acentos acotados, escape de recetas, caché LRU y recuperación de WebGL; el modo observador limita la densidad y los fotogramas. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from '@playwright/test';

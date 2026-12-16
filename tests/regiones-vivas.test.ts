@@ -1,3 +1,4 @@
+/** Regiones vivas: una ventana nombra exactamente las regiones residentes (a lo sumo 7×5) y el HUD cuenta el territorio con los datos del estado. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, projectWorld } from '../src/world/index.js';

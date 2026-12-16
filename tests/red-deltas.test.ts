@@ -1,3 +1,4 @@
+/** Deltas de estado: el cliente reconstruye el mismo viewport que un state completo, una base perdida pide un solo resync y `red.deltas=false` sigue enviando solo `state`. */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -54,7 +55,6 @@ test('tileUpserts como Record también se aplica (forma aceptada del protocolo)'
   assert.deepEqual(sinRendimiento(wire(applied)), sinRendimiento(view));
 });
 
-/* ---- Cliente real (Connection) con socket de navegador simulado ---- */
 class BrowserSocket {
   static readonly OPEN = 1;
   static instances: BrowserSocket[] = [];
@@ -92,7 +92,6 @@ test('cliente: delta con base perdida dispara exactamente un resync y se recuper
     if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow); else Reflect.deleteProperty(globalThis, 'window'); });
   connection.start(); await flush();
   const socket = BrowserSocket.instances[0]!; socket.open();
-  // Delta válido: se aplica y se acusa.
   socket.message({ type: 'state-delta', baseSequence: 40, sequence: 41, tileUpserts: [{ x: 0, y: 0, food: 0.9 }], tileRemovals: [], peopleUpserts: [], peopleRemovals: [], worldPatch: { tick: 41, sequence: 41 } });
   assert.equal(worlds.at(-1)?.tiles[0]?.food, 0.9);
   assert.deepEqual(socket.sent.map(s => JSON.parse(s)), [{ type: 'ack', sequence: 41 }]);
@@ -102,14 +101,12 @@ test('cliente: delta con base perdida dispara exactamente un resync y se recuper
   const resyncs = socket.sent.map(s => JSON.parse(s)).filter(m => m.type === 'resync');
   assert.equal(resyncs.length, 1);
   assert.equal(worlds.length, 2, 'solo el state inicial y el delta válido');
-  // Recuperación: el siguiente state completo se aplica y un delta sobre él vuelve a funcionar.
   socket.message({ type: 'state', world: view(50) });
   assert.equal(worlds.at(-1)?.sequence, 50);
   socket.message({ type: 'state-delta', baseSequence: 50, sequence: 51, tileUpserts: [{ x: 0, y: 0, moisture: 0.7 }], tileRemovals: [], peopleUpserts: [], peopleRemovals: [], worldPatch: { tick: 51, sequence: 51 } });
   assert.equal(worlds.at(-1)?.tiles[0]?.moisture, 0.7);
 });
 
-/* ---- Servidor real ---- */
 async function freePort(): Promise<number> {
   const probe = createServer(); probe.listen(0, '127.0.0.1'); await once(probe, 'listening');
   const port = (probe.address() as { port: number }).port;
@@ -185,7 +182,6 @@ test('servidor con red.deltas=true: deltas convergen al state completo en ≥100
   const fullBytes = Buffer.byteLength(JSON.stringify({ type: 'state', world: full }));
   assert.ok(Math.max(...sizes.map(s => s.delta)) < fullBytes, 'el delta mayor sigue por debajo del state completo');
   assert.equal(cliente.socket.readyState, NodeWebSocket.OPEN, '0 sockets terminados');
-  // resync del cliente ⇒ state completo de recuperación.
   const antes = cliente.mensajes.length;
   cliente.socket.send(JSON.stringify({ type: 'resync' }));
   await barreraWs(cliente.socket); drain();

@@ -1,3 +1,7 @@
+/**
+ * Ventanas de cámara HTTP y WebSocket: sesión, orígenes lejanos y límites inválidos, sin mutar
+ * el mundo del tick; una región construida sobrevive al desalojo, al reinicio y a la reactivación.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';

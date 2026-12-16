@@ -1,3 +1,7 @@
+/**
+ * V36: el trueque físico, en el mismo dueño y entre dueños, cambia alimento, madera, piedra y útiles
+ * con conservación exacta, alcance 2,5, anti-ping-pong y rechazo si la carga no cabe.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { escalon } from '../src/shared/interruptores.js';

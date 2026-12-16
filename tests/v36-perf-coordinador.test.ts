@@ -1,3 +1,7 @@
+/**
+ * V36: la carga fija del coordinador descarga páginas sin subir el máximo efectivo, y el corte
+ * transferible concurrente conserva el checkpoint y los residentes del mismo tick.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { escalon } from '../src/shared/interruptores.js';

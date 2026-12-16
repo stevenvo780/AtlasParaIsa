@@ -1,3 +1,7 @@
+/**
+ * V36: planos de obra (criterio V35, ensayos pagados, planta compacta) y obras materiales
+ * (piezas, cobijo, despensa, empedrado) conservan calor, piedra y el saldo del mundo.
+ */
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { escalon } from '../src/shared/interruptores.js';

@@ -1,3 +1,7 @@
+/**
+ * La búsqueda urgente de agua recorre hitos locales y bebe solo al llegar; una fuente visible,
+ * un obstáculo, la fatiga o una orden humana interrumpen el viaje.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertWorld, cloneWorld, createWorld, stepWorld, type World } from '../src/world/index.js';

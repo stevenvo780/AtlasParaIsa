@@ -1,3 +1,7 @@
+/**
+ * Contrato del mundo: la misma semilla y el PRNG persistido reproducen el estado; agua, luz,
+ * comida, fatiga, memoria, cultura y gestos cambian cuerpos y rutas, y un estado corrupto se rechaza.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertWorld, createWorld, tileAt, MAX_EVENTS, MAX_EXPERIENCES, projectWorld, stepWorld, TICKS_PER_DAY, type World } from '../src/world/index.js';

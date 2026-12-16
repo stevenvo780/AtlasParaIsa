@@ -1,21 +1,24 @@
 /**
- * INTERFAZ PUENTE del campo de alarma por celda (carril f; leyes-opus §2 y §3e): una muerte violenta lo sube en su
+ * Campo de alarma por celda (carril f; leyes-opus §2 y §3e): una muerte violenta lo sube en su
  * celda y decae solo. Sustituye a `alarmHerd`. Lo leen la fauna (miedo) y act (caza).
  *
  * La alarma no se barre cada tick: cada celda guarda el valor A₀ que tenía en el tick t₀ de su última subida y se lee
  * como A₀·e^(−(t − t₀)/TAU_ALARMA). Así decae sola sin coste por celda quieta.
  *
- * Dónde vive: en dos campos del terreno, `alarma` (f64, A₀) y `alarmaDesde` (f64, t₀), si el motor los registró (pedido
- * al integrador en el informe de f); entonces una celda ajena se lee por `c.terreno` con un tick de retraso, como pide
- * el contrato. Mientras no estén registrados, cada dueño guarda los suyos en un mapa propio y una celda ajena lee 0.
+ * Dónde vive: en dos campos del terreno, `alarma` (f64, A₀) y `alarmaDesde` (f64, t₀), si el motor los registró;
+ * entonces una celda ajena se lee por `c.terreno` con un tick de retraso, como pide el contrato. Mientras no estén
+ * registrados, cada dueño guarda los suyos en un mapa propio y una celda ajena lee 0.
  */
 import type { CtxLey } from '../motor/acceso.js';
 
-// ── Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí ─────────────────────
+// ── Constantes físicas: viven en shared/naturaleza.ts y se reexportan aquí ─────────────────────
 import { TAU_ALARMA, RADIO_ALARMA } from '../../shared/naturaleza.js';
+/** Vida media (ticks) y alcance (celdas) del decaimiento, definidos en `shared/naturaleza.ts`. */
 export { TAU_ALARMA, RADIO_ALARMA };
 
+/** Campo f64 del terreno con A₀, si el motor lo registró. */
 export const CAMPO_ALARMA = 'alarma';
+/** Campo f64 del terreno con el tick t₀ de la última subida. */
 export const CAMPO_ALARMA_DESDE = 'alarmaDesde';
 
 interface Local { valor: Map<number, number>; desde: Map<number, number> }

@@ -147,6 +147,7 @@ function F6(c: CtxLey): void {
   }
 }
 
+/** Ley `act`: percibe, elige y actúa sobre las personas propias, y publica `act.oido` para los susurros. */
 export const leyActuar: Ley = {
   id: 'act', interruptor: 'intentos', sustituye: ['personas', 'susurros'],
   columnas: [[COLUMNA_OIDO, 'f32', OIDO_ANCHO]],

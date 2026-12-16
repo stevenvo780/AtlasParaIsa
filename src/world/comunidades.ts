@@ -73,6 +73,7 @@ export interface RegistroPersona {
 /** Cabecera de cada persona en el bloque numérico: uid, mortal, x, y, tres de cultura y el grado. */
 const CABECERA = 8;
 
+/** Empaqueta los registros de un dueño (bloque numérico y nombres) para mandarlos a F0. */
 export function codificarRegistros(registros: readonly RegistroPersona[]): Uint8Array {
   let largo = 0;
   for (const r of registros) largo += CABECERA + r.fuertes.length;
@@ -87,6 +88,7 @@ export function codificarRegistros(registros: readonly RegistroPersona[]): Uint8
   return serialize({ f, s });
 }
 
+/** Invierte `codificarRegistros`: recupera cada persona, su cultura y los uid de sus vínculos fuertes. */
 export function decodificarRegistros(bytes: Uint8Array): RegistroPersona[] {
   const { f, s } = deserialize(bytes) as { f: Float64Array; s: string[] };
   const salida: RegistroPersona[] = [];
@@ -153,6 +155,7 @@ export function componentes(registros: readonly RegistroPersona[]): Componente[]
 
 // ── Identidad, sucesos y asignación ──────────────────────────────────────────────────────────────────────
 
+/** Comunidades de este tick, sucesos para la crónica y la asignación de cada persona. */
 export interface ResultadoComunidades {
   /** Las comunidades de este tick: las previas que conservan identidad (mismo objeto, con su historia) y las nuevas. */
   comunidades: CommunityView[];
@@ -428,6 +431,7 @@ function aplicarVincular(c: CtxLey, i: Intento): Aplicado {
   return 'hecho';
 }
 
+/** Ley `s`: F5 actualiza los lados, F0 arma las comunidades, F1 las asigna y `Vincular` sube el lado del receptor. */
 export const leyComunidades: Ley = {
   id: 's', interruptor: 'comunidades', sustituye: ['convivir', 'comunidades'],
   F0: comunidadesGlobales,

@@ -1,10 +1,8 @@
 /**
- * INTERFAZ PUENTE de los cuerpos de átomos (carril b). El esqueleto lo fijó la preparación de la oleada: b rellena los
- * cuerpos de las funciones y puede añadir exportaciones, pero no cambia estas firmas (las consumen n, f, t1, t2 y act).
- *
- * Un `Cuerpo` (materia/tipos.ts) son tres lotes ligados al organismo (celda −1): Tejido, Reserva y Digestivo, más el
- * Embrión de `gestacion`. Todo lo que entra o sale pasa por estas funciones, que solo tocan lotes del dueño que llama:
- * lo ajeno llega antes por intento y se abona aquí. Nada se crea ni se destruye salvo en `crearCuerpo` (fuente declarada).
+ * Cuerpos de átomos. Un `Cuerpo` (materia/tipos.ts) son tres lotes ligados al organismo (celda −1): Tejido, Reserva y
+ * Digestivo, más el Embrión de `gestacion`. Todo lo que entra o sale pasa por estas funciones, que solo tocan lotes del
+ * dueño que llama: lo ajeno llega antes por intento y se abona aquí. Nada se crea ni se destruye salvo en `crearCuerpo`
+ * (fuente declarada).
  *
  * Qué guarda cada lote:
  *  - Tejido: unidades de su plantilla (lo estructural). Salud = unidades completas (Liebig) × masa de la unidad / masa adulta.
@@ -14,7 +12,7 @@
  *    familia abre); el cuerpo absorbe cada combustible limpio a la tasa de Arrhenius de su oxidación catalizada, que es
  *    la definición de «digerible» de la arena (`VistaLote.digerible`); el resto sale al Suelo con el tránsito.
  *
- * Decisión del tubo (encargo, punto 4): con κ = KAPPA0 = 60 en las cuatro familias nada se aprovecha (oxidar un
+ * Tubo: con κ = KAPPA0 = 60 en las cuatro familias nada se aprovecha (oxidar un
  * combustible tiene barrera γ·D(O=O) − κ = 113 J: 9·10⁻¹¹ por tick a 310 K; desaminar o carbonizar, γ·D(C–H) − κ = 81 J:
  * 2·10⁻⁵). La dieta sale de dar κ por familia a cada plantilla, no de una lista: `KAPPA_HUMANA` abre C–C/C–H con 110
  * (grasa y carbono se absorben a 0,025 por tick: el 94 % antes de que el tránsito los saque), y deja C–O y H–H en
@@ -52,8 +50,7 @@ import {
   type Sustancia, type VistaCuerpo,
 } from './tipos.js';
 
-// ── Constantes físicas del cuerpo: viven en shared/naturaleza.ts (integrador) y se reexportan aquí ───────────
-
+/** Constantes físicas del cuerpo (J, kg, K, κ): viven en `shared/naturaleza.ts` y se reexportan aquí. */
 export {
   ABSORCION_AGUA, AGUA_OBJETIVO_KG_KG, BASAL_J_KG_TICK, CAPACIDAD_GAS_KG, CONDUCTANCIA_PIEL_MAX, CONDUCTANCIA_PIEL_MIN,
   FRACCION_EVAPORATIVA, FRACCION_O2_REFERENCIA, KAPPA_HUMANA, LINAJE_HUMANO, MASA_ADULTA_HUMANA, REPARTO_AGUA_TUBO,
@@ -62,7 +59,7 @@ export {
 
 // ── Acceso al entorno ────────────────────────────────────────────────────────────────────────────────────
 
-/** Lo que el cuerpo lee del mundo material (carril w). Es un objeto para que una prueba unitaria pueda poner el suyo. */
+/** Lo que el cuerpo lee del mundo material. Es un objeto para que una prueba unitaria pueda poner el suyo. */
 export const entorno = {
   sustancias: sustanciasDe, lotes: lotesDeCelda, aguaAbierta: aguaAbiertaDeCelda, temperatura: temperaturaDe, conservacion,
 };
@@ -280,6 +277,7 @@ const ambienteFauna = new WeakMap<Cuerpo, AmbienteFauna>();
 /** Contexto del dueño de cada cuerpo, para las funciones heredadas de `body.ts`, que solo reciben el cuerpo escalar. */
 const contextos = new WeakMap<Cuerpo, CtxLeyMateria>();
 
+/** Ley de los cuerpos: funda, metaboliza, publica la columna `cuerpo` y comprueba los invariantes del dueño. */
 export const leyCuerpos: Ley = {
   id: 'b', interruptor: 'cuerpos',
   iniciar, alAdoptar, F4, F6, aplicar: { Golpear: aplicarGolpe }, proyectar: { persona: proyectarPersona }, comprobar,
@@ -403,8 +401,8 @@ const TEJIDO = new Composicion(), RESERVA = new Composicion(), TUBO = new Compos
 type VistaNecesidades = Pick<VistaCuerpo, 'hambre' | 'sed' | 'energia' | 'salud'>;
 
 /** Rellena las necesidades y la salud de tejido. Devuelve los kg de tejido para la vista completa. Deja leídos el tejido
- * (con su calor) en `TEJIDO` y la reserva en `RESERVA` hasta la siguiente lectura: una sola lectura de cada lote (antes el
- * tejido se leía 2 + |partes| veces y la reserva 3), con el mismo orden de suma y el mismo resultado bit a bit. */
+ * (con su calor) en `TEJIDO` y la reserva en `RESERVA` hasta la siguiente lectura: una sola lectura de cada lote, con el
+ * mismo orden de suma que las lecturas sueltas y el mismo resultado bit a bit. */
 function vistaNecesidades(c: CtxLeyMateria, cuerpo: Cuerpo, out: VistaNecesidades): number {
   const a = c.materia, q = c.quimica, S = entorno.sustancias(c), p = plantillaDe(c, cuerpo), d = datosDe(c, p);
   const tej = TEJIDO.leer(a, cuerpo.tejido, true), res = RESERVA.leer(a, cuerpo.reserva, false);
@@ -501,9 +499,11 @@ function kappaAsimilacion(p: Plantilla): Kappa {
   return k;
 }
 
+/** Causa por la que la fauna pierde función: falta de reserva, de agua, de banda térmica o de reparación. */
 export type CausaDesgasteFauna = 'inanición' | 'deshidratación' | 'exposición' | 'senescencia';
 /** Fracciones de integración pendientes. Los átomos y J se mueven únicamente al completar el cuanto o la reacción. */
 export interface OxidacionFauna { respiracion: number; basal: number }
+/** Aislamiento y medio de un cuerpo de fauna: pelaje, si es acuático, y la fracción de vapor que retiene al respirar. */
 export interface TermicaFauna { pelaje: number; acuatico: boolean; eficienciaAgua?: number; oxidacion?: OxidacionFauna }
 interface AmbienteFauna { aire: LoteRef; contacto: LoteRef; T: number; sumergido: boolean; pelaje: number; eficienciaAgua: number }
 
@@ -587,7 +587,7 @@ export function funcionVitalFauna(c: CtxLeyMateria, cuerpo: Cuerpo): boolean {
  * frente al tejido que aún conserva. Ambos déficits se miden con su reserva normal. */
 export function sedFauna(c: CtxLeyMateria, cuerpo: Cuerpo): number {
   const a = c.materia, { H2O } = entorno.sustancias(c), p = plantillaDe(c, cuerpo);
-  // Una sola lectura del tejido (antes 2 + |partes|): mismas sumas, mismo orden, mismo resultado.
+  // Una sola lectura del tejido: mismas sumas, mismo orden, mismo resultado.
   const tej = SED_TEJIDO.leer(a, cuerpo.tejido, false);
   const masa = tej.masaKg(c.quimica);
   if (!(masa > 0)) return 1;
@@ -1195,6 +1195,7 @@ export function apetitoDeTejidoFauna(c: CtxLeyMateria, cuerpo: Cuerpo, edad: num
   return Math.min(1, potenciales) * clamp01(1 - hay / necesaria);
 }
 
+/** Nutriente que limita el tejido en un tránsito: fósforo mineral (`P`) o proteína. */
 export type NutrienteTejido = 'P' | 'proteina';
 type HambreTejido = { apetito: number; nutriente: NutrienteTejido | null };
 const SIN_HAMBRE_DE_TEJIDO: HambreTejido = { apetito: 0, nutriente: null };
@@ -1213,6 +1214,7 @@ export function hambreDeTejido(c: CtxLeyMateria, cuerpo: Cuerpo): HambreTejido {
   return SIN_HAMBRE_DE_TEJIDO;
 }
 
+/** Apetito del nutriente limitante del tejido (0 si no falta nada o la plantilla no es la humana). */
 export function apetitoDeTejido(c: CtxLeyMateria, cuerpo: Cuerpo): number {
   return hambreDeTejido(c, cuerpo).apetito;
 }
@@ -1270,6 +1272,7 @@ export function energiaAlimento(c: CtxLeyMateria, cuerpo: Cuerpo, lote: LoteRef,
   return rendimientoDeLote(c, cuerpo, plantillaDe(c, cuerpo), lote, kg);
 }
 
+/** Puntúa un lote y una ración en kg para elegir qué comer, sin mover materia. */
 export type EvaluarAlimento = (lote: LoteRef, kg: number) => number;
 type EspecieAlimento = { sustancia: Readonly<Sustancia>; fraccion: number };
 type AporteAlimento = (sustancia: Readonly<Sustancia>, id: SustanciaId, kg: number) => number;
@@ -1317,6 +1320,7 @@ export function ingerirSelecto(c: CtxLeyMateria, cuerpo: Cuerpo, de: LoteRef, kg
 const IDS_ALIMENTO = new Uint32Array(32);
 const PARTES_ALIMENTO = new Float64Array(IDS_ALIMENTO.length);
 
+/** Mueve hasta `kg` de `de` a `destino` en proporción al provecho de cada sustancia. Devuelve los kg movidos. */
 export function trasladarAlimento(c: CtxLeyMateria, cuerpo: Cuerpo, de: LoteRef, destino: LoteRef, kg: number, topeEstricto = false): number {
   if (!(kg > 0)) return 0;
   const a = c.materia, q = c.quimica, p = plantillaDe(c, cuerpo), azar = pasoDe(c).azar;

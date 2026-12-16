@@ -1,5 +1,5 @@
 /**
- * Selección sin ordenar (sprint noche-perf 2026-09-22). Las leyes eligen muchas veces con
+ * Selección sin ordenar. Las leyes eligen muchas veces con
  * `xs.filter(keep).sort(compare)[0]` (o `.slice(0, 2)`): ordenan todo para quedarse con uno o dos.
  * `Array.prototype.sort` es estable (ES2019), así que cuando `compare` es un preorden total
  * consistente —como todos los comparadores de las leyes: diferencias de números finitos (el signo de

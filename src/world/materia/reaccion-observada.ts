@@ -22,6 +22,7 @@ const historial = new WeakMap<ArenaMateria, ReaccionObservada[]>();
 /** La misma observación, copiada al mundo reunido: su arena es otra y el WeakMap no viaja. */
 const publicada = new WeakMap<object, ReaccionObservada>();
 const historialPublicado = new WeakMap<object, ReaccionObservada[]>();
+/** Tope del historial de reacciones observadas por arena o por mundo. */
 export const MAX_REACCIONES = 8;
 function anotarEnHistorial(mapa: WeakMap<object, ReaccionObservada[]>, clave: object, obs: ReaccionObservada): void {
   const prev = mapa.get(clave) ?? [];
@@ -38,18 +39,22 @@ export function muestraAbierta(arena: ArenaMateria | undefined, tick: number): b
   return !previa || ventanaDe(previa.tick) !== ventanaDe(tick);
 }
 
+/** Copia la observación al mundo reunido y la antepone a su historial. */
 export function fijarReaccionPublicada(mundo: object, obs: ReaccionObservada): void {
   publicada.set(mundo, obs);
   anotarEnHistorial(historialPublicado, mundo, obs);
 }
+/** Historial publicado del mundo, de la más reciente a la más antigua (como mucho `MAX_REACCIONES`). */
 export function reaccionesPublicadas(mundo: object | undefined): ReaccionObservada[] {
   return mundo ? [...(historialPublicado.get(mundo) ?? (publicada.get(mundo) ? [publicada.get(mundo)!] : []))] : [];
 }
 
+/** Última observación copiada al mundo, si hay alguna. */
 export function reaccionPublicada(mundo: object | undefined): ReaccionObservada | undefined {
   return mundo ? publicada.get(mundo) : undefined;
 }
 
+/** Guarda la reacción si la ventana de muestra sigue abierta. La celda se lee de la arena al aplicar. */
 export function anotarReaccionAplicada(arena: ArenaMateria, reaccion: Reaccion, veces: number, lote: LoteRef, tick: number): void {
   if (!(veces > 0) || !muestraAbierta(arena, tick)) return;
   // La celda y el rol se registran AHORA, al aplicar, desde la propia arena — nunca escaneando teselas al proyectar.
@@ -61,7 +66,7 @@ export function anotarReaccionAplicada(arena: ArenaMateria, reaccion: Reaccion, 
       const m = a.muestra?.(lote);
       if (m && Number.isSafeInteger(m.celda)) ubicacion = { celda: m.celda, rol: m.rol };
     }
-  } catch { /* lote ya liberado: la observación queda sin celda, como antes */ }
+  } catch { /* lote ya liberado: la observación queda sin celda */ }
   const obs: ReaccionObservada = { tick, veces, a: reaccion.a, b: reaccion.b, nivel: reaccion.nivelT, lote, ...ubicacion };
   muestra.set(arena, obs);
   anotarEnHistorial(historial, arena, obs);
@@ -81,11 +86,13 @@ export function coordenadasReaccion(celda: number, rol: number | undefined, terr
   return { x: x + local % PAGE_SIDE, y: y + Math.floor(local / PAGE_SIDE), alcance: 'lote' };
 }
 
+/** Rellena x, y y alcance a partir de la celda, si la observación aún no tiene coordenadas. */
 export function ubicarReaccion(obs: ReaccionObservada, terreno: TerrenoUbicacion): ReaccionObservada {
   if (obs.celda === undefined || obs.x !== undefined) return obs;
   const ubicacion = coordenadasReaccion(obs.celda, obs.rol, terreno);
   return ubicacion ? { ...obs, ...ubicacion } : obs;
 }
+/** Localiza cada observación y recorta la lista a `MAX_REACCIONES`. */
 export function ubicarReacciones(lista: readonly ReaccionObservada[], terreno: TerrenoUbicacion): ReaccionObservada[] {
   return lista.slice(0, MAX_REACCIONES).map(o => ubicarReaccion(o, terreno));
 }
@@ -107,9 +114,11 @@ export function rearmarMuestraReaccion(
   };
 }
 
+/** Última muestra de la arena viva, si hay alguna. */
 export function reaccionObservadaDe(arena: ArenaMateria | undefined): ReaccionObservada | undefined {
   return arena ? muestra.get(arena) : undefined;
 }
+/** Historial de la arena viva; si no hay historial, la última muestra. */
 export function reaccionesObservadasDe(arena: ArenaMateria | undefined): ReaccionObservada[] {
   if (!arena) return [];
   const h = historial.get(arena);

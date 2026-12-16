@@ -1,7 +1,6 @@
 /**
- * Índice de teselas por coordenada (sprint noche-perf 2026-09-22). Sustituye, SIN cambiar un solo
- * resultado, a tres búsquedas que el perfil del mundo de 6 días (semilla 51926, leyes candidatas,
- * 27 136 teselas) puso entre las más caras del paso:
+ * Índice de teselas por coordenada. Sustituye, sin cambiar un solo
+ * resultado, a tres búsquedas del paso:
  *
  * - `tileAt` (spatial.ts) y `terrainIndex` (animals.ts) construían cada uno su `Map` con claves
  *   `"x,y"`: una cadena nueva por consulta. Aquí las coordenadas numéricas van a una rejilla por
@@ -17,7 +16,7 @@
  *   `===` entre números y `SameValueZero` sólo difieren en `NaN`, que `===` nunca encuentra: se
  *   excluye antes de mirar el índice.
  *
- * T113: el `world.tiles` de un mundo real es la concatenación de chunks COMPLETOS en orden fila-mayor
+ * El `world.tiles` de un mundo real es la concatenación de chunks COMPLETOS en orden fila-mayor
  * (`activate` añade los 256 de golpe y `maintainRegions` retira chunks enteros conservando el orden).
  * Entonces basta `clave de chunk → posición de su primera tesela` y la consulta es aritmética
  * (`Blocks`): verificarlo cuesta dos comparaciones por tesela, sin `Map` ni arreglo por bloque, y
@@ -62,7 +61,7 @@ interface TileIndex {
   length: number;
   /** Backing plano de solo lectura (sin `ProxyGetProperty` para arrays observados por `ResidentTopologyOwner`). */
   raw: readonly Cell[];
-  /** Modo aritmético (T113); si es `null`, rejilla o cadena. */
+  /** Modo aritmético por chunks completos; si es `null`, rejilla o cadena. */
   chunks: Blocks | null;
   /** Modo numérico: última tesela de cada par de coordenadas; `null` si alguna no es número. */
   grid: Grid | null;

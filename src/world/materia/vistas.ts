@@ -1,7 +1,7 @@
 /**
- * Vistas del mundo material (carril W, etapa 1): funciones puras que, de los lotes de una tesela, dan los escalares que
- * hoy leen las leyes (`Tile` de shared/types.ts y LAYOUT de soa/terreno.ts): agua potable, humedad, vegetación,
- * alimento, madera y piedra. No escriben nada; la etapa siguiente las usará para volcar los escalares en las teselas.
+ * Vistas del mundo material: funciones puras que, de los lotes de una tesela, dan los escalares que leen las leyes
+ * (`Tile` de shared/types.ts y LAYOUT de soa/terreno.ts): agua potable, humedad, vegetación, alimento, madera y piedra.
+ * No escriben nada.
  *
  * La Vida de una tesela es un solo lote (la arena no admite dos del mismo rol en una celda) con tres órganos que se
  * distinguen por su composición: hoja (la cobertura, `vegetation`), fruto (lo comestible, `food`) y tronco (`wood`).
@@ -29,14 +29,18 @@ export interface Organos {
   tronco: readonly [number, number, number];
 }
 
+/** Unidades enteras de hoja, fruto y tronco en un lote Vida. */
 export interface Unidades { hoja: number; fruto: number; tronco: number }
 
+/** Lotes de una tesela. `agua` vale −1 si no hay charca; `latente` son cuantos de roca, no un lote. */
 export interface LotesTesela { suelo: LoteRef; agua: LoteRef /* −1: sin charca */; vida: LoteRef; latente: number }
 
+/** Escalares que leen las leyes: agua potable, humedad, vegetación, alimento, madera y piedra. */
 export interface VistaTesela {
   drinkingWater: number; moisture: number; vegetation: number; food: number; wood: number; stone: number;
 }
 
+/** Cuantos de una sustancia en un lote. */
 export type Cuantos = (l: LoteRef, id: SustanciaId) => number;
 
 const det3 = (a: readonly number[], b: readonly number[], c: readonly number[]) =>
@@ -47,6 +51,7 @@ export function unidadesVida(cuantos: Cuantos, l: LoteRef, o: Organos, out: Unid
   return descomponerVida([cuantos(l, o.marcas[0]), cuantos(l, o.marcas[1]), cuantos(l, o.marcas[2])], o, out);
 }
 
+/** Unidades de hoja, fruto y tronco que resuelven el sistema 3×3 de las sustancias marcadoras (regla de Cramer). */
 export function descomponerVida(y: readonly number[], o: Organos, out: Unidades): Unidades {
   const d = det3(o.hoja, o.fruto, o.tronco);
   out.hoja = Math.max(0, Math.round(det3(y, o.fruto, o.tronco) / d));
@@ -55,7 +60,7 @@ export function descomponerVida(y: readonly number[], o: Organos, out: Unidades)
   return out;
 }
 
-/** Los escalares de hoy reconstruidos de los lotes de una tesela. */
+/** Escalares de la tesela reconstruidos de sus lotes. */
 export function vistaTesela(cuantos: Cuantos, t: LotesTesela, agua: SustanciaId, e: Escalas, o: Organos,
   out: VistaTesela, u: Unidades): VistaTesela {
   unidadesVida(cuantos, t.vida, o, u);
@@ -72,6 +77,9 @@ export function vistaTesela(cuantos: Cuantos, t: LotesTesela, agua: SustanciaId,
  * fue por el desagüe en el último paso, en unidades de humedad por tesela. */
 export interface VistaAire { humedadRelativa: number; lluvia: number; desague: number }
 
+/** Aire de página sin humedad, lluvia ni desagüe. */
 export const vistaAireVacia = (): VistaAire => ({ humedadRelativa: 0, lluvia: 0, desague: 0 });
+/** Tesela sin agua, vida ni piedra. */
 export const vistaVacia = (): VistaTesela => ({ drinkingWater: 0, moisture: 0, vegetation: 0, food: 0, wood: 0, stone: 0 });
+/** Ninguna unidad de hoja, fruto ni tronco. */
 export const unidadesVacias = (): Unidades => ({ hoja: 0, fruto: 0, tronco: 0 });

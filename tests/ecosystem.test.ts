@@ -1,3 +1,4 @@
+/** Ecosistema de terreno: inicialización pura, agua potable de origen, vecinos leídos del buffer viejo, capacidad de carga y fauna que no reaparece sola. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Tile } from '../src/shared/types.js';

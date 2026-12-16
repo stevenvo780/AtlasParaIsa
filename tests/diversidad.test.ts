@@ -1,3 +1,4 @@
+/** Índice de diversidad: vector de conducta con grupos de igual peso, entropía de oficios sobre las categorías posibles y coincidencia con la referencia cuadrática en tiempo lineal. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, type Person } from '../src/world/index.js';

@@ -1,3 +1,4 @@
+/** `deploy-check.sh`: construye el commit pedido, conserva la evidencia y limpia solo su worktree aunque el gate falle, cuelgue o reciba una señal. */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

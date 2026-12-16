@@ -1,3 +1,4 @@
+/** Familia: la oportunidad exige preparación demográfica y confianza local, el reparto no inventa alimento y el nacimiento entre parientes cercanos está cerrado. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertWorld, cloneWorld, createWorld, stepWorld, type Person } from '../src/world/index.js';

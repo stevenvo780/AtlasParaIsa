@@ -1,3 +1,4 @@
+/** Hasher incremental de regiones: la máscara sucia no relee teselas quietas, la topología sin certificado se reconstruye y normalizar la ejecución no tapa un cambio de ley. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cloneWorld, createWorld, type World } from '../src/world/index.js';

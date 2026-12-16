@@ -1,3 +1,4 @@
+/** Fauna en régimen cerrado: la dieta sale de los julios por kilo, el mordisco no desgarra el cuerpo entero y la cría madura debitando pasto y agua. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -17,8 +18,6 @@ import { Parte, Rol } from '../src/world/materia/tipos.js';
 import { ctxMateriaDe } from '../src/world/motor/acceso.js';
 import { duenoSi } from '../src/world/motor/contexto.js';
 import { DATO_GOLPEAR } from '../src/world/motor/contratos.js';
-
-// ── La dieta: lo que rinde cada kg que pasa por la boca ───────────────────────────────────────────────────────
 
 const azarFijo = (): (() => number) => { let s = 1; return () => (s = (s * 16807) % 2147483647) / 2147483647; };
 const agente = (o: Partial<AgenteVisto>): AgenteVisto => ({ ref: 1, uid: 2, persona: false, x: 1, y: 0, d: 1, masa: 1,
@@ -71,8 +70,6 @@ test('la carroña para un tránsito basta aunque una presa viva rinda más carne
   assert.equal(d.accion, 'graze');
   assert.equal(d.tx, -3);
 });
-
-// ── El mordisco: lo que abarca la boca que muerde ─────────────────────────────────────────────────────────────
 
 test('un mordisco arranca como mucho la boca de quien muerde y el trozo cae en su celda', () => {
   const mundo = createWorld(7, paramsDeEncender({ regimen: 'abierto', hasta: 'fauna' }));

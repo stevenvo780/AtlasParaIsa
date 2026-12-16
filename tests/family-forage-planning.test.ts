@@ -1,3 +1,4 @@
+/** Plan de forrajeo familiar: la provisión autónoma debita la tesela y paga energía, y un trabajo a medias no cambia el objetivo por una cosecha vieja que ya no rinde. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cloneWorld, stepWorld, tileAt, type Person } from '../src/world/index.js';

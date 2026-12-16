@@ -1478,7 +1478,7 @@ export function aprenderReceta(c: CtxLeyMateria, p: Person, e: Pick<RecetaRecord
 
 /** La receta que `maestro` enseñaría a `aprendiz` (la más usada que no sepa ya; el aprendiz se lee de su propio estado
  * si es de este dueño, y si no, se enseña igual: recordar la refresca). */
-export function recetaParaEnsenar(c: CtxLeyMateria, maestro: Person, aprendiz: Person | null, recetaId?: number): RecetaRecordada | undefined {
+export function recetaParaEnsenar(_c: CtxLeyMateria, maestro: Person, aprendiz: Person | null, recetaId?: number): RecetaRecordada | undefined {
   const sabe = aprendiz?.technology.tecnica;
   return tecnicaDe(maestro).recetas.filter(r => (recetaId === undefined || r.id === recetaId) && !(sabe && recetaRecordada(sabe, r.id)))
     .sort((a, b) => b.usada - a.usada || a.id - b.id)[0];

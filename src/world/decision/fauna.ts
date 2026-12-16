@@ -382,6 +382,7 @@ function pasoHaciaAgua(yo: YoFauna, p: PercepcionFaunaV23, miHuella: number): Ce
       colaAgua[fin++] = v;
     }
   }
+  return undefined;
 }
 
 export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => number, out: DecisionFaunaV23,

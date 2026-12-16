@@ -161,6 +161,7 @@ export class EcosystemKernel {
       store.abortParallel();
       this.caidaGpu(bridge, gpu, error);
     }
+    return undefined;
   }
   async closeParallelPool(): Promise<void> {
     await Promise.all([...this.pools.values()].map(pool => pool.close()));

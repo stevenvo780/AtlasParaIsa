@@ -55,6 +55,7 @@ export class RegistroContenido implements Registro {
 
   leer(id: number): Uint8Array | undefined {
     if (Number.isSafeInteger(id) && id >= 0 && id < this.n) return new Uint8Array(this.entrada(id));
+    return undefined;
   }
 
   private sincronizar(): void {

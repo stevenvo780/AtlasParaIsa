@@ -463,6 +463,7 @@ function expansionCandidate(world: World, person: Person, blueprint = selectedBl
     const footprint = fittingFootprint(world, structure, blueprint.components, structure);
     if (footprint !== false) return { structure, cost, footprint, cells: undefined };
   }
+  return undefined;
 }
 
 export function constructionCost(world: World, person: Person): BlueprintView['cost'] {
@@ -1123,6 +1124,7 @@ function canteraCercana(c: CtxLeyMateria, p: Point): { celda: number; d: number 
       if (celda >= 0) return { celda, d: Math.sqrt(dx * dx + dy * dy) };
     }
   }
+  return undefined;
 }
 
 function fuenteDeReparacion(c: CtxLeyMateria, persona: Person, p: Point): boolean {
@@ -1148,6 +1150,7 @@ function celdaPendiente(c: CtxLeyMateria, s: StructureView, cobertura = COBERTUR
     const area = areas.get(cellKey(p)) ?? 0;
     if (area < AREA_OBRA_M2 * cobertura && elegible(p)) return { x: p.x, y: p.y, area };
   }
+  return undefined;
 }
 
 function oportunidadObraMaterial(c: CtxLeyMateria, persona: Person, placed: boolean): ConstructionOpportunity | undefined {
@@ -1381,6 +1384,7 @@ export function celdaPendienteDe(world: World, s: StructureView): Point | undefi
   if (!ley(world, 'obra')) return;
   const celda = celdaPendiente(ctxMateriaDe(world), s);
   if (celda) return { x: celda.x, y: celda.y };
+  return undefined;
 }
 
 /** V23: ¿puede el cuerpo pagar trabajo ahora? Exactamente lo que `pagar` hará: `quemar` necesita combustible Y O₂ para
@@ -1850,6 +1854,7 @@ export function oportunidadReparacionMaterial(world: World, persona: Person, des
       p => (destino || distance(persona, p) <= alcance) && celdaObra(c, p) >= 0 && (!!obra.pendiente || fuenteDeReparacion(c, persona, p)));
     if (celda) return puedePagarTrabajo(c, cuerpo) ? { estructura, celda: { x: celda.x, y: celda.y } } : undefined;
   }
+  return undefined;
 }
 
 export function repararEnCelda(world: World, persona: Person, punto: Point, emit: Emit): boolean {

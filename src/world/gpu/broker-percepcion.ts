@@ -267,6 +267,7 @@ class CanalPercepcionBroker implements CanalGpu {
     }
     if (carga !== undefined && (Atomics.load(control, this.#celdaPermiso) !== 0 || !this.#cabeEnGrupo(this.#estimar(carga))))
       return 'cpuOcupada';
+    return undefined;
   }
   #estimar(carga: number): number {
     return this.epoca.agrupado ? servicioEstimado(this.epoca.controlLargo, this.epoca.generacion, carga) : 0;

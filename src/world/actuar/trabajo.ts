@@ -140,6 +140,7 @@ function rastroVigente(person: Person, tick: number): Person['ultimaPresa'] {
   // Una fila del frente puede llegar antes que su identidad. Hasta que haya id o se elija otra presa,
   // la caza sin presa fijada conserva la última celda vista, identificada por el UID de aquella fila.
   if (person.huntingPreyId === undefined ? rastro.preyId.startsWith('uid:') : rastro.preyId === person.huntingPreyId) return rastro;
+  return undefined;
 }
 /** ¿Sigue vigente el rastro de la presa que persigue `person`? Es de SU presa actual (`huntingPreyId`) y no ha caducado. */
 export function tieneRastroPresaVigente(person: Person, tick: number): boolean {

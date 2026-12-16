@@ -1,3 +1,7 @@
+/**
+ * Réplica y barrido aceptan `--hilos`, `--gpu` y `--orden`: un hilo reproduce el
+ * día, y el hardware solo mueve los últimos dígitos (sin paridad de 0 ULP).
+ */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -108,7 +112,6 @@ test('replica.ts y barrido.ts validan --hilos, --gpu y --orden y barrido.ts los 
     assert.notEqual(resBarrido.status, 0, `barrido.ts debe rechazar ${invalidArgs.join(' ')}`);
   }
 
-  // Verificar que barrido.ts reenvía --hilos, --gpu y --orden al proceso de réplica
   const stubDir = mkdtempSync(join(tmpdir(), 'atlas-lab-hw-stub-'));
   t.after(() => rmSync(stubDir, { recursive: true, force: true }));
   const replicaStub = join(stubDir, 'replica.ts');

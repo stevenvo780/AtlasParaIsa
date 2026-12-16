@@ -1,3 +1,7 @@
+/**
+ * Persistencia del ciclo de vida: la muerte no resucita, las identidades no retroceden
+ * y el relevo de S e I no copia juventud ni regala alimento.
+ */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

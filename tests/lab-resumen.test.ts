@@ -1,3 +1,7 @@
+/**
+ * Resumen del laboratorio: mediana por grupo, semáforo SC-002..005 y detección de
+ * rotura de determinismo sin fusionar el control ni acreditar series cortas.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -218,8 +222,6 @@ test('--entrada faltante y directorio inexistente fallan con error claro (sin cr
   const resultadoInexistente = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/lab/resumen.ts', '--entrada', '/no/existe/atlas-lab'], { encoding: 'utf8' });
   assert.notEqual(resultadoInexistente.status, 0);
 });
-
-// --- Ronda de arreglo (revisión T018) --------------------------------------------------------
 
 test('un grupo con TODAS sus réplicas abortadas no puede salir 🟢: semáforo 🔴, motivo explícito, exit 1', () => {
   const raiz = directorioTemporal();

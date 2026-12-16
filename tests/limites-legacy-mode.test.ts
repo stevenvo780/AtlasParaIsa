@@ -1,3 +1,7 @@
+/**
+ * Modo heredado de límites (R3): un documento anterior a V9 conserva su declaración,
+ * y el modo de aplicación entra en el digesto aunque los números coincidan.
+ */
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { mkdtempSync, rmSync } from 'node:fs';

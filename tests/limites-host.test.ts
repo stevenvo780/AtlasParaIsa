@@ -1,3 +1,7 @@
+/**
+ * Límites del host (T100/4b): regiones enteras a partir de RAM, heap y cgroup; el
+ * resolver corre al crear el mundo y no al cargarlo.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

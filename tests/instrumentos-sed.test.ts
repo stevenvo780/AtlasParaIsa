@@ -1,3 +1,7 @@
+/**
+ * Diagnóstico sequía (2026-09-28): búsqueda de agua cercana, ficha de muerte por
+ * deshidratación e integración con un mundo real (claves sed* + agregados por región).
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, TICKS_PER_DAY } from '../src/world/index.js';
@@ -6,11 +10,6 @@ import {
   aguaCercana, fichaMuerteSed, InstrumentosConducta, SED_UMBRAL_AGUA,
   type PuntoRastro, type PuntosAgua, type UltimoSed,
 } from '../scripts/lab/instrumentos.js';
-
-/**
- * Diagnóstico sequía (2026-09-28): búsqueda de agua cercana, ficha de muerte por
- * deshidratación e integración con un mundo real (claves sed* + agregados por región).
- */
 
 const pt = (x: number, y: number, fuente: 'tesela' | 'cisterna' = 'tesela') => ({ x, y, fuente });
 const mapa = (pts: { x: number; y: number; fuente: 'tesela' | 'cisterna' }[]): PuntosAgua =>

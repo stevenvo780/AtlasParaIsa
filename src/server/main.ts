@@ -1,3 +1,8 @@
+/**
+ * Arranque del servicio: valida origen y puerto, toma el candado del mundo y escucha.
+ * Con `CARTA_SIM_WORKER=1` abre la pasarela; si no, el mundo corre en este proceso.
+ * Un fallo de guardado o del worker sale con 75 para reiniciar sobre el último guardado.
+ */
 import { resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +52,7 @@ const v21 = {
   ...(tapeDirectory === undefined ? {} : { tapeDirectory }),
 };
 const dataPath = resolve(process.env.CARTA_DATA_DIR ?? 'data');
+/** `git rev-parse HEAD` del árbol en ejecución; `undefined` si git no responde. */
 function commitEnEjecucion(): string | undefined {
   try {
     return execFileSync('git', ['rev-parse', 'HEAD'], {
@@ -61,10 +67,15 @@ let app: ReturnType<typeof createApp> | ReturnType<typeof createWorkerGateway> |
 let released = false;
 let closing: Promise<void> | undefined;
 let abortado = false;
+/** Cierra el almacén, si se abrió, y suelta el candado del mundo. Idempotente. */
 function release(): void {
   if (released) return; released = true;
   try { store?.close(); } finally { unlock(); }
 }
+/**
+ * Cierra la app o las piscinas de cómputo y suelta el candado.
+ * Cancela el reinicio por pausa: un apagado controlado no debe acabar en la salida 75.
+ */
 function shutdown(code?: number): Promise<void> {
   if (code !== undefined) process.exitCode = code;
   abortado = true;
@@ -83,6 +94,7 @@ function shutdown(code?: number): Promise<void> {
 }
 process.once('SIGINT', () => { void shutdown(); });
 process.once('SIGTERM', () => { void shutdown(); });
+/** Escucha en el host y el puerto ya validados. Si el puerto no abre, apaga con código 1. */
 function escuchar(instancia: NonNullable<typeof app>) {
   instancia.server.on('error', () => { console.error('No se pudo abrir el servicio. Revisa dirección y puerto.'); void shutdown(1); });
   instancia.server.listen(port, host, () => console.log(`Carta disponible en ${[origin, ...extraOrigins].join(', ')}; acceso privado requerido.`));

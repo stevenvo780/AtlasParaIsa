@@ -1,3 +1,7 @@
+/**
+ * Pausa por un guardado rechazado: anota el fallo junto al mundo y, pasado el plazo,
+ * sale con 75 para que el servicio reinicie sobre el último guardado verificado.
+ */
 import { appendFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 

@@ -1,3 +1,7 @@
+/**
+ * Convierte fotogramas del enlace de cinta en cortes (`WorldView` y bajas espaciales)
+ * y lee sucesos del anillo o del sobre directo, con atomics de crédito y cursor.
+ */
 import { deserialize } from 'node:v8';
 import type { Corte, Hito } from '../../shared/cinta.js';
 import {
@@ -36,6 +40,7 @@ export interface EstadoVista { readonly epoca: number }
 /** Bajas espaciales del corte; no forman parte de la vista pública. */
 export type CorteConBajas = Corte & { tilesRetiradas?: string[] };
 
+/** Caché por época: vistas lentas, organismos, páginas, textos y sustancias internadas. */
 class CacheVista implements EstadoVista {
   lentas = lentas();
   readonly personas = new Map<string, VistaPersonaFotograma>();
@@ -63,6 +68,7 @@ class CacheVista implements EstadoVista {
   }
 }
 
+/** Crea el estado de vista de una época (caché de personas, páginas, lentas y sustancias). */
 export function estadoVista(epoca: number): EstadoVista { return new CacheVista(epoca); }
 
 function guardar<K, V>(mapa: Map<K, V>, id: K, vista: V | null): void {

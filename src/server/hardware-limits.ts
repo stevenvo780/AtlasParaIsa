@@ -1,3 +1,7 @@
+/**
+ * Límites de admisión y despacho del host: RAM, cgroup, heap de V8, hilos y GPUs CUDA.
+ * El motor no consulta la máquina; estos valores se persisten solo al crear un mundo nuevo.
+ */
 import { execFileSync } from 'node:child_process';
 import { constants as bufferConstants } from 'node:buffer';
 import { readFileSync } from 'node:fs';
@@ -13,6 +17,7 @@ import type { MotorConfig } from '../world/motor/contratos.js';
 import { hilosAuto } from '../world/motor/rebalanceo.js';
 import { DESBORDES_POR_LOTE, RESERVA_LOTES_HISTORICA, RESERVA_LOTES_MAXIMA } from '../world/motor/reserva-materia.js';
 
+/** Configuración del motor de este proceso, con el modo `auto` de hilos si el entorno lo pide. */
 export type MotorConfigProceso = MotorConfig & {
   auto?: { maximo: number; elegir(medidas: ReadonlyMap<number, number>): number };
 };
@@ -105,8 +110,10 @@ export const HOST_RAM_SHARE = 0.5;
  * mundo escritor y 3779 MiB de pico con el recargado encima, de un heap configurado de 6192 MiB. */
 export const HEAP_SHARE = 0.6;
 
+/** RAM física, tope de heap de V8 y, si se pudo leer, el `memory.max` efectivo del cgroup. */
 export interface HostMemory { fisicaBytes: number; heapBytes: number; cgroupBytes?: number }
 
+/** Cota finita mayor que cero, o `Infinity` si el valor no sirve como límite. */
 const positive = (value: number | undefined): number => Number.isFinite(value) && (value as number) > 0 ? value as number : Infinity;
 
 /**
@@ -135,6 +142,7 @@ export function cgroupMemory(mount = '/sys/fs/cgroup', self = '/proc/self/cgroup
   return Number.isFinite(limit) ? limit : undefined;
 }
 
+/** Memoria que ve el proceso: RAM física, heap de V8 y cota de cgroup si existe. */
 export function hostMemory(): HostMemory {
   return { fisicaBytes: totalmem(), heapBytes: getHeapStatistics().heap_size_limit, cgroupBytes: cgroupMemory() };
 }
@@ -180,14 +188,17 @@ export function hostParams(base: WorldParams = DEFAULT_PARAMS, memory: HostMemor
 
 /** Timeout corto para consultar los índices CUDA con `nvidia-smi` sin bloquear el arranque. */
 export const NVIDIA_SMI_TIMEOUT_MS = 2000;
+/** Tope de hilos del despacho recomendado, independiente de los núcleos detectados. */
 const MAX_MOTOR_HILOS = 512;
 
+/** Hilos de CPU, RAM total y dispositivos CUDA utilizables con NVRTC. */
 export interface HostHardware {
   cpuThreads: number;
   totalRamBytes: number;
   cudaDevices: number[];
 }
 
+/** Sustitutos de las lecturas del host para pruebas deterministas, sin tocar la GPU real. */
 export interface HostHardwareProbe {
   cpuThreads?: () => number;
   totalRamBytes?: () => number;
@@ -198,11 +209,13 @@ export interface HostHardwareProbe {
   memory?: () => HostMemory;
 }
 
+/** Despacho que `recommendedMotorForHost` deriva del hardware: hilos, GPUs y clon por paso. */
 export type RecommendedHostMotor = Pick<
   WorldParams['motor'],
   'hilos' | 'gpu' | 'soaTerreno' | 'particionarPersonas' | 'clonPorPaso'
 >;
 
+/** `nvidia-smi --query-gpu=index`, con el timeout corto de arranque. */
 function defaultNvidiaSmi(): string {
   return execFileSync('nvidia-smi', ['--query-gpu=index', '--format=csv,noheader'], {
     encoding: 'utf8',

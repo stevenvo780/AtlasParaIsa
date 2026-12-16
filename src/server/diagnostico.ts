@@ -1,3 +1,7 @@
+/**
+ * Muestreador de invariantes: gasta una fracción del tiempo de cada paso y anota
+ * las violaciones en `diagnostico/invariantes.jsonl`. No modifica el mundo.
+ */
 import { statSync } from 'node:fs';
 import { appendFile, mkdir, open, rename, stat, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -8,6 +12,7 @@ import { paramsOf } from '../world/params.js';
 import { CHUNK_SIZE } from '../world/terrain.js';
 import { lastTileAt } from '../world/tile-index.js';
 
+/** Dónde escribe la bitácora, con qué fracción del paso y el tope de bytes. */
 export interface OpcionesMuestreador {
   directorio: string;
   fraccionPaso?: number;
@@ -15,6 +20,7 @@ export interface OpcionesMuestreador {
   maxBitacoraBytes?: number;
 }
 
+/** Conteos de 24 h, coste acumulado y estado de lectura o escritura de la bitácora. */
 export interface ResumenDiagnostico {
   tick: number;
   duras24h: number;
@@ -33,6 +39,7 @@ export interface ResumenDiagnostico {
   errorLecturaBitacora?: string;
 }
 
+/** Una línea de `invariantes.jsonl`: violación, entorno acotado y despacho del paso. */
 export interface RegistroBitacora {
   t: string;
   tick: number;
@@ -61,6 +68,7 @@ interface Incidencias {
   blandas: number;
 }
 
+/** Lee como mucho `limite` bytes del final del archivo; `undefined` si no existe o está vacío. */
 async function colaDeArchivo(ruta: string, limite: number) {
   const fichero = await open(ruta, 'r').catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error;
@@ -80,6 +88,7 @@ async function colaDeArchivo(ruta: string, limite: number) {
   }
 }
 
+/** Interpreta una línea de bitácora. Un JSON cortado no cuenta; el resto del archivo sigue. */
 function incidenciaGrabada(linea: string): (Incidencias & { id: string }) | undefined {
   try {
     const valor = JSON.parse(linea) as Partial<RegistroBitacora> & { omitidas?: Pick<Incidencias, 'duras' | 'blandas'> };
@@ -92,6 +101,7 @@ function incidenciaGrabada(linea: string): (Incidencias & { id: string }) | unde
   } catch {
     // Un corte de proceso puede dejar un registro incompleto. Los demás siguen siendo legibles.
   }
+  return undefined;
 }
 
 /** Acota también las muestras que aporte un carril; NaN/Infinity deben sobrevivir al JSON. */
@@ -110,6 +120,7 @@ function pequeno(valor: unknown, profundidad = 0, vistos = new Set<object>()): u
   return resultado;
 }
 
+/** Vecindad acotada de la violación (teselas, personas, fauna y estructuras), sin barrer el mundo. */
 function entorno(mundo: World, violacion: Violacion, region?: RegionRef): unknown {
   const tesela = region ? undefined : mundo.tiles[0];
   const contexto = violacion.contexto;
@@ -187,6 +198,7 @@ export class Muestreador {
     });
   }
 
+  /** Relee la cola de la bitácora del último día. Un corte deja el historial en `parcial`. */
   private async restaurarHistorial(): Promise<void> {
     const desde = this.historialDesde - DIA_MS;
     let presupuesto = MAX_LECTURA_HISTORIAL;
@@ -240,6 +252,7 @@ export class Muestreador {
     return false;
   }
 
+  /** Comprueba invariantes vencidos con el crédito del paso. No modifica el mundo. */
   paso(mundo: World, stepMs: number): Violacion[] {
     if (!Number.isFinite(stepMs) || stepMs < 0) throw new RangeError('stepMs debe ser finito y no negativo.');
     const inicio = performance.now();
@@ -300,6 +313,7 @@ export class Muestreador {
     return { chunkX: Math.floor(tile.x / CHUNK_SIZE), chunkY: Math.floor(tile.y / CHUNK_SIZE) };
   }
 
+  /** Anota como violación dura que el motor volvió a la última instantánea verificable. */
   recuperacion(mundo: World, epoca: number, tickFallido: number, causa: {
     motivo: string;
     intentos: number;
@@ -311,6 +325,7 @@ export class Muestreador {
       contexto: { epoca, tickFallido, ...causa } }]);
   }
 
+  /** Suma la ventana de 24 h y encola la escritura, como mucho ocho registros por comprobación. */
   private registrar(mundo: World, violaciones: Violacion[], region?: RegionRef): void {
     const ahora = Date.now();
     const ultima = this.incidencias[this.incidencias.length - 1];
@@ -345,6 +360,7 @@ export class Muestreador {
     }).finally(() => { this.pendientes -= registros.length; });
   }
 
+  /** Añade una línea y rota `invariantes.jsonl` al pasar de `maxBitacoraBytes`. */
   private async escribir(linea: string): Promise<void> {
     if (this.bytesBitacora === undefined) {
       await mkdir(join(this.fichero, '..'), { recursive: true });
@@ -373,12 +389,14 @@ export class Muestreador {
     this.separarCola = false;
   }
 
+  /** Quita incidencias anteriores a las últimas 24 h. */
   private purgar(ahora: number): void {
     const primero = this.incidencias.findIndex(c => c.t >= ahora - DIA_MS);
     if (primero < 0) this.incidencias.length = 0;
     else if (primero > 0) this.incidencias.splice(0, primero);
   }
 
+  /** Conteos de 24 h, coste y estado de la bitácora. Tras un día, un historial parcial pasa a completo. */
   resumen(): ResumenDiagnostico {
     const ahora = Date.now();
     this.purgar(ahora);

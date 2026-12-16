@@ -1,3 +1,7 @@
+/**
+ * Persistencia SQLite del mundo: tres slots de instantánea, WAL, archivos
+ * (terreno, identidades, tecnología) y el protocolo de guardado y recuperación.
+ */
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { mkdirSync, existsSync, statSync } from 'node:fs';
@@ -47,8 +51,9 @@ export const DEEP_CHECKPOINT_EVERY_SAVES = 100;
  * (0), la copia del guardado anterior (1) y la copia profunda (2, una de cada
  * `DEEP_CHECKPOINT_EVERY_SAVES`). `load()` y `previous()` la recorren EN ORDEN —cada uno
  * con su ley, documentada en cada método— y ninguno adopta un eslabón sin verificarlo
- * entero (R2: hasta esta ronda el slot 2 se escribía y no lo leía nadie). */
+ * entero. */
 export const SNAPSHOT_SLOTS = [0, 1, 2] as const;
+/** Índice de la cadena de respaldo: 0 vigente, 1 anterior, 2 profundo. */
 export type SnapshotSlot = (typeof SNAPSHOT_SLOTS)[number];
 /** Lo que `load()` devuelve, con el eslabón del que salió el mundo a la vista: adoptar un
  * respaldo es un retroceso, y quien lo pone en servicio tiene que poder contarlo (el
@@ -73,6 +78,7 @@ interface AdjuntoAgenda {
   materiaDigest: string | null;
 }
 type MatterForWrite = Uint8Array | PreparedMatterParts | null;
+/** Fases síncronas del persistidor, en el orden en que `guardar*` las cierra. */
 export type FaseGuardado =
   | 'verificarCorte' | 'prepararVmat' | 'prepararMundoTecnologia' | 'prepararSnapshot'
   | 'abrirTransaccion' | 'verificarCabeza' | 'escribirArchivos' | 'rotarRespaldos'
@@ -103,13 +109,12 @@ function validarCorteAgenda(corte: unknown, epoca: number, tick: number): CorteA
   }
 }
 /** Cadencia de la revisión COMPLETA del mundo (`assertWorld`) dentro de `save()`.
- * Recorrer el mundo entero cuesta O(tiles + gente + recetas) y a día 5 (40 personas,
- * instantánea de 4,3 MiB) era 270 ms de los 634 ms del guardado: el 43 %. Se paga
- * una vez cada diez guardados —y siempre en el primero de cada proceso— en lugar de
- * en todos. Ver `save()` para la ventana descubierta y su compensación. */
+ * Recorrer el mundo entero cuesta O(tiles + gente + recetas). Se paga una vez cada
+ * diez guardados —y siempre en el primero de cada proceso— en lugar de en todos.
+ * Ver `save()` para la ventana descubierta y su compensación. */
 export const DEEP_VALIDATION_EVERY_SAVES = 10;
 /**
- * Retención del archivo de recibos de ejecución (sprint noche-arch 2026-09-23). Con `persistencia.ventanaEventosTicks`
+ * Retención del archivo de recibos de ejecución. Con `persistencia.ventanaEventosTicks`
  * > 0 cada guardado poda los recibos anteriores a la ventana, pero nunca a menos de un día: las métricas C7 del
  * laboratorio (`scripts/lab/metrics.ts`) leen el último día de recibos detrás de cada guardado.
  */
@@ -121,7 +126,7 @@ export const TECHNOLOGY_RETENTION_MIN_TICKS = TICKS_PER_DAY;
  * pública: ver docs/REGLAS.md, «Retención del archivo de recibos».
  */
 export const TECHNOLOGY_PRUNE_ROWS_PER_SAVE = 16384;
-/** Tope de filas históricas de `technology_stats` compactadas por guardado (A1). */
+/** Tope de filas históricas de `technology_stats` compactadas por guardado. */
 export const TECHNOLOGY_STATS_COMPACT_ROWS_PER_SAVE = 2048;
 /** Tope de recetas en la memoria de lecturas archivadas (`archivedRecipeMemo`); al llenarse se vacía. */
 const ARCHIVED_RECIPE_MEMO_LIMIT = 65_536;
@@ -133,9 +138,8 @@ interface ArchivedRecipeMemo {
 }
 /**
  * ¿Toca la revisión completa (`assertWorld`) en este guardado? Cada `DEEP_VALIDATION_EVERY_SAVES`
- * guardados y siempre en el primero del proceso, SALVO que el proceso acabe de cargar el mundo:
- * `load()` ya aplica `assertWorld` entero (migrateWorld), así que repetirlo en el guardado 0 solo
- * duplica el coste — 103 s de mundo congelado con 133 710 ejecuciones archivadas (2026-09-21).
+ * guardados y siempre en el primero del proceso, salvo que el proceso acabe de cargar el mundo:
+ * `load()` ya aplica `assertWorld` entero (`migrateWorld`), así que el guardado 0 no lo repite.
  */
 export function deepValidationDue(saves: number, verifiedByLoad: boolean): boolean {
   if (saves === 0) return !verifiedByLoad;
@@ -143,7 +147,7 @@ export function deepValidationDue(saves: number, verifiedByLoad: boolean): boole
 }
 
 const checksum = (s: string | Uint8Array) => createHash('sha256').update(s).digest('hex');
-// Preserve all V1 gesture identities; only the new command kind extends the tuple.
+/** Huella estable del gesto. Conserva la identidad V1; solo `command` alarga el tuplo. */
 export const fingerprint = (g: Gesture) => checksum(JSON.stringify(g.kind === 'command'
   ? [g.kind, g.x, g.y, g.memoryId ?? null, g.agentId ?? null, g.order ?? null]
   : [g.kind, g.x, g.y, g.memoryId ?? null]));
@@ -238,8 +242,8 @@ function definitionOf(recipe: TechnologyRecipe): TechnologyDefinition {
   const { uses: _uses, utility: _utility, manufactured: _manufactured, ...definition } = recipe;
   return { ...definition, lawsVersion: TECHNOLOGY_ARCHIVE_LAWS_VERSION };
 }
-/** Archive definitions have already passed the closed V1 field/schema checks.
- * Copy every mutable branch without re-running a general structured serializer. */
+/** La definición archivada ya pasó las comprobaciones cerradas de campos V1.
+ * Copia cada rama mutable sin un serializador genérico. */
 function copyArchivedRecipe(recipe: TechnologyRecipe): TechnologyRecipe {
   return { ...recipe, program: { ...recipe.program, inputs: recipe.program.inputs.map(input => ({ ...input })),
     steps: recipe.program.steps.map(step => ({ ...step })) }, parents: [...recipe.parents], capacities: { ...recipe.capacities } };
@@ -250,7 +254,7 @@ const technologyFailure = (message: string): never => { throw new Error(`Technol
 const sameUtility = (a: number, b: number, terms: number): boolean => Number.isFinite(a) && Number.isFinite(b)
   && Math.abs(a - b) <= Number.EPSILON * Math.max(1, terms) * Math.max(1, a, b);
 
-/** Read-only schema inspection: opening a recovery source must never install tables. */
+/** Inspección de esquema en solo lectura: abrir una fuente de recuperación no instala tablas. */
 function assertTechnologySchema(db: DatabaseSync): void {
   for (const [table, names, primary, unique] of [
     ['technology_definitions', ['id', 'tick', 'signature', 'body', 'digest'], ['id'], 'signature'],
@@ -282,7 +286,7 @@ function coordinatesFromKey(key: string): { cx: number; cy: number } {
   return { cx, cy };
 }
 
-/** Validate archived terrain before it re-enters the active world, even if its checksum matches. */
+/** Valida el terreno archivado antes de devolverlo al mundo activo, aunque el checksum coincida. */
 function assertChunk(value: unknown, key: string, atTick: number, v23?: WorldParams['v23']): asserts value is Chunk {
   const fail = (): never => { throw new Error('Invalid archived chunk state. Explicit recovery required.'); };
   const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -305,8 +309,11 @@ function assertChunk(value: unknown, key: string, atTick: number, v23?: WorldPar
   }
   assertChunkLife(chunk, atTick, v23?.obra ?? true, v23?.fauna ?? true);
 }
+/** El identificador de un gesto ya está archivado con otra huella. */
 export class GestureConflict extends Error {}
+/** La sesión exigida dejó de valer antes del COMMIT. */
 export class SessionRevoked extends Error {}
+/** Apertura de `Store`: solo lectura, umbrales de partes y tope de poda. */
 export interface StoreOptions {
   readOnly?: boolean; snapshotInlineTileLimit?: number;
   /** Umbral de los bloques de materia y máximo de bytes por parte. Por defecto, 4 MiB. */
@@ -342,6 +349,10 @@ function validateStoreOptions(options: StoreOptions): void {
       + ', snapshotPackedPeople, snapshotCompressedPeople and snapshotSplitPeopleWeights booleans'
       + ', technologyPruneRowsPerSave an integer from 1 to 1000000 and onProgress a function.');
 }
+/**
+ * Base durable del mundo. `load` y `save` sirven el formato clásico; `cargarInstantanea`
+ * y `guardar*` el guardado completo. La recuperación explícita es `previous`.
+ */
 export class Store {
   readonly db: DatabaseSync;
   readonly technologyArchive: TechnologyArchive;
@@ -411,6 +422,7 @@ export class Store {
   private cabezaInicialReutilizada = false;
   private ultimoDigestConfirmado?: string;
   private readonly onProgress: StoreOptions['onProgress'];
+  /** Abre `path` (o `:memory:`). Rechaza un esquema desconocido; si no es solo lectura, deja la base en WAL. */
   constructor(readonly path: string, options: StoreOptions = {}) {
     validateStoreOptions(options);
     this.onProgress = options.onProgress;
@@ -467,11 +479,11 @@ export class Store {
         // megabytes. Con 4000 páginas (≈16 MiB) el volcado se paga una vez cada
         // varios guardados en lugar de en todos: mismo trabajo total, un WAL acotado
         // y un p95 que deja de heredar el checkpoint en cada guardado.
-        // Una base NUEVA usa páginas de 8 KiB (sprint noche-arch 2026-09-23): un recibo de ejecución ronda
+        // Una base NUEVA usa páginas de 8 KiB: un recibo de ejecución ronda
         // 2,1 KB y en una hoja de 4 KiB cabe uno solo, así que el 36 % del archivo público eran huecos
         // (952,6 → 697 MiB con 8 KiB, mismos bytes de contenido). Sólo se puede fijar antes de crear la
         // primera tabla y de pasar a WAL; una base existente conserva su tamaño de página.
-        // `auto_vacuum=INCREMENTAL` (A3): en bases nuevas permite devolver al disco las páginas liberadas
+        // `auto_vacuum=INCREMENTAL`: en bases nuevas permite devolver al disco las páginas liberadas
         // por poda/compactación en pasos cortos (`PRAGMA incremental_vacuum(256)`) sin pausar el bucle.
         if (!existed) this.db.exec('PRAGMA page_size=8192; PRAGMA auto_vacuum=INCREMENTAL;');
         // El umbral del volcado del WAL se fija en bytes (≈16 MiB, el medido), no en páginas.
@@ -520,18 +532,23 @@ export class Store {
   }
   /** Confirma si un guardado alcanzó COMMIT aunque falle después al preparar su acuse. */
   get confirmacionesDeGuardado(): number { return this.saves; }
+  /** El primer corte reutilizó la cabeza ya verificada por el lector. */
   get reutilizoCabezaInicial(): boolean { return this.cabezaInicialReutilizada; }
-  /** Diagnóstico v18: páginas de instantánea reutilizadas del directorio confirmado frente a recodificadas. */
+  /** Páginas de instantánea reutilizadas del directorio confirmado (vale v18) frente a recodificadas. */
   get snapshotPageStats(): { reused: number; encoded: number } { return this.snapshotParts.pageStats; }
+  /** Fauna del corte: tramos comparados, aceptados, rechazados y reutilizados. */
   get snapshotFaunaCorteStats(): { compared: number; accepted: number; rejected: number; reused: number } {
     return this.snapshotParts.faunaCorteStats;
   }
+  /** Teselas del corte reutilizadas frente a recodificadas. */
   get snapshotTeselasCorteStats(): { reused: number; recoded: number } {
     return this.snapshotParts.teselasCorteStats;
   }
+  /** Personas del corte reutilizadas frente a recodificadas. */
   get snapshotPersonasCorteStats(): { reused: number; recoded: number } {
     return this.snapshotParts.personasCorteStats;
   }
+  /** Lectores de terreno, identidades, censo de fauna y catálogo que ve el mundo. */
   get context(): WorldContext {
     return { loadChunk: (key, atTick, v23) => this.loadChunk(key, atTick, v23),
       loadLegacy: (id, atTick) => this.loadLegacy(id, atTick),
@@ -561,26 +578,17 @@ export class Store {
     } else memo?.recipes.set(id, { atTick, value: copyArchivedRecipe(value) });
     return value;
   }
-  /** Memoria de recetas archivadas durante la simulación (sprint noche-perf 2026-09-22). La ventana
-   * residente del mundo (`budgets.maxRecipes` = 256) es menor que las recetas que recuerdan los vivos
-   * (1 066 distintas a día 6 en la semilla 51926 con las leyes candidatas), así que casi toda
-   * resolución volvía a SQLite: 82 lecturas verificadas por paso, un cuarto del paso. Una lectura
-   * «a fecha de» `atTick` sólo puede cambiar si cambia la base —lo delata el sello del archivo, que
-   * cualquier escritura propia o ajena mueve— o si hay filas posteriores a `atTick`; por eso sólo se
-   * reutiliza con el sello intacto, fuera de toda transacción y cuando la lectura recordada y la nueva
-   * miran ambas desde la fila más reciente (`horizon`, que se consulta sólo al primer reuso de cada
-   * sello: con un guardado por paso casi nunca se llega a pedir). Cada receta se lee y verifica
-   * entera la primera vez; después se devuelve una copia de ese mismo valor, como hace la memoria de
-   * validación de arriba. Nada de esto entra en el mundo ni en el disco. */
+  /** Memoria de recetas archivadas durante la simulación. Una lectura «a fecha de» `atTick`
+   * solo se reutiliza con el sello del archivo intacto —cualquier escritura propia o ajena lo
+   * mueve—, fuera de toda transacción y cuando la lectura recordada y la nueva miran ambas
+   * desde la fila más reciente (`horizon`, consultado al primer reuso de cada sello). La
+   * primera vez se lee y verifica entera; después se devuelve una copia. No entra en el mundo
+   * ni en el disco. */
   private archivedRecipes: ArchivedRecipeMemo | null = null;
-  /** Lote de lecturas (sprint noche-perf2 2026-09-22): `stepWorld` avanza un tick sin escribir nada en
-   * el archivo y sin ceder el hilo, y con ~230 habitantes hace ~900 lecturas de recetas archivadas: el
-   * sello de cada una era ~5 % del paso. Dentro del lote, las lecturas a fecha del tick del lote usan el
-   * sello tomado al empezarlo: el paso ve una sola foto del archivo. Una escritura propia es imposible
-   * dentro del lote (el mundo sólo lee; guardar es del anfitrión, entre pasos); una ajena a mitad del
-   * lote se ve en la primera lectura fuera de él, que vuelve a pedir el sello completo, y lo recordado
-   * dentro se olvida entonces. Las lecturas sueltas (`resolve` fuera de un lote) siguen validando el
-   * sello una por una. */
+  /** Lote de lecturas: `stepWorld` avanza un tick sin escribir en el archivo. Dentro del lote,
+   * las lecturas a fecha de ese tick usan el sello tomado al empezarlo (una sola foto). Una
+   * escritura ajena a mitad del lote se ve en la primera lectura fuera de él, que vuelve a pedir
+   * el sello y olvida lo recordado. Las lecturas sueltas siguen validando el sello una por una. */
   private batchEpoch: { atTick: number; epoch: string | null } | null = null;
   private readBatch<T>(atTick: number, read: () => T): T {
     if (this.batchEpoch || this.technologyReads !== null || this.schemaVersion < 4 || typeof atTick !== 'number' || !Number.isSafeInteger(atTick)) return read();
@@ -607,9 +615,9 @@ export class Store {
     return this.withTechnologyReads(undefined, leer);
   }
 
-  /** Only this synchronous read owns the snapshot and its temporary
-   * resolution memory. Neither caller-owned transactions nor subsequent saves
-   * can reuse it. Every miss keeps the archive's complete validation path. */
+  /** Solo esta lectura síncrona posee el snapshot y su memoria temporal de resolución.
+   * Ni una transacción del llamador ni un guardado posterior pueden reutilizarla.
+   * Cada fallo sigue el camino completo de validación del archivo. */
   private withTechnologyReads<T>(world: World | undefined, read: () => T): T {
     if (this.db.isTransaction || this.schemaVersion < 4) return read();
     this.db.exec('BEGIN');
@@ -632,8 +640,8 @@ export class Store {
       throw error;
     } finally { this.technologyReads = null; }
   }
-  /** Validate the old complete representation before adopting bounded local memory.
-   * An existing catalogue is never repaired or pruned to make corrupted input load. */
+  /** Valida la representación completa antigua antes de adoptar memoria local acotada.
+   * Un catálogo ya existente no se repara ni se poda para hacer cargar una entrada corrupta. */
   private prepareTechnology(world: World, committedThrough = 0, validate: (world: World) => void = assertTechnology): void {
     this.withTechnologyReads(world, () => {
       bindWorldContext(world, this.context);
@@ -707,8 +715,8 @@ export class Store {
       throw new SnapshotSemanticError('Replay journal mismatch. Explicit recovery required.');
     return committed;
   }
-  /** Iterative and bounded before any simulation. No partially replayed world is
-   * published, cached or written if a parent, root or execution fails. */
+  /** Iterativo y acotado antes de simular. Si falla un padre, la raíz o una ejecución,
+   * el mundo a medias no se publica, no se cachea y no se escribe. */
   private replayWorld(body: string): World {
     const chain: SnapshotReplay[] = [];
     let node = readSnapshotReplay(parseSnapshotJSON(body));
@@ -747,8 +755,8 @@ export class Store {
   private readSnapshot(body: string): unknown {
     if (!body.startsWith('{"snapshotReplay":') || this.readCompleteEpoch() !== null) return this.snapshotParts.read(body);
     const world = this.replayWorld(body);
-    // Keep the same decoded transport contract as SnapshotParts: the next
-    // migrateSnapshot owns taking the effective parameters off the record.
+    // Mismo contrato de transporte decodificado que SnapshotParts: el
+    // `migrateSnapshot` siguiente quita los parámetros efectivos del registro.
     return { ...world, paramsEncoding: 'params-v1', params: paramsOf(world) };
   }
   private prepareReplay(world: World, inputs: { gesture: Gesture; result: GestureResult }[], changes: readonly SnapshotReplayChange[],
@@ -781,8 +789,8 @@ export class Store {
     const root = digestoCanonico(candidate);
     return { node: { snapshotReplay: 1, rules: world.version, kind: 'checkpoint', tick: world.tick, depth: 0, root, body: '' }, world: candidate };
   }
-  /** Objects and paged checkpoints belong to the three retained heads, including
-   * the old checkpoint needed by previous() at a checkpoint rollover. */
+  /** Los objetos y los checkpoints por páginas pertenecen a las tres cabezas retenidas,
+   * incluido el checkpoint viejo que `previous()` necesita al rotar. */
   private collectSnapshots(reuse?: SnapshotReuseTicket): void {
     const objects = this.db.prepare('SELECT key,value FROM main.metadata WHERE key GLOB ?').all(REPLAY_KEY + '*') as { key: string; value: string }[];
     if (!objects.length) { this.snapshotParts.collect(reuse); return; }
@@ -808,7 +816,7 @@ export class Store {
         visit(row.body, DEEP_CHECKPOINT_EVERY_SAVES + 1);
       }
     } catch (error) {
-      // An unreadable backup is not evidence that it has no references.
+      // Un respaldo ilegible no prueba que no tenga referencias.
       if (error instanceof SnapshotPhysicalError || error instanceof SnapshotSemanticError) return;
       throw error;
     }
@@ -862,6 +870,7 @@ export class Store {
     });
   }
 
+  /** Carga el guardado completo y reserva la época siguiente. `null` si la base aún no tiene mundo. */
   cargarInstantanea(): InstantaneaCargada | null {
     const carga = this.cargarGuardadoCompleto();
     if (!carga) { this.assertNewCompleteStore(); return null; }
@@ -869,6 +878,7 @@ export class Store {
     return instantanea;
   }
 
+  /** Igual que `cargarInstantanea`, más el slot, los saltos y el `savedAt` del rescate. */
   cargarGuardadoCompleto(): (InstantaneaCargada & { metadatos: Omit<LoadedSnapshot, 'world'> }) | null {
     if (this.readOnly || this.db.isTransaction) throw new Error('Store.cargarInstantanea requiere una transacción propia de escritura.');
     this.pruebaCabezaLeida = undefined;
@@ -915,6 +925,7 @@ export class Store {
     return this.anclaCabeza !== undefined;
   }
 
+  /** Copia la prueba de la cabeza si el sello y el archivo siguen siendo los de la lectura o la escritura. */
   exportarPruebaCabeza(): PruebaCabezaGuardada | undefined {
     const leida = this.pruebaCabezaLeida;
     const escrita = this.cabezaCompletaEscritaSinAgenda ? this.snapshotPagesStamp : null;
@@ -934,12 +945,14 @@ export class Store {
     return prueba;
   }
 
+  /** Ofrece al escritor la prueba del lector. Sin ancla previa, o tras el primer corte, no se admite. */
   ofrecerPruebaCabeza(prueba: PruebaCabezaGuardada | undefined): void {
     const ancla = this.anclaCabeza;
     this.anclaCabeza = undefined;
     this.pruebaCabezaOfrecida = ancla && prueba && !this.primerCorteIntentado ? { ancla, prueba } : undefined;
   }
 
+  /** Digest del último snapshot que este proceso confirmó con COMMIT. */
   get ultimoDigestGuardado(): string | undefined {
     return this.ultimoDigestConfirmado;
   }
@@ -1233,10 +1246,9 @@ export class Store {
         this.db.prepare('SELECT 1 FROM main.sqlite_schema LIMIT 1').get();
         // La carga hace miles de lecturas del archivo de tecnología (una por referencia de cada
         // ejecución archivada). Sin transacción anfitriona el archivo descarta sus pruebas en cada
-        // lectura y vuelve a recorrer todas las definiciones: 468 s con 13 710 ejecuciones
-        // (evidencia 2026-09-19). Dentro de la misma instantánea de lectura las pruebas siguen
-        // siendo válidas, igual que en `save()`. Va dentro del `try`: si fallara, el `catch`
-        // deshace el BEGIN en vez de dejar la conexión en transacción para siempre.
+        // lectura y vuelve a recorrer todas las definiciones. Dentro de la misma instantánea de
+        // lectura las pruebas siguen siendo válidas, igual que en `save()`. Va dentro del `try`:
+        // si fallara, el `catch` deshace el BEGIN en vez de dejar la conexión en transacción.
         this.technologyArchive.beginHostTransaction();
       }
       const loaded = read(rawTransaction);
@@ -1318,8 +1330,8 @@ export class Store {
       || ['technology_definitions', 'technology_stats', 'technology_executions'].some(table => this.db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get()))) {
       technologyFailure('an unjournaled snapshot cannot describe an initialized archive');
     }
-    // A migrated global allocator must remain above every archived identity, too.
-    // Otherwise a corrupted counter could allocate an ID already living in a dormant region.
+    // El asignador global migrado tiene que quedar también por encima de cada identidad archivada.
+    // Si no, un contador corrupto podría repetir un id que ya vive en una región dormida.
     if(this.schemaVersion>=2) {
       const archived=this.db.prepare("SELECT MAX(CAST(substr(json_extract(s.value,'$.id'),11) AS INTEGER)) AS maximum FROM chunks c, json_each(c.body,'$.structures') s WHERE c.tick<=? AND json_extract(s.value,'$.id') GLOB 'structure-[0-9]*'").get(world.tick) as {maximum:number|null};
       if(archived.maximum!==null&&(!Number.isSafeInteger(archived.maximum)||archived.maximum>world.structureCounter))throw new Error('Archived structure identity exceeds snapshot counter. Explicit recovery required.');
@@ -1407,6 +1419,7 @@ export class Store {
     if(record.id!==id||record.diedAt!==row.tick) throw new Error('Archived identity key or date mismatch. Explicit recovery required.');
     return record;
   }
+  /** Identidad archivada vigente en `atTick`, o `null` si el esquema aún no tiene legado. */
   loadLegacy(id: string, atTick=Number.MAX_SAFE_INTEGER): LegacyRecord | null {
     return this.readLegacyRecord(id, atTick);
   }
@@ -1456,12 +1469,12 @@ export class Store {
   loadChunk(key: string, atTick = Number.MAX_SAFE_INTEGER, v23?: WorldParams['v23']): Chunk | null {
     coordinatesFromKey(key);
     if (!Number.isSafeInteger(atTick) || atTick < 0) throw new RangeError('Invalid archive lookup tick.');
-    // Read-only recovery of a V1 database never silently creates an archive or alters its schema.
+    // La recuperación de solo lectura de una base V1 no crea un archivo ni altera su esquema.
     if (this.schemaVersion === 1) return null;
     const row = this.db.prepare('SELECT body,digest,tick FROM chunks WHERE key=? AND tick<=? ORDER BY tick DESC LIMIT 1').get(key, atTick) as { body: string; digest: string; tick: number } | undefined;
     if (!row) return null;
     if (!Number.isSafeInteger(row.tick) || row.tick < 0 || checksum(row.body) !== row.digest) throw new Error('Archived chunk checksum or version mismatch. Explicit recovery required.');
-    // T133: accepts both the historical plain-JSON body and `chunk-tiles-tuple-v1`.
+    // Acepta el cuerpo histórico en JSON plano y `chunk-tiles-tuple-v1`.
     const chunk: unknown = decodeArchivedChunk(row.body);
     assertChunk(chunk, key, row.tick, v23);
     return chunk;
@@ -1567,9 +1580,9 @@ export class Store {
   }
   private assertChronicleOrigin(world: World, declared: boolean, recoveringLegacy = false): void {
     const origin = this.chronicleOrigin();
-    // Only the authentic adoption checkpoint can precede a declared journal.
-    // A later checkpoint missing its journal must not erase an already covered
-    // interval by reopening it as unknown during previous() recovery.
+    // Solo el checkpoint auténtico de adopción puede preceder a un diario declarado.
+    // Un checkpoint posterior sin diario no puede borrar un intervalo ya cubierto
+    // reabriéndolo como desconocido durante la recuperación de `previous()`.
     if (declared ? origin !== world.chronicleJournal!.startsAfter
       : origin !== null && (!recoveringLegacy || origin !== world.eventCounter)) chronicleFailure('durable origin disagrees with snapshot');
   }
@@ -1824,9 +1837,8 @@ export class Store {
     }
     return { startsAfter, through, digest };
   }
-  /** Tras probar la línea base en esta misma transacción, un candidato con el MISMO intervalo confirmado sólo
-   * difiere en su anillo residente: se comprueba por id en vez de repetir el barrido entero (sprint noche-arch
-   * 2026-09-23: el camino frío recorría el archivo dos veces, 42–120 s en el mundo público). */
+  /** Tras probar la línea base en esta misma transacción, un candidato con el MISMO intervalo confirmado solo
+   * difiere en su anillo residente: se comprueba por id en vez de repetir el barrido entero. */
   private assertTechnologyRing(world: World): void {
     const journal = world.technology.journal!, boundary = this.prunedTechnology();
     const from = boundary ? Math.max(boundary.through, journal.startsAfter) : journal.startsAfter;
@@ -1854,7 +1866,7 @@ export class Store {
     this.slotBounds.delete(digest); this.slotBounds.set(digest, this.boundsOf(world));
     while (this.slotBounds.size > 8) this.slotBounds.delete(this.slotBounds.keys().next().value!);
   }
-  /** Contador durable de guardados (A3): desacopla la rotación del respaldo profundo (slot 2) de los reinicios
+  /** Contador durable de guardados: desacopla la rotación del respaldo profundo (slot 2) de los reinicios
    * del proceso, de modo que reiniciar antes de los 100 guardados nunca congele el slot 2 ni la poda. */
   private readDurableSaves(): number {
     const row = this.db.prepare('SELECT value FROM main.metadata WHERE key=?').get(DEEP_CHECKPOINT_SAVES_KEY) as { value: string } | undefined;
@@ -1935,7 +1947,7 @@ export class Store {
     return row?.tick ?? null;
   }
   /**
-   * Retención del archivo de recibos (FR-016, sprint noche-arch 2026-09-23). Dentro de la transacción del
+   * Retención del archivo de recibos. Dentro de la transacción del
    * guardado, después de archivar los recibos pendientes y antes de escribir la instantánea, borra el prefijo
    * de recibos que ya nadie puede pedir y devuelve la nueva frontera (la escribe `save`):
    * - sólo recibos con tick < tick − max(ventana, un día) (`persistencia.ventanaEventosTicks`, la misma ventana
@@ -1977,7 +1989,7 @@ export class Store {
       through = next === null ? null : this.lastExecutionBefore(next);
     }
     if (through === null || through <= from) return null;
-    // A3: en producción/lab (sin tope explícito en StoreOptions) escalar la poda por encima del ritmo de generación.
+    // Sin tope explícito en StoreOptions, la poda escala por encima del ritmo de generación.
     const cap = this.explicitPruneCap
       ? this.technologyPruneRowsPerSave
       : Math.max(this.technologyPruneRowsPerSave, journal.pending.length * 2);
@@ -2002,7 +2014,7 @@ export class Store {
   }
 
   /**
-   * Compactación incremental de `technology_stats` (A1, plan de estabilidad): bajo `ventanaEventosTicks > 0`,
+   * Compactación incremental de `technology_stats`: bajo `ventanaEventosTicks > 0`,
    * borra filas estrictamente superadas por otra fila de la misma receta `<= cutoffTick`, donde `cutoffTick`
    * queda acotado tanto por la ventana como por el tick más viejo de las instantáneas que sobrevivirán al
    * guardado (`[0, 1, 2]`). Con `window === 0` no compacta nada.
@@ -2037,7 +2049,7 @@ export class Store {
   }
   private assertTechnologyCache(world: World): void {
     const state = world.technology;
-    // A2: indexar autores residentes y memoizar `loadLegacy()` con sentencia preparada durante este barrido.
+    // Autores residentes en memoria y `loadLegacy` con sentencia preparada durante este barrido.
     const residentAuthors = new Map<string, { bornAt: number; diedAt?: number }>();
     for (const record of world.retiredLegacy) residentAuthors.set(record.id, { bornAt: record.bornAt, diedAt: record.diedAt });
     for (const record of world.legacy) residentAuthors.set(record.id, { bornAt: record.bornAt, diedAt: record.diedAt });
@@ -2053,16 +2065,16 @@ export class Store {
       legacyAuthors.set(id, entry);
       return entry;
     };
-    // The resident list is a cache, never evidence of lifetime archive coverage.
+    // La lista residente es una caché: no prueba la cobertura de toda la vida del archivo.
     const summary = this.technologyArchive.summarizeDefinitions(world.tick, definition => this.assertTechnologyAuthor(world, definition, authorLookup));
     if (summary.recipes !== state.recipeCounter) technologyFailure('definition cache disagrees with archive');
     if (state.catalogue) {
       const totals = state.catalogue.totals;
       for (const key of ['recipes', 'maxGeneration', 'manufactured', 'uses', 'functionalDiversity'] as const)
         if (summary[key] !== totals[key]) technologyFailure('catalogue aggregates disagree with archive');
-      // Utility is an observational float accumulated in execution order in the
-      // world and recipe order in the archive. Only this non-material sum gets a
-      // rounding allowance; integer mass, counts and novelty bits stay exact.
+      // La utilidad es un flotante observacional: orden de ejecución en el mundo y orden
+      // de receta en el archivo. Solo esta suma no material admite redondeo; la masa
+      // entera, los conteos y los bits de novedad siguen exactos.
       if (!sameUtility(summary.utility, totals.utility, summary.uses + summary.recipes) ||
         JSON.stringify(summary.functions) !== JSON.stringify(state.catalogue.functions)) technologyFailure('catalogue summary disagrees with archive');
     }
@@ -2158,8 +2170,8 @@ export class Store {
       chain = null;
       assertTechnologySchema(this.db);
       if (leerCabeza) {
-        // Validate the durable baseline BEFORE any idempotent writes. Otherwise a
-        // deleted definition/statistics row could be silently rebuilt from the candidate.
+        // Validar la línea base durable ANTES de cualquier escritura idempotente. Si no,
+        // una fila de definición o estadística borrada podría reconstruirse en silencio desde el candidato.
         const cabeza = leerCabeza();
         if (!cabeza && this.db.prepare("SELECT 1 FROM metadata WHERE key='initialized'").get()) technologyFailure('baseline snapshot is missing');
         let baselineProved = false;
@@ -2203,13 +2215,13 @@ export class Store {
         if (pendingIds.has(recipe.id)) continue;
         const cached = this.verifiedRecipes.get(recipe.id);
         if (cached) {
-          // T105: a recipe outside `pendingIds` was not touched by `updateTechnologyRecipeStats`
-          // this round — the only site that mutates a resident recipe, and it always pends its
-          // target first. Its definition (program/capacities/parents/…) is therefore provably the
-          // same object state `cached.body` was stringified from; only the stats can have drifted,
-          // so those are what a warm hit re-checks here. The `else` branch below still runs the
-          // full definition comparison against the durable row for every id `verifiedRecipes`
-          // has not proven yet (right after a reset, or a stamp mismatch clears the cache).
+          // Una receta fuera de `pendingIds` no la tocó `updateTechnologyRecipeStats` en esta
+          // ronda: es el único sitio que muta una receta residente, y siempre la deja pendiente
+          // antes. Su definición (programa, capacidades, padres…) es el mismo estado del que
+          // salió `cached.body`; solo las estadísticas pueden haber derivado, y eso es lo que
+          // recomprueba un acierto en caliente. La rama `else` sigue comparando la definición
+          // entera contra la fila durable de cada id que `verifiedRecipes` aún no probó
+          // (tras un reinicio, o cuando un sello distinto vacía la caché).
           if (!sameStats(cached, recipe)) technologyFailure('resident definition or statistics changed without a pending record');
         } else {
           const durable = this.readTechnologyRecipe(recipe.id, world.tick);
@@ -2240,6 +2252,7 @@ export class Store {
     return { startsAfter: journal.startsAfter, through: journal.committedThrough + journal.pending.length, digest };
   }
 
+  /** Guarda el formato clásico (replay o páginas). El guardado completo usa `guardar`. */
   save(world: World, inputs: { gesture: Gesture; result: GestureResult }[] = [], requiredSessions: string[] = [],
     changes: readonly SnapshotReplayChange[] = []): void {
     this.tomarPruebasGuardado();
@@ -2247,15 +2260,18 @@ export class Store {
     this.saveSnapshot(world, inputs, requiredSessions, changes);
   }
 
+  /** Guardado completo sin gestos. Exige `v23.guardadoCompleto`. */
   guardar(i: Instantanea, corteAgenda?: CorteAgendaTerritorial): void {
     this.guardarConEntradas(i, [], [], corteAgenda);
   }
 
+  /** Guardado completo con los gestos y las sesiones que deben seguir vigentes hasta el COMMIT. */
   guardarConEntradas(instantanea: Instantanea, inputs: { gesture: Gesture; result: GestureResult }[],
     sesiones: string[], corteAgenda?: CorteAgendaTerritorial): void {
     this.guardarCompleto(this.tomarPruebasGuardado(), instantanea, inputs, sesiones, corteAgenda);
   }
 
+  /** Consume un corte sellado y lo escribe como guardado completo. Devuelve la instantánea. */
   guardarCorteSellado(sello: CorteGuardadoSellado, inputs: { gesture: Gesture; result: GestureResult }[],
     sesiones: string[], corteAgenda?: CorteAgendaTerritorial, cerrarFase?: CerrarFaseGuardado): Instantanea {
     const pruebas = this.tomarPruebasGuardado();
@@ -2273,6 +2289,7 @@ export class Store {
       && this.db.prepare('PRAGMA main.journal_mode').get()?.journal_mode === 'wal';
   }
 
+  /** Escribe el corte sellado de otra época sin gestos, si el archivo admite solape. */
   guardarCorteSolapado(sello: CorteGuardadoSellado, epocaCorte: number,
     cerrarFase?: CerrarFaseGuardado, digestCabezaEsperado?: string): Instantanea {
     const pruebas = this.tomarPruebasGuardado();
@@ -2392,8 +2409,8 @@ export class Store {
     const pageReuseTicket: SnapshotReuseTicket | undefined =
       (!deepValidation || complete) && !recodificadoPeriodicoCompleto ? stampTicket : undefined;
     const replayEnabled = !complete && paramsOf(world).persistencia.paginasSucias;
-    // A replay reads archives at the checkpoint's horizon, not merely at its
-    // head. Bound pruning by every retained anchor, even after flag rollback.
+    // Un replay lee los archivos en el horizonte del checkpoint, no solo en su
+    // cabeza. La poda se acota por cada ancla retenida, también tras revertir la bandera.
     const replayRetained = !complete
       && (replayEnabled || !!this.db.prepare('SELECT 1 FROM main.metadata WHERE key GLOB ? LIMIT 1').get(REPLAY_KEY + '*'));
     // Un lector que sigue avanzando puede necesitar un archivo de antes del COMMIT.
@@ -2422,7 +2439,7 @@ export class Store {
     let statsCompacted = 0;
     cerrarFase?.('prepararSnapshot');
     this.db.exec('BEGIN IMMEDIATE');
-    // Authorization and commit share a transaction with respect to external revocation.
+    // La autorización y el commit comparten transacción frente a una revocación externa.
     // Revocada antes de escribir nada: se deshace una transacción sin cambios, que no mueve ningún sello,
     // así que las pruebas de la carga siguen valiendo (antes se tiraban y el guardado siguiente
     // reverificaba el archivo entero). Si la propia lectura falla, el camino de error de siempre.
@@ -2458,7 +2475,7 @@ export class Store {
       }
       // Abrir la transacción anfitriona ANTES de `prepareReplay`: el replay ejecuta `stepWorld`
       // con lecturas de `catalogueReader`; sin ella cada consulta descartaba pruebas y reescaneaba
-      // toda `technology_definitions` (12+ min y >120 GB leídos en un mundo V14 real de 705 hab.).
+      // toda `technology_definitions`.
       this.technologyArchive.beginHostTransaction();
       // Otra conexión puede confirmar entre el snapshot de lectura y BEGIN IMMEDIATE. Si cambió
       // el archivo, revalidar los vínculos del candidato sobre la versión que vamos a escribir.
@@ -2514,7 +2531,7 @@ export class Store {
           : 'DELETE FROM chunks WHERE key=? AND tick<?') : null;
         for (const chunk of retired) {
           assertChunk(chunk, chunk.key, world.tick, paramsOf(world).v23);
-          // T133: compact tuple body; digest is sha256 of the stored bytes, as before.
+          // Cuerpo compacto en tuplas; el digest es el SHA-256 de los bytes guardados, como antes.
           const archivedBody = encodeArchivedChunk(chunk);
           ultimoRowidArchivado = Number(archive.run(chunk.key, world.tick, archivedBody, checksum(archivedBody)).lastInsertRowid);
           if (replayRetained) supersede?.run(chunk.key, chunk.key, replayFloor!);
@@ -2524,8 +2541,8 @@ export class Store {
       if (prunes) this.pruneChronicle(world, committedChronicle, window);
       cerrarFase?.('escribirArchivos');
       // El slot 1 sigue heredando la instantánea del guardado ANTERIOR en cada
-      // guardado: cuesta ~13 ms de 630 a día 5 y es la profundidad de recuperación
-      // que `previous()` promete (un guardado, no diez). Espaciarlo no compensa.
+      // guardado: es la profundidad de recuperación que `previous()` promete
+      // (un guardado, no diez). Espaciarlo no compensa.
       // Pero solo si ese cuerpo se puede leer: tras un rescate el slot 0 está podrido y
       // copiarlo destruiría en un guardado (2 s en producción) el respaldo que acababa de
       // salvar el arranque. Un cuerpo no verificado nunca entra en un respaldo.
@@ -2642,7 +2659,7 @@ export class Store {
       this.snapshotParts.discardPendingPages();
       throw error;
     }
-    // A discarded transaction must leave the caller's pending archive queue intact for a retry.
+    // Una transacción descartada deja intacta la cola pendiente del llamador para el reintento.
     world.chronicleJournal = committedChronicle;
     this.verifiedChronicle = null;
     let selloVigente: ChronicleStamp | null = null;
@@ -2664,13 +2681,13 @@ export class Store {
           memoBefore.horizon = world.tick;
         } else this.archivedRecipes = null;
       } else this.archivedRecipes = null;
-    } catch { this.archivedRecipes = null; /* Durable commit succeeded; losing a cache is not a failed transaction. */ }
+    } catch { this.archivedRecipes = null; /* El COMMIT durable ya salió bien; perder una caché no es una transacción fallida. */ }
     world.retiredChunks = [];
     world.retiredLegacy = [];
     markTechnologyJournalCommitted(world.technology);
     markTechnologyCatalogueCommitted(world.technology);
-    // The transaction is already durable. Failure to refresh an optimization
-    // cannot turn a successful save into a reported failure or a discarded tick.
+    // La transacción ya es durable. Fallar al refrescar una optimización no puede
+    // convertir un guardado logrado en un fallo informado ni en un tick descartado.
     try {
       if (selloVigente) this.rememberTechnology(world, committedChain!, selloVigente);
       this.rememberSlotBounds(bodyDigest, world);
@@ -2696,6 +2713,7 @@ export class Store {
     if (!this.snapshotPagesStamp) this.snapshotParts.invalidatePageCache();
     cerrarFase?.('poscommit');
   }
+  /** Resultado ya archivado del gesto. Otra huella con el mismo id es `GestureConflict`. */
   result(gesture: Gesture): GestureResult | null {
     const row = this.db.prepare('SELECT fingerprint,result FROM inputs WHERE id=?').get(gesture.id) as { fingerprint: string; result: string } | undefined;
     if (!row) return null;
@@ -2707,6 +2725,7 @@ export class Store {
     if (this.db.isTransaction) throw new Error('Store.ensureWorldInstance requires its own transaction.');
     return this.auxiliaryWrite(() => writeWorldInstance(this.db)).instanceId;
   }
+  /** Alta de sesión. Caduca las ya vencidas en la misma escritura. */
   addSession(hash: string, expires: number) {
     this.auxiliaryWrite(() => ({
       changes: Number(this.db.prepare('DELETE FROM sessions WHERE expires <= ?').run(Date.now()).changes)
@@ -2762,16 +2781,19 @@ export class Store {
     }
     return result;
   }
+  /** La sesión existe y su vencimiento es posterior a ahora. */
   sessionValid(hash: string): boolean {
     const row = this.db.prepare('SELECT expires FROM sessions WHERE hash=?').get(hash) as { expires: number } | undefined;
     return !!row && row.expires > Date.now();
   }
+  /** Borra una sesión o, sin hash, todas. */
   revoke(hash?: string) {
     this.auxiliaryWrite(() => ({
       changes: Number((hash ? this.db.prepare('DELETE FROM sessions WHERE hash=?').run(hash)
         : this.db.prepare('DELETE FROM sessions').run()).changes),
     }));
   }
+  /** Copia consistente con `VACUUM INTO`. Falla si `destination` ya existe. */
   backup(destination: string) {
     if (existsSync(destination)) throw new Error('Backup destination exists; choose a new path.');
     mkdirSync(dirname(resolve(destination)), { recursive: true, mode: 0o700 });
@@ -2820,13 +2842,13 @@ export class Store {
     return { startsAfter: origin.startsAfter, through: target, digest: atTarget! };
   }
 
-  /** Only called inside a transaction on the explicit recovery copy. A checkpoint
-   * predating journaling supplies real earlier observations, not a moved live watermark. */
+  /** Solo se llama dentro de una transacción de la copia de recuperación explícita. Un checkpoint
+   * anterior al diario aporta observaciones reales más viejas, no una marca viva desplazada. */
   private rebuildPreviousTechnology(world: World): void {
     const origin = this.technologyArchive.getHistoryOrigin();
     const current = this.db.prepare('SELECT body,digest FROM snapshots WHERE slot=0').get() as Row | undefined;
-    // When an origin exists, the newer committed checkpoint must corroborate it.
-    // Unverifiable metadata is not permission to reconstruct a damaged retained prefix.
+    // Si hay origen, el checkpoint confirmado más nuevo tiene que corroborarlo.
+    // Unos metadatos no verificables no autorizan reconstruir un prefijo retenido dañado.
     if (origin) {
       if (!current || checksum(current.body) !== current.digest) technologyFailure('cannot verify recovery history origin');
       const baseline = this.migrateSnapshot(this.readSnapshot(current!.body) as World), journal = baseline.technology.journal;
@@ -2854,9 +2876,9 @@ export class Store {
         if (baseline.technology.journal !== undefined) technologyFailure('recovery lost its declared history origin');
       }
     }
-    // All retained rows were validated by truncateAfter; overlapping observations
-    // and any already-declared serial interval were checked above. Only this copy
-    // now receives the old checkpoint's exact surviving ring and its honest origin.
+    // `truncateAfter` ya validó las filas retenidas; las observaciones solapadas
+    // y cualquier intervalo serial ya declarado se comprobaron arriba. Solo esta copia
+    // recibe ahora el anillo superviviente del checkpoint viejo y su origen honesto.
     this.db.exec('DELETE FROM technology_executions; DELETE FROM technology_stats; DELETE FROM technology_definitions; DELETE FROM technology_origin;');
     this.db.prepare('DELETE FROM main.metadata WHERE key IN (?,?)').run(TECHNOLOGY_PRUNED_KEY, TECHNOLOGY_CHAIN_KEY);
     this.verifiedTechnology = null; this.verifiedRecipes.clear();
@@ -2923,8 +2945,8 @@ export class Store {
       let decoded: World;
       try { decoded = (complete ? this.snapshotParts.read(candidate.body) : this.readSnapshot(candidate.body)) as World; }
       catch (error) {
-        // The reader may throw ordinary operational errors too. Only declared
-        // codec faults justify skipping its bytes; do not classify by message.
+        // El lector también lanza errores operativos ordinarios. Solo un fallo
+        // de códec declarado justifica saltar esos bytes; no se clasifica por el mensaje.
         if (!(error instanceof SnapshotPhysicalError) && !(error instanceof SnapshotSemanticError)) throw error;
         refusals.push(`slot ${slot}: ${error.message}`); continue;
       }
@@ -2940,8 +2962,8 @@ export class Store {
         break;
       }
       catch (error) {
-        // Existing validators report plain Error; codec faults are typed. Resource,
-        // programming and coded Node/SQLite failures do not authorize a rewind.
+        // Los validadores existentes informan con `Error` plano; los fallos de códec van tipados.
+        // Un fallo de recurso, de programación o con código de Node/SQLite no autoriza el rebobinado.
         if (!(error instanceof SnapshotPhysicalError) && !(error instanceof SnapshotSemanticError)
           && (!(error instanceof Error) || error.constructor !== Error || 'code' in error)) throw error;
         refusals.push(`slot ${slot}: ${error.message}`);
@@ -2958,9 +2980,9 @@ export class Store {
     try {
       recovered.db.exec('BEGIN IMMEDIATE');
       recovered.technologyArchive.beginHostTransaction();
-      // VACUUM cannot run inside the source read transaction. Another writer may
-      // rotate a checkpoint or remove its pages in that interval. Never silently
-      // substitute its new slot occupant or reuse the previously decoded world.
+      // VACUUM no puede correr dentro de la transacción de lectura del origen. Otro escritor
+      // puede rotar un checkpoint o quitar sus páginas en ese intervalo. Nunca se sustituye
+      // en silencio al ocupante nuevo del slot ni se reutiliza el mundo ya decodificado.
       const copied = recovered.db.prepare('SELECT body,digest,saved_at FROM snapshots WHERE slot=?').get(chosen.slot) as Row | undefined;
       if (!copied || copied.body !== chosen.row.body || copied.digest !== chosen.row.digest || copied.saved_at !== chosen.row.saved_at)
         throw new Error('Selected previous checkpoint changed before backup. Explicit recovery required.');
@@ -2973,7 +2995,7 @@ export class Store {
       // Antes de borrar nada: la cadena del original tiene que cerrar sobre lo retenido, y su pliegue en este
       // punto es la cabeza de la copia (las filas posteriores se van a borrar).
       const chainAtCheckpoint = declaredJournal ? recovered.technologyChainAt(world.technology.executionCounter) : null;
-      // Two snapshots may share a tick. Their serial/recipe boundaries still differ.
+      // Dos instantáneas pueden compartir tick. Sus fronteras de serial y de receta siguen siendo distintas.
       recovered.db.prepare('DELETE FROM technology_executions WHERE serial>?').run(world.technology.executionCounter);
       recovered.db.prepare('DELETE FROM technology_stats WHERE recipeId IN (SELECT id FROM technology_definitions WHERE CAST(substr(id,8) AS INTEGER)>?)').run(world.technology.recipeCounter);
       recovered.db.prepare('DELETE FROM technology_definitions WHERE CAST(substr(id,8) AS INTEGER)>?').run(world.technology.recipeCounter);
@@ -2985,7 +3007,7 @@ export class Store {
         chain = recovered.assertTechnologyCoverage(world);
       } else recovered.rebuildPreviousTechnology(world);
       recovered.prepareTechnology(world, declaredJournal ? world.technology.recipeCounter : 0);
-      // A pre-journal checkpoint has surviving receipts in memory, not a backed watermark.
+      // Un checkpoint anterior al diario conserva recibos en memoria, no una marca respaldada.
       recovered.writeTechnologyMetadata(recovered.flushTechnology(world, null, chain), null);
       const prepared = recovered.snapshotParts.prepare({ ...world, technology: technologyCatalogueStateForCommit(technologyStateForCommit(world.technology)),
         ...(agendaBruta !== undefined && { [CAMPO_AGENDA]: agendaBruta }) }, paramsOf(world), recovered.snapshotInlineTileLimit);
@@ -3010,7 +3032,7 @@ export class Store {
         const serial = chronicleSerial(event.id);
         if (serial !== null ? serial > world.eventCounter : !world.events.some(e => e.id === event.id)) recovered.db.prepare('DELETE FROM events WHERE id=?').run(event.id);
       }
-      // Recovery changes only the explicit destination's coverage epoch.
+      // La recuperación solo cambia la época de cobertura del destino explícito.
       recovered.db.prepare("INSERT OR REPLACE INTO metadata VALUES ('chronicle-origin-v1',?)").run(JSON.stringify({ version: 1, startsAfter: world.chronicleJournal!.startsAfter }));
       recovered.assertChronicleOrigin(world, true); recovered.assertChronicleArchive(world);
       recovered.revoke();
@@ -3021,8 +3043,8 @@ export class Store {
       else recovered.collectSnapshots();
       if (recovered.chronicleHasTriggers()) recovered.snapshotParts.verifyRetained();
       else if (prepared.inline === undefined) recovered.snapshotParts.verify(body);
-      // Self-consistency is insufficient: a trigger could substitute a different
-      // valid world with a recomputed digest. Keep the exact selected checkpoint.
+      // La autoconsistencia no basta: un trigger podría sustituir otro mundo
+      // válido con un digest recalculado. Se conserva el checkpoint elegido, byte a byte.
       const final = recovered.db.prepare('SELECT body,digest,saved_at FROM snapshots WHERE slot=0').get() as Row | undefined;
       if (!final || final.body !== body || final.digest !== checksum(body) || final.saved_at !== chosen.row.saved_at)
         throw new Error('Trigger changed the selected recovery snapshot. Explicit recovery required.');
@@ -3031,9 +3053,9 @@ export class Store {
         throw new SnapshotPhysicalError('La materia del respaldo cambió antes del commit.');
       if (complete && recovered.db.prepare('SELECT 1 FROM main.snapshot_matter WHERE slot<>0 LIMIT 1').get())
         throw new SnapshotPhysicalError('La copia recuperada conserva otros slots de materia.');
-      // All writes, including revocation and GC triggers, precede this full read.
-      // A failed archive check must roll back the copy, not report failure after
-      // committing an already damaged recovery destination.
+      // Todas las escrituras, revocación y triggers de recolección inclusive, preceden a esta lectura.
+      // Un archivo que no cierra revierte la copia; no se informa el fallo después de
+      // confirmar un destino de recuperación ya dañado.
       const verified = recovered.verificarGuardado();
       if (!verified || verified.slot !== 0) throw new Error('Selected recovery snapshot is not readable. Explicit recovery required.');
       recovered.assertNothingNewerThan(verified.world);
@@ -3045,5 +3067,6 @@ export class Store {
     finally { recovered.close(); }
     return chosen.slot;
   }
+  /** Cierra la conexión SQLite. */
   close() { this.db.close(); }
 }

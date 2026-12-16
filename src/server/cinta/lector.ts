@@ -1,3 +1,7 @@
+/**
+ * Lector de la cinta: índice de bloques en RAM, salto por tick y tramos JSON.
+ * Síncrono; corre en los hilos de `lector-worker.ts`, nunca en el del HTTP.
+ */
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -13,7 +17,7 @@ import { clientDelta, indiceCoincide, leerIndiceBloque, leerLotesVisibles, leerM
   type IndiceBloque, type LeerBytes, type LeerTesela, type LineasParte, type LotesDiferidos, type ParteDecodificada } from './formato.js';
 import { reducirTesela } from './reducir.js';
 
-/** Memoria de índices por lector (cinta-sonnet §6). */
+/** Memoria de índices CNT2 por lector. */
 export const CACHE_BYTES = 256 * 1024 ** 2;
 /** Partes L0 reutilizables entre cámaras. Acota tanto el texto decodificado como las entradas pequeñas. */
 const CACHE_PARTES_BYTES = 16 * 1024 ** 2;
@@ -21,6 +25,7 @@ const CACHE_PARTES_ENTRADAS = 256;
 /** Bytes por respuesta: una parte que lo pasaría no entra y el resto sigue con `hayMas`. Lo que lleva hasta el primer
  * fotograma ≥ t entra siempre, o el cliente no avanzaría. */
 export const TOPE_RESPUESTA = 8 * 1024 ** 2;
+/** Tope de puntos de la serie decimada que devuelve `meta`. */
 const PUNTOS_SERIE = 400;
 /** V33 · Páginas dormidas ya decodificadas y reducidas a su nivel, reutilizables entre fotogramas y cámaras. */
 const CACHE_DORMIDAS_BYTES = 32 * 1024 ** 2;
@@ -86,6 +91,7 @@ class Entidades<T extends { id: string }> {
     for (const v of valores) this.valores.set(v.id, v);
   }
 
+  /** Aplica altas, parciales (`_p`/`_u`), bajas y `order`. */
   aplicar(p: TapeEntityPatch<T>): void {
     for (const id of p.removed) this.valores.delete(id);
     for (const u of p.upserts) {
@@ -106,6 +112,7 @@ class Entidades<T extends { id: string }> {
     }
   }
 
+  /** Entidades en el orden actual. */
   lista(): T[] { return [...this.valores.values()]; }
 }
 
@@ -183,7 +190,7 @@ function validarCamaraCinta(req: ChunkReq): void {
 }
 
 /**
- * Lector de la cinta (cinta-sonnet §3, «Lectura y salto»): índice de bloques en RAM que se pone al día con lo que
+ * Lector de la cinta: índice de bloques en RAM que se pone al día con lo que
  * confirma el escritor, búsqueda binaria por tick y caché LRU de índices CNT2. Es síncrono: corre en los
  * hilos de `lector-worker.ts`, nunca en el del HTTP. Con `instancia`, una cinta de otro mundo se lee como vacía.
  */
@@ -217,6 +224,7 @@ export class LectorCinta {
 
   constructor(readonly directorio: string, private readonly cacheBytes = CACHE_BYTES) {}
 
+  /** Suelta el catálogo SQLite, el índice en RAM y las cachés. */
   private olvidar(): void {
     try { this.db?.close(); } finally {
       this.db = undefined; this.ino = -1; this.version = -1; this.ultimoRowid = 0;
@@ -229,6 +237,7 @@ export class LectorCinta {
     }
   }
 
+  /** Vacía linajes, filas y páginas dormidas cacheadas. */
   private olvidarDormidas(): void {
     this.recuentoDormidas = undefined;
     this.linajes.clear(); this.filasDormidas.clear();
@@ -262,6 +271,7 @@ export class LectorCinta {
     return instancia === undefined || this.epocas[0]?.instanciaId === instancia;
   }
 
+  /** Recarga épocas, bloques, lagunas, poda, cuarentena y bifurcaciones desde SQLite. */
   private cargar(db: DatabaseSync): void {
     const epocas = db.prepare('SELECT id,instanciaId,tMundo,t1 FROM epocas ORDER BY id').all() as unknown as Epoca[];
     const nuevaEpoca = epocas.at(-1)?.id !== this.epocas.at(-1)?.id;
@@ -340,6 +350,7 @@ export class LectorCinta {
     return pagina;
   }
 
+  /** Página dormida reducida a `nivel`, o `null` si no hay fila visible hasta `t`. */
   private paginaDormida(e: Epoca, nivel: Nivel, clave: string, t: number): (string | undefined)[] | null {
     const db = this.db!;
     let cadena = this.linajes.get(e.id);
@@ -394,6 +405,7 @@ export class LectorCinta {
     }
   }
 
+  /** Índice CNT2 del bloque, con LRU. Falla si el CRC o el rango no son los del catálogo. */
   private indiceBloque(b: Bloque, leer: LeerBytes): IndiceBloque {
     const k = `${b.segmento}:${b.offset}`;
     const guardado = this.cache.get(k);
@@ -423,6 +435,7 @@ export class LectorCinta {
     return indice;
   }
 
+  /** Parte L0 ya decodificada, con LRU acotada por bytes y por entradas. */
   private decodificarParte(b: Bloque, parte: Parameters<LineasParte>[0], decodificar: Parameters<LineasParte>[1],
     sinLotes: boolean): ParteDecodificada {
     const k = `${b.epoca}:${b.segmento}:${b.offset}:${b.crc}:${parte.offset}:${parte.crc}:${Number(sinLotes)}`;
@@ -448,6 +461,7 @@ export class LectorCinta {
     return leida;
   }
 
+  /** Abre el segmento, verifica el índice CNT2 y cierra el descriptor al terminar. */
   private *abrirBloque(b: Bloque, cachePartes = false): Generator<{
     indice: IndiceBloque; json: (i: number, sectores?: ReadonlySet<number>, tesela?: LeerTesela, camara?: Viewport,
       diferirLotes?: (json: LotesDiferidos) => void) => string;
@@ -479,6 +493,7 @@ export class LectorCinta {
     } finally { closeSync(fd); }
   }
 
+  /** Pista de un nivel en una época, o la pista vacía. */
   private pista(epoca: number, nivel: Nivel): Pista { return this.indice.get(epoca)?.[nivel] ?? PISTA_VACIA; }
 
   /**
@@ -740,6 +755,7 @@ export class LectorCinta {
     return r;
   }
 
+  /** Metadatos de la cinta: niveles, bytes, lagunas, bifurcaciones y serie decimada. */
   meta(rango: { t0?: number; t1?: number; sinSerie?: boolean } = {}, estado: CintaMeta['estado'] = 'ok', topeBytes: number = CINTA.topeBytes,
     instancia?: string): CintaMeta {
     const vacia: CintaMeta = { version: 3, estado, epoca: 0, t0: 0, t1: 0, hz: 0, bytes: 0, topeBytes, niveles: [],
@@ -769,6 +785,7 @@ export class LectorCinta {
     });
   }
 
+  /** Hz del último punto de `serie`, o 0 si aún no hay. */
   private ultimoHz(): number {
     return Number(this.db!.prepare('SELECT hz FROM serie ORDER BY epoca DESC, t DESC LIMIT 1').get()?.hz ?? 0);
   }
@@ -788,6 +805,7 @@ export class LectorCinta {
     return Array.from({ length: puntos }, (_, i) => serie[Math.min(serie.length - 1, Math.round((i + 1) * salto) - 1)]!);
   }
 
+  /** Último fotograma ≤ `t` en el nivel más fino que lo contiene. */
   private anterior(t: number, niveles: readonly Nivel[], pedida?: Epoca) {
     const desde = this.epocaEn(t), epoca = pedida ?? this.epocas[desde]!;
     const fino = niveles.find(n => this.intervaloEn(epoca, n, t, !!pedida));
@@ -811,6 +829,7 @@ export class LectorCinta {
     return mejor;
   }
 
+  /** Tick del corte de nivel: entra uno más fino, o este se acaba y otro sigue. `Infinity` si no hay corte. */
   private cambioNivel(e: Epoca, nivel: Nivel, iv: Intervalo, desde: number, niveles: readonly Nivel[], todo: boolean): number {
     const fin = todo ? Infinity : e.fin;
     let cambio = Infinity;
@@ -823,6 +842,7 @@ export class LectorCinta {
     return cambio;
   }
 
+  /** Hay un fotograma posterior visible de ese nivel. */
   private haySiguiente(e: Epoca, nivel: Nivel, tick: number, todo: boolean): boolean {
     if (todo) return tick < this.pista(e.id, nivel).bloques.at(-1)!.t1;
     for (let i = this.epocas.length - 1; i >= 0 && this.epocas[i]!.id >= e.id; i--) {
@@ -885,7 +905,7 @@ export class LectorCinta {
     });
   }
 
-  /** `GET /api/tape/meta` con la forma del reproductor actual, servido desde L0 (alias hasta la ola 2). */
+  /** `GET /api/tape/meta` con la forma del reproductor actual, servido desde L0. */
   metaAntigua(flags: { observerOnly: boolean; turbo: boolean }, instancia?: string, puntos = 240): string {
     return this.reintentar(() => {
       const r: TapeMetaResponse = { enabled: true, observerOnly: flags.observerOnly, turbo: flags.turbo, minTick: 0, maxTick: 0,
@@ -930,6 +950,7 @@ export class LectorCinta {
     });
   }
 
+  /** Cierra el catálogo y suelta el índice. */
   close(): void { this.olvidar(); }
 }
 

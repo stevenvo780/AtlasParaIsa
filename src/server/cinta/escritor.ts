@@ -1,3 +1,7 @@
+/**
+ * Grabador de la cinta: abre épocas, registra cortes, siembra páginas dormidas y confirma
+ * bloques CNT2 por nivel, podando contra `topeBytes` y `RESERVA_DISCO` antes de cada append.
+ */
 import { existsSync, realpathSync, renameSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -14,13 +18,17 @@ import { podar, RESERVA_DISCO } from './poda.js';
 import { cuantizadaIgual, cuantizarTeselaCinta, reducidaIgual, reducir, reducirTesela, teselaIgual } from './reducir.js';
 import type { CorteConBajas } from './vista.js';
 
+/** Fotogramas por bloque en L1–L4. */
 const FOTOGRAMAS_BLOQUE = 32;
-// Un salto L0 reconstruye como máximo una delta desde la clave del bloque: es el contrato de V23 (las pruebas
-// v23-cinta-* fijan las claves cada 2 fotogramas). V33: el hilo de la cinta puede pedir bloques más largos
-// (`fotogramasBloqueL0`), porque con las teselas cuantizadas una delta cuesta lo que cambió y la clave se amortiza.
+/**
+ * Un salto L0 reconstruye como máximo una delta desde la clave del bloque: es el contrato de V23 (las pruebas
+ * v23-cinta-* fijan las claves cada 2 fotogramas). El hilo puede pedir bloques más largos (`fotogramasBloqueL0`),
+ * porque con las teselas cuantizadas una delta cuesta lo que cambió y la clave se amortiza.
+ */
 export const FOTOGRAMAS_BLOQUE_L0 = 2;
 /** Tope de `fotogramasBloqueL0`: un salto L0 nunca reconstruye más de 31 deltas. */
 export const MAX_FOTOGRAMAS_BLOQUE_L0 = 32;
+/** Fotogramas L0 por bloque en el perfil del hilo (`CARTA_CINTA_BLOQUE_L0`). */
 export const BLOQUE_L0_HILO = 16;
 
 /** Perfil del grabador del servidor. El escritor directo conserva los valores por defecto de V23. */
@@ -32,9 +40,16 @@ export function perfilEscritorHilo() {
 
 /** Lado de una página (chunk) de la cinta, en teselas: el de `CHUNK_SIZE` y `PAGE_SIDE`. */
 const LADO_PAGINA = 16;
+/** Clave de página `cx,cy` de la tesela. */
 const paginaDe = (t: Pick<Tile, 'x' | 'y'>): string => `${Math.floor(t.x / LADO_PAGINA)},${Math.floor(t.y / LADO_PAGINA)}`;
+/** Tope de RAM del cuerpo de un bloque antes de derramar al temporal. */
 const PRESUPUESTO_CUERPO_BLOQUE = 16 * 1024 ** 2;
+/** Salto de ticks que, sin hito de laguna, cierra bloques y declara laguna. */
 export const PASO_MAXIMO = 32;
+/**
+ * Directorio de la cinta del mundo: `cinta/` junto al sqlite, o `CARTA_CINTA_DIR` absoluto,
+ * ya creado y fuera del directorio que contiene el mundo.
+ */
 export function cintaDeMundo(worldPath: string, directorio?: string): string {
   if (!directorio) return join(dirname(worldPath), 'cinta');
   if (!isAbsolute(directorio)) throw new Error('CARTA_CINTA_DIR debe ser una ruta absoluta.');
@@ -52,6 +67,7 @@ export function cintaDeMundo(worldPath: string, directorio?: string): string {
   return cinta;
 }
 
+/** Bloque CNT2 abierto de un nivel: cuerpo, codificador y cota del índice. */
 interface BloquePendiente {
   cuerpo: CuerpoBloqueCinta;
   codificador: ReturnType<typeof crearCodificadorBloque>;
@@ -59,19 +75,21 @@ interface BloquePendiente {
   fotogramas: number;
   cabe: ReturnType<typeof cotaIndiceBloque>;
 }
+/** Opciones del grabador: directorio, presupuesto, ganchos de prueba y perfil L0. */
 export interface OpcionesEscritor {
   directorio: string;
   topeBytes?: number;
   memoriaCuerpoBloqueBytes?: number;
   puntoEscritura?: (p: PuntoEscritura) => void;
-  /** V33 · Fotogramas por bloque de L0 (2 por defecto, hasta `MAX_FOTOGRAMAS_BLOQUE_L0`). La inactividad de 900 ms
+  /** Fotogramas por bloque de L0 (2 por defecto, hasta `MAX_FOTOGRAMAS_BLOQUE_L0`). La inactividad de 900 ms
    * sigue cerrando antes el bloque abierto para el borde vivo. */
   fotogramasBloqueL0?: number;
-  /** V33 · Graba las teselas cuantizadas (`cuantizarTeselaCinta`): una página viva solo reemite lo que el mapa y el
+  /** Graba las teselas cuantizadas (`cuantizarTeselaCinta`): una página viva solo reemite lo que el mapa y el
    * inspector distinguen. Sin ella, el escritor graba exacto lo que recibe (contrato de V23). */
   cuantizarTeselas?: boolean;
 }
 
+/** Escribe una instancia: cortes, flujos, siembra de dormidas y bloques por nivel. Tras un fallo deja de aceptar cortes. */
 export class EscritorCinta {
   private catalogo: CatalogoCinta;
   private readonly tope: number;
@@ -79,15 +97,17 @@ export class EscritorCinta {
   private readonly memoriaCuerpoBloque: number;
   private readonly bloqueL0: number;
   private readonly cuantizar: (t: Tile) => Tile;
-  /** `isDeepStrictEqual(previa, cuantizar(t))` sin construir la cuantizada (V36). */
+  /** `isDeepStrictEqual(previa, cuantizar(t))` sin construir la cuantizada. */
   private readonly igualGrabada: (previa: Tile | undefined, t: Tile, previaPropia: boolean) => boolean;
   // Las teselas se siguen por coordenada para que un fotograma cueste lo que cambió y no lo que el mundo mide:
   // el espejo de L0, lo último grabado en L1 y L2, y lo tocado desde el último fotograma de L0, L1 y L2.
   private readonly espejo = new EspejoTeselas();
-  // Inspección de las pruebas de V23 (B1), que miran el espejo por su texto `"x,y"`: solo lectura.
-  private get teselas() { return this.espejo.inspeccion(0); }
-  private get grabadas() { return [this.espejo.inspeccion(1), this.espejo.inspeccion(2)]; }
-  private get sucias() { return [0, 1, 2].map(n => this.espejo.inspeccion(n as 0 | 1 | 2, true)); }
+  /** Inspección de las pruebas de V23 (B1), que miran el espejo por su texto `"x,y"`: solo lectura. */
+  get teselas() { return this.espejo.inspeccion(0); }
+  /** Último grabado en L1 y L2, por coordenada. */
+  get grabadas() { return [this.espejo.inspeccion(1), this.espejo.inspeccion(2)]; }
+  /** Coordenadas sucias de L0, L1 y L2 desde el último fotograma de cada nivel. */
+  get sucias() { return [0, 1, 2].map(n => this.espejo.inspeccion(n as 0 | 1 | 2, true)); }
   /** Bajas pendientes por nivel, con el texto `"x,y"` que llegó en el corte (es lo que viaja en `removedTiles`). */
   private readonly retiradas = [new Set<string>(), new Set<string>(), new Set<string>()];
   private readonly notables = new Set<string>();
@@ -108,6 +128,7 @@ export class EscritorCinta {
   private ultimoCorteEn = -Infinity;
   private l0AbiertoEn = -Infinity;
 
+  /** Valida presupuesto, fotogramas L0 y abre el catálogo del directorio. */
   constructor(private readonly opciones: OpcionesEscritor) {
     this.tope = opciones.topeBytes ?? CINTA.topeBytes;
     if (!Number.isSafeInteger(this.tope) || this.tope <= 0) throw new Error('Presupuesto de cinta inválido.');
@@ -125,6 +146,7 @@ export class EscritorCinta {
     this.catalogo = new CatalogoCinta(opciones.directorio, opciones.puntoEscritura);
   }
 
+  /** Abre época (renombra cinta huérfana si cambia la instancia), poda y vacía el espejo. */
   abrir(a: Apertura, hitosPrevios: readonly Hito[] = []): number {
     if (!a.instanciaId || !Number.isSafeInteger(a.epoca) || a.epoca < 0 || !Number.isSafeInteger(a.tMundo) || a.tMundo < 0) {
       throw new Error('Apertura de cinta inválida.');
@@ -152,6 +174,7 @@ export class EscritorCinta {
     return this.epoca;
   }
 
+  /** Vacía el espejo y las bajas pendientes al abrir época o al primer corte completo. */
   private olvidarTeselas(): void {
     this.espejo.limpiar();
     for (const claves of this.retiradas) claves.clear();
@@ -166,17 +189,19 @@ export class EscritorCinta {
     return { teselas: this.espejo.parche(n, (grabada, viva, propias) => reducidaIgual(n, grabada, viva, propias), viva => reducirTesela(n, viva)!) };
   }
 
-  // Quien ya no vive no vuelve a L3: el conjunto no crece con la historia de la época.
+  /** Quita de `notables` a quien ya no vive: L3 no crece con la historia de la época. */
   private olvidarAusentes(personas: readonly PersonView[]): void {
     const vivas = new Set(personas.map(p => p.id));
     for (const id of this.notables) if (!vivas.has(id)) this.notables.delete(id);
   }
 
+  /** Teselas de clave para abrir un bloque del nivel. */
   private teselasDe(nivel: Nivel): { teselas: Tile[]; lineas?: string[] } {
     if (nivel === 0) return this.espejo.baseL0();
     return { teselas: nivel > 2 ? [] : this.espejo.valores(nivel as 1 | 2) };
   }
 
+  /** Incorpora un corte en secuencia; las teselas retiradas duermen su página y las deltas van al bloque del nivel. */
   registrar(corte: CorteConBajas, serieAutomatica = true): void {
     this.comprobarActivo();
     const completo = corte.tilesCambiadas === 'todas';
@@ -188,6 +213,7 @@ export class EscritorCinta {
     catch (error) { this.abortar(error); }
   }
 
+  /** Aplica un corte ya validado: lagunas, dormidas, deltas y bloques por nivel. */
   private registrarCorte(corte: CorteConBajas, completo: boolean, serieAutomatica: boolean): void {
     const anterior = this.ultimoTick < 0 ? this.tMundo : this.ultimoTick;
     const declarada = corte.hitos.some(h => h.tipo === 'laguna' && h.laguna.t0 === anterior && h.laguna.t1 === corte.t);
@@ -202,7 +228,7 @@ export class EscritorCinta {
     const cambiadas = corte.tilesCambiadas === 'todas' ? corte.vista.tiles : corte.tilesCambiadas;
     if (corte.tilesRetiradas?.length) {
       const activas = new Set(cambiadas.map(t => claveTesela(t.x, t.y)));
-      // V33 · Lo último que L0 grabó de cada página que se duerme es lo que la cinta pinta mientras duerme.
+      // Lo último que L0 grabó de cada página que se duerme es lo que la cinta pinta mientras duerme.
       const finales = new Map<string, Tile[]>();
       for (const texto of corte.tilesRetiradas) {
         const clave = claveDeTexto(texto);
@@ -267,6 +293,7 @@ export class EscritorCinta {
     }
   }
 
+  /** Encola un punto de serie; se publica con los flujos, no en el bloque. */
   registrarSerie(epoca: number, punto: SeriePunto): void {
     this.comprobarActivo();
     if (epoca !== this.entradaEpoca || !Number.isSafeInteger(punto.t) || punto.t < this.tMundo || punto.t < this.proximaSerie) {
@@ -276,6 +303,7 @@ export class EscritorCinta {
     this.proximaSerie = (Math.floor(punto.t / CINTA.seriePaso) + 1) * CINTA.seriePaso;
   }
 
+  /** Confirma flujos, poda y anexa el bloque (el catálogo publica bytes ya en disco). */
   private escribir(nivel: Nivel): void {
     const bloque = this.bloques[nivel];
     if (!bloque) return;
@@ -292,11 +320,13 @@ export class EscritorCinta {
     cuerpo.cerrar();
   }
 
+  /** Publica serie, hitos, catálogo y páginas dormidas pendientes (podando antes el disco que ocupan). */
   confirmarFlujos(): void {
     this.comprobarActivo();
     try { this.escribirFlujos(); } catch (error) { this.abortar(error); }
   }
 
+  /** Publica serie, hitos, catálogo y dormidas pendientes tras podar su ocupación. */
   private escribirFlujos(): void {
     if (this.serie.length || this.hitos.length || this.entradas.length || this.dormidas.length) {
       // Los flujos sin adelgazamiento también ocupan disco. Reserva sus páginas antes de publicar el lote.
@@ -309,7 +339,7 @@ export class EscritorCinta {
   }
 
   /**
-   * V33 · Siembra lo que el mundo ya tenía dormido al abrir esta época (chunks archivados en `world.sqlite` antes de
+   * Siembra lo que el mundo ya tenía dormido al abrir esta época (chunks archivados en `world.sqlite` antes de
    * que la cinta los viera retirarse): cada grupo, las versiones de una clave en orden de tick, todas ≤ `tMundo`. Si
    * la cinta ya tiene una fila visible para la clave, manda la cinta. Devuelve las filas añadidas.
    */
@@ -331,7 +361,7 @@ export class EscritorCinta {
     return this.catalogo.sembrarDormidas(this.epoca, this.tMundo, cuantizados());
   }
 
-  /** V33 · Época abierta y su `tMundo`, y el primer tick de la historia que ve (para acotar la siembra). */
+  /** Época abierta y su `tMundo`, y el primer tick de la historia que ve (para acotar la siembra). */
   aperturaActual(): { epoca: number; tMundo: number; desde: number } | undefined {
     if (this.entradaEpoca === undefined) return undefined;
     const epocas = this.catalogo.db.prepare('SELECT id,tMundo FROM epocas').all() as unknown as { id: number; tMundo: number }[];
@@ -350,6 +380,7 @@ export class EscritorCinta {
     }
   }
 
+  /** Confirma flujos y cierra los bloques abiertos de todos los niveles. */
   flush(): void {
     this.comprobarActivo();
     try {
@@ -358,10 +389,12 @@ export class EscritorCinta {
     } catch (error) { this.abortar(error); }
   }
 
+  /** Relanza la causa si un fallo anterior cerró el grabador. */
   private comprobarActivo(): void {
     if (this.fallo) throw this.fallo.causa;
   }
 
+  /** Cierra los temporales de los bloques abiertos. */
   private descartarBloques(): void {
     const errores: unknown[] = [];
     for (const bloque of this.bloques.splice(0)) {
@@ -371,18 +404,21 @@ export class EscritorCinta {
     if (errores.length) throw errores[0];
   }
 
+  /** Marca el grabador inactivo, descarta bloques y relanza `error`. */
   private abortar(error: unknown): never {
     this.fallo = { causa: error };
     try { this.descartarBloques(); } catch { /* conserva el fallo que interrumpió el grabador */ }
     throw error;
   }
 
+  /** Fotogramas L0 confirmados de la época y último tick registrado. */
   estado(): { frames: number; latestTick: number } {
     const fila = this.catalogo.db.prepare('SELECT coalesce(sum(fotogramas),0) AS frames FROM bloques WHERE epoca=? AND nivel=0')
       .get(this.epoca)!;
     return { frames: Number(fila.frames), latestTick: this.ultimoTick };
   }
 
+  /** Cierra el catálogo; con `confirmar` hace `flush` antes. */
   close(confirmar = true): void {
     try {
       if (confirmar) this.flush();

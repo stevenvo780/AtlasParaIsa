@@ -1,3 +1,7 @@
+/**
+ * Instantáneas por páginas en SQLite (v1–v5): teselas, organismos, personas
+ * empaquetadas y políticas WGP1. El digesto es el SHA-256 del cuerpo durable.
+ */
 import { constants, isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
@@ -22,19 +26,22 @@ import { decodePolicyWeightPage, decodePolicyWeights, encodePolicyWeightPage, po
 import { residentBackingArray, residentTileRevision, residentTopologyToken } from '../world/soa/topologia.js';
 import { residentSnapshotGate, type ResidentSnapshotGate } from '../world/soa/terreno.js';
 
-// Transport bounds, independent of world laws and available host hardware.
+/** Tope de teselas del umbral en línea que acepta el Store. El guardado completo no lo usa. */
 export const SNAPSHOT_INLINE_TILE_LIMIT = 32768;
+/** Teselas por página del manifiesto. El tope es de transporte, no de las leyes del mundo. */
 export const SNAPSHOT_PAGE_TILES = 4096;
 /** Cota del manifiesto heredado. El guardado completo crece hasta los límites de cadena de V8 y fila de SQLite. */
 export const SNAPSHOT_METADATA_BYTES = 256 * 1024 * 1024;
 const PAGE_BYTES = 4 * 1024 * 1024;
-// Upper bound for UTF-8 bytes representable in one JS string. SQLite also enforces its row limit.
+// Tope de bytes UTF-8 representables en un string de JS. SQLite también impone su límite de fila.
 const MAX_UTF8_TEXT_BYTES = 3 * constants.MAX_STRING_LENGTH;
 const ENCODING_V1 = 'snapshot-parts-v1', ENCODING_V2 = 'snapshot-parts-v2', ENCODING_V3 = 'snapshot-parts-v3';
 const ENCODING_V4 = 'snapshot-parts-v4', ENCODING_V5 = 'snapshot-parts-v5';
 const ORGANISM_FIELDS = ['people', 'animals'] as const;
 const checksum = (body: string | Uint8Array): string => createHash('sha256').update(body).digest('hex');
+/** Violación reconocida del manifiesto o de una página: error semántico, con recuperación explícita. */
 class SnapshotPartsFormatError extends SnapshotSemanticError {}
+/** Lanza el error semántico de partes, con recuperación explícita. */
 function failure(message: string): never { throw new SnapshotPartsFormatError(`Invalid snapshot parts ${message}. Explicit recovery required.`); }
 /** Una regla de los metadatos ya se explica y pide recuperación: su texto va una sola vez, con el error original como `cause`. */
 function metadataFailure(error: SnapshotSemanticError): never {
@@ -52,7 +59,7 @@ type Manifest = ManifestBase & ({ snapshotEncoding: typeof ENCODING_V1 } |
 type OrganismFormat = 'organisms' | 'packedPeople' | 'compressedPeople' | 'detachedPeople';
 type PageFormat = 'tiles' | OrganismFormat;
 type Organisms = Pick<World, typeof ORGANISM_FIELDS[number]>;
-/** `metadata` is the exact JSON of the world record with placeholders for its paged collections. */
+/** `metadata` es el JSON exacto del registro del mundo, con huecos para las colecciones paginadas. */
 export interface PreparedSnapshot {
   inline?: string; metadata?: string; tiles: readonly Tile[]; organisms?: Organisms; nativo: boolean;
   faunaVerificada?: readonly TramoFaunaVerificada[];
@@ -60,6 +67,7 @@ export interface PreparedSnapshot {
   personasVerificadas?: PersonasCorteVerificadas;
 }
 
+/** El cuerpo empieza por el prefijo canónico de un manifiesto v1–v5. */
 export function hasCanonicalSnapshotPartsPrefix(body: string): boolean {
   return body.startsWith(`{"snapshotEncoding":"${ENCODING_V1}","world":{`)
     || body.startsWith(`{"snapshotEncoding":"${ENCODING_V2}","world":{`)
@@ -68,6 +76,7 @@ export function hasCanonicalSnapshotPartsPrefix(body: string): boolean {
     || body.startsWith(`{"snapshotEncoding":"${ENCODING_V5}","world":{`);
 }
 
+/** Formato de página de personas según la versión del manifiesto; los animales siguen en JSON. */
 function organismFormat(encoding: unknown, field: keyof Organisms): OrganismFormat {
   if (field === 'people') {
     if (encoding === ENCODING_V3) return 'packedPeople';
@@ -77,16 +86,19 @@ function organismFormat(encoding: unknown, field: keyof Organisms): OrganismForm
   return 'organisms';
 }
 
+/** Páginas de personas, animales y, en v5, políticas, para recoger referencias. */
 function* organismPages(manifest: Manifest): IterableIterator<Page> {
   if (manifest.snapshotEncoding !== ENCODING_V1)
     for (const field of ORGANISM_FIELDS) yield* manifest[field].pages;
   if (manifest.snapshotEncoding === ENCODING_V5) yield* manifest.policies.pages;
 }
 
+/** Tope de la página. Un solo organismo puede llegar al máximo de un string UTF-8. */
 function pageByteLimit(count: number, organisms: boolean): number {
   return organisms && count === 1 ? MAX_UTF8_TEXT_BYTES : PAGE_BYTES;
 }
 
+/** Descriptor de página: índice, digesto SHA-256, conteo positivo y bytes dentro del tope. */
 function pageDescriptor(value: unknown, index: number, organisms = false): value is Page {
   return object(value) && keys(value, ['index', 'digest', 'count', 'bytes']) && value.index === index
     && typeof value.digest === 'string' && /^[0-9a-f]{64}$/.test(value.digest)
@@ -94,10 +106,10 @@ function pageDescriptor(value: unknown, index: number, organisms = false): value
     && Number.isSafeInteger(value.bytes) && (value.bytes as number) >= 2
     && (value.bytes as number) <= pageByteLimit(value.count as number, organisms);
 }
-/** `digest` is sha256(body); `pages` are the digests write() proved inside the caller's transaction. */
+/** `digest` es sha256(body); `pages` son los digestos que `write()` demostró dentro de la transacción del llamador. */
 export interface WrittenSnapshot { body: string; digest: string; bytes: number; pages: readonly string[]; }
 /**
- * Vale de reutilización de páginas limpias (v18) que emite `Store.save` SOLO cuando el sello completo de la
+ * Vale de reutilización de páginas limpias que emite `Store.save` SOLO cuando el sello completo de la
  * base al empezar el guardado (`data_version`, `total_changes`, cookies de esquema) coincide con el tomado
  * tras su último COMMIT, no hay triggers SQL y no toca validación profunda. `total_changes` ya lo cotejó el
  * Store antes de la transacción (dentro, sus propias escrituras lo mueven); `write` recoteja dentro de la
@@ -114,19 +126,20 @@ interface PageCache {
   parallel: { identity: object; epoch: number; serial: number } | null;
 }
 
-/** JSON.parse accepts duplicate keys. A manifest must not hide an earlier encoding
- * or tile source through last-key-wins semantics, including inside its metadata. */
+/** `JSON.parse` acepta claves duplicadas. El manifiesto no puede ocultar una codificación
+ * o un origen de teselas por la semántica de última clave, tampoco dentro de los metadatos. */
 function assertUniqueKeys(body: string): void {
   if (!clavesJsonUnicas(body)) failure('duplicate metadata key');
 }
 
+/** Parsea el JSON de una página de personas y rechaza claves duplicadas. */
 function parsePackedPeopleJSON(body: string): unknown {
   const value = parseSnapshotJSON(body);
   assertUniqueKeys(body);
   return value;
 }
 
-/** Schema 5 is explicit. Missing/nullable/non-unique keys are never repaired on open. */
+/** El esquema 5 es explícito. Claves ausentes, anulables o no únicas no se reparan al abrir. */
 export function assertSnapshotPartsSchema(db: DatabaseSync): void {
   if (db.prepare("SELECT 1 FROM temp.sqlite_schema WHERE name='snapshot_parts'").get()) failure('temporary object shadows durable table');
   const columns = db.prepare('SELECT name,type,"notnull",pk FROM pragma_table_info(?,?)').all('snapshot_parts', 'main');
@@ -141,9 +154,10 @@ export function assertSnapshotPartsSchema(db: DatabaseSync): void {
   })) failure('schema uniqueness is incomplete');
 }
 
+/** Códec de páginas sobre `snapshot_parts`: escritura, lectura, verificación y recogida dentro de una transacción. */
 export class SnapshotParts {
-  // Only reference lists keyed by complete body hashes; no tile/page body cache.
-  // collect() trims this to the three durable slots after every save.
+  // Solo listas de referencias por el hash completo del cuerpo; no hay caché del cuerpo de teselas ni de páginas.
+  // `collect()` la recorta a los tres slots durables después de cada guardado.
   private readonly references = new Map<string, readonly string[]>();
   /** Páginas del último COMMIT de este proceso (solo digestos/tamaños e identidad, nunca cuerpos) y las de
    * la transacción en curso: `unconfirmedPages` solo se promueve con `confirmPendingPages()` tras COMMIT;
@@ -162,6 +176,7 @@ export class SnapshotParts {
   private readonly faunaStats = { compared: 0, accepted: 0, rejected: 0, reused: 0 };
   private readonly teselasStats = { reused: 0, recoded: 0 };
   private readonly personasStats = { reused: 0, recoded: 0 };
+  /** Valida el tope de bytes por página de organismo. Las banderas eligen personas empaquetadas, comprimidas o con pesos aparte. */
   constructor(private readonly db: DatabaseSync, private readonly schemaVersion: number,
     private readonly onProgress?: () => void, private readonly organismPageBytes = PAGE_BYTES,
     private readonly packedPeople = false, private readonly compressedPeople = false, private readonly splitPeopleWeights = false) {
@@ -200,20 +215,22 @@ export class SnapshotParts {
     this.confirmedSlots = null; this.pendingSlots = undefined; this.writtenDigest = null;
   }
 
+  /** Crea la tabla durable. La afinidad TEXT histórica se conserva; SQLite guarda como BLOB las páginas enlazadas como bytes. */
   static install(db: DatabaseSync): void {
-    // La afinidad TEXT histórica se conserva. SQLite mantiene como BLOB las páginas enlazadas como bytes.
     db.exec('CREATE TABLE main.snapshot_parts (digest TEXT PRIMARY KEY NOT NULL, body TEXT NOT NULL)');
   }
 
+  /** Páginas, slots y recogida comparten una sola transacción SQLite. */
   private requireTransaction(): void {
     if (!this.db.isTransaction) throw new Error('Snapshot parts require a coherent transaction.');
   }
 
+  /** Cuerpo en línea, o metadatos con huecos. El guardado completo pagina personas y animales. */
   prepare(world: World, params: WorldParams, inlineLimit: number, faunaVerificada?: readonly TramoFaunaVerificada[],
     teselasVerificadas?: TeselasCorteVerificadas, personasVerificadas?: PersonasCorteVerificadas): PreparedSnapshot {
     const nativo = params.v23.guardadoCompleto;
     if (!nativo && world.tiles.length <= inlineLimit) return { inline: encodeSnapshot(world, params), tiles: [], nativo };
-    // Keep null placeholders to preserve the world's enumerable property order after reloading.
+    // Los huecos `null` conservan el orden enumerable del mundo al recargar.
     const record = snapshotRecord(world, params, null);
     const organisms = nativo ? { people: world.people, animals: world.animals } : undefined;
     if (organisms) for (const field of ORGANISM_FIELDS) record[field] = null;
@@ -298,13 +315,13 @@ export class SnapshotParts {
     return candidates;
   }
 
-  /** Only one page's tuples and JSON string exist at once (certified clean pages materialize neither).
-   * The caller owns the same transaction as journal writes and checkpoint rotation. With a reuse ticket
-   * from Store (intact DB stamp vs its last COMMIT, no SQL triggers), pages proved
-   * untouched since that COMMIT keep their confirmed digest/bytes without re-encode, re-hash or SQL body
-   * comparison; every other page —and every page without a ticket— takes the full historical path, and
-   * the returned body/digest/bytes are byte-identical either way. La revisión completa del mundo
-   * (`assertWorld`) no es parte de esta prueba ni se salta con ella: la decide y la ejecuta el Store.
+  /** Solo existen a la vez las tuplas y el JSON de una página (las certificadas limpias no materializan ninguna).
+   * El llamador posee la misma transacción que el diario y la rotación de checkpoints. Con un vale del Store
+   * (sello de la base intacto respecto de su último COMMIT, sin triggers SQL), las páginas demostradas
+   * intactas desde ese COMMIT conservan digesto y tamaño confirmados sin recodificar, re-hashear ni comparar
+   * el cuerpo en SQL; cualquier otra página, y toda página sin vale, sigue el camino histórico completo, y el
+   * cuerpo, el digesto y los bytes devueltos son idénticos en ambos caminos. La revisión completa del mundo
+   * (`assertWorld`) no forma parte de esta prueba ni se salta con ella: la decide y la ejecuta el Store.
    * Sin token residente (`ResidentTopologyOwner`) no hay certificación posible y ninguna página
    * se reutiliza: es el caso de las teselas planas que `materializarCorteTransferido` construye
    * para el persistidor en hilo, donde este vale no aporta ganancia. */
@@ -333,10 +350,10 @@ export class SnapshotParts {
     const writeTeselasCorte = prepared.nativo && prepared.teselasVerificadas?.tramos.length
       ? this.teselasCortePages(tiles, prepared.teselasVerificadas) : undefined;
     const pages: Page[] = [], pending: CachedPage[] = [], insert = this.db.prepare('INSERT INTO main.snapshot_parts(digest,body) VALUES (?,?)');
-    // Probe the key before binding a multi-megabyte body. The caller's write transaction keeps the row stable.
+    // Prueba la clave antes de enlazar un cuerpo de megabytes. La transacción de escritura mantiene la fila estable.
     const present = this.db.prepare('SELECT 1 FROM main.snapshot_parts WHERE digest=?');
-    // SQLite compares the stored bytes itself: an unchanged multi-megabyte page is not copied into JS
-    // just to prove its identity. BINARY ignores any collation a damaged schema could declare.
+    // SQLite compara él mismo los bytes guardados: una página de megabytes sin cambios no se copia a JS
+    // solo para probar su identidad. BINARY ignora cualquier collation que pudiera declarar un esquema dañado.
     const same = this.db.prepare('SELECT body = ? COLLATE BINARY AS same FROM main.snapshot_parts WHERE digest=?');
     let bytes = 0;
     const writePage = (index: number, body: string | Uint8Array, count: number, organisms = false): Page => {
@@ -370,7 +387,7 @@ export class SnapshotParts {
       if (certified) pending.push(this.cachedPage(tiles, offset, page.count, page.digest, page.bytes));
       this.onProgress?.();
     }
-    // Byte for byte `stringifyExact(manifest)`: the page descriptors hold only strings and non-negative integers.
+    // Byte a byte `stringifyExact(manifest)`: los descriptores solo llevan cadenas y enteros no negativos.
     const manifestTiles: Pages = { count: tiles.length, pages }, digests = pages.map(page => page.digest);
     const packed = prepared.nativo && (this.packedPeople || this.compressedPeople || this.splitPeopleWeights);
     const buckets: PolicyBuckets | undefined = packed && this.splitPeopleWeights ? new Map() : undefined;
@@ -452,6 +469,7 @@ export class SnapshotParts {
     };
   }
 
+  /** Filas de un corte de fauna. Un bloque que no decodifica se cuenta como rechazado y no entra en la página. */
   private *faunaCorteRows(tramos: readonly TramoFaunaCorte[], count: number): Generator<{ index: number; row: string }, void> {
     // UTF-8 estricto y sin quitar el BOM: la igualdad del texto implica igualdad de bytes.
     const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -479,10 +497,11 @@ export class SnapshotParts {
     }
   }
 
+  /** Parte organismos JSON en páginas. Un organismo que no cabe comparte página con nadie. */
   private writeOrganisms(organisms: readonly unknown[], writePage: (index: number, body: string, count: number) => Page,
     faunaCorte?: readonly TramoFaunaCorte[], faunaVerificada?: readonly TramoFaunaVerificada[]): Pages {
     const pages: Page[] = [], rows: string[] = [];
-    let bytes = 2; // Opening and closing brackets.
+    let bytes = 2; // Corchetes de apertura y de cierre.
     const flush = () => {
       pages.push(writePage(pages.length, `[${rows.join(',')}]`, rows.length));
       rows.length = 0;
@@ -526,13 +545,14 @@ export class SnapshotParts {
       if (rows.length && bytes + size + 1 > this.organismPageBytes) flush();
       bytes += size + Number(rows.length > 0);
       rows.push(row);
-      // An oversized organism gets its own page so every row supported by the old transport still fits.
+      // Un organismo que no cabe ocupa su propia página: sigue entrando cada fila que admitía el transporte anterior.
       if (bytes >= this.organismPageBytes) flush();
     }
     if (rows.length) flush();
     return { count, pages };
   }
 
+  /** Parte personas WPF1 o WPD1. Reutiliza la fila del corte salvo que la persona haya cambiado o deba ir en línea. */
   private writePackedPeople(people: readonly Person[], writePage: (index: number, body: Uint8Array, count: number) => Page,
     personasVerificadas?: PersonasCorteVerificadas, buckets?: PolicyBuckets): Pages {
     const pages: Page[] = [], rows: PackedPersonRow[] = [];
@@ -591,8 +611,8 @@ export class SnapshotParts {
     return { count: people.length, pages };
   }
 
-  /** Without SQL triggers only this transaction writes `snapshot_parts` before COMMIT, and write()
-   * already proved the bytes of every page it references: what remains is that collection kept them. */
+  /** Sin triggers SQL solo esta transacción escribe `snapshot_parts` antes del COMMIT, y `write()`
+   * ya demostró los bytes de cada página que referencia: queda comprobar que la colección las conservó. */
   assertWritten(written: WrittenSnapshot): void {
     this.requireTransaction();
     const row = this.db.prepare('SELECT COUNT(*) AS n FROM main.snapshot_parts WHERE digest IN (SELECT value FROM json_each(?))')
@@ -600,6 +620,7 @@ export class SnapshotParts {
     if (row.n !== new Set(written.pages).size) throw new SnapshotPhysicalError('Snapshot page missing or checksum mismatch.');
   }
 
+  /** Valida el manifiesto v1–v5: claves, metadatos, conteos y, cuando toca, params y límites. */
   private manifest(value: Record<string, unknown>, body: string, validateParams = true): Manifest {
     if (this.schemaVersion < 5) failure('encoding requires schema 5');
     const splitPolicies = value.snapshotEncoding === ENCODING_V5;
@@ -649,6 +670,7 @@ export class SnapshotParts {
     return value as unknown as Manifest;
   }
 
+  /** Comprueba conteo y descriptores de organismos, con el mínimo de bytes de cada formato. */
   private assertOrganismManifest(value: unknown, format: OrganismFormat): void {
     if (!object(value) || !keys(value, ['count', 'pages']) || !Number.isSafeInteger(value.count)
       || (value.count as number) < 0 || (value.count as number) > 0xffff_ffff || !Array.isArray(value.pages)
@@ -666,6 +688,7 @@ export class SnapshotParts {
     if (count !== value.count) failure('total organism count');
   }
 
+  /** Comprueba el manifiesto de políticas: conteo, tope de UIDs por página y tamaño exacto WGP1. */
   private assertPolicyManifest(value: unknown, peopleCount: number): void {
     if (!object(value) || !keys(value, ['count', 'pages']) || !Number.isSafeInteger(value.count)
       || (value.count as number) < 0 || (value.count as number) > peopleCount || !Array.isArray(value.pages)
@@ -679,6 +702,7 @@ export class SnapshotParts {
     if (count !== value.count) failure('total policy count');
   }
 
+  /** Lee el cuerpo por digesto y exige que el SHA-256, el tipo y el tamaño coincidan con el descriptor. */
   private pageBody(page: Page, binary: boolean): string | Uint8Array {
     const body = this.db.prepare('SELECT body FROM main.snapshot_parts WHERE digest=?').get(page.digest)?.body;
     const text = typeof body === 'string';
@@ -688,6 +712,7 @@ export class SnapshotParts {
     return body;
   }
 
+  /** Decodifica teselas, organismos JSON o personas empaquetadas, con pesos WPD1 si hay lector. */
   private page(page: Page, format: PageFormat = 'tiles', policy?: (uid: number) => number[]): unknown[] {
     const body = this.pageBody(page, format !== 'tiles' && format !== 'organisms');
     let rows: unknown;
@@ -706,6 +731,7 @@ export class SnapshotParts {
     return rows;
   }
 
+  /** Carga las páginas WGP1 en orden de cubo y entrega cada UID una sola vez. */
   private policyWeights(policies: Pages): { load(uid: number): number[]; finish(): void; bytes: number } {
     const remaining = new Map<number, { body: Uint8Array; offset: number }>();
     let previousBucket = -1, bytes = 0;
@@ -730,6 +756,7 @@ export class SnapshotParts {
     };
   }
 
+  /** Lee el manifiesto o, si no hay codificación por partes, la instantánea en línea. */
   read(body: string): unknown {
     return this.readWithInfo(body).value;
   }
@@ -755,6 +782,7 @@ export class SnapshotParts {
     return paginas;
   }
 
+  /** Lee el valor y suma los bytes de metadatos y de páginas ya verificadas. */
   readWithInfo(body: string): { value: unknown; bytes: number } {
     this.requireTransaction();
     if (this.schemaVersion >= 5) assertSnapshotPartsSchema(this.db);
@@ -763,7 +791,7 @@ export class SnapshotParts {
     if (!object(value) || !Object.hasOwn(value, 'snapshotEncoding')) return { value: decodeSnapshotValue(value), bytes };
     const manifest = this.manifest(value, body), tiles: Tile[] = [];
     for (const page of manifest.tiles.pages) {
-      // Avoid a giant spread argument or a reconstructed giant JSON string.
+      // Evita un spread gigante o reconstruir un JSON enorme solo para juntar las teselas.
       for (const tile of decodeSnapshotTileRows(this.page(page), manifest.world.version)) tiles.push(tile);
       bytes += page.bytes;
       this.onProgress?.();
@@ -788,8 +816,8 @@ export class SnapshotParts {
     return { value: world, bytes };
   }
 
-  /** Re-read after all SQL triggers have run, before COMMIT. A content-addressed
-   * row is reusable only when the actual durable bytes still prove that identity. */
+  /** Relectura después de todos los triggers SQL, antes del COMMIT. Una fila por contenido
+   * solo es reutilizable si los bytes durables siguen demostrando esa identidad. */
   verify(body: string): void {
     this.requireTransaction();
     assertSnapshotPartsSchema(this.db);
@@ -805,8 +833,8 @@ export class SnapshotParts {
     weights?.finish();
   }
 
-  /** Triggers can also damage pages now referenced only by a backup. Verify all
-   * retained slots after every host write when triggers were present. */
+  /** Los triggers también pueden dañar páginas que ya solo referencia un respaldo. Verifica
+   * todos los slots retenidos después de cada escritura del anfitrión si hubo triggers. */
   verifyRetained(): void {
     this.requireTransaction();
     assertSnapshotPartsSchema(this.db);
@@ -854,20 +882,20 @@ export class SnapshotParts {
     return true;
   }
 
-  /** An unreadable older checkpoint is not proof that it has no references.
-   * In that case retain pages; explicit recovery can later start a clean chain. */
+  /** Un checkpoint anterior ilegible no prueba que carezca de referencias.
+   * En ese caso se conservan las páginas; la recuperación explícita puede abrir después una cadena limpia. */
   collect(reuse?: SnapshotReuseTicket): void {
     this.requireTransaction();
     this.pendingSlots = undefined;
-    // Most existing worlds use only inline checkpoints. An empty page table
-    // needs no collection: avoid copying/hashing three multi-megabyte bodies
-    // merely to prove that there are no page rows to delete.
+    // Casi todos los mundos existentes solo usan checkpoints en línea. Una tabla de páginas
+    // vacía no necesita recogida: no se copian ni se hashean tres cuerpos de megabytes
+    // solo para probar que no hay filas que borrar.
     if (!this.db.prepare('SELECT 1 FROM main.snapshot_parts LIMIT 1').get()) { this.references.clear(); return; }
     if (reuse && this.tryCollectFast(reuse)) return;
     const retained = new Set<string>(), bodies = new Set<string>();
-    // In a UTF-8 database, valid UTF-8 bytes without NUL (node:sqlite cuts text there) hash exactly like
-    // the text they decode to, without transcoding three multi-megabyte bodies to JS strings and back.
-    // Stream one slot at a time so peak memory holds at most one snapshot body instead of all three.
+    // En una base UTF-8, los bytes UTF-8 válidos sin NUL (node:sqlite corta el texto ahí) hashean igual
+    // que el texto al que decodifican, sin transcodificar tres cuerpos de megabytes a cadenas JS y de vuelta.
+    // Se lee un slot cada vez: el pico de memoria retiene como mucho un cuerpo, no los tres.
     const slots = this.db.prepare('SELECT slot, digest FROM main.snapshots').all() as { slot: number; digest: string }[];
     const blobOf = this.db.prepare("SELECT CAST(body AS BLOB) AS bytes, instr(CAST(body AS BLOB), x'00') AS nul FROM main.snapshots WHERE slot=?");
     const text = this.db.prepare('SELECT body FROM main.snapshots WHERE slot=?');
@@ -898,15 +926,15 @@ export class SnapshotParts {
     // Los tres slots quedaron probados (checksum y referencias) en esta transacción: el conjunto solo
     // pasa a confirmado si el COMMIT llega (`confirmPendingPages`); un ROLLBACK lo descarta entero.
     this.pendingSlots = bodies;
-    // Only the current reference set crosses the JS boundary; never materialize
-    // the whole historical archive or mutate a table under a live SELECT cursor.
+    // Solo el conjunto de referencias vigente cruza a JS; no se materializa el archivo
+    // histórico ni se muta la tabla bajo un cursor SELECT todavía abierto.
     this.deleteOrphanParts(retained);
   }
 }
 
-/** Host tools must read the slot and every referenced page in one SQLite view.
- * This codec-only API verifies transport; Store.load additionally validates and
- * migrates the world and its external archives. It never selects another slot. */
+/** Las herramientas del anfitrión leen el slot y cada página referenciada en una sola vista SQLite.
+ * Esta API, solo códec, verifica el transporte; `Store.load` además valida y migra el mundo y sus
+ * archivos externos. Nunca elige otro slot. */
 export function readStoredSnapshot(db: DatabaseSync, slot = 0):
   { value: unknown; bodyDigest: string; bodyBytes: number; snapshotBytes: number; savedAt: number } | null {
   if (![0, 1, 2].includes(slot)) throw new Error('Invalid snapshot slot.');

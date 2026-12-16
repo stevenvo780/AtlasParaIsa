@@ -1,3 +1,7 @@
+/**
+ * Servidor HTTP y WebSocket del mundo: sesión, pasos, guardado durable y cinta.
+ * `createApp` simula en este proceso; `createReadOnlyApp` solo reenvía a una pasarela.
+ */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
@@ -58,6 +62,7 @@ import { parseWhisperRequest, whisperView } from '../world/whispers.js';
 import { buildWorldDirectory, encodeChunkMinimapCells, WorldMapCache } from './worldmap-service.js';
 import { MedidorRitmo } from './ritmo.js';
 import type { DivineWhisper, DivineWhisperRequest, WorldDirectoryResponse, WorldMapChunkSummary, WorldMapResponse } from '../shared/worldmap.js';
+/** Error HTTP: el código y el mensaje salen tal cual al cliente. */
 export class HttpError extends Error { constructor(readonly status: number, message: string) { super(message); } }
 /** La consulta puede quedar esperando un dueño pausado; libera siempre el temporizador y el cliente. */
 export async function conPlazoDetalle<T>(consulta: Promise<T>, timeoutMs = 5000): Promise<T> {
@@ -96,17 +101,15 @@ export interface AppOptions {
   /** Params con los que se GENERA un mundo nuevo (R6: antes llegaban después de que
    * `createApp` ya hubiera generado el terreno). Un mundo cargado conserva los suyos,
    * los de su instantánea; quien quiera imponerlos llama `setParams` después.
-   * Una función se evalúa SOLO si no hay mundo que cargar (T100, fase 4b): así el
+   * Una función se evalúa SOLO si no hay mundo que cargar: así el
    * resolver de límites del host no se consulta en `load`, `previous` ni migración. */
   params?: WorldParams | (() => WorldParams);
   deployment?: boolean;
   /** Instance-local monotonic clock; tests can measure work without patching global timers. */
   monotonicNow?: () => number;
-  /** T136: permite alternar la compresión del `WebSocketServer` sin editar este fichero
-   * entre corridas del banco (`scripts/benchmark-ws-deflate.ts`). `true` comprime todo
-   * mensaje a todo cliente (lo que midió T136), `false` no negocia compresión. Sin valor
-   * (producción): se negocia y solo se comprimen los `state` hacia clientes con acuse
-   * (`/ws?ack=1`) cuyo enlace no es de LAN; ver `compresion` en `createApp`, con la cifra. */
+  /** Alterna la compresión del `WebSocketServer`. `true` comprime todo mensaje a todo
+   * cliente; `false` no la negocia. Sin valor (producción): se negocia y solo se comprimen
+   * los `state` hacia clientes con acuse (`/ws?ack=1`) cuyo enlace no es de LAN. */
   perMessageDeflate?: boolean;
   /** Worker lifecycle hooks; never change simulation inputs or arithmetic. `afterStep` receives the
    * live simulation rate (EMA of steps per wall-clock second). Returning false from beforeStep
@@ -146,6 +149,7 @@ export interface AppOptions {
 }
 /** Segundos sin completar un paso tras los cuales el mundo se declara `parado`. */
 export const PASO_PARADO_S = 60;
+/** Diagnóstico de `/health` cuando no hay bitácora que resumir. */
 export const DIAGNOSTICO_VACIO: DiagnosticoSalud = {
   duras24h: 0, blandas24h: 0, ultimaViolacion: null, errorBitacora: null, registrosSinBitacora: 0,
 };
@@ -194,6 +198,7 @@ export type { SaludServidor } from '../shared/types.js';
 
 type Recibos = NonNullable<Parameters<Store['save']>[1]>;
 
+/** Lee el guardado completo o, si no hay, el eslabón clásico. Rechaza cambiar `v23.guardadoCompleto`. */
 function cargarGuardado(store: Store, deployment: boolean | undefined): (LoadedSnapshot & Omit<Instantanea, 'world'> & { epoca: number | null }) | null {
   const carga = store.cargarGuardadoCompleto();
   const base = carga ? { ...carga.metadatos, world: carga.instantanea.world } : store.load();
@@ -205,6 +210,7 @@ function cargarGuardado(store: Store, deployment: boolean | undefined): (LoadedS
   return { ...base, materia: carga?.instantanea.materia ?? null, epoca: carga?.epoca ?? null };
 }
 
+/** En despliegue aplica `deploymentParams`; si no, deja los params del mundo cargado. */
 function paramsDelArranque(params: WorldParams, deployment: boolean | undefined): WorldParams {
   return deployment ? deploymentParams(params) : params;
 }
@@ -217,9 +223,11 @@ export function diariosPidenGuardar(draft: World, motor?: Pick<Motor, 'presionDi
     || technologyCatalogueNearCapacity(draft.technology) || motor?.presionDiarios?.() === true;
 }
 
+/** Copia la telemetría con `ocupacion` como array, para poder serializarla a JSON. */
 export function telemetriaEnJson(telemetria: TelemetriaMotor): Omit<TelemetriaMotor, 'ocupacion'> & { ocupacion: number[] } {
   return { ...telemetria, ocupacion: Array.from(telemetria.ocupacion) };
 }
+/** Mensajes Divinos visibles en un tick. */
 export interface WhispersResponse { tick: number; whispers: DivineWhisper[] }
 /** La respuesta ya serializada (y comprimida si se pide) en un hilo lector: el HTTP solo la escribe. */
 export interface ServicioCinta {
@@ -300,6 +308,7 @@ export class MinimapAtlas {
 }
 /** Encoded JSON bodies, keyed by the response object: unchanged reads cost neither stringify nor gzip. */
 const cuerposJson = new WeakMap<object, { raw: Buffer; gzip?: Promise<Buffer> }>();
+/** Escribe `data` en JSON y reutiliza el cuerpo (y el gzip) mientras el objeto no cambie. */
 async function jsonCacheable(req: IncomingMessage, res: ServerResponse, status: number, data: object) {
   let cuerpo = cuerposJson.get(data);
   if (!cuerpo) { cuerpo = { raw: Buffer.from(JSON.stringify(data)) }; cuerposJson.set(data, cuerpo); }
@@ -312,12 +321,14 @@ async function jsonCacheable(req: IncomingMessage, res: ServerResponse, status: 
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' });
   return res.end(comprimido);
 }
+/** Opciones de la pasarela: las de `AppOptions` menos el almacén y los ganchos del paso. */
 export type GatewayAppOptions = Omit<AppOptions, 'store' | 'params' | 'beforeStep' | 'afterStep'>;
+/** HTTP de solo lectura sobre `gateway`: no abre mundo ni escritor SQLite. */
 export function createReadOnlyApp(options: GatewayAppOptions, gateway: ReadOnlyBackend) {
   return createServerApp({ ...options, manual: true, gateway });
 }
 type Compresion = 'nunca' | 'flujo' | 'siempre';
-/** Contrapresión por cliente (2026-09-22, «por el dominio siempre dice sin conexión»). */
+/** Contrapresión de `state` por cliente con acuse: como máximo uno en vuelo. */
 interface Flujo {
   /** El `state` enviado y aún sin acuse. Nunca hay más de uno. */
   enVuelo: { sequence: number; sentAt: number; bytes: number } | null;
@@ -350,7 +361,7 @@ type ClienteWs = {
   lastSentAt: number;
   /** `null` = cliente sin acuse (pestaña con el cliente anterior): conserva el camino de siempre. */
   flujo: Flujo | null;
-  /** T135: estado de deltas por socket; `null` hasta que `red.deltas` lo activa para este socket. */
+  /** Estado de deltas por socket; `null` hasta que `red.deltas` lo activa para este socket. */
   delta: { prev: WorldView | null; buffer: WorldView[]; ackedSequence: number; needFull: boolean; viewportKey: string } | null;
 };
 /** Estadística de un socket vivo, para bancos y pruebas; no expone sesión ni contenido. */
@@ -375,12 +386,9 @@ const ESPERA_SUSCRIPCION_WS_MS = 1_200;
  * 10 s a ritmo nominal, por una proyección con la cámara por defecto cada tantos pasos. */
 export const VISTA_RESERVA_PASOS = 100;
 /** Con clientes WS, citas de 1 ms que el planificador cede siempre tras un paso que se pasó del intervalo, haya
- * o no E/S a la vista (ver `tic` en `createApp`). Lo que manda el navegador (acuses, cámara, biografías, gestos)
- * llega comprimido, y `ws` solo lo entrega tras inflarlo en el threadpool, en varias idas y vueltas que nada
- * público deja ver. La primera cita salta justo detrás de la vuelta del bucle que recogió lo llegado durante el
- * paso, que puede ser larga (proyectar para `/api/world`); la segunda deja al menos 1 ms de bucle libre para
- * que esas idas y vueltas vuelvan. Sin ellas, con pasos alargados 250 ms, un acuse esperaba ~3 pasos (831 ms
- * p50) y el pong, detrás de él, 812 ms p95; con ellas, 44 y 96 ms (verificación PERF3, 2026-09-23). */
+ * o no E/S a la vista (ver `tic`). Lo que manda el navegador llega comprimido y `ws` solo lo entrega tras
+ * inflarlo en el threadpool, en idas y vueltas que nada público deja ver. La segunda cita deja al menos 1 ms
+ * de bucle libre para que esas vueltas regresen. */
 export const VUELTAS_CON_CLIENTES_WS = 2;
 /** Parte `text` en trozos de a lo sumo `size` unidades sin separar nunca un par sustituto
  * (un trozo con medio carácter no sería UTF-8 válido y el navegador cerraría la conexión). */
@@ -579,6 +587,7 @@ function enteroDeConsulta(params: URLSearchParams, key: string, min: number, max
   if (!Number.isSafeInteger(value) || value < min || value > max) throw new HttpError(400, `Parámetro ${key} no válido.`);
   return value;
 }
+/** Cuerpo JSON de a lo sumo 4 KiB. Otro `Content-Type` responde 415. */
 async function body(req: IncomingMessage) {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new HttpError(415, 'Se requiere JSON.');
   let size = 0;
@@ -595,22 +604,22 @@ function json(res: ServerResponse, status: number, data: unknown) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(data));
 }
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
-// El despliegue real (atlas-servidor) escucha en la IP de malla (HOST=100.64.0.1) y el peer
-// que ve el socket es el Caddy del VPS por la malla (100.64.0.11), NO loopback: por eso el
-// conjunto de proxies de confianza es configurable con CARTA_PROXY_IP (lista separada por
-// comas), y no solo loopback. Ver hallazgo C7 / revisión T023.
+/** Proxies de confianza para `X-Forwarded-For`.
+ * El despliegue escucha en la IP de malla (`HOST=100.64.0.1`) y el par del socket es el Caddy
+ * del VPS (`100.64.0.11`), no loopback: `CARTA_PROXY_IP` (lista separada por comas) amplía el
+ * conjunto; sin ella, solo loopback. */
 export function trustedProxiesFromEnv(env: NodeJS.ProcessEnv = process.env): ReadonlySet<string> {
   const extra = (env.CARTA_PROXY_IP ?? '').split(',').map(s => s.trim()).filter(Boolean);
   return extra.length ? new Set([...LOOPBACK, ...extra]) : LOOPBACK;
 }
-// El último token de X-Forwarded-For es el que añade el proxy de confianza más cercano
-// (asumiendo que AÑADE, no reemplaza, la cadena); el primer token lo controla el cliente y
-// no debe usarse como clave del limitador (permitiría evadirlo rotando el valor).
+/** Último token de `X-Forwarded-For`: lo añade el proxy de confianza (añade, no reemplaza).
+ * El primer token lo controla el cliente y no debe usarse como clave del limitador. */
 function lastForwardedFor(xff: string | string[]): string | undefined {
   const raw = Array.isArray(xff) ? xff.join(',') : xff;
   const parts = raw.split(',');
   return parts[parts.length - 1]?.trim() || undefined;
 }
+/** Clave del límite de login: el cliente reenviado solo si el par es un proxy de confianza. */
 export function loginKey(remoteAddress: string | undefined, xff: string | string[] | undefined, trusted: ReadonlySet<string> = LOOPBACK): string {
   if (xff !== undefined && remoteAddress !== undefined && trusted.has(remoteAddress)) {
     const candidate = lastForwardedFor(xff);
@@ -618,6 +627,7 @@ export function loginKey(remoteAddress: string | undefined, xff: string | string
   }
   return remoteAddress ?? 'local';
 }
+/** Ventana fija por clave. Con 2048 claves vivas, una clave nueva responde 429. */
 export function rate(map: Map<string, { count: number; reset: number }>, key: string, max: number, interval: number) {
   const now = Date.now();
   for (const [k, v] of map) if (v.reset <= now) map.delete(k);
@@ -642,9 +652,11 @@ export async function cerrarPiscinasDeComputo(): Promise<void> {
   if (errores.length === 1) throw errores[0];
   if (errores.length > 1) throw new AggregateError(errores, 'No se pudieron cerrar todas las piscinas de cómputo.');
 }
+/** Mundo en este proceso: HTTP, WebSocket, bucle de pasos, guardado y cinta. */
 export function createApp(options: AppOptions) {
   return createServerApp(options);
 }
+/** Arma el servidor. Con `gateway` no simula: reexpone el backend de solo lectura. */
 function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; gateway?: ReadOnlyBackend }) {
   const store = options.store!, gateway = options.gateway;
   const muestreador = !gateway && store.path !== ':memory:'
@@ -749,6 +761,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   const motor = config && crearMotor(world, config);
   const consultasDetalle = new ConsultasDetalle<Person | null>();
   let vistasGlobalesMotor = 0;
+  /** Mundo para proyectar. Con varios dueños reúne `motor.vista()` como mucho cada `TURBO_MIRROR_MS`. */
   function mundoParaEmision(forzar = false): World {
     if (!motor || !conDuenos) return world;
     const ahora = performance.now();
@@ -773,14 +786,18 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     fin: Promise<undefined>;
     recuperacion?: { error: unknown; tick: number };
   } | undefined;
+  /** Promesa del paso o del guardado que aún no terminó. */
   function esperarGuardado() { return pasoEnCurso ?? guardadoEnVuelo?.fin; }
+  /** Espera a que no quede un guardado en vuelo y entonces ejecuta `accion`. */
   async function despuesDeGuardados<T>(accion: () => T): Promise<T> {
     for (let vuelo = esperarGuardado(); vuelo; vuelo = esperarGuardado()) await vuelo;
     return accion();
   }
+  /** Durante un guardado solapado lee por la conexión que el almacén reserva al paso. */
   function leerDuranteGuardado<T>(leer: () => T): T {
     return guardadoEnVuelo ? store.leerPasoSolapado(leer) : leer();
   }
+  /** Escribe el corte o el mundo en SQLite y avanza la cabeza durable de este proceso. */
   function guardarMundo(draft: World, recibos: Recibos = [], sesiones: string[] = [], cambios: readonly SnapshotReplayChange[] = []): Instantanea | undefined {
     const completo = ley(draft, 'guardadoCompleto');
     const sello = completo ? motor?.corteGuardadoSellado?.() : undefined;
@@ -801,6 +818,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     }
     return instantanea;
   }
+  /** Confirma el guardado en los dueños vivos o carga la instantánea que recibió el almacén. */
   function adoptarGuardado(guardado: Instantanea | undefined): void {
     if (!motor || !guardado || guardado.world === world) return;
     // Los diarios y las colas de archivo se confirman sobre la instantánea que recibió Store.
@@ -812,6 +830,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     world = guardado.world;
     lecturaMotor = undefined;
   }
+  /** Instala el acuse del persistidor en vivo o reconstruye la época desde el mismo COMMIT. */
   function adoptarGuardadoEnHilo(acuse: GuardadoConfirmado): void {
     lecturaMotor = undefined;
     if (motor?.confirmarCorteTransferido?.(acuse)) {
@@ -833,6 +852,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     epoca = carga.epoca;
     world = carga.world;
   }
+  /** Anota en salud y en `runtime` el tick y el coste del acuse del persistidor. */
   function anotarGuardadoEnHilo(acuse: GuardadoConfirmado, solapado = false): void {
     ultimoTickGuardado = acuse.tick;
     if (!solapado) ultimoCorteSinSolape = acuse.tick;
@@ -842,6 +862,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     const { materializar, guardar } = acuse.perfilPersistidor;
     runtime.ultimoGuardadoMs = ultimoGuardadoMsSalud = materializar.paredMs + guardar.paredMs;
   }
+  /** Encola el corte en el persistidor y sigue el paso; el acuse se adopta al volver. */
   function iniciarGuardadoSolapado(captura: CapturaCorteTransferido, tokenAutorizacion?: string): void {
     const tick = captura.corte.tick;
     const respuesta = persistidor!.guardar(captura, true, tokenAutorizacion);
@@ -885,6 +906,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     catch (error) { recuperarPaso(error, false, tickMotor); }
   // V33: también en `createApp` directo (sin la pasarela `sim-worker`) la cinta siembra las páginas ya archivadas del mundo.
   }, store.path !== ':memory:' ? store.path : undefined) : undefined;
+  /** Carga el motor, guarda el arranque y devuelve el id de instancia. Un fallo cierra cinta y motor. */
   function iniciarMundo(): string {
     try {
       // Los dueños reciben las ranuras al nacer. La fuente se instala tras el guardado inicial, con el mismo descriptor.
@@ -915,7 +937,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   const salirFatal = options.onFatalExit ?? ((codigo: number) => process.exit(codigo));
   const turboSaveIntervalMs = Math.max(0, options.turboSaveIntervalMs ?? 30_000);
   let failed = false;
-  /** PERF3: `failed` con `world` a medio paso (un paso sin reserva, o un punto que no se pudo
+  /** `failed` con `world` a medio paso (un paso sin reserva, o un punto que no se pudo
    * restaurar, que falló). Terminal como `failed`; además, `world` ya no se proyecta ni se consulta. */
   let aMedioPaso = false;
   /** La última vista proyectada (a cualquier cliente, por `/api/world` o de reserva; ver `renovarReserva`).
@@ -928,27 +950,17 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   const pendingWhispers: PendingWhisper[] = [];
   /** True while the last step applied (and saved) a Mensaje Divino: the worker posts its mirror at once. */
   let susurrosEnUltimoPaso = false;
-  // T024 (P1): `subscribeMs` es la cadencia mínima que un cliente pidió (móvil observador) —
-  // 0 = sin pedido, se manda con la cadencia normal. `lastBroadcastAt` la hace cumplir en `broadcast`.
+  // `subscribeMs` es la cadencia mínima que pidió un cliente (0 = la de siempre). `lastBroadcastAt` la cumple en `broadcast`.
   const clients = new Map<WebSocket, ClienteWs>();
   const loginAttempts = new Map<string, { count: number; reset: number }>();
   const gestureAttempts = new Map<string, { count: number; reset: number }>();
   const whisperAttempts = new Map<string, { count: number; reset: number }>();
   const loginGlobal = new Map<string, { count: number; reset: number }>();
   const trustedProxies = trustedProxiesFromEnv();
-  // T136: medido con `scripts/benchmark-ws-deflate.ts` (12 clientes, viewport 40x28,
-  // 1000 pasos, esta torre, 2026-09-22): comprimir TODO a TODOS ahorra 88.7% de bytes
-  // (650.9 MB -> 73.3 MB) pero cuesta +15.3 s de CPU de proceso y +58.8 ms de p95 SOLO
-  // en el paso que difunde. Eso sigue valiendo para `perMessageDeflate: true`.
-  // Contrapresión (2026-09-22, `scripts/ws-wan/`): por el dominio un `state` de escritorio
-  // pesa ~733 KiB y a ~2 states/s pide 12 Mbit/s por visor; comprimido a nivel 3 baja a
-  // ~105 KiB (7×) por ~3,6 ms de CPU del threadpool de libuv (no del hilo del paso;
-  // `scripts/ws-wan/coste-deflate.ts`). Por eso, por defecto, se negocia la compresión
-  // pero solo se comprimen los `state` hacia clientes con acuse, cuyo ritmo ya lo acota
-  // lo que su enlace drena (a lo sumo uno en vuelo), y solo mientras su enlace no sea de
-  // LAN (`ENLACE_RAPIDO_MS`): en LAN cada trozo comprimido espera al hilo principal y,
-  // con la torre cargada, llegaba 25–110 ms más tarde que en claro, sin ahorrar nada que
-  // importe. El cliente anterior sin acuse sigue recibiendo texto plano, como antes.
+  // Por defecto se negocia la compresión y solo se comprimen los `state` hacia clientes con
+  // acuse, a lo sumo uno en vuelo, y solo mientras el enlace no sea de LAN (`ENLACE_RAPIDO_MS`):
+  // en LAN cada trozo comprimido espera al hilo principal. El cliente sin acuse sigue en claro.
+  // `perMessageDeflate: true` comprime todo mensaje a todo cliente.
   const compresion: Compresion = options.perMessageDeflate === undefined ? 'flujo' : options.perMessageDeflate ? 'siempre' : 'nunca';
   const ws = new WebSocketServer({ noServer: true, maxPayload: 4096,
     // `chunkSize` 128 KiB: la salida de un trozo (~35 KiB) cabe en un solo viaje al threadpool
@@ -960,19 +972,20 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   const context = gateway ? {} : store.context;
   /** Duraciones de los últimos 120 pasos: de aquí sale el p95 que publica la telemetría. */
   const duracionesPaso: number[] = [];
+  /** Guarda la duración y devuelve el p95 de los últimos 120 pasos. */
   function registrarPaso(ms: number): number {
     duracionesPaso.push(ms); if (duracionesPaso.length > 120) duracionesPaso.shift();
     const ordenadas = [...duracionesPaso].sort((a, b) => a - b);
     return ordenadas[Math.min(ordenadas.length - 1, Math.floor(ordenadas.length * 0.95))]!;
   }
-  // T107: nombres fijos de `FaseNombre`, listados una vez para no repetir el literal en cada
-  // reinicio del registro (uno nuevo por paso; nunca se reutiliza el del paso anterior).
+  // Nombres fijos de `FaseNombre`: el registro se crea de nuevo en cada paso.
   const FASE_NOMBRES: readonly FaseNombre[] = ['maintainRegions', 'ecologia', 'kernel', 'fauna', 'personas', 'encuentros', 'demografia', 'comunidades', 'reproduccion', 'checkpoint', 'muestreo', 'save', 'broadcast'];
   const fasesEnCero = (): Record<FaseNombre, number> => Object.fromEntries(FASE_NOMBRES.map(nombre => [nombre, 0])) as Record<FaseNombre, number>;
   const guardadoEnHilo = !!options.guardadoEnHilo;
   const runtime: RuntimeStats = gateway ? gateway.runtime : { stepMs: 0, p95StepMs: 0, cloneMs: 0, simulationMs: 0, projectionMs: 0, snapshotBytes: 0, activeTiles: world.tiles.length, processRssMiB: process.memoryUsage.rss() / 1048576, tickHz: 0, tickHzObjetivo: turbo ? 0 : 1000 / (options.tickMs ?? 100),
     motorActivo: conDuenos, turbo, fasesMedidas: false, guardadoEnHilo, ...(!guardadoEnHilo && { saveMs: 0 }),
     fases: fasesEnCero(), fraccionSerial: 0, fraccionSerialReal: 1, ocupacionWorkers: 0, tiempoBarreraMs: 0, tiempoParaleloMs: 0 };
+  /** Estado público de `/health`: parado, degradado u ok. La bitácora solo aporta su código. */
   function salud(): SaludServidor {
     if (gateway) return gateway.salud();
     const segundos = Math.max(0, (relojReal() - ultimoPasoEn) / 1000);
@@ -1014,6 +1027,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       console.warn(`El muestreador de invariantes falló y no detiene el mundo: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  /** Marca en salud `guardando` o `recargando` mientras corre `ejecutar`. */
   function duranteOperacion<T>(tipo: Exclude<OperacionSalud['tipo'], 'arrancando'>, ejecutar: () => T): T {
     options.onOperacion?.(tipo);
     try { return ejecutar(); } finally { options.onOperacion?.(null); }
@@ -1041,10 +1055,11 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   /** Vista de reserva, con la cámara por defecto: al arrancar y cada `VISTA_RESERVA_PASOS` pasos que nadie
    * mira. El servicio pasa horas sin visores, y sin ella un paso sin reserva que fallara entonces dejaba
    * `/api/world` en 503 para siempre: el cliente lo toma por «sin conexión» y reintenta sin fin, cuando la
-   * base servía el mundo en pausa (verificación PERF3, 2026-09-23). Una región ilegible no puede impedir el
+   * base servía el mundo en pausa. Una región ilegible no puede impedir el
    * arranque ni pausar un paso ya confirmado: si esta proyección falla, se conserva la vista anterior y se
    * reintenta a los `VISTA_RESERVA_PASOS` pasos, no en cada paso. */
   let intentoReserva = gateway ? 0 : world.tick;
+  /** Proyecta la cámara por defecto. Si la región no se lee, conserva la vista anterior. */
   function renovarReserva() {
     intentoReserva = world.tick;
     try { ultimaVista = proyectar(); } catch { /* se conserva la anterior */ }
@@ -1056,6 +1071,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   let baseDemografia: ReturnType<typeof demografiaDeCinta> | undefined;
   const hitosCinta: Hito[] = [];
   const eventoGuardado = directorioCinta ? store.db.prepare('SELECT body FROM events WHERE id=?') : undefined;
+  /** Suceso de la crónica ya archivado en SQLite (`events.id = e{serial}`). */
   function leerEventoGrabado(serial: number): ChronicleEvent | undefined {
     const cuerpo = eventoGuardado?.get(`e${serial}`)?.body;
     return typeof cuerpo === 'string' ? JSON.parse(cuerpo) as ChronicleEvent : undefined;
@@ -1075,6 +1091,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     const importancia = Number(['birth', 'death', 'community', 'settlement', 'discovery', 'invention'].includes(suceso.kind));
     return { tipo: 'suceso', t: suceso.tick, importancia, suceso };
   }
+  /** Abre o reabre la época de la cinta. Si el paso o un guardado siguen en vuelo, lo deja pendiente. */
   function prepararCinta(): void {
     // Reabrir la cinta puede enlazar otra época. El escritor debe haber soltado el corte anterior.
     if (pasoEnCurso) { reaperturaCintaPendiente = true; return; }
@@ -1139,6 +1156,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       hitosCinta.push(hitoCinta(evento));
     }
   }
+  /** Envía serie o corte al hilo `carta-tape`. La cinta binaria ya viaja en las ranuras del motor. */
   function grabarCinta(forzar = false): void {
     const enlace = grabador?.activo;
     if (!grabador || !enlace || failed || aMedioPaso || !baseDemografia) return;
@@ -1172,6 +1190,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       }
     } catch (error) { grabador.fallar(error); }
   }
+  /** Fuerza el último corte de la cinta de texto, si el mundo está entero, y cierra el escritor. */
   async function cerrarCinta() {
     if (!grabador) return;
     if (!binario && !aMedioPaso && !failed) {
@@ -1197,6 +1216,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   let metaLigera: { meta: CintaMeta; en: number } | null = null;
   let metaLigeraEnVuelo: Promise<CintaMeta | null> | null = null;
   const METAS_LIGERA_FRESCA_MS = 1000, METAS_LIGERA_VIEJA_MS = 30_000;
+  /** Lee la meta de cinta sin serie. Las llamadas coincidentes comparten la misma lectura. */
   function refrescarMetaLigera(): Promise<CintaMeta | null> {
     const cinta = servicioCinta();
     if (!cinta) return Promise.resolve(null);
@@ -1212,6 +1232,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       finally { metaLigeraEnVuelo = null; }
     })();
   }
+  /** Meta ligera del HTML: la fresca, o la última de menos de 30 s si la lectura no llega a tiempo. */
   async function metaParaArranque(esperaMs: number): Promise<CintaMeta | null> {
     if (metaLigera && Date.now() - metaLigera.en < METAS_LIGERA_FRESCA_MS) return metaLigera.meta;
     const nueva = await conTiempo(refrescarMetaLigera(), esperaMs);
@@ -1285,6 +1306,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     if (aMedioPaso) throw new HttpError(503, 'El mundo está en pausa: un paso falló a medias y no se puede consultar.');
     return mundoParaEmision();
   }
+  /** Biografía de un habitante. Con motor la pide al dueño, con el cupo de `ConsultasDetalle`. */
   async function detallePersona(id: string): Promise<PersonDetail | null> {
     if (gateway) return gateway.person(id);
     const mundo = mundoConsultable();
@@ -1304,6 +1326,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   let mapaDirecto: { tick: number; version: number; value: WorldMapResponse } | undefined;
   let directorioDirecto: { tick: number; value: WorldDirectoryResponse } | undefined;
   let susurrosDirectos: { tick: number; count: number; value: WhispersResponse } | undefined;
+  /** Minimapa del terreno descubierto, rehecho como mucho una vez por tick. */
   function worldmapDirecto(): WorldMapResponse {
     const mundo = mundoConsultable();
     if (mapaDirecto?.tick !== mundo.tick) {
@@ -1327,6 +1350,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     mapaDirecto = { tick: mundo.tick, version: atlas.version, value };
     return value;
   }
+  /** Directorio global del mundo, rehecho como mucho una vez por tick. */
   function directorioDirectoFn(): WorldDirectoryResponse {
     const mundo = mundoConsultable();
     if (directorioDirecto?.tick !== mundo.tick) directorioDirecto = {
@@ -1334,6 +1358,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     };
     return directorioDirecto.value;
   }
+  /** Mensajes Divinos visibles; se rehacen si cambia el tick o la cantidad. */
   function susurrosDirectosFn(): WhispersResponse {
     const mundo = mundoConsultable();
     const count = mundo.whispers?.length ?? 0;
@@ -1360,6 +1385,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     pendingWhispers.push({ request, hash, resolve, reject, promise });
     return promise;
   }
+  /** Rechaza los Mensajes Divinos en espera que cumplan `which`. */
   function rejectWhispers(error: HttpError, which: (item: PendingWhisper) => boolean = () => true) {
     for (let i = pendingWhispers.length - 1; i >= 0; i--) {
       const item = pendingWhispers[i]!;
@@ -1367,22 +1393,23 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       pendingWhispers.splice(i, 1); item.promise.catch(() => undefined); item.reject(error);
     }
   }
+  /** Exige cookie de sesión vigente. Si falta o caducó, responde 401. */
   function authorized(req: IncomingMessage) {
     const hash = sessionHash(req);
     if (!hash || !sessions.sessionValid(hash)) throw new HttpError(401, 'Entra con la contraseña de la carta.');
     return hash;
   }
+  /** Origen permitido para el `Host`. Un host que no está en la lista es 403. */
   function requestOrigin(req: IncomingMessage, errorMessage = 'Host no autorizado.'): string {
     const host = req.headers.host;
     const expected = typeof host === 'string' ? allowedOriginByHost.get(host) : undefined;
     if (!expected) throw new HttpError(403, errorMessage);
     return expected;
   }
+  /** El `Origin` tiene que coincidir exactamente con el origen de ese host. */
   function checkOrigin(req: IncomingMessage, expectedOrigin: string) {
     if (req.headers.origin !== expectedOrigin) throw new HttpError(403, 'Origen no autorizado.');
   }
-  /** Único punto de salida: registra el último envío (para el latido). Los mensajes pequeños no
-   * se comprimen salvo con `perMessageDeflate: true` (T136). */
   // Tramos en que el hilo principal estuvo ocupado (pasos y proyecciones fuera de ellos), en reloj
   // real (`relojReal`): nunca `monotonicNow`, que las pruebas inyectan para contar el paso.
   const ocupado: [number, number][] = [];
@@ -1416,6 +1443,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     for (const socket of clients.keys()) if (socket.bufferedAmount > 0) return true;
     return false;
   }
+  /** Único envío: anota la hora para el latido. Lo pequeño no se comprime salvo `perMessageDeflate: true`. */
   function emitir(socket: WebSocket, text: string, compress: boolean) {
     socket.send(text, { compress: compress || compresion === 'siempre' });
     const client = clients.get(socket); if (client) client.lastSentAt = Date.now();
@@ -1425,6 +1453,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   function saturado(socket: WebSocket): boolean {
     return socket.bufferedAmount > 2 * 1024 * 1024 + (clients.get(socket)?.flujo?.enVuelo?.bytes ?? 0);
   }
+  /** Entrega un mensaje. Un `state` pasa por la contrapresión; un par que retiene de más se corta. */
   function send(socket: WebSocket, message: ServerMessage) {
     if (socket.readyState !== WebSocket.OPEN) return;
     if (saturado(socket)) { socket.terminate(); return; }
@@ -1485,16 +1514,18 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     }
     if (flujo.pendiente) sendView(socket);
   }
+  /** Difunde la vista a los visores con sesión vigente, respetando su cadencia. */
   function broadcast() {
     const now = Date.now();
     for (const [socket, client] of clients) {
       if (!sessions.sessionValid(client.hash)) { socket.close(4001, 'La sesión terminó.'); continue; }
-      // T024 (P1): un cliente suscrito con `intervaloMs` no recibe empujes más seguido que eso.
+      // Un cliente suscrito con `intervaloMs` no recibe empujes más seguido que eso.
       if (client.subscribeMs && now - client.lastBroadcastAt < client.subscribeMs) continue;
       if (gateway?.espejoEspaciado && client.esperaSuscripcion) continue;
       sendView(socket);
     }
   }
+  /** Avisa a la pasarela cuántos sockets hay y cuántos no piden espejo. */
   function notificarClientesWs() {
     if (!gateway?.onClientesWs) return;
     let sinDemanda = 0;
@@ -1503,6 +1534,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     }
     gateway.onClientesWs(clients.size, sinDemanda);
   }
+  /** Proyecta la cámara del socket y manda `state` o un delta. Un fallo de lectura no toca la simulación. */
   function sendView(socket: WebSocket) {
     const client = clients.get(socket); if (!client) return;
     // Con un `state` en vuelo no se proyecta: se proyectará el mundo de cuando llegue el acuse.
@@ -1512,7 +1544,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       const projected = view(client.viewport);
       client.lastView = projected;
       client.lastBroadcastAt = Date.now();
-      // T135: con `red.deltas=false` (default) el camino es exactamente el de siempre.
+      // Con `red.deltas=false` (por defecto) el camino es el de siempre: un `state` completo.
       if (!(gateway ? gateway.deltas : paramsOf(world).red.deltas)) { send(socket, { type: 'state', world: projected }); return; }
       if (!client.delta) client.delta = { prev: null, buffer: [], ackedSequence: -1, needFull: true, viewportKey: '' };
       const deltaState = client.delta;
@@ -1557,6 +1589,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       send(socket, { type: 'error', message });
     } finally { if (!enPaso) anotarOcupado(desde); }
   }
+  /** Acepta un gesto para el próximo paso, o devuelve el resultado ya guardado con el mismo id. */
   function requestGesture(gesture: Gesture, hash: string): Promise<GestureResult> {
     if (bloqueaOrdenes && esOrdenDirecta(gesture)) throw new HttpError(410, MENSAJE_MODO_OBSERVADOR);
     if (gateway) return gateway.gesture(gesture, hash);
@@ -1578,6 +1611,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     pending.set(gesture.id, { gesture, hash, resolve, reject, promise });
     return promise;
   }
+  /** Avanza un paso. Si hay guardado solapado que no puede adelantarse, espera su acuse. */
   function stepOnce() {
     if (pasoEnCurso) return pasoEnCurso;
     const desde = relojReal();
@@ -1589,6 +1623,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       const barrera: Promise<void> = vuelo.fin.then(() => {
         pasoEnCurso = undefined;
         if (!stopped && !failed) return stepOnce();
+        return undefined;
       });
       pasoEnCurso = barrera;
       return barrera;
@@ -1622,6 +1657,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       acabarPaso();
     }
   }
+  /** Cierra el paso: reabre la cinta si quedó pendiente, graba y avisa `afterStep`. */
   function acabarPaso() {
     if (guardadoEnVuelo?.recuperacion) return;
     try {
@@ -1633,6 +1669,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       recuperarPaso(error, false, tickMotor);
     }
   }
+  /** Un paso: aplica entradas, simula y, si toca, guarda. Un fallo se deshace o se recarga. */
   function* avanzar(): Generator<
     Promise<GuardadoConfirmado | ResultadoAutorizacionTicket | undefined>,
     void,
@@ -1646,9 +1683,9 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     const valid: Pending[] = [];
     /** Tick que este paso intenta alcanzar: el que cuenta `recuperarPaso` si falla. */
     const tickObjetivo = (motor ? tickMotor : world.tick) + 1;
-    // T104: sin clon, el paso corre sobre el mundo vigente y la atomicidad la sostiene esto.
+    // Sin clon, el paso corre sobre el mundo vigente y la atomicidad la sostiene el punto de restauración.
     let punto: PuntoDeRestauracion | null = null;
-    // PERF3: el paso corre sobre el mundo vigente sin nada con que deshacerlo. Mientras siga en
+    // El paso corre sobre el mundo vigente sin nada con que deshacerlo. Mientras siga en
     // `true`, un fallo deja `world` a medio paso (ver el `catch`).
     let sinReserva = false;
     /** El paso ya es el mundo vigente (y durable si tocaba guardar): un fallo posterior no lo deshace. */
@@ -1666,14 +1703,13 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       // A Mensaje Divino is a host input like a gesture: its step keeps an undo and saves at once.
       const conEntradas = valid.length > 0 || whisperBatch.length > 0;
       const cloneStarted = monotonicNow();
-      // T104/PERF3. La reserva sirve para deshacer el paso y seguir: `SessionRevoked` se reintenta
-      // tal cual, un fallo de paso deshecho (o recargado, sin reserva) sigue vía `recuperarPaso`, y
-      // solo un fallo del propio guardado pausa el mundo (`failed`, ver el `catch`).
-      // · `motor.clonPorPaso=true` (default y producción): con gestos se simula sobre un clon y el
-      //   mundo vigente no se toca hasta que el guardado confirma; sin gestos se simula en el sitio,
-      //   como el laboratorio, y un fallo deja el mundo a medio paso hasta que se recarga el guardado.
-      //   Copiar el mundo costaba 40–245 ms por paso y casi nunca se usaba.
-      // · `false` (T104): punto de restauración en todo paso y simulación sobre el mundo vigente.
+      // La reserva sirve para deshacer el paso y seguir: `SessionRevoked` se reintenta tal cual,
+      // un fallo de paso deshecho (o recargado, sin reserva) sigue vía `recuperarPaso`, y solo un
+      // fallo del propio guardado pausa el mundo (`failed`, ver el `catch`).
+      // · `motor.clonPorPaso=true` (por defecto): con gestos se simula sobre un clon y el mundo
+      //   vigente no se toca hasta que el guardado confirma; sin gestos se simula en el sitio y un
+      //   fallo deja el mundo a medio paso hasta recargar el guardado.
+      // · `false`: punto de restauración en todo paso y simulación sobre el mundo vigente.
       // `cloneMs` mide lo que costó reservar la vuelta atrás (0 sin reserva).
       // V21: turbo and observer-only steps never copy the world (`clonPorPaso` off). A step with gestures
       // still keeps its undo (`SessionRevoked`) with a restoration point; one without runs in place.
@@ -1706,13 +1742,13 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
         if (!ley(draft, 'guardadoCompleto')) cambios.push(captureReplayChange(draft, ['whispers']));
       }
       const simulationStarted = monotonicNow();
-      // T107: `medicion.fases` empieza vacío en cada paso (nunca se arrastra el del anterior).
+      // `medicion.fases` empieza vacío en cada paso (nunca se arrastra el del anterior).
       // Reloj propio, **no** `monotonicNow`: perfilar por fase es observabilidad de hardware
       // real, nunca la variable de la que dependen las cuentas exactas de paso con reloj
       // inyectado en pruebas; compartir el contador falso haría que instrumentar sumara
       // ticks fantasma a `simulationMs`/`stepMs`.
       const medicion: FaseMedicion = { clock: () => performance.now(), fases: {} };
-      // T151: capturar la ocupación del pool en las barreras ecológicas sin tocar el mundo;
+      // Ocupación del pool en las barreras ecológicas, sin tocar el mundo:
       // se encadena cualquier `onBarrier` previo del contexto y solo se acumulan ms.
       let paraleloCapturadoMs = 0, barreraCapturadaMs = 0, ocupacionPonderada = 0;
       const ejecucionPrevia = context.ecologyExecution;
@@ -1735,7 +1771,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       // C3/C12: persistir es una transacción por cadencia, no por tick. Un gesto
       // confirmado nunca espera: obliga a guardar en su propio paso. Lo que se
       // arriesga entre guardados son los pasos de la cadencia, jamás un gesto.
-      // sprint/journal-caps-20260929: una tercera razón para guardar YA, sin esperar la cadencia
+      // Tercera razón para guardar ya, sin esperar la cadencia
       // ni un gesto — los diarios o el catálogo se acercan a su tope de pendientes. Con
       // población grande, esperar `cadaTicks` pasos puede acumular más recibos de los que caben
       // entre guardados (ver `technologyJournalNearCapacity`/`chronicleJournalNearCapacity`); esto
@@ -1898,7 +1934,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       if (!conDuenos && (tick % CADA_PASOS === 0 || !runtime.natalidad && !ley(world, 'natalidad'))) Object.assign(runtime, resumenVivo(world));
       if (!conDuenos) runtime.activeTiles = world.tiles.length;
       runtime.processRssMiB = process.memoryUsage.rss() / 1048576; runtime.snapshotBytes = store.lastSnapshotBytes;
-      // T107: `broadcast` mide su propio tramo porque corre después de que `stepMs` ya cerró
+      // `broadcast` mide su propio tramo porque corre después de que `stepMs` ya cerró
       // (siempre corrió así; instrumentarlo no adelanta ni retrasa el envío ni cambia su cadencia).
       // Reloj real, no `monotonicNow` — mismo motivo que `medicion` arriba.
       const fases = conDuenos ? undefined : Object.assign(fasesEnCero(), medicion.fases, { save: saveMs ?? 0 });
@@ -1929,8 +1965,8 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       runtime.fases = fases;
       runtime.fraccionSerial = fraccionSerial(fases);
       runtime.fasesMedidas = !motor;
-      // T151: fracción real y ocupación. `fraccionSerial` conserva la lectura por diseño de
-      // T107 (compatibilidad con perfil-fases/lab); la real vale 1 sin workers ni GPU y, con
+      // Fracción real y ocupación. `fraccionSerial` conserva la lectura por diseño de fases
+      // (compatibilidad con perfil-fases/lab); la real vale 1 sin workers ni GPU y, con
       // tramo paralelo, es el tiempo fuera de ese tramo sobre el total de fases del paso.
       const motorAnterior = paramsOf(world).motor;
       const hayGpu = !motor && motorAnterior.gpu.length > 0, hayParalelo = !motor && (motorAnterior.hilos > 1 || hayGpu);
@@ -1945,7 +1981,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
         else if (hayGpu && paraleloPasoMs > 0) { runtime.tiempoParaleloMs = paraleloPasoMs; runtime.tiempoBarreraMs = 0; }
       }
     } catch (error) {
-      // T104: deshacer va PRIMERO, y vale para las dos salidas. Sin clon, llegar aquí con punto
+      // Deshacer va primero, y vale para las dos salidas. Sin clon, llegar aquí con punto
       // significa que el mundo vigente está a medio paso; un mundo que no se pudo deshacer ya no
       // puede seguir avanzando aunque el error fuera recuperable.
       // Sin reserva no hay nada que restaurar: el mundo se queda a medio paso.
@@ -1980,6 +2016,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     }
   }
   let motivoPausa: string | undefined;
+  /** El guardado falló: pausa el mundo, anota el fallo y avisa a los visores con la última vista. */
   function pausarPorGuardado(error: unknown, tick: number, parcial: boolean): void {
     const motivo = error instanceof Error ? error.message : String(error);
     console.error(`El guardado del paso ${tick} falló: ${motivo}`);
@@ -2038,6 +2075,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     rejectWhispers(new HttpError(401, 'La sesión terminó antes de guardar el mensaje.'), item => !sessions.sessionValid(item.hash));
     broadcast();
   }
+  /** Descarta la memoria y reabre el último guardado legible en una época nueva. Sin él, sale con 75. */
   function recargar(motivo: string, tickObjetivo?: number): boolean {
     let cargado: ReturnType<typeof cargarGuardado> = null;
     try { cargado = cargarGuardado(store, options.deployment); } catch { cargado = null; }
@@ -2089,6 +2127,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     console.warn(`El paso falló (${motivo}); el mundo se recargó desde su último guardado (paso ${world.tick}, recarga ${recargas}) y sigue.`);
     return true;
   }
+  /** HTTP: `/health` sin sesión; el resto de `/api/*` con sesión; POST y PUT exigen el origen del host. */
   const server = createServer(async (req, res) => {
     // Hasta que la respuesta termina (o se corta): el planificador cede a ella tras un paso largo.
     solicitudesEnCurso++; res.once('close', () => { solicitudesEnCurso--; }); conexionesNuevas.delete(req.socket);
@@ -2279,6 +2318,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   server.on('connection', (socket: Socket) => {
     conexionesNuevas.add(socket); socket.once('close', () => conexionesNuevas.delete(socket));
   });
+  /** WebSocket `/ws`: el mismo origen y la misma sesión que el HTTP, con a lo sumo 12 visores. */
   server.on('upgrade', (req, socket, head) => {
     conexionesNuevas.delete(socket);
     try {
@@ -2324,7 +2364,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
             if (binary) throw new HttpError(400, 'Se requiere JSON.');
             const parsed = JSON.parse(data.toString()) as Partial<ClientMessage> & { gesture?: unknown; viewport?: Viewport; id?: unknown; intervaloMs?: unknown };
             if (parsed?.type === 'ack') {
-              // T135: un `ack` demasiado viejo (fuera del buffer corto) fuerza un `state` completo.
+              // Un `ack` demasiado viejo (fuera del buffer corto) fuerza un `state` completo.
               if (info.delta && typeof (parsed as { sequence?: unknown }).sequence === 'number') {
                 const seq = (parsed as { sequence: number }).sequence;
                 info.delta.ackedSequence = seq;
@@ -2350,7 +2390,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
               gateway?.solicitarEspejo?.();
               sendView(client); return;
             }
-            // T036(h): one inhabitant's biography at a time, read-only; the snapshot no longer carries it.
+            // Una biografía por mensaje, solo lectura: la instantánea ya no la trae.
             if (parsed?.type === 'persona') {
               if (typeof parsed.id !== 'string' || !/^[A-Za-z0-9_:-]{1,50}$/.test(parsed.id)) throw new HttpError(400, 'Identificador de habitante no válido.');
               send(client, { type: 'persona', id: parsed.id, persona: await detallePersona(parsed.id) });
@@ -2398,10 +2438,12 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   let cederHasta: number | null = null;
   /** Citas cedidas desde ese paso: con clientes WS, nunca menos de `VUELTAS_CON_CLIENTES_WS`. */
   let cedidas = 0;
+  /** Agenda el siguiente `tic`: `setImmediate` en turbo, o un temporizador de `ms`. */
   function citar(ms: number) {
     if (turbo) { bucleTurbo = true; inmediato = setImmediate(tic); return; }
     timer = setTimeout(tic, ms); timer.unref();
   }
+  /** Un paso del bucle. En turbo no duerme; si no, compensa la deriva y cede a la E/S en curso. */
   function tic() {
     if (stopped) return;
     if (turbo) {
@@ -2424,16 +2466,12 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
     cederHasta = null; cedidas = 0; graciaCargaHasta = 0;
     next += tickMs;
     stepOnce();
-    // El corte se juzga DESPUÉS del paso. Un paso que duró más que el intervalo ya llega tarde a su cita, y
-    // el siguiente no espera `tickMs` ociosos (PERF3: con pasos de ~233 ms eran 100 ms por paso y el mundo
-    // público iba a 3 pasos/s): espera solo a que acabe la E/S en curso (`ioEnCurso`), y como mucho
-    // `tickMs`, lo que esperaba antes. Sin esa espera, con pasos seguidos a la E/S le quedaba una vuelta
-    // del bucle por paso, y el gzip de `/api/world`, el deflate de cada trozo WS (con el pong, que `ws`
-    // encola detrás) o el cuerpo de un login necesitan varias idas y vueltas al threadpool o al poll: con
-    // pasos de 250 ms el gzip pasó de ~0,1 a 2,6 s, y con pasos de 1,1 s a 12 s, más que el aborto de 10 s
-    // del cliente (verificación PERF3, 2026-09-23). Lo que llega por WS se infla sin dejarse ver: con clientes
-    // WS se ceden además `VUELTAS_CON_CLIENTES_WS` citas. Nunca una ráfaga: un paso por callback, y el retraso
-    // acumulado no se recupera: a tiempo, la cita compensa la deriva.
+    // El corte se juzga después del paso. Si el paso ya se pasó del intervalo, el siguiente no espera
+    // `tickMs` ociosos: solo a que acabe la E/S en curso (`ioEnCurso`), y como mucho `tickMs`. Sin esa
+    // espera, el gzip de `/api/world`, el deflate de cada trozo WS o el cuerpo de un login se quedan con
+    // una vuelta de bucle por paso y pueden pasar el aborto de 10 s del cliente. Lo que llega por WS se
+    // infla sin dejarse ver: con clientes se ceden además `VUELTAS_CON_CLIENTES_WS` citas. Nunca una
+    // ráfaga: un paso por callback, y el retraso acumulado no se recupera.
     const now = monotonicNow();
     if (next < now) { next = now; cederHasta = now + tickMs; limiteCargaHasta = relojReal() + TOPE_CARGA_MS; }
     if (!stopped) citar(Math.max(0, next - monotonicNow()));
@@ -2481,7 +2519,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
   let cierre: Promise<void> | undefined;
   return {
     /** `world` es el mundo vivo, para `main.ts` al arrancar (antes de ningún paso), bancos y pruebas. Tras un
-     * paso sin reserva que falló es el mundo a medio paso (PERF3): muerto, nadie lo proyecta ni lo guarda, y
+     * paso sin reserva que falló es el mundo a medio paso: muerto, nadie lo proyecta ni lo guarda, y
      * lo que se le haga ya no llega a ninguna parte; las pruebas lo leen justo para comprobarlo. */
     server, stepOnce, broadcast, requestGesture, requestWhisper, view, salud, detallePersona, mundoParaEmision,
     esperarGuardado, despuesDeGuardados, leerDuranteGuardado,

@@ -1,3 +1,7 @@
+/**
+ * Hilo `carta-sim`: proyecta el espejo público, lo publica al hilo principal por páginas
+ * transferibles y graba la cinta (`GrabadorCinta`) con anillo, créditos y Atomics.
+ */
 import { aplicarVistasV23, enriquecerReaccion, enriquecerReacciones, teselasV23DelCorte, progresoConstruccion, projectChemistry, projectPaving } from '../world/proyeccion.js';
 import { reaccionesObservadasDe } from '../world/materia/reaccion-observada.js';
 import { tecnicaMundoDe } from '../world/statistics.js';
@@ -39,16 +43,16 @@ function specialty(person: Person): string {
   return practiced.length ? practiced.map(([action]) => names[action] ?? action).join(' · ') : 'Descubriendo sus aptitudes';
 }
 
-/** Explicit allow-list: no PRNG, habit internals, private provenance or session data cross the wire. */
+/** Lista blanca: ni el PRNG, ni los hábitos internos, ni la procedencia privada ni la sesión cruzan el cable. */
 const organizationViews = new WeakMap<World, { tick: number; executionCounter: number; checkpoint: TechnologyState['checkpoint']; value: NonNullable<WorldView['organization']> }>();
-/** Windows of the projection, not of the world: the chronicle and the letter keep their own bounds. */
+/** Ventanas de la proyección, no del mundo: la crónica y la carta conservan sus propios límites. */
 export const VIEW_EVENTS = 40, VIEW_MEMORIES = 100;
-/** A snapshot is read by a screen: thousandths are the resolution it draws and the one the wire pays for.
- * An absent datum stays absent; rounding never invents a zero. */
+/** Una instantánea la lee una pantalla: las milésimas son la resolución que dibuja y la que paga el cable.
+ * Un dato ausente sigue ausente; redondear nunca inventa un cero. */
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;
 const viewNumber = <T extends number | undefined>(value: T): T => (typeof value === 'number' ? r3(value) : value) as T;
 const nonZero = (n: number | undefined): number | undefined => typeof n === 'number' && n !== 0 ? r3(n) : undefined;
-/** The SoA-bound projection: terrain magnitudes from the shared arrays, the object-held fields already projected. */
+/** Proyección atada al SoA: magnitudes del terreno desde los arreglos compartidos; lo que vive en el objeto ya viene proyectado. */
 function projectSoaTile(fast: ResidentFastAccess, cell: number, x: number, y: number, elevation: number | undefined, species: Tile['species'],
   stone: number | undefined, variety: number | undefined, paved: number | undefined, fauna: number | undefined): Tile {
   const tc = fast.terrainArr[cell]!, bc = fast.biomeArr[cell]!, fc = fast.featureArr[cell]!;
@@ -80,7 +84,7 @@ function projectSoaTile(fast: ResidentFastAccess, cell: number, x: number, y: nu
 }
 const same = (value: number, projected: number | undefined): boolean => value === value ? r3(value) === projected : projected === undefined;
 const optional = (value: number, projected: number | undefined): boolean => value === value && value !== 0 ? r3(value) === projected : projected === undefined;
-/** True when the shared-array fields of `cell` still project to exactly what `previous` holds. */
+/** Verdadero si los campos del arreglo compartido de `cell` siguen proyectando exactamente lo que tiene `previous`. */
 function soaFieldsEqual(previous: Tile, fast: ResidentFastAccess, cell: number): boolean {
   const tc = fast.terrainArr[cell]!, bc = fast.biomeArr[cell]!, fc = fast.featureArr[cell]!;
   if ((tc ? fast.TERRAIN_NAMES[tc - 1] : undefined) !== previous.terrain || (bc ? fast.BIOME_NAMES[bc - 1] : undefined) !== previous.biome
@@ -91,12 +95,12 @@ function soaFieldsEqual(previous: Tile, fast: ResidentFastAccess, cell: number):
     && optional(fast.cultivationArr[cell]!, previous.cultivation) && optional(fast.trafficArr[cell]!, previous.traffic)
     && optional(fast.drinkingWaterArr[cell]!, previous.drinkingWater) && optional(fast.lifeArr[cell]!, previous.life);
 }
-/** Same tile object, same revision, SoA slot stamped by a parallel write: only the shared-array fields can
- * differ, so they are re-read and the object-held ones are taken from the previous projection (no Proxy reads). */
+/** Mismo objeto de tesela, misma revisión, ranura SoA sellada por una escritura paralela: solo pueden
+ * diferir los campos del arreglo compartido; se releen y los del objeto salen de la proyección anterior (sin lecturas del Proxy). */
 function refreshSoaTile(previous: Tile, fast: ResidentFastAccess, cell: number): Tile {
   return projectSoaTile(fast, cell, previous.x, previous.y, previous.elevation, previous.species, previous.stone, previous.variety, previous.paved, previous.fauna);
 }
-/** T036(h): las cantidades (existencias, huellas, fauna) no viajan cuando valen 0; el cliente las lee
+/** Las cantidades (existencias, huellas, fauna) no viajan cuando valen 0; el cliente las lee
  * con `?? 0`. Las magnitudes del terreno viajan siempre, porque ahí un cero es un dato. Se asignan
  * directamente (sin objetos ni spreads intermedios por tesela). */
 export function projectMirrorTile(t: ReturnType<typeof projectTerrain>['tiles'][number], fast?: ResidentFastAccess): Tile {
@@ -123,14 +127,15 @@ const SKILLED_ACTIONS: ReadonlySet<string> = new Set(['farm', 'hunt']);
 const q2 = (n: number): number => Math.round(n * 100) / 100;
 const q2opt = <T extends number | undefined>(n: T): T => (typeof n === 'number' ? q2(n) : n) as T;
 interface MirrorProjection {
-  /** DVR telemetry resolution (V21): fast-drifting bodies to 2 decimals, animal age to 20-tick buckets,
-   * applied in the projection pass itself. */
+  /** Resolución de telemetría del DVR: cuerpos que derivan rápido a 2 decimales, edad animal en cubos de 20 ticks,
+   * aplicada en el propio pase de proyección. */
   quantize?: boolean;
   v23?: boolean;
   stats?: WorldView['stats'];
   tecnicaMundo?: WorldView['tecnicaMundo'] | null;
 }
-export function projectMirrorWorld(world: World, viewport?: Viewport, context: WorldContext = worldContext(world)): WorldView {
+/** Proyección pública del mundo para el espejo, sin cuantizar ni aplicar el corte V23 de emisión. */
+export function projectMirrorWorld(world: World, _viewport?: Viewport, context: WorldContext = worldContext(world)): WorldView {
   return projectMirror(world, context, {});
 }
 function projectMirror(world: World, context: WorldContext, options: MirrorProjection): WorldView {
@@ -157,9 +162,6 @@ function projectMirror(world: World, context: WorldContext, options: MirrorProje
   }
   // La ley de longevidad del mundo, leída una vez por proyección: decide `lifeStage` de cada persona.
   const cuerpo = paramsOf(world).cuerpo;
-  // T134: `people` se recorta con la misma prueba de cámara que `projectTerrain` aplica a `tiles`,
-  // con una celda de margen para que nadie parpadee al entrar en cuadro. El censo (`stats.census`)
-  // sigue viendo toda la población.
   const peopleInView = world.people;
   const visibleIds = new Set(peopleInView.map(p => p.id));
   const view: WorldView = {
@@ -179,7 +181,7 @@ function projectMirror(world: World, context: WorldContext, options: MirrorProje
       lifeStage: p.demography.age < life.maturityAge ? 'juvenile' : p.demography.age < life.senescenceStart ? 'adult' : 'senescent',
       genome: { generation: p.genome.generation, parents: [...p.genome.parents], learningRate: p.genome.learningRate, cooperation: p.genome.cooperation, mutations: p.genome.mutations }, age: world.tick - p.bornAt, communityId: p.communityId, culture: { ...p.culture },
       ...(p.compounds?.length ? { compounds: p.compounds.map(c => ({ ...c, composition: { ...c.composition }, properties: { ...c.properties } })) } : {}) };
-      // V24: the live mirror and the DVR show what each inhabitant works with (no allocation when empty).
+      // El espejo vivo y el DVR muestran con qué trabaja cada habitante (sin asignar si está vacío).
       projectCraft(p, view);
       if (ctx) for (const gancho of ganchos) gancho.persona?.(ctx, p, view);
       return view;
@@ -210,10 +212,12 @@ function projectMirror(world: World, context: WorldContext, options: MirrorProje
   return view;
 }
 
+/** Vista que se emite en vivo: mismas leyes de proyección V23, sin la cuantización del fotograma de cinta. */
 export function vistaParaEmision(world: World, context: WorldContext = worldContext(world)): WorldView {
   return projectMirror(world, context, { v23: true });
 }
 
+/** Teselas públicas agrupadas por trozo 16×16, con lo que añaden las leyes V23 encendidas. */
 export function teselasParaEmision(world: World): Map<string, Tile[]> {
   const chunks = new Map<string, Tile[]>();
   const fast = residentFastAccess(world.tiles);
@@ -259,15 +263,16 @@ import type { TelemetriaMotor } from '../world/motor/contratos.js';
 import type { Gesture, RuntimeStats } from '../shared/types.js';
 import type { Chunk } from '../world/terrain.js';
 
+/** Opciones del hilo `carta-sim`: mundo, cadencia, cinta y política de espejo. */
 export interface SimWorkerOptions {
   worldPath: string;
   commit?: string;
   seed?: number;
   params?: Exclude<AppOptions['params'], Function>;
   tickMs?: number;
-  /** Main's deployment policy, evaluated ONLY inside the simulation worker. */
+  /** Política de despliegue del hilo principal, evaluada solo dentro del worker de simulación. */
   deployment?: boolean;
-  /** Test-only synchronous block, deliberately occupying the worker event loop. */
+  /** Solo pruebas: bloqueo síncrono que ocupa a propósito el bucle del worker. */
   testStepDelayMs?: number;
   /** Un paso por `setImmediate`, con frecuencia propia para el espejo y la cinta. */
   turbo?: boolean;
@@ -278,15 +283,18 @@ export interface SimWorkerOptions {
   tapeTopeBytes?: number;
   /** Tiempo sin que la cinta devuelva un crédito tras el cual se la da por perdida (por defecto, 5 min). */
   tapeSinCreditoMs?: number;
-  /** V21: inhabitants act autonomously; direct NPC orders are rejected. */
+  /** Los habitantes actúan solos; las órdenes directas a un NPC se rechazan. */
   observerOnly?: boolean;
   agencyEnabled?: boolean;
   /** Ruta de fallback: publica espejos completos en cada cadencia aunque no haya demanda demostrable (`CARTA_ESPEJO_SIEMPRE=1`). */
   espejoSiempre?: boolean;
 }
+/** Sesión compartida con el hilo principal: hash, caducidad y bandera de validez en un SAB. */
 export interface SessionMirror { hash: string; expires: number; validity: SharedArrayBuffer; }
+/** Campos del espejo que viajan paginados, fuera de un `postMessage` monolítico. */
 export type MirrorPageField = 'people' | 'places' | 'animals' | 'structures' | 'blueprints' | 'communities'
   | 'technology.items' | 'technology.recipes' | 'technology.knowledge' | 'pendingChunks';
+/** Contadores del observador: espejos, pulsos y omisiones por demanda o por vuelo. */
 export interface TrazaObservador {
   /** Llamadas reales a `motor.vista()` hechas por `mundoParaEmision` en este proceso. */
   vistasMotor: number;
@@ -301,6 +309,7 @@ export interface TrazaObservador {
   /** Espejos actualmente en vuelo sin acuse `espejoAplicado` de la pasarela. */
   enVuelo: number;
 }
+/** Pulso ligero de salud, motor y reloj, sin reunir el mundo. */
 export interface PulsoWorker {
   type: 'pulso';
   salud: SaludServidor;
@@ -312,6 +321,7 @@ export interface PulsoWorker {
   grabaCinta?: boolean;
   traza: TrazaObservador;
 }
+/** Espejo completo publicado al hilo principal, con páginas y trozos transferibles. */
 export interface MirrorUpdate {
   type: 'mirror';
   seq: number;
@@ -326,29 +336,32 @@ export interface MirrorUpdate {
   activeKeys: string[];
   activeChunks: World['chunks'];
   chunks: { key: string; data: Uint8Array }[];
-  /** Retired chunks first posted in this update (`pendingChunks` pages). */
+  /** Trozos retirados que cruzan por primera vez en esta publicación (páginas `pendingChunks`). */
   pendingChunks: Chunk[];
-  /** V24: keys of every retired chunk still pending an archive; earlier posts carried their contents. */
+  /** Claves de todo trozo retirado que aún espera archivo; publicaciones anteriores llevaron su contenido. */
   pendingKeys: string[];
   pages: { field: MirrorPageField; data: Uint8Array }[];
   deltas: boolean;
   failed: boolean;
   respaldo: unknown;
   publishMs: number;
-  /** V24: 4×4 minimap palette summary of every chunk page in this post (`/api/worldmap`). */
+  /** Resumen 4×4 de paleta de cada página de trozo de esta publicación (`/api/worldmap`). */
   minimap?: { key: string; cells: string }[];
   traza: TrazaObservador;
 }
+/** Avisos del hilo principal: el espejo ya se aplicó, o cambió la demanda de visores. */
 export type SimControl =
   | { type: 'espejoAplicado'; seq: number }
   | { type: 'demanda'; visoresWs: number; suscriptoresEspejo: number; solicitarEspejo?: boolean };
+/** Llamada del hilo principal al de simulación. */
 export type SimRpc = { type: 'rpc'; id: number; method: string; args: unknown[] };
+/** Respuesta de una RPC, con valor o con error HTTP. */
 export type SimReply = { type: 'reply'; id: number; value?: unknown; error?: { status: number; message: string } };
 /** La caducidad usa el reloj monotónico común del proceso, las fechas visibles usan tiempo civil. */
 export type OperacionWorker = { type: 'operacion'; operacion: OperacionSalud | null; medidaEn: number;
   guardado?: Pick<SaludServidor, 'epoca' | 'ultimoTickGuardado' | 'ultimoGuardado' | 'ultimoGuardadoMs'> };
 function packed(value: unknown): Uint8Array<ArrayBuffer> {
-  // Own transferable storage, never a pooled Buffer (which would clone the entire slab).
+  // Almacén transferible propio, nunca un Buffer de piscina (clonaría la losa entera).
   return Uint8Array.from(serialize(value));
 }
 
@@ -373,25 +386,26 @@ function tileEqual(a: Tile | undefined, b: Tile | undefined): boolean {
     && a.fauna === b.fauna && a.life === b.life;
 }
 
+/** Resultado de un barrido: trozos proyectados, teselas que cambiaron y si el mundo ya no es comparable. */
 export interface TileObservation {
-  /** Public projection of every resident tile, grouped by 16×16 chunk in resident order. Owned by the
-   * observer and updated in place by later scans: consume (copy, serialize, post) before the next scan. */
+  /** Proyección pública de cada tesela residente, agrupada por trozo 16×16 en orden residente. La posee el
+   * observador y los barridos posteriores la mutan: hay que consumirla (copiar, serializar, publicar) antes del siguiente. */
   chunks: ReadonlyMap<string, readonly Tile[]>;
-  /** Projected tiles whose public value changed since the previous scan (every tile when `force`), in chunk order. */
+  /** Teselas proyectadas cuyo valor público cambió desde el barrido anterior (todas si `force`), en orden de trozo. */
   changed: Tile[];
-  /** Chunks holding at least one `changed` tile. */
+  /** Trozos con al menos una tesela en `changed`. */
   dirty: ReadonlySet<string>;
-  /** A new world, tile store or resident epoch: nothing of the previous scan is comparable. */
+  /** Mundo, almacén o época residente nuevos: nada del barrido anterior es comparable. */
   force: boolean;
 }
 
-/** Independent per-observer change tracker over the resident tiles that keeps their public projection.
- * Never drains the TileStore's change channel: revisions and the SAB gate are read-only stamps.
+/** Rastreador de cambios por observador sobre las teselas residentes y su proyección pública.
+ * Nunca drena el canal de cambios del TileStore: las revisiones y la compuerta SAB son sellos de solo lectura.
  *
- * V24: a tile is re-projected only when its revision moved, or the parallel kernel stamped its SoA slot,
- * and it is reported only when that projection differs from the cached one (`tileEqual`, the tape's own
- * equality). The 16×16 grouping is rebuilt only when the resident set changes (another tile object or
- * coordinates at some slot). A scan with nothing written is one allocation-free pass over the slots. */
+ * Una tesela se reproyecta solo si su revisión se movió, o el núcleo paralelo selló su ranura SoA,
+ * y se informa solo si esa proyección difiere de la cacheada (`tileEqual`, la misma igualdad de la cinta).
+ * El agrupado 16×16 se rehace solo cuando cambia el conjunto residente (otro objeto de tesela o
+ * coordenadas en alguna ranura). Un barrido sin escrituras es un pase sin asignaciones sobre las ranuras. */
 /** `v23`: las teselas proyectadas llevan además lo que añaden las leyes V23 encendidas (`mat`, `T`), como en
  * `teselasParaEmision`. La cinta lo necesita: sin ello, el cliente que mira la cinta no ve la materia. */
 export function createTileObserver(opciones: { v23?: boolean } = {}) {
@@ -403,8 +417,8 @@ export function createTileObserver(opciones: { v23?: boolean } = {}) {
   let slotChunk = new Int32Array(0), slotIndex = new Int32Array(0), changedFlag = new Uint8Array(0);
   let chunkKeys: string[] = [], chunkSlots: Int32Array[] = [], chunkTiles: Tile[][] = [];
   let chunks = new Map<string, Tile[]>();
-  /** Rebuilds the grouping. A tile object that survives at the same coordinates keeps its revision and
-   * projection; the previous projections by coordinate let a replaced tile object report only real changes. */
+  /** Rehace el agrupado. Un objeto de tesela que sigue en las mismas coordenadas conserva revisión y
+   * proyección; las proyecciones anteriores por coordenada hacen que un objeto reemplazado informe solo cambios reales. */
   function regroup(raw: readonly Tile[]): Map<string, Tile> {
     const previous = new Map<string, Tile>(), survivors = new Map<Tile, number>();
     for (const tiles of chunkTiles) for (const tile of tiles) if (tile) previous.set(`${tile.x},${tile.y}`, tile);
@@ -437,8 +451,8 @@ export function createTileObserver(opciones: { v23?: boolean } = {}) {
       const fast = residentFastAccess(world.tiles);
       const force = lastWorld !== world || gate?.identity !== lastGate?.identity || gate?.epoch !== lastGate?.epoch;
       const parallelChanged = !!gate && gate.serial !== lastGateSerial;
-      // The owner's topology token moves on any array write or coordinate write: with it unchanged the
-      // resident set is the one already grouped, without touching each tile (Proxy reads are not free).
+      // El token de topología del dueño se mueve con cualquier escritura de arreglo o de coordenada: si no cambió,
+      // el conjunto residente es el ya agrupado, sin tocar cada tesela (las lecturas del Proxy no son gratis).
       const token = residentTopologyToken(world.tiles as Tile[]);
       let same = !force && raw.length === slotTiles.length;
 
@@ -453,15 +467,15 @@ export function createTileObserver(opciones: { v23?: boolean } = {}) {
       let any = false;
       for (let i = 0; i < raw.length; i++) {
         const tile = raw[i]!;
-        // `undefined` (an unobserved tile) never equals the remembered NaN: re-projected every scan, as before.
+        // `undefined` (tesela no observada) nunca iguala el NaN recordado: se reproyecta en cada barrido, como antes.
         const revision = residentTileRevision(tile) ?? NaN;
         const cached = chunkTiles[slotChunk[i]!]![slotIndex[i]!];
-        // The SAB stamp covers kernel/ecology writes which bypass the JS setters.
+        // El sello del SAB cubre escrituras del núcleo y de la ecología que se saltan los setters de JS.
         const moved = revision !== slotRevision[i];
         if (!conMateria && cached && !moved && !(parallelChanged && gate!.stampOfTile(tile) > lastGateSerial)) continue;
         slotRevision[i] = revision;
         const cell = cached && !moved && fast ? fast.cellOf(tile) : -1;
-        // Stamped only: the object-held fields cannot have moved; compare the shared-array ones first.
+        // Solo sellada: los campos del objeto no pudieron moverse; primero se comparan los del arreglo compartido.
         if (!conMateria && cell >= 0 && !force && soaFieldsEqual(cached!, fast!, cell)) continue;
         const projected = cell >= 0 ? refreshSoaTile(cached!, fast!, cell) : projectMirrorTile(tile, fast);
         if (ctx) for (const gancho of decorar) gancho(ctx, tile, projected);
@@ -484,34 +498,35 @@ export function createTileObserver(opciones: { v23?: boolean } = {}) {
 }
 
 /**
- * Full-population DVR projection (no private fields), plus the caller's changed/resident tiles.
- * Consume before the next step: postMessage makes the single cross-thread copy, while the
- * same-thread app's TapeWriter copies its input synchronously inside record().
- * Fast-drifting continuous body telemetry is quantized to 2 decimals (animal age to 20-tick buckets)
- * so resting inhabitants and hundreds of grazing fauna don't rewrite unchanged entities on every delta
- * tick.
+ * Proyección DVR de toda la población (sin campos privados), más las teselas cambiadas o residentes del llamador.
+ * Hay que consumirla antes del paso siguiente: `postMessage` hace la única copia entre hilos, y el
+ * `TapeWriter` del mismo hilo copia su entrada de forma síncrona dentro de `record()`.
+ * La telemetría continua que deriva rápido se cuantiza a 2 decimales (la edad animal, a cubos de 20 ticks)
+ * para que habitantes en reposo y cientos de fauna pastando no reescriban entidades intactas en cada tick de delta.
  */
 export function projectTapeFrame(world: World, runtime: RuntimeStats, instanceId: string | undefined, tiles: Tile[], stats?: WorldView['stats'],
   tecnicaMundo?: WorldView['tecnicaMundo'] | null): WorldView {
   const view = projectMirror(world, worldContext(world), { quantize: true, v23: true, stats, tecnicaMundo });
   if (instanceId !== undefined) view.instanceId = instanceId;
   view.performance = { ...runtime };
-  // Consume synchronously: postMessage clones the live structures exactly once before the next step.
+  // Consumo síncrono: `postMessage` clona las estructuras vivas exactamente una vez antes del paso siguiente.
   view.tiles = tiles;
   return view;
 }
 
 
-/** Minimum spacing between live mirror posts while the turbo loop runs uncapped. */
+/** Separación mínima entre publicaciones del espejo vivo mientras el bucle turbo corre sin tope. */
 export const TURBO_MIRROR_MS = 250;
 /** En observación con cinta, las consultas vivas comparten una caché de pared, incluso en turbo. */
 export const OBSERVER_MIRROR_MS = 5000;
 
+/** Censo que la cinta contrasta: población, nacimientos y muertes del mundo. */
 export function demografiaDeCinta(world: World) {
   return { poblacion: world.people.length, nacimientos: world.birthCounter, muertes: world.demographyDynamics.deaths };
 }
 
 const basesDemografia = new WeakMap<World, ReturnType<typeof demografiaDeCinta>>();
+/** Fija la base demográfica de la época contra la que el invariante de la cinta comprueba el balance. */
 export function fijarBaseDemograficaCinta(world: World, base: ReturnType<typeof demografiaDeCinta>): void {
   basesDemografia.set(world, base);
 }
@@ -536,6 +551,7 @@ const CINTA_SIN_CREDITO_MS = 300_000;
 type EstadoGrabacion = Pick<TapeWorkerReply, 'frames' | 'latestTick'>;
 type HiloCinta = { worker: Worker; enlace: ReturnType<typeof enlaceCinta>; descriptor: DescriptorEnlace; salida: Promise<void> };
 
+/** Enlace de la cinta: ranuras crecederas y anillo de sucesos, o presupuesto de sucesos directos por el puerto. */
 export function descriptorCinta(binario: boolean, sucesosDirectosBytes?: number): DescriptorEnlace {
   const base = crearEnlaceCortes();
   if (!binario) return base;
@@ -552,6 +568,10 @@ export function descriptorCinta(binario: boolean, sucesosDirectosBytes?: number)
 
 export { BLOQUE_L0_HILO } from './cinta/escritor.js';
 
+/**
+ * Graba la cinta en el hilo `carta-tape`. Créditos, entregas y saturación se leen por Atomics;
+ * un fallo pone el anillo a cero y reintenta sin bloquear el paso de simulación.
+ */
 export class GrabadorCinta {
   private hilo?: HiloCinta;
   private esperaSalida?: Promise<void>;
@@ -573,10 +593,14 @@ export class GrabadorCinta {
     private readonly reabrir: () => void,
     private readonly mundo: string | undefined = workerData?.role === 'carta-sim' ? workerData.options?.worldPath : undefined) {}
 
+  /** `ok`, o `error` si el hilo de cinta falló y aún no confirmó una reapertura. */
   get estado() { return this.enError ? 'error' as const : 'ok' as const; }
+  /** Enlace Atomics del hilo vivo, si lo hay. */
   get activo() { return this.hilo?.enlace; }
+  /** SAB compartido con `carta-tape`, si el hilo está arriba. */
   get descriptor() { return this.hilo?.descriptor; }
 
+  /** Arranca `carta-tape` si no hay hilo, cierre ni espera de salida, y no estamos en la ventana de reintento. */
   iniciar() {
     if (this.cerrando || this.hilo || this.esperaSalida || performance.now() < this.reintentoEn) return;
     try {
@@ -624,9 +648,10 @@ export class GrabadorCinta {
         else llamada?.resolve({ frames: mensaje.frames, latestTick: mensaje.latestTick });
       });
       return { descriptor, recuperada: this.enError };
-    } catch (error) { this.fallar(error); }
+    } catch (error) { this.fallar(error); return undefined; }
   }
 
+  /** Pide al hilo abrir la época con los hitos previos y, si viene, la serie inicial. */
   abrir(apertura: Apertura, hitosPrevios: readonly Hito[], serieInicial?: SeriePunto): void {
     this.enviar({ type: 'abrir', apertura, hitosPrevios, serieInicial });
   }
@@ -638,11 +663,13 @@ export class GrabadorCinta {
     this.avisar(null);
   }
 
+  /** `postMessage` al hilo de cinta. Falla si el hilo está detenido. */
   enviar(mensaje: TapeWorkerRequest): void {
     if (!this.hilo) throw new Error('La cinta está detenida.');
     this.hilo.worker.postMessage(mensaje);
   }
 
+  /** Lee por Atomics créditos, entregas y anillo o puerto. Falla si no hay avance dentro del plazo. */
   comprobarCredito(plazo = CINTA_SIN_CREDITO_MS): void {
     if (!this.hilo) return;
     if (Atomics.load(this.hilo.enlace.saturado, 0)) {
@@ -671,6 +698,7 @@ export class GrabadorCinta {
     }
   }
 
+  /** Termina el hilo, pone a cero créditos y lecturas del anillo, y programa el reintento. */
   fallar(causa: unknown): void {
     const error = causa instanceof Error ? causa : new Error(String(causa));
     const hilo = this.hilo;
@@ -713,12 +741,14 @@ export class GrabadorCinta {
     });
   }
 
+  /** Pide volcar la cinta. Sin hilo responde desactivada; con error previo lo relanza. */
   async flush(): Promise<EstadoGrabacion & { enabled: boolean }> {
     if (this.motivoError) throw this.motivoError;
     if (!this.hilo) return { enabled: false, frames: 0, latestTick: -1 };
     return { enabled: true, ...await this.orden('flush') };
   }
 
+  /** Ordena `close` al hilo y espera su salida. No reintenta. */
   async cerrar(): Promise<void> {
     this.cerrando = true;
     clearTimeout(this.reintento);
@@ -901,8 +931,8 @@ async function runSimulation(options: SimWorkerOptions) {
         pages.push({ field, data }); transfers.push(data.buffer as ArrayBuffer);
       }
     }
-    // No large structured clones in postMessage, nor a monolithic decode on the HTTP loop.
-    // The receiver builds the next immutable mirror in bounded turns, serving the old one meanwhile.
+    // Sin clones estructurados grandes en `postMessage`, ni un decode monolítico en el bucle HTTP.
+    // Quien recibe arma el siguiente espejo inmutable por tandas acotadas y mientras tanto sirve el anterior.
     for (const field of ['people', 'places', 'animals', 'structures', 'blueprints', 'communities'] as const) {
       const values = view[field];
       if (values) { packPages(field, values); view[field] = []; }
@@ -913,19 +943,19 @@ async function runSimulation(options: SimWorkerOptions) {
         if (values) { packPages(`technology.${field}`, values); view.technology[field] = []; }
       }
     }
-    // A retired chunk is an immutable snapshot until a save archives it: each one crosses once, and
-    // every post names the keys still pending so the gateway drops the archived ones.
+    // Un trozo retirado es una instantánea inmutable hasta que un guardado lo archiva: cada uno cruza una vez,
+    // y cada publicación nombra las claves aún pendientes para que la pasarela suelte las ya archivadas.
     for (const chunk of world.retiredChunks) {
       if (postedRetired.has(chunk)) continue;
       postedRetired.add(chunk);
-      // Resident tile proxies must never be passed to structuredClone/v8.serialize.
+      // Los proxies de teselas residentes no pueden pasar a `structuredClone` ni a `v8.serialize`.
       packPages('pendingChunks', [{ ...chunk, tiles: chunk.tiles.map(tile => ({ ...tile })) }], 1);
     }
     const update: MirrorUpdate = { type: 'mirror', seq, view, motor: live.telemetriaMotor, turbo: live.turbo, grabaCinta: live.grabaCinta, salud: live.salud(), saludMedidaEn: performance.now(), seed: world.seed, cuencas: paramsOf(world).agua.cuencas,
       activeKeys: Object.keys(world.chunks), activeChunks: world.chunks, chunks: updates, pendingChunks: [], pendingKeys: world.retiredChunks.map(chunk => chunk.key), pages,
       deltas: paramsOf(world).red.deltas, failed: false, respaldo: live.respaldo, publishMs: 0, minimap, traza: trazaActual() };
-    // Terrain preparation stays OFF the HTTP thread. Chunk buffers move, rather than cloning
-    // hundreds of thousands of Tile objects on every postMessage.
+    // La preparación del terreno queda fuera del hilo HTTP. Los búferes de trozo se mueven,
+    // en vez de clonar cientos de miles de teselas en cada `postMessage`.
     const started = performance.now();
     port.postMessage(update, transfers);
     port.postMessage({ type: 'published', ms: performance.now() - started });
@@ -956,7 +986,7 @@ async function runSimulation(options: SimWorkerOptions) {
           port.postMessage({ type: 'step-blocked', tick: app!.world.tick });
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, options.testStepDelayMs);
       } : undefined,
-      // A step that applied a Mensaje Divino posts the mirror at once (and still records its frame).
+      // Un paso que aplicó un mensaje divino publica el espejo al momento (y aun así graba su fotograma).
       afterStep: () => publish(app!.susurrosEnUltimoPaso) });
     if (!app.usaMotor) {
       if (options.deployment && !ley(app.world, 'guardadoCompleto')) setParams(app.world, deploymentParams(paramsOf(app.world)));
@@ -1031,13 +1061,13 @@ async function runSimulation(options: SimWorkerOptions) {
           break;
         }
         case 'whisper': {
-          // V24 Mensajes Divinos: allowed in observer-only worlds (an inhabitant hears them later, never an order).
+          // Mensaje divino: cabe en un mundo de solo observación (un habitante lo oye después; nunca es una orden).
           if (app!.failed) throw new HttpError(503, 'El mundo está en pausa.');
           let request: DivineWhisperRequest;
           try { request = parseWhisperRequest(args[0]); }
           catch (error) { throw new HttpError(400, error instanceof Error ? error.message : 'Mensaje divino no válido.'); }
-          // Applied by the next step and confirmed after its save (session checked there too). That step
-          // posts the live mirror (`afterStep`) before this reply on the same FIFO port.
+          // Lo aplica el paso siguiente y se confirma tras su guardado (la sesión también se comprueba ahí). Ese paso
+          // publica el espejo vivo (`afterStep`) antes de esta respuesta, en el mismo puerto FIFO.
           value = await app!.requestWhisper(request, args[1] as string);
           break;
         }

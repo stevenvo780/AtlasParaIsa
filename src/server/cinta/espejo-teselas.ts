@@ -1,3 +1,7 @@
+/**
+ * Espejo de teselas del escritor: una entrada por coordenada (L0, grabadas L1/L2 y sucias)
+ * para que cada fotograma cueste lo que cambió, conservando el orden que fijan los bytes CNT2.
+ */
 import type { Tile } from '../../shared/types.js';
 import { lineaTesela } from './formato.js';
 import { listaLlana, sinMetodosPropios } from './reducir.js';
@@ -9,6 +13,7 @@ import { listaLlana, sinMetodosPropios } from './reducir.js';
  */
 export type ClaveTesela = number | string;
 const CHICO = 2 ** 14, GRANDE = 2 ** 25;
+/** Clave numérica compacta en ±2²⁵ enteros; fuera de rango, `"x,y"`. */
 export function claveTesela(x: number, y: number): ClaveTesela {
   if (x >= -CHICO && x < CHICO && y >= -CHICO && y < CHICO && Number.isInteger(x) && Number.isInteger(y)) {
     return (y + CHICO) * 2 ** 15 + (x + CHICO);
@@ -100,12 +105,15 @@ export class EspejoTeselas {
   private readonly orden: [Entrada[], Entrada[]] = [[], []];
   private readonly muertas = [0, 0];
 
+  /** Coordenadas vivas en el mapa (incluye sucias; no las retiradas). */
   get tamano(): number { return this.mapa.size; }
 
+  /** Tesela L0 viva de la coordenada, si sigue en el mapa. */
   tesela(clave: ClaveTesela): Tile | undefined {
     return this.mapa.get(clave)?.t0;
   }
 
+  /** Vacía mapa, sucias y órdenes de L1/L2 (cambio de época o fotograma completo). */
   limpiar(): void {
     this.mapa.clear();
     for (let n = 0; n < 3; n++) { this.sucias[n]!.length = 0; this.generacion[n]!++; }

@@ -1,24 +1,26 @@
+/**
+ * Params del despliegue, el escalón más alto sobre los defaults o la instantánea.
+ * `CARTA_PARAMS` solo pisa las claves que nombra; un mundo cargado no recibe leyes nuevas.
+ */
 import { DEFAULT_PARAMS, parseParams, type WorldParams } from '../world/params.js';
 import { hostFullHardwareParams, hostOpenWorldParams, hostParams } from './hardware-limits.js';
 
 /**
- * La configuración explícita del despliegue: el escalón MÁS ALTO de la precedencia de
- * params (`DEFAULT_PARAMS` → params de la instantánea → esto). Reglas 10, etapa 1: un mundo
- * NUEVO parte de `DEFAULT_PARAMS` (paquete de natalidad adoptado); un mundo CARGADO parte de
- * los params de su instantánea, cuyas claves ausentes ya completó `readSnapshotParams` con
- * `HISTORICAL_PARAMS`, así que el despliegue nunca le inyecta una ley nueva que no nombre
- * `CARTA_PARAMS`. Vive aquí, y no dentro de
- * `main.ts`, para que las pruebas ejerciten la receta REAL de producción en vez de una
- * copia parecida: la ronda de corrección R2 encontró el fallo justo en esa diferencia.
+ * Configuración explícita del despliegue: el escalón más alto de la precedencia
+ * (`DEFAULT_PARAMS` → params de la instantánea → esto). Un mundo nuevo parte de
+ * `DEFAULT_PARAMS`; uno cargado, de su instantánea, cuyas claves ausentes ya completó
+ * `readSnapshotParams` con `HISTORICAL_PARAMS`. El despliegue no inyecta una ley que
+ * `CARTA_PARAMS` no nombre. Vive fuera de `main.ts` para que las pruebas ejerciten la
+ * receta real de producción en vez de una copia parecida.
  *
- * Por defecto se guarda cada 100 pasos (ruling R19) y siempre que llega un gesto. `CARTA_PARAMS`
+ * Por defecto se guarda cada 100 pasos y siempre que llega un gesto. `CARTA_PARAMS`
  * permite ajustar los parámetros admitidos, incluida la cadencia de guardado y la ventana de poda.
  */
 export const PRODUCTION_PARAMS = 'persistencia.cadaTicks=100,persistencia.ventanaEventosTicks=24000';
 
 /**
- * Los overrides del despliegue aplicados ENCIMA de `base`, clave a clave. Para un mundo
- * nuevo `base` son los defaults (`DEFAULT_PARAMS`, reglas 10); para un mundo cargado son los
+ * Los overrides del despliegue aplicados encima de `base`, clave a clave. Para un mundo
+ * nuevo `base` son los defaults (`DEFAULT_PARAMS`); para un mundo cargado son los
  * params de su instantánea (completados con `HISTORICAL_PARAMS`),
  * que solo ceden en las claves que el operador nombra de verdad. Reemplazar el objeto entero
  * por los overrides haría que un mundo generado con `agua.cuencas=1` se recargara, se midiera y
@@ -28,6 +30,11 @@ export function deploymentParams(base: WorldParams = DEFAULT_PARAMS, carta = pro
   return parseParams(`${PRODUCTION_PARAMS}${carta ? `,${carta}` : ''}`, base);
 }
 
+/**
+ * Params de un mundo nuevo: perfil del host y, encima, `deploymentParams`.
+ * `CARTA_OPEN_WORLD=1` usa el mundo abierto. Si no, `CARTA_FULL_HARDWARE=1` reparte
+ * todos los chips, salvo dueños o fotograma V23, que quedan en los límites de `hostParams`.
+ */
 export function paramsNuevosDeDespliegue(): WorldParams {
   const carta = process.env.CARTA_PARAMS;
   const arranque = deploymentParams(DEFAULT_PARAMS, carta);

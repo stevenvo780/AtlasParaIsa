@@ -1,28 +1,34 @@
 /**
- * V22 — Isomorphic delta wire format for DVR tape chunks (`?encoding=delta`).
- * Shared between server (`TapeReader`) and browser (`DvrPlayer`) so 90-frame zoomed-out
- * chunks ship 1 base frame + 89 compact viewport-clipped deltas (~50x smaller than 90 full views).
+ * Formato de delta isomorfo de los tramos de cinta DVR (`?encoding=delta`). Lo comparten el
+ * servidor (`TapeReader`) y el navegador (`DvrPlayer`): un tramo de 90 fotogramas alejados
+ * envía 1 base + 89 deltas recortados al viewport (~50× más chico que 90 vistas enteras).
  */
 import { decodeTilesCol, type TilesColumnar } from './tape-tiles-col.js';
 import type { Tile, WorldView } from './types.js';
 
 export type { TilesColumnar } from './tape-tiles-col.js';
 
+/** Entidad con `id` estable en un parche de lista. */
 export type TapeIdentified = { id: string };
+/** Alta o fusión parcial (`_p: 1`); `_u` borra claves. */
 export type TapePartialUpsert = { id: string; _p: 1; _u?: string[] } & Record<string, unknown>;
+/** Entrada de parche: entidad completa o fusión parcial. */
 export type TapePatchEntry<T extends TapeIdentified> = T | TapePartialUpsert;
 
+/** Parche de una lista de entidades: altas/fusiones, bajas y orden opcional. */
 export interface TapeEntityPatch<T extends TapeIdentified> {
   upserts: TapePatchEntry<T>[];
   removed: string[];
   order?: string[];
 }
 
+/** Parche superficial de un objeto: `set` escribe y `unset` borra claves. */
 export interface TapeObjectPatch {
   set: Record<string, unknown>;
   unset?: string[];
 }
 
+/** Parche del bloque `technology` de la vista. */
 export interface TapeTechPatch {
   itemsPatch?: TapeEntityPatch<NonNullable<WorldView['technology']>['items'][number]>;
   recipesPatch?: TapeEntityPatch<NonNullable<WorldView['technology']>['recipes'][number]>;
@@ -32,13 +38,14 @@ export interface TapeTechPatch {
   budgets?: NonNullable<WorldView['technology']>['budgets'];
 }
 
+/** Codificación de un tramo de cinta: vista completa o delta. */
 export type TapeChunkEncoding = 'full' | 'delta';
 
 type TapeHeaderFields = Partial<
   Omit<WorldView, 'tiles' | 'people' | 'animals' | 'structures' | 'events'>
 >;
 
-/** One incremental frame inside a `encoding: 'delta'` chunk response, already clipped to the request viewport. */
+/** Un fotograma incremental de un tramo `encoding: 'delta'`, ya recortado al viewport pedido. */
 export type TapeClientDelta = TapeHeaderFields & {
   tick: number;
   sequence: number;
@@ -47,7 +54,7 @@ export type TapeClientDelta = TapeHeaderFields & {
   weather: WorldView['weather'];
   unset?: string[];
   tilesPatch?: Tile[];
-  /** V33: el mismo parche en columnas (`formato: 'col'`); quien lo recibe nunca trae también `tilesPatch`. */
+  /** El mismo parche en columnas (`formato: 'col'`); quien lo recibe nunca trae también `tilesPatch`. */
   tilesPatchCol?: TilesColumnar;
   removedTiles?: string[];
   peoplePatch?: TapeEntityPatch<WorldView['people'][number]>;
@@ -62,14 +69,14 @@ export type TapeClientDelta = TapeHeaderFields & {
   eventOrder?: string[];
 };
 
-/** V33: la base de un tramo `formato: 'col'` trae `tilesCol` en vez de `tiles`; devuelve la vista con `tiles`. */
+/** La base de un tramo `formato: 'col'` trae `tilesCol` en vez de `tiles`; devuelve la vista con `tiles`. */
 export function decodificarTeselasBase(frame: WorldView & { tilesCol?: TilesColumnar }): WorldView {
   if (!frame.tilesCol) return frame;
   const { tilesCol, ...vista } = frame;
   return { ...vista, tiles: decodeTilesCol(tilesCol) };
 }
 
-/** Pure entity-list patch application (does not mutate `current`). */
+/** Aplica un parche de lista de entidades sin mutar `current`. */
 export function applyTapeEntityPatch<T extends TapeIdentified>(
   current: readonly T[],
   change: TapeEntityPatch<T>,
@@ -107,7 +114,7 @@ export function applyTapeEntityPatch<T extends TapeIdentified>(
   return [...values.values()];
 }
 
-/** Pure shallow object patch application (does not mutate `prev`). */
+/** Aplica un parche superficial de objeto sin mutar `prev`. */
 export function applyTapeObjectPatch<T extends Record<string, unknown>>(
   prev: T,
   change: TapeObjectPatch,
@@ -118,7 +125,7 @@ export function applyTapeObjectPatch<T extends Record<string, unknown>>(
   return next as T;
 }
 
-/** Build a coordinate → index lookup for fast O(changedTiles) tile updates across sequential deltas. */
+/** Índice coordenada → posición para actualizar teselas en O(cambiadas) entre deltas seguidos. */
 export function indexTiles(tiles: readonly Tile[]): Map<string, number> {
   const map = new Map<string, number>();
   for (let i = 0; i < tiles.length; i++) {
@@ -129,8 +136,8 @@ export function indexTiles(tiles: readonly Tile[]): Map<string, number> {
 }
 
 /**
- * Purely apply one `TapeClientDelta` onto `prev` (without mutating `prev`), returning the new
- * `WorldView` plus the exact list of changed tiles so client caches ingest only modified cells.
+ * Aplica un `TapeClientDelta` sobre `prev` sin mutarlo: la `WorldView` nueva y las teselas
+ * cambiadas, para que las cachés del cliente ingieran solo celdas modificadas.
  */
 export function applyClientTapeDelta(
   prev: WorldView,

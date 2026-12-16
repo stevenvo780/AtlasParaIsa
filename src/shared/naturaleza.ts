@@ -1,12 +1,3 @@
-import { DEMOGRAPHY_TICKS_PER_DAY } from './demography.js';
-// ENMIENDA 1 (2026-11-24, «ciclos cerrados»; integrador Claude Opus 5.5 en sprint/v23l-materia, pedidos 3, 6 y 7 de Q
-// y los de L): ninguna barrera por debajo de dH; las constantes que eligió Q viven aquí con su intervalo; FRACTURA.
-// ENMIENDA 2 (2026-11-24, «ciclos cerrados, validados»; integrador Claude Opus 5.5): KAPPA_SUELO_HH (familia H–H propia),
-// la catálisis solo en exotérmicas (`Reaccion` en world/materia/tipos.ts) y NIVEL_CATALIZADO (suelo frío sin HCN).
-// ENMIENDA 3 (2026-11-24, «química de principios»; integrador Claude Opus 5.5): `dDosCentros` de los metales (la cohesión
-// de la red no se transfiere a un enlace con otro elemento) y χ(Fe) = 1,86; la regla del átomo lineal fuera de anillos y
-// la catálisis por pares (`Reaccion.paresCatalisis`) viven en world/materia/{quimica,tipos}.ts.
-// ENMIENDA 3, REVISIÓN (2026-11-25): ningún valor cambia; se escribe el alcance de `dDosCentros` (metal–no metal ligero).
 /**
  * Constantes de la naturaleza de V23: el ÚNICO fichero con números de física, química y biología elegidos a
  * mano. No son topes: dicen cómo se comporta la materia. Las puertas demográficas solo calibran aquí
@@ -20,6 +11,14 @@ import { DEMOGRAPHY_TICKS_PER_DAY } from './demography.js';
  * Consumen: Q y P (química y cinética), L (romper y copiar), W, B y N (cuerpos y natalidad), F (fauna),
  * S (comunidades), E (escucha) y T1 (recetas).
  */
+import { DEMOGRAPHY_TICKS_PER_DAY } from './demography.js';
+// Enmienda 1: ninguna barrera por debajo de dH; las constantes que eligió Q viven aquí con su intervalo; FRACTURA.
+// Enmienda 2: KAPPA_SUELO_HH (familia H–H propia), catálisis solo en exotérmicas (`Reaccion` en
+// world/materia/tipos.ts) y NIVEL_CATALIZADO (suelo frío sin HCN).
+// Enmienda 3: `dDosCentros` de los metales (la cohesión de la red no se transfiere a un enlace con otro
+// elemento) y χ(Fe) = 1,86; el átomo lineal fuera de anillos y la catálisis por pares (`Reaccion.paresCatalisis`)
+// viven en world/materia/{quimica,tipos}.ts. Revisión: ningún valor cambia; se escribe el alcance de
+// `dDosCentros` (metal–no metal ligero).
 
 // ── Elementos ────────────────────────────────────────────────────────────────────────────────────────────
 

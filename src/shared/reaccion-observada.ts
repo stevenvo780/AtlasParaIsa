@@ -1,7 +1,9 @@
 /**
- * Una reacción que `ArenaMateria.aplicar` ejecutó de verdad. No se infiere de una fórmula ni de
- * comparar dos fotos. Ausente en la vista = este fotograma no trae la observación.
+ * Observación de una reacción que `ArenaMateria.aplicar` ejecutó de verdad. Viaja
+ * en la vista; ausente = este fotograma no trae la observación.
  */
+
+/** Reacción aplicada. No se infiere de una fórmula ni de comparar dos fotos. */
 export interface ReaccionObservada {
   /** Paso del mundo en que se aplicó. */
   tick: number;
@@ -10,6 +12,7 @@ export interface ReaccionObservada {
   /** Sustancia de entrada. `b === 0` es unaria. */
   a: number;
   b: number;
+  /** Nivel de temperatura al aplicar. */
   nivel: number;
   /** Lote en el que corrió. Alcance: ese lote, no la casa ni el mundo entero. */
   lote: number;
@@ -20,5 +23,6 @@ export interface ReaccionObservada {
   celda?: number;
   /** Rol del lote al aplicar; el aire se representa con alcance de página, no de una tesela. */
   rol?: number;
+  /** Alcance espacial de la observación. */
   alcance?: 'lote' | 'pagina';
 }

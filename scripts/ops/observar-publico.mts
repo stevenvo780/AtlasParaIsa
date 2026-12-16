@@ -1,3 +1,8 @@
+/**
+ * Lee en solo lectura el slot 0 de un `world.sqlite` y resume población, muertes, conflictos y cooperación.
+ * CLI: `npx tsx scripts/ops/observar-publico.mts --base <world.sqlite> [--gemelo <dir>] [--salida informe.json]`.
+ * Con `--gemelo` coteja el último día completo (`dia-NNN.json`); el JSON va a `--salida` o a stdout, sin migrar ni guardar.
+ */
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';

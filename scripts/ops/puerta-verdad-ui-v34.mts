@@ -1,3 +1,8 @@
+/**
+ * Puerta V34: levanta un servidor temporal y, con Playwright, contrasta el DOM de la UI contra el oráculo de APIs.
+ * CLI: `npx tsx scripts/ops/puerta-verdad-ui-v34.mts [--puerto <1..65535>] [--lote-minimo <N>] [--salida <JSON>]`.
+ * Recorre 1440×900 y 390×844, Historia y borde vivo; el informe va a `--salida` o a stdout y el proceso sale en 1 si no pasa.
+ */
 import { chromium, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';

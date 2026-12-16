@@ -1,3 +1,8 @@
+/**
+ * Levanta `dist/server/server/main.js` en 127.0.0.1 con `CARTA_DATA_DIR` temporal, contraseña al azar y GPU 0.
+ * `conServidorTemporal({ puerto?, loteMinimo }, fn)` espera `/health`, pasa `{ url, password, signal }` y al salir mata el proceso y borra los datos.
+ * No tiene CLI: lo importa `puerta-verdad-ui-v34.mts`.
+ */
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';

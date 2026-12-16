@@ -1,3 +1,8 @@
+/**
+ * Resume en solo lectura el slot 0 de un `world.sqlite` maduro: demografía, obras, fauna, territorio, técnica y ecología.
+ * CLI: `npx tsx scripts/ops/resumen-mundo-maduro.mts --base <world.sqlite> [--salida out.json]`.
+ * Abre SQLite con `query_only`, sin migrar ni guardar; el JSON va a `--salida` o a stdout.
+ */
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';

@@ -130,7 +130,7 @@ interface MirrorProjection {
   stats?: WorldView['stats'];
   tecnicaMundo?: WorldView['tecnicaMundo'] | null;
 }
-export function projectMirrorWorld(world: World, viewport?: Viewport, context: WorldContext = worldContext(world)): WorldView {
+export function projectMirrorWorld(world: World, _viewport?: Viewport, context: WorldContext = worldContext(world)): WorldView {
   return projectMirror(world, context, {});
 }
 function projectMirror(world: World, context: WorldContext, options: MirrorProjection): WorldView {
@@ -624,7 +624,7 @@ export class GrabadorCinta {
         else llamada?.resolve({ frames: mensaje.frames, latestTick: mensaje.latestTick });
       });
       return { descriptor, recuperada: this.enError };
-    } catch (error) { this.fallar(error); }
+    } catch (error) { this.fallar(error); return undefined; }
   }
 
   abrir(apertura: Apertura, hitosPrevios: readonly Hito[], serieInicial?: SeriePunto): void {

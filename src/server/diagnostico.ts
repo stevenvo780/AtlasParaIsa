@@ -92,6 +92,7 @@ function incidenciaGrabada(linea: string): (Incidencias & { id: string }) | unde
   } catch {
     // Un corte de proceso puede dejar un registro incompleto. Los demás siguen siendo legibles.
   }
+  return undefined;
 }
 
 /** Acota también las muestras que aporte un carril; NaN/Infinity deben sobrevivir al JSON. */

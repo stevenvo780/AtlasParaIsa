@@ -1589,6 +1589,7 @@ function createServerApp(options: Omit<AppOptions, 'store'> & { store?: Store; g
       const barrera: Promise<void> = vuelo.fin.then(() => {
         pasoEnCurso = undefined;
         if (!stopped && !failed) return stepOnce();
+        return undefined;
       });
       pasoEnCurso = barrera;
       return barrera;

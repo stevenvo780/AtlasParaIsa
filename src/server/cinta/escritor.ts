@@ -85,9 +85,9 @@ export class EscritorCinta {
   // el espejo de L0, lo último grabado en L1 y L2, y lo tocado desde el último fotograma de L0, L1 y L2.
   private readonly espejo = new EspejoTeselas();
   // Inspección de las pruebas de V23 (B1), que miran el espejo por su texto `"x,y"`: solo lectura.
-  private get teselas() { return this.espejo.inspeccion(0); }
-  private get grabadas() { return [this.espejo.inspeccion(1), this.espejo.inspeccion(2)]; }
-  private get sucias() { return [0, 1, 2].map(n => this.espejo.inspeccion(n as 0 | 1 | 2, true)); }
+  get teselas() { return this.espejo.inspeccion(0); }
+  get grabadas() { return [this.espejo.inspeccion(1), this.espejo.inspeccion(2)]; }
+  get sucias() { return [0, 1, 2].map(n => this.espejo.inspeccion(n as 0 | 1 | 2, true)); }
   /** Bajas pendientes por nivel, con el texto `"x,y"` que llegó en el corte (es lo que viaja en `removedTiles`). */
   private readonly retiradas = [new Set<string>(), new Set<string>(), new Set<string>()];
   private readonly notables = new Set<string>();

@@ -2,6 +2,14 @@
 
 Base leída: `v24-base`. Cifras de hoy: 1,6 GB de `world.tape.sqlite` para 20.000 fotogramas (≈ 80 KB por fotograma, keyframes incluidos), `TICKS_PER_DAY` = 2.400, Node v22.23.3 (trae `zlib` con zstd).
 
+**Nota V36 (2026-12-16).** Lo de abajo es la propuesta. En este árbol el contrato está en `src/shared/cinta.ts`: `CINTA.topeBytes` = `50e9` (línea 20), `pasos` `[4, 32, 300, 2400, 24000]`, `cuotas` `[0.48, 0.24, 0.12, 0.08, 0.06]`, `fpsNormal` 6, `maxFotogramas` 120 y `seriePaso` 200. El tick es global: `Corte` lleva `epoca` y `serie`, sin relojes por región. `CintaMeta.version` sigue en 3 y añade `estado`, `paginasDormidas`, `formatoColumnar`, `bloqueL0` y `cuantizada`. `TICKS_PER_DAY` = 2400 está en `src/world/mundo/tipos.ts`.
+
+El bloque que escribe `src/server/cinta/formato.ts` es **CNT2** (cabecera de 33 bytes, CRC32 del índice, sectores de 64 teselas, partes crudas o Zstd nivel 1). El catálogo es `cinta.idx.sqlite` versión 4 (`VERSION_CATALOGO` en `catalogo.ts`); los segmentos son `n{nivel}/seg-NNNNNN.cnt` con `MAX_SEGMENTO` = 64 MiB. `shared/tape.ts` sigue como contrato HTTP de `/api/tape/*`; `shared/tape-delta.ts` lo aplican el lector y el cliente. El lector (`lector.ts`, hilos en `lector-worker.ts`) tiene LRU de índices (`CACHE_BYTES` = 256 MiB), caché de partes L0 (16 MiB, 256 entradas) y caché de páginas dormidas (32 MiB). La respuesta HTTP puede ir en gzip (nivel 3 en `lector-worker.ts`); el cuerpo del bloque no.
+
+`EscritorCinta` llama a `podar` (`poda.ts`) antes de cada append y de los flujos. `RESERVA_DISCO` = 4 GiB. El margen del escritor es el 2 % del tope, entre 64 KiB y 16 MiB. L0 cierra cada `FOTOGRAMAS_BLOQUE_L0` = 2 fotogramas (tope 32); el hilo usa `CARTA_CINTA_BLOQUE_L0` (defecto `BLOQUE_L0_HILO` = 16) y cuantiza salvo `CARTA_CINTA_CUANTIZAR=0`. `cintaDeMundo` admite `CARTA_CINTA_DIR` absoluto y fuera del directorio del mundo. El cuerpo del bloque cabe en RAM hasta 16 MiB y luego derrama a un temporal anónimo (`bloque-temporal.ts`). En `src/server/cinta/` no hay `tramos.ts` ni `almacen.ts`.
+
+`sembrarDormidas` (`escritor.ts` y `CatalogoCinta.sembrarDormidas`) comprime cada página con Zstd (`cuerpoDormida`) y no llama a `podar`: el tope y la reserva cubren la escritura ordinaria, no esa siembra. La caché de tramos del guardado del mundo es `SnapshotMatterParts` en `src/server/snapshot-matter-parts.ts` (manifiesto VMPT, SHA-256 del tramo crudo, retención 64 MiB). `recargar` en `src/server/app.ts` abre una época nueva y bifurca lo ya grabado. `scripts/respaldo-cinta.sh` está. `src/server/tape-store.ts` no está; `src/server/tape-worker.ts` sí.
+
 ## 1. Idea central
 
 1. La cinta deja de ser un anillo de fotogramas por tick y pasa a **grabación multirresolución** (estilo RRD). El hilo escritor, que ya tiene el estado en memoria, emite a la vez 5 niveles con paso fijo: L0 ≈ 4 ticks, L1 ≈ 32, L2 ≈ 300 (1/8 de día), L3 = 1 día, L4 = 10 días.
@@ -29,6 +37,8 @@ KF  (zstd/gzip: vista completa del primer fotograma + teselas registradas)
 ```
 
 El formato de delta del cliente no cambia; así se reutilizan `applyClientTapeDelta` y `clientDelta`.
+
+En V36 ese boceto `CNT1` no es el fichero: `formato.ts` escribe `CNT2` con Zstd y sectores de 64 (la etapa E7 de partir el keyframe ya está en el códec).
 
 **Reducciones por nivel** (función pura `reducir(nivel, estado)`):
 

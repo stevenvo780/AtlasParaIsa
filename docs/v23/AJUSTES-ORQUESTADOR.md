@@ -2,6 +2,8 @@
 
 Mandan sobre `PLAN-V23.md`, `ARQ-motor.md`, `ARQ-materia.md` y las demás piezas cuando se contradigan. Fecha: 2026-11-24.
 
+**Nota V36 (2026-12-16).** Estas decisiones siguen siendo el ajuste de aquel día. `validacion-leyes.md` y `spike-motor-INFORME.md` siguen al lado. `mundo/crear.ts`, `world/digesto.ts` y `server/app.ts` siguen en `src/`. `archivo/v23-orquesta/portatil.sh` y `archivo/v23-orquesta/consumo.py` no están en este worktree. El canal Python de la GPU sigue en `src/world/gpu/canal.ts` por `/dev/shm`. La percepción nativa elige tarjeta con `CARTA_GPU_DISPOSITIVO` en `indiceGpuConfigurado` (`src/world/gpu-nativo/dispositivo.ts`): vacío es 0; un valor que no es un entero de 0 a 63 degrada a CPU, igual que una GPU ausente o con menos de 512 MiB libres. `ligarPercepcionV32` solo crea sesión con más de un hilo y `params.motor.percepcionV32`. El canal Python no lee esa variable: recibe `--device`. El trueque comida↔material está en `src/world/actuar/trueque.ts`. No hay `src/world/sim.ts`; el paso es `src/world/mundo/paso.ts`.
+
 ## 1. Determinismo: mundo irrepetible, pruebas estables
 Steven decidió un mundo no determinista y dejó al orquestador retroceder lo que viera mal. Queda así:
 - El mundo público es irrepetible: paralelo libre, sin paridad entre hilos ni entre CPU y GPU, sin digestos dorados con valores fijos, sembrado con entropía real al crearse.
@@ -10,7 +12,7 @@ Steven decidió un mundo no determinista y dejó al orquestador retroceder lo qu
 - La constitución enmendada debe decirlo así (no «se elimina todo determinismo»).
 
 ## 2. Lo que midió Codex en la torre (`spike-motor-INFORME.md`)
-- El canal con la GPU va por memoria compartida (`/dev/shm`), no por tuberías: con tubería, 1 M de agentes cuesta 1,3 s aunque el kernel tarde 6 ms.
+- El canal con la GPU va por memoria compartida (`/dev/shm`), no por tuberías: con tubería, 1 M de agentes cuesta 1,3 s aunque el kernel tarde 6 ms. En V36 ese canal es `src/world/gpu/canal.ts`. La percepción de personas y fauna abre la tarjeta con `CARTA_GPU_DISPOSITIVO` (`src/world/gpu-nativo/dispositivo.ts`), no con un reparto a medias.
 - La RTX 2060 es unas 16 veces más lenta que la 5070 Ti: el reparto es por rendimiento medido, nunca a medias.
 - Relojes locales por región: descartados (no ganaron nada). Tick global.
 - Personas es solo la mitad del paso; fauna y ecología pesan igual: se reparte todo por regiones.
@@ -37,7 +39,7 @@ Cada carril borra lo que sustituye. Cada entrega pasa una revisión de un modelo
 
 ## 7. Reparto del cómputo entre la torre y el portátil (24-nov)
 - La torre (32 hilos, GPU) estaba al triple de su capacidad mientras el portátil (`ssh fedora`: 20 hilos, sin GPU, ≈ 9 GB de memoria libres) estaba parado. Desde ahora, lo que es solo CPU y dura más de unos minutos va al portátil: los paneles de las puertas, la suite completa de cada puerta (allí no sufre los fallos de tiempos que provoca la carga de la torre) y los barridos de calibración de Q, W y B. En la torre quedan los agentes, lo que usa GPU y lo corto.
-- Herramienta: `archivo/v23-orquesta/portatil.sh` (sube el HEAD de un worktree, lanza en tmux, trae resultados, limpia). Límite: 8 corridas del panel a la vez (cada una llega a ≈ 1 GB). Todo vive en `~/atlas-computo` del portátil y se borra al cerrar cada ola.
+- Herramienta de aquel reparto: `archivo/v23-orquesta/portatil.sh` (sube el HEAD de un worktree, lanza en tmux, trae resultados, limpia). En este worktree ese script no está. Límite de entonces: 8 corridas del panel a la vez (cada una llega a ≈ 1 GB). Todo vivía en `~/atlas-computo` del portátil y se borraba al cerrar cada ola.
 - Mientras el motor base siga siendo determinista con una semilla, las réplicas de una misma semilla son idénticas: los paneles usan semillas distintas con una réplica cada una (12 × 1), no 4 × 3. Las réplicas vuelven a tener sentido con el motor libre de la ola 1.
 - No se lanza nada solo por ocupar el equipo: cada corrida responde a una puerta o a una decisión.
 
@@ -102,4 +104,4 @@ Muse y Gemini están agotados; quedan Claude y GPT. Medido en los transcritos de
 - **Agentes cortos y de contexto pequeño:** el encargo da punteros exactos (nunca «lee entero»), las salidas de pruebas se resumen, las esperas son una sola orden que bloquea (nunca sondeos) y un trabajo largo se parte en agentes sucesivos con un fichero de relevo.
 - **Un autor y una verificación pequeña que ejecuta** (§10); sin rondas de cierre.
 - **El orquestador** procesa las entregas por tandas, con una sola orden por entrega, y pasa a una sesión nueva cuando su contexto supera los 150 mil tokens.
-- El gasto se mide con `archivo/v23-orquesta/consumo.py` (por workflow, por modelo y del hilo principal).
+- El gasto se medía con `archivo/v23-orquesta/consumo.py` (por workflow, por modelo y del hilo principal). Ese script no está en este worktree.

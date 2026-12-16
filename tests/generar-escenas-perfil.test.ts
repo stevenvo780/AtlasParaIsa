@@ -1,3 +1,7 @@
+/**
+ * Escenas naturales de perfil: umbrales y semilla estrictos, lectura SQLite de
+ * solo lectura, y primer guardado idéntico al bucle sin instrumentos.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

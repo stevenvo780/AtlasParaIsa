@@ -1,3 +1,7 @@
+/**
+ * Forrajeo y nacimiento: la biomasa entra al inventario tras el trabajo, sin
+ * saciar el hambre, y una pareja local la prepara antes de un nacimiento costoso.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, tileAt, projectWorld, assertWorld, cloneWorld } from '../src/world/index.js';

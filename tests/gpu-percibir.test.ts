@@ -1,3 +1,7 @@
+/**
+ * Percepción GPU (M3): el canal compartido, el reparto entre tarjetas y una
+ * recepción dañada conservan el tick; CUDA real coincide por estadística con la CPU.
+ */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';

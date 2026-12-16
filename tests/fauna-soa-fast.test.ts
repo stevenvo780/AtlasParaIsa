@@ -1,3 +1,7 @@
+/**
+ * Lector residente SOA de teselas: campos y códigos exactos, certificado de
+ * topología, y paridad de `stepAnimals` con el mundo de objetos planos.
+ */
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';

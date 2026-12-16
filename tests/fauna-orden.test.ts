@@ -1,3 +1,7 @@
+/**
+ * Orden de la fauna en `stepAnimals`: clonar el mundo en cada paso o desordenar
+ * el arreglo entre pasos deja el mismo estado y los mismos eventos.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Tile } from '../src/shared/types.js';
@@ -77,8 +81,8 @@ test('con crías y el mundo clonado en cada paso, desordenar la fauna entre paso
     for (let n = 0; n < pasos; n++) {
       if (clonarCadaPaso) w = clonar(w);
       const xs = w.animals, a = r(xs.length - 1), largo = 2 + r(6);
-      if (r(3) === 0) [xs[a], xs[a + 1]] = [xs[a + 1]!, xs[a]!];              // vecinos intercambiados
-      else if (r(2) === 0) xs.splice(a, largo, ...xs.slice(a, a + largo).reverse()); // tramo invertido
+      if (r(3) === 0) [xs[a], xs[a + 1]] = [xs[a + 1]!, xs[a]!];
+      else if (r(2) === 0) xs.splice(a, largo, ...xs.slice(a, a + largo).reverse());
       if (!clonarCadaPaso) xs.sort(canonicalId);
       w.tick++; stepAnimals(w, e => eventos.push(e));
     }

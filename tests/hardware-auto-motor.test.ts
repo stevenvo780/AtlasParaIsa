@@ -1,3 +1,7 @@
+/**
+ * Motor según el anfitrión: hilos y GPU salen del hardware detectado, sin
+ * reserva de CPU, y un override de despliegue sigue mandando encima.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { availableParallelism, totalmem } from 'node:os';

@@ -1,3 +1,7 @@
+/**
+ * Expresión de los fundadores: los vecinos expresan sus alelos heredados y la
+ * varianza genética no reescribe la caracterización autorada de S e I.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld } from '../src/world/index.js';

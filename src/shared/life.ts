@@ -25,6 +25,7 @@ export interface AnimalView {
   id: string; species: AnimalSpecies; x: number; y: number; action: AnimalAction; reason: string;
   hunger: number; thirst: number; energy: number; fatigue: number; health: number;
   generation: number; parents: string[]; genes: AnimalGenes; age: number;
+  /** Reserva reproductiva acumulada para concebir. */
   reproReserve?: number;
   /** Morfología heredable; ausente en instantáneas anteriores a esa ley. */
   morphology?: AnimalMorphology;
@@ -49,9 +50,11 @@ export interface BlueprintView {
 export interface StructureView {
   id: string; x: number; y: number; blueprintId: string; name: string; components: StructureComponent[];
   condition: number; water: number; food: number; uses: number; builtAt: number; builderId: string | null;
+  /** Huella rectangular 1×1 o 2×2; `cells` describe el poliominó real. */
   footprint?: { width: 1 | 2; height: 1 | 2 };
   /** Celdas de tierra contiguas en el chunk ancla (poliominó de hasta 6 celdas: L, T, 3×1, 2×2, 3×2). */
   cells?: Array<{ x: number; y: number }>;
+  /** Madera y piedra almacenadas (vista escalar, distinta de `storedCompounds`). */
   storedWood?: number;
   storedStone?: number;
   /** Lotes de compuestos conservados en este almacén o taller. */
@@ -60,9 +63,11 @@ export interface StructureView {
   materialProfile?: import('./chemistry.js').StructureMaterialProfile;
   /** Sinergias locales vivas entre estructuras (muros, secado del hogar, riego, taller). */
   synergy?: import('./chemistry.js').StructureSynergyView;
+  /** Obra en curso: materiales exigidos y depositados, trabajo y expansión opcional. */
   site?: { requiredWood: number; requiredStone: number; depositedWood: number; depositedStone: number; requiredWork: number; completedWork: number;
     /** El edificio viejo sigue en servicio; este delta pagado reserva la huella destino. */
     expansion?: { blueprintId: string; components: StructureComponent[]; footprint?: { width: 1 | 2; height: 1 | 2 }; cells?: Array<{ x: number; y: number }> } };
+  /** Pérdidas de agua y comida de esta estructura en la ventana. */
   losses?: { water: number; food: number };
   /** Piezas de obra de esta estructura, como lotes con forma (`v23.obra`). Ausente sin la ley. */
   piezas?: import('./vistas-v23.js').LoteVisible[];
@@ -70,6 +75,7 @@ export interface StructureView {
   faseObra?: { terminada: boolean; pendientes: Array<{ x: number; y: number }>; enRuinas?: true; reparando?: { x: number; y: number };
     /** Cobertura portante y abrigo efectivo, ambos en [0,1]. Ausentes si el fotograma no los guardó. */
     cobertura?: number; cobijo?: number };
+  /** Bienes fijos instalados: salen del libro portable y conservan composición. */
   installed?: Array<{ id: string; recipeId: string | null; mass: number; containment: number; insulation: number;
     cohesion: number; binding: number; condition: number;
     /** Los bienes fijos salen del libro portable por su egreso de patrimonio.

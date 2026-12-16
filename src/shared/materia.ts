@@ -73,7 +73,9 @@ export interface SustanciaVista {
  * La fijan L (romper con patrón), T1 y T2; la proyección la manda empaquetada con `codigoForma`. */
 export interface Forma { largo: number; ancho: number; grueso: number; hueco: number; filo: number }
 
+/** Niveles por campo del código de forma (6 bits: 0–63). */
 const NIVELES_CAMPO = 64;
+/** Longitud (m) del nivel 1; el 0 es nulo. Escala log de razón 2^(1/3). */
 const LONGITUD_MINIMA = 0.001;
 
 /** Forma en un u32 de 30 bits (6 por campo): longitudes en escala log de razón 2^(1/3) desde 1 mm (0 = nula), hueco y filo lineales. */

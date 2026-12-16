@@ -14,6 +14,7 @@ export interface OrganizationProcess {
   outputs: OrganizationQuantity[];
   /** Todos los catalizadores listados se exigen juntos (conjunto, no alternativas). */
   catalysts: string[];
+  /** Linaje de recetas progenitoras. */
   parents: string[];
 }
 
@@ -68,7 +69,9 @@ export interface OrganizationResourceBalance extends OrganizationResource {
   turnover: number | null;
   netFlow: number;
   residual: number | null;
+  /** Cierra, queda sin stock de borde, o no cuadra con la observación. */
   balance: 'verified' | 'unverified' | 'inconsistent';
+  /** El recurso se agota en esta ventana (consumo sin reposición suficiente). */
   depleting: boolean;
 }
 
@@ -91,7 +94,9 @@ export interface OrganizationProcessAnalysis {
   constructibleFromFood: boolean;
   viableNow: boolean;
   maintained: boolean;
+  /** Impedimentos de constructibilidad o mantenimiento. */
   blockers: string[];
+  /** Profundidad del linaje hasta comida; nulo si el linaje no cierra. */
   ancestorDepth: number | null;
 }
 
@@ -100,6 +105,7 @@ export interface OrganizationAnalysis {
   window: OrganizationObservation['window'];
   /** El alcance es el modelo de procesos y materia suministrado. Ningún campo certifica vida. */
   boundary: 'not-modeled';
+  /** Siempre false: el análisis no certifica autopoiesis. */
   autopoiesisEstablished: false;
   foodClosure: string[];
   maximalRaf: string[];
@@ -113,6 +119,7 @@ export interface OrganizationAnalysis {
   observedComponents: string[][];
   /** Ciclos con reposición verificada de recursos, solo en esta ventana finita. */
   maintainedComponents: string[][];
+  /** Recibos aceptados o rechazados y fallos de balance de la ventana. */
   evidence: {
     executed: number;
     successful: number;
@@ -121,6 +128,7 @@ export interface OrganizationAnalysis {
     balanced: boolean;
     failures: string[];
   };
+  /** Recursos que hay que reponer y huecos de catalizador. */
   maintenance: {
     requiredResources: string[];
     depletedResources: string[];
@@ -129,9 +137,11 @@ export interface OrganizationAnalysis {
     catalystReplacementCoverage: number | null;
     catalystsWithCompleteTurnover: string[];
   };
+  /** Procesos, actores y profundidad de linaje activos en la ventana. */
   diversity: { activeProcesses: number; effectiveProcesses: number; activeActors: number; maxAncestorDepth: number; unresolvedLineage: string[] };
   /** Evidencia de práctica de división del trabajo; este módulo no asigna oficio ni grupo. */
   actorActivity: { actorId: string; processId: string; executions: number }[];
+  /** Oficio dominante por actor, medido solo por ejecuciones observadas. */
   actorRoles: { actorId: string; executions: number; dominantProcessId: string; dominantShare: number; effectiveProcesses: number }[];
 }
 

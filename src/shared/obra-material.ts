@@ -11,7 +11,8 @@ export const MASA_PORTANTE_KG_M2 = 8;
 /** Fracción de área portante a partir de la cual hay cobijo. */
 export const COBERTURA_COBIJO = 0.5;
 
-/** Límite geométrico. La ley comprueba aparte que la materia pueda soportar carga. */
+/** Área portante (m²): min(largo×ancho, masa / MASA_PORTANTE) si grueso > 0; si no, 0.
+ * Límite geométrico. La ley comprueba aparte que la materia pueda soportar carga. */
 export function areaPortantePorForma(forma: Pick<Forma, 'largo' | 'ancho' | 'grueso'>, masa: number): number {
   return forma.grueso > 0 ? Math.min(forma.largo * forma.ancho, masa / MASA_PORTANTE_KG_M2) : 0;
 }

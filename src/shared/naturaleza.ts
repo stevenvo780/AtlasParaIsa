@@ -24,9 +24,12 @@ import { DEMOGRAPHY_TICKS_PER_DAY } from './demography.js';
 
 /** Los 8 elementos (sale S). Su orden es el índice de todo vector por elemento (`Libro`, `Sustancia.atomos`). */
 export const ELEMENTOS = ['H', 'C', 'N', 'O', 'P', 'Si', 'Ca', 'Fe'] as const;
+/** Símbolo de uno de los 8 elementos. */
 export type Elemento = (typeof ELEMENTOS)[number];
+/** Número de elementos; longitud de todo vector por elemento. */
 export const NE = ELEMENTOS.length;
 
+/** Constantes físicas de un elemento de `TABLA`, en el orden de `ELEMENTOS`. */
 export interface ConstantesElemento {
   /** Enlaces que forma: una sola valencia por elemento. */
   valencia: number;

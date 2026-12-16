@@ -475,6 +475,60 @@ describe('ciclos de importación', () => {
     });
   });
 
+  it('typeof import() en valor cierra ciclo y --estricto sale 1', () => {
+    conFixture({
+      'src/world/a.ts': [
+        "import { kind } from './b.js';",
+        'export const a = kind;',
+        'export const caja = { k: typeof import(\'./b.js\') };',
+        '',
+      ].join('\n'),
+      'src/world/b.ts': [
+        "export const kind = typeof import('./a.js');",
+        "const llamado = typeof import('./a.js').then;",
+        'void llamado;',
+        '',
+      ].join('\n'),
+    }, (dir) => {
+      const informe = auditarCalidad(dir);
+      assert.ok(informe.ciclos.valor.length > 0);
+      assert.equal(informe.exportsMuertos.items.length, 0);
+      const estricto = correr(['--raiz', dir, '--estricto']);
+      assert.equal(estricto.codigo, 1);
+      assert.equal(auditarCalidad(dir, { estricto: true }).ok, false);
+    });
+  });
+
+  it('typeof import() en alias y en anotación es tipo y no rompe --estricto', () => {
+    conFixture({
+      'src/world/a.ts': [
+        "import { b } from './b.js';",
+        'export const a = b;',
+        'export interface Tipo { n: number }',
+        '',
+      ].join('\n'),
+      'src/world/b.ts': [
+        'export const b = 1;',
+        "type T = typeof import('./a.js');",
+        "const x: typeof import('./a.js') = undefined as typeof import('./a.js');",
+        "type U = T | typeof import('./a.js');",
+        "type K = keyof typeof import('./a.js');",
+        "type G = Map<typeof import('./a.js'), number>;",
+        "type ConProp = typeof import('./a.js').Tipo;",
+        'void x;',
+        '',
+      ].join('\n'),
+    }, (dir) => {
+      const informe = auditarCalidad(dir);
+      assert.equal(informe.ciclos.valor.length, 0);
+      assert.ok(informe.ciclos.tipo.length > 0);
+      assert.equal(informe.exportsMuertos.items.length, 0);
+      const estricto = correr(['--raiz', dir, '--estricto']);
+      assert.equal(estricto.codigo, 0);
+      assert.equal(auditarCalidad(dir, { estricto: true }).ok, true);
+    });
+  });
+
   it('import().then() es arista de valor', () => {
     conFixture({
       'src/world/a.ts': "import { b } from './b.js';\nexport const a = b;\n",
@@ -520,6 +574,51 @@ describe('exportaciones muertas', () => {
       const deA = informe.exportsMuertos.items.filter((e) => e.archivo === 'src/world/a.ts').map((e) => e.nombre);
       assert.deepEqual(deA, ['x']);
       assert.equal(informe.exportsMuertos.items.some((e) => e.nombre === 'y'), false);
+    });
+  });
+
+  it('class y enum locales sombrean el import y el export queda muerto', () => {
+    conFixture({
+      'src/world/a.ts': [
+        'export class Foo {}',
+        'export enum Bar { A = 1 }',
+        'export class Sigue {}',
+        'export abstract class Abstracta {}',
+        'export const enum Constante { C = 1 }',
+        '',
+      ].join('\n'),
+      'src/world/b.ts': [
+        "import { Foo, Bar, Sigue, Abstracta, Constante } from './a.js';",
+        'export function ambito(): void {',
+        '  class Foo {}',
+        '  enum Bar { A = 1 }',
+        '  class Sigue {}',
+        '  const uno = new Foo();',
+        '  const dos = Bar.A;',
+        '  const tres = new Sigue();',
+        '  void uno;',
+        '  void dos;',
+        '  void tres;',
+        '}',
+        'export function modificadores(): void {',
+        '  abstract class Abstracta {}',
+        '  const enum Constante { B = 1 }',
+        '  const cuatro = new Abstracta();',
+        '  const cinco = Constante.B;',
+        '  void cuatro;',
+        '  void cinco;',
+        '}',
+        'const caja = { class: 1, enum: 1 };',
+        'void caja.class;',
+        'void caja.enum;',
+        'void new Sigue();',
+        '',
+      ].join('\n'),
+    }, (dir) => {
+      const informe = auditarCalidad(dir);
+      const deA = informe.exportsMuertos.items.filter((e) => e.archivo === 'src/world/a.ts').map((e) => e.nombre);
+      assert.deepEqual(deA, ['Foo', 'Bar', 'Abstracta', 'Constante']);
+      assert.equal(informe.exportsMuertos.items.some((e) => e.nombre === 'Sigue'), false);
     });
   });
 });
@@ -713,6 +812,26 @@ describe('opciones CLI', () => {
         } finally {
           chmodSync(scripts, 0o700);
         }
+      }
+    });
+  });
+
+  it('--json informa EACCES de un .ts por stdout, sin stack y con salida 1', () => {
+    conFixture({ 'src/shared/a.ts': 'export const a = 1;\n' }, (dir) => {
+      if (process.getuid?.() === 0) return;
+      const secreto = join(dir, 'src', 'shared', 'oculto.ts');
+      writeFileSync(secreto, 'export const oculto = 1;\n');
+      chmodSync(secreto, 0o000);
+      try {
+        const ilegible = correr(['--json', '--raiz', dir]);
+        assert.equal(ilegible.codigo, 1);
+        assert.equal(ilegible.stderr, '');
+        const cuerpo = JSON.parse(ilegible.stdout) as { ok: boolean; error: string };
+        assert.equal(cuerpo.ok, false);
+        assert.match(cuerpo.error, /No se pudo leer|EACCES/);
+        assert.equal(cuerpo.error.includes('\n'), false);
+      } finally {
+        chmodSync(secreto, 0o600);
       }
     });
   });

@@ -121,8 +121,8 @@ export interface OpcionesAuditar {
 }
 
 /**
- * La raíz pedida no existe, no es un directorio, no contiene `src/` como directorio
- * o un directorio del árbol no se puede leer.
+ * La raíz pedida no existe, no es un directorio, no contiene `src/` como directorio,
+ * o un directorio o un archivo fuente del árbol no se puede leer.
  * El CLI la traduce a un mensaje en stderr (o a JSON si se pasó `--json`) y sale con 1.
  */
 export class RaizInvalidaError extends Error {
@@ -1763,25 +1763,47 @@ function colonEsAnotacion(toks: readonly Tok[], colon: number): boolean {
   return !enObjetoValor(toks, colon);
 }
 
+function operadorDeTipo(kind: SyntaxKind | undefined): boolean {
+  return kind === SyntaxKind.AsKeyword
+    || kind === SyntaxKind.SatisfiesKeyword
+    || kind === SyntaxKind.ImplementsKeyword
+    || kind === SyntaxKind.ExtendsKeyword
+    || kind === SyntaxKind.KeyOfKeyword
+    || kind === SyntaxKind.InferKeyword
+    || kind === SyntaxKind.ReadonlyKeyword
+    || kind === SyntaxKind.UniqueKeyword;
+}
+
+/**
+ * `typeof import('…')` solo es tipo si el `typeof` está en posición de tipo
+ * (`type T =`, anotación, genérico, `as`, `keyof`, unión). En valor
+ * (`const k = typeof import(…)`, `{ k: typeof import(…) }`, `.then`) el
+ * `import()` se ejecuta. `i` sigue siendo el `import`: `i + 4` es el token
+ * que sigue a `import('…')`, también cuando `typeof` ocupa `i - 1`.
+ */
+function typeofImportEnTipo(toks: readonly Tok[], i: number): boolean {
+  const ante = toks[i - 2]?.kind;
+  if (operadorDeTipo(ante)) return true;
+  if (accesoEsLlamada(toks, i + 3)) return false;
+  if (ante === SyntaxKind.EqualsToken && igualDeAliasDeTipo(toks, i - 2)) return true;
+  if (ante === SyntaxKind.ColonToken && colonEsAnotacion(toks, i - 2)) return true;
+  if ((ante === SyntaxKind.LessThanToken || ante === SyntaxKind.CommaToken) && importEnGenerico(toks, i)) return true;
+  if ((ante === SyntaxKind.BarToken || ante === SyntaxKind.AmpersandToken) && unionEnTipo(toks, i - 2)) return true;
+  if (ante === SyntaxKind.QuestionToken) return extendsAntesDePregunta(toks, i - 2);
+  return false;
+}
+
 /**
  * `import('…')` en posición de tipo no carga el módulo.
- * `typeof import`, `import().Tipo`, `as` / `satisfies` / `extends` / `implements`,
+ * `import().Tipo`, `as` / `satisfies` / `extends` / `implements`,
  * anotaciones, alias `type X =` y genéricos. Una llamada (`.then(`) o un `await` es valor.
+ * `typeof import` depende del contexto: en valor ejecuta el módulo.
  */
 function importEnTipo(toks: readonly Tok[], i: number): boolean {
   const prev = toks[i - 1]?.kind;
   if (prev === SyntaxKind.AwaitKeyword) return false;
-  if (prev === SyntaxKind.TypeOfKeyword) return true;
-  if (
-    prev === SyntaxKind.AsKeyword
-    || prev === SyntaxKind.SatisfiesKeyword
-    || prev === SyntaxKind.ImplementsKeyword
-    || prev === SyntaxKind.ExtendsKeyword
-    || prev === SyntaxKind.KeyOfKeyword
-    || prev === SyntaxKind.InferKeyword
-    || prev === SyntaxKind.ReadonlyKeyword
-    || prev === SyntaxKind.UniqueKeyword
-  ) return true;
+  if (prev === SyntaxKind.TypeOfKeyword) return typeofImportEnTipo(toks, i);
+  if (operadorDeTipo(prev)) return true;
   if (accesoEsLlamada(toks, i + 3)) return false;
   const cadena = leerCadena(toks, i + 3);
   if (Array.isArray(cadena) && cadena.length > 0 && toks[i + 4]?.kind === SyntaxKind.DotToken) return true;
@@ -2489,6 +2511,49 @@ function sombrasDeDeclaraciones(toks: readonly Tok[], bloques: readonly CuerpoFn
   }
 }
 
+function esBordeDeSentencia(tok: Tok | undefined): boolean {
+  if (!tok) return true;
+  if (tok.kind === SyntaxKind.ColonToken) return tok.bloque;
+  return tok.kind === SyntaxKind.SemicolonToken
+    || tok.kind === SyntaxKind.OpenBraceToken
+    || tok.kind === SyntaxKind.CloseBraceToken
+    || tok.kind === SyntaxKind.ElseKeyword;
+}
+
+function esModificadorDeClaseOEnum(kind: SyntaxKind | undefined): boolean {
+  return kind === SyntaxKind.ExportKeyword
+    || kind === SyntaxKind.DefaultKeyword
+    || kind === SyntaxKind.AbstractKeyword
+    || kind === SyntaxKind.DeclareKeyword
+    || kind === SyntaxKind.ConstKeyword;
+}
+
+/**
+ * Nombre de un `class` / `enum` de declaración (`abstract class`, `const enum`).
+ * Un acceso `.class` / `.enum` o una expresión `= class` no sombrean el bloque.
+ */
+function indiceNombreClaseOEnum(toks: readonly Tok[], i: number): number | undefined {
+  const k = toks[i]?.kind;
+  if (k !== SyntaxKind.ClassKeyword && k !== SyntaxKind.EnumKeyword) return undefined;
+  const previo = toks[i - 1]?.kind;
+  if (previo === SyntaxKind.DotToken || previo === SyntaxKind.QuestionDotToken) return undefined;
+  let p = i - 1;
+  while (esModificadorDeClaseOEnum(toks[p]?.kind)) p -= 1;
+  if (!esBordeDeSentencia(toks[p])) return undefined;
+  const nom = i + 1;
+  if (!toks[nom] || !esNombre(toks[nom].kind)) return undefined;
+  return nom;
+}
+
+function sombrasDeClasesYEnums(toks: readonly Tok[], bloques: readonly CuerpoFn[], locales: Set<string>, rangos: Map<string, RangoNombre[]>): void {
+  for (let i = 0; i < toks.length; i += 1) {
+    const nom = indiceNombreClaseOEnum(toks, i);
+    if (nom === undefined) continue;
+    const blq = rangoContenedor(bloques, i, toks.length);
+    anotarRango(locales, rangos, toks[nom]?.valor ?? '', blq.desde, blq.hasta);
+  }
+}
+
 function rangosDeSombra(toks: readonly Tok[], locales: Set<string>): Map<string, RangoNombre[]> {
   const bloques = cierresDeBloque(toks);
   const cierres = mapaCierres(bloques);
@@ -2499,6 +2564,7 @@ function rangosDeSombra(toks: readonly Tok[], locales: Set<string>): Map<string,
   sombrasDeMetodos(toks, cierres, locales, rangos, cuerposFn);
   sombrasDeCatch(toks, cierres, locales, rangos);
   sombrasDeDeclaraciones(toks, bloques, cierres, cuerposFn, locales, rangos);
+  sombrasDeClasesYEnums(toks, bloques, locales, rangos);
   return rangos;
 }
 
@@ -2841,8 +2907,7 @@ function analizarArchivo(rel: string, abs: string, raiz: string, esSrc: boolean)
   try {
     texto = readFileSync(abs, 'utf8');
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    throw new Error(`No se pudo leer ${rel}: ${msg}`);
+    throw new RaizInvalidaError(`No se pudo leer ${rel}: ${mensajeDe(error)}`);
   }
   const tok = tokenizar(texto);
   const ctx = analizarSintaxis(tok.toks, esSrc);

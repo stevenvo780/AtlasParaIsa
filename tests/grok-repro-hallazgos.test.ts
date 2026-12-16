@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -63,7 +63,7 @@ import { EscritorCinta } from '../src/server/cinta/escritor.js';
 import { prepararBloque } from '../src/server/cinta/formato.js';
 import { LectorCinta } from '../src/server/cinta/lector.js';
 import { fijadosEn } from '../src/server/cinta/marcadores.js';
-import { podar } from '../src/server/cinta/poda.js';
+import { podar, RESERVA_DISCO } from '../src/server/cinta/poda.js';
 import { Store } from '../src/server/store.js';
 
 function clonar(mundo: World): World {
@@ -639,6 +639,13 @@ test('P4-01 la siembra de páginas dormidas ignora el tope y deja la cinta sin p
   conTemporal('grok-p4-siembra-', raiz => {
     const directorio = join(raiz, 'cinta');
     const topeBytes = 900_000;
+    const disco = statfsSync(raiz);
+    const bytesLibres = disco.bavail * disco.bsize;
+    const minimo = RESERVA_DISCO + topeBytes * 2;
+    assert.ok(
+      bytesLibres >= minimo,
+      `P4-01: tmpdir tiene ${bytesLibres} bytes libres y hacen falta ${minimo} (RESERVA_DISCO + topeBytes * 2); si falta espacio, podar falla por el disco antes de probar el tope`,
+    );
     const escritor = new EscritorCinta({ directorio, topeBytes });
     const epoca = escritor.abrir({ instanciaId: 'repro-p4', epoca: 0, tMundo: 0, motivo: 'reinicio' });
     const grupos = Array.from({ length: 40 }, (_, cx) => {

@@ -1,3 +1,7 @@
+/**
+ * Percepción GPU entre dueños: ranuras, grupos CUDA, plazos de tránsito
+ * y descarte de respuestas incoherentes sin perder el tick ni la época.
+ */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, watch, writeFileSync } from 'node:fs';

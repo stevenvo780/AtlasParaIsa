@@ -1,3 +1,7 @@
+/**
+ * Foto transferible entre dueños: el puerto mueve los bloques completos, drena duplicados
+ * y entrega la foto antes de pedir otro corte por el mismo canal.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONTROL_ENLACE_BYTES, SERIE_CAMPOS, enlaceCinta, type CampoSerie } from '../src/shared/fotograma.js';

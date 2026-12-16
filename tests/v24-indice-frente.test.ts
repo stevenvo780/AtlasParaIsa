@@ -1,3 +1,7 @@
+/**
+ * Índice UID compartido del frente: se publica con el frente y sigue
+ * las bajas, las cesiones y el reúso de ranuras.
+ */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Clase, REF_NULA, genDe, slotDe } from '../src/world/motor/contratos.js';

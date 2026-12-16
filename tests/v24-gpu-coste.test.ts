@@ -1,3 +1,7 @@
+/**
+ * Coste de pared de la percepción GPU: la ruta residente cambia con la carga
+ * y una respuesta de otro despacho se recupera en CPU.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { PuentePercepcion } from '../src/world/gpu/puente.js';

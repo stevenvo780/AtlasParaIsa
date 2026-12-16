@@ -1,3 +1,7 @@
+/**
+ * F3 `huntForecast`: corta al hallar presa pagable, conserva cuidado, empates y legado,
+ * y la guarda V30.1 no caza el último animal de una celda con hambre leve.
+ */
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AnimalMorphology, AnimalSpecies } from '../src/shared/life.js';

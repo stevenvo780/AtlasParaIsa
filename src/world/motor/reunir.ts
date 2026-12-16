@@ -4,7 +4,7 @@
  * lleva el coordinador (crónica, historia, archivo). `reunir` arma, en una barrera, un `World` de arrays normales con
  * la parte de cada dueño, para `Instantanea`.
  *
- * Cómo se reparte lo que no es espacial (decisión de m4a):
+ * Cómo se reparte lo que no es espacial:
  *  - Contadores y acumulados (`totals`, las dinámicas, `technology`, `chemistry`…): cada dueño parte de la copia de la
  *    cabecera y suma lo suyo; al reunir, el valor es base + Σ (dueño − base), campo a campo (`fundir`).
  *  - Listas con identidad (`memories`, `blueprints`, `places`, `whispers`…): base más lo nuevo de cada dueño.
@@ -34,12 +34,15 @@ const CAMPOS_FUNDIDOS = [...UNIDAS, ...ADITIVOS] as const;
 const CAMPOS_BASE = [...CAMPOS_FUNDIDOS, 'blueprintCounter'] as const;
 const CAMPOS_PARTE = ['tick', 'tiles', 'people', 'animals', 'structures', 'chunks', ...ADITIVOS, 'blueprintCounter', ...UNIDAS, ...DEL_COORDINADOR] as const;
 type TecnologiaSinCheckpoint = Omit<World['technology'], 'checkpoint'>;
+/** Mundo parcial de un dueño en el corte, sin el checkpoint técnico de un solo heap. */
 export type ParteMundo = Pick<World, Exclude<typeof CAMPOS_PARTE[number], 'technology'>> & {
   technology: TecnologiaSinCheckpoint;
   vistasV23?: VistasV23Corte;
 };
+/** Valores de la cabecera al abrir la época: la base contra la que `fundir` mide lo que añadió cada dueño. */
 export type BaseReunion = Pick<World, typeof CAMPOS_BASE[number]>;
 
+/** Técnica sin `checkpoint`: ese punto describe las personas de un solo heap y no se funde. */
 export function sinCheckpointTecnologia(tech: World['technology'] | undefined): TecnologiaSinCheckpoint | undefined {
   if (!tech) return tech;
   const { checkpoint: _checkpoint, ...resto } = tech;

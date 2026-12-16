@@ -1,12 +1,9 @@
 /**
- * INTERFAZ PUENTE de los procesos técnicos sobre lotes (carril t1; ARQ-materia §3.5). El esqueleto lo fijó la
- * preparación de la oleada: t1 rellena los cuerpos y puede añadir exportaciones, pero no cambia estas firmas (las
- * consumen t2 y act).
- *
- * Un proceso es una lista de `Paso` que ocurre en el mundo, tick a tick, sobre un lote: romper talla, unir añade masa,
- * calentar lo deja junto a un fuego y mojar en agua. Nada se crea ni se destruye: lo que sale al romper queda como
- * montón en la celda, lo que se une viene de otro lote, el calor llega por conducción desde un fuego o el agua y los gases
- * que suelta el lote van al aire de su página. Las recetas (listas de pasos) se registran en `c.globales.registro`.
+ * Procesos técnicos sobre lotes. Un proceso es una lista de `Paso` que ocurre en el mundo, tick a tick, sobre un lote:
+ * romper talla, unir añade masa, calentar lo deja junto a un fuego y mojar en agua. Nada se crea ni se destruye: lo que
+ * sale al romper queda como montón en la celda, lo que se une viene de otro lote, el calor llega por conducción desde un
+ * fuego o el agua y los gases que suelta el lote van al aire de su página. Las recetas (listas de pasos) se registran en
+ * `c.globales.registro`.
  */
 import { FRACTURA } from '../../shared/naturaleza.js';
 import { codigoForma, formaDeCodigo, type Forma, type SustanciaId, type SustanciaVista } from '../../shared/materia.js';
@@ -26,7 +23,7 @@ import { tecnicaVisible } from '../../shared/tecnica-visible.js';
 import { rearmarMuestraReaccion } from './reaccion-observada.js';
 import { aprenderReceta, avanzarTecnicaDelMundo, decodificarEnsenanza, iniciarTecnica, mantenerTecnica } from '../technology.js';
 
-// ── Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí ─────────────────────
+// ── Constantes físicas: viven en shared/naturaleza.ts y se reexportan aquí ─────────────────────
 import { POTENCIA_TRABAJO, SEGUNDOS_TICK, TRABAJO_UNIR, G_FUEGO, G_AGUA, TAU_MOJAR, J_ENCENDER } from '../../shared/naturaleza.js';
 export { POTENCIA_TRABAJO, SEGUNDOS_TICK, TRABAJO_UNIR, G_FUEGO, G_AGUA, TAU_MOJAR, J_ENCENDER };
 
@@ -93,6 +90,7 @@ export function decodificarReceta(b: Uint8Array): Paso[] | null {
 
 /** Id de la receta en el registro del motor (insertar es idempotente: los mismos bytes dan el mismo id). */
 export const registrarReceta = (registro: Registro, pasos: readonly Paso[]): number => registro.insertar(codificarReceta(pasos));
+/** Lee la receta `id` del registro; null si no existe o los bytes no son una receta. */
 export function leerReceta(registro: Registro, id: number): Paso[] | null {
   const b = registro.leer(id);
   return b ? decodificarReceta(b) : null;
@@ -120,6 +118,7 @@ export function vectorFuncional(v: VistaLote): number[] {
   return out;
 }
 
+/** Perfil nombrado de un vector funcional, en el orden de `CLAVES_FUNCIONALES`. */
 export const perfilDeVector = (vector: readonly number[]): Record<string, number> =>
   Object.fromEntries(CLAVES_FUNCIONALES.map((k, i) => [k, vector[i] ?? 0]));
 
@@ -258,6 +257,7 @@ export function utilPortatil(c: CtxLeyMateria, p: Person, uso: UsoUtil): UtilPor
   return mejor;
 }
 
+/** Desgaste del útil: desprende masa al residuo de la celda según el trabajo y (1 − tenacidad). */
 export function desgastarUtil(c: CtxLeyMateria, p: Person, util: UtilPortatil, trabajoJ: number): void {
   const celda = celdaPropia(c, p.x, p.y), lote = util.lote;
   if (celda < 0 || !c.materia.propio(lote)) return;
@@ -275,6 +275,7 @@ export function desgastarUtil(c: CtxLeyMateria, p: Person, util: UtilPortatil, t
 
 // ── La ley ───────────────────────────────────────────────────────────────────────────────────────────────
 
+/** Ley `t1`: romper, unir, calentar y mojar sobre lotes, sin crear ni destruir masa ni calor. */
 export const leyTecnica: Ley = {
   id: 't1', interruptor: 'tecnica', sustituye: ['memoriaTecnica'],
   iniciar: c => iniciarTecnica(c as CtxLeyMateria),

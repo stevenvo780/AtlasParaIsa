@@ -1,5 +1,5 @@
 /**
- * Química por valencias y mínimo global de energía libre (V23, carril Q; ARQ-materia §2–§3.1).
+ * Química por valencias y mínimo global de energía libre (carril Q; ARQ-materia §2–§3.1).
  *
  * Sin catálogo de materiales ni lista de reacciones: toda sustancia es un vector canónico de enlaces
  * saturados de ≤ 8 átomos (`ATOMOS_POR_UNIDAD`), y toda reacción sale de minimizar
@@ -590,6 +590,7 @@ export function familiaCatalitica(tipo: number): FamiliaCatalitica {
   return -1;
 }
 
+/** Un lado de una reacción balanceada: vector de enlaces y coeficiente entero. */
 export interface EntradaSalidaEnlaces { enlaces: Uint16Array; nu: number }
 
 /**
@@ -781,8 +782,7 @@ function cotaSuperiorEnergiaRed(atomos: Uint8Array): number {
 export class ContextoSolver {
   readonly cacheEstequiometria = new Map<number, EspecieOpt | null>();
   /** Negativos con cota: ninguna especie de esa estequiometría mejora (cg, cgas, cmol, ccnt) (`mejoraDescomposicion`).
-   * Con los coeficientes de la enmienda 1 cada pareja resuelve hasta ~40 particiones que comparten sub-estequiometrías,
-   * y sin esto cada una repetía la búsqueda (C + N₂: 0,5 s en frío). */
+   * Con los coeficientes de la enmienda 1 cada pareja resuelve muchas particiones que comparten sub-estequiometrías. */
   readonly cotaNula = new Map<number, readonly [number, number, number, number]>();
   readonly pi = new Float64Array(NE);
   readonly piTry = new Float64Array(NE);
@@ -1046,8 +1046,7 @@ function resolverEstequiometria(
 
     if (s === np) {
       // Sin enlaces iónicos la energía no depende de la clase (E_red = 0): solo el crédito de gas, que exige molécula. Si
-      // ni con él mejora, la hoja no cuenta y se ahorra `realizable`, que es lo caro (con la enmienda 1 cada pareja
-      // explora muchas más sub-estequiometrías ricas en C: el 80 % del tiempo en frío era esa búsqueda).
+      // ni con él mejora, la hoja no cuenta y se ahorra `realizable`.
       if (curIon === 0) {
         const gOpt = -curBondE - (puedeSerGas && baseTeb + curPolar < T ? Ts : 0);
         if (gOpt > (hallado ? mejorG : cg) + 1e-9) return;
@@ -1248,6 +1247,7 @@ function minimizarParticion(objetivo: Uint8Array, nivelT: number, ctx: ContextoS
   return { especies, g: dpG[meta]!, gases: dpGas[meta]!, energia };
 }
 
+/** Productos de menor energía libre de una pareja, con su barrera y su familia catalítica. */
 export interface ResultadoProductos {
   /** Coeficientes enteros de las entradas que eligió Q: [1, 0] para a sola, [p, 0] para a + a (p ≥ 2) y [p, q] para
    * a + b (p, q ≥ 1), siempre con p·|a| + q·|b| ≤ ATOMOS_POR_REACCION. */

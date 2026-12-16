@@ -1,6 +1,5 @@
 /**
- * Reparto de chunks entre dueños por tiempo de pared (carril m7; ARQ-motor §3.8). Las firmas de las cuatro funciones
- * las fijó la preparación de la oleada y las consume m4a (y srv para `hilos: 'auto'`). Son funciones puras: se prueban
+ * Reparto de chunks entre dueños por tiempo de pared (carril m7; ARQ-motor §3.8). Son funciones puras: se prueban
  * sin motor, sin hilos y sin reloj. Las medidas (ms de pared) las toma el coordinador; aquí solo se decide.
  *
  * El coordinador inicia con tramos Morton. `repartirPonderado` corrige las cargas contadas por página con tiempos
@@ -152,7 +151,7 @@ export function repartir(m: MedidaReparto, hilos: number, conservarEstable = tru
 /** Lotes que pesan como una unidad de carga: un lote de suelo individual requiere mucho menos trabajo que un organismo. */
 export const LOTES_POR_UNIDAD = 64;
 
-/** Carga relativa observada. Un lote de suelo individual requiere mucho menos trabajo que un organismo. */
+/** Carga relativa observada de una página (personas, fauna y lotes de suelo). */
 export function pesoPagina(personas: number, fauna: number, lotes: number): number {
   // F1/F6 recorren las celdas aunque no haya organismos ni venza el paso material.
   return 12 + 4 * personas + fauna + costeEcoPagina(lotes);
@@ -205,9 +204,8 @@ export function alisarFasesEco(dueno: Int16Array, pesos: Float64Array, eco: Fase
   }
   const tope = total / hilos * MARGEN_CARGA_ECO;
   const asignado = Int16Array.from(dueno), bloqueadas = new Set<number>();
-  // Tope de traslados por ronda: `Math.max(1, Math.ceil(n * FRACCION_TRASLADOS_ECO))` (el 10 % de las páginas y, como mínimo, 1).
-  // Es independiente del tope de `repartirPorPeso`: aunque aquel no mueva nada, cada ronda de alisado puede mover al menos una
-  // página, y las colisiones restantes se resuelven en las rondas siguientes.
+  // Independiente del tope de `repartirPorPeso`: aunque aquel no mueva nada, cada ronda puede mover al menos una
+  // página; las colisiones restantes se resuelven en las rondas siguientes.
   const limite = Math.max(1, Math.ceil(n * FRACCION_TRASLADOS_ECO));
   let movidas = 0;
   while (movidas < limite) {

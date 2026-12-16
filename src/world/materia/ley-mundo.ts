@@ -1,15 +1,12 @@
 /**
- * INTERFAZ PUENTE del mundo material (carril w). El esqueleto lo fijó la preparación de la oleada: w rellena los cuerpos
- * y puede añadir exportaciones, pero no cambia estas firmas (las consumen b, f, t1, t2, act, m6 y lab).
+ * Enganche del mundo material con el motor. Con `v23.materia` cada tesela residente tiene tres lotes (Suelo, Agua si hay
+ * charca, Vida) y cada página 16 × 16 un lote de Aire y dos depósitos de agua (mar y cielo); la roca es latente hasta
+ * que alguien la saca. Los escalares de `Tile` (comida, agua potable, humedad, vegetación, madera, piedra, crecimiento
+ * y fertilidad) pasan a ser vistas que esta ley escribe tras cada paso material de la página.
  *
- * Con `v23.materia` cada tesela residente tiene tres lotes (Suelo, Agua si hay charca, Vida) y cada página 16 × 16 un
- * lote de Aire y dos depósitos de agua (mar y cielo); la roca es latente hasta que alguien la saca. Los escalares de
- * `Tile` (comida, agua potable, humedad, vegetación, madera, piedra, crecimiento y fertilidad) pasan a ser VISTAS que w
- * escribe tras cada paso material de la página.
- *
- * La física está en `mundo.ts` (`MundoMaterial`); aquí va el enganche con el motor: qué páginas existen (activar,
- * retirar), cuándo da su paso cada una (cadencia escalonada), con qué forzamiento (luz, tiempo y estación), por dónde
- * va la química de los suelos (tarjeta o CPU), los fuegos, las vistas y el libro.
+ * La física está en `mundo.ts` (`MundoMaterial`); aquí va qué páginas existen (activar, retirar), cuándo da su paso
+ * cada una (cadencia escalonada), con qué forzamiento (luz, tiempo y estación), por dónde va la química de los suelos
+ * (tarjeta o CPU), los fuegos, las vistas y el libro.
  */
 import { ELEMENTOS, KAPPA_SUELO, KAPPA_SUELO_HH, NE } from '../../shared/naturaleza.js';
 import type { MatTesela, SustanciaId, SustanciaVista } from '../../shared/materia.js';
@@ -37,6 +34,7 @@ import { Rol, type Kappa, type LoteRef, type Plantilla } from './tipos.js';
 import { vistaAireVacia, vistaVacia, type VistaAire, type VistaTesela } from './vistas.js';
 import { materializarRefugioInicial } from './piezas.js';
 
+/** Ley `w`: páginas, cadencia, fuegos, vistas y libro de la materia (`v23.materia`). */
 export const leyMundo: Ley = {
   id: 'w', interruptor: 'materia', sustituye: ['ecologia', 'kernel'],
   iniciar, alActivar, alCeder, alRetirar, F0, F1: asentarLibro, eco, F6,
@@ -634,6 +632,7 @@ export function enlazarPasoGpu(c: CtxLeyMateria, paso: PasoMateriaGpu | null): v
   if (paso) g.tarjetas.push({ dispositivo: c.params.motor.gpu[0] ?? 0, paso, canal: null, reintento: 0, peso: 1, lotes: 0, ms: 0 });
 }
 
+/** Contadores de la química de suelos en GPU, o null si la ley no está asociada al mundo. */
 export function diagnosticoMateriaGpu(mundo: CtxLey['mundo']): { tandas: number; tripletas: number; fallo: string; fallos: number } | null {
   const g = estados.get(mundo)?.gpu;
   return g ? { tandas: g.tandas, tripletas: g.tripletas, fallo: g.fallo, fallos: g.fallos } : null;
@@ -644,6 +643,7 @@ function cerrarTarjeta(t: TarjetaMateria): void {
   finally { t.canal?.cerrar(); t.paso = null; t.canal = null; }
 }
 
+/** Cierra los pasos y canales de GPU de la materia de este mundo. */
 export function cerrarMateriaGpu(mundo: CtxLey['mundo']): void {
   const g = estados.get(mundo)?.gpu;
   if (!g) return;
@@ -742,6 +742,7 @@ function quimicaSuelos(e: Estado, tocan: readonly number[]): { paginasCpu: numbe
   return { paginasCpu: tocan.length - hechas.size, charcasHechas: true };
 }
 
+/** Lanza en la tarjeta la química de los suelos de `paginas` (κ de suelo, plazo `PLAZO_GPU_MS`). */
 export function lanzarQuimicaSuelos(m: MundoMaterial, paso: PasoMateriaGpu, paginas: readonly number[], dt: number, tick: number) {
   let n = 0;
   for (const p of paginas) n += m.fin[p]! - m.inicio[p]!;
@@ -875,7 +876,7 @@ function sustanciaVista(c: CtxLeyMateria, id: SustanciaId): SustanciaVista {
   return { id, clase: s.clase, atomos: [...s.atomos], enlaces: [...s.enlaces], masa: s.masa, prop: s.prop };
 }
 
-// ── Lo que consumen los demás carriles ───────────────────────────────────────────────────────────────────
+// ── Consultas de celda, pasto, roca y fuego ─────────────────────────────────────────────────────────────
 
 /** Ids de las sustancias con nombre del mundo (agua, O₂, CO₂, N₂, madera, proteína…), internadas al crear la materia.
  * Nadie escribe un id de sustancia a mano: se leen de aquí o de Q. */
@@ -909,6 +910,7 @@ function actualizarPasto(e: Estado, p: number, i: number): void {
   cambios?.add(o);
 }
 
+/** Columnas locales de pasto (kg) por página, antes de publicarlas. */
 export function columnasPastoPropio(c: CtxLey): readonly (Float64Array | undefined)[] {
   return estado(c).pastoLocal;
 }
@@ -919,11 +921,13 @@ export function masaPastoDeCelda(c: CtxLeyMateria, celda: number): number {
   return i < 0 ? 0 : m.masaPasto(i);
 }
 
+/** J de oxidación del forraje accesible de una celda propia. */
 export function energiaPastoDeCelda(c: CtxLeyMateria, celda: number): number {
   const { m } = estado(c), i = m.indiceDe(celda);
   return i < 0 ? 0 : m.energiaPasto(i);
 }
 
+/** Mueve hasta `kg` de forraje de la celda a `destino`, limitado por `espacio`. Devuelve los kg comidos. */
 export function pastarEnCelda(c: CtxLeyMateria, celda: number, destino: LoteRef, kg: number, espacio: number): number {
   const e = estado(c), i = e.m.indiceDe(celda);
   if (i < 0) return 0;
@@ -1090,6 +1094,7 @@ export function hojasDeCeldaMaterial(c: CtxLeyMateria, celda: number, loteVida?:
   return e.m.hojasEn(i);
 }
 
+/** Tras cambiar el lote Vida, ajusta la cobertura foliar respecto de `hojasAntes` y refresca la vista. */
 export function refrescarCeldaMaterial(c: CtxLeyMateria, celda: number, hojasAntes: number | undefined): void {
   const e = estados.get(c.mundo);
   if (!e || hojasAntes === undefined) return;
@@ -1255,6 +1260,7 @@ function balance(e: Estado): BalanceMateria {
   return { esperado, hallado, cuentas };
 }
 
+/** Balance del libro de este dueño: átomos y energía esperados frente a los hallados, en bigint. */
 export function conservacion(c: CtxLeyMateria): BalanceMateria { return balance(estado(c)); }
 
 function comprobar(c: CtxLey): Violacion[] {

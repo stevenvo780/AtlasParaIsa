@@ -3,7 +3,7 @@
  * ningún carril: lo leen los que conducen el tick (m4a), aplican intentos (m5), proyectan (m6) y miden (lab). Los
  * ficheros de las leyes NO importan este módulo (evita ciclos): importan los tipos de `motor/acceso.ts`.
  *
- * Por qué este orden: el cuerpo (b) metaboliza antes de que nadie actúe; la fauna (f) y la cohesión (n) deciden antes
+ * Por qué este orden: el cuerpo (b) metaboliza antes de que nadie actúe; la fauna (f) y la cohesión (n-cohesion) deciden antes
  * que las personas (act); lo que cruza organismos (m5) va tras actuar; técnica (t1) y obra (t2) después; las muertes y
  * los vínculos quedan resueltos antes de que la natalidad (n) conciba o haga nacer, y las comunidades (s) cierran.
  */
@@ -21,6 +21,7 @@ import type { Ley, PasoHeredado } from './acceso.js';
 import { leyInteracciones } from '../actuar/interacciones.js';
 import { leyTrueque } from '../actuar/trueque.js';
 
+/** Leyes en el orden de la cabecera. El motor llama sus ganchos así, dentro de cada fase. */
 export const LEYES: readonly Ley[] = [
   leyMundo, leyCuerpos, leyFauna, leyCohesion, leyActuar, leyInteracciones, leyTecnica, leyObra, leyNatalidad, leyComunidades, leyTrueque,
 ];

@@ -1,10 +1,7 @@
 /**
- * INTERFAZ PUENTE: vecinos por el frente público (carril m5). El esqueleto lo fijó la preparación de la oleada: m5
- * rellena los cuerpos y puede añadir exportaciones, pero no cambia estas firmas (las consumen s, n, f y act).
- *
- * Es la única forma de recorrer a «los demás»: lee `c.frente` (el estado de todos tras el tick anterior), así que da lo
- * mismo con un dueño que con muchos y nunca toca objetos de otro heap. El índice espacial del frente se arma una vez
- * por tick y por hilo, la primera vez que se pide.
+ * Vecinos por el frente público. Es la única forma de recorrer a «los demás»: lee `c.frente` (el estado de todos tras
+ * el tick anterior), así que da lo mismo con un dueño que con muchos y nunca toca objetos de otro heap. El índice
+ * espacial del frente se arma una vez por tick y por hilo, la primera vez que se pide.
  */
 import { Clase, REF_NULA, refDe, type CtxLectura, type FrentePublico, type Ref, type Slot } from './contratos.js';
 

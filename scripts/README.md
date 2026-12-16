@@ -1,6 +1,6 @@
 # Scripts
 
-Catálogo de la raíz de `scripts/`, de [`lib/`](lib/), de [`analysis/`](analysis/), de [`gpu/`](gpu/) y de [`ops/`](ops/). `lab/`, `perf/`, `ws-wan/` y `systemd/` se documentan aparte; el laboratorio ya tiene [su guía](lab/README.md). El estado que está publicado (commit servido, mundo, cinta, respaldos y vuelta atrás) vive solo en [docs/ESTADO.md](../docs/ESTADO.md): no se copia aquí y no se deduce del HEAD de `main`.
+Catálogo de la raíz de `scripts/`, de [`lib/`](lib/), de [`analysis/`](analysis/), de [`gpu/`](gpu/), de [`ops/`](ops/) y de `lab/`. `perf/`, `ws-wan/` y `systemd/` siguen pendientes en el siguiente lote. La guía extensa de la réplica está en [lab/README.md](lab/README.md). El estado que está publicado (commit servido, mundo, cinta, respaldos y vuelta atrás) vive solo en [docs/ESTADO.md](../docs/ESTADO.md): no se copia aquí y no se deduce del HEAD de `main`.
 
 Las reglas de trabajo están en [AGENTS.md](../AGENTS.md). La aceptación de un cambio, incluida la Puerta V30, está en [docs/VALIDACION.md](../docs/VALIDACION.md). La [constitución](../.specify/memory/constitution.md) manda sobre planes y tareas.
 
@@ -449,3 +449,476 @@ Lanza `dist/server/server/main.js` en `127.0.0.1` con `CARTA_DATA_DIR` de `mkdte
 Oráculo de la puerta V34. No tiene CLI ni escribe ficheros. Lo importa [ops/puerta-verdad-ui-v34.mts](ops/puerta-verdad-ui-v34.mts).
 
 `auditarFuentes` lee en paralelo `/health`, `/api/motor`, `/api/cinta/meta`, `/api/world` y `/api/whispers` con la sesión del navegador, y contrasta las marcas `data-fuente` del DOM con esas respuestas y con el fotograma de `/api/cinta/chunk`. Una excepción se reporta con su alcance y no cuenta como marca verificada. La cobertura cierra sobre todas las vistas visitadas.
+
+## `lab/`
+
+Réplicas, sondas y paneles. Cada corrida abre su propio mundo: un `CARTA_DATA_DIR` temporal, un directorio nuevo que pide el comando, o una copia de solo lectura. El atajo `npm run lab` es [lab/barrido.ts](lab/barrido.ts). La guía larga de [lab/replica.ts](lab/replica.ts) (flags, modo servidor, instrumentos y el `Store` obligatorio) está en [lab/README.md](lab/README.md).
+
+### [lab/README.md](lab/README.md)
+
+Guía de la réplica determinista. No se ejecuta. Documenta `--seed`, `--dias`, `--params`, `--salida`, `--servidor`, `--instrumentos`, `--hilos`, `--gpu` y `--orden`, el panel corto y por qué la réplica guarda un `Store` antes del primer tick.
+
+La invocación de ejemplo de esa guía la corre [lab/replica.ts](lab/replica.ts). No lee ni escribe un mundo por sí misma.
+
+### [lab/auditar-realismo.py](lab/auditar-realismo.py)
+
+Auditoría de solo lectura del objeto 8 sobre copias privadas. Los usos son beneficios registrados, no visitas. La edad de calendario de un objeto archivado no cuenta como exposición activa. No mezcla la masa flotante del cuerpo con la contabilidad entera de tecnología. Reserva las CPU 6–31 con `nice` 19 y aborta si esa reserva cambia a mitad de corrida.
+
+```sh
+python3 scripts/lab/auditar-realismo.py --output DIR
+```
+
+`--output` es obligatorio. La lista de copias sale del manifiesto fijo `/datos/tmp-atlas-lab/datos-lab/codex8-respaldos/manifest.json` (versiones `v13` y `v12`), no de un argumento. Escribe `publicos.json`, `recursos.json` (o `recursos-FAIL-<pid>.json` si la reserva no se sostiene) y un CSV de estructuras por intervalo. Imprime un JSON corto por respaldo. No escribe en las copias.
+
+### [lab/barrido.ts](lab/barrido.ts)
+
+Producto cartesiano de `--param` por `--replicas`. Encola procesos de [lab/replica.ts](lab/replica.ts) con concurrencia acotada y, al terminar, llama a [lab/resumen.ts](lab/resumen.ts) con `--entrada`.
+
+```sh
+npm run lab -- --replicas N --dias D [--param clave=v1,v2 …] [--seed-base S] [--concurrencia C] [--timeout SEGUNDOS] [--salida DIR] [--control DIR] [--servidor si|no] [--hilos N] [--gpu LISTA] [--orden natural|inverso|adversarial]
+```
+
+`--replicas` y `--dias` son obligatorios (enteros ≥ 1). `--seed-base` por defecto es 1. La concurrencia por defecto es `availableParallelism() - 2`. El plazo por defecto es 600 s y mata el grupo de procesos de la réplica. Sin `--salida` usa un directorio nuevo `artifacts/lab/<sello ISO>`. Escribe ahí `progreso.log` y, por réplica, lo que deja `replica.ts` (o un `replica.json` mínimo si abortó). El código de salida es 1 si alguna réplica aborta, falla, o si el resumen no se genera. `CARTA_REPLICA_SCRIPT` y `CARTA_RESUMEN_SCRIPT` solo sirven para inyectar stubs en pruebas. `--help` imprime el uso y no corre.
+
+### [lab/caidas.mts](lab/caidas.mts)
+
+Veinte `SIGKILL` (u otra cuenta) al servidor de un worktree, en fases al azar, sobre un `CARTA_DATA_DIR` temporal. Tras cada caída lo vuelve a arrancar en el mismo directorio y comprueba salud, último guardado, época nueva, marca de huérfano en la cinta y CRC de los bloques durables.
+
+```sh
+npx tsx scripts/lab/caidas.mts --worktree DIR [--caidas 20] [--semilla 51926] [--hasta interruptor] [--params "a.b=1"] [--turbo si|no] [--abierto] [--espera-lista 180] [--comando "node dist/server/server/main.js"] [--salida informe.json] [--mantener]
+```
+
+`--worktree` es obligatorio. Fases: arranque, marcha, guardado, cinta. Una línea JSON por caída en stdout; con `--salida`, el arreglo completo en ese fichero. Código 0 si todas vuelven bien, 3 si alguna falla las comprobaciones, 1 si falla el instrumento. La contraseña es aleatoria y solo vive en el hijo. `--mantener` conserva el temporal; si no, se borra. El comando por defecto es el binario ya compilado de ese worktree.
+
+### [lab/calibrar-c8.mts](lab/calibrar-c8.mts)
+
+Calibración del criterio C8 (diversidad creciente) con series sintéticas. No abre ninguna réplica: un PRNG mulberry32 mide `evaluarSerieDiversidad` de [lab/criterio-terminado.mts](lab/criterio-terminado.mts) en los casos del preregistro (estacionaria, AR(1), rampas, y dos casos informativos).
+
+```sh
+npx tsx scripts/lab/calibrar-c8.mts [--series 1000] [--semilla 20260922] [--salida calibracion.json]
+```
+
+Imprime la tasa de «cumple» en una tabla. Con `--salida` escribe el JSON de la calibración. No crea mundo ni `CARTA_DATA_DIR`.
+
+### [lab/censo-obras.mts](lab/censo-obras.mts)
+
+Corre el mundo de [lab/encender.mts](lab/encender.mts) y, al cierre de cada día, clasifica las obras materiales: vacía, parcial, terminada con cobijo, ruina con piezas, ruina sin piezas. Solo mide. Comprueba invariantes y conservación cada `--cada` ticks (240 por defecto).
+
+```sh
+npx tsx scripts/lab/censo-obras.mts --semilla 51926 --hasta intentos --regimen abierto --hilos 4 --dias 20 [--cada 240] [--salida f.jsonl]
+```
+
+El resto de banderas son las de `encender`. Una fila `{tipo:'dia'}` por día y una `{tipo:'fin'}` con violaciones duras y el balance. Salen por stdout y, si se pide, por `--salida`. El mundo es el de la corrida, no el público.
+
+### [lab/comunidades.mts](lab/comunidades.mts)
+
+Una semilla, un hilo, N días: comunidades y red de vínculos. `--raiz` elige el árbol que se importa (un `git archive` del commit base, o el directorio actual). Lee campos que comparten el mundo de antes y el de después (`communities`, `communityId`, `bonds`).
+
+```sh
+npx tsx scripts/lab/comunidades.mts --semilla 51926 --dias 20 --salida f.jsonl [--raiz DIR] [--params social.maxComunidades=64,…] [--tope-mortales 300]
+npx tsx scripts/lab/comunidades.mts --resumen antes=a1.jsonl,a2.jsonl despues=d1.jsonl,d2.jsonl
+```
+
+`--salida` es obligatorio en la corrida. JSONL con `inicio`, un `dia` y `fin`. `--resumen` no simula: lee esos JSONL y escribe por stdout las tablas y el veredicto C1. Para medir la ley nueva, `--params` incluye `v23.comunidades=true`. El mundo nace en memoria en el árbol `--raiz`; no usa el mundo público.
+
+### [lab/cotejo-fisico-v24.mts](lab/cotejo-fisico-v24.mts)
+
+Trayectorias cortas desde una siembra de [lab/poblacion.mts](lab/poblacion.mts), con dos controles por reparto. Compara huellas física, informativa y de orden. Los identificadores textuales se conservan. Las referencias sin resolver se cuentan y conservan su valor.
+
+```sh
+node --import tsx scripts/lab/cotejo-fisico-v24.mts [--dual] [--semilla 7] [--poblacion 64] [--pasos 12] [--zona 0,0,48,32]
+```
+
+La salida es JSONL por stdout. Código 2 si la física o la información difieren; código 3 si `--dual` no acredita actividad CUDA en las dos tarjetas. `--dual` exige `COMPUTE_NVRTC` apuntando a la biblioteca instalada. No escribe ficheros ni abre el mundo público.
+
+### [lab/criterio-terminado.mts](lab/criterio-terminado.mts)
+
+Criterio de terminado del laboratorio: población sostenida, recambio, generaciones, cooperación, conflictos, muertes con causa, tecnología que se transmite y diversidad de conducta. Solo lee un conjunto ya producido por [lab/replica.ts](lab/replica.ts). No simula.
+
+```sh
+npx tsx scripts/lab/criterio-terminado.mts --entrada DIR [--dia N|comun] [--ventana 10] [--salida informe.json] [--poblacion-min 16] [--nacimientos-min 1] [--fundadores-max 1] [--generaciones-min 3] [--coop-tipos-min 2] [--coop-fraccion-min 0.1] [--coop-actos-min 5] [--conflictos-min 1] [--causas-min 2] [--causas-conocidas starvation,dehydration,exposure,senescence] [--uso-ajeno-min 0.15] [--dias-uso-ajeno-min 0.5] [--usos-con-autor-min 20] [--dia-base-diversidad 5] [--subida-min 0.02] [--correccion-mk hamed-rao-ar1|hamed-rao|ninguna] [--diversidad-regla mk|o|y] [--pendiente-min 0] [--diversidad-campo auto|activa|tiempo|actividad] [--mayoria 0.5] [--estancada-horas 3]
+```
+
+`<conjunto>` tiene un subdirectorio `<brazo>-<semilla>` por réplica, con `dia-NNN.json` y `replica.json`. `--dia` por defecto es 60; `comun` es el último día que escribieron todas las réplicas no extinguidas. El informe va a stdout. Con `--salida`, también el JSON. `--ayuda` imprime el uso. Lo importan [lab/calibrar-c8.mts](lab/calibrar-c8.mts), [lab/decision-c8-linaje.mts](lab/decision-c8-linaje.mts) y [lab/decision-natalidad.mts](lab/decision-natalidad.mts).
+
+### [lab/decision-c8-linaje.mts](lab/decision-c8-linaje.mts)
+
+Aplica la decisión congelada del preregistro [2026-09-23-c8-linaje-hogar](../docs/preregistros/2026-09-23-c8-linaje-hogar.md) a réplicas ya corridas de los brazos VOC, HOG y VOCHOG. No simula.
+
+```sh
+npx tsx scripts/lab/decision-c8-linaje.mts --entrada DIR --corte 20|60 [--salida informe.json]
+```
+
+`--entrada` y `--corte` son obligatorios. Lee `dia-NNN.json` de cada `<brazo>-<semilla>`. El texto va a stdout; con `--salida`, el JSON. Reutiliza el evaluador de [lab/criterio-terminado.mts](lab/criterio-terminado.mts).
+
+### [lab/decision-natalidad.mts](lab/decision-natalidad.mts)
+
+Aplica la decisión congelada del preregistro [2026-09-23-natalidad-local](../docs/preregistros/2026-09-23-natalidad-local.md). No simula. Los percentiles son los del instrumento; las medianas de serie se calculan sobre valores no nulos.
+
+```sh
+npx tsx scripts/lab/decision-natalidad.mts --entrada DIR --etapa 1|2 [--salida informe.json]
+```
+
+`--entrada` y `--etapa` son obligatorios. Lee `dia-NNN.json` y `replica.json` de cada brazo y semilla del panel. El texto va a stdout; con `--salida`, el JSON.
+
+### [lab/demo-observacion.mjs](lab/demo-observacion.mjs)
+
+Observa un candidato ya compilado: levanta la pasarela, entra con Playwright, mide salud, guardado y relectura de cinta, y cierra el mundo temporal.
+
+```sh
+node scripts/lab/demo-observacion.mjs WORKTREE_COMPILADO DIRECTORIO_NUEVO [--perfil-entorno]
+```
+
+El worktree tiene que traer su `dist/` y Playwright. `ATLAS_DEMO_OBSERVACION_SEGUNDOS`, si está, es un entero positivo. `ATLAS_DEMO_CINTA_RAIZ`, si está, es un directorio absoluto. Sin `--perfil-entorno` fija mundo abierto, CPU y los interruptores V23 de la demo; con él exige `CARTA_OPEN_WORLD`, `CARTA_SIM_WORKER`, `CARTA_TURBO`, `CARTA_TAPE` y `CARTA_OBSERVER_ONLY` en `1`, más `CARTA_PARAMS`, `CARTA_MOTOR_HILOS` y un tope de cinta, y GPU vacía. Escribe `observacion.json` (modo `0600`) en el directorio nuevo e imprime el mismo objeto. Al salir borra el mundo y la cinta temporales. La contraseña de esa sesión no se imprime como credencial de producción.
+
+### [lab/demografia-dia.ts](lab/demografia-dia.ts)
+
+Observador de demografía para `encender --demografia`. No tiene CLI. [lab/encender.mts](lab/encender.mts) importa `observadorDemografia`.
+
+`muestra` lee el mundo reunido. `cierre` resume, al acabar el día, vivos por generación, masa de crías y adultos, causas de no concebir, reparto de acciones y apetito de tejido de los adultos sanos. `cruzDe` aplica la forma de cruz del resumen de mundo maduro. No escribe en el mundo ni consume azar. El resultado viaja dentro de la fila `dia` de encender.
+
+### [lab/diagnostico-disputas.ts](lab/diagnostico-disputas.ts)
+
+Sigue cada evento `conflict` y a sus dos actores: quién cede, la necesidad de cada uno, si comparten comunidad, si quien cedió vuelve a la misma fuente y si muere al día siguiente. Solo lee el mundo.
+
+```sh
+npx tsx scripts/lab/diagnostico-disputas.ts [--seed N] [--dias D] [--params "a.b=1"] [--salida fichero.json]
+```
+
+Por defecto, semilla 1 y 4 días. Un JSON por día en stdout y, al final, el resumen. Con `--salida`, el detalle de disputas y muertes. El `Store` vive en un temporal que se borra al salir. Hay que guardar antes del primer tick, igual que la réplica.
+
+### [lab/diagnostico-exposicion-v24.mts](lab/diagnostico-exposicion-v24.mts)
+
+Ventana posterior a un guardado material, en un hilo de CPU. Numera los días como el panel. Un día parcial solo cuenta transiciones dentro de la ventana. La dosis integra fracciones de intemperie por paso.
+
+```sh
+node --import tsx scripts/lab/diagnostico-exposicion-v24.mts --fixture COPIA.sqlite [--pasos 24]
+```
+
+`--fixture` es una copia sellada. `--pasos` por defecto es 24. Copia la base a un temporal, avanza con el motor y emite JSONL (`inicio`, `dia`, `individuo-dia`, `fin`) por stdout. Borra el temporal al salir. No escribe en la copia.
+
+### [lab/diagnostico-natalidad.ts](lab/diagnostico-natalidad.ts)
+
+Embudo de natalidad: en cada comprobación de la ley cuenta cuántos vecinos mortales superan cada condición. Con `v23.natalidad` el embudo es el de la ley nueva. No cambia el mundo.
+
+```sh
+npx tsx scripts/lab/diagnostico-natalidad.ts [--seed N] [--dias D] [--params "a.b=1"] [--salida fichero.json]
+```
+
+Por defecto, semilla 42 y 5 días. Una fila JSON por día en stdout. Con `--salida`, el arreglo completo. El `Store` es temporal y se borra al salir.
+
+### [lab/digesto-control.ts](lab/digesto-control.ts)
+
+Digesto de control de una réplica corta sobre la base histórica (`HISTORICAL_PARAMS` si el árbol la exporta; si no, `DEFAULT_PARAMS`). Guarda el `Store` antes del primer paso y no vuelve a guardar. Corre el mismo mundo dos veces y compara.
+
+```sh
+npx tsx scripts/lab/digesto-control.ts [--seed 51926] [--pasos 1200] [--params "a.b=1,c.d=2"] [--sin agua.memoria,conducta.aptitud]
+```
+
+Imprime un JSON con `completo`, `fisico` (params sin las claves de `--sin`), `nacimientos`, `poblacion` y `reproducible`. Sale con 1 si las dos pasadas difieren. El SQLite es temporal y se borra. Sirve también dentro de un `git archive` de un commit anterior.
+
+### [lab/encender.mts](lab/encender.mts)
+
+Enciende un escalón V23 y vigila cada tick. Para en la primera violación dura de un invariante o de un `Ley.comprobar`, salvo `--continuar`.
+
+```sh
+npx tsx scripts/lab/encender.mts --semilla 51926 --hasta materia --dias 3 [--params p.json|"a.b=1,c.d=2"] [--regimen abierto|defecto] [--hilos N] [--gpu 0[,1]] [--cada N] [--tope-mortales N] [--continuar] [--salida corrida.jsonl] [--sin-comprobar] [--n N] [--ticks N] [--perfil] [--digesto] [--panel-corto] [--demografia] [--drenar-cada N]
+```
+
+`--hasta` enciende los interruptores hasta ese inclusive, encima de `--params`. `--hilos` mayor que 1 añade dueños y exige intentos. `--gpu` añade `materiaGpu`. `--panel-corto` mide cada paso, sigue tras la extinción mortal y comprueba al inicio, según `--cada` (120 si no se da) y al cierre del día. `--demografia` añade el campo de [lab/demografia-dia.ts](lab/demografia-dia.ts). `--n` siembra con [lab/poblacion.mts](lab/poblacion.mts) en la zona `0,0,48,32`. `CARTA_PANEL_AVANCE=1` escribe marcas en stderr; el formato está en [lab/panel-corto/avance.ts](lab/panel-corto/avance.ts). JSONL en stdout y, si se pide, en `--salida`: `inicio`, `dia`, `violacion`, `drenaje`, `fin`. Código 0 completo, 2 violación dura, 1 error del instrumento. `--help` imprime la cabecera. El mundo es el de esta corrida.
+
+### [lab/escucha.mts](lab/escucha.mts)
+
+Mide la escucha heredable de [leyes-opus](../docs/v23/leyes-opus.md): latencia entre dejar un mensaje y que se oiga, frente al gen, y la pendiente de la escucha del hijo sobre la media de los padres. Un mundo por proceso, un hilo, `CARTA_DATA_DIR` temporal.
+
+```sh
+npx tsx scripts/lab/escucha.mts
+npx tsx scripts/lab/escucha.mts --semillas 4001,4002 --dias 15 [--por-dia 4] [--procesos 6] [--salida DIR] [--tope-mortales 300] [--params "a.b=1"]
+npx tsx scripts/lab/escucha.mts --semilla 4001 --dias 15 --salida f.json
+npx tsx scripts/lab/escucha.mts --resumen DIR
+```
+
+Sin argumentos: 12 semillas (4001–4012) por 15 días, 4 mensajes al día, 6 procesos, tope de 300 mortales. El directorio de salida por defecto es nuevo bajo `/tmp/atlas-v23-e/`. Cada réplica deja `semilla-N.json`; el agregado deja `resumen.json` e imprime el criterio. `--resumen` solo lee esas réplicas. El temporal de cada mundo se borra al cerrarla.
+
+### [lab/exportar-demo.mts](lab/exportar-demo.mts)
+
+Copia un intervalo confirmado de cinta, nivel 0 y una sola época, a un directorio nuevo con `demo.json`.
+
+```sh
+node --import tsx scripts/lab/exportar-demo.mts CINTA TICK_INICIAL TICK_FINAL DIRECTORIO_NUEVO
+```
+
+Los ticks son enteros y el inicial no pasa del final. El destino tiene que quedar fuera de la cinta de origen. Lee el índice en solo lectura y solo los bytes que el catálogo confirma. Escribe el catálogo nuevo, los segmentos recortados y `demo.json` (`version`, `epoca`, `t0`, `t1`, modo `wx`). `umask 077`. Si la exportación falla, borra el destino. Imprime el manifiesto. No modifica la cinta de origen.
+
+### [lab/fauna-total.ts](lab/fauna-total.ts)
+
+Censo de fauna para la réplica. No tiene CLI. [lab/replica.ts](lab/replica.ts) importa `registrarFaunaRetirada` y `faunaTotal`.
+
+`registrarFaunaRetirada` guarda el último recuento vivo de cada chunk antes de que `Store.save` vacíe `retiredChunks`. `faunaTotal` suma la fauna activa y ese censo de los chunks que siguen inactivos. `censoFaunaV23` resume biomasa de herbívoros y carnívoros, ocupación máxima de huella y medias de cautela y habituación. No escribe ficheros.
+
+### [lab/instrumentos.ts](lab/instrumentos.ts)
+
+Medidas de solo lectura de la réplica. No tiene CLI. [lab/replica.ts](lab/replica.ts) importa `InstrumentosConducta` salvo `--instrumentos no`.
+
+Acumula ticks por acción y calcula diversidad de conducta por tiempo, sin descanso y de la ventana. Cuenta actos de comida compartida a partir de los sucesos `care` que el mundo ya emite. El detalle de cada serie está en [lab/README.md](lab/README.md). No escribe en `World` ni en `Person`. Las claves extra viajan dentro de `dia-NNN.json`.
+
+### [lab/localidad-cpu.mts](lab/localidad-cpu.mts)
+
+Compara planes de localidad a partir de una traza JSON. No arranca el motor.
+
+```sh
+node --import tsx scripts/lab/localidad-cpu.mts traza.json
+node --import tsx scripts/lab/localidad-cpu.mts -
+node --import tsx scripts/lab/localidad-cpu.mts --help
+```
+
+La traza trae `hilos` y `medida` con columnas `chunks`, `px`, `py`, `costeMs`, `dueno` y `hiloMs`. `opciones` puede traer dominio, presupuesto y calibración. El JSON de los planes sale por stdout. Sin argumento sale con código 2. `--help` sale con 0. `-` lee la traza por stdin.
+
+### [lab/metrics.ts](lab/metrics.ts)
+
+Métricas de actividad tecnológica durable sobre el archivo de recibos, después de `store.save()`. No tiene CLI. [lab/replica.ts](lab/replica.ts) importa `durableActivityMetrics`.
+
+`assertExecutionsRetainedAfter` se niega a medir un intervalo que empiece antes de la frontera de poda del archivo. El objeto devuelto trae usos, beneficio, uso de inventor ajeno, cooperación acumulada y conflictos. No escribe ficheros: quien llama lo vuelca en `dia-NNN.json`.
+
+### [lab/natalidad-diaria.mts](lab/natalidad-diaria.mts)
+
+Censo de natalidad de un solo dueño. Cada fila JSONL incluye las transiciones desde el censo anterior. Exige la ley `v23.natalidad` y fuerza un hilo y ninguna GPU.
+
+```sh
+npx tsx scripts/lab/natalidad-diaria.mts [--semilla 7] [--regimen abierto|defecto] [--dias 6] [--ticks N] [--hasta intentos] [--desde punto.atlas-punto] [--params fichero.json] [--tope-mortales N]
+```
+
+`--regimen` por defecto es `defecto`. Sin `--desde`, `--hasta` por defecto es `intentos`. `--params` es un fichero JSON, no una cadena de overrides. `--desde` continúa un punto guardado por [lab/poblacion.mts](lab/poblacion.mts) y la semilla, si se da, tiene que coincidir. `--ticks` sustituye a `--dias` para una sonda parcial. El JSONL va a stdout. No abre el mundo público.
+
+### [lab/observa-comunidades.ts](lab/observa-comunidades.ts)
+
+Precarga delante de la réplica y envuelve `Store.prototype.save`. No tiene CLI propia: se carga con `--import` y lee el `--salida` de la réplica.
+
+```sh
+npx tsx --import ./scripts/lab/observa-comunidades.ts scripts/lab/replica.ts --seed S --dias D --salida DIR
+```
+
+Cada guardado añade una línea a `DIR/comunidades.jsonl` (censo, altas, bajas, distancias). Solo lee campos planos. Los `dia-NNN.json` de la réplica siguen el mismo contrato. Sin `--salida` en el argv, no escribe.
+
+### [lab/observar-demo-archivo.mjs](lab/observar-demo-archivo.mjs)
+
+Recorre con Playwright el visor de una cinta de demo ya servida en local: escritorio 1440×900, móvil 390×844 y móvil compacto 320×720. Marca un tramo, lo reproduce a 25× y comprueba que no hay WebSocket ni scroll horizontal.
+
+```sh
+node scripts/lab/observar-demo-archivo.mjs http://127.0.0.1:PUERTO/ DIRECTORIO_NUEVO
+```
+
+El anfitrión tiene que ser `127.0.0.1`. Lee `/api/cinta/meta` antes de abrir el navegador. Escribe tres PNG por vista y `observacion.json` (modo `0600`, sin pisar). El servidor habitual es [lab/servir-demo.mts](lab/servir-demo.mts). No modifica la cinta.
+
+### [lab/panel-corto.sh](lab/panel-corto.sh)
+
+Doce réplicas de treinta días (cuatro semillas por tres) en un árbol limpio cuyo HEAD es el SHA pedido. Cada grupo de CPU corre en su afinidad. El humo corre 24 pasos de una sola réplica y no emite veredicto de publicación.
+
+```sh
+bash scripts/lab/panel-corto.sh SHA40 DIRECTORIO_NUEVO [GRUPO_CPU ...]
+bash scripts/lab/panel-corto.sh --smoke SHA40 DIRECTORIO_NUEVO [GRUPO_CPU ...]
+```
+
+El SHA son 40 hex y el árbol de trabajo tiene que estar limpio y en ese commit. Sin grupos usa `8,9` `10,11` `12,13` `14,15`. Los grupos tienen el mismo tamaño y no repiten CPU. Cada réplica llama a [lab/encender.mts](lab/encender.mts) con `--panel-corto`. Deja `manifest.json`, una carpeta por réplica (`corrida.jsonl`, `stderr.log`, afinidad) y `resumen.json`, que escribe [lab/panel-corto/evaluar.mts](lab/panel-corto/evaluar.mts). Imprime ese resumen. El código de salida es el del evaluador, o 1 si un grupo falló y el evaluador había devuelto 0. Uso inválido: código 2.
+
+### `lab/panel-corto/`
+
+Avance optativo y veredicto M1–M6 del panel corto. Los llama [lab/panel-corto.sh](lab/panel-corto.sh) y, el avance, [lab/encender.mts](lab/encender.mts).
+
+#### [lab/panel-corto/avance.test.ts](lab/panel-corto/avance.test.ts)
+
+Prueba focal del avance pasivo. No arranca un mundo.
+
+```sh
+node --import tsx --test scripts/lab/panel-corto/avance.test.ts
+```
+
+Comprueba que `CARTA_PANEL_AVANCE` solo se enciende con el valor exacto `1`, que un avance apagado no lee el reloj y que las marcas JSON son monótonas. No escribe ficheros de mundo.
+
+#### [lab/panel-corto/avance.ts](lab/panel-corto/avance.ts)
+
+Progreso optativo en stderr. No tiene CLI. [lab/encender.mts](lab/encender.mts) importa `crearAvance` y `panelAvanceActivo` cuando `CARTA_PANEL_AVANCE=1`.
+
+Cada etapa periódica se marca al entrar y al salir. Los pasos consecutivos se agrupan en tramos de 2 s. `dtMs` es la pared del tramo. La escritura es síncrona (`writeSync` al fd de stderr) para que un bloqueo deje la marca visible. Cualquier otro valor de la variable lo deja apagado. No toca el mundo.
+
+#### [lab/panel-corto/evaluar.mts](lab/panel-corto/evaluar.mts)
+
+Lee el directorio de un panel corto y emite el veredicto M1–M6. No simula.
+
+```sh
+node --import tsx scripts/lab/panel-corto/evaluar.mts DIR
+```
+
+Exige `manifest.json` y, por réplica, `corrida.jsonl`. En modo `panel` exige las doce réplicas de las semillas 51926, 19104, 19101 y 19103 y treinta días. El JSON va a stdout. Código 0 si el panel cumple, o si el humo tiene la instrumentación sana; 1 en otro caso; 2 si el uso es incorrecto. [lab/panel-corto.sh](lab/panel-corto.sh) redirige esa salida a `resumen.json`. Los umbrales de publicación están en [docs/VALIDACION.md](../docs/VALIDACION.md).
+
+### [lab/panel-demo.sh](lab/panel-demo.sh)
+
+Panel integrado de ocho semillas y treinta días sobre un candidato ya commiteado, o puerta de motor delegada en [lab/panel-demo/puerta.mts](lab/panel-demo/puerta.mts).
+
+```sh
+bash scripts/lab/panel-demo.sh DIRECTORIO_NUEVO [CONCURRENCIA]
+bash scripts/lab/panel-demo.sh --puerta fijar|correr|evaluar …
+```
+
+Sin `--puerta` el árbol tiene que estar limpio. La concurrencia por defecto es 4. Cada semilla corre [lab/encender.mts](lab/encender.mts) con su `CARTA_DATA_DIR` bajo el directorio nuevo. Deja `commit.txt`, `parametros.txt`, `<semilla>.jsonl`, `<semilla>.log`, `<semilla>.exit` y `resumen.json` (vivas al día 30 e íntegras). Imprime el resumen. El código de `encender` queda en el fichero `.exit`; el veredicto del panel es el JSON. `--puerta`, `--help` y `-h` sustituyen el proceso por la puerta.
+
+### `lab/panel-demo/`
+
+Puerta de motor de la demo: manifiesto sellado, corridas de [lab/encender.mts](lab/encender.mts) y evaluación. La entrada habitual es [lab/panel-demo.sh](lab/panel-demo.sh).
+
+#### [lab/panel-demo/puerta.mts](lab/panel-demo/puerta.mts)
+
+Puerta de 8 semillas por 30 días. Exige materia en CPU, invariantes, ocho cierres íntegros y al menos 6 semillas vivas al día 30. El árbol del producto tiene que coincidir entero con su commit.
+
+```sh
+bash scripts/lab/panel-demo.sh --puerta fijar --salida M.json [--repo-producto R] [--perfil-entorno] [--params ARCHIVO|OVERRIDES --hasta INTERRUPTOR|exacto --hilos N --regimen abierto|defecto] [--cada N] [--ticks-prueba 1|2]
+bash scripts/lab/panel-demo.sh --puerta correr --manifiesto M.json --semillas 7,51926 --salida DIR [--repo-producto R] [--concurrencia N]
+bash scripts/lab/panel-demo.sh --puerta evaluar DIR [DIR…]
+```
+
+`fijar` escribe el manifiesto (`tipo` `atlas-puerta-motor-v1`) en `--salida` sin pisarlo. `correr` reparte ese manifiesto intacto; cada semilla usa un `CARTA_DATA_DIR` temporal. `evaluar` lee los directorios ya corridos y devuelve 0 solo si la puerta formal cumple. `--ticks-prueba` (1 o 2) ensaya el flujo y no es la puerta. `--help` imprime el uso. También se invoca con `node --import tsx scripts/lab/panel-demo/puerta.mts` y los mismos argumentos, porque el shell solo reenvía.
+
+### [lab/panel.ts](lab/panel.ts)
+
+Panel M1–M6 con réplicas en paralelo y, si hay dos brazos, permutación estratificada de la diferencia de medias. También exporta `configurarPanel`, `evaluarPanel` y `permutacionEstratificada`.
+
+```sh
+npx tsx scripts/lab/panel.ts [--semillas 51926,19104,19101,19103] [--replicas 3] [--dias 30] [--paralelo 4] [--regimen abierto|defecto] [--hilos 1] [--gpu sin|0,1] [--cada-ticks 120] [--config umbrales.json] [--params params.json] [--hasta interruptor] [--tope-mortales N] [--brazo DIR] [--comparar DIR,DIR] [--salida DIR] [--cache DIR|sin] [--guardar-dia N --guardar-en DIR] [--desde DIR]
+```
+
+Esos valores entre corchetes son los de defecto, salvo `--salida` (un directorio nuevo bajo `/tmp/atlas-v23-0c/`) y `--cache` (la variable `CARTA_PANEL_CACHE`, o nada). `--params` es un fichero JSON. Uno o dos brazos. `--guardar-dia` y `--guardar-en` van juntos y exigen un hilo. Escribe `config.json`, `panel.json` y un JSONL por réplica. El resumen corto va a stdout. `--help` imprime el uso. `--worker` es el hijo interno: no se lanza a mano. Cada réplica abre su mundo; el panel no mide el catálogo tecnológico del servidor público.
+
+### [lab/poblacion.mts](lab/poblacion.mts)
+
+Tasas por habitante en una población sembrada de golpe, o continuada desde un punto guardado. Mide nacimientos, muertes por causa, emparejamientos y r = nacimientos − muertes, para ver si la densidad tiene equilibrio.
+
+```sh
+npx tsx scripts/lab/poblacion.mts correr --semilla 7 --n 200 --zona 0,0,48,32 [--siembra S] [--dias 5] [--regimen abierto|defecto] [--params p.json] [--hasta interruptor] [--hilos 1] [--gpu sin|0,1] [--bloque 8] [--tope N] [--ticks T] [--desde punto.v8] [--guardar punto.v8] --salida corrida.json
+npx tsx scripts/lab/poblacion.mts curva --semillas 7,51926 --n 50,100,200,400 --zona 0,0,48,32 [--coherencia 200] [--replicas K] [--paralelo 6] --salida DIR
+npx tsx scripts/lab/poblacion.mts resumir DIR [--transitorio auto|K] [--bloque 8|16|32] [--hasta D]
+```
+
+`correr` escribe el JSON de `--salida`. `curva` lanza varias corridas hijas en `--salida`. `resumir` lee ese directorio y escribe ahí `curva.json`, `curva.md` y `curva.svg`, además de imprimir el texto. Sin subcomando conocido imprime la cabecera. También exporta la siembra (`poblar`, `archivoDeChunks`, `cargarPunto`) que usan encender, el censo de obras, el cotejo y la natalidad diaria. El mundo es el de la corrida.
+
+### [lab/rendimiento.ts](lab/rendimiento.ts)
+
+Identidad del digesto y perfil de CPU del paso, con el mismo régimen de `Store` que [lab/replica.ts](lab/replica.ts). El reloj del perfil es `process.cpuUsage`, no la pared.
+
+```sh
+npx tsx scripts/lab/rendimiento.ts digestos [--pasos 1200,2400]
+npx tsx scripts/lab/rendimiento.ts instantanea [--seed 51926] [--params P] [--dias 6] --salida DIR
+npx tsx scripts/lab/rendimiento.ts perfil --desde DIR [--pasos N]
+```
+
+`digestos` imprime JSON de las semillas de control 51926, 7 y 42. `instantanea` usa semilla 51926, las leyes candidatas y 6 días si no se indican; `--salida` es obligatorio y deja `world.sqlite` y `meta.json` solo si ese SQLite aún no existe. `perfil` copia esa base a un temporal, comprueba el digesto de `meta.json`, avanza (`--pasos` por defecto 1200) y borra la copia. Para perfil por función se antepone `node --cpu-prof --import tsx`. Otro subcomando es un error de uso.
+
+### [lab/replica.ts](lab/replica.ts)
+
+Una réplica determinista de N días. La guía extensa, incluidos el modo servidor y los instrumentos, está en [lab/README.md](lab/README.md). Siempre crea un `Store` temporal, lo guarda antes del primer tick y otra vez cada `persistencia.cadaTicks`, para medir las leyes de tecnología de producción.
+
+```sh
+npx tsx scripts/lab/replica.ts [--seed 51926] [--dias 1] [--params "a.b=1,c.d=2"] --salida DIR [--servidor si|no] [--instrumentos si|no] [--hilos N] [--gpu LISTA] [--orden natural|inverso|adversarial]
+```
+
+`--salida` es obligatorio. `--seed` por defecto es 51926. `--dias` por defecto es 1 (entero ≥ 1; un día son 2400 ticks). `--servidor` por defecto es `no`. `--instrumentos` por defecto es `si`. `--params` parte de los límites de `hostParams()`; los overrides prevalecen. Escribe `dia-NNN.json` y, al terminar, `replica.json` (semilla, params, sha, digesto del código, digesto del mundo y resumen). El SQLite temporal se borra. `--gobernador` está retirada. La lanza [lab/barrido.ts](lab/barrido.ts). [lab/observa-comunidades.ts](lab/observa-comunidades.ts) puede precargarse delante.
+
+### [lab/reproduce-catalogue-caps.mts](lab/reproduce-catalogue-caps.mts)
+
+Llena el catálogo tecnológico con una secuencia sintética de recetas distintas, la confirma con `store.save` y comprueba que al recargar el digesto coincide. Las definiciones no pretenden ser descubrimientos del mundo.
+
+```sh
+TMPDIR=/datos/tmp-atlas-lab npx tsx scripts/lab/reproduce-catalogue-caps.mts [--count 65537]
+```
+
+`--count` es un entero entre 1 y el máximo de recetas pendientes. Por defecto, 65537. Imprime un JSON con `status`, tiempos y el digesto. El SQLite es temporal y se borra. No abre `data/` ni el mundo público.
+
+### [lab/reproducir.ts](lab/reproducir.ts)
+
+Repite un tramo desde la misma entrada para ver si un fallo de invariante vuelve a ocurrir. Cada intento es un proceso hijo. El intervalo del resumen es el de Wilson al 95 %.
+
+```sh
+npx tsx scripts/lab/reproducir.ts (--semilla S | --respaldo COPIA.sqlite) --hasta-tick T [--intentos 50] [--hilos 1,8] [--params a.b=v] [--invariante ID]
+```
+
+Hace falta exactamente uno de `--semilla` o `--respaldo`. `--hasta-tick` es obligatorio. `--intentos` por defecto es 50 y `--hilos`, 1. El respaldo se lee con `VACUUM INTO` y no se escribe. Los temporales van bajo `/tmp/atlas-v23-0c/`. El JSON del resumen sale por stdout. `--help` imprime el uso. `--intento` es el hijo interno.
+
+### [lab/resumen.ts](lab/resumen.ts)
+
+Agrega un directorio de barrido: mediana, p10 y p90 por grupo de parámetros, comparación con el control y rotura de determinismo. Lo invoca [lab/barrido.ts](lab/barrido.ts) al final.
+
+```sh
+npx tsx scripts/lab/resumen.ts --entrada DIR [--control DIR] [--salida DIR]
+```
+
+Cada réplica es un subdirectorio con `replica.json` y `dia-NNN.json`, el contrato de [lab/replica.ts](lab/replica.ts). Sin `--control`, el grupo de params vacíos hace de control. Sin `--salida`, escribe `resumen.json` y `resumen.md` dentro de `--entrada`. El semáforo cubre las cuatro métricas con umbral en el criterio del barrido; el resto se compara y no se semaforiza. Un JSON corto va a stdout. Código 1 si el determinismo falla o algún grupo queda en rojo. `--help` no agrega.
+
+### [lab/servir-demo.mts](lab/servir-demo.mts)
+
+HTTP local de solo lectura para una cinta de demo sellada por [lab/exportar-demo.mts](lab/exportar-demo.mts): API `/api/cinta/*` y el cliente estático.
+
+```sh
+node --import tsx scripts/lab/servir-demo.mts DIRECTORIO_DE_DEMO [puerto=3130] [cliente=dist/client]
+```
+
+El puerto es un entero de 1 a 65535. El tercer argumento es el cliente ya compilado en el worktree. No escribe en el directorio de la demo. Sirve para [lab/observar-demo-archivo.mjs](lab/observar-demo-archivo.mjs). No publica un mundo.
+
+### [lab/sonda-duenos.mts](lab/sonda-duenos.mts)
+
+Enciende el motor de dueños y mide invariantes en la barrera: saldo de intentos, conservación, frente de vivos y leyes. Una línea JSON por día y al último tick.
+
+```sh
+node --import tsx scripts/lab/sonda-duenos.mts SEMILLA HILOS TICKS [duenos|rebalanceo|materiaGpu [TARJETA]]
+```
+
+Los tres primeros argumentos son enteros (semilla ≥ 0, hilos y ticks > 0). El escalón por defecto es `duenos`. `materiaGpu` con tarjeta exige un solo hilo. Régimen abierto, vía `paramsDeEncender`. Código 2 si alguna instantánea no pasa `assertWorld`. El mundo nace en memoria para esta sonda. Un fallo deja el mensaje con semilla, hilos y tick.
+
+### [lab/sonda-intentos.mts](lab/sonda-intentos.mts)
+
+Corre el mundo de encender en un hilo, sin el vigilante de invariantes, y cuenta lo que pasa por los buzones de `v23.intentos`: enviados por tipo y lo que el aplicador aplicó, devolvió, depositó, reenvió o descartó.
+
+```sh
+npx tsx scripts/lab/sonda-intentos.mts --semilla 7 --hasta intentos --dias 2 [--cada 2400]
+```
+
+`--cada` es de la sonda (por defecto un día). Semilla, días, hasta, régimen y params los lee el parser de [lab/encender.mts](lab/encender.mts); el avance es `stepWorld` en un hilo. JSONL por stdout. Solo mide. No abre el mundo público.
+
+### [lab/sonda-obra.mts](lab/sonda-obra.mts)
+
+Igual que la sonda de intentos, para la obra de piezas (`v23.obra`): estructuras con estado material, terminadas, pendientes, piezas, masa, depósitos y empedrados.
+
+```sh
+npx tsx scripts/lab/sonda-obra.mts --semilla 7 --hasta obra --dias 2 [--cada 600]
+```
+
+`--cada` por defecto es un día. Filas JSON por stdout: `inicio`, una por cada muestra y, al final, el recuento de acciones. Solo mide.
+
+### [lab/sonda-tecnica.mts](lab/sonda-tecnica.mts)
+
+Igual, para la técnica de lotes (`v23.tecnica`): personas con estado técnico, intentos, procesos, recetas, objetos por celda y masa a cuestas.
+
+```sh
+npx tsx scripts/lab/sonda-tecnica.mts --semilla 7 --hasta tecnica --dias 2 [--cada 600]
+```
+
+`--cada` por defecto es un día. JSONL por stdout. `SONDA_DETALLE` en el entorno añade una línea de texto por proceso en curso. Solo mide.
+
+### [lab/t100-escala-procesos.mts](lab/t100-escala-procesos.mts)
+
+Contrato T100 en dos procesos seguidos: uno escribe un mundo ancho y otro lo lee. Pensado para un scope con `MemoryMax=8GiB`, `MemorySwapMax=0` y `NODE_OPTIONS=--max-old-space-size=6144`. Semilla fija 51926. No borra ni pisa ficheros.
+
+```sh
+npx tsx scripts/lab/t100-escala-procesos.mts write SQLITE_NUEVO MANIFEST.json [CHUNKS]
+npx tsx scripts/lab/t100-escala-procesos.mts read SQLITE MANIFEST.json
+```
+
+`write` exige que el SQLite y el manifiesto no existan. Sin el cuarto argumento escribe 8192 chunks; un entero menor sirve de humo y no puede pasar de 8192. `read` abre el SQLite en solo lectura y escribe `<manifiesto>.read.json` con `wx`. Compara digesto, geometría y el `-0` de tráfico. Los dos ficheros tienen que ser rutas distintas. El mundo es el de esos ficheros nuevos, no el público.
+
+### [lab/v19-panel.mts](lab/v19-panel.mts)
+
+Panel emparejado CTRL contra V19. Una invocación, un mundo aislado, un `Store` temporal que se borra al salir.
+
+```sh
+npx tsx scripts/lab/v19-panel.mts --arm CTRL|V19 --seed N --days D --out f.json [--hilos N] [--open-world]
+```
+
+`--arm`, `--seed`, `--days` y `--out` son obligatorios. Los días van de 1 a 365. Los hilos, de 1 a 512 (por defecto 1). Sin `--open-world` el brazo V19 aplica los campos de conducta, social, construcción, fauna y estación; CTRL usa los defaults. Con `--open-world` parte de los límites del anfitrión y CTRL apaga esos campos. Guarda una vez por día. Escribe el JSON en `--out` y lo imprime. El digesto del resultado es un prefijo de 16 hex. No toca el mundo público.

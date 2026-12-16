@@ -843,10 +843,240 @@ flowchart TD
 
 ## 4. Persistencia, cinta y fotograma
 
-Esta sección se escribe en el Lote 2.
+El mundo durable vive en `world.sqlite`. La cinta es otro árbol, `cinta/` junto a ese archivo o `CARTA_CINTA_DIR`, con índice propio y segmentos `CNT2`. Un fallo de cinta queda en `CintaMeta.estado` y el motor sigue. Un fallo de guardado pausa el mundo.
+
+### 4.1 Base SQLite y tres slots
+
+[store.ts](../src/server/store.ts) abre la base. `PRAGMA application_id` es `1128354388` y `user_version` llega a 5. Se aceptan las versiones 1 a 5. Otra marca, o columnas que no coinciden con `BASE_TABLES`, exige recuperación explícita.
+
+Una base nueva fija `page_size=8192` y `auto_vacuum=INCREMENTAL` antes de la primera tabla. La escritura usa `journal_mode=WAL`, `synchronous=NORMAL` y `busy_timeout=3000`. El volcado del WAL se pide en bytes: `wal_autocheckpoint` vale `max(1000, round(16_384_000 / page_size))` páginas. En una base de 8 KiB son 2000 páginas, 16 384 000 bytes. Un corte de luz puede perder el último commit, como mucho `persistencia.cadaTicks` pasos, y la base no queda a medias. Si la base nueva dejó `auto_vacuum` incremental y ese guardado podó recibos, compactó `technology_stats` o podó la crónica, después del COMMIT pide `PRAGMA incremental_vacuum(256)`.
+
+| Tabla | Clave y cuerpo |
+| --- | --- |
+| `snapshots` | `slot` PK; `body` TEXT, `digest` SHA-256, `saved_at` |
+| `events` | `id` PK; `tick`, `body` |
+| `inputs` | gesto confirmado: `id`, `fingerprint`, `tick`, `ordinal`, `body`, `result` |
+| `sessions` | `hash` SHA-256 del token, `expires` |
+| `metadata` | `key` / `value`, entre ellas `initialized` y `deep-checkpoint-saves-v1` |
+| `chunks` | terreno dormido, PK `(key, tick)`, cuerpo `chunk-tiles-tuple-v1` |
+| `legacy` | identidades, PK `id` |
+| `snapshot_parts` | `digest` TEXT PK, `body` TEXT. El esquema 5 lo exige tal cual |
+| `snapshot_matter` | `slot` PK, `world_digest`, `body` BLOB. STRICT. La crea el primer guardado completo |
+| `snapshot_matter_parts` | `digest` PK, BLOB de 1 byte a `MAX_SNAPSHOT_MATTER_PART_BYTES` |
+
+El esquema 4 instala el archivo de tecnología. `chunks` lleva el índice `chunks_by_tick`. El terreno dormido se archiva con `encodeArchivedChunk` y el digesto es el SHA-256 de esos bytes.
+
+`SNAPSHOT_SLOTS` es `[0, 1, 2]`. El slot 0 es la cabeza. Si ese cuerpo se lee entero, cada guardado lo copia al slot 1 (`INSERT OR REPLACE INTO snapshots SELECT 1,… WHERE slot=0`), y el manifiesto de materia igual. El contador durable `deep-checkpoint-saves-v1` sube uno por guardado. Cuando `rotatesBackups` y ese contador es múltiplo de `DEEP_CHECKPOINT_EVERY_SAVES` (100), la misma copia llega al slot 2. `load()` recorre 0, 1 y 2 y adopta el primer eslabón que verifica entero. Tras un rescate, `slot0Readable` queda en falso: el guardado siguiente no pisa los respaldos con una cabeza ilegible.
+
+`DEEP_VALIDATION_EVERY_SAVES` es 10. `assertWorld` completo corre en el primer guardado de cada proceso y luego uno de cada diez. El guardado completo (`Store.guardar`, con materia) lo fuerza siempre. Crónica, tecnología, terreno dormido e identidades se comprueban en cada guardado. `TECHNOLOGY_PRUNE_ROWS_PER_SAVE` es 16384 y `TECHNOLOGY_STATS_COMPACT_ROWS_PER_SAVE` es 2048. Los recibos no se podan por debajo de `TECHNOLOGY_RETENTION_MIN_TICKS` (`TICKS_PER_DAY`, 2400).
+
+Dentro de `BEGIN IMMEDIATE`, antes de escribir, una sesión exigida que ya no vale lanza `SessionRevoked` y hace `ROLLBACK`. El gesto no queda confirmado.
+
+### 4.2 Manifiesto `snapshot-parts-v5`
+
+[snapshot-parts.ts](../src/server/snapshot-parts.ts) pagina el mundo. El digesto del manifiesto es el SHA-256 del JSON exacto.
+
+| Símbolo | Valor |
+| --- | --- |
+| `SNAPSHOT_INLINE_TILE_LIMIT` | 32768 teselas. Por debajo, y sin guardado completo, el cuerpo es el JSON clásico de [snapshot.ts](../src/server/snapshot.ts) |
+| `SNAPSHOT_PAGE_TILES` | 4096 teselas por página |
+| `PAGE_BYTES` | 4 MiB por página. Un solo organismo puede llegar al tope UTF-8 de un string de JS |
+| `SNAPSHOT_METADATA_BYTES` | 256 MiB. Cota del manifiesto heredado. El guardado completo crece hasta el tope de fila de SQLite |
+
+El prefijo canónico es `{"snapshotEncoding":"snapshot-parts-vN","world":{` con N de 1 a 5.
+
+| Codificación | Cuándo la elige `write` |
+| --- | --- |
+| `snapshot-parts-v1` | Teselas paginadas y organismos en el JSON del mundo |
+| `snapshot-parts-v2` | Guardado completo (`v23.guardadoCompleto`): personas y animales en páginas JSON |
+| `snapshot-parts-v3` | Además `snapshotPackedPeople`: personas `WPF1` |
+| `snapshot-parts-v4` | `snapshotCompressedPeople` y pesos aún en la página: `WZP1` |
+| `snapshot-parts-v5` | `snapshotSplitPeopleWeights`: personas `WPD1` y políticas `WGP1` en `policies` |
+
+Las tres banderas las lee [main.ts](../src/server/main.ts): `CARTA_SNAPSHOT_PACKED_PEOPLE`, `CARTA_SNAPSHOT_PERSONAS_ZSTD` y `CARTA_SNAPSHOT_PESOS_SEPARADOS`. Si hay pesos separados, manda v5 aunque también esté pedida la compresión. Los animales siguen en JSON. v5 exige las claves `snapshotEncoding`, `world`, `tiles`, `people`, `animals` y `policies`.
+
+`SnapshotReuseTicket` reutiliza páginas de teselas cuando el sello (`data_version`, `schema_version`, `temp.schema_version`) sigue siendo el del último COMMIT de esta conexión, no hay triggers y no toca el recodificado periódico. En el persistidor de hilo las teselas llegan planas, sin `ResidentTopologyOwner`, y el vale no reutiliza páginas de teselas. La caché de tramos de materia y el borrado de huérfanas por PK sí aplican. Cada 10 guardados completos se retira el vale y se recodifica todo.
+
+### 4.3 Personas empaquetadas y políticas
+
+[snapshot-packed-people.ts](../src/server/snapshot-packed-people.ts) guarda 212 pesos en `Float64` little-endian (`WPF1_WEIGHT_COUNT`, `WPF1_WEIGHT_BYTES`). La página no pasa de 4 MiB.
+
+| Magia | Papel |
+| --- | --- |
+| `WPF1` | Cabecera de 16 bytes y filas con JSON exacto más pesos |
+| `WPD1` | Igual, con los pesos aparte. Es el cuerpo de personas de v5 |
+| `WZP1` | Cabecera de 8 bytes y una trama Zstd (nivel 1, `windowLogMax` 22) si achica el `WPF1` |
+
+[snapshot-policy-pages.ts](../src/server/snapshot-policy-pages.ts) escribe `WGP1`: cabecera de 8 bytes (magia y conteo u32) y hasta `POLICY_UIDS_PER_PAGE` (1024) filas del mismo cubo. Cada fila es el UID en `Float64` y los 212 pesos. Los UID del cubo van en orden estricto. Una página que no cierra es `SnapshotSemanticError` y pide recuperación explícita. Una trama `WZP1` inválida es `SnapshotPhysicalError`.
+
+### 4.4 Materia `VMAT` / `VMPT` y caché Zstd
+
+[snapshot-matter-parts.ts](../src/server/snapshot-matter-parts.ts) parte el checkpoint de materia. `MAX_SNAPSHOT_MATTER_PART_BYTES` es 4 MiB, tope de cada parte y de la ventana Zstd al descomprimir.
+
+Un cuerpo corto (a lo sumo el umbral) se guarda como `VMAT` v1 (`0x54414d56`) con CRC32. Si pasa el umbral, `prepare` llama a `codificarCheckpointEnTramos` y publica un manifiesto `VMPT` (`0x54504d56`):
+
+| Campo | Tamaño |
+| --- | --- |
+| Magia y versión | 8 bytes. Versión 1 cruda, versión 2 si alguna parte va en Zstd |
+| Longitud cruda del `VMAT` | `Float64` |
+| SHA-256 del `VMAT` crudo | 32 bytes |
+| Cada parte | u32 de longitud y SHA-256 del BLOB almacenado |
+
+En v2 el bit alto de la longitud (`0x80000000`) marca Zstd. Se comprime un tramo crudo de al menos `MIN_BYTES_ZSTD` (64 KiB) con nivel −3, y solo si la trama es más corta que el crudo. Al leer se comprueba longitud, SHA-256, trama, cabecera `VMAT` v1, CRC32 y el SHA-256 del `VMAT` ensamblado.
+
+La caché de tramos es de proceso, indexada por el SHA-256 del tramo crudo. Retiene como mucho `RETENCION_TRAMOS_MAX_BYTES` (64 MiB) de cuerpos almacenados del último `prepare` que terminó. Un tramo idéntico reutiliza cuerpo y digesto. La validación del checkpoint corre entera en cada preparación, y `write` sigue cotejando en SQLite cada parte cuyo digesto ya existe. Un `prepare` que aborta vacía la caché. `collect` borra las partes que ningún manifiesto de slot retiene, dentro de la misma transacción.
+
+Fases que cierra el persistidor, en orden (`FaseGuardado`): `verificarCorte`, `prepararVmat`, `prepararMundoTecnologia`, `prepararSnapshot`, `abrirTransaccion`, `verificarCabeza`, `escribirArchivos`, `rotarRespaldos`, `empaquetarYEscribirSnapshot`, `sqlFinalYGc`, `commit`, `poscommit`.
+
+### 4.5 Hilo `carta-guardado` y pausa
+
+[guardado-worker.ts](../src/server/guardado-worker.ts) materializa el corte y hace el COMMIT fuera de la simulación. `PersistidorGuardado` admite un corte pendiente y una autorización a la vez. El escritor retiene como mucho `MAX_TICKETS_EN_VUELO` (2) tickets F64, y solo si los autorizó antes de transferir buffers. Si la base se revoca después, el corte se reconstruye en pleno (`reconstruidoFullPorRevocacion`). Una referencia que ya no corresponde a la base publicada lanza `RechazoBasePesosGuardadoError` y no hay COMMIT. Si el hilo ya recibió el corte y pierde el acuse, el error es `GuardadoIndeterminado`: el disco decide desde dónde reanudar. La base F64 compartida (`basePesosCorte`) está apagada por defecto; un fallo al publicarla después del COMMIT no revierte el guardado.
+
+[fallo-guardado.ts](../src/server/fallo-guardado.ts) anota el rechazo en `guardado-fallido.log`, junto al `world.sqlite`, modo `0o600`. El texto sigue hasta 16 causas y nunca lanza. [app.ts](../src/server/app.ts) lo llama al pausar. [main.ts](../src/server/main.ts) escucha `pausada` y arma `programarReinicioPorPausa`. `CARTA_PAUSA_MAX_S` vacía vale `PAUSA_GUARDADO_MAX_S` (600). `0` deja el mundo en pausa. Un entero positivo se acota a `PAUSA_GUARDADO_TOPE_S` (`floor(2_147_483_647 / 1000)`). Al vencer el plazo el proceso sale con 75. `cancelar()` apaga el temporizador en un apagado controlado.
+
+### 4.6 Cinta `CNT2`, niveles y fotograma
+
+[cinta.ts](../src/shared/cinta.ts) fija el contrato. El tick es global. `CINTA.pasos` es `[4, 32, 300, 2400, 24000]`: ticks entre fotogramas de L0 a L4. 2400 es un día (`TICKS_PER_DAY`) y 24000 son diez. `fpsNormal` es 6. `velocidades` es `[0.5, 1, 2, 5, 10, 25]`. `maxFotogramas` es 120 por respuesta. `seriePaso` es 200 ticks. `CAMARA_CINTA_MAX` admite hasta 320 por 240 y 65 536 teselas.
+
+[formato.ts](../src/server/cinta/formato.ts) escribe bloques `CNT2`. La cabecera ocupa 33 bytes: magia ASCII `CNT2`, nivel en el byte 4, número de fotogramas u32, `t0` y `t1` en `Float64`, CRC32 del directorio en el offset 25 y longitud del índice en el 29. Cada fotograma del índice ocupa 16 bytes (tick, máscara de campos, número de partes) y cada parte otros 16 (sector, bytes almacenados, bytes crudos, CRC32). Cada sector del directorio ocupa 33 bytes (cuatro `Float64` y un margen). El lado de sector es 64 teselas. El índice no pasa de 16 MiB y el escritor cierra antes de 15 MiB (`UMBRAL_INDICE`). Cada parte cruda, y la suma que se descomprime de un fotograma, queda bajo `MAX_CRUDO` (512 MiB). La parte se comprime con Zstd nivel 1 y `windowLogMax` 23, y se guarda cruda si la trama no achica. El sector 0 es la cabecera global y se lee con cualquier cámara. Personas y estructuras amplían el sector con un margen de una tesela.
+
+[reducir.ts](../src/server/cinta/reducir.ts) aplica `DESCRIPCION_NIVEL` antes de codificar:
+
+| Nivel | Paso | Qué entra en el fotograma |
+| --- | --- | --- |
+| L0 | 4 | Vista completa. Con cuantización, centésimas y `T` a medio kelvin |
+| L1 | 32 | Personas y fauna sin telemetría corporal. Teselas en las bandas de `BANDAS` |
+| L2 | 300 | Identidad y posición, terreno y bioma, obras, densidades de fauna |
+| L3 | 2400 | Solo personas notables, densidades, obras y resúmenes. Sin teselas |
+| L4 | 24000 | Obras, densidades y resúmenes. Sin personas ni fauna individuales |
+
+[espejo-teselas.ts](../src/server/cinta/espejo-teselas.ts) recuerda, por coordenada, la tesela de L0 y lo último grabado en L1 y L2. Una clave entera de ±2¹⁴ cabe en un entero pequeño; hasta ±2²⁵ usa otro entero; fuera, la cadena `"x,y"`. El orden de la base L0 es el de entrada. El parche de cada nivel sigue el orden en que la coordenada se ensució.
+
+[bloque-temporal.ts](../src/server/cinta/bloque-temporal.ts) junta el cuerpo en RAM hasta `PRESUPUESTO_CUERPO_BLOQUE` (16 MiB, o `memoriaCuerpoBloqueBytes`). Al pasarlo abre `.cnt2-<uuid>.tmp` con `wx+` y modo `0o600`, lo desvincula al momento y derrama ahí si el total cabe en `floor((libre - reservaDisco) / 2)`, donde `libre` es `bavail * bsize`. Si el destino del segmento no cabe junto al temporal, el cuerpo vuelve a RAM por ventanas de 1 MiB (`VENTANA_TEMPORAL`).
+
+El fotograma que alimenta al escritor sale del anillo. [vista.ts](../src/server/cinta/vista.ts) exige el fotograma completo inicial de la época y `fotogramaAVista` produce el `Corte` de ese tick, con teselas cambiadas y bajas. [fuente.ts](../src/server/cinta/fuente.ts) reúne la serie y, al abrir época, `abrirArchivoDormidas` lee lo que `world.sqlite` ya tenía dormido. [tape-worker.ts](../src/server/tape-worker.ts), hilo `carta-tape`, lee ranuras con `Atomics`. `ajustarCadencia` duplica el paso L0 hasta `PASO_MAXIMO` (32) cuando el atraso del anillo pasa el umbral (la mitad de las ranuras, entre 1 y 8), y lo baja hacia `CINTA.pasos[0]` tras 2 s sin atraso. Un salto de fotograma binario de hasta 32 ticks, con `saltados`, se anota como laguna. La siembra va en lotes de 64 grupos y cede el hilo entre lotes. Un fallo de siembra se avisa y la cinta sigue: esas páginas caen al terreno generado.
+
+### 4.7 Catálogo, siembra y poda
+
+[catalogo.ts](../src/server/cinta/catalogo.ts) abre `cinta.idx.sqlite` con `user_version` 4, WAL, `synchronous=FULL`, claves foráneas y `busy_timeout=5000`. El segmento es `n{nivel}/seg-NNNNNN.cnt` y se cierra al llegar a `MAX_SEGMENTO` (64 MiB). Las tablas STRICT son `epocas`, `segmentos`, `bloques`, `bifurcaciones`, `lagunas`, `lagunas_poda`, `serie`, `hitos`, `catalogo`, `marcadores`, más `cuarentena` y `paginas_dormidas` (estas dos se crean sin subir la versión). Un bloque cuyo CRC no cierra, si se abrió con `verificar`, pasa a `cuarentena` y el lector lo salta. Al abrir se truncan los bytes de más del último segmento de cada nivel y se borran los `seg-*.cnt` que el índice no nombra.
+
+[escritor.ts](../src/server/cinta/escritor.ts) confirma por nivel. L1 a L4 cierran el bloque a los 32 fotogramas (`FOTOGRAMAS_BLOQUE`). L0 cierra a `fotogramasBloqueL0`: 2 en el escritor directo (`FOTOGRAMAS_BLOQUE_L0`), 16 en el hilo si `CARTA_CINTA_BLOQUE_L0` falta (`BLOQUE_L0_HILO`), y nunca más de `MAX_FOTOGRAMAS_BLOQUE_L0` (32). La inactividad cierra L0 a los 900 ms y el resto de los niveles abiertos a los 30 s. `CARTA_CINTA_CUANTIZAR=0` graba la tesela exacta. Antes de cada append se llama a `podar`. Los flujos (serie, hitos, catálogo, dormidas del propio corte) reservan tres veces su tamaño estimado y también podan.
+
+`sembrarDormidas` cuantiza, si el perfil cuantiza, y delega en el catálogo. El catálogo ignora un grupo si el linaje ya tiene una fila visible de esa clave en `tMundo`, descarta un grupo inválido con un aviso y escribe el resto en transacciones de `LOTE_SIEMBRA` (512) filas con `INSERT OR IGNORE`. Esta siembra no llama a `podar`. El presupuesto de 50 GB y la reserva de 4 GiB acotan la escritura ordinaria de bloques y flujos. La siembra inicial de páginas dormidas al abrir época queda fuera de ese pase.
+
+[poda.ts](../src/server/cinta/poda.ts) exporta `RESERVA_DISCO` = `4 * 1024 ** 3`. `CINTA.topeBytes` es `50e9` (50 000 000 000). `CINTA.cuotas` es `[0.48, 0.24, 0.12, 0.08, 0.06]`: el 2 % que no está en las cuotas es el margen nominal del contrato. El escritor añade además `margen = min(16 MiB, max(64 KiB, floor(0.02 * tope)))`. Con el tope por defecto ese margen de escritura es 16 MiB. [main.ts](../src/server/main.ts) sustituye el tope si `CARTA_TAPE_TOPE_BYTES` es un entero positivo.
+
+`podar` no borra el segmento más nuevo de cada nivel. En L0 tampoco borra un segmento que cubre un marcador vigente. [marcadores.ts](../src/server/cinta/marcadores.ts) guarda 5 marcadores por perfil y fija 14 días de L0 (`FIJACION_DIAS`, `FIJACION_TICKS = 14 * TICKS_PER_DAY`). Las cuotas por nivel son blandas cuando solo quedan el último segmento o los fijados. El límite efectivo es `min(tope, bytes ya contados + bytes del índice + libre - reservaDisco)`. Si aun así no cabe, se hace `wal_checkpoint(TRUNCATE)` y se ceden primero los huérfanos (`t0 > visibleHasta`) y luego los niveles más finos. Si sigue sin caber, el append lanza y el texto distingue disco y tope. Un hueco interior se anota en `lagunas_poda`.
+
+### 4.8 Lectura
+
+[lector.ts](../src/server/cinta/lector.ts) corre en los hilos de [lector-worker.ts](../src/server/cinta/lector-worker.ts), nunca en el hilo HTTP. El índice de bloques cabe en `CACHE_BYTES` (256 MiB). Las partes L0 reutilizables entre cámaras caben en 16 MiB o 256 entradas. Las páginas dormidas ya reducidas caben en 32 MiB. `TOPE_RESPUESTA` es 8 MiB: una parte que lo pasaría no entra y la respuesta lleva `hayMas`. Lo que lleva hasta el primer fotograma en o después de `t` entra siempre. La serie de `meta` se decima a 400 puntos. La cámara se valida contra `CAMARA_CINTA_MAX`. `nivel: 'auto'` elige el nivel más fino con cobertura. `formato: 'col'` manda teselas en columnas.
+
+`LectoresCinta` reserva un hilo para metadatos y, por defecto, dos para tramos (`hilos` suma esos dos). `MAX_ESPERA` es 32 peticiones por clase. Cerrar el cliente pone un `Int32Array` compartido y el lector lo mira en cada fotograma (`AbortError`). El mundo que nunca estuvo activo lo pinta `Fondo`, generado en el hilo lector, sin abrir `world.sqlite`.
+
+```mermaid
+flowchart TD
+  corte["Corte transferido"] --> guardado["carta-guardado"]
+  guardado --> tx["BEGIN IMMEDIATE"]
+  tx --> sesion["sesion vigente"]
+  sesion --> rota["slot 1 y slot 2 cada 100"]
+  rota --> partes["snapshot_parts y VMPT"]
+  partes --> commit["COMMIT en slot 0"]
+  sesion --> rechazo["ROLLBACK"]
+  rechazo --> log["guardado-fallido.log"]
+  log --> salida["salida 75"]
+  anillo["Anillo de fotogramas"] --> tape["carta-tape"]
+  tape --> reducir["reducir L0 a L4"]
+  reducir --> cuerpo["CuerpoBloqueCinta"]
+  cuerpo --> poda["podar tope y reserva"]
+  poda --> seg["segmento CNT2"]
+  siembra["sembrarDormidas"] --> dormidas["paginas_dormidas"]
+  seg --> lectores["LectoresCinta"]
+  dormidas --> lectores
+```
 
 <a id="5-vista-publica-y-cliente"></a>
 
 ## 5. Vista pública y cliente
 
-Esta sección se escribe en el Lote 2.
+[main.ts](../src/client/main.ts) carga [game.ts](../src/client/game.ts). La página muestra lo recibido y pide gestos. El servidor sigue siendo la autoridad del mundo. Con la cinta activa, el fotograma en pantalla lo dicta el reproductor y el WebSocket queda para gestos, fichas, recetas y la cabeza de la cinta.
+
+### 5.1 Sesión, origen y gesto
+
+[auth.ts](../src/server/auth.ts) guarda la contraseña como `scrypt:sal:digest`. La sal son 16 bytes en hex y el digest son 64 bytes de scrypt, también en hex. La contraseña de alta tiene entre 12 y 256 caracteres. `passwordVerifier` lee `access.scrypt` (o `CARTA_PASSWORD` fuera del repositorio) y compara con `timingSafeEqual`. Un registro que no casa con `scrypt:[a-f0-9]{32}:[a-f0-9]{128}` no arranca.
+
+La cookie `carta_session` lleva un token opaco de 32 bytes en base64url (`makeToken`). En la tabla `sessions` se guarda `hashToken`, el SHA-256 hex de ese token, y `expires`. La cookie es `HttpOnly`, `SameSite=Strict`, `Path=/` y `Max-Age` de 14 días. `Secure` se añade cuando `options.secure` es verdadero. `sessionHash` solo acepta un token de 43 caracteres base64url.
+
+[app.ts](../src/server/app.ts) empareja `Host` y `Origin` en `allowedOriginByHost`. El origen principal sale de `CARTA_ORIGIN`. `extraOrigins` añade pares y no relaja el empareje: el mismo host no puede tener dos orígenes. Con `secure`, el origen tiene que ser `https://`. Un `Host` ausente de la tabla responde 403. En `POST`, `PUT` y en el upgrade de `/ws`, `Origin` tiene que ser exactamente el origen de ese host. Con `secure`, cada respuesta lleva `Strict-Transport-Security: max-age=31536000`, más `nosniff`, `no-referrer`, `X-Frame-Options: DENY` y una CSP de `'self'`.
+
+`POST /api/login` admite 6 intentos por clave de cliente cada 60 s y 600 en total. Una entrada válida revoca el hash anterior, inserta el nuevo con caducidad de 14 días y emite la cookie. El logout pone `Max-Age=0`. `/health` no pide sesión. El resto de `/api/` sí. El WebSocket cierra con 4001 cuando el hash deja de valer.
+
+`parseGesture` acepta el gesto antes de encolarlo: id de 8 a 80 caracteres, clase `plant`, `invite`, `remember` o `command`, coordenadas enteras en ±10 000 000, y un `order` de la lista cerrada si es `command`. Hay como mucho 32 gestos pendientes y 64 por sesión cada 10 s. La sesión se vuelve a mirar al aceptar el lote y otra vez dentro de la transacción de guardado. Si se revocó antes del COMMIT, el paso no se confirma y el gesto sigue sin aplicar. En modo observador una orden directa responde 410.
+
+### 5.2 WebSocket, espejo y contrapresión
+
+El upgrade de `/ws` admite 12 sockets (`clients.size >= 12` responde 429). `maxPayload` es 4096 bytes. Cada socket admite 120 mensajes por cada 10 s. El acuse del `state` en vuelo no gasta ese cupo. Un mensaje de más cierra con 4008. La cámara del mundo en vivo pasa por `normalizeViewport` en [spatial.ts](../src/world/spatial.ts): como mucho 96 por 64, y si no viene ninguna, 40 por 28. `sendView` proyecta esa ventana. El directorio y el minimapa salen del espejo completo, que no se recorta a la cámara.
+
+[gateway.ts](../src/server/gateway.ts) es la pasarela del worker `carta-simulation`. Aplica los espejos en serie y responde `espejoAplicado`. Pide otro como mucho cada `TURBO_MIRROR_MS` (250 ms). En observación con cinta, sin agencia y sin `CARTA_ESPEJO_SIEMPRE`, el espejo va espaciado: un visor con `subscribeMs` de 3 600 000 ms, o que aún no anunció su suscripción (`ESPERA_SUSCRIPCION_WS_MS`, 1200 ms), no cuenta como demanda. [sim-worker.ts](../src/server/sim-worker.ts) publica como mucho un espejo rutinario en vuelo. Si ya hay uno, incrementa `espejosEnVueloOmitidos` y la salud sigue por el pulso. En ese modo espaciado el espejo de observador espera `OBSERVER_MIRROR_MS` (5000 ms).
+
+La contrapresión hacia el navegador está en `send` y `sendState`:
+
+| Camino | Qué hace con un `state` |
+| --- | --- |
+| Sin acuse | Lo descarta si `bufferedAmount` pasa de 256 KiB |
+| Con `/ws?ack=1` | Como mucho uno en vuelo. Los siguientes se aplazan y, al llegar el acuse, sale solo el mundo más reciente |
+| Cualquiera | `bufferedAmount` por encima de 2 MiB más el `state` en vuelo termina el socket |
+
+Un `state` más largo que `TROZO_WS` (64 Ki unidades UTF-16 del JSON) viaja en trozos. Si se comprime, el trozo es `TROZO_WS_COMPRIMIDO` (256 Ki unidades UTF-16). En producción el deflate se negocia y solo se usa hacia un cliente con acuse cuyo enlace no es de LAN. Un delta de menos de 2048 unidades va en claro. El servidor manda un latido cada `LATIDO_WS_MS` (3000 ms) si no hay nada en vuelo. Tras un paso largo, con clientes, el planificador cede `VUELTAS_CON_CLIENTES_WS` (2) vueltas de 1 ms. La vista de reserva, cuando nadie mira, se renueva cada `VISTA_RESERVA_PASOS` (100).
+
+[connection.ts](../src/client/connection.ts) abre `/ws` y fusiona la cámara cada `VIEWPORT_COALESCE_MS` (150 ms), dentro del cupo de 120 mensajes. El silencio de 8 s cierra y reintenta, de 1 s a 30 s. Un gesto sin acuse a los 6 s se repite por `POST /api/gesture` con el mismo id. `setTapeMode(true)` pide `suscripcion` a 3 600 000 ms: el socket sigue vivo para fichas y recetas, y los `state` que aún lleguen no se entregan a la escena. Al volver al vivo se restaura la cadencia o se reabre el socket y se pide un `resync`.
+
+[ritmo.ts](../src/server/ritmo.ts) mide el paso confirmado, no la cola del socket. `MedidorRitmo` guarda 240 marcas (`MAX_PASOS_RITMO`) en una ventana de `VENTANA_RITMO_MS` (10 s) y publica Hz como ticks partidos por el tiempo de pared de esa ventana. `app.ts` lo anota al confirmar el paso. El tope de la cola es `MAX_PASOS_RITMO_TOPE` (65 536).
+
+### 5.3 Reproductor DVR
+
+[dvr-player.ts](../src/client/dvr-player.ts) pide `GET /api/cinta/meta` y `GET /api/cinta/chunk` (el alias `/api/tape/*` sigue vivo). `nivel` sale en `'auto'`: el servidor elige el más fino que cubre `t`. Cada entrada de la cola conserva el nivel que la sirvió. El modo inicial es `paseo`, un tick de mundo por segundo de pared. `tiempo-real` avanza un segundo de reloj de mundo por segundo de pared: con `TICKS_PER_DAY` 2400, el tick dura 36 s y un fotograma L0 (paso 4) queda a 144 s. `ritmo` cuenta fotogramas del nivel en curso, `CINTA.fpsNormal` (6) a 1×, con las velocidades del contrato. `borde-vivo` sigue la cabeza. Un fotograma de otro nivel se entrega con `discontinuity`.
+
+`DVR_LIMITS` acota la cola a 360 fotogramas. El trozo normal pide 90 y, desde 10×, `CINTA.maxFotogramas` (120). Se prefetchea por debajo de 45. El presente deja el cabezal a lo sumo `liveEdgeTicks` (60) por detrás de lo grabado. La cámara de la cinta usa `CAMARA_CINTA_MAX`, más ancha que los 96 por 64 del vivo. `bloqueL0` 16 y `minChunkCount` 32 hacen que un salto a mitad de bloque deje fotogramas útiles después de `t`. El trozo pide `formato: 'col'`.
+
+Los deltas no se expanden al llegar. Al cruzar la cola, `applyClientTapeDelta` de [tape-delta.ts](../src/shared/tape-delta.ts) los aplica sobre la cadena de ese trozo. La base columnar se decodifica una vez. El paso atrás pide `n = 1` y `t = currentTick - 1`: el servidor devuelve el último fotograma en o antes de ese tick. Lagunas y huecos se saltan y se avisan. El marcador se guarda cada 5 s, cinco por perfil, en `localStorage` (`carta.cinta.perfil`).
+
+[dvr-bar.ts](../src/client/dvr-bar.ts) pinta una fila: reproducir, hora, línea de tiempo y ritmo. El deslizador confirma el salto una sola vez. Mientras el dedo está abajo, `update` no reescribe el valor. Los nombres de nivel son «Detalle completo», «Sin telemetría», «Fauna en densidad», «Resumen diario» y «Resumen de 10 días». `game.ts` pone el paisaje en modo DVR, sin el colchón que interpola dos estados vivos, y vuelve a `setTapeMode(false)` al dejar la cinta.
+
+### 5.4 Render híbrido
+
+[landscape.ts](../src/client/landscape.ts) es el lienzo. En modo observador no hay `GpuTerrain` y el terreno sale por Canvas 2D cacheado. En modo completo, [gpu-terrain.ts](../src/client/gpu-terrain.ts) crea un lienzo WebGL2 detrás del overlay (`alpha`, sin antialias, sin depth, `powerPreference: high-performance`). El fragmento muestrea con `textureLod`. El nivel de mip lo elige `mipLevel` en CPU, la misma regla que el camino 2D. Un renderer de software (`swiftshader`, `llvmpipe`, `softpipe`, `software`, `microsoft basic render`) deja el WebGL inactivo, salvo `allowSoftwareWebGL`. Si el contexto se pierde, `render` devuelve falso.
+
+`Landscape.render` llama a `gpu.render` fuera del mapa. Si devuelve verdadero, el terreno ya está en el lienzo WebGL y el 2D no lo vuelve a volcar. Si devuelve falso, o el nivel de detalle es el mapa, el mismo raster se dibuja con `drawImage` sobre el contexto 2D, eligiendo el mip horneado. Personas, fauna, obras, lotes y etiquetas se pintan en Canvas 2D. Las obras pasan por [structure-art.ts](../src/client/structure-art.ts) (`ART` 16, `PIXELES_POR_METRO` 8). El color de tesela y la escarcha salen de [terrain-field.ts](../src/client/terrain-field.ts): `TERRAIN_ART` es 16, `BRILLO_PLENO_K` 1800, `ESCARCHA_PLENA_K` 10 y la paleta cuantiza de 8 en 8. Lluvia y fase del día van en capas 2D con `mix-blend-mode: multiply`, por encima del WebGL. Las etiquetas van en otro lienzo, encima.
+
+[tile-cache.ts](../src/client/tile-cache.ts) guarda trozos de 16 por 16 (`CHUNK_SHIFT` 4). El tope por defecto es `DEFAULT_MAX_CHUNKS` (256), 65 536 teselas. Cada `state` o delta pisa lo guardado. La caché solo mantiene visible lo ya visitado mientras el servidor responde a la cámara nueva.
+
+### 5.5 Sonido
+
+[soundscape.ts](../src/client/soundscape.ts) sintetiza en el cliente con Web Audio. No pide muestras al servidor. `analyzeSoundscape` lee la `WorldView` y la cámara y arma camas de viento, agua, lluvia, hogar, murmullo y noche, más foley paneado de obra, fragua, labranza, fauna y campanilla. El volumen por defecto del motor es 0,55. `MASTER_CEILING` es 1 y `MIX_CEILING_RMS` es 0,2. El limitador usa umbral −6 dB, ratio 20, ataque 3 ms y release 250 ms. `SpatialSoundscape.update` rampa las ganancias hacia `mixTargets`. Un silencio o una pestaña oculta suspende el contexto.
+
+[sound-preference.ts](../src/client/sound-preference.ts) recuerda solo el silencio explícito, clave `carta.soundMuted` con valor `'1'`. Cualquier otro valor deja el sonido encendido. `armFirstGesture` escucha en captura, pasivo, `pointerdown`, `pointerup`, `touchend`, `click` y `keydown`, y llama a `resume` hasta que el contexto corre. Escape y los modificadores sueltos no cuentan.
+
+### 5.6 Resúmenes y minimapa
+
+[resumen-vivo.ts](../src/server/resumen-vivo.ts) recalcula cada `CADA_PASOS` (50) una lectura O(población) de tamaño fijo: fértiles, cortejos, preparaciones y reuniones, con `RESERVA_PARA_CRIAR` 0,1. Viaja en `RuntimeStats` y no escribe el mundo. [worldmap-service.ts](../src/server/worldmap-service.ts) resume cada chunk de 16 por 16 en 16 caracteres hex de una paleta de 4 por 4. El gateway lo cachea sobre el espejo y lo sirve en `/api/worldmap` sin volver a recorrer la simulación.
+
+```mermaid
+flowchart LR
+  login["login scrypt y cookie"] --> origen["Host y Origin"]
+  origen --> ws["WebSocket /ws"]
+  ws --> cupo["12 visores y 120 mensajes"]
+  cupo --> espejo["espejo con uno en vuelo"]
+  espejo --> camara["proyeccion 96 por 64"]
+  camara --> estado["state en vuelo o descarte"]
+  estado --> enlace["Connection"]
+  enlace --> vivo["Landscape en vivo"]
+  enlace --> dvr["DvrPlayer nivel auto"]
+  dvr --> deltas["applyClientTapeDelta"]
+  deltas --> paisaje["Landscape"]
+  vivo --> paisaje
+  paisaje --> webgl["GpuTerrain WebGL2"]
+  paisaje --> lienzo["Canvas 2D obras y respaldo"]
+  paisaje --> audio["SpatialSoundscape"]
+```
+

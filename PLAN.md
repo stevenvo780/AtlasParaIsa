@@ -18,6 +18,10 @@
 - **Ejecución:** tandas grandes por versión y luego panel de varias semillas;
   una sola hipótesis aislada solo si el resultado es ambiguo. Nada sobre
   `main`, el mundo publicado ni S e I sin el sí de Steven.
+- **Siguiente versión en preparación:** [Plan V37](docs/PLAN-V37.md) (19 hallazgos
+  reproducidos, 5 cruces de capa, paisaje sonoro espacial 100 % frontend, CUDA y
+  laboratorio de neuroevolución; en pausa esperando cuotas frescas y datos
+  maduros de V36).
 
 ## Histórico
 

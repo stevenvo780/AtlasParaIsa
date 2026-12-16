@@ -1,3 +1,4 @@
+/** Migración V1: `agua.cuencas` se aplica antes de generar el ecosistema, y un límite tipado mayor no ensancha el rectángulo fijo. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, migrateWorld, assertWorld, type World } from '../src/world/index.js';

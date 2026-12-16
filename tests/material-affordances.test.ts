@@ -1,3 +1,4 @@
+/** Affordances del agua: un hueco retiene, el flujo conserva cuantos enteros y el resto, y el desgaste y el desborde cierran el balance. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyPhysicalOperation, MASS_UNIT, rawMaterial } from '../src/world/technology.js';

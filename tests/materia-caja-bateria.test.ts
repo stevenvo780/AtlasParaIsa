@@ -1,9 +1,7 @@
-// Subconjunto rápido de la batería de cajas de la validación de los ciclos (enmienda 3): tests/lib/caja-param.ts es la caja
-// del auditor con piezas reales (arena de A, química de Q, pasoLote y fluir de P, copiar, crearPlantilla, desprender y
-// quemar de L) y un registro bigint; la batería entera (80 cajas, minutos de pared con 16 en paralelo) es `npx tsx scripts/lab-materia.mts --cajas`.
-// Una caja de 40 recambios por modo de fallo conocido, cada una con su control que muestra que la medida lo distingue:
-// el sumidero de HCN del fuego pobre en O₂, el H₂ y el agua con poros ÷100, el N fijado a N₂ con fuego y el P bloqueado.
-// Umbrales: UMBRALES_CAJA.
+/**
+ * Subconjunto rápido de la batería de cajas: un modo de fallo por prueba (HCN, H₂ y agua, N a N₂, P bloqueado), cada una con el control que lo distingue.
+ * Las piezas reales viven en `tests/lib/caja-param.ts`; la batería de 80 es `npx tsx scripts/lab-materia.mts --cajas`.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { UMBRALES_CAJA, cajaParam, medirCaja, type MedidaCaja } from './lib/caja-param.js';

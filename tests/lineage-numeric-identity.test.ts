@@ -1,3 +1,4 @@
+/** Identidad numérica del linaje: -0 y +0 del mismo id no se equiparan, y reordenar propiedades no rompe la equivalencia. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { LegacyRecord } from '../src/shared/demography.js';

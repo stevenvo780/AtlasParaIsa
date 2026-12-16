@@ -1,7 +1,7 @@
-// Leyes de uso de la materia (carril L): copiar (plantillas balanceadas, Liebig) y romper (desprender, quemar), sobre la
-// química real de Q (sustancias internadas desde sus enlaces, reacciones con los coeficientes que elige, enmienda 1) y la
-// arena real de A (`ArenaLotes`). Dobles solo para lo de M1 (el registro de plantillas y la memoria paginada, en
-// tests/lib) y para lo que Q no puede dar: una reacción desbalanceada (`QuimicaCon`).
+/**
+ * Leyes de uso de la materia: copiar (plantillas balanceadas, Liebig) y romper (desprender, quemar) sobre la química real y la arena real.
+ * El doble solo cubre el registro de plantillas, la memoria paginada y una reacción desbalanceada que Q no puede dar.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CAPACIDAD_ATOMO, ELEMENTOS, EPS_TENACIDAD, FRACTURA, NE, NIVEL_CATALIZADO } from '../src/shared/naturaleza.js';
@@ -14,8 +14,7 @@ import { balanceada, copiar, crearPlantilla, type DatosPlantilla } from '../src/
 import { desprender, quemar, reparto, romper } from '../src/world/materia/romper.js';
 import { arenaDe, memoriaDe } from './lib/materia-real.js';
 
-// ── Sustancias reales, internadas en Q desde sus enlaces (≤ 8 átomos: la unidad de fórmula de Q) ──────────────────
-
+// Sustancias reales, internadas en Q desde sus enlaces (≤ 8 átomos: la unidad de fórmula de Q).
 const Q = crearServicioQuimico({ modo: 'inmediato' });
 test.after(() => Q.cerrar());
 type Enlace = [string, string, number, number]; // elemento, elemento, orden, cuántos
@@ -73,8 +72,6 @@ class RegistroPrueba implements Registro {
   leer(): Uint8Array | undefined { return undefined; }
   get n() { return this.ids.size; }
 }
-
-// ── La arena real de A: cada prueba la suya, con su libro de fuentes ─────────────────────────────────────────
 
 type Contenido = [SustanciaId, number][];
 class Arena {
@@ -137,8 +134,6 @@ function semilla(s: number) {
 
 const foto = crearPlantilla(q, new RegistroPrueba(), datos([{ id: CH2O, nu: 1 }], [CO2, H2O]))!;
 const mea = crearPlantilla(q, new RegistroPrueba(), datos([{ id: MEA, nu: 1 }], [CO2, H2O, NH3]))!;
-
-// ── Balance ────────────────────────────────────────────────────────────────────────────────────────────────
 
 test('balanceada: átomos y dH exactos, nada de fraccionarios', () => {
   const ok = Q.reaccion(CH2O, O2, AMBIENTE)!; // O₂ + CH₂O → CO₂ + H₂O, tal como la da Q
@@ -247,8 +242,6 @@ test('crearPlantilla: el id es el del registro por contenido', () => {
   assert.equal(a.id, b.id, 'el orden de los datos no cambia la identidad');
   assert.notEqual(a.id, c.id);
 });
-
-// ── Copiar ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 test('copiar: sintetiza en el destino, los subproductos van al residuo y conserva', () => {
   const a = new Arena();
@@ -390,8 +383,6 @@ test('copiar: una ecuación desbalanceada no ocurre (la arena real la rechazarí
   assert.equal(a.cuantos(f, CO2), 100);
 });
 
-// ── Quemar ─────────────────────────────────────────────────────────────────────────────────────────────────
-
 test('quemar: por demanda, recortado a existencias, el calor queda en el lote', () => {
   const dH = -Q.reaccion(CH2O, O2, AMBIENTE)!.dH;
   const a = new Arena();
@@ -507,8 +498,6 @@ test('quemar: un cuerpo frío elige los productos del lote catalizado (nivel NIV
   assert.deepEqual(a.totales(), antes);
 });
 
-// ── Romper ─────────────────────────────────────────────────────────────────────────────────────────────────
-
 test('reparto: el filo y la palanca concentran; se gasta el más blando', () => {
   const r = reparto(golpe(100, 1, 0.5, 4, 0.8), { dureza: 0.4, tenacidad: 0.49 });
   assert.equal(r.blanco, 100 * 2 * 3 / (0.49 + EPS_TENACIDAD));
@@ -608,8 +597,6 @@ test('romper: un golpe enorme se lleva el lote entero con todo su calor; el blan
   assert.deepEqual(a.totales(), antes2);
   assert.deepEqual(a.totales(), a.esperado());
 });
-
-// ── Propiedad: ninguna plantilla ni ecuación crea o destruye átomos o energía ──────────────────────────────
 
 /** Oráculo independiente y de fuerza bruta: ¿hay coeficientes enteros en [0, tope] con la unidad > 0 que balanceen los
  * átomos? (columna 0 = la unidad, después subproductos con + y entradas con −). */

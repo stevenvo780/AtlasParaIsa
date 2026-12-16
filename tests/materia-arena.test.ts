@@ -1,3 +1,4 @@
+/** Arena de lotes: conservación con hilos (I1, I3, I7), desborde, transferencias, checkpoint y archivo frío, contra un oráculo independiente del libro. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -568,7 +569,7 @@ if (isMainThread) test('transferencia en línea y general coinciden en composici
     transferirSinReordenar(...args: unknown[]): boolean;
     moverDirecto(...args: unknown[]): number;
   };
-  // Ruta rápida real: desde T04b los 2 primeros traslados los resuelve
+  // Ruta rápida real: los 2 primeros traslados los resuelve
   // moverDirecto antes de transferir; los 2 últimos caen a la general.
   const directoRapida = t.mock.method(rapida as unknown as Ruta, 'moverDirecto');
   const sinReordenarRapida = t.mock.method(rapida as unknown as Ruta, 'transferirSinReordenar');

@@ -1,3 +1,4 @@
+/** Buzones del motor: enrutado por tipo y fase, orden y copia de arrays, con el mismo contrato en local y en memoria compartida. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadavg } from 'node:os';

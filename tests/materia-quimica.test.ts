@@ -1,3 +1,4 @@
+/** Química de Q: moléculas realizables, solver frente al oráculo, servicio, cinética y la conservación I4, con el empate de productos independiente del orden. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Worker } from 'node:worker_threads';

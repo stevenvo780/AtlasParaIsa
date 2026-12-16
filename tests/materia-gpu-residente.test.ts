@@ -1,3 +1,4 @@
+/** Paso de materia en GPU: las páginas de entrada que no cambian entre despachos CUDA no se vuelven a subir. */
 import assert from 'node:assert/strict';
 import { channel } from 'node:diagnostics_channel';
 import test from 'node:test';

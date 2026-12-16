@@ -1,41 +1,42 @@
 /**
- * V24 — Shared contract for:
- *  1. Real Discovered-Terrain World Minimap (`GET /api/worldmap`, 4×4 palette nibbles/chunk = ~16 B/chunk!)
- *  2. Global Searchable Directory (`GET /api/directory` — all living inhabitants, communities, structures & herds)
- *  3. Asynchronous "Mensajes Divinos" / Divine Whispers (`POST /api/whisper`, `GET /api/whispers`)
+ * Minimapa del terreno descubierto (`GET /api/worldmap`, nibbles 4×4, ~16 B por chunk),
+ * directorio de vivos, comunidades, estructuras y rebaños (`GET /api/directory`)
+ * y Mensajes Divinos (`POST /api/whisper`, `GET /api/whispers`).
  */
 
-/** 4-bit palette for 4×4 downsampled terrain blocks (16 hex nibbles per 16×16 chunk). */
+/** Paleta de 4 bits para bloques de terreno reducidos (16 nibbles hex por chunk de 16×16). */
 export const MINIMAP_PALETTE = [
-  '#14404a', // 0: ocean
-  '#237178', // 1: inland water / river / spring
-  '#d9c088', // 2: desert / sand
-  '#7ca163', // 3: grassland / meadow
-  '#3b6e44', // 4: forest / dense woods
-  '#4a7d6c', // 5: wetland
-  '#8f8b84', // 6: mountain / rock
-  '#c4b454', // 7: cultivated farmland
-  '#cbb99b', // 8: paved road
-  '#e08a4c', // 9: settlement / structure
-  '#cfd5d6', // a: high peak
-  '#b57e58', // b: soil / clay
-  '#5d8a55', // c: sparse trees / shrub
-  '#d97b54', // d: kiln / warm hearth cluster
-  '#87b8a8', // e: shallow shore
-  '#20302a', // f: unexplored fallback
+  '#14404a', // 0: océano
+  '#237178', // 1: agua interior, río o manantial
+  '#d9c088', // 2: desierto o arena
+  '#7ca163', // 3: pradera
+  '#3b6e44', // 4: bosque denso
+  '#4a7d6c', // 5: humedal
+  '#8f8b84', // 6: montaña o roca
+  '#c4b454', // 7: cultivo
+  '#cbb99b', // 8: camino pavimentado
+  '#e08a4c', // 9: asentamiento o estructura
+  '#cfd5d6', // a: cumbre
+  '#b57e58', // b: suelo o arcilla
+  '#5d8a55', // c: árboles dispersos o matorral
+  '#d97b54', // d: horno o grupo de hogares
+  '#87b8a8', // e: orilla somera
+  '#20302a', // f: fallback sin explorar
 ] as const;
 
+/** Chunk descubierto, reducido a una rejilla 4×4. */
 export interface WorldMapChunkSummary {
-  /** Chunk coordinate X (worldX = cx * 16). */
+  /** Coordenada X del chunk (worldX = cx * 16). */
   cx: number;
-  /** Chunk coordinate Y (worldY = cy * 16). */
+  /** Coordenada Y del chunk (worldY = cy * 16). */
   cy: number;
-  /** 16 hex chars (4×4 grid, row-major) indexing `MINIMAP_PALETTE`. */
+  /** 16 caracteres hex (rejilla 4×4, por filas) que indexan `MINIMAP_PALETTE`. */
   cells: string;
-  /** True when currently simulated in the resident active region set. */
+  /** Verdadero si ahora se simula en el conjunto residente de regiones activas. */
   active?: boolean;
 }
 
+/** Marca del minimapa: persona, comunidad, rebaño o susurro. */
 export interface WorldMapMarker {
   kind: 'S' | 'I' | 'community' | 'herd' | 'whisper';
   id: string;
@@ -46,6 +47,7 @@ export interface WorldMapMarker {
   count?: number;
 }
 
+/** Respuesta de `GET /api/worldmap`: terreno descubierto, límites y marcas. */
 export interface WorldMapResponse {
   tick: number;
   day: number;
@@ -56,6 +58,7 @@ export interface WorldMapResponse {
   markers: WorldMapMarker[];
 }
 
+/** Habitante vivo en el directorio global. */
 export interface DirectoryPersonEntry {
   id: string;
   name: string;
@@ -74,6 +77,7 @@ export interface DirectoryPersonEntry {
   lifeStage?: 'juvenile' | 'adult' | 'senescent';
 }
 
+/** Comunidad en el directorio global. */
 export interface DirectoryCommunityEntry {
   id: string;
   name: string;
@@ -85,6 +89,7 @@ export interface DirectoryCommunityEntry {
   disputes: number;
 }
 
+/** Estructura en el directorio global. */
 export interface DirectoryStructureEntry {
   id: string;
   name: string;
@@ -96,6 +101,7 @@ export interface DirectoryStructureEntry {
   condition: number;
 }
 
+/** Rebaño agregado en el directorio global. */
 export interface DirectoryHerdEntry {
   species: string;
   x: number;
@@ -105,6 +111,7 @@ export interface DirectoryHerdEntry {
   avgHabituation: number;
 }
 
+/** Respuesta de `GET /api/directory`. */
 export interface WorldDirectoryResponse {
   tick: number;
   day: number;
@@ -119,14 +126,17 @@ export interface WorldDirectoryResponse {
   herds: DirectoryHerdEntry[];
 }
 
+/** Intención de un Mensaje Divino: inspira, no ordena. */
 export type DivineWhisperIntent = 'travel' | 'explore' | 'gather' | 'build' | 'craft' | 'tend';
+/** Ciclo de un susurro: latente, oído, cumplido o desvanecido. */
 export type DivineWhisperStatus = 'latent' | 'heard' | 'fulfilled' | 'faded';
 
+/** Susurro asíncrono dejado para un habitante o para quien pase por la región. */
 export interface DivineWhisper {
   id: string;
   createdTick: number;
   createdDay: number;
-  /** Specific inhabitant ID, or null to whisper to whoever passes closest to the region. */
+  /** Id de un habitante, o null para susurrar a quien pase más cerca de la región. */
   personId: string | null;
   personName?: string;
   intent: DivineWhisperIntent;
@@ -140,6 +150,7 @@ export interface DivineWhisper {
   resolvedTick?: number;
 }
 
+/** Cuerpo de `POST /api/whisper`. */
 export interface DivineWhisperRequest {
   personId?: string | null;
   intent: DivineWhisperIntent;

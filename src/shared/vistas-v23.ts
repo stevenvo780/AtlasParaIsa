@@ -1,5 +1,5 @@
 /**
- * Lo que la V23 añade a lo que viaja al cliente y a la cinta (oleada V23). No es de ningún carril: los campos nuevos de
+ * Lo que la V23 añade a lo que viaja al cliente y a la cinta. No es de ningún carril: los campos de
  * `shared/types.ts` y `shared/life.ts` apuntan aquí. Todo es opcional en la vista: ausente = el mundo servido no tiene
  * encendida la ley que lo produce (el cliente dice «sin dato», nunca dibuja un cero).
  * Lo rellena el gancho `Ley.proyectar` de cada carril de ley; lo dibujan vmapa y vfichas.
@@ -69,10 +69,10 @@ export interface MateriaMundoVisible {
 export interface AireVisible {
   humedadRelativa: number; // [0, 1]
   lluvia: number; // mm/h
-  T: number;
+  T: number; // K
 }
 
-/** Qué dueño tiene cada página visible y cuánto le cuesta (capa «Hilos»; m4a y m7). `px, py` en páginas de 16×16
+/** Qué dueño tiene cada página visible y cuánto le cuesta (capa «Hilos»). `px, py` en páginas de 16×16
  * teselas (`Math.floor(x / 16)`); las claves de `WorldView.aire` son «px,py» en esas mismas páginas. */
 export interface RepartoVisible { paginas: [px: number, py: number, dueno: number][]; msPorHilo: number[] }
 

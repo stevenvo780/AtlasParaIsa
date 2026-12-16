@@ -4,6 +4,8 @@ Catálogo de toda la carpeta `scripts/`: la raíz, [`lib/`](lib/), [`analysis/`]
 
 Las reglas de trabajo están en [AGENTS.md](../AGENTS.md). La aceptación de un cambio, incluida la Puerta V30, está en [docs/VALIDACION.md](../docs/VALIDACION.md). La [constitución](../.specify/memory/constitution.md) manda sobre planes y tareas.
 
+Las rutas `/datos/tmp-atlas-lab/…` y `/datos/workspaces/personal/…` de los ejemplos son de la torre (`kratos`). No son rutas del repositorio: se sustituyen con la variable de entorno de cada ficha (`TMPDIR`, `CARTA_DATA_DIR`, `ATLAS_LAB_ROOT` u otra).
+
 ## Seguridad de producción
 
 Estas reglas no admiten excepción. Varios scripts de esta carpeta leen o escriben un mundo si `CARTA_DATA_DIR` apunta ahí, o si queda en su valor por defecto.
@@ -452,7 +454,7 @@ Oráculo de la puerta V34. No tiene CLI ni escribe ficheros. Lo importa [ops/pue
 
 ## `lab/`
 
-Réplicas, sondas y paneles. Cada corrida abre su propio mundo: un `CARTA_DATA_DIR` temporal, un directorio nuevo que pide el comando, o una copia de solo lectura. El atajo `npm run lab` es [lab/barrido.ts](lab/barrido.ts). La guía larga de [lab/replica.ts](lab/replica.ts) (flags, modo servidor, instrumentos y el `Store` obligatorio) está en [lab/README.md](lab/README.md).
+Réplicas, sondas y paneles. Cada corrida abre su propio mundo: un `CARTA_DATA_DIR` temporal, un directorio nuevo que pide el comando, o una copia de solo lectura. El atajo `npm run lab` es [lab/barrido.ts](lab/barrido.ts). La guía larga de [lab/replica.ts](lab/replica.ts) (flags, modo servidor, instrumentos y el `Store` obligatorio) está en [lab/README.md](lab/README.md). Donde un ejemplo cita `/datos/tmp-atlas-lab/…`, es la raíz de laboratorio de la torre: la sustituyen `TMPDIR`, `CARTA_DATA_DIR` o `ATLAS_LAB_ROOT`.
 
 ### [lab/README.md](lab/README.md)
 
@@ -925,7 +927,7 @@ npx tsx scripts/lab/v19-panel.mts --arm CTRL|V19 --seed N --days D --out f.json 
 
 ## `perf/`
 
-Bancos de CPU, cinta y motor. La medida corre sobre una copia, un temporal bajo `TMPDIR` (fuera de `/tmp`) o un mundo sintético en memoria. El mundo público y `data/` quedan fuera de estas fichas.
+Bancos de CPU, cinta y motor. La medida corre sobre una copia, un temporal bajo `TMPDIR` (fuera de `/tmp`) o un mundo sintético en memoria. El mundo público y `data/` quedan fuera de estas fichas. Los comandos de ejemplo fijan `TMPDIR=/datos/tmp-atlas-lab` en la torre; vale cualquier otro directorio que `TMPDIR` apunte fuera de `/tmp`.
 
 ### [perf/alterna.ts](perf/alterna.ts)
 
@@ -1167,7 +1169,7 @@ BASE=/datos/tmp-atlas-lab/perf2-base TMPDIR=/datos/tmp-atlas-lab bash scripts/pe
 
 ## `ws-wan/`
 
-Banco del WebSocket a través de un enlace limitado (ancho de banda y retardo). Cada instancia es propia, en `127.0.0.1`, con mundo y contraseña de esa corrida. El servidor público, su mundo y su contraseña quedan fuera.
+Banco del WebSocket a través de un enlace limitado (ancho de banda y retardo). Cada instancia es propia, en `127.0.0.1`, con mundo y contraseña de esa corrida. El servidor público, su mundo y su contraseña quedan fuera. Las salidas por defecto bajo `/datos/tmp-atlas-lab/…` son de la torre; `TMPDIR` y `CARTA_DATA_DIR` eligen otro directorio.
 
 ### [ws-wan/antes-despues.sh](ws-wan/antes-despues.sh)
 
@@ -1285,7 +1287,7 @@ No admite flags. Abre `<CARTA_DATA_DIR>/world.sqlite`, imprime una tabla Markdow
 
 ## `systemd/`
 
-Unidades de usuario, fragmentos `[Service]` y lanzadores del servidor público y de sus respaldos. Lo que está publicado (commit servido, mundo, cinta y vuelta atrás) sigue solo en [docs/ESTADO.md](../docs/ESTADO.md). La unidad en marcha es la copia de `~/.config/systemd/user`, no este árbol: el fichero versionado cambia el servicio cuando el procedimiento de publicación lo copia y recarga. Un ensayo usa un `CARTA_DATA_DIR` temporal. `data/`, los mundos de `AtlasParaIsa-anexo/mundos/` y `~/.local/bin/atlas-servidor*` quedan fuera de ese ensayo. Ninguna unidad edita la carta (S e I, recuerdos).
+Unidades de usuario, fragmentos `[Service]` y lanzadores del servidor público y de sus respaldos. Lo que está publicado (commit servido, mundo, cinta y vuelta atrás) sigue solo en [docs/ESTADO.md](../docs/ESTADO.md). La unidad en marcha es la copia de `~/.config/systemd/user`, no este árbol: el fichero versionado cambia el servicio cuando el procedimiento de publicación lo copia y recarga. Un ensayo usa un `CARTA_DATA_DIR` temporal. `data/`, los mundos de `AtlasParaIsa-anexo/mundos/` y `~/.local/bin/atlas-servidor*` quedan fuera de ese ensayo. Ninguna unidad edita la carta (S e I, recuerdos). El árbol `/datos/workspaces/personal/AtlasParaIsa` de los ejemplos es el de la torre: el directorio de trabajo y `CARTA_DATA_DIR` salen de esa instalación y de `runtime.env`.
 
 **Raíz.** Respaldo horario y servidor atados al árbol `/datos/workspaces/personal/AtlasParaIsa` y a `~/.config/atlas-para-isa/runtime.env`.
 

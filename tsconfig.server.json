@@ -2,16 +2,7 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "module": "NodeNext", "moduleResolution": "NodeNext", "noEmit": false,
-    "rootDir": "src", "outDir": "dist/server", "sourceMap": false,
-    "noFallthroughCasesInSwitch": true,
-    "noImplicitOverride": true,
-    "allowUnusedLabels": false,
-    "allowUnreachableCode": false,
-    "forceConsistentCasingInFileNames": true,
-    "noUncheckedSideEffectImports": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noImplicitReturns": true
+    "rootDir": "src", "outDir": "dist/server", "sourceMap": false
   },
   "include": ["src/server", "src/world", "src/shared"]
 }

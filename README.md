@@ -194,7 +194,7 @@ En `bf6431b`, 256 recetas y generación tecnológica 32 detenían la búsqueda. 
 |---|---|
 | `npm run dev` | `tsx src/server/main.ts`. Sirve la interfaz ya compilada en `dist/client`. No incluye recarga automática del cliente. |
 | `npm run typecheck` | `tsc --noEmit` con `tsconfig.json` (`src`, `tests`, `scripts` y `*.config.ts`). |
-| `npm run typecheck:strict` | `tsc -p tsconfig.strict.json --noEmit`. Mismo alcance que `typecheck`, y además `noUnusedLocals`, `noUnusedParameters` y `noImplicitReturns`. |
+| `npm run typecheck:strict` | `tsc -p tsconfig.strict.json --noEmit`. `tsconfig.json` ya activa todas las banderas estrictas; este comando ejecuta `tsconfig.strict.json` como perfil dedicado, con el mismo alcance (`src`, `tests`, `scripts` y `*.config.ts`). |
 | `npm run lint` | `node --import tsx scripts/lint-estricto.mts`. Recorre `src/`, `scripts/` y `tests/` (omite `node_modules` y `dist`). Sale 1 si hay errores: CRLF, `debugger`, `@ts-ignore` / `@ts-nocheck` / `@ts-expect-error` sin justificación, `console.log` / `debug` / `info` en `src/world`, y en `tests/` o `scripts/` los códigos `TS6133`, `TS6192`, `TS6196`, `TS7030`, `TS4114` y `TS7029` que reporta `tsc --noEmit` con `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`, `noFallthroughCasesInSwitch` y `noImplicitOverride`. En `src/` esos códigos quedan en aviso, igual que espacios finales, `catch` vacío, `console.warn` / `error` en `src/world` y `@ts-ignore` / `@ts-nocheck` con texto. La cobertura de cabeceras `/**` es informativa y no cambia el código de salida. |
 | `npm run lint:strict` | El mismo `scripts/lint-estricto.mts` con `--estricto`. Los avisos pasan a error y el comando sale 1 si queda alguno. |
 | `npm test` | `tsx --test --test-timeout=600000 tests/*.test.ts`. |

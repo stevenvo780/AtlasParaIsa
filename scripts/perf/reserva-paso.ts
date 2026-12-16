@@ -78,9 +78,12 @@ try {
   const avanzar = (copia: Copia, conClon: boolean, n: number, m: Medida): void => {
     for (let k = 0; k < n; k++) {
       const w0 = performance.now(), t0 = cpuMs();
-      const draft = conClon ? cloneWorld(copia.world, copia.store.context) : (puntoDeRestauracion(copia.world), copia.world);
+      // `reserva` sigue viva durante `stepWorld`, como `punto` en src/server/app.ts.
+      const reserva = conClon ? undefined : puntoDeRestauracion(copia.world);
+      const draft = conClon ? cloneWorld(copia.world, copia.store.context) : copia.world;
       const t1 = cpuMs();
       stepWorld(draft, [], copia.store.context);
+      void reserva;
       const t2 = cpuMs();
       if (draft.tick % paramsOf(draft).persistencia.cadaTicks === 0) copia.store.save(draft);
       const t3 = cpuMs();

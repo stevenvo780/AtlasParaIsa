@@ -150,7 +150,9 @@ function esComentario(kind: number): boolean {
   return kind === SyntaxKind.SingleLineCommentTrivia || kind === SyntaxKind.MultiLineCommentTrivia;
 }
 
-/** Tokens tras los cuales `/` abre una expresión regular (no una división). */
+/** Tokens tras los cuales `/` abre una expresión regular (no una división).
+ *  `}` no está: solo el cierre de un bloque (no el de un objeto o un tipo) abre
+ *  regex, y eso lo decide `pilaLlaves` al reescanear. */
 const PREVIO_DE_REGEX = new Set<number>([
   SyntaxKind.Unknown,
   SyntaxKind.OpenParenToken,
@@ -325,6 +327,178 @@ function extraerDirectivaTs(texto: string): { dir: string; resto: string } | und
   return { dir, resto };
 }
 
+interface PrevioToken {
+  kind: SyntaxKind;
+  text: string;
+  pos: number;
+  /** `{`/`}`: era un bloque. `:`: abre sentencia (`case`, `default` o etiqueta). */
+  bloque: boolean;
+}
+
+/** Marco del `{`, `(`, `[` o la raíz. `ternarios` cuenta `?` sin su `:`. */
+interface MarcoLlave {
+  clase: "raiz" | "bloque" | "objeto" | "grupo" | "indice";
+  ternarios: number;
+  casePendiente: boolean;
+  esSwitch: boolean;
+  /** Cuerpo de class, interface o enum: `nombre:` es miembro, no etiqueta. */
+  miembros: boolean;
+}
+
+interface CabeceraDecl {
+  tipo: "clase" | "interfaz" | "enum" | "espacio";
+  paren: number;
+  corchete: number;
+}
+
+function marcoVacio(clase: MarcoLlave["clase"]): MarcoLlave {
+  return { clase, ternarios: 0, casePendiente: false, esSwitch: false, miembros: false };
+}
+
+/** `{` que abre objeto, tipo o patrón, no un bloque. `>` se decide aparte. */
+function llaveDeExpresion(kind: SyntaxKind): boolean {
+  if (
+    kind === SyntaxKind.Unknown ||
+    kind === SyntaxKind.OpenBraceToken ||
+    kind === SyntaxKind.SemicolonToken ||
+    kind === SyntaxKind.ColonToken ||
+    kind === SyntaxKind.EqualsGreaterThanToken ||
+    kind === SyntaxKind.ElseKeyword ||
+    kind === SyntaxKind.GreaterThanToken
+  ) {
+    return false;
+  }
+  if (PREVIO_DE_REGEX.has(kind)) return true;
+  switch (kind) {
+    case SyntaxKind.IsKeyword:
+    case SyntaxKind.AsKeyword:
+    case SyntaxKind.SatisfiesKeyword:
+    case SyntaxKind.KeyOfKeyword:
+    case SyntaxKind.ReadonlyKeyword:
+    case SyntaxKind.UniqueKeyword:
+    case SyntaxKind.InferKeyword:
+    case SyntaxKind.AssertsKeyword:
+    case SyntaxKind.ConstKeyword:
+    case SyntaxKind.LetKeyword:
+    case SyntaxKind.VarKeyword:
+      return true;
+    default:
+      return false;
+  }
+}
+
+function cabeceraEnCurso(pila: readonly CabeceraDecl[], paren: number, corchete: number): boolean {
+  const top = pila[pila.length - 1];
+  return top !== undefined && top.paren === paren && top.corchete === corchete;
+}
+
+/**
+ * `true`: el `{` abre bloque, cuerpo o cláusula (`if`, `=>`, `class X`, etiqueta,
+ * inicio de sentencia). `false`: objeto, tipo literal o patrón (`=`, `(`, `:`, …).
+ */
+function llaveEsBloque(
+  prev: PrevioToken,
+  pilaCab: readonly CabeceraDecl[],
+  paren: number,
+  corchete: number,
+): boolean {
+  const k = prev.kind;
+  if (k === SyntaxKind.ColonToken) return prev.bloque;
+  if (k === SyntaxKind.GreaterThanToken) return cabeceraEnCurso(pilaCab, paren, corchete);
+  if (k === SyntaxKind.OpenBraceToken) return prev.bloque;
+  if (k === SyntaxKind.CloseBraceToken || k === SyntaxKind.CloseParenToken) return true;
+  if (
+    k === SyntaxKind.Unknown ||
+    k === SyntaxKind.SemicolonToken ||
+    k === SyntaxKind.ElseKeyword ||
+    k === SyntaxKind.DoKeyword ||
+    k === SyntaxKind.TryKeyword ||
+    k === SyntaxKind.FinallyKeyword ||
+    k === SyntaxKind.CatchKeyword ||
+    k === SyntaxKind.EqualsGreaterThanToken ||
+    k === SyntaxKind.StaticKeyword ||
+    k === SyntaxKind.ClassKeyword ||
+    k === SyntaxKind.InterfaceKeyword ||
+    k === SyntaxKind.EnumKeyword ||
+    k === SyntaxKind.NamespaceKeyword ||
+    k === SyntaxKind.ModuleKeyword ||
+    k === SyntaxKind.FunctionKeyword ||
+    k === SyntaxKind.ImportKeyword ||
+    k === SyntaxKind.ExportKeyword ||
+    k === SyntaxKind.Identifier ||
+    k === SyntaxKind.ImplementsKeyword
+  ) {
+    return true;
+  }
+  if (llaveDeExpresion(k)) return false;
+  return true;
+}
+
+function previaDeSentencia(prev: PrevioToken): boolean {
+  if (
+    prev.kind === SyntaxKind.Unknown ||
+    prev.kind === SyntaxKind.SemicolonToken ||
+    prev.kind === SyntaxKind.ElseKeyword ||
+    prev.kind === SyntaxKind.DoKeyword
+  ) {
+    return true;
+  }
+  if (prev.kind === SyntaxKind.OpenBraceToken && prev.bloque) return true;
+  if (prev.kind === SyntaxKind.CloseBraceToken) return true;
+  if (prev.kind === SyntaxKind.ColonToken && prev.bloque) return true;
+  return false;
+}
+
+/** `:` de `case`/`default`/etiqueta abre bloque; el de ternario, propiedad o tipo, no. */
+function colonAbreBloque(prev: PrevioToken, antes: PrevioToken, marco: MarcoLlave): boolean {
+  if (marco.ternarios > 0) {
+    marco.ternarios -= 1;
+    return false;
+  }
+  if (marco.casePendiente) {
+    marco.casePendiente = false;
+    return true;
+  }
+  if (!marco.miembros && (marco.clase === "bloque" || marco.clase === "raiz")) {
+    if (prev.kind === SyntaxKind.Identifier && previaDeSentencia(antes)) return true;
+  }
+  return false;
+}
+
+/** `a?:` / `a?,` es opcional; `a ? b` es ternario (o tipo condicional). */
+function esInterrogacionOpcional(scanner: Scanner): boolean {
+  return scanner.lookAhead(() => {
+    const n = siguienteSignificativo(scanner);
+    return (
+      n === SyntaxKind.ColonToken ||
+      n === SyntaxKind.CommaToken ||
+      n === SyntaxKind.CloseParenToken ||
+      n === SyntaxKind.CloseBraceToken ||
+      n === SyntaxKind.CloseBracketToken
+    );
+  });
+}
+
+function abrirCabecera(pila: CabeceraDecl[], tipo: CabeceraDecl["tipo"], paren: number, corchete: number): void {
+  pila.push({ tipo, paren, corchete });
+}
+
+function consumirCabecera(pila: CabeceraDecl[], paren: number, corchete: number): CabeceraDecl["tipo"] | undefined {
+  if (!cabeceraEnCurso(pila, paren, corchete)) return undefined;
+  return pila.pop()?.tipo;
+}
+
+function cerrarCabeceraPorPuntoYComa(pila: CabeceraDecl[], paren: number, corchete: number): void {
+  if (cabeceraEnCurso(pila, paren, corchete)) pila.pop();
+}
+
+function sacarMarco(marcos: MarcoLlave[], clase: MarcoLlave["clase"], clase2?: MarcoLlave["clase"]): MarcoLlave | undefined {
+  const top = marcos[marcos.length - 1];
+  if (marcos.length <= 1 || top === undefined) return undefined;
+  if (top.clase !== clase && top.clase !== clase2) return undefined;
+  return marcos.pop();
+}
+
 function analizarTexto(archivoAbs: string, texto: string, estricto: boolean, hallazgos: Hallazgo[]): void {
   const rel = relArchivo(archivoAbs);
 
@@ -372,23 +546,31 @@ function analizarTexto(archivoAbs: string, texto: string, estricto: boolean, hal
 
   const scanner = createScanner(false, LanguageVariant.Standard, texto);
   let prevEnd = 0;
-  let prev1 = { kind: SyntaxKind.Unknown, text: "", pos: 0 };
-  let prev2 = { kind: SyntaxKind.Unknown, text: "", pos: 0 };
+  let prev1: PrevioToken = { kind: SyntaxKind.Unknown, text: "", pos: 0, bloque: false };
+  let prev2: PrevioToken = { kind: SyntaxKind.Unknown, text: "", pos: 0, bloque: false };
   // Profundidad de `{` dentro de cada `${ ... }` abierto. Al volver a 0, el `}` cierra
   // la interpolación y hay que reescanearlo como TemplateMiddle o TemplateTail.
   const interpolaciones: number[] = [];
   let profundidadLlave = 0;
   let profundidadParen = 0;
   let profundidadCorchete = 0;
+  // En sincronía con `profundidadLlave` (sin TemplateHead/TemplateMiddle): `true` si el `{` es bloque.
+  const pilaLlaves: boolean[] = [];
+  const marcos: MarcoLlave[] = [marcoVacio("raiz")];
+  const pilaCab: CabeceraDecl[] = [];
+  let parenSwitchListo = false;
   const importsVistos = new Map<string, { valor: boolean; tipo: boolean }>();
 
   while (true) {
     let kind = scanner.scan();
     if (kind === SyntaxKind.EndOfFile) break;
 
+    // Tras `}` de bloque, `/` y `/=` abren regex (`if (ok) { f(); } /=x{/.test(a)`).
+    // Tras `}` de objeto, siguen siendo división (`{ a: 1 } / 2`).
+    const cierreDeBloque = prev1.kind === SyntaxKind.CloseBraceToken && prev1.bloque;
     if (
       (kind === SyntaxKind.SlashToken || kind === SyntaxKind.SlashEqualsToken) &&
-      PREVIO_DE_REGEX.has(prev1.kind)
+      (PREVIO_DE_REGEX.has(prev1.kind) || cierreDeBloque)
     ) {
       kind = scanner.reScanSlashToken();
     }
@@ -422,12 +604,67 @@ function analizarTexto(archivoAbs: string, texto: string, estricto: boolean, hal
     const text = scanner.getTokenText();
     const pos = scanner.getTokenStart();
 
-    if (kind === SyntaxKind.OpenBraceToken) profundidadLlave += 1;
-    else if (kind === SyntaxKind.CloseBraceToken) profundidadLlave -= 1;
-    else if (kind === SyntaxKind.OpenParenToken) profundidadParen += 1;
-    else if (kind === SyntaxKind.CloseParenToken) profundidadParen -= 1;
-    else if (kind === SyntaxKind.OpenBracketToken) profundidadCorchete += 1;
-    else if (kind === SyntaxKind.CloseBracketToken) profundidadCorchete -= 1;
+    let tokenBloque = false;
+    const significativo = !esTriviaWs(kind) && !esComentario(kind);
+    if (kind === SyntaxKind.OpenBraceToken) {
+      profundidadLlave += 1;
+      tokenBloque = llaveEsBloque(prev1, pilaCab, profundidadParen, profundidadCorchete);
+      pilaLlaves.push(tokenBloque);
+      const tipoCab = tokenBloque ? consumirCabecera(pilaCab, profundidadParen, profundidadCorchete) : undefined;
+      marcos.push({
+        clase: tokenBloque ? "bloque" : "objeto",
+        ternarios: 0,
+        casePendiente: false,
+        esSwitch: tokenBloque && parenSwitchListo && prev1.kind === SyntaxKind.CloseParenToken,
+        miembros: tipoCab === "clase" || tipoCab === "interfaz" || tipoCab === "enum",
+      });
+      parenSwitchListo = false;
+    } else if (kind === SyntaxKind.CloseBraceToken) {
+      profundidadLlave -= 1;
+      tokenBloque = pilaLlaves.pop() ?? false;
+      sacarMarco(marcos, "bloque", "objeto");
+      parenSwitchListo = false;
+    } else if (kind === SyntaxKind.OpenParenToken) {
+      profundidadParen += 1;
+      marcos.push({
+        clase: "grupo",
+        ternarios: 0,
+        casePendiente: false,
+        esSwitch: prev1.kind === SyntaxKind.SwitchKeyword,
+        miembros: false,
+      });
+      parenSwitchListo = false;
+    } else if (kind === SyntaxKind.CloseParenToken) {
+      profundidadParen -= 1;
+      const cerrado = sacarMarco(marcos, "grupo");
+      parenSwitchListo = cerrado?.esSwitch === true;
+    } else if (kind === SyntaxKind.OpenBracketToken) {
+      profundidadCorchete += 1;
+      marcos.push(marcoVacio("indice"));
+      parenSwitchListo = false;
+    } else if (kind === SyntaxKind.CloseBracketToken) {
+      profundidadCorchete -= 1;
+      sacarMarco(marcos, "indice");
+      parenSwitchListo = false;
+    } else if (significativo) {
+      parenSwitchListo = false;
+    }
+
+    const marco = marcos[marcos.length - 1] ?? marcos[0];
+    if (marco) {
+      if (kind === SyntaxKind.ColonToken) tokenBloque = colonAbreBloque(prev1, prev2, marco);
+      else if (kind === SyntaxKind.CaseKeyword) marco.casePendiente = true;
+      else if (kind === SyntaxKind.DefaultKeyword && marco.esSwitch) marco.casePendiente = true;
+      else if (kind === SyntaxKind.QuestionToken && !esInterrogacionOpcional(scanner)) marco.ternarios += 1;
+      else if (kind === SyntaxKind.ClassKeyword) abrirCabecera(pilaCab, "clase", profundidadParen, profundidadCorchete);
+      else if (kind === SyntaxKind.InterfaceKeyword) abrirCabecera(pilaCab, "interfaz", profundidadParen, profundidadCorchete);
+      else if (kind === SyntaxKind.EnumKeyword) abrirCabecera(pilaCab, "enum", profundidadParen, profundidadCorchete);
+      else if (kind === SyntaxKind.NamespaceKeyword || kind === SyntaxKind.ModuleKeyword) {
+        abrirCabecera(pilaCab, "espacio", profundidadParen, profundidadCorchete);
+      } else if (kind === SyntaxKind.SemicolonToken) {
+        cerrarCabeceraPorPuntoYComa(pilaCab, profundidadParen, profundidadCorchete);
+      }
+    }
 
     if (kind === SyntaxKind.DebuggerKeyword) {
       const { linea, columna } = posALineaCol(texto, pos);
@@ -593,6 +830,9 @@ function analizarTexto(archivoAbs: string, texto: string, estricto: boolean, hal
       }
     }
 
+    // `sin-catch-vacio` detecta un catch vacío sin comentario explicativo.
+    // `catch { /* motivo */ }` es válido: un comentario (de bloque o de línea)
+    // dentro del cuerpo cuenta como explicación y no se reporta.
     if (kind === SyntaxKind.CatchKeyword) {
       const saved = scanner.getTokenFullStart();
       scanner.scan();
@@ -637,7 +877,7 @@ function analizarTexto(archivoAbs: string, texto: string, estricto: boolean, hal
             archivo: rel,
             linea,
             columna,
-            mensaje: "catch vacío",
+            mensaje: "catch vacío sin comentario explicativo",
           });
         }
       }
@@ -647,7 +887,7 @@ function analizarTexto(archivoAbs: string, texto: string, estricto: boolean, hal
 
     if (!esTriviaWs(kind) && !esComentario(kind)) {
       prev2 = prev1;
-      prev1 = { kind, text, pos };
+      prev1 = { kind, text, pos, bloque: tokenBloque };
     } else if (esComentario(kind)) {
       /* comentarios no rompen la secuencia console.log si skipTrivia */
     }
@@ -672,6 +912,26 @@ function parseTscLine(line: string): {
   const m = line.match(/^(.*?)\((\d+),(\d+)\):\s+(error|warning)\s+(TS\d+):\s*(.*)$/);
   if (!m) return undefined;
   return { archivo: m[1], linea: Number(m[2]), columna: Number(m[3]), codigo: m[5], texto: m[6] };
+}
+
+function anclaDeTsc(archivos: string[]): string {
+  const primero = archivos.find((a) => EXTENSIONES_TS.has(path.extname(a))) ?? archivos[0];
+  if (primero === undefined) return "tsc";
+  return relArchivo(primero);
+}
+
+function archivoTscAnalizado(
+  archivoTsc: string,
+  archivos: string[],
+  fueraDelRepo: boolean,
+  conjunto: Set<string>,
+): boolean {
+  if (fueraDelRepo) return true;
+  const abs = path.isAbsolute(archivoTsc) ? archivoTsc : path.resolve(raizRepo, archivoTsc);
+  const match = [...conjunto].some((a) => path.resolve(a) === abs || relArchivo(abs) === relArchivo(a));
+  if (match || conjunto.size === 0) return true;
+  const rel = relArchivo(abs);
+  return archivos.some((a) => relArchivo(a) === rel || path.resolve(a) === abs);
 }
 
 function correrTsc(
@@ -714,32 +974,105 @@ function correrTsc(
     cwd: fueraDelRepo ? process.cwd() : raizRepo,
     encoding: "utf8",
   });
-  const out = `${r.stdout ?? ""}\n${r.stderr ?? ""}`;
-  for (const line of out.split(/\r?\n/)) {
-    const p = parseTscLine(line);
-    if (!p) continue;
-    if (!CODIGOS_TS.has(p.codigo)) continue;
-    const abs = path.isAbsolute(p.archivo) ? p.archivo : path.resolve(fueraDelRepo ? process.cwd() : raizRepo, p.archivo);
-    if (!fueraDelRepo) {
-      const match = [...conjunto].some((a) => path.resolve(a) === abs || relArchivo(abs) === relArchivo(a));
-      if (!match && conjunto.size > 0) {
-        const rel = relArchivo(abs);
-        const ok = archivos.some((a) => relArchivo(a) === rel || path.resolve(a) === abs);
-        if (!ok) continue;
-      }
-    }
-    const rel = relArchivo(abs);
-    let sev: Severidad = "error";
-    if (!fueraDelRepo && esSrc(rel) && !estricto) sev = "aviso";
-    if (fueraDelRepo || esTestsOScripts(rel) || estricto) sev = "error";
-    if (esSrc(rel) && !estricto && !fueraDelRepo) sev = "aviso";
+  if (r.error) {
     hallazgos.push({
       regla: "ts-estricto",
-      severidad: sev,
-      archivo: rel,
-      linea: p.linea,
-      columna: p.columna,
-      mensaje: `${p.codigo}: ${p.texto}`,
+      severidad: "error",
+      archivo: anclaDeTsc(archivos),
+      linea: 1,
+      columna: 1,
+      mensaje: r.error.message,
+    });
+    return;
+  }
+
+  const out = `${r.stdout ?? ""}\n${r.stderr ?? ""}`;
+  const base = fueraDelRepo ? process.cwd() : raizRepo;
+  let capturados = 0;
+  const anotar = (hallazgo: Hallazgo): void => {
+    hallazgos.push(hallazgo);
+    capturados += 1;
+  };
+  for (const line of out.split(/\r?\n/)) {
+    const p = parseTscLine(line);
+    if (p) {
+      const abs = path.isAbsolute(p.archivo) ? p.archivo : path.resolve(base, p.archivo);
+      const rel = relArchivo(abs);
+      if (CODIGOS_TS.has(p.codigo)) {
+        if (!archivoTscAnalizado(p.archivo, archivos, fueraDelRepo, conjunto)) continue;
+        let sev: Severidad = "error";
+        if (!fueraDelRepo && esSrc(rel) && !estricto) sev = "aviso";
+        if (fueraDelRepo || esTestsOScripts(rel) || estricto) sev = "error";
+        if (esSrc(rel) && !estricto && !fueraDelRepo) sev = "aviso";
+        anotar({
+          regla: "ts-estricto",
+          severidad: sev,
+          archivo: rel,
+          linea: p.linea,
+          columna: p.columna,
+          mensaje: `${p.codigo}: ${p.texto}`,
+        });
+        continue;
+      }
+      if (
+        r.status !== 0 &&
+        line.includes(`error ${p.codigo}`) &&
+        archivoTscAnalizado(p.archivo, archivos, fueraDelRepo, conjunto)
+      ) {
+        anotar({
+          regla: "ts-estricto",
+          severidad: "error",
+          archivo: rel,
+          linea: p.linea,
+          columna: p.columna,
+          mensaje: `${p.codigo}: ${p.texto}`,
+        });
+      }
+      continue;
+    }
+    if (r.status === 0 || r.status === null) continue;
+    const suelto = /error (TS\d+)/.exec(line);
+    const codigo = suelto?.[1];
+    if (codigo === undefined || CODIGOS_TS.has(codigo)) continue;
+    const archivoEnLinea = /^(.*?)\(\d+,\d+\):/.exec(line)?.[1];
+    if (
+      !fueraDelRepo &&
+      (archivoEnLinea === undefined || !archivoTscAnalizado(archivoEnLinea, archivos, fueraDelRepo, conjunto))
+    ) {
+      continue;
+    }
+    const archivo =
+      archivoEnLinea === undefined
+        ? anclaDeTsc(archivos)
+        : relArchivo(path.isAbsolute(archivoEnLinea) ? archivoEnLinea : path.resolve(base, archivoEnLinea));
+    anotar({
+      regla: "ts-estricto",
+      severidad: "error",
+      archivo,
+      linea: 1,
+      columna: 1,
+      mensaje: line.trim(),
+    });
+  }
+
+  const statusRaro = r.status === null || (r.status !== 0 && r.status !== 1);
+  const sinDiagnostico = r.status !== 0 && capturados === 0;
+  if (statusRaro || sinDiagnostico) {
+    const recorte = out
+      .trim()
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0)
+      .slice(0, 6)
+      .join(" | ");
+    const estado = r.status === null ? "sin código de salida" : `código ${r.status}`;
+    hallazgos.push({
+      regla: "ts-estricto",
+      severidad: "error",
+      archivo: anclaDeTsc(archivos),
+      linea: 1,
+      columna: 1,
+      mensaje: recorte.length > 0 ? `tsc terminó con ${estado}: ${recorte}` : `tsc terminó con ${estado}`,
     });
   }
 }

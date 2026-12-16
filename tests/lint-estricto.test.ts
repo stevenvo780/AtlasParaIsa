@@ -465,8 +465,11 @@ test("sin-eval-o-new-function distingue la llamada del nombre citado o accedido"
     assert.equal(avisos.length, 2);
     assert.ok(avisos.every((h) => h.severidad === "aviso"));
     assert.equal(normal.hallazgos.filter((h) => h.regla === "sin-eval-o-new-function" && h.archivo.endsWith("seguro.ts")).length, 0);
-    assert.equal(normal.hallazgos.filter((h) => h.regla === "ts-estricto").length, 0);
-    assert.equal(normal.ok, true);
+    const reservado = normal.hallazgos.filter((h) => h.regla === "ts-estricto");
+    assert.equal(reservado.length, 1);
+    assert.equal(reservado[0]?.severidad, "error");
+    assert.match(reservado[0]?.mensaje ?? "", /TS1215/);
+    assert.equal(normal.ok, false);
 
     const duro = exigirContrato(lint(dir, true), true, 2);
     const errores = duro.hallazgos.filter((h) => h.regla === "sin-eval-o-new-function" && h.archivo.endsWith("peligro.ts"));
@@ -533,14 +536,18 @@ test("sin-import-duplicado solo repite el mismo modo del mismo módulo", () => {
         "}",
         "",
       ].join("\n"),
+      "mod.ts": ["/**", " * Módulo de valor.", " */", "export const a = 1;", "export const b = 2;", ""].join("\n"),
+      "tipos.ts": ["/**", " * Módulo de tipos.", " */", "export type A = number;", "export type B = string;", ""].join("\n"),
+      "mix.ts": ["/**", " * Tipo y valor.", " */", "export type A = number;", "export const valor = 1;", ""].join("\n"),
+      "x.ts": ["/**", " * Default llamado type.", " */", "const type = 1;", "export default type;", ""].join("\n"),
     });
-    const normal = exigirContrato(lint(dir, false), false, 3);
+    const normal = exigirContrato(lint(dir, false), false, 7);
     exigirUno(normal, "sin-import-duplicado", "aviso", "valor.ts");
     exigirUno(normal, "sin-import-duplicado", "aviso", "tipo.ts");
     assert.equal(normal.hallazgos.filter((h) => h.regla === "sin-import-duplicado" && h.archivo.endsWith("mixto.ts")).length, 0);
     assert.equal(normal.hallazgos.filter((h) => h.regla === "ts-estricto").length, 0);
 
-    const duro = exigirContrato(lint(dir, true), true, 3);
+    const duro = exigirContrato(lint(dir, true), true, 7);
     exigirUno(duro, "sin-import-duplicado", "error", "valor.ts");
     exigirUno(duro, "sin-import-duplicado", "error", "tipo.ts");
     assert.equal(duro.hallazgos.filter((h) => h.regla === "sin-import-duplicado" && h.archivo.endsWith("mixto.ts")).length, 0);
@@ -581,5 +588,53 @@ test("sin-doble-igual permite ===, !==, null y el texto de una plantilla", () =>
     assert.ok(laxos.every((h) => h.severidad === "error"));
     assert.equal(informe.hallazgos.filter((h) => h.regla === "sin-doble-igual" && h.archivo.endsWith("fino.ts")).length, 0);
     assert.equal(informe.hallazgos.filter((h) => h.regla === "ts-estricto").length, 0);
+  });
+});
+
+test("un regex tras un bloque no esconde el import duplicado y la división de un objeto sigue", () => {
+  conDirectorio((dir) => {
+    escribir(dir, {
+      "tras-bloque.ts": [
+        "/**",
+        " * El regex pegado al cierre del if no debe tragarse el import de abajo.",
+        " */",
+        "import { a } from \"./mod.js\";",
+        "export function prueba(ok: boolean): boolean {",
+        "  if (ok) { f(); } /=x{/.test(a);",
+        "  return true;",
+        "}",
+        "function f(): void {}",
+        "import { b } from \"./mod.js\";",
+        "export const extra = b;",
+        "",
+      ].join("\n"),
+      "division.ts": [
+        "/**",
+        " * `{ a: 1 } / 2` es división: el `/` no puede comerse el import de la misma línea.",
+        " */",
+        "import { a } from \"./mod.js\";",
+        "export const n = { a: 1 } / 2; import { b } from \"./mod.js\";",
+        "export const usa = Number(a) + Number(b) + n;",
+        "",
+      ].join("\n"),
+    });
+    const informe = exigirContrato(lint(dir, false), false, 2);
+    exigirUno(informe, "sin-import-duplicado", "aviso", "tras-bloque.ts");
+    exigirUno(informe, "sin-import-duplicado", "aviso", "division.ts");
+  });
+});
+
+test("ts-estricto falla si el archivo no compila", () => {
+  conDirectorio((dir) => {
+    escribir(dir, {
+      "roto.ts": ["/**", " * Error de sintaxis que tsc debe reportar.", " */", "export const roto = ;", ""].join("\n"),
+    });
+    const resultado = lint(dir, false);
+    const informe = exigirContrato(resultado, false, 1);
+    assert.equal(informe.ok, false);
+    assert.equal(resultado.codigo, 1);
+    const hallados = informe.hallazgos.filter((h) => h.regla === "ts-estricto" && h.severidad === "error");
+    assert.ok(hallados.some((h) => h.archivo.endsWith("roto.ts")));
+    assert.ok(hallados.every((h) => h.severidad === "error"));
   });
 });

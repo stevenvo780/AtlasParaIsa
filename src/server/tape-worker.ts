@@ -1,3 +1,7 @@
+/**
+ * Hilo `carta-tape`: lee el anillo de fotogramas por Atomics, registra cortes
+ * y siembra páginas dormidas sin frenar esa lectura.
+ */
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { CINTA, type Apertura, type Corte, type Hito, type SeriePunto } from '../shared/cinta.js';
 import { CONTROL_ENLACE_BYTES, RANURA_F64, enlaceCinta, type DescriptorEnlace, type EnlaceCinta } from '../shared/fotograma.js';
@@ -6,8 +10,11 @@ import { EscritorCinta, PASO_MAXIMO, type OpcionesEscritor } from './cinta/escri
 import { estadoVista, fotogramaAVista, leerFotograma, type EstadoVista } from './cinta/vista.js';
 import type { SucesosFotogramaDirectos } from '../world/motor/fotograma.js';
 
+/** Créditos de cortes en vuelo cuando el enlace no usa ranuras. */
 const CREDITOS_CORTES = 16;
+/** Intervalo del flush por inactividad y del ajuste de cadencia. */
 const FLUSH_MS = 1000;
+/** Espera del bucle cuando el anillo no trae fotogramas nuevos. */
 const SONDEO_RANURAS_MS = 2;
 /** V33 · Claves por lote de la siembra de páginas dormidas: entre lotes el hilo vuelve a leer fotogramas. */
 const LOTE_SIEMBRA = 64;
@@ -15,6 +22,7 @@ const LOTE_SIEMBRA = 64;
 /** Opciones del hilo: las del escritor y, para la siembra de páginas dormidas, el `world.sqlite` del mundo. */
 export type OpcionesHiloCinta = OpcionesEscritor & { mundo?: string };
 
+/** Enlace de cortes por puerto: créditos y cadencia inicial, sin ranuras. */
 export function crearEnlaceCortes(): DescriptorEnlace {
   // En ola 1 el crédito corresponde a un Corte en vuelo por el puerto. M6 añade las ranuras binarias.
   const descriptor = { control: new SharedArrayBuffer(CONTROL_ENLACE_BYTES), ranuras: [], sucesos: null };
@@ -24,6 +32,7 @@ export function crearEnlaceCortes(): DescriptorEnlace {
   return descriptor;
 }
 
+/** Sube o baja la cadencia según el atraso del anillo. Devuelve el instante del último atraso. */
 export function ajustarCadencia(enlace: EnlaceCinta, leidos: bigint, ahora: number, ultimoAtraso: number): number {
   const paso = Atomics.load(enlace.cadencia, 0);
   const atraso = Atomics.load(enlace.entregados, 0) - leidos;
@@ -39,12 +48,16 @@ export function ajustarCadencia(enlace: EnlaceCinta, leidos: bigint, ahora: numb
   return ultimoAtraso;
 }
 
+/** Mensaje del hilo principal al worker de la cinta. */
 export type TapeWorkerRequest = { type: 'abrir'; apertura: Apertura; hitosPrevios: readonly Hito[]; serieInicial?: SeriePunto } | { type: 'corte'; corte: Corte }
   | { type: 'serie'; epoca: number; punto: SeriePunto }
   | { type: 'flush' | 'close'; id: number } | SucesosFotogramaDirectos;
+/** Respuesta de `flush` o `close`: fotogramas confirmados y último tick. */
 export type TapeWorkerReply = { type: 'reply'; id: number; frames: number; latestTick: number; error?: string };
+/** Estado del escritor tras abrir, o el fallo que exige un enlace nuevo. */
 export type TapeWorkerStatus = { type: 'estado'; estado: 'ok'; epoca: number }
   | { type: 'estado'; estado: 'error'; motivo: string; reiniciarEnlace: boolean };
+/** Lo que el worker publica por `parentPort`. */
 export type TapeWorkerMessage = TapeWorkerReply | TapeWorkerStatus;
 
 if (!isMainThread && workerData?.role === 'carta-tape') {
@@ -99,6 +112,7 @@ if (!isMainThread && workerData?.role === 'carta-tape') {
     }
   }
 
+  /** Marca el enlace roto, pone los créditos a cero y avisa al hilo principal. */
   function fallar(error: unknown): void {
     if (enlaceRoto) return;
     enlaceRoto = true;
@@ -114,10 +128,12 @@ if (!isMainThread && workerData?.role === 'carta-tape') {
       reiniciarEnlace: enlaceRoto } satisfies TapeWorkerStatus);
   }
 
+  /** Ejecuta y, si falla, pasa por `fallar` sin perder el error de la cinta. */
   function ejecutar(accion: () => void): void {
     try { accion(); } catch (error) { fallar(error); }
   }
 
+  /** Lee las ranuras entregadas y registra los fotogramas de la época abierta. */
   function leerRanuras(): boolean {
     if (!apertura || enlaceRoto) return false;
     const actual = apertura;
@@ -156,6 +172,7 @@ if (!isMainThread && workerData?.role === 'carta-tape') {
     return avance;
   }
 
+  /** Drena el anillo y, si no hay más, vuelve a sondear. */
   function bucle(): void {
     if (cerrado || enlaceRoto) return;
     if (leerRanuras()) desahogo = setImmediate(bucle);

@@ -1,3 +1,7 @@
+/**
+ * Hilos lectores de la cinta: cola acotada, cancelación cooperativa por
+ * SharedArrayBuffer y terreno nunca activo generado sin abrir `world.sqlite`.
+ */
 import { existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
@@ -7,6 +11,7 @@ import type { Tile, Viewport } from '../../shared/types.js';
 import type { perfilEscritorHilo } from './escritor.js';
 import { abortoCinta, LectorCinta, type Fondo } from './lector.js';
 
+/** Petición al hilo: metadatos o tramo de la cinta viva, o de la cinta antigua. */
 export type PeticionCinta =
   | { tipo: 'meta'; t0?: number; t1?: number; sinSerie?: boolean }
   | { tipo: 'chunk'; req: ChunkReq }
@@ -17,7 +22,9 @@ export type PeticionCinta =
  * vale (otra se lee como vacía) y con qué semilla se genera el fondo del terreno que nunca estuvo activo.
  */
 export interface ContextoCinta { gzip: boolean; estado: CintaMeta['estado']; instancia?: string; fondo?: { seed: number; cuencas: number } }
+/** Cuerpo ya serializado (JSON o gzip) listo para el HTTP. */
 export interface RespuestaCinta { cuerpo: Buffer; gzip: boolean }
+/** Directorio de la cinta, presupuesto, modo observador y perfil del grabador. */
 export interface OpcionesLectores {
   directorio: string;
   /** V33: ya no se abre. La cinta es autosuficiente (`paginas_dormidas`); se acepta para no romper a quien la pasa. */
@@ -112,6 +119,7 @@ export class LectoresCinta {
     });
   }
 
+  /** Encola la petición; aborta si el cliente se va. */
   leer(peticion: PeticionCinta, contexto: ContextoCinta, senal?: AbortSignal): Promise<RespuestaCinta> {
     if (this.cerrado) return Promise.reject(new Error('Los lectores de la cinta están cerrados.'));
     if (senal?.aborted) return Promise.reject(abortado());
@@ -137,6 +145,7 @@ export class LectoresCinta {
     });
   }
 
+  /** Rechaza lo que espera y termina los hilos. */
   async close(): Promise<void> {
     this.cerrado = true;
     for (const cola of this.colas) for (const t of cola.splice(0)) t.reject(new Error('Los lectores de la cinta están cerrados.'));

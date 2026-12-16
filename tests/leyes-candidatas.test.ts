@@ -265,7 +265,7 @@ function aula() {
   return { world, teacher, learner, discover };
 }
 
-test('(iv) social.ensenanzaRareza ordena por difusión cuando el gain empata', t => {
+test('(iv) social.ensenanzaRareza ordena por difusión cuando el gain empata', () => {
   const { world, teacher, learner, discover } = aula();
   const difundida = discover(teacher);
   const variante = structuredClone(edge); variante.steps[1]!.intensity = 3;

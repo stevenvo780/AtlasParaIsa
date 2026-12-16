@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { founderGenome, assertGenome, inheritGenome, DEFAULT_MUTATION_RATE, GENE_COUNT, ALLELE_COUNT, expressGenome, localRandom } from '../src/world/genetics.js';
+import { founderGenome, assertGenome, inheritGenome, DEFAULT_MUTATION_RATE, GENE_COUNT, ALLELE_COUNT, localRandom } from '../src/world/genetics.js';
 
 function mockTraits() {
   return { curiosity: 0.5, sociability: 0.5, industriousness: 0.5, care: 0.5, resilience: 0.5 };
@@ -9,26 +9,26 @@ function mockTraits() {
 test('control bit a bit: varianza 0 produce exactamente el mismo genoma que la versión base', () => {
   const seed = 12345;
   const traits = mockTraits();
-  
+
   // Test with 's'
   const g1 = founderGenome(seed, 's', traits, 0);
   // Manual equivalent of what it should produce without variance
   const random1 = localRandom(seed, `genome:s`);
   const phenotype1 = [traits.curiosity, traits.sociability, traits.industriousness, traits.care, traits.resilience, 0.5, 0.2 + random1() * 0.65];
   const expectedAlleles1 = phenotype1.flatMap(v => [v, v]);
-  
+
   // Los siete loci anteriores a la escucha conservan sus alelos de siempre; el octavo es la escucha (v23-escucha.test.ts).
   assert.equal(g1.alleles.length, ALLELE_COUNT);
   assert.deepEqual(g1.alleles.slice(0, expectedAlleles1.length), expectedAlleles1);
   assert.equal(g1.learningRate, 0.12);
   assert.equal(g1.cooperation, phenotype1[6]);
-  
+
   // Test with 'i'
   const g2 = founderGenome(seed, 'i', traits, 0);
   const random2 = localRandom(seed, `genome:i`);
   const phenotype2 = [traits.curiosity, traits.sociability, traits.industriousness, traits.care, traits.resilience, 0.5, 0.2 + random2() * 0.65];
   const expectedAlleles2 = phenotype2.flatMap(v => [v, v]);
-  
+
   assert.deepEqual(g2.alleles.slice(0, expectedAlleles2.length), expectedAlleles2);
   assert.equal(g2.learningRate, 0.12);
   assert.equal(g2.cooperation, phenotype2[6]);
@@ -46,10 +46,10 @@ test('heterocigosis real: varianza 0.15 genera diversidad y heterocigosis con tr
   const genomes = ids.map((id, index) => {
     return founderGenome(seed, id, seededTraits(seed, index), 0.15);
   });
-  
+
   const rates = new Set(genomes.map(g => g.learningRate.toFixed(6)));
   assert.ok(rates.size >= 12, `Se esperaban >=12 learningRates distintos, se obtuvieron ${rates.size}`);
-  
+
   let totalHeterozygosity = 0;
   for (const g of genomes) {
     for (let gene = 0; gene < GENE_COUNT; gene++) {
@@ -65,10 +65,10 @@ import { parseParams } from '../src/world/params.js';
 
 test('heterocigosis real: createWorld con varianza 0.15 cumple criterios en el juego real', () => {
   const w2 = createWorld(20260905, parseParams('genes.varianzaFundadores=0.15'));
-  
+
   const rates = new Set(w2.people.map(p => p.genome.learningRate.toFixed(6)));
   assert.ok(rates.size >= 12, `Se esperaban >=12 learningRates distintos, se obtuvieron ${rates.size}`);
-  
+
   let hetero = 0, n = 0;
   for (const p of w2.people) {
     for (let gene = 0; gene < 7; gene++) {
@@ -102,11 +102,11 @@ test('escalado de DEFAULT_MUTATION_RATE', () => {
   const parent1 = { id: 'p1', genome: founderGenome(1, 'p1', mockTraits(), 0.1) };
   const parent2 = { id: 'p2', genome: founderGenome(2, 'p2', mockTraits(), 0.1) };
   const parents = [parent1, parent2];
-  
+
   // mutationRate 0 -> 0 mutations
   const childZero = inheritGenome(seedBase, 'c0', parents, DEFAULT_MUTATION_RATE * 0);
   assert.equal(childZero.mutations, 0);
-  
+
   // Check average mutations scale up
   let mutBase = 0;
   let mutHigh = 0;
@@ -117,6 +117,6 @@ test('escalado de DEFAULT_MUTATION_RATE', () => {
     mutBase += c1.mutations;
     mutHigh += c2.mutations;
   }
-  
+
   assert.ok(mutHigh > mutBase, `Tasa alta (${mutHigh}) debería dar más mutaciones que tasa base (${mutBase})`);
 });

@@ -15,7 +15,6 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { createBrowserTestServer as createServer } from './lib/vite.js';
-import { PROTOCOL_VERSION, type WorldView } from '../src/shared/types.js';
 
 const PRINT = process.env.V24_FPS_PRINT === '1';
 /** Los umbrales de tiempo de pared solo valen en una máquina tranquila: `V24_FPS_BANCO=1` los activa fuera de `npm test`. */

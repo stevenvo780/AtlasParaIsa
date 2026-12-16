@@ -152,7 +152,7 @@ test('la carga persistente medida corrige pesos empatados con un número acotado
   const hilos = 4, n = 120;
   const { px, py } = filas(n);
   const pesos = new Float64Array(n).fill(12);
-  const dueno = Int16Array.from(px, (x, i) => Math.floor(i / 30));
+  const dueno = Int16Array.from(px, (_x, i) => Math.floor(i / 30));
   const medida = { px, py, pesos, dueno };
   assert.equal(repartirPonderado(medida, hilos), dueno);
   const nuevo = repartirPonderado({ ...medida, hiloMs: Float64Array.of(64, 40, 40, 40) }, hilos);

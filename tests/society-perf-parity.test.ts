@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
-import { createWorld, stepWorld, cloneWorld, type World, type Person } from '../src/world/index.js';
+import { createWorld, stepWorld, cloneWorld, type Person } from '../src/world/index.js';
 import { updateCommunities, culturalDistance } from '../src/world/society.js';
 import { digestoCanonico } from '../src/world/digesto.js';
 import { parseParams } from '../src/world/params.js';

@@ -35,7 +35,7 @@ function modificar(root: string, b: string, s: number, ds: number[], fn: (x: Rec
 }
 const dias = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
 function stub(fallos: Map<string, Set<IdCriterio>> = new Map()) {
-  return (root: string) => ({ replicas: [...panel, ...fuera].flatMap(s => ['CTRL', 'NAT'].map(b => {
+  return (_root: string) => ({ replicas: [...panel, ...fuera].flatMap(s => ['CTRL', 'NAT'].map(b => {
     const nombre = `${b}-${s}`;
     return { nombre, criterios: Object.fromEntries(CRITERIOS.map(id => [id,
       { estado: fallos.get(nombre)?.has(id) ? 'falla' : 'cumple', motivo: '', valores: {} }])) } as EvaluacionReplica;

@@ -10,7 +10,7 @@ import { vistaParaEmision, teselasParaEmision } from '../src/server/sim-worker.j
 import { createWorld } from '../src/world/mundo/crear.js';
 import { demographicTraits } from '../src/world/demography.js';
 import { parseParams } from '../src/world/params.js';
-import { ctxMateriaDe, ctxSi } from '../src/world/motor/acceso.js';
+import { ctxSi } from '../src/world/motor/acceso.js';
 import { duenoSi } from '../src/world/motor/contexto.js';
 import { repartirPorTramos } from '../src/world/motor/bloques.js';
 import { unSoloDueno } from '../src/world/motor/contratos.js';

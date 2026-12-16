@@ -4,7 +4,6 @@ import { performance } from 'node:perf_hooks';
 import { createWorld, stepWorld } from '../src/world/index.js';
 import { digestoCanonico } from '../src/world/digesto.js';
 import { parseParams, setParams } from '../src/world/params.js';
-import { ResidentTopologyOwner } from '../src/world/soa/topologia.js';
 import { worldStatistics } from '../src/world/statistics.js';
 import { constructionSite, depositMaterials, storedMaterialsNear, repairOpportunity } from '../src/world/inventions.js';
 

@@ -5,7 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyClientTapeDelta, type TapeClientDelta } from '../src/shared/tape-delta.js';
+import { type TapeClientDelta } from '../src/shared/tape-delta.js';
 import { CINTA, type Bifurcacion, type ChunkReq, type ChunkResp, type CintaMeta, type Laguna, type Marcador, type Nivel } from '../src/shared/cinta.js';
 import { PROTOCOL_VERSION, type Tile, type WorldView } from '../src/shared/types.js';
 import { DVR_LIMITS, DvrPlayer, PerfilCinta, crearRedCinta, leerEscenaArchivo, normalizeViewport, tickDeHistoria, type DvrChunkRequest, type DvrFrameInfo, type DvrMarca, type DvrState, type EscenaArchivo } from '../src/client/dvr-player.js';

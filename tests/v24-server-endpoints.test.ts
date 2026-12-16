@@ -39,11 +39,11 @@ function client(server: Server) {
     class Endpoint extends Duplex {
       peer!: Endpoint;
       remoteAddress = '127.0.0.1';
-      _read() {}
-      _write(data: Buffer, _encoding: BufferEncoding, done: () => void) {
+      override _read() {}
+      override _write(data: Buffer, _encoding: BufferEncoding, done: () => void) {
         queueMicrotask(() => { if (!this.peer.destroyed) this.peer.push(Buffer.from(data)); }); done();
       }
-      _final(done: () => void) { queueMicrotask(() => this.peer.push(null)); done(); }
+      override _final(done: () => void) { queueMicrotask(() => this.peer.push(null)); done(); }
       setTimeout() { return this; }
       setNoDelay() { return this; }
       setKeepAlive() { return this; }

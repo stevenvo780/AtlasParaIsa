@@ -1,10 +1,15 @@
+/**
+ * Presentación pura, sin DOM ni simulación: topes de dibujo, luz del día según el tick
+ * del modelo, deslizamiento a la cadencia medida del servidor y un colchón corto de reproducción.
+ */
 import type { AnimalView, ChronicleEvent, WorldView } from '../shared/types.js';
 
-/** Hard bounds apply at every zoom and on both render backends. */
+/** Topes duros de dibujo: rigen en cualquier zoom y en los dos backends de render. */
 export const VISUAL_BUDGET = { water: 120, vegetation: 96, rain: 90, events: 16, shadows: 260 } as const;
+/** Cuánto permanece en pantalla el acento de un episodio recién recibido. */
 export const EVENT_LIFETIME_MS = 2400;
 
-/** Daylight is a presentation of a received model tick, not a browser clock. */
+/** La luz del día presenta un tick recibido del modelo, no el reloj del navegador. */
 export function daylightAt(tick: number): { color: string; alpha: number; shadowX: number; shadowY: number; shadowAlpha: number } {
   const phase = ((tick % 2400) + 2400) % 2400;
   const stops = [
@@ -21,10 +26,11 @@ export function daylightAt(tick: number): { color: string; alpha: number; shadow
     shadowX: Math.cos((phase - 70) / 1750 * Math.PI) * 8, shadowY: 2 + (1 - sun) * 4, shadowAlpha: sun * .2 };
 }
 
+/** Acento visual de un hecho recién recibido: dónde, de qué clase y cuándo apareció. */
 export interface EventAccent { id: string; x: number; y: number; kind: ChronicleEvent['kind']; bornAt: number; }
 const ACCENT_KINDS = new Set<ChronicleEvent['kind']>(['birth', 'care', 'learning', 'discovery', 'settlement', 'cooperation', 'community', 'invention', 'conflict', 'meeting']);
 
-/** Marks acknowledge received facts, never generate outcomes or replay old chronicle entries. */
+/** Los acentos reconocen hechos recibidos: no generan desenlaces ni repiten episodios viejos de la crónica. */
 export function newEventAccents(previous: WorldView | null, current: WorldView, now: number): EventAccent[] {
   if (!previous || current.tick <= previous.tick || current.paused) return [];
   const seen = new Set(previous.events.map(event => event.id));
@@ -33,7 +39,7 @@ export function newEventAccents(previous: WorldView | null, current: WorldView, 
     .slice(-VISUAL_BUDGET.events).map(event => ({ id: event.id, x: event.x!, y: event.y!, kind: event.kind, bornAt: now }));
 }
 
-/** A standing animal never walks in place. Feeding poses require an active received action. */
+/** Un animal quieto no anda en el sitio. Las poses de comer o beber exigen una acción recibida que siga activa. */
 export function animalPose(animal: Pick<AnimalView, 'action'>, moving: boolean, time: number, reduced: boolean, active: boolean): number {
   if (reduced || !active || animal.action === 'rest') return 0;
   if (moving) return Math.floor(time * (animal.action === 'flee' || animal.action === 'hunt' ? 10 : 6)) % 4;
@@ -41,14 +47,13 @@ export function animalPose(animal: Pick<AnimalView, 'action'>, moving: boolean, 
   return 0;
 }
 
-/* ------------------------------------------------------------------ */
-/* V18 capa 1 — cadencia real del servidor y deslizamiento a 60 fps     */
-/* ------------------------------------------------------------------ */
-/* Todo lo de abajo es PRESENTACIÓN pura (sin DOM, sin simular): suaviza lo que el servidor ya dijo.
+/* Presentación pura (sin DOM, sin simular): suaviza lo que el servidor ya dijo.
  * A 8 000+ habitantes un paso tarda 0,6–1,2 s (hasta 2–3 s al guardar) y la gente se mueve cada 6 pasos:
- * interpolar «hasta el siguiente estado» da saltos de casilla; se desliza a la cadencia MEDIDA. */
+ * interpolar «hasta el siguiente estado» da saltos de casilla; se desliza a la cadencia medida. */
 
+/** Cotas, en ms, de la cadencia medida entre actualizaciones de paso distinto. */
 export const CADENCE_LIMITS = { initialMs: 250, minMs: 100, maxMs: 3500 } as const;
+/** Límites del deslizamiento entre la posición que se ve y la casilla que acaba de decir el servidor. */
 export const MOTION_LIMITS = {
   /** Más de esto entre dos posiciones del servidor es un teletransporte real: se coloca, no se cruza el mapa volando. */
   snapTiles: 6,
@@ -58,6 +63,7 @@ export const MOTION_LIMITS = {
   /** Mezcla de «paso constante» y «suavizado» de la curva: sin pararse del todo entre casillas seguidas. */
   easeBlend: .4,
 } as const;
+/** Tiempo de asentamiento de la luz y la lluvia: la exponencial cubre ~95 % en este intervalo. */
 export const ATMOSPHERE_SETTLE_MS = 1500;
 
 const clampTo = (value: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, value));
@@ -226,10 +232,7 @@ export class MotionTracker {
   private odometerAt(track: Track, nowMs: number): number { return track.odometer + track.length * this.progress(track, nowMs); }
 }
 
-/* ------------------------------------------------------------------ */
-/* Luz del día y lluvia sin saltos                                     */
-/* ------------------------------------------------------------------ */
-
+/** Luz, sombras y lluvia ya suavizadas para pintar, sin saltos entre pasos. */
 export interface AtmosphereState { r: number; g: number; b: number; alpha: number; shadowX: number; shadowY: number; shadowAlpha: number; rain: number; color: string; }
 
 /** Lee `rgb(r,g,b)` (el formato de `daylightAt`). */
@@ -247,7 +250,7 @@ export class AtmosphereSmoother {
   private at = 0;
   constructor(private readonly settleMs: number = ATMOSPHERE_SETTLE_MS) {}
 
-  /** `raining`: `true`/`false` como hoy, o la intensidad local de la lluvia en [0, 1] (V23, de `WorldView.aire`). */
+  /** `raining`: `true` o `false`, o la intensidad local de la lluvia en [0, 1] (de `WorldView.aire`). */
   step(daylight: ReturnType<typeof daylightAt>, raining: boolean | number, nowMs: number): AtmosphereState {
     const [r, g, b] = parseRgb(daylight.color);
     const rain = typeof raining === 'number' ? (Number.isFinite(raining) ? Math.max(0, Math.min(1, raining)) : 0) : raining ? 1 : 0;
@@ -267,10 +270,7 @@ export class AtmosphereSmoother {
   reset(): void { this.state = null; }
 }
 
-/* ------------------------------------------------------------------ */
-/* V18 capa 1.5 — colchón de reproducción corto (3–6 s) en el cliente  */
-/* ------------------------------------------------------------------ */
-/* Presentación pura. Guarda los últimos fotogramas recibidos y reproduce un reloj virtual que va un
+/* Colchón de reproducción corto (3–6 s), solo presentación. Guarda los últimos fotogramas recibidos y reproduce un reloj virtual que va un
  * colchón por detrás del más reciente. El cabezal corre en el dominio del TICK del modelo (1 tick cada
  * `tickIntervalMs`, ±8 %), no en el de las llegadas: así un paso de servidor que tarda 2,4 s (guardado)
  * consume colchón en vez de abrir un hueco en lo que se ve.
@@ -280,6 +280,7 @@ export class AtmosphereSmoother {
  * fotogramas liberados alimentan a `MotionTracker`, que reparte cada casilla en ≈ 5,2 pasos, y se muestrea
  * en el reloj virtual (`visualMs`). La luz y la lluvia siguen el mismo cabezal (`shownTick`). */
 
+/** Cotas del anillo de fotogramas, del colchón adaptativo y del reloj virtual. */
 export const PLAYBACK_LIMITS = {
   maxFrames: 10,
   /** Colchón objetivo = clamp(paso·3,2, 1200, 5000) ms. */
@@ -299,6 +300,7 @@ export const PLAYBACK_LIMITS = {
   rateSettleMs: 500,
 } as const;
 
+/** Fotograma recibido: instante de llegada, secuencia, tick del modelo y la vista. */
 export interface PlaybackFrame<V> { receivedAt: number; sequence: number; tick: number; view: V; }
 interface PlaybackBodies { id: string; x: number; y: number; }
 interface PlaybackSource { people: readonly PlaybackBodies[]; animals?: readonly PlaybackBodies[]; }

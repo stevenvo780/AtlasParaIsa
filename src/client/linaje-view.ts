@@ -1,8 +1,8 @@
 /**
- * M8: linaje, generaciones y muertes. Módulo puro sobre el estado real: `demography` (difuntos recientes
+ * Linaje, generaciones y muertes. Módulo puro sobre el estado real: `demography` (difuntos recientes
  * con causa, generación, nacimiento y muerte), `stats.generations`, `stats.census`,
- * `communities[].memberCount` y, en la ficha, `familia` y `edades` de la ficha a demanda. Las edades se
- * dicen en días del mundo (2400 pasos por día, el mismo reloj que el día del HUD).
+ * `communities[].memberCount` y, en la ficha, `familia` y `edades`. Las edades se dicen en días
+ * del mundo (2400 pasos por día, el mismo reloj que el día del HUD).
  */
 import type { PersonDetail, PersonView, WorldView } from '../shared/types.js';
 import { deathCauses, esc, icon, number } from './ui-catalog.js';
@@ -11,6 +11,7 @@ import { distribution } from './charts.js';
 import { causasMuerte } from './textos.js';
 
 const DIA = 2400;
+/** Pasos del mundo como días (2400 pasos = 1 día), con un decimal. */
 export const enDias = (pasos: number): string => `${number(pasos / DIA, 1)} ${Math.abs(pasos / DIA - 1) < 0.05 ? 'día' : 'días'}`;
 const diaDelMundo = (tick: number): string => `día ${number(Math.floor(tick / DIA) + 1)}`;
 

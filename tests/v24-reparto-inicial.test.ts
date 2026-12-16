@@ -1,3 +1,4 @@
+/** Reparto inicial: el peso cuenta solo personas en páginas residentes y la opción altera el arranque desigual. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { poblar } from '../scripts/lab/poblacion.mjs';

@@ -1,3 +1,4 @@
+/** confirmarGuardadoVivo: dueños vivos, garantías en vuelo, corte WPF1 y fallos parciales sin duplicar el gesto. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createApp } from '../src/server/app.js';

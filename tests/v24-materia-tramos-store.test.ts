@@ -1,3 +1,4 @@
+/** Store de materia en tramos: rotación VMAT/VMPT, igualdad de la parte retenida y agenda territorial. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';

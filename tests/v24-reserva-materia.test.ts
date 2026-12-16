@@ -1,3 +1,4 @@
+/** Reserva de materia: tope virtual por RAM, cgroup y referencias, sin comprometer la arena del anfitrión. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { escalon } from '../src/shared/interruptores.js';

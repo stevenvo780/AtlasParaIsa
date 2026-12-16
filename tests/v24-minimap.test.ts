@@ -1,3 +1,4 @@
+/** Minimapa: ida y vuelta píxel–mundo, celdas contiguas sin solape y dibujo de terreno, marcadores y viewport. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { minimapPixelToWorld, minimapProjection, renderMinimap } from '../src/client/minimap.js';

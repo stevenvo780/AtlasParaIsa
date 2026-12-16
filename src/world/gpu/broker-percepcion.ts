@@ -1,3 +1,7 @@
+/**
+ * Corredor de percepción: varios dueños comparten una GPU por átomos en memoria compartida
+ * y un buzón por ranura. Si la reserva de microsegundos no cabe, ese tick se percibe en CPU.
+ */
 import { randomUUID } from 'node:crypto';
 import { BroadcastChannel, isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { PercibidorCpu, type VistaMundo } from '../decision/percepcion.js';
@@ -16,6 +20,7 @@ const MEDIDA = { lotes: 0, cpuArranque: 1, cpuOcupada: 2, cpuSinCanal: 3, errore
   intentosDespacho: 15, enviadosServidor: 16, cpuRespaldos: 17, subidaServidorBytes: 18, bajadaServidorBytes: 19, ranuras: 20 };
 const MEDIDA_RANURA = { completadas: 0, aceptadas: 1, celdas: 2 };
 type MotivoCpu = 'cpuArranque' | 'cpuOcupada' | 'cpuSinCanal';
+/** Dueño de hilo por ranura; `null` deja la ranura sin cliente. */
 export type DuenosBroker = readonly (number | null)[];
 const SOLO_CPU = [[]];
 const ESTADO = { enCola: 0, enServidor: 1, lista: 2, fallo: 3, descartada: 4, cancelada: 5 };
@@ -95,8 +100,13 @@ interface PuertoBroker {
   controlLargo: BigInt64Array<SharedArrayBuffer>; agrupado: boolean;
   medida?: BigInt64Array<SharedArrayBuffer>; porCoste?: boolean;
 }
+/** Puerto compartido de una época. La generación invalida reservas y confirmaciones del despacho anterior. */
 export interface EpocaBrokerPercepcion extends PuertoBroker { generacion: number; epoca: number }
 
+/**
+ * Reparte dueños entre una GPU (0 o 1) o el par 0 y 1.
+ * Devuelve `undefined` si la topología no admite corredor.
+ */
 export function resolverDuenosPercepcionGpu(hilos: number, gpu: readonly number[], duenos?: readonly number[],
   grupos?: readonly (readonly number[])[]): DuenosBroker[] | undefined {
   const simple = gpu.length === 1 && (gpu[0] === 0 || gpu[0] === 1);
@@ -124,11 +134,16 @@ export function resolverDuenosPercepcionGpu(hilos: number, gpu: readonly number[
   return duenos.map(dueno => [dueno, null]);
 }
 
+/** `true` cuando `resolverDuenosPercepcionGpu` acepta esa topología de hilos y tarjetas. */
 export function admiteBrokerPercepcionGpu(hilos: number, gpu: readonly number[], duenos?: readonly number[],
   grupos?: readonly (readonly number[])[]): boolean {
   return resolverDuenosPercepcionGpu(hilos, gpu, duenos, grupos) !== undefined;
 }
 
+/**
+ * Un worker por tarjeta. Cada época sube la generación y pone a cero la reserva,
+ * así un despacho viejo no descuenta carga ni confirma la época nueva.
+ */
 export class BrokerPercepcionGpu {
   readonly #puertos: PuertoBroker;
   readonly #worker: Worker;
@@ -174,6 +189,7 @@ export class BrokerPercepcionGpu {
     ]);
   }
 
+  /** Publica la época, despierta las ranuras y devuelve el puerto que usarán los dueños. */
   abrirEpoca(epoca: number): EpocaBrokerPercepcion {
     const { control, controlLargo, duenosPorRanura } = this.#puertos;
     const generacion = Atomics.load(control, CONTROL.generacion) + 1;
@@ -189,6 +205,7 @@ export class BrokerPercepcionGpu {
     return { ...this.#puertos, epoca, generacion };
   }
 
+  /** Lee sin esperar el estado del corredor: listo, bytes, tiempos y completadas por ranura. */
   medidas() {
     const { control: c, duenosPorRanura } = this.#puertos;
     const generacion = Atomics.load(c, CONTROL.generacion);
@@ -217,6 +234,7 @@ export class BrokerPercepcionGpu {
       bajadaServidorBytes: leer(MEDIDA.bajadaServidorBytes) };
   }
 
+  /** Niega el puerto, pide el cierre del worker y espera a que salga. */
   cerrar(): Promise<void> {
     if (!this.#cerrando) {
       this.#cerrando = true;
@@ -267,6 +285,7 @@ class CanalPercepcionBroker implements CanalGpu {
     }
     if (carga !== undefined && (Atomics.load(control, this.#celdaPermiso) !== 0 || !this.#cabeEnGrupo(this.#estimar(carga))))
       return 'cpuOcupada';
+    return undefined;
   }
   #estimar(carga: number): number {
     return this.epoca.agrupado ? servicioEstimado(this.epoca.controlLargo, this.epoca.generacion, carga) : 0;
@@ -414,6 +433,10 @@ class CanalPercepcionBroker implements CanalGpu {
   }
 }
 
+/**
+ * Percibidor del dueño sobre la época. Admite la GPU solo si la reserva cabe; si no, el mismo
+ * lote corre en CPU. El coste se observa únicamente en la ruta que de verdad corrió.
+ */
 export class PercibidorBroker implements Percibidor {
   readonly dispositivo: Dispositivo;
   readonly #canal: CanalPercepcionBroker;
@@ -435,6 +458,7 @@ export class PercibidorBroker implements Percibidor {
     if (epoca.porCoste) this.#coste = new CostePercepcion();
   }
 
+  /** Elige GPU o CPU antes de empaquetar. Si el lanzamiento GPU falla, anota el error y cierra el canal. */
   lanzar(lote: LotePercepcion, planes: readonly Plan[]): void {
     this.#medicion = undefined;
     this.#usaGpu = false;
@@ -459,6 +483,7 @@ export class PercibidorBroker implements Percibidor {
       this.#gpu.lanzar(lote, planes);
     } catch (error) { this.#canal.anotarError(error); this.#canal.cerrar(); throw error; }
   }
+  /** Espera la bajada de la ruta elegida. Si la GPU falla, deja constancia y relanza el error. */
   esperar(plazoMs: number) {
     if (!this.#usaGpu) return this.#cpu.esperar();
     try {
@@ -468,6 +493,7 @@ export class PercibidorBroker implements Percibidor {
     }
     catch (error) { this.#canal.anotarError(error); throw error; }
   }
+  /** Si el dueño acepta, observa el coste; si la GPU se rechazó, no reintenta esa ruta durante 64 despachos. */
   confirmar(aceptada: boolean, respaldoCpu = false): void {
     if (this.#recibioGpu) this.#canal.anotarValidacion(aceptada);
     if (this.#usaGpu && respaldoCpu) this.#canal.anotarRuta('cpuRespaldos');
@@ -478,6 +504,7 @@ export class PercibidorBroker implements Percibidor {
     if (aceptada) medicion.eleccion.observar(this.reloj() - medicion.inicio);
     else if (this.#usaGpu) medicion.eleccion.posponer();
   }
+  /** Cierra el canal del dueño: suelta una reserva no enviada, cancela el despacho en vuelo y cierra su buzón. */
   cerrar(): void {
     this.#medicion = undefined;
     this.#canal.cerrar();

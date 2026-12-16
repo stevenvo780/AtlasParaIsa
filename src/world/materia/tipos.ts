@@ -1,21 +1,7 @@
-// ENMIENDA 1 (2026-11-24, «ciclos cerrados»; integrador Claude Opus 5.5 en sprint/v23l-materia, pedidos 1–4, 6 y 7 de
-// Q y los de L): coeficientes enteros que elige Q, H–H catalizable, ninguna barrera por debajo de dH, energía de red y
-// reglas de ea escritas, fronteras exactas de nivelDeT y precisiones de `aplicar`.
-// ENMIENDA 2 (2026-11-24, «ciclos cerrados, validados»; integrador Claude Opus 5.5 tras la validación independiente de
-// los ciclos, archivo/v23-orquesta/fin/): H–H con familia catalítica propia (3) y `Kappa` de 4 familias; la catálisis
-// solo rebaja barreras de reacciones exotérmicas (dH ≤ 0); un lote catalizado elige productos al menos en el nivel 2
-// (`nivelDeLote`); `copiar` mueve el calor con la materia.
-// ENMIENDA 3 (2026-11-24, «química de principios»; integrador Claude Opus 5.5 tras cerrar las filas 7 y 8 de la tabla de
-// cordura y el sumidero de HCN): la catálisis va por pares de electrones (`Reaccion.paresCatalisis`, `barreraEfectiva`).
-// ENMIENDA 3, REVISIÓN (2026-11-25; integrador Claude Opus 5.5 tras la validación de Fable y la revisión de GPT-6.2 Sol
-// sobre 18470f9..703c6ef): `paresCatalisis` es el mayor número de pares que abre un enlace de la familia elegida; el
-// empate de (p, q) se decide en el orden canónico de los reactivos; P (y `quemar`) solo corre un canal con ΔG < −ε a la T
-// y fases reales del lote (`favorableA`), y lo que nace en un paso reacciona en ese mismo paso (`PASES_ENCADENADOS`).
 /**
- * Contratos de la materia en el servidor (ARQ-materia §2 con PLAN-V23 §1.2): sustancias internadas, lotes y su
- * arena, el `Libro` único de conservación, reacciones, plantillas, cuerpos, procesos y el punto de control.
- * Lo que también ve el cliente está en `shared/materia.ts`; los números de la naturaleza, en `shared/naturaleza.ts`.
- * Entre dueños la materia viaja en un `Intento` del motor (`motor/contratos.ts`): ya no hay `IntentoMateria`.
+ * Contratos de la materia en el servidor (ARQ-materia §2): sustancias, lotes, arena, `Libro` de conservación,
+ * reacciones, plantillas, cuerpos, procesos y punto de control. El cliente ve `shared/materia.ts`; la naturaleza,
+ * `shared/naturaleza.ts`. Entre dueños la materia viaja en un `Intento` (`motor/contratos.ts`).
  */
 import { NE, NIVEL_CATALIZADO } from '../../shared/naturaleza.js';
 import type { ClaseSustancia, Forma, Propiedades, SustanciaId } from '../../shared/materia.js';
@@ -37,7 +23,9 @@ export interface Sustancia {
 
 /** Niveles logarítmicos de temperatura con que se memorizan las reacciones (resolución, no física). */
 export const NIVELES_T = 16;
+/** Cota inferior de la escala de niveles, 200 K. Por debajo, `nivelDeT` devuelve 0. */
 export const T_NIVEL_MIN = 200;
+/** Cota superior de la escala de niveles, 3200 K: frontera de `tFronteraNivel(NIVELES_T)`. */
 export const T_NIVEL_MAX = 3200;
 const RAZON_NIVEL = Math.log(T_NIVEL_MAX / T_NIVEL_MIN) / NIVELES_T;
 
@@ -75,6 +63,7 @@ export interface Ecuacion {
 /** Familias catalíticas: índices de `Kappa` y valores de `Reaccion.catalisis` ≥ 0 (0 = C–O, 1 = C–N, 2 = C–C/C–H,
  * 3 = H–H; enmienda 2). */
 export const FAMILIAS_CATALITICAS = 4;
+/** −1 si ningún enlace catalizable decide la reacción; si no, el índice de `Kappa`. */
 export type FamiliaCatalitica = -1 | 0 | 1 | 2 | 3;
 /** J por cuanto de rebaja de barrera por familia catalítica, en el orden de `Reaccion.catalisis`: C–O, C–N, C–C/C–H y
  * H–H. Lo lleva el lote que cataliza: el dueño se lo pasa a `pasoLote` según su rol (W: Suelo y Cadaver con
@@ -102,7 +91,7 @@ export type Kappa = readonly [number, number, number, number];
  * ocurre por el calor del lote (horno, llama). Veces por tick k·n_a·n_b/V (a + b), k·n_a²/V (a + a) y k·n_a (sola)
  * sean cuales sean los nu, y cada vez gasta nu de cada entrada. Q decide productos y ΔG a la T de su nivel; P solo corre
  * la fila si también gana energía libre a la T y con las fases reales del lote (`favorableA` de quimica.ts: con el piso
- * de `nivelDeLote`, un suelo a 270 K usaba la fila del nivel 2 y hacía 3 H₂ + N₂ → 2 NH₃ con ΔG real +49,4 J). `quemar` (L) no es cinético: el cuerpo paga su trabajo
+ * de `nivelDeLote`, un suelo a 270 K usaba la fila del nivel 2 y hacía 3 H₂ + N₂ → 2 NH₃ con ΔG real +49,4 J). Lo que nace en un paso reacciona en ese mismo paso. `quemar` (L) no es cinético: el cuerpo paga su trabajo
  * aplicando la reacción de la reserva con O₂ tantas veces como pide el trabajo, recortado a existencias.
  */
 export interface Reaccion extends Ecuacion {
@@ -210,7 +199,9 @@ export interface Pedido { parte: Parte; esp: SustanciaId; cuantos: number; kappa
  * Implementa: A (`materia/libro.ts`). Consumen: M1, M4a, M5, W, B, N, 0C (invariantes).
  */
 export interface Libro { readonly enVuelo: Float64Array; readonly fuentes: Float64Array; readonly sumideros: Float64Array }
+/** Índice de la energía en el libro, en julios: química (`Sustancia.energia`) más calor. */
 export const ENERGIA = NE;
+/** Tres cuentas a cero, de ancho NE + 1. */
 export const libroVacio = (): Libro =>
   ({ enVuelo: new Float64Array(NE + 1), fuentes: new Float64Array(NE + 1), sumideros: new Float64Array(NE + 1) });
 
@@ -334,6 +325,7 @@ export interface TramosMateria {
   readonly byteLength: number;
   readonly length: number;
 }
+/** Bloque contiguo, o vistas en orden que conservan sus búferes hasta terminar la carga. */
 export type BytesMateria = Uint8Array | TramosMateria;
 
 /**

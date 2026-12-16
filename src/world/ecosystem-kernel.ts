@@ -1,3 +1,7 @@
+/**
+ * Kernel de vida y ecología local: topología de vecinos, pasada en serie, workers o GPU.
+ * Fuera de cuenca el depósito no recarga con la lluvia; el mar queda exento de ese ruido.
+ */
 import type { Feature, Tile } from '../shared/types.js';
 import { enCuenca } from './agua.js';
 import { TileStore } from './soa/terreno.js';
@@ -21,8 +25,7 @@ const TREE_FEATURES = new Set<Feature>(['tree', 'pine', 'palm', 'cactus', 'reeds
 const MAX_TOPOLOGIES = 4;
 const NO_NEIGHBORS: Int32Array = new Int32Array(0), NO_LIFE: Float64Array = new Float64Array(0);
 
-/** Opciones de la ecología: T013 (`decaimientoFertilidad`) + T035 (`seed`/`cuencas`) + T112 (`soaTerreno`,
- * la topología sobre el SoA de terreno; `motor.soaTerreno`, default `false` = la caché de hoy). */
+/** Hecho que el kernel publica al cerrar la barrera de una pasada de ecología o de vida. */
 export interface EcosystemBarrierEvent {
   tick: number; phase: 'ecologia' | 'kernel'; regionSide: 256 | 512;
   orden: 'natural' | 'inverso' | 'adversarial'; workers: number;
@@ -32,29 +35,29 @@ export interface EcosystemBarrierEvent {
   gpu?: readonly number[];
   gpuStats?: GpuBridgeStats;
 }
+/** Lado de región y aviso de barrera, compartidos por la ecología y el kernel de vida. */
 export interface EcologyExecution {
   regionSide?: 256 | 512;
   onBarrier?: (event: EcosystemBarrierEvent) => void;
 }
-/** V22: parámetros de `regionalClimateFactor` para la ecología local paralela/GPU (`ecologia.*` + semilla). */
+/** Parámetros de `regionalClimateFactor` para la ecología local en workers o GPU. */
 export interface ClimaEstacional { seed: number; amplitud: number; periodoDias: number; escalaCeldas: number }
+/** Fertilidad, semilla y cuencas, topología SoA (por defecto la caché de objetos), hilos, orden, GPU y clima. */
 export interface EcosystemOptions extends EcologyExecution {
   decaimientoFertilidad?: number; seed?: number; cuencas?: number; soaTerreno?: boolean; hilos?: number;
   orden?: 'natural' | 'inverso' | 'adversarial';
   gpu?: readonly number[];
-  /** Solo `stepEcology`: estacionalidad regional (V19/E). Ausente o amplitud 0 = cuerpo de siempre. */
+  /** Solo `stepEcology`: estacionalidad regional. Ausente o amplitud 0 = cuerpo de siempre. */
   clima?: ClimaEstacional;
 }
+/** Inyección del pool de workers. Si falta, el kernel crea el suyo. */
 export interface EcosystemKernelOptions { createPool?: (workers: number) => StaticWorkerPool }
 
 /**
- * Índice ordenado de vecinos + la ÚNICA instantánea que la regla necesita.
- *
- * R4 (perfilado del bucle caliente): antes se copiaban siete campos de cada tesela a siete
- * `Float64Array` antes de actualizar nada. Solo `life` se lee de OTRA tesela (la vecindad viva);
- * los seis restantes se leían únicamente en el índice `i`, justo antes de que esa misma iteración
- * los reescribiera, así que leerlos de la tesela da exactamente el mismo doble. Se conserva el
- * único campo que de verdad necesita una foto previa.
+ * Índice ordenado de vecinos y la única instantánea que la regla necesita.
+ * Solo `life` se lee de otra tesela (la vecindad viva). El resto se lee en el índice `i`,
+ * justo antes de que esa misma iteración lo reescriba, así que la tesela da el mismo doble.
+ * Se conserva el único campo que necesita una foto previa.
  */
 export interface Topology {
   coordinates: Float64Array;
@@ -72,12 +75,10 @@ function sameCoordinates(topology: Topology, tiles: readonly Tile[]): boolean {
 }
 
 /**
- * R4: el índice de posiciones es un mapa de filas (`y` → `x` → índice) con claves NUMÉRICAS. La
- * versión anterior construía una clave de cadena `${x},${y}` por tesela y otra por cada uno de sus
- * ocho vecinos — nueve cadenas por tesela cada vez que el mundo carga o retira un chunk y la
- * topología se reconstruye. El mapa anidado es inyectivo para cualquier par de enteros (no supone
- * ningún rango de coordenadas) y conserva el mismo orden de vecinos, el mismo `-1` para los
- * ausentes y el mismo rechazo de coordenadas duplicadas antes de tocar nada.
+ * Índice de posiciones: mapa de filas (`y` → `x` → índice) con claves numéricas. El mapa
+ * anidado es inyectivo para cualquier par de enteros (no supone un rango) y conserva el
+ * mismo orden de vecinos, el mismo `-1` para los ausentes y el mismo rechazo de
+ * coordenadas duplicadas antes de tocar nada.
  */
 export function buildTopology(tiles: readonly Tile[]): Topology {
   const length = tiles.length;
@@ -161,6 +162,7 @@ export class EcosystemKernel {
       store.abortParallel();
       this.caidaGpu(bridge, gpu, error);
     }
+    return undefined;
   }
   async closeParallelPool(): Promise<void> {
     await Promise.all([...this.pools.values()].map(pool => pool.close()));
@@ -199,7 +201,7 @@ export class EcosystemKernel {
     }
     return out;
   }
-  /** T112: el `TileStore` de la topología SoA, si alguna pasada lo usó (para medir sus bytes). */
+  /** El `TileStore` de la topología SoA, si alguna pasada lo usó (para medir sus bytes). */
   get soaStore(): TileStore | null { return this.soa; }
 
   /** Primera pasada, sobre el MISMO pool residente, completada antes del kernel de vida. */
@@ -255,12 +257,9 @@ export class EcosystemKernel {
   }
 
   /**
-   * `seed`/`cuencas` (T035 ronda de arreglo, hallazgo crítico #1): con el default `cuencas=1` el
-   * gateo de cuenca nunca excluye nada (bit a bit igual a hoy para cualquier llamador que no los
-   * pase). El llamador real (`stepEcosystem` en `ecosystem.ts`, cableado desde `stepWorld`) pasa
-   * `world.seed`/`paramsOf(world).agua.cuencas` para que una tesela fuera de cuenca NO se rellene
-   * con la lluvia (antes: `reservoir` ignoraba la cuenca y la regla de T035 se deshacía en la
-   * siguiente lluvia).
+   * Con `cuencas=1` el gateo no excluye nada: bit a bit igual para quien no pasa semilla ni cuencas.
+   * El llamador real pasa `world.seed` y `paramsOf(world).agua.cuencas` para que una tesela fuera
+   * de cuenca no se rellene con la lluvia.
    */
   step(tiles: Tile[], tick: number, weather: 'clear' | 'rain', phase: string, options?: EcosystemOptions): void {
     if (tick % 10 !== 0) return;
@@ -308,7 +307,7 @@ export class EcosystemKernel {
     this.soa?.releaseParallelObjects();
     const decaimientoFertilidad = options?.decaimientoFertilidad ?? 0;
     const seed = options?.seed ?? 0, cuencas = options?.cuencas ?? 1;
-    // T112: con `soaTerreno` la foto de `life` y la presencia van al SoA y los vecinos salen por aritmética;
+    // Con `soaTerreno` la foto de `life` y la presencia van al SoA y los vecinos salen por aritmética;
     // no se retiene ninguna topología. Coordenadas fuera del dominio entero del SoA: camino de objetos.
     const store = options?.soaTerreno === true ? this.soaTopology(tiles) : null;
     const length = tiles.length, cells = store?.cells, living = store?.livingNeighborCounts(0.45), front = store?.lifeFront;
@@ -328,7 +327,7 @@ export class EcosystemKernel {
     const light = phase === 'day' ? 1 : phase === 'night' ? 0 : 0.4;
     for (let i = 0; i < length; i++) {
       const tile = tiles[i];
-      // R4: cada campo se lee UNA vez. `terrain`, `biome` y `feature` se leían entre dos y tres
+      // Cada campo se lee una vez. `terrain`, `biome` y `feature` se leían entre dos y tres
       // veces por tesela, y las teselas vivas no tienen forma estable (`animals.ts:101` hace
       // `delete tile.species` en cada paso), así que cada lectura repetida es una búsqueda en tabla
       // hash en vez de un acceso a ranura.
@@ -360,7 +359,7 @@ export class EcosystemKernel {
       tile.cultivation = clamp(cultivation - 0.00002);
       // Rain remains restricted to the same visible reservoirs as the object kernel.
       const reservoirSource = feature === 'pool' || feature === 'spring' || biome === 'wetland' || terrain === 'water';
-      // T035 (hallazgo crítico #1): fuera de cuenca, un manantial/charca/humedal NO recarga con la
+      // Fuera de cuenca, un manantial, charca o humedal no recarga con la
       // lluvia (ni con el goteo fijo del manantial) — el mar (`terrain==='water'`) queda exento del
       // ruido, igual que en la generación, y de todos modos su `drinkingWater` se fuerza a 0 abajo.
       const reservoir = reservoirSource && (terrain === 'water' || enCuenca(seed, tile.x, tile.y, cuencas));

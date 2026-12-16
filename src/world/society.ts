@@ -1,3 +1,7 @@
+/**
+ * Leyes sociales: cultura, vínculo, cooperación, comunidades y disputa por una fuente escasa.
+ * No crea materia; el trueque y la ayuda mueven lo que ya existe y el cuerpo paga el trabajo.
+ */
 import type { ChronicleEvent, CommunityView, PersonView } from '../shared/types.js';
 import type { Person, World } from './index.js';
 import { localRandom } from './genetics.js';
@@ -23,14 +27,17 @@ import { ctxSi } from './motor/acceso.js';
 import { REF_NULA, slotDe, TipoIntento } from './motor/contratos.js';
 
 type Emit = (event: Omit<ChronicleEvent, 'id' | 'tick'>) => ChronicleEvent;
+/** Prácticas de compartir, cuidado y apertura de una persona. */
 export type Culture = NonNullable<PersonView['culture']>;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 const CULTURE_KEYS = ['sharing', 'stewardship', 'openness'] as const;
+/** Cultura inicial determinista en (semilla, id), cada práctica en (0,15, 0,85). */
 export function initialCulture(seed: number, id: string): Culture {
   const random = localRandom(seed, `culture:${id}`);
   return { sharing: 0.15 + random() * 0.7, stewardship: 0.15 + random() * 0.7, openness: 0.15 + random() * 0.7 };
 }
+/** Distancia media absoluta entre las tres prácticas. */
 export function culturalDistance(a: Culture, b: Culture): number { return (Math.abs(a.sharing - b.sharing) + Math.abs(a.stewardship - b.stewardship) + Math.abs(a.openness - b.openness)) / 3; }
 /** Revisión de prácticas tras un resultado (`social.derivaCultural`, default 0 = histórico).
  * Con 0 son exactamente las dos subidas monótonas de siempre. Con > 0 cada dimensión tiene
@@ -77,6 +84,7 @@ export function inheritCulture(seed: number, childId: string, parentA: Culture, 
     openness: Math.max(0.05, Math.min(0.98, (parentA.openness + parentB.openness) / 2 + (random() - 0.5) * 0.12 * Math.min(2, derivaCultural))),
   };
 }
+/** Sube el vínculo de los dos lados y, si hay cooperación, acerca las prácticas. */
 export function bond(world: World, a: Person, b: Person, amount: number): void {
   if (ley(world, 'intentos')) { vincularPorLado(world, a, b, amount, {}); return; }
   a.bonds[b.id] = clamp((a.bonds[b.id] ?? 0.2) + amount); b.bonds[a.id] = clamp((b.bonds[a.id] ?? 0.2) + amount);
@@ -135,6 +143,7 @@ export const DATO_VINCULAR = { vinculo: 0, resultado: 1, cultura: 2, fatiga: 5, 
   memoria: 11, acuerdo: 12, ancho: 13 } as const;
 const textos = new TextEncoder(), lector = new TextDecoder();
 
+/** Empaqueta el efecto en el `dato` numérico de un Vincular y, si hace falta, en bytes. */
 export function efectoADato(e: EfectoSocial): { dato: Float64Array; bytes: Uint8Array | null } {
   const D = DATO_VINCULAR, dato = new Float64Array(D.ancho).fill(NaN);
   if (e.vinculo !== undefined) dato[D.vinculo] = e.vinculo;
@@ -152,6 +161,7 @@ export function efectoADato(e: EfectoSocial): { dato: Float64Array; bytes: Uint8
   return { dato, bytes: texto === undefined ? null : textos.encode(texto) };
 }
 
+/** Reconstruye el efecto social desde el `dato` y los bytes de un Vincular. */
 export function datoAEfecto(dato: Float64Array | null, bytes: Uint8Array | null): EfectoSocial {
   const D = DATO_VINCULAR, e: EfectoSocial = {};
   const v = (k: number) => dato && k < dato.length && !Number.isNaN(dato[k]!) ? dato[k]! : undefined;
@@ -265,6 +275,7 @@ function acercar(a: Person, b: Person, ganancia: number): void {
   const actual = a.bonds[b.id] ?? 0.2;
   if (actual < TECHO_CONVIVENCIA) a.bonds[b.id] = Math.min(TECHO_CONVIVENCIA, actual + ganancia);
 }
+/** Vínculo por cercanía del paso si `social.vinculoConvivencia` > 0. No mueve cultura ni recursos. */
 export function convivir(world: World): void {
   const tasa = paramsOf(world).social.vinculoConvivencia;
   if (!(tasa > 0)) return;
@@ -298,12 +309,13 @@ interface LocalOpportunity {
   recipeId?: string; supplyMaterial?: 'wood' | 'stone';
   exchange?: { itemId: string; material: 'wood' | 'stone'; amount: number };
 }
+/** Oportunidad local de ayuda, enseñanza, obra o trueque, o un trueque entre dueños distintos. */
 export type Opportunity = LocalOpportunity | {
   person: SocioTrueque; kind: 'trade'; score: number; truequeEntreDuenos: true;
   recipeId?: never; supplyMaterial?: never; exchange?: never;
 };
-/** Instruction helps a material task the learner is actually undertaking. A skill
- * received from a lesson is not evidence that its holder has practised it. */
+/** La instrucción ayuda una tarea material que el aprendiz ya está haciendo. Una habilidad
+ * recibida en una lección no prueba que quien la tiene la haya practicado. */
 function practicedSkillToTeach(world: World, teacher: Person, learner: Person): string | undefined {
   if (!world.learningEnabled || distance(learner, learner.target) > 7) return;
   const skill = learner.action;
@@ -320,7 +332,7 @@ function practicedSkillToTeach(world: World, teacher: Person, learner: Person): 
 
 /** Desempate puro de habilidades por valor: gana la de mayor valor y, en empate, la primera en
  * el orden de inserción dado (sin él, el de `Object.keys`). Es el desempate que el SoA de
- * personas (T147) conserva con su columna de orden explícita; no lee ni escribe el mundo. */
+ * personas conserva con su columna de orden explícita; no lee ni escribe el mundo. */
 export function topSkillByInsertionOrder(skills: Record<string, number>, insertionOrder?: readonly string[]): string | undefined {
   const ordered: string[] = [];
   if (insertionOrder) for (const key of insertionOrder) if (key in skills && !ordered.includes(key)) ordered.push(key);
@@ -330,8 +342,8 @@ export function topSkillByInsertionOrder(skills: Record<string, number>, inserti
   return best;
 }
 
-/** This is a local prospect, not a withdrawal: supplies still require collection
- * or exchange and fabrication still pays the physical execution's full costs. */
+/** Es una perspectiva local, no un retiro: los insumos siguen exigiendo recolección
+ * o intercambio, y fabricar sigue pagando el coste físico completo de la ejecución. */
 function localRecipeInputs(world: World, teacher: Person, learner: Person): (program: TechnologyProgram, prospectiveProductId?: string) => boolean {
   const carriedWood = (learner.materials.wood + teacher.materials.wood) * MASS_UNIT, carriedStone = (learner.materials.stone + teacher.materials.stone) * MASS_UNIT;
   // El terreno sólo suma cantidades validadas ≥ 0 a lo que llevan los dos: si lo llevado ya cubre lo
@@ -431,10 +443,10 @@ function practicedRecipeToTeach(world: World, teacher: Person, learner: Person, 
   // pedidas. Lo demás es puro y se calcula sólo si alguna candidata tiene sus insumos.
   const remembered: TechnologyRecipe[] = [];
   for (const id of learner.technology.knownRecipes) { const recipe = resolveTechnologyRecipe(world, id); if (recipe) remembered.push(recipe); }
-  // An intermediate can unblock instructions already remembered before a craft
-  // action is possible. Assess only those instructions (or the learner's own active
-  // program), with the other substrates still required locally; the world catalogue
-  // supplies no new desires and no product is credited until fabrication pays for it.
+  // Un intermedio puede desbloquear instrucciones ya recordadas antes de que fabricar
+  // sea posible. Solo se miran esas instrucciones (o el programa activo del aprendiz),
+  // con el resto de sustratos aún exigidos en local; el catálogo del mundo no crea deseos
+  // y ningún producto se acredita hasta que la fabricación lo paga.
   const requested = requestedPrograms(world, learner);
   const unblocks = (program: TechnologyProgram, id: string) =>
     program.inputs.some(input => input.source === 'product' && input.recipeId === id) && inputsAvailable(program, id);
@@ -455,8 +467,8 @@ function practicedRecipeToTeach(world: World, teacher: Person, learner: Person, 
   const viable: { recipe: TechnologyRecipe; gain: number }[] = [];
   for (const recipe of candidates) {
     if (!inputsAvailable(recipe.program)) continue;
-    // Possessing a tool does not teach its replacement. Compare reproducible
-    // instructions, not the world catalogue or the teacher's lifetime popularity.
+    // Poseer una herramienta no enseña su reemplazo. Se comparan instrucciones reproducibles,
+    // no el catálogo del mundo ni la popularidad acumulada del maestro.
     // `Math.max` plegado de izquierda a derecha: el mismo resultado (NaN y ±0 incluidos) sin copias. Una
     // receta que no supera ningún poder ya reunido no lo cambia, tenga o no sus insumos.
     if (!powers) {
@@ -491,8 +503,8 @@ function practicedRecipeToTeach(world: World, teacher: Person, learner: Person, 
   }
   return bestRecipe.id;
 }
-/** One population fold per decision, reused by every learner's candidate ranking.
- * Counts occurrences, including repeated ids, exactly as the original nested loop. */
+/** Un solo pliegue de la población por decisión, reutilizado al ordenar candidatas.
+ * Cuenta apariciones, ids repetidos incluidos, igual que el bucle anidado original. */
 function recipeHolders(world: World): Map<string, number> {
   const counts = new Map<string, number>();
   for (const person of world.people) for (const id of person.technology.knownRecipes) {
@@ -500,8 +512,8 @@ function recipeHolders(world: World): Map<string, number> {
   }
   return counts;
 }
-/** A request comes from the recipient's active program, or a recipe they actually know
- * while attempting fabrication. The world's catalogue is never a source of desires. */
+/** Un pedido sale del programa activo de quien recibe, o de una receta que de verdad conoce
+ * mientras intenta fabricar. El catálogo del mundo nunca es fuente de deseos. */
 function requestedPrograms(world: World, person: Person): TechnologyProgram[] {
   if (!['research', 'craft'].includes(person.action)) return [];
   if (person.technology.project) return [person.technology.project.program];
@@ -573,13 +585,14 @@ function productExchange(world: World, seller: Person, buyer: Person): Opportuni
   if (!material) return;
   return { itemId: item.id, material, amount: 1 };
 }
+/** Apoyo de la vecindad: 1 menos el producto de (1 − vínculo recíproco) con cada par. */
 export function apoyoDeVecindad(person: Pick<Person, 'id' | 'bonds'>, peers: readonly Pick<Person, 'id' | 'bonds'>[]): number {
   let sinApoyo = 1;
   for (const p of peers) sinApoyo *= 1 - Math.min(person.bonds[p.id] ?? 0, p.bonds[person.id] ?? 0);
   return 1 - sinApoyo;
 }
 
-/** A home is an observed useful place, not a birth faction or a movement boundary. */
+/** Un hogar es un lugar útil ya observado, no una facción de nacimiento ni un límite de movimiento. */
 export function settlementOpportunity(world: World, person: Person): { target: {x:number;y:number}; score: number; reason: string } | undefined {
   if (!world.cooperationEnabled) return;
   const r = paramsOf(world).social.hogarTrabajo;
@@ -607,8 +620,8 @@ export function settlementOpportunity(world: World, person: Person): { target: {
       }
     }
     const facilities = paramsOf(world).construccion.poliminosYSinergia
-      // A valid six-cell hall can extend five cells from its anchor. Bound the
-      // anchor as well: the observed home can already be seven cells away.
+      // Una sala válida de seis celdas puede alejarse cinco celdas de su ancla. También se acota
+      // la ancla: el hogar observado ya puede estar a siete celdas.
       ? filtrarCerca(world.structures, place, 5, s => Math.abs(s.x - place.x) <= 5 && Math.abs(s.y - place.y) <= 5
         && (!s.site || !!s.site.expansion) && structureDistance(place, s) <= 3 && s.condition > 0.1)
       : filtrarCerca(world.structures, place, 5, s=>distance(s,place)<=4 && s.condition>0.1);
@@ -635,7 +648,7 @@ export function settlementOpportunity(world: World, person: Person): { target: {
   if (best && best.quality>0.4 && (!person.home || best.quality>person.home.quality+0.12)) person.home={x:best.place.x,y:best.place.y,quality:best.quality,observedAt:world.tick};
   const home=person.home;
   if (!home) return;
-  // Old observations decay. An explorer cannot read distant regenerated resources.
+  // Las observaciones viejas decaen. Quien explora no lee recursos regenerados a distancia.
   const confidence=Math.max(0,1-(world.tick-home.observedAt)/2400), quality=home.quality*confidence;
   if (quality<0.2 || Math.max(person.hunger,person.thirst)>0.82 || person.socialLoad>0.75) return;
   const away=distance(person,home);
@@ -652,8 +665,8 @@ export function cooperationOpportunity(world: World, person: Person, alcanzable?
 function evaluateCooperation(world: World, person: Person, alcanzable?: (p: { x: number; y: number }) => boolean,
   alcanceTrueque = 7): Opportunity | undefined {
   const opportunities: Opportunity[] = [];
-  // Only this synchronous, read-only decision shares the census. Never cache across
-  // people decisions: teaching, births and deaths can change it within one tick.
+  // Solo esta decisión síncrona y de lectura comparte el censo. No se guarda entre
+  // decisiones: enseñar, nacer y morir pueden cambiarlo dentro del mismo paso.
   const census: { counts?: Map<string, number> } = {};
   let practiced: string[] | undefined;
   if (world.tick - person.lastSocial < 30) return;
@@ -722,6 +735,7 @@ function evaluateCooperation(world: World, person: Person, alcanzable?: (p: { x:
   }
   return opportunities.sort((a, b) => b.score - a.score || distance(person, a.person) - distance(person, b.person) || a.person.id.localeCompare(b.person.id))[0];
 }
+/** Ejecuta la oportunidad local: obra, aporte, trueque o enseñanza, sin duplicar masa. */
 export function cooperate(world: World, person: Person, emit: Emit): boolean {
   // V23 obra: al ejecutar, la ayuda solo vale desde la celda pendiente (≤ 0,5); una obra más lejos o aislada se descarta
   // ANTES de ordenar, para que no eclipse un trueque o una enseñanza ejecutables que `choose()` sí eligió.
@@ -744,7 +758,7 @@ export function cooperate(world: World, person: Person, emit: Emit): boolean {
   } else if (opportunity.kind === 'site') {
     const structure = world.structures.find(s => s.id === opportunity.siteId), site = structure?.site;
     if (!structure || !site || distance(person, structure) > 1.5) return false;
-    // The social action can supply joining work, paid from the helper's own body.
+    // El acto social puede aportar trabajo de unión, pagado con el cuerpo de quien ayuda.
     const paid = person.work > 0 ? 0 : Math.min(12, site.requiredWork - site.completedWork, Math.floor(person.energy / 0.0003));
     person.energy = clamp(person.energy - paid * 0.0003); person.fatigue = clamp(person.fatigue + paid * 0.00025);
     person.work += paid;
@@ -791,9 +805,9 @@ export function cooperate(world: World, person: Person, emit: Emit): boolean {
     other.skills[skill] = clamp((other.skills[skill] ?? 0) + Math.min(0.012, (person.skills[skill]! - (other.skills[skill] ?? 0)) * other.genome.learningRate)); count(world, 'teaching');
     detail = `Mostró una técnica practicada de ${skill}; ${other.name} aprendió mediante observación.`;
   }
-  // V23 (`quimica.emergente`): regional elemental deficit trade. Partners carrying complementary compounds
-  // (e.g. Fe/Si from mountains against C fuel or Ca lime from forest/wetland) swap exact half-lots, so
-  // matter flows across regions to distant workshops. Pure halving: elemental mass is conserved bit for bit.
+  // `quimica.emergente`: trueque regional del déficit elemental. Quienes llevan compuestos complementarios
+  // (p. ej. Fe/Si de montaña contra combustible de C o cal de Ca de bosque o humedal) cambian medios lotes
+  // exactos, y la materia cruza regiones hacia talleres lejanos. El corte es puro: la masa elemental se conserva bit a bit.
   if (!ley(world, 'tecnica') && paramsOf(world).quimica.emergente && person.compounds?.length && other.compounds?.length) {
     const traded = exchangeComplementaryCompounds(person, other, world.chemistry ??= defaultChemistryState());
     if (traded) detail += ` Además intercambiaron medio lote químico: ${person.name} dio uno rico en ${traded.elements[0]} y recibió uno rico en ${traded.elements[1]}.`;
@@ -865,6 +879,7 @@ export function nombreDeComunidad(numero: number): string {
   const m = (numero * 37) % 1920;
   return `${COMMUNITY_FORMAS[m % 10]} de ${COMMUNITY_RAICES[Math.floor(m / 10) % 16]} ${COMMUNITY_EPITETOS[Math.floor(m / 160)]}`;
 }
+/** Color estable de la comunidad `numero`, cíclico sobre la paleta fija. */
 export const colorDeComunidad = (numero: number): string => COMMUNITY_COLORS[numero % COMMUNITY_COLORS.length]!;
 /** Vecino de confianza: el mismo predicado con el que `updateCommunities` une y funda (≤ 6 celdas,
  * confianza propia ≥ 0,25, prácticas a menos de 0,3). */
@@ -1068,11 +1083,11 @@ function disolverPorEscasezDeMortales(world: World, emit: Emit): void {
   }
 }
 
-/** Local trust and cultural similarity form groups; group identity alone never causes a dispute. */
+/** La confianza local y la semejanza de prácticas forman grupos; la identidad de grupo por sí sola no causa una disputa. */
 export function updateCommunities(world: World, emit: Emit): void {
   if (!world.cooperationEnabled || world.tick % 120 !== 0) return;
-  // Membership can change when lived practices and trust cease to fit a group.
-  // Nearby compatible contacts are required; geographical isolation alone is insufficient.
+  // La pertenencia puede cambiar cuando las prácticas vividas y la confianza ya no encajan en el grupo.
+  // Hacen falta contactos cercanos y compatibles; el aislamiento geográfico solo no basta.
   // Leyes candidatas `social.confianzaSalida` y `social.distanciaAlternativa`: cada
   // cooperación suma +0,12 de confianza, así que la media satura y la salida queda
   // cerrada; y las alternativas vienen de grupos que divergen, así que exigirles menos
@@ -1176,6 +1191,7 @@ function companeroVivo(world: World, id: string): string | undefined {
   const uid = c.uidDe(id);
   return uid > 0 && c.ref(uid) !== REF_NULA ? id : undefined;
 }
+/** Cierra el acuerdo pendiente con lo que muestran el cuerpo y la fuente: cumplido, en espera o en contra. */
 export function settleAgreement(world: World, person: Person): void {
   const agreement = person.agreement;
   if (!agreement) return;
@@ -1197,6 +1213,7 @@ export function settleAgreement(world: World, person: Person): void {
   observarAcuerdo(world, person, other, 0);
   person.socialLoad = clamp(person.socialLoad + 0.06);
 }
+/** Disputa o turno ante una fuente escasa. La diferencia de grupo por sí sola no dispara el conflicto. */
 export function resourceDispute(world: World, person: Person, emit: Emit): boolean {
   // Leyes candidatas `social.disputaNecesidad`, `social.disputaEscasez` y
   // `social.disputaRadio`: las tres condiciones tienen que darse A LA VEZ (necesidad
@@ -1276,7 +1293,7 @@ export function resourceDispute(world: World, person: Person, emit: Emit): boole
   if (acuerdosMateriales) { observeAgreementOutcome(world, person, other, 0); observeAgreementOutcome(world, other, person, 0); }
   bond(world, person, other, -0.08); count(world, 'conflicts');
   for (const p of [person, other]) { const group = world.communities.find(c => c.id === p.communityId); if (group) group.disputes++; }
-  // Yield one contested attempt, producing an observable cost without forced violence or theft.
+  // Se cede un intento disputado: hay un coste observable, sin violencia forzada ni robo.
   abandonarCaza(cede); cede.action = 'retreat'; cede.target = { x: cede.x, y: cede.y }; cede.decisionAt = world.tick + (legible ? 1 : 30);
   if (legible) {
     cede.conflictMemory = { x: fuente.x, y: fuente.y, tick: world.tick };

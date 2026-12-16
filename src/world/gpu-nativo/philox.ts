@@ -1,10 +1,13 @@
-// Philox4x32-10 (Random123). El producto alto se calcula con mitades u16,
-// de modo que cada suma cabe exactamente en la mantisa de Number.
+/**
+ * Philox4x32-10 (Random123). El producto alto se calcula con mitades u16,
+ * de modo que cada suma cabe exactamente en la mantisa de Number.
+ */
 function alto(a: number, b: number): number {
   const a0 = a & 65535, a1 = a >>> 16, b0 = b & 65535, b1 = b >>> 16;
   return (a1 * b1 + Math.floor((a1 * b0 + a0 * b1 + ((a0 * b0) >>> 16)) / 65536)) >>> 0;
 }
 
+/** Cuatro palabras u32 del bloque Philox4x32-10 para semilla, tick, uid y bloque. */
 export function philox4x32(semilla: number, tick: number, uid: number, bloque: number): readonly [number, number, number, number] {
   let a = uid >>> 0, b = Math.floor(uid / 2 ** 32), c = tick >>> 0, d = bloque >>> 0;
   let k0 = semilla >>> 0, k1 = Math.floor(tick / 2 ** 32);
@@ -17,6 +20,7 @@ export function philox4x32(semilla: number, tick: number, uid: number, bloque: n
   return [a >>> 0, b >>> 0, c >>> 0, d >>> 0];
 }
 
+/** Generador uniforme en [0, 1) sobre el flujo Philox de (semilla, tick, uid). */
 export function azarPhilox(semilla: number, tick: number, uid: number): () => number {
   let flujo = 0, palabras = philox4x32(semilla, tick, uid, 0);
   return () => {

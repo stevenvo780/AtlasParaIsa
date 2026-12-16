@@ -1,8 +1,13 @@
+/**
+ * Buzones MPSC del tick: enrutan cada intento a las colas M, A, B, C o F0 según fase y tipo.
+ * Con varios hilos viven en SAB crecible; con un solo dueño, en arreglos locales del coordinador.
+ */
 import { ErrorFatalMotor } from '../paralelo/barrera.js';
 import { crecerSAB, crearSAB } from '../soa/arena.js';
 import type { Buzon, Cola, Hilo, Intento } from './contratos.js';
 import { ORDEN, TipoIntento } from './contratos.js';
 
+/** Fase del tick en curso (F0–F6), la misma para todos los dueños. */
 export type FaseMotor = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 const FASE_LECTURA = { M: 1, A: 5, B: 1, C: 6, F0: 0 } as const;
 const PALABRA = Float64Array.BYTES_PER_ELEMENT;
@@ -32,6 +37,7 @@ interface ColaCompartida {
   readonly listos: Uint8Array;
 }
 
+/** Fase compartida, cola F0 del coordinador y colas M/A/B/C de cada dueño. */
 export interface MemoriaBuzones {
   readonly fase: Int32Array;
   readonly f0: ColaCompartida;
@@ -165,6 +171,7 @@ function abrirBuzon(hilo: Hilo, azar: () => number, fase: () => FaseMotor,
   };
 }
 
+/** Abre el buzón de un hilo sobre la memoria compartida ya creada. */
 export function conectarBuzon(memoria: MemoriaBuzones, hilo: Hilo, azar: () => number): Buzon {
   const propio = memoria.duenos[hilo];
   if (!propio) throw new RangeError(`Hilo sin buzón: ${hilo}.`);
@@ -175,6 +182,7 @@ export function conectarBuzon(memoria: MemoriaBuzones, hilo: Hilo, azar: () => n
   }, (cola, f, rng) => vaciar(cola === 'F0' ? memoria.f0 : propio[cola], f, rng, cola === 'B'));
 }
 
+/** Buzones de la época: uno por hilo, o arreglos locales si el motor tiene un solo dueño. */
 export class Buzones {
   readonly memoria: MemoriaBuzones | null;
   private fase: FaseMotor = 0;
@@ -204,13 +212,16 @@ export class Buzones {
     return salida;
   }
 
+  /** Fase visible: la celda compartida si hay varios hilos, o la local si hay uno. */
   get faseActual(): FaseMotor { return this.memoria ? Atomics.load(this.memoria.fase, 0) as FaseMotor : this.fase; }
 
+  /** El coordinador publica la fase en cada barrera, antes de que los dueños vacíen. */
   fijarFase(fase: FaseMotor): void {
     if (this.memoria) Atomics.store(this.memoria.fase, 0, fase);
     else this.fase = fase;
   }
 
+  /** Buzón de ese hilo. Con un solo dueño solo existe el hilo 0. */
   dueno(hilo: Hilo, azar: () => number): Buzon {
     if (this.memoria) return conectarBuzon(this.memoria, hilo, azar);
     if (hilo !== 0) throw new RangeError(`Hilo sin buzón: ${hilo}.`);

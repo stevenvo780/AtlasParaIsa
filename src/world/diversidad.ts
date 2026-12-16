@@ -2,13 +2,9 @@ import type { Action } from '../shared/types.js';
 import type { Person, World } from './index.js';
 
 /**
- * T019 (FR-007/SC-003, research.md decisión 3): índice de diversidad de conducta.
- * `vectorConducta` usa SOLO datos que el mundo ya registra por persona (`activity`,
- * `skills`, `technology`, `experiences`): no añade campos a `World` ni a `Person`,
- * no rompe `assertWorld` ni el snapshot. Determinista: sin `Math.random`/`Date.now`/
- * `performance.now`; mismo estado de mundo → mismo vector siempre.
- * El orquestador (T013) cablea `indiceDiversidad` en `worldStatistics`; este módulo
- * no toca `statistics.ts`.
+ * Índice de diversidad de conducta. `vectorConducta` usa solo datos ya registrados
+ * (`activity`, `skills`, `technology`, `experiences`): no añade campos ni altera el snapshot.
+ * Determinista: el mismo estado de mundo produce siempre el mismo vector.
  */
 
 /** Mismo orden que el tipo `Action` en `shared/types.ts`; fija la dimensión del vector. */
@@ -23,11 +19,10 @@ const FOOD_ACTIONS: readonly Action[] = ['eat', 'forage', 'hunt', 'farm', 'gathe
 const PLACE_BUCKETS = 6;
 /** Dimensión total y fija de `vectorConducta`, documentada para quien la consuma. */
 export const CONDUCTA_DIMENSIONS = ACTIONS.length * 2 + 5 + FOOD_ACTIONS.length + PLACE_BUCKETS;
-/** Número de categorías POSIBLES de oficio dominante (las 18 de `Action`), no las
- * observadas en la población. Base fija del denominador de la entropía de `oficios`
- * en `indiceDiversidad` (ronda de arreglo: normalizar por observadas infla la cifra
- * cuando colapsa la RIQUEZA de oficios — un mundo con solo 2 de 18 oficios puntuaba
- * entropía máxima). Exportado para que los tests puedan fijar el valor esperado. */
+/** Número de categorías posibles de oficio dominante (las 18 de `Action`), no las
+ * observadas. Denominador fijo de la entropía de `oficios`: normalizar por las
+ * observadas infla la cifra cuando colapsa la riqueza — con solo 2 de 18 oficios
+ * la entropía saldría máxima. Exportado para fijar el valor esperado en pruebas. */
 export const OFICIOS_CATEGORIAS = ACTIONS.length;
 
 /** FNV-1a de 32 bits: determinista, sin dependencias, solo para repartir `placeId`
@@ -42,12 +37,10 @@ function hashString(value: string): number {
  * ligado al tamaño del catálogo de recetas (que crece con la simulación). */
 const squash = (x: number): number => x / (1 + Math.abs(x));
 
-/** Escala `out[from, to)` a norma L2 1 in situ (ronda de arreglo: sin esto,
- * el peso de cada grupo en la distancia coseno final depende de escalas accidentales
- * —p. ej. tecnología con 5 dims casi saturadas pesaba 54,5 % y "tipos de alimento"
- * 0,4 %—, no del diseño). Un grupo en blanco (norma 0, p. ej. tecnología de alguien
- * que no ha fabricado nada) queda en ceros: no aporta ni resta peso. La norma se suma
- * en el orden del grupo, de modo que el resultado es idéntico bit a bit a la versión con arreglos temporales. */
+/** Escala `out[from, to)` a norma L2 1 in situ. Sin esto, el peso de cada grupo en
+ * la distancia coseno depende de escalas accidentales —tecnología con 5 dims casi
+ * saturadas pesaba 54,5 % y los tipos de alimento 0,4 %—. Un grupo en blanco (norma 0)
+ * queda en ceros: no aporta ni resta. La suma sigue el orden del grupo, bit a bit. */
 function normalizeGroup(out: Float64Array, from: number, to: number): void {
   let sum = 0;
   for (let i = from; i < to; i++) { const x = out[i]!; sum += x * x; }
@@ -88,14 +81,11 @@ function loadActivity(person: Person): number {
  * 4. Tipos de alimento (`FOOD_ACTIONS.length` dims): `skills` en las acciones de comida.
  * 5. Lugares en memorias recientes (`PLACE_BUCKETS` dims): `placeId` de `experiences`
  *    repartidos por hash determinista.
- * Cada grupo se normaliza a norma L2 1 ANTES de concatenar (`pushNormalized`, ronda
- * de arreglo), así los 5 grupos pesan lo mismo en la distancia coseno final con
- * independencia de sus escalas de origen (fracciones que suman 1, one-hot, escalares
- * `squash`, etc.); un grupo en blanco pesa 0, no amortigua a los demás. El vector
- * completo vuelve a normalizarse L2 al final (norma 1 siempre que algún grupo sea
- * no nulo).
- * `world` se recibe para mantener la firma pactada con quien integre esta función
- * (T013); hoy toda la entrada sale de `person`, que ya registra lo necesario.
+ * Cada grupo se normaliza a norma L2 1 antes de concatenar, así los 5 grupos pesan
+ * lo mismo en la distancia coseno con independencia de su escala de origen (fracciones
+ * que suman 1, one-hot, escalares `squash`); un grupo en blanco pesa 0 y no amortigua
+ * a los demás. El vector completo vuelve a normalizarse L2 al final (norma 1 si algún
+ * grupo es no nulo). `world` conserva la firma de integración; la entrada sale de `person`.
  */
 export function vectorConducta(person: Person, _world: World): number[] {
   const out = new Float64Array(CONDUCTA_DIMENSIONS);
@@ -161,8 +151,8 @@ function fillConducta(person: Person, out: Float64Array, offset: number): number
  * Media de la distancia coseno entre todos los pares de vectores no negativos en O(P · d):
  * para vectores unitarios u_i (‖u_i‖ = 1), ‖u_i − u_j‖² = 2·(1 − u_i·u_j), de modo que
  * ∑_{i<j} (1 − u_i·u_j) = ½·(M·∑‖u_i‖² − ‖∑ u_i‖²). Los pares cero–cero aportan 0 y los
- * pares cero–no-cero aportan 1 (Z·M). Elimina el pico cuadrático O(P²) de `worldStatistics`
- * detectado en T144 (712 ms → < 3 ms en P = 2 000) conservando la definición exacta.
+ * pares cero–no-cero aportan 1 (Z·M). La identidad evita el recorrido cuadrático de pares
+ * y conserva la definición exacta de la distancia.
  */
 function meanCosineDistance(vectors: Float64Array, n: number, dim: number): number {
   if (n < 2) return 0;
@@ -190,19 +180,6 @@ function meanCosineDistance(vectors: Float64Array, n: number, dim: number): numb
   return Math.max(0, Math.min(1, (zero * nonZero + nonZeroDist) / pairs));
 }
 
-/**
- * FR-007/SC-003: `conducta` = distancia coseno media de `vectorConducta` entre cada
- * par de habitantes vivos (`world.people`, que ya excluye a los difuntos: T019 no
- * filtra nada); `oficios` = entropía de Shannon del oficio dominante (`dominantIndex`) sobre la
- * población, normalizada por `Math.log(OFICIOS_CATEGORIAS)` — las categorías
- * POSIBLES (las 18 de `Action`), no las observadas (ronda de arreglo: normalizar
- * por observadas dejaba que un mundo con solo 2 oficios de 18 puntuara entropía
- * máxima, incapaz de detectar el colapso de riqueza de oficios que SC-003 debe
- * poder refutar); recortada a 1 por si el rótulo "sin oficio aún" (`dominantIndex`
- * = -1) añadiera una categoría más de las 18 contempladas. `total` = media de
- * ambas. Calculada en O(P · d) mediante identidad exacta de norma L2 (ver
- * `meanCosineDistance`). 0 ó 1 habitante → {0,0,0}, sin excepción.
- */
 /** Contribución aditiva de un subconjunto de habitantes a `indiceDiversidad` (para reducir entre dueños). */
 export interface ParcialDiversidad {
   readonly total: number;
@@ -271,6 +248,14 @@ export function reducirDiversidad(parciales: readonly ParcialDiversidad[]): { co
   return { conducta, oficios: entropy, total: (conducta + entropy) / 2 };
 }
 
+/**
+ * `conducta`: distancia coseno media de `vectorConducta` entre habitantes vivos
+ * (`world.people` ya excluye a los difuntos). `oficios`: entropía de Shannon del
+ * oficio dominante, normalizada por `Math.log(OFICIOS_CATEGORIAS)` —las categorías
+ * posibles, no las observadas— y recortada a 1 si «sin oficio aún» suma una cubeta
+ * de más. `total` es la media de ambas. Identidad exacta de norma L2, O(P · d).
+ * Con 0 o 1 habitante devuelve ceros.
+ */
 export function indiceDiversidad(world: World): { conducta: number; oficios: number; total: number } {
   const people = world.people;
   if (people.length < 2) return { conducta: 0, oficios: 0, total: 0 };

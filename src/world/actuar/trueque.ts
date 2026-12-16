@@ -1,3 +1,7 @@
+/**
+ * Trueque entre dueños distintos: oferta con garantía en F4, cierre en F5 (tras muertes) y liquidación.
+ * Materia y calor se conservan; si la carga ya no cabe, el contravalor queda a los pies.
+ */
 import { deserialize, serialize } from 'node:v8';
 import type { Person, World } from '../mundo/tipos.js';
 import { remember } from '../mundo/crear.js';
@@ -19,6 +23,7 @@ const COLUMNA = 'interacciones.trueque';
 const CAMPO = { listoEn: 0, madera: 1, piedra: 2, maderas: 3, piedras: 4, utiles: 5,
   entregables: 6, duplicados: 7, formas: 8, iniciando: 9, comidaKg: 10, comidas: 11, hambre: 12 } as const;
 const ANCHO = Object.keys(CAMPO).length;
+/** Distancia máxima, en celdas, a la que dos personas pueden trocar. */
 export const ALCANCE_TRUEQUE = 2.5;
 
 interface InventarioVisible {
@@ -50,6 +55,7 @@ interface Oferta {
 
 interface Confirmado { id: string; texto: string; evento: string; carne?: boolean }
 
+/** Contraparte visible en el frente para ofrecer un trueque. */
 export interface SocioTrueque {
   ref: Ref;
   id: string;
@@ -147,6 +153,7 @@ function elegirPierna(a: InventarioTrueque, av: InventarioVisible, b: Inventario
   return undefined;
 }
 
+/** Personas ajenas a alcance con inventario complementario al de `p`. */
 export function sociosTrueque(world: World, p: Person, alcance: number): SocioTrueque[] {
   const c = contextoDeTrueque(world);
   if (!c || !p.cuerpo || !p.carga?.length || !c.frente.columnas.includes(COLUMNA)) return [];
@@ -357,6 +364,7 @@ function publicar(base: CtxLey): void {
   }
 }
 
+/** Ley de trueque entre dueños: aplica Ofrecer/Liquidar, cierra ofertas en F5 y publica inventario en F6. */
 export const leyTrueque: Ley = {
   id: 'trueque', interruptor: 'intentos', columnas: [[COLUMNA, 'f64', ANCHO]],
   aplicar: { OfrecerTrueque: guardarOferta, LiquidarTrueque: liquidarOferta },

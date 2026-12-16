@@ -1,3 +1,7 @@
+/**
+ * Un paso fijo de 100 ms de tiempo del mundo. La presencia en el navegador y el reloj de pared nunca son entradas.
+ * Con leyes V23 el mismo orden de fases lo conduce un solo dueño; si no, corre el paquete heredado.
+ */
 import type { World, WorldContext } from './tipos.js';
 import { applyGesture, advanceWhispers } from '../actuar/gestos.js';
 import { ecology } from './ecologia.js';
@@ -31,14 +35,13 @@ import { conductorDe, type Dueno } from '../motor/contexto.js';
 import { sustituido } from '../motor/leyes.js';
 
 
-/** One fixed 100 ms step. Browser presence and wall-clock time are never inputs. */
 /**
- * T107 (perfil por fase y fracción serial): reloj inyectado por el llamador —nunca
- * `performance.now()`/`Date.now()` aquí, regla 3— y el registro mutable donde se acumulan los
- * milisegundos por fase de este paso. Sin instrumentación (`medicion` ausente) el coste es un
- * único `if`; con ella, dos lecturas de reloj por fase.
+ * Reloj inyectado por el llamador —nunca `performance.now()` ni `Date.now()` aquí, regla 3—
+ * y el registro mutable donde se acumulan los milisegundos por fase de este paso. Sin
+ * instrumentación (`medicion` ausente) el coste es un único `if`; con ella, dos lecturas de reloj por fase.
  */
 type FaseV23 = 'epoca' | 'F0' | 'F1' | 'eco' | 'F2' | 'F3-F4' | 'F5' | 'F6';
+/** Acumulador de esa medición: reloj del llamador y milisegundos por fase del paso. */
 export interface FaseMedicion {
   clock: () => number;
   fases: Partial<Record<FaseNombre, number>>;
@@ -64,27 +67,30 @@ function medirFasesV23(clock: () => number, fases: NonNullable<FaseMedicion['v23
 }
 
 /**
- * T107/FR-021: qué fases son serie **por diseño** hoy, según la tabla de fases de `plan.md`
- * (0 · Coordinador y D/E · Global y barrera) y la lista irreducible de `research.md` D21
- * (nacimientos, muertes, comunidades, checkpoint tecnológico, muestreo, `Store.save`). El resto
- * son las que la etapa B/C planean mover a workers (percepción/decisión por región). No incluye
- * el clon del paso (`cloneMs`): esa fase no está en la lista de `FaseNombre` de esta tarea.
+ * Fases que son serie por diseño: `maintainRegions`, `demografia`, `comunidades`,
+ * `reproduccion`, `checkpoint`, `muestreo`, `save` y `broadcast`. Percepción y decisión
+ * por región pueden moverse a workers. No incluye el clon del paso (`cloneMs`):
+ * esa fase no está en `FaseNombre`.
  */
 export const FASES_SERIALES: ReadonlySet<FaseNombre> = new Set(['maintainRegions', 'demografia', 'comunidades', 'reproduccion', 'checkpoint', 'muestreo', 'save', 'broadcast']);
 
-/** T107: fracción de la suma de fases nombradas que es serie por diseño; 0 con suma cero para no dividir por cero ni devolver fuera de [0,1]. */
+/** Fracción de la suma de fases nombradas que es serie por diseño; 0 con suma cero, para no dividir por cero ni salir de [0, 1]. */
 export function fraccionSerial(fases: Partial<Record<FaseNombre, number>>): number {
   let serie = 0, total = 0;
   for (const [nombre, ms] of Object.entries(fases) as [FaseNombre, number][]) { total += ms; if (FASES_SERIALES.has(nombre)) serie += ms; }
   return total > 0 ? serie / total : 0;
 }
 
+/**
+ * Avanza el mundo exactamente un paso de 100 ms. Los gestos son la única entrada externa.
+ * El reloj de pared no entra en el resultado; solo mide `medicion` si el llamador la pide.
+ */
 export function stepWorld(world: World, inputs: Gesture[] = [], context: WorldContext = worldContext(world), medicion?: FaseMedicion): GestureResult[] {
   bindWorldContext(world, context);
   const boundContext = worldContext(world) as WorldContext;
   if (world.technology.checkpoint === undefined) world.technology.checkpoint = captureTechnologyCheckpoint(world.technology, world.people, world.tick, 'migration');
   world.tick++;
-  // Sprint noche-perf2 2026-09-22: el paso sólo LEE el archivo de recetas (nunca escribe en él: eso es
+  // El paso sólo LEE el archivo de recetas (nunca escribe en él: eso es
   // del guardado, fuera del paso), así que sus lecturas a fecha de este tick van como un lote del
   // anfitrión, con un solo sello de la memoria de lecturas del Store en vez de uno por lectura (~900 por
   // paso con ~230 habitantes). El mundo resultante es el mismo; ver `readBatch` en store.ts.
@@ -208,7 +214,7 @@ function pasoEcologia(world: World, context: WorldContext, medicion: FaseMedicio
 }
 
 function pasoKernel(world: World, context: WorldContext, medicion: FaseMedicion | undefined): void {
-  // T013 (decaimiento de fertilidad) + T035 (gateo de cuenca duradero: la lluvia no rellena
+  // El decaimiento de fertilidad y el gateo de cuenca duradero (la lluvia no rellena
   // una tesela fuera de cuenca) viajan juntos en las mismas opciones de ecología.
   medirFase(medicion, 'kernel', () => stepEcosystem(world.tiles, world.tick, world.weather, phaseAt(world.tick), false,
     { decaimientoFertilidad: paramsOf(world).recursos.decaimientoFertilidad, seed: world.seed, cuencas: paramsOf(world).agua.cuencas, soaTerreno: paramsOf(world).motor.soaTerreno, hilos: paramsOf(world).motor.hilos,

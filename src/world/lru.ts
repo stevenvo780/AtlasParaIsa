@@ -1,9 +1,14 @@
+/**
+ * Caché LRU de chunks de terreno dormido, una por mundo.
+ * Guarda la referencia recibida; quien reanima clona antes de mutarla.
+ */
 import type { Chunk } from './terrain.js';
 
 /** Caché LRU acotada de terreno dormido (T163). Guarda la referencia recibida; quien
  * reanima (`activate`) clona antes de exponerla, así que la copia cacheada no se muta. */
 export const DEFAULT_CHUNK_LRU_CAPACITY = 32;
 
+/** Mapa acotado por clave de chunk; al pasarse, sale el menos usado. */
 export class ChunkLruCache {
   private readonly entries = new Map<string, Chunk>();
   constructor(readonly capacity: number = DEFAULT_CHUNK_LRU_CAPACITY) {

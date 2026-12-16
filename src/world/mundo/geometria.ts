@@ -1,11 +1,19 @@
+/**
+ * Geometría local del mundo: puntos en celdas, distancia euclídea y acotación a [0, máximo].
+ * La hipotenusa de dos argumentos se usa solo si coincide bit a bit con `Math.hypot`.
+ */
 import type { Tile } from '../../shared/types.js';
 
+/** Acota `n` al intervalo [0, `max`], con `max` 1 por defecto. */
 export const clamp = (n: number, max = 1): number => Math.max(0, Math.min(max, n));
 
+/** Distancia euclídea. Coincide bit a bit con `Math.hypot` cuando la hipotenusa local pasa el contraste de muestras. */
 export const distance = (a: Point, b: Point): number => HYPOT2_EXACT ? hypot2(a.x - b.x, a.y - b.y) : Math.hypot(a.x - b.x, a.y - b.y);
 
+/** Coordenada entera o punto del plano del mundo. */
 export interface Point { x: number; y: number; }
 
+/** Lectura de tesela por coordenadas; ausente fuera del mapa residente. */
 export type TileLookup = (x: number, y: number) => Tile | undefined;
 
 /** `Math.hypot(x, y)` reserva un arreglo interno en cada llamada. Con dos argumentos la suma de

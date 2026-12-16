@@ -1,3 +1,7 @@
+/**
+ * Cortes binarios entre el coordinador y los dueños remotos: un canal por dueño y sobres transferibles.
+ * Fauna, teselas y personas viajan en modo directo o sombra. Si la prevalidación falla, el corte no se consume.
+ */
 import { isDeepStrictEqual } from 'node:util';
 import { deserialize, serialize } from 'node:v8';
 import { MessageChannel, receiveMessageOnPort, type MessagePort } from 'node:worker_threads';
@@ -18,6 +22,7 @@ import {
 import { parteCorteDeConVistas, type ParteMundo } from './reunir.js';
 import { prepararTeselasDirectas, recibirTeselasDirectas, type BloqueTeselasCorte } from './teselas-corte.js';
 
+/** Contador y modos de la solicitud de corte, compartidos con los dueños por átomos. */
 export type SolicitudCorte = BigUint64Array<SharedArrayBuffer>;
 const SOLICITUD = 0, PREPARAR_FAUNA = 1, PREPARAR_TESELAS = 2, PREPARAR_PERSONAS = 3, COMPROBAR_SOLAPE = 4;
 const CUSTODIA_SOLICITUD = 5, CUSTODIA_EPOCA = 6, CUSTODIA_TICK = 7, USAR_BASE_PESOS = 8, INCLUIR_VISTAS_V23 = 9;
@@ -55,6 +60,7 @@ interface DiagnosticoTeselasCorte {
   bytesV8: number; v8Ms: number; bytesTuplas: number; tuplasMs: number; duenosTuplas: number; duenosV8: number;
 }
 
+/** Medidas de una recepción de personas directas: V8, filas, pesos, refs y preparación por dueño. */
 export interface DiagnosticoPersonasCorte {
   bytesV8: number; v8Ms: number; bytesFilas: number; filasMs: number; duenosFilas: number; duenosV8: number;
   bytesCuerpo: number; bytesPesos: number; bytesRefs: number; personasRef: number; personasFull: number;
@@ -136,6 +142,7 @@ function comprobarMarca(parte: ParteCorte, campo: keyof typeof MARCAS_DIRECTAS, 
   throw new Error(`${error} para el dueño ${parte.dueno}.`);
 }
 
+/** Pasa al coordinador el fotograma del dueño. Cada bloque de altas o bajas ocupa su propio ArrayBuffer. */
 export function enviarParteFoto(puerto: MessagePort, epoca: number, parte: ParteFotoDueno): void {
   const bloques = new Set<ArrayBuffer>();
   for (const grupo of [parte.bajasBloques, parte.altasBloques]) {
@@ -230,6 +237,7 @@ export function enviarParteCorte(puerto: MessagePort, solicitud: SolicitudCorte,
   for (const bloque of transferibles) if (bloque.byteLength !== 0) throw new Error('Un bloque de corte no se desprendió al enviarlo.');
 }
 
+/** Refs F64 de los sobres y su identidad común, o `inconsistente` si no hay una sola base válida. */
 export interface InspeccionReferenciasCorte {
   readonly totalRefs: number;
   readonly identidad?: IdentidadBasePesos;
@@ -457,6 +465,7 @@ export class CanalesCorte {
 
   private constructor() {}
 
+  /** Un canal nuevo por dueño remoto. Si no puede abrirlos todos, cierra los que alcanzó y no devuelve canales. */
   static abrir(remotos: number): CanalesCorte | undefined {
     const canales = new CanalesCorte();
     try {
@@ -473,6 +482,7 @@ export class CanalesCorte {
     }
   }
 
+  /** Avanza el contador y publica los modos. El id nuevo es el que deben cumplir los dueños. */
   pedir(prepararFauna: boolean | 'directa' = false, prepararTeselas = false, prepararPersonas = false,
     comprobarSolape = false, usarBasePesos = false, incluirVistasV23 = true): bigint {
     Atomics.store(this.solicitud, PREPARAR_FAUNA, prepararFauna === 'directa' ? FAUNA_DIRECTA : prepararFauna ? FAUNA_SOMBRA : SIN_FAUNA);
@@ -490,6 +500,7 @@ export class CanalesCorte {
     for (const puerto of this.entradas) puerto.postMessage(mensaje);
   }
 
+  /** Anota la custodia del legado en la solicitud, sin pisar el id de la reunión en curso. */
   fijarCustodiaLegado(token: TokenLegadoCorte): void {
     Atomics.store(this.solicitud, CUSTODIA_SOLICITUD, token.solicitud);
     Atomics.store(this.solicitud, CUSTODIA_EPOCA, BigInt(token.epoca));
@@ -525,6 +536,7 @@ export class CanalesCorte {
     return corte;
   }
 
+  /** Retira el corte vigente y lo decodifica. Conserva el diagnóstico de teselas y de personas de esa recepción. */
   recibir(solicitud: bigint, epoca: number, tick: number): ParteMundo[] {
     this.ultimaRecepcionTeselas = undefined;
     this.ultimaRecepcionPersonas = undefined;

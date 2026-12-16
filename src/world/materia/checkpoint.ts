@@ -1,3 +1,7 @@
+/**
+ * Punto de control VMAT de la materia: páginas de lotes, garantías en vuelo y cuentas del libro.
+ * Al cargar, el CRC32 y la conservación (lotes + enVuelo = inicial + fuentes − sumideros) tienen que cuadrar.
+ */
 import { Buffer } from 'node:buffer';
 import { crc32 } from 'node:zlib';
 import { NE } from '../../shared/naturaleza.js';
@@ -5,6 +9,7 @@ import { REF_NULA, TipoIntento, slotDe, type Hilo, type Intento } from '../motor
 import { balancePares, comprobarConservacion } from './libro.js';
 import { Rol, type BytesMateria, type LoteRef, type MateriaCheckpoint, type Sustancia, type TramosMateria } from './tipos.js';
 
+/** Lote serializado: referencia, celda, rol, forma, dueño y pares (sustancia, cuantos), con el calor como sustancia 0. */
 export interface LoteGuardado {
   ref: LoteRef;
   celda: number;
@@ -28,6 +33,7 @@ const TIPOS_CON_GARANTIA = new Set<TipoIntento>([TipoIntento.Depositar, TipoInte
 const MARCA_DESTINOS_UID = -1;
 const MARCA_TICK_ORIGEN = -2;
 
+/** Intento con materia en vuelo. El bloque nuevo puede llevar el UID de destino y el tick de origen. */
 export interface GarantiaGuardada extends Intento {
   /** Ausente en el bloque original. -1: celda, 0: actor sin identidad verificable, >0: UID. */
   uidDestino?: number;
@@ -463,6 +469,7 @@ function leerPaginas(
   return ranuras;
 }
 
+/** Lee las páginas de una época y devuelve lotes y ranuras retiradas. Exige el sello de época en cada página. */
 export function decodificarPaginas(epoca: number, bytes: BytesMateria): { lotes: LoteGuardado[]; libres: LoteRef[] } {
   const lotes: LoteGuardado[] = [];
   const libres: LoteRef[] = [];
@@ -495,6 +502,7 @@ function validarGarantia(tipo: TipoIntento, nonce: number, nonces: Set<number>):
   nonces.add(nonce);
 }
 
+/** Codifica las garantías en vuelo: nonces únicos y solo tipos que llevan materia. */
 export function codificarEnVuelo(intentos: Iterable<GarantiaGuardada>): Uint8Array {
   const salida = new Escritor();
   const pendientes = Array.from(intentos);
@@ -553,6 +561,7 @@ function leerEnVuelo(bytes: Uint8Array, intento: (i: GarantiaGuardada) => void):
   entrada.terminar();
 }
 
+/** Lee las garantías en vuelo y exige que el bloque se consuma entero. */
 export function decodificarEnVuelo(bytes: Uint8Array): GarantiaGuardada[] {
   const intentos: GarantiaGuardada[] = [];
   leerEnVuelo(bytes, intento => intentos.push(intento));
@@ -621,6 +630,7 @@ export function codificarCheckpointEnTramos(checkpoint: MateriaCheckpoint, maxim
   return { longitud, tramos: escribirTramos(cuerpo, maximo) };
 }
 
+/** VMAT contiguo: firma, versión, época, tick, bloques y cuentas, cerrado con CRC32. */
 export function codificarCheckpoint(checkpoint: MateriaCheckpoint): Uint8Array {
   const { cuerpo, longitud } = prepararCheckpoint(checkpoint);
   const salida = new Escritor(longitud);
@@ -648,6 +658,7 @@ export function saldoEnVuelo(enVuelo: Uint8Array, sustancia: (id: number) => Rea
 
 type ResolverSustancia = (id: number, registroQuimico: Uint8Array) => Readonly<Sustancia>;
 
+/** Decodifica un VMAT contiguo y comprueba el CRC32 y la conservación de átomos y energía. */
 export function decodificarCheckpoint(bytes: Uint8Array, sustancia: ResolverSustancia): MateriaCheckpoint<Uint8Array> {
   return decodificarFuente(bytes, sustancia);
 }

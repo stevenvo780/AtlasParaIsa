@@ -1,3 +1,7 @@
+/**
+ * Transición demográfica pura por intervalo de ticks: hambre, sed, intemperie y vejez.
+ * La muerte es absorbente. La longevidad es ley del mundo (`params.cuerpo`), no una constante de este módulo.
+ */
 import type { DemographicActor, DemographicDeathCause, DemographicEnvironment, DemographicState, DemographicTraits, DemographicTransition, LongevityLaw, SenescenceLaw } from '../shared/demography.js';
 import { DEMOGRAPHY_TICKS_PER_DAY, longevityAges } from '../shared/demography.js';
 import { ALLELE_COUNT, localRandom } from './genetics.js';
@@ -7,8 +11,11 @@ import { SALUD_FERTIL } from '../shared/naturaleza.js';
 /** Reexportado desde `shared/demography.ts`, donde vive junto a la geometría de la ley de
  * longevidad para que `params.ts` pueda validarla sin importar el motor. */
 export { DEMOGRAPHY_TICKS_PER_DAY };
+/** Intervalo máximo de una transición: un día simulado (`DEMOGRAPHY_TICKS_PER_DAY` ticks). */
 export const MAX_DEMOGRAPHY_DT = DEMOGRAPHY_TICKS_PER_DAY;
+/** Suelo de salud si la protección anula una muerte ya decidida. No resucita a quien ya constaba muerto. */
 export const PROTECTED_HEALTH_FLOOR = 0.05;
+/** Suelo de vitalidad en ese mismo caso. */
 export const PROTECTED_VITALITY_FLOOR = 0.08;
 /** Desgaste de vejez de la ley vigente: intacto (×1,00 del anterior), para que la vejez siga siendo legible. */
 export const SENESCENCE_WEAR_PER_DAY = 0.8;
@@ -22,6 +29,7 @@ const nonNegative = (value: number) => Number.isFinite(value) && value >= 0;
 const positiveSafe = (value: number) => Number.isSafeInteger(value) && value > 0;
 const emptyDamage = (): DemographicTransition['damage'] => ({ starvation: 0, dehydration: 0, exposure: 0, senescence: 0 });
 
+/** Estado vivo de partida: la edad dada, salud y vitalidad plenas, sin causa de muerte. */
 export function initialDemography(age = 0): DemographicState {
   if (!Number.isFinite(age) || age < 0 || age > Number.MAX_SAFE_INTEGER) throw new RangeError('Edad demográfica inválida.');
   return { age, health: 1, vitality: 1, deathCause: null };

@@ -26,8 +26,8 @@ function spatialNoise(seed: number, x: number, y: number, scale: number): number
 }
 
 /**
- * Regional seasonal forcing. The spatial field shifts the phase continuously; paired sine/cosine
- * components have zero temporal mean, so external rain and evaporation retain a mean of one.
+ * Forzamiento estacional regional. El campo espacial desplaza la fase de forma continua; el seno y el
+ * coseno emparejados tienen media temporal nula, así que la lluvia y la evaporación externas conservan media uno.
  */
 export function regionalClimateFactor(seed: number, tick: number, x: number, y: number,
   amplitud: number, periodoDias = 20, escalaCeldas = 64): { rainScale: number; evapScale: number; growthScale: number } {
@@ -48,6 +48,7 @@ export function regionalClimateFactor(seed: number, tick: number, x: number, y: 
   };
 }
 
+/** Tiempo material en un punto: lluvia, escalas de caudal, evaporación y crecimiento, y el viento del frente. */
 export interface ClimaMaterial {
   lluvia: boolean;
   lluviaEscala: number;
@@ -71,6 +72,7 @@ export function climaMaterial(seed: number, tick: number, x: number, y: number,
 type TiempoMundo = { seed: number; tick: number; weather: 'clear' | 'rain' };
 type PuntoClima = { x: number; y: number };
 
+/** Fracción de lluvia en el punto, en [0, 1]. Sin materia V23, 1 si el tiempo sorteado es lluvia y 0 si está despejado. */
 export function exposicionClimatica(world: TiempoMundo, { x, y }: PuntoClima): number {
   const params = paramsOf(world);
   if (!params.v23.materia) return world.weather === 'rain' ? 1 : 0;
@@ -79,6 +81,7 @@ export function exposicionClimatica(world: TiempoMundo, { x, y }: PuntoClima): n
   return Math.min(1, lluviaEscala);
 }
 
+/** Calidad del descanso al aire libre, en [0, 1]: 0,55 en seco y 0,2 con lluvia plena. */
 export function calidadReposoAlAireLibre(world: TiempoMundo, punto: PuntoClima): number {
   const lluvia = exposicionClimatica(world, punto);
   return lluvia === 1 ? 0.2 : lerp(0.55, 0.2, lluvia);

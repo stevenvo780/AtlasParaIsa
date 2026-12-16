@@ -1,3 +1,7 @@
+/**
+ * Caza y cuidado de fauna: perseguir, golpear y extraer (ordeñar/esquilar) por intentos, y transferir
+ * materia orgánica de cadáveres o reservas del animal, nunca de la geología.
+ */
 import { ley } from '../params.js';
 import type { Person, World } from '../mundo/tipos.js';
 import { distance, clamp, type TileLookup } from '../mundo/geometria.js';
@@ -21,14 +25,17 @@ import { Rol, type LoteRef, type VistaCuerpo } from '../materia/tipos.js';
 import { GEN, vidaMaxima } from '../decision/fauna.js';
 import { CAMPOS_FAUNA, COLUMNA_FAUNA, FAUNA_ANCHO } from '../soa/fauna-v23.js';
 
+/** Receta elemental (fracción de masa) del lote orgánico que deja un cadáver cazado. */
 export const HUNT_ORGANIC: ElementVector = { C: 0.48, H: 0.28, Ca: 0.16, S: 0.05, Si: 0.02, Fe: 0.01 };
 
+/** Receta elemental (fracción de masa) de la fibra que deja un cuidado no letal (ordeño/esquila). */
 const TEND_ORGANIC: ElementVector = { C: 0.56, H: 0.34, Ca: 0.06, S: 0.04, Si: 0, Fe: 0 };
 
+/** ¿Se puede cazar este animal con el hambre actual? La habituación alta lo protege salvo hambre extrema. */
 export const huntable = (a: Animal, hunger: number): boolean => (a.habituation ?? 0) < 0.45 || hunger > 0.78;
 
 
-/** The same physical work estimate is used by planning and paid execution. */
+/** Estimación de trabajo físico de la caza: la usan el plan y la ejecución pagada. */
 export function huntWorkDuration(person: Person, prey: Animal): number {
   let weapon = 0;
   if (person.compounds) for (const lot of person.compounds) if (lot.mass >= 0.05) {
@@ -43,20 +50,22 @@ export function huntWorkDuration(person: Person, prey: Animal): number {
   return Math.max(6, Math.ceil(base * (1 - (person.skills.hunt ?? 0) * 0.3)));
 }
 
+/** Presa viva que esta persona persigue, a ≤ 7 celdas y cazable. */
 export function trackedPrey(animals: readonly Animal[], person: Person): Animal | undefined {
   return animals.find(a => a.id === person.huntingPreyId && a.health > 0 && distance(a, person) <= 7 && huntable(a, person.hunger));
 }
 
+/** ¿Consentiría este animal un cuidado no letal ahora (rebaño habituado, descansado y cerca)? */
 export function canTend(a: Animal, person: Person, tick: number): boolean {
   return isHerdAnimal(a) && a.health > 0 && (a.habituation ?? 0) >= 0.45 && a.hunger < 0.45 && a.energy > 0.35
     && (a.lastTended === undefined || tick - a.lastTended >= 480)
     && (a.lastHunted === undefined || tick - a.lastHunted >= 120) && distance(a, person) <= 2;
 }
 
+/** Animal habituado a ≤ 2 celdas que consentiría un cuidado ahora (menor `id` si hay varios). */
 function tendingAnimal(world: World, person: Person): Animal | undefined {
   let best: Animal | undefined;
-  // Serial action phase: reuse the existing live fauna grid, with a two-cell
-  // neighborhood. The linear fallback also supports callers outside stepWorld.
+  // Rejilla de fauna viva, vecindario de dos celdas; el lineal cubre llamadas fuera de stepWorld.
   for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
     if (Math.abs(dx) + Math.abs(dy) > 2) continue;
     const nearby = animalesVivosEnCelda(world, person.x + dx, person.y + dy);
@@ -70,8 +79,8 @@ function tendingAnimal(world: World, person: Person): Animal | undefined {
   return best;
 }
 
-/** Organic matter is transferred from a carcass or a paid animal reserve, never
- * extracted from geology. Raw lots use provenance signatures just like geo lots. */
+/** Materia orgánica de un cadáver o de una reserva pagada del animal, nunca extraída de la geología.
+ * Los lotes crudos llevan firma de procedencia, como los geológicos. */
 export function organicLot(world: World, person: Person, mass: number, recipe: ElementVector): void {
   const state = world.chemistry ?? (world.chemistry = defaultChemistryState());
   const composition: ElementVector = { C: recipe.C * mass, H: recipe.H * mass, Ca: recipe.Ca * mass, S: recipe.S * mass, Si: recipe.Si * mass, Fe: recipe.Fe * mass };
@@ -85,6 +94,7 @@ export function organicLot(world: World, person: Person, mass: number, recipe: E
   lots.push(lot);
 }
 
+/** Un tick de cuidado: saca reserva y fibra del cuerpo del animal (V23) o, sin cuerpos, de sus reservas renovables. */
 export function tendNearbyAnimal(world: World, person: Person): boolean {
   if (person.action !== 'forage' && person.action !== 'cooperate' && person.action !== 'share') { person.tending = undefined; return false; }
   const animal = tendingAnimal(world, person);
@@ -105,8 +115,8 @@ export function tendNearbyAnimal(world: World, person: Person): boolean {
   }
   const size = animal.morphology?.size ?? 0.5, coat = animal.morphology?.coat ?? 0.5;
   const food = 0.08 + size * 0.06, fiber = (0.012 + coat * 0.028) * (0.75 + size * 0.65);
-  // Renewable output consumes body reserves; grazing must replenish them before
-  // another harvest. A cooldown belongs to the animal, shared by all inhabitants.
+  // La salida renovable consume reservas del cuerpo; el pastoreo debe reponerlas
+  // antes de otra cosecha. El enfriamiento es del animal y lo comparten todos.
   animal.hunger = clamp(animal.hunger + (food + fiber) * 4);
   animal.energy = clamp(animal.energy - (food + fiber) * 0.5);
   animal.lastTended = world.tick; animal.tends = (animal.tends ?? 0) + 1;
@@ -121,6 +131,7 @@ export function tendNearbyAnimal(world: World, person: Person): boolean {
 }
 
 
+/** Actualiza el destino de caza a la presa seguida, o suelta el rastro si ya no está. */
 export function trackHuntingPrey(world: World, person: Person): void {
   const prey = trackedPrey(world.animals, person);
   if (prey) person.target = { x: prey.x, y: prey.y };
@@ -128,6 +139,7 @@ export function trackHuntingPrey(world: World, person: Person): void {
 }
 
 
+/** Si la presa está a alcance de trabajo, ejecuta `performWork` en su tesela. */
 export function pursuePrey(world: World, person: Person, tileIn: TileLookup): void {
   const prey = trackedPrey(world.animals, person);
   if (prey && distance(person, prey) <= 1.5) {
@@ -136,14 +148,11 @@ export function pursuePrey(world: World, person: Person, tileIn: TileLookup): vo
   }
 }
 
-// ── V23 (`v23.fauna`): caza por la ley de romper y extracción no letal, por intentos ──────────────────────────
-//
-// La presa es un organismo de otro (aunque sea del mismo hilo): se le golpea con un `Golpear` y se le pide reserva o
-// fibra con un `Tomar` (`leyFauna.aplicar`). Lo que cuesta se paga quemando la reserva propia. Nada lee especie.
-
-// ── Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí ─────────────────────
+// Caza por intentos: `Golpear` el tejido de la presa y `Tomar` reserva o fibra (`leyFauna.aplicar`). El coste se paga
+// quemando la reserva propia. Nada lee especie.
 import { TASA_EXTRACCION } from '../../shared/naturaleza.js';
 import { leyFauna } from '../ley-fauna.js';
+/** kg extraídos por tick en ordeño/esquila: TASA_EXTRACCION·masa^0,75 (SI; vive en `shared/naturaleza`). */
 export { TASA_EXTRACCION };
 
 /** El contexto de materia del dueño de `world`, si el motor ya lo enlazó. */

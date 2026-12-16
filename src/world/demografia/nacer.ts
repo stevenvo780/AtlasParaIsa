@@ -1,3 +1,5 @@
+/** Nacimientos del paso heredado y de la cría de `v23.natalidad`. Lo aprendido en vida no entra en los genes;
+ * lo que la cría trae sale de lo que la gestante ya pagó. */
 import type { World, Person } from '../mundo/tipos.js';
 import { clamp, distance } from '../mundo/geometria.js';
 import { addEvent, remember } from '../mundo/crear.js';
@@ -16,22 +18,18 @@ import { primeroCerca } from '../indice-puntos.js';
 import { vecinos } from '../rejilla.js';
 
 
-/** Resource-dependent, bounded simulated descendants; learned episodes are not copied into genes. */
-// TODO params: activar/desactivar elección por afinidad vs. primer elegible
+/** Si es verdadero, elige pareja por afinidad; si no, el primer elegible. */
 const ELECCION_POR_AFINIDAD = true;
 
+/** Descendientes acotados por recursos. Lo aprendido no se copia a los genes.
+ * Con `v23.natalidad` este paso no nace a nadie: manda `leyNatalidad`. */
 export function reproduce(world: World): void {
-  // Con `v23.natalidad` este paso está sustituido por `leyNatalidad`: aunque alguien lo llame, no hace nacer a nadie.
   if (ley(world, 'natalidad')) return;
   const pop = paramsOf(world).poblacion;
   if (!world.reproductionEnabled || world.people.length >= pop.maxima) return;
-  // Leyes candidatas del embudo de natalidad (diagnóstico 2026-09-22). `comprobacionContinua`
-  // cambia SÓLO el muestreo: en vez de mirar una vez cada `intervaloComprobacionTicks` pasos,
-  // mira cada paso, pero el cupo se cuenta sobre la misma ventana móvil, así que el calendario
-  // máximo —`nacimientosPorComprobacion` por ventana— no se mueve (lo cita SC-013). Sin campos
-  // nuevos en `World`: la ventana se reconstruye de los `bornAt` que ya existen, y los
-  // fundadores (`bornAt ≤ −1200`, `genes.edadFundadoresMinDias` ≥ 0,5 días) no caen dentro
-  // de ella con el intervalo por defecto.
+  // `comprobacionContinua` cambia sólo el muestreo: cada paso en vez de cada `intervaloComprobacionTicks`.
+  // El cupo (`nacimientosPorComprobacion`) se cuenta sobre la misma ventana móvil de `bornAt`;
+  // los fundadores (`bornAt ≤ −1200`) no caen en ella con el intervalo por defecto.
   if (!pop.comprobacionContinua && world.tick % pop.intervaloComprobacionTicks !== 0) return;
   const materializeBirth = (a: Person, b: Person, place: (typeof world.places)[number]): void => {
     // El nacimiento heredado copia a la madre y no sabe hacer un cuerpo de átomos: con cuerpos, nace por `leyNatalidad`.
@@ -60,9 +58,9 @@ export function reproduce(world: World): void {
     child.partnerMemory = undefined;
     child.agreement = undefined;
     child.compounds = undefined;
-    // Lastre de la ley retirada (vocación, ola 1): una cría nunca hereda ese campo.
+    // Una cría nunca hereda el campo de vocación.
     if ((child as unknown as Record<string, unknown>).vocacion !== undefined) (child as unknown as Record<string, unknown>).vocacion = undefined;
-    // Política evolutiva V12: la plasticidad adquirida en vida (efecto Baldwin) jamás se hereda.
+    // La plasticidad adquirida en vida (efecto Baldwin) jamás se hereda.
     child.policy = undefined;
     child.policyPlasticity = undefined;
     // Estado de la natalidad V23 de una madre que nació con esa ley encendida: no se copia a una cría heredada.
@@ -82,15 +80,8 @@ export function reproduce(world: World): void {
     if (a.waterMemory) child.waterMemory = { x: a.waterMemory.x, y: a.waterMemory.y };
     a.inventory -= 0.08; b.inventory -= 0.08; a.energy = clamp(a.energy - 0.08); b.energy = clamp(b.energy - 0.08); a.lastBirth = world.tick; b.lastBirth = world.tick;
     world.people.push(child);
-    // El evento de fundación de una comunidad comparte el arreglo con `group.members`
-    // (society.ts). Con la comprobación periódica un nacimiento cae siempre en el mismo paso
-    // que ese evento, así que empujar aquí lo extiende ANTES de que se archive y la crónica
-    // sigue siendo coherente: eso es lo que guardan las instantáneas de hoy y por eso el
-    // camino por defecto no se toca. Con `comprobacionContinua` el nacimiento puede caer
-    // 1..119 pasos DESPUÉS, cuando el evento ya es durable, y empujar lo reescribiría: el
-    // Store lo rechaza («an immutable event cannot be overwritten»). Reemplazar el arreglo
-    // deja el mismo censo sin tocar el pasado. Desde reglas 10 el evento lleva su propia copia
-    // (society.ts) y aquí se reemplaza siempre; los mundos V9 conservan el alias histórico.
+    // `group.members` comparte arreglo con el evento de fundación. Empujar reescribe un evento ya durable.
+    // Con `comprobacionContinua` o `version >= 10` se reemplaza el arreglo; V9 conserva el alias.
     const group = world.communities.find(c => c.id === a.communityId);
     if (group) { if (pop.comprobacionContinua || world.version >= 10) group.members = [...group.members, id]; else group.members.push(id); }
     count(world, 'births');

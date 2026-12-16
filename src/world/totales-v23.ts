@@ -6,4 +6,5 @@ export const TOTALES_V23 = [
   'v23DietaKg', 'v23DietaFaunaKg', 'v23CazaKg', 'v23BebidaKg', 'v23ForrajeoKg', 'v23RecogidaKg', 'v23CargaKgTick', 'v23MasaKgTick',
   'recetasPerdidas', 'recetasRedescubiertas',
 ] as const;
+/** Nombre de un contador V23 admitido en `world.totals`. */
 export type TotalV23 = (typeof TOTALES_V23)[number];

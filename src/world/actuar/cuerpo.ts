@@ -1,3 +1,7 @@
+/**
+ * Tick de una persona: elegir (cuerpo, necesidades, `choose`) y actuar (andar, comer, beber, descansar, trabajar).
+ * Con varios dueños, lo que haría en un chunk ajeno espera al tick siguiente (DISCIPLINA DE DUEÑO).
+ */
 import type { World, Person } from '../mundo/tipos.js';
 import { type TileLookup, clamp, distance } from '../mundo/geometria.js';
 import { trackHuntingPrey, tendNearbyAnimal, pursuePrey } from './caza.js';
@@ -39,6 +43,7 @@ export interface PasoPersona {
   chunkInicio: number | null;
 }
 
+/** Arma el contexto del tick: tesela de partida, acceso rápido al terreno y chunk de inicio. */
 export function prepararPaso(world: World, person: Person, tileInArg?: TileLookup, fastArg?: ResidentFastAccess | null,
   chunkInicio: number | null = null): PasoPersona {
   const tileIn = tileInArg ?? tileLookup(world.tiles);
@@ -78,7 +83,7 @@ export function elegirPersona(world: World, person: Person, paso: PasoPersona, p
       if (preparation.moved > 0) {
         person.reason = preparation.complete ? 'Preparó una reserva finita de agua; vuelve a elegir su camino.' : 'Llena un objeto que retiene agua para preparar una reserva de viaje; cada carga cuesta esfuerzo.';
         person.need = 'Preparar agua para el camino';
-        return false; // This tick's handling effort cannot also be spent drinking or working.
+        return false; // El esfuerzo de este tick en preparar agua no se gasta también bebiendo o trabajando.
       }
     }
   }
@@ -175,6 +180,7 @@ export function actuarPersona(world: World, person: Person, paso: PasoPersona): 
   anotarNecesidad(person);
 }
 
+/** Etiqueta de necesidad que ve el anfitrión: agua, alimento, descanso, espacio, compañía o recorrer. */
 function anotarNecesidad(person: Person): void {
   person.need = person.thirst > 0.6 ? 'Agua dulce' : person.hunger > 0.6 ? 'Alimento' : person.fatigue > 0.55 || person.energy < 0.35 ? 'Descanso' : person.socialLoad > 0.7 ? 'Espacio propio' : person.closeness > 0.5 && person.role !== 'neighbor' ? 'Compañía' : 'Recorrer';
 }

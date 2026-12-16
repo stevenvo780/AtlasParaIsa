@@ -1,3 +1,7 @@
+/**
+ * Libro de conservación: balances exactos de átomos y energía de enlace, asientos y el pliegue en F0.
+ * Σ lotes + Σ enVuelo = inicial + fuentes − sumideros, en bigint (I1, I2, I-C).
+ */
 import { ELEMENTOS, NE } from '../../shared/naturaleza.js';
 import type { registrar } from '../invariantes.js';
 import { TICKS_PER_DAY, type World } from '../mundo/tipos.js';
@@ -5,6 +9,7 @@ import { ENERGIA, type Libro, type MateriaCheckpoint, type Sustancia } from './t
 
 const ANCHO = NE + 1;
 const MAX_SEGURO = BigInt(Number.MAX_SAFE_INTEGER);
+/** Cuentas del mundo ya plegadas: inicial, fuentes y sumideros, un entero por elemento y otro para la energía. */
 export type TotalesMateria = Pick<MateriaCheckpoint, 'inicial' | 'fuentes' | 'sumideros'>;
 
 function entero(v: number, campo: string): bigint {
@@ -157,6 +162,7 @@ function sumarCampo(libros: readonly Libro[], campo: keyof Libro): bigint[] {
   return suma;
 }
 
+/** Suma `enVuelo` de los hilos. Un abono puede dejar negativo el delta local hasta el pliegue en F0. */
 export function sumarEnVuelo(libros: readonly Libro[]): bigint[] {
   const suma = sumarCampo(libros, 'enVuelo');
   validarBalance(suma, 'enVuelo');
@@ -201,11 +207,13 @@ function desbalances(totales: TotalesMateria, lotes: readonly bigint[], enVuelo:
   return errores;
 }
 
+/** Falla si lotes + enVuelo no igualan inicial + fuentes − sumideros, elemento a elemento y en energía. */
 export function comprobarConservacion(totales: TotalesMateria, lotes: readonly bigint[], enVuelo: readonly bigint[]): void {
   const [error] = desbalances(totales, lotes, enVuelo);
   if (error) throw new Error(`No se conserva ${error.magnitud}: se esperaba ${error.esperado}, hay ${error.observado}.`);
 }
 
+/** Invariante global de carril A y gravedad dura: la misma igualdad, una vez por día. */
 export function registrarConservacion(
   alta: typeof registrar,
   leer: (mundo: World) => { totales: TotalesMateria; lotes: readonly bigint[]; libros: readonly Libro[] } | null,

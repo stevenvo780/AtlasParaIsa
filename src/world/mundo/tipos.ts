@@ -1,3 +1,7 @@
+/**
+ * Estado serializable del mundo y las cotas que comparten la crónica, los checkpoints y `assertWorld`.
+ * `RULES_VERSION` es la etiqueta vigente; un número anterior solo entra por migración.
+ */
 import type { Point } from './geometria.js';
 import type { WorldContext as SpatialWorldContext, ChunkMeta } from '../spatial.js';
 import type { EcologyExecution } from '../ecosystem-kernel.js';
@@ -25,30 +29,38 @@ export { POPULATION_HARD_LIMIT } from '../../shared/life.js';
 export type WorldContext = SpatialWorldContext & { ecologyExecution?: EcologyExecution };
 
 
-// V12 adds opt-in local neighborhood natality (D2), uncapped organic communities (`maxComunidades=0`),
-// evolvable 12→8→12 local neural policy + lifetime Baldwin plasticity, and multi-chip CPU+Dual-GPU dispatch.
+/** Etiqueta entera de las reglas vigentes. Un mundo guardado con otro número se migra, no se reinterpreta. */
 export const RULES_VERSION = 14;
 
+/** Pasos fijos de 100 ms de tiempo del mundo que componen un día simulado. */
 export const TICKS_PER_DAY = 2400;
 
+/** Tope de la ventana visible de la crónica en `world.events`. */
 export const MAX_EVENTS = 120;
 
+/** Experiencias recientes que conserva cada persona. */
 export const MAX_EXPERIENCES = 8;
 
+/** Hábitos que conserva cada persona. */
 export const MAX_HABITS = 3;
 
+/** Alcance local en celdas: percepción, voz y vecindad. */
 export const RADIUS = 7;
 
+/** Pasos mínimos entre gestos: 30 × 100 ms = 3 s de tiempo del mundo. */
 export const COOLDOWN = 30;
 
+/** Episodio reciente de una persona, anclado a un paso, una causa y un lugar. */
 export interface Experience { tick: number; text: string; causeId: string; placeId: string; }
 
+/** Hábito aprendido por observación, con la evidencia que lo sostiene. */
 export interface Habit {
   placeId: string; observations: number; strength: number; demonstrator: string;
   sourceEvent: string; repetitions: number;
   evidence: { eventId: string; tick: number; demonstrator: string; recipient: string; food: number }[];
 }
 
+/** Habitante: la vista pública más el estado que las leyes leen y escriben. */
 export interface Person extends PersonView {
   /** V23: identidad durable en la tabla de organismos (`World.siguienteUid`); ninguna ley la lee. */
   uid?: number;
@@ -91,11 +103,13 @@ export interface Person extends PersonView {
   technology: TechnologyKnowledge; demography: DemographicState;
 }
 
+/** Recuerdo de muestra o aprobado que puede pesar en una decisión. */
 export interface Memory extends MemoryView {
   context: 'partner-tired' | 'shelter-tired' | 'food-hungry' | 'rain-shelter' | 'irrelevant';
   action: Action; weight: number; roles: ('S' | 'I')[];
 }
 
+/** Mundo completo de una versión de reglas: terreno, habitantes, crónica, técnica y demografía. */
 export interface World {
   chemistry?: ChemistryState;
   /** V24: Mensajes Divinos asíncronos. Ausente (o vacío) en todo mundo que nunca recibió uno: entonces el

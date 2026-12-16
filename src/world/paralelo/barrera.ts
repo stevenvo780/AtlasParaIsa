@@ -1,10 +1,17 @@
-// Solo control entero. Los valores del mundo nunca se reducen mediante Atomics.
+/**
+ * Barrera de fase entre el supervisor y los hilos de cálculo, en memoria compartida.
+ * El control es solo entero: los valores del mundo nunca se reducen mediante `Atomics`.
+ */
+/** Desplazamientos del encabezado entero: despertar, fatal, época, fase y base de las celdas de hilo. */
 export const BARRIER_HEADER = {
   wake: 0, fatal: 1, ready: 2, quiesced: 3, epoch: 4, supervisorThreadId: 5, pending: 6, phase: 7,
   cells: 8,
 } as const;
+/** Campos enteros de la celda de cada hilo: identificador, trabajos, longitud del error y tiempo activo. */
 export const WORKER_CELL = { threadId: 0, completed: 1, errorLength: 2, activoUs: 3, cells: 4 } as const;
+/** Caracteres UTF-16 reservados para el mensaje de error de cada hilo. */
 export const ERROR_CHARACTERS = 8192;
+/** Milisegundos de reloj de pared sin avance publicado antes de declarar la espera fatal. No es tiempo del mundo. */
 export const PLAZO_BARRERA_MS = 60_000;
 
 /** Fallo permanente del paso (hilo muerto, plazo vencido, memoria compartida agotada): no se reintenta. */
@@ -36,11 +43,13 @@ export function conCerrojo<T>(control: Int32Array, indice: number, nombre: strin
   }
 }
 
+/** Memoria compartida del control entero y de los textos de error. */
 export interface SharedBarrier {
   control: Int32Array<SharedArrayBuffer>;
   errors: Uint16Array<SharedArrayBuffer>;
 }
 
+/** Reserva el encabezado, una celda por hilo y un texto de error extra para el supervisor. */
 export function createBarrier(workers: number): SharedBarrier {
   return {
     control: new Int32Array(new SharedArrayBuffer((BARRIER_HEADER.cells + workers * WORKER_CELL.cells) * 4)),
@@ -49,6 +58,7 @@ export function createBarrier(workers: number): SharedBarrier {
   };
 }
 
+/** Índice absoluto de un campo de la celda del hilo `workerIndex`. */
 export function workerCell(workerIndex: number, field: number): number {
   return BARRIER_HEADER.cells + workerIndex * WORKER_CELL.cells + field;
 }
@@ -70,6 +80,7 @@ export function waitForBarrier(control: Int32Array<SharedArrayBuffer>, complete:
   }
 }
 
+/** Texto de error publicado por un hilo de cálculo. */
 export function readWorkerError(barrier: SharedBarrier, workerIndex: number): string {
   const length = Atomics.load(barrier.control, workerCell(workerIndex, WORKER_CELL.errorLength));
   const start = workerIndex * ERROR_CHARACTERS;
@@ -78,6 +89,7 @@ export function readWorkerError(barrier: SharedBarrier, workerIndex: number): st
   return message;
 }
 
+/** Texto de error del supervisor, en el slot posterior a los de los hilos. */
 export function readSupervisorError(barrier: SharedBarrier, workers: number): string {
   const start = workers * ERROR_CHARACTERS;
   let message = '';

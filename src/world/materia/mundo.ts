@@ -81,6 +81,7 @@ export function sustanciasMundo(q: Pick<ServicioQuimico, 'internar'>) {
     Fe2O3: reg([[enlace('O', 'Fe'), 6]]),
   };
 }
+/** Sustancias con nombre que devuelve `sustanciasMundo`. */
 export type BaseMundo = ReturnType<typeof sustanciasMundo>;
 
 // ── Constantes del mundo material ────────────────────────────────────────────────────────────────────────
@@ -128,7 +129,7 @@ const ROL_DEPOSITO = Rol.Roca, CELDA_MAR = 0, CELDA_CIELO = 1;
 const SEGUNDOS_TICK = 86_400 / TICKS_PER_DAY, GRAVEDAD = 9.81, R_MOL = 1000 * R;
 
 /** Parámetros físicos del mundo material (cada uno con su unidad y su valor real). Los intervalos entre corchetes son los
- * que barrió el laboratorio de la etapa en sombra; los que no llevan intervalo son nuevos y están sin medir. */
+ * que barrió el laboratorio; los que no llevan intervalo son nuevos y están sin medir. */
 export const FISICA = {
   /** Altura de la capa límite (m). Real: 300 m de noche a 1–2 km de día. [100–10.000: todo el barrido pasa] */
   alturaCapaLimite: 1000,
@@ -161,7 +162,7 @@ export const FISICA = {
   /** Fracción de la concentración exterior de CO₂ que se consume entre la boca del estoma y el interior de la hoja. */
   caidaCO2Foliar: 0.3,
   /** Días en que una charca y su suelo igualarían su llenado por filtración. Real: de semanas a años en un vaso de fondo
-   * colmatado (la etapa en sombra usaba 1 día y las charcas se vaciaban en su suelo). */
+   * colmatado (con 1 día las charcas se vaciaban en su suelo). */
   filtracionCharca: 10,
   /** Semisaturación (Monod) de la toma de N y de P por las raíces, en fertilidad: el nutriente mineral de un suelo de esa
    * fertilidad deja la toma a la mitad. Real: del orden de la concentración de la solución de un suelo medio. */
@@ -191,6 +192,7 @@ export const FISICA = {
    * tick (adimensional). Un fuego no aspira más aire del que puede calentar: con 1 se enfriaría hasta la brasa. */
   tiroFuego: 0.25,
 };
+/** Forma de los parámetros físicos (`FISICA`). */
 export type Fisica = typeof FISICA;
 
 // Una página de 16 × 16 tiene 60 celdas contiguas al exterior.
@@ -199,12 +201,14 @@ const FRACCION_BORDE = 60 / 256;
 /** Unidades base de cada órgano. La hoja es la planta de la caja validada; el fruto es semilla (lípido, proteína y
  * fósforo orgánico, sin madera); el tronco es madera. Su composición distinta es lo que permite leerlos por separado. */
 const PARTES = {
-  // CaHPO₄: el calcio y el fósforo mineral de la hoja (pp2-fauna), del CaCO₃ y el fosfato del suelo; de él hace hueso la fauna.
+  // CaHPO₄: el calcio y el fósforo mineral de la hoja, del CaCO₃ y el fosfato del suelo; de él hace hueso la fauna.
   hoja: [['madera', 20], ['CH2', 2], ['proteina', 2], ['orgP', 1], ['CaHPO4', 1]],
   fruto: [['CH2', 4], ['proteina', 1], ['orgP', 1]],
   tronco: [['madera', 1]],
 } as const satisfies Record<string, readonly (readonly [keyof BaseMundo, number])[]>;
+/** Órgano vegetal: hoja, fruto o tronco. */
 export type Organo = keyof typeof PARTES;
+/** Órganos en el orden en que se leen las vistas de vida. */
 export const ORGANOS: readonly Organo[] = ['hoja', 'fruto', 'tronco'];
 const NU_ORGANO: Tasas = { hoja: 25, fruto: 6, tronco: 1 };
 const ORGANOS_PASTABLES = ['hoja', 'fruto'] as const;
@@ -214,8 +218,9 @@ const PARTES_FRUTO_CON_HOJA = PARTES.fruto.map(([s, nu]) => [s, nu, PARTES.hoja.
 
 /** Anclas fisiológicas de las escalas: una persona come 8,4 MJ (2.000 kcal) y bebe 2,5 L al día. */
 const J_PERSONA_DIA = 8.4e6, MMOL_AGUA_PERSONA_DIA = 2_500_000 / 18.015;
-/** Luz de un tick (1 de día, 0 de noche, LUZ_CREPSCULO al amanecer y al anochecer) y su media en los ticks (desde, hasta]. */
+/** Luz de un tick: 1 de día, 0 de noche y `LUZ_CREPSCULO` al amanecer y al anochecer. */
 export const luzDe = (tick: number): number => { const f = phaseAt(tick); return f === 'day' ? 1 : f === 'night' ? 0 : LUZ_CREPSCULO; };
+/** Media de `luzDe` en los ticks (desde, hasta]. */
 export function luzMedia(desde: number, hasta: number): number {
   if (!(hasta > desde)) return luzDe(hasta);
   let s = 0;
@@ -244,7 +249,9 @@ export function humedadMediaEscalar(dias = 2000): number {
 /** Tesela de referencia de la equivalencia: pradera a su capacidad, con la humedad media de la ley escalar y fertilidad media. */
 export const REFERENCIA = { capacidad: DEFAULT_PARAMS.recursos.capacidadPastizal, humedad: humedadMediaEscalar(), fertilidad: 0.5, madera: 12 };
 
+/** Magnitud por órgano (hoja, fruto y tronco). */
 export interface Tasas { hoja: number; fruto: number; tronco: number }
+/** Escalas, tasas y tiempos del mundo material, derivados en `calibrar`. */
 export interface ParamsMundo {
   escalas: Escalas;
   /** Unidades base por tick a luz 1, agua y nutrientes sin límite y captura completa. */
@@ -273,7 +280,7 @@ export interface ParamsMundo {
   /** Llenado del cielo (agua sobre la que lo satura) en régimen con el tiempo de `clima.ts`: con él se materializa. */
   llenadoCielo: number;
   /** Reparto de operadores del paso: 'strang' evalúa la vida en dos medias ventanas alrededor de la química y del agua;
-   * 'inicio' la evalúa una vez con el estado del inicio (el reparto de la etapa en sombra, para comparar el sesgo). */
+   * 'inicio' la evalúa una vez con el estado del inicio (una sola evaluación al comienzo, para comparar el sesgo). */
   reparto: 'strang' | 'inicio';
   fisica: Fisica;
   /** De dónde sale cada constante, para el informe. */
@@ -422,6 +429,7 @@ export function calibrar(q: Pick<ServicioQuimico, 'sustancia'>, S: BaseMundo, fi
 
 /** Variante de un órgano: la misma unidad (k unidades base) con otras fuentes de N o de P; `fija` si toma su N del N₂. */
 export interface Variante { p: Plantilla; k: number; fija: boolean; agua: number; carbono: number }
+/** Plantillas de síntesis de cada órgano y las formas de fósforo que aceptan. */
 export interface PlantillasMundo {
   hoja: Variante[]; fruto: Variante[]; tronco: Variante[]; dHMax: Tasas;
   /** Formas de P que las plantillas aceptan (las que cuenta el freno de nutrientes), con los ids que da Q. */
@@ -486,6 +494,7 @@ export function plantillasMundo(q: ServicioQuimico, S: BaseMundo, registro: Regi
   return { ...pl, dHMax: { hoja: dHMax('hoja'), fruto: dHMax('fruto'), tronco: dHMax('tronco') }, fosfatos, pendientes };
 }
 
+/** Marcas de madera, lípido y proteína con las que se leen hoja, fruto y tronco por separado. */
 export function organosDe(S: BaseMundo): Organos {
   const marcas = [S.madera, S.CH2, S.proteina] as const;
   const fila = (o: Organo) => marcas.map((id) => PARTES[o].find(([k]) => S[k] === id)?.[1] ?? 0) as unknown as [number, number, number];
@@ -547,6 +556,7 @@ type ClaveTesela = 'suelo' | 'agua' | 'vida' | 'latente' | 'celda' | 'x' | 'y' |
 type ClavePagina = 'inicio' | 'fin' | 'aire' | 'mar' | 'cielo' | 'superficieMar' | 'cuenca' | 'dueno' | 'activa' | 'azar' | 'dT' | 'vecinas' | 'transito' | 'lluvia'
   | 'desague' | 'cobertura' | 'transitoSuperficie';
 
+/** Memoria compartida para conectar los hilos del laboratorio. */
 export interface DescriptorMundo {
   n: number; np: number; hilos: number;
   lotes: ArenaCompartida; desborde: ArenaCompartida; paginas: ArenaCompartida;
@@ -637,6 +647,7 @@ const rocaLatenteDe = (t: Tile, escala: number): number => t.rocaLatente ?? Math
 const esVaso = (t: Tile) => t.terrain !== 'water' && ((t.drinkingWater ?? 0) > 0 || t.feature === 'pool' || t.feature === 'spring' || t.biome === 'wetland');
 const esAguaAbierta = (t: Tile, enCuenca: boolean) => t.terrain === 'water' && (t.biome === 'ocean' || enCuenca);
 
+/** Estado material de teselas y páginas, y las leyes que lo avanzan en el laboratorio o en el motor. */
 export class MundoMaterial {
   readonly arena: ArenaMateria;
   readonly quimica: ServicioQuimico;
@@ -2107,6 +2118,7 @@ export class MundoMaterial {
     return quemadas;
   }
 
+  /** Página de la tesela `i` (la celda guarda la página y la casilla). */
   paginaDe(i: number): number { return this.celda[i]! >> 8; }
 
   // ── Libro ──
@@ -2150,9 +2162,12 @@ export class MundoMaterial {
   bytes(): number { const { memorias } = this.laboratorio; return memorias.lotes.bytes + memorias.desborde.bytes + memorias.paginas.bytes; }
 }
 
+/** Índices de la contabilidad por hilo: calor, agua y átomos que cruzan el borde. */
 export const CUENTA = {
   SOL, RAD_ENTRA, RAD_SALE, IGNICION, CAIDA, CIELO_ENTRA, CIELO_SALE, DESAGUE, EXTERIOR_J, LLUVIA, EVAPORA_MAR, MANANTIAL,
   CHUNK_J, CHUNK_AT, USO_J, USO_AT, APORTE_J, APORTE_AT, ROCA_J, ROCA_AT, EXTERIOR_AT, TRANSPIRACION, ESCORRENTIA,
 } as const;
+/** Número de cuentas, incluidos los átomos por elemento desde `EXTERIOR_AT`. */
 export const N_CUENTAS = CUENTAS;
+/** Acumulador en bigint del balance esperado (átomos y energía) y de las cuentas. */
 export const totalesVacios = () => ({ esperado: Array<bigint>(NE + 1).fill(0n), cuentas: Array<bigint>(CUENTAS).fill(0n) });

@@ -1,8 +1,13 @@
+/**
+ * Custodia del prefijo de legado de un corte: se separa del mundo vivo y se restituye si el corte se rechaza.
+ * Las vistas leen copias privadas y pierden ese prefijo al revocar la capa.
+ */
 import type { LegacyRecord } from '../../shared/demography.js';
 import { assertLegacyRecord } from '../lineage.js';
 import type { World } from '../mundo/tipos.js';
 import { bindWorldContext, worldContext, type WorldContext } from '../spatial.js';
 
+/** Identidad del corte que retiene el prefijo: solicitud, época y tick. */
 export interface TokenLegadoCorte {
   readonly solicitud: bigint;
   readonly epoca: number;
@@ -21,6 +26,7 @@ export class CustodiaLegado {
 
   constructor(private readonly mundo: Pick<World, 'retiredLegacy'>) {}
 
+  /** Copia `retiredLegacy` y la retiene hasta resolver este corte. */
   capturar(token: TokenLegadoCorte): readonly LegacyRecord[] {
     if (this.#captura?.separado) throw new Error('Ya hay una custodia de legado pendiente.');
     const prefijo = this.mundo.retiredLegacy.slice();
@@ -28,6 +34,7 @@ export class CustodiaLegado {
     return prefijo;
   }
 
+  /** Vacía la cola viva solo si nadie la modificó desde la captura. */
   separar(token: TokenLegadoCorte): void {
     const captura = this.#comprobar(token), { retiredLegacy } = this.mundo;
     if (captura.separado || captura.prefijo.length !== retiredLegacy.length
@@ -37,6 +44,7 @@ export class CustodiaLegado {
     captura.separado = true;
   }
 
+  /** Suelta la custodia. Si el corte se rechaza, antepone el prefijo a lo que haya vuelto a entrar. */
   resolver(token: TokenLegadoCorte, restituir: boolean): void {
     const captura = this.#comprobar(token);
     if (!captura.separado) throw new Error('La custodia de legado aún no se separó.');
@@ -44,6 +52,7 @@ export class CustodiaLegado {
     this.#captura = undefined;
   }
 
+  /** Olvida una captura que todavía no se separó del mundo. */
   descartarCandidato(): void {
     if (!this.#captura?.separado) this.#captura = undefined;
   }
@@ -85,6 +94,7 @@ export class CapaLegadoCorte {
     return registro && registro.diedAt <= atTick ? structuredClone(registro) : this.#anterior?.(id, atTick) ?? null;
   };
 
+  /** Retira el prefijo de las vistas ya construidas y desvincula el lector. */
   revocar(): void {
     this.#registros = undefined;
     this.desvincular();

@@ -73,6 +73,7 @@ export const MEMORIA_DIRECTORIO_TICKS = TICKS_PER_DAY;
  * para que un nonce nuevo nunca repita uno anterior al guardado aunque el contador no se guarde. */
 const NONCES_POR_TICK = 2 ** 22;
 
+/** Órdenes de infraestructura entre el coordinador y los dueños (reexportadas de `contratos`). */
 export { ORDEN } from './contratos.js';
 /** Avisos de un dueño al coordinador (`Global`, dato[0]). */
 export const AVISO = { lugar: 0, comunidad: 1, resultado: 2, tick: 3, parte: 4, detalle: 5, chunk: 6, foto: 7 } as const;
@@ -82,11 +83,13 @@ export const CTL = {
   tick: 0, epoca: 1, fotoRanura: 2, fotoCompleto: 3, fotoInvalido: 4, lluvia: 5, falloConfirmar: 6,
   fotoCaras: 7, fotoDuenosEntregado: 8, fotoDuenosResync: 9, porDueno: 12,
 } as const;
+/** Desplazamiento de cada contador en el tramo de un dueño: milisegundos de fase y balance de intentos. `celdas` es el ancho del tramo. */
 export const CTL_DUENO = {
   msF1: 0, msEco: 1, msPercibir: 2, msActuar: 3, msAplicar: 4, msTick: 5,
   intentos: 6, rechazados: 7, migraciones: 8, recibidos: 9, migrantesFoto: 10,
   enviadosLey: 11, aplicados: 12, devueltos: 13, depositados: 14, reenviados: 15, celdas: 16,
 } as const;
+/** Índice en el control compartido del campo `campo` del dueño `hilo`. */
 export const celdaDueno = (hilo: Hilo, campo: number): number => CTL.porDueno + hilo * CTL_DUENO.celdas + campo;
 
 /** Un chunk que cambia de dueño (o llega a su primer dueño), con todo lo que hay en él. Los organismos viajan con la fila
@@ -112,6 +115,7 @@ export interface MigranteOrganismo {
   /** Solo con `emisionFotogramaDuenos`: firmas confirmado/tentativo transferidas al receptor. */
   estadoCinta?: EstadoCintaOrganismo;
 }
+/** Lo que viaja de un dueño a otro: un chunk entero o un solo organismo. */
 export type Migrante = MigranteChunk | MigranteOrganismo;
 
 /** Lo que cada dueño manda al coordinador al cerrar el tick. */
@@ -155,6 +159,7 @@ function coordenadasDePagina(guardada: number): [number, number] {
 function admiteComposicionFria(rol: Rol): boolean {
   return rol === Rol.Suelo || rol === Rol.Vida;
 }
+/** Traduce una celda de la arena actual a la celda estable del punto de control (posición de página, no ranura). */
 export function celdaMundo(terreno: Pick<Terreno, 'paginaX' | 'paginaY'>, celda: number): number {
   if (celda < 0) return -1;
   const chunk = celda >> 8;
@@ -169,6 +174,7 @@ export function celdaLocal(terreno: TerrenoPercepcion, guardada: number): number
 
 type GarantiaRestaurable = GarantiaGuardada & { uidDestino: number };
 
+/** Uids a los que una garantía en vuelo sigue dirigida (`uidDestino` > 0). */
 export function destinatariosDeGarantias(pendientes: readonly GarantiaRestaurable[]): ReadonlySet<number> {
   const uids = new Set<number>();
   for (const i of pendientes) if (i.uidDestino > 0) uids.add(i.uidDestino);
@@ -177,6 +183,7 @@ export function destinatariosDeGarantias(pendientes: readonly GarantiaRestaurabl
 
 // ── El dueño ─────────────────────────────────────────────────────────────────────────────────────────────
 
+/** Dueño de una parte del mundo: el `CtxLey` que reciben las leyes, y el `CtxF0` cuando es el coordinador. */
 export class Dueno implements CtxF0 {
   readonly hilo: Hilo;
   readonly hilos: number;
@@ -384,6 +391,7 @@ export class Dueno implements CtxF0 {
   /** ¿Conduce este dueño el tick? Con todo apagado y sin cinta enlazada, no: el tick es el heredado. */
   get activo(): boolean { return leyesActivas(this.params.v23).length > 0 || this.#enlace !== null; }
 
+  /** Liga o quita el enlace de cinta de fotogramas de este dueño. */
   enlazar(cinta: DescriptorEnlace | null, fuente?: FuenteFotograma): void {
     this.#enlace = cinta && enlaceCinta(cinta);
     if (this.#enlace && fuente) enlazarFuenteFotograma(this.#enlace, fuente);
@@ -517,11 +525,13 @@ export class Dueno implements CtxF0 {
     if (!this.params.v23.intentos) this.buzon.vaciar('B', () => {});
   }
 
+  /** Enciende la comprobación de la arena de lotes, también si ya estaba creada. */
   activarVerificacionMateria(): void {
     this.#piezas.verificarMateria = true;
     if (this.materia instanceof ArenaLotes) this.materia.activarVerificacion();
   }
 
+  /** Lotes vivos de la página `chunk`, o 0 si la materia no es una arena de lotes. */
   contarLotesPagina(chunk: ChunkId): number {
     return this.materia instanceof ArenaLotes ? this.materia.contarLotesPagina(chunk) : 0;
   }
@@ -568,6 +578,7 @@ export class Dueno implements CtxF0 {
   #contenido: PageArena | undefined;
   #archivoFrio?: ArchivoMateriaFria;
 
+  /** Medidas de la arena de lotes de este dueño, o `undefined` si la materia no está armada. */
   muestraMemoriaMateria() {
     if (!this.#lotes || !this.#desborde) return undefined;
     const estadoFrio = this.#archivoFrio?.medidas();
@@ -578,6 +589,7 @@ export class Dueno implements CtxF0 {
       bytesArena: this.#lotes.bytes + this.#desborde.bytes + (this.#contenido?.bytes ?? 0), estadoFrio,
     };
   }
+  /** Cierra el archivo de materia fría y suelta las vistas que aún apuntan a esa arena. */
   cerrarMateriaFria(): void {
     if (!this.#archivoFrio) return;
     this.#archivoFrio.cerrar();
@@ -775,6 +787,7 @@ export class Dueno implements CtxF0 {
   /** Fija la fase de los buzones (el coordinador, o el único dueño). */
   fase(f: FaseMotor): void { this.#piezas.buzones?.fijarFase(f); }
 
+  /** Liga la percepción en GPU: solo queda sesión con varios hilos y `percepcionV32` encendida. */
   ligarPercepcionV32(): void {
     ligarGpuPercepcion(this.mundo, this.hilos, this.epoca, this.params.motor.percepcionV32 === true);
   }
@@ -997,9 +1010,11 @@ export class Dueno implements CtxF0 {
   enviarGesto(destino: Hilo, gesto: Gesture, orden: number): void {
     this.#interno.enviar(destino, intento(TipoIntento.Gesto, [ORDEN.gesto], serialize({ gesto, orden })));
   }
+  /** Manda una orden de infraestructura (`dato[0]`) a otro dueño, con carga serializable. */
   ordenar(destino: Hilo, dato: number[], carga?: unknown): void {
     this.#interno.enviar(destino, intento(TipoIntento.Gesto, dato, carga === undefined ? null : serialize(carga)));
   }
+  /** Entrega un chunk o un organismo al dueño destino (mensaje `Migrante`, fuera del aplicador). */
   enviarMigrante(destino: Hilo, m: Migrante): void { this.buzon.enviar(destino, intento(TipoIntento.Migrante, [], serialize(m))); }
 
   #adoptar(mig: Migrante): void {
@@ -1181,10 +1196,12 @@ export class Dueno implements CtxF0 {
     if (!this.sucesosTick.length && !this.visiblesTick.length && !this.#altas.length && !cultura) return null;
     return { hilo: this.hilo, sucesos: this.sucesosTick.splice(0), visibles: this.visiblesTick.splice(0), altas: this.#altas.splice(0), ...(cultura && { cultura }) };
   }
+  /** Manda al coordinador la parte de este tick, si hay crónica, visibles, altas o cultura. */
   enviarParte(): void {
     const parte = this.parteDelTick();
     if (parte) this.#interno.enviar(0, intento(TipoIntento.Global, [AVISO.tick], serialize(parte)));
   }
+  /** Aviso `Global` al coordinador, con carga serializable. */
   avisarCoordinador(dato: number[], carga: unknown): void { this.#interno.enviar(0, intento(TipoIntento.Global, dato, serialize(carga))); }
 
   /** Reparto al abrir una época: clasifica una vez cada colección y entrega los chunks en el orden de entrada. */

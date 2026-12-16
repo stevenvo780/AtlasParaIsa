@@ -1,23 +1,15 @@
+/**
+ * Diario de recibos tecnológicos: cobertura de la serie, cola pendiente y
+ * contrapresión para que el anfitrión confirme antes de seguir el mundo.
+ */
 import type { TechnologyExecution, TechnologyState } from '../shared/technology.js';
 import { POPULATION_HARD_LIMIT } from '../shared/life.js';
 
 /**
- * Explicit backpressure for a host that keeps stepping without committing its journal.
- *
- * Raised 2026-09-29 (sprint/journal-caps-20260929): a fixed 65 536 killed a real replica with
- * 3 775 neighbors and `persistencia.cadaTicks=300` mid-run (`Technology journal is full; commit
- * before advancing the simulation.`, see the incident bitácora). Population is bounded only by
- * hardware (FR-013/R17), never by a fixed count in the engine, so 65 536 was an arbitrary ceiling
- * unrelated to any host's real memory. The actual fix is `technologyJournalNearCapacity` below:
- * the host that advances the simulation (`scripts/lab/replica.ts`, `src/server/app.ts`) now
- * commits EARLY, well before this number, every tick — this constant only remains as the
- * last-resort anticorruption backstop for a tick a host somehow failed to react to in time.
- * Sized like `MAX_CHRONICLE_ACTORS` in `chronicle-journal.ts` (same file's own precedent for this
- * exact shape of bound): tied to `POPULATION_HARD_LIMIT`, the same derived ceiling `assertWorld`
- * already uses, instead of inventing a second arbitrary number. Measured against the incident
- * (≈218 executions/tick at 3 775 neighbors, ≈0.058/persona/tick): at `POPULATION_HARD_LIMIT`
- * (1e6 personas) that rate scales to ≈58 000 executions in a single tick, so this cap still leaves
- * headroom for several such ticks in a row before the backstop could ever be reached.
+ * Tope de última instancia de recibos sin confirmar. La población solo la acota el
+ * hardware (Principio V, FR-013/R17), el mismo techo que ya usa `assertWorld`
+ * (`POPULATION_HARD_LIMIT`). El anfitrión confirma antes, en `technologyJournalNearCapacity`;
+ * esta constante solo frena un tick al que no alcanzó a reaccionar.
  */
 export const MAX_PENDING_TECHNOLOGY_EXECUTIONS = POPULATION_HARD_LIMIT;
 
@@ -100,14 +92,13 @@ export function journalTechnologyExecution(state: TechnologyState, execution: Te
   journal.pending.push(execution);
 }
 
+/** Recibos aún sin confirmar; 0 si el diario no está abierto. */
 export function technologyJournalPendingCount(state: TechnologyState): number {
   return state.journal?.pending.length ?? 0;
 }
 
-/** True once the pending queue is close enough to `MAX_PENDING_TECHNOLOGY_EXECUTIONS` that the
- * host advancing the simulation should commit NOW instead of waiting for its usual cadence
- * (`persistencia.cadaTicks`). This is the actual fix for the incident documented above: it makes
- * the accumulation between commits bounded by a tick, not by the cadence a world's params pick. */
+/** Verdadero cuando la cola se acerca al tope y el anfitrión debe confirmar ya, sin esperar
+ * `persistencia.cadaTicks`. Así lo acumulado entre confirmaciones queda acotado por un tick. */
 export function technologyJournalNearCapacity(state: TechnologyState): boolean {
   return technologyJournalPendingCount(state) >= TECHNOLOGY_JOURNAL_COMMIT_THRESHOLD;
 }

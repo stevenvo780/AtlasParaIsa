@@ -1,5 +1,5 @@
 /**
- * V24 — Mensajes Divinos (susurros asíncronos); V23 — la escucha.
+ * Mensajes divinos (susurros asíncronos) y la escucha.
  *
  * Quien observa deja un mensaje («ve allí», «explora esa región»…) y no sabe CUÁNDO lo oirá la persona, ni si lo hará.
  * En cada paso la probabilidad de oírlo es proporcional a `escucha² · calma · audibilidad` (`probabilidadDeOir`): la
@@ -14,8 +14,11 @@ import type { DivineWhisper, DivineWhisperIntent, DivineWhisperRequest } from '.
 import { RADIUS } from './mundo/tipos.js';
 import { escuchaDe } from './genetics.js';
 
+/** Intenciones que puede pedir un mensaje divino. */
 export const WHISPER_INTENTS: readonly DivineWhisperIntent[] = ['travel', 'explore', 'gather', 'build', 'craft', 'tend'] as const;
+/** Cupo de mensajes activos (latentes u oídos) a la vez. */
 export const MAX_ACTIVE_WHISPERS = 16;
+/** Mensajes que se conservan, contando los ya resueltos. */
 export const MAX_RETAINED_WHISPERS = 32;
 /** Cada cuántos pasos se avanza la cola de mensajes (1 s del mundo). */
 export const WHISPER_CHECK_TICKS = 10;
@@ -44,6 +47,7 @@ export interface WhisperRecord extends DivineWhisper {
   stalledChecks?: number;
 }
 
+/** Persona mínima que puede oír o cumplir un mensaje. */
 export interface WhisperPersonLike {
   id: string;
   name: string;
@@ -60,7 +64,9 @@ export interface WhisperPersonLike {
 }
 const escuchaDeOyente = (p: WhisperPersonLike): number => p.escucha ?? escuchaDe(p.genome);
 
+/** Motivo por el que un mensaje se desvanece. */
 export type WhisperFadeReason = 'gone' | 'unreachable' | 'deadline' | 'unheard' | 'forgotten';
+/** Lo oído, lo cumplido y lo desvanecido en una comprobación. */
 export interface WhisperStepOutcome {
   heard: Array<{ whisper: WhisperRecord; person: WhisperPersonLike }>;
   fulfilled: Array<{ whisper: WhisperRecord; person: WhisperPersonLike }>;
@@ -83,6 +89,7 @@ const dist = (a: { x: number; y: number }, b: { x: number; y: number }): number 
   return Math.sqrt(dx * dx + dy * dy);
 };
 
+/** Valida un pedido crudo y lo deja como `DivineWhisperRequest`. */
 export function parseWhisperRequest(raw: unknown): DivineWhisperRequest {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Mensaje divino no válido.');
   const obj = raw as Record<string, unknown>;
@@ -111,6 +118,7 @@ export function parseWhisperRequest(raw: unknown): DivineWhisperRequest {
 
 const isActive = (w: DivineWhisper): boolean => w.status === 'latent' || w.status === 'heard';
 
+/** Encola un mensaje. Si el cupo está lleno, el activo más antiguo se desvanece. */
 export function enqueueWhisper(
   whispers: DivineWhisper[],
   req: DivineWhisperRequest,
@@ -269,7 +277,6 @@ export function stepWhispersCon(
       continue;
     }
 
-    // Latente.
     const age = tick - w.createdTick;
     if (age >= WHISPER_LIFETIME_TICKS) { fade(w, 'unheard', w.personId ? find(w.personId) : undefined); continue; }
     const dirigido = w.personId ? find(w.personId) : undefined;

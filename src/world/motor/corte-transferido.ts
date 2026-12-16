@@ -1,3 +1,7 @@
+/**
+ * Corte binario que el dueño 0 prepara en la barrera y el persistidor materializa en otro hilo.
+ * Reúne partes remotas y migrantes en vuelo; el solape conserva la tecnología y no retira terreno.
+ */
 import { isDeepStrictEqual, types } from 'node:util';
 import { deserialize, serialize } from 'node:v8';
 import type { LegacyRecord } from '../../shared/demography.js';
@@ -21,6 +25,7 @@ import { personasVerificadasDe, vincularPersonasVerificadas, type BasePesosActiv
 import { baseReunionDe, reunir, sinCheckpointTecnologia, type BaseReunion, type ParteMundo } from './reunir.js';
 import { teselasVerificadasDe, vincularTeselasVerificadas, type TramoTeselasVerificadas } from './teselas-corte.js';
 
+/** Solicitud, época, tick y contador de sucesos que identifican el corte. */
 export interface IdentidadCorteTransferido {
   readonly solicitud: bigint;
   readonly epoca: number;
@@ -28,6 +33,7 @@ export interface IdentidadCorteTransferido {
   readonly eventCounter: number;
 }
 
+/** Qué tramos verificados preparar al reunir y si el mundo incluye las vistas V23. */
 export interface OpcionesReunionCorte {
   readonly prepararFauna: boolean | 'directa';
   readonly prepararTeselas: boolean;
@@ -43,6 +49,7 @@ interface DatosLocales {
   readonly bajasPrevias: readonly LegacyRecord[];
 }
 
+/** Payload del coordinador, sobres remotos, migrantes en vuelo y materia del mismo tick. */
 export interface CorteTransferido extends IdentidadCorteTransferido {
   readonly local: Uint8Array;
   readonly remoto: CorteRemotoBinario;
@@ -53,6 +60,7 @@ export interface CorteTransferido extends IdentidadCorteTransferido {
   readonly legadoLocal?: readonly LegacyRecord[];
 }
 
+/** Corte listo para transferir, buffers que el dueño 0 cede y si el estado admite solape. */
 export interface CapturaCorteTransferido {
   readonly corte: CorteTransferido;
   readonly transferibles: ArrayBuffer[];
@@ -78,6 +86,7 @@ export function estadoAdmiteSolape(mundo: Pick<World, 'technology' | 'retiredLeg
     && tech.catalogue !== undefined && tech.catalogue.pending.length === 0 && tech.recipeCounter === tech.catalogue.committedThrough;
 }
 
+/** Cuerpos de los intentos Migrante aún en vuelo. Un migrante sin bytes invalida el corte. */
 export function migrantesDelCorte(pendientes: readonly Intento[]): Uint8Array[] {
   const migrantes: Uint8Array[] = [];
   for (const intento of pendientes) {

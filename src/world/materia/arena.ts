@@ -1,3 +1,7 @@
+/**
+ * Arena de lotes sobre el SAB crecible: composición en columnas fijas, desborde y saldo de átomos y calor.
+ * Solo el dueño muta un lote. Lo que entra o sale del mundo pasa por fuente y sumidero; los cuantos son enteros seguros.
+ */
 import { huecoDeCodigo, type SustanciaId } from '../../shared/materia.js';
 import type { ReaccionObservada } from '../../shared/reaccion-observada.js';
 import { CAPACIDAD_ATOMO, KAPPA0, NE, PERCOLACION, R } from '../../shared/naturaleza.js';
@@ -11,11 +15,13 @@ import {
   type ServicioQuimico, type Sustancia, type Traslado, type VistaLote,
 } from './tipos.js';
 
+/** Columnas de una `PageArena`: reservar, soltar y leer campos sobre el SAB. */
 export type MemoriaMateria = Pick<PageArena, 'field' | 'reserve' | 'release' | 'slots'>;
+/** Lotes de cada bloque físico. El índice de bloque es la ranura desplazada 8 bits. */
 export const LOTES_POR_BLOQUE = 256;
 
 /**
- * Vista densa contigua del contenido físico (puente para T04b): las mismas columnas del SAB, sin copia ni espejo.
+ * Vista densa contigua del contenido físico: las mismas columnas del SAB, sin copia ni espejo.
  * Para la ranura física `f` y la especie `k` (0 ≤ k < 8): `esp[baseEsp + (f>>>8)·paso + (f&255)·8 + k]` y
  * `cant[baseCant + (f>>>8)·pasoF64 + (f&255)·8 + k]`; el calor es `calor[baseCalor + (f>>>8)·pasoF64 + (f&255)]`
  * y el puntero de desborde `exceso[baseExceso + (f>>>8)·paso + (f&255)]`. Los cuantos son enteros exactos (< 2⁵³)
@@ -161,6 +167,7 @@ export function ranurasDesborde(lotes: readonly LoteGuardado[]): number {
   return desborde;
 }
 
+/** Especies que no caben en las ocho ranuras en línea y piden desborde. */
 export function desbordeDeEspecies(especies: number): number {
   return Math.max(0, especies - RANURAS);
 }
@@ -179,6 +186,7 @@ function columnasIdentidad(bytes: Uint8Array, bloque: number, ancho: number) {
   };
 }
 
+/** `ArenaMateria` de un hilo dueño. Liberar un lote con cuantos o calor es fatal (I1). */
 export class ArenaLotes implements ArenaMateria {
   private readonly datos: Uint8Array;
   private readonly anchoIdentidad: number;
@@ -190,7 +198,7 @@ export class ArenaLotes implements ArenaMateria {
   private readonly saldoFrio: bigint[] | null;
   private readonly bloques: ReturnType<typeof columnasIdentidad>[] = [];
   // Capa densa: vistas planas de longitud fija sobre los bloques físicos ya reservados (ver VistaDensaMateria).
-  // Se recrean (refrescarVistas) solo cuando el SAB creció en F0; en el camino caliente no cuestan nada.
+  // Se recrean (`crearVistas`) solo cuando el SAB creció en F0; en el camino caliente no cuestan nada.
   private dEsp!: Uint32Array;
   private dCant!: Float64Array;
   private dCalor!: Float64Array;
@@ -286,6 +294,7 @@ export class ArenaLotes implements ArenaMateria {
     }
   }
 
+  /** Comprueba la compacidad del lote en cada mutación de este dueño. */
   activarVerificacion(): void { this.op.verificar = true; }
 
   private sustancia = (id: SustanciaId): Readonly<Sustancia> => this.op.quimica.sustancia(id);
@@ -356,7 +365,7 @@ export class ArenaLotes implements ArenaMateria {
   private fisica(s: number): number { return this.fisicas ? Atomics.load(this.fisicas, s) - 1 : s; }
 
   /**
-   * La vista densa del contenido físico (las mismas columnas, sin copia): puente directo para T04b. De longitud fija y
+   * La vista densa del contenido físico (las mismas columnas, sin copia). De longitud fija y
    * al día en el momento de la llamada (recrea las vistas si el SAB creció, también por otra instancia); el consumidor
    * debe comprobar `vigente()` o volver a pedirla tras cada F0.
    */
@@ -586,6 +595,7 @@ export class ArenaLotes implements ArenaMateria {
     return fisica;
   }
 
+  /** El lote sigue vivo y su composición ya no ocupa ranura física. */
   estaAparcado(l: LoteRef): boolean {
     const s = this.slotVivo(l);
     return s >= 0 && this.fisica(s) < 0;
@@ -1280,6 +1290,7 @@ export class ArenaLotes implements ArenaMateria {
     this.asentar(fisica, this.contenidoFisico(fisica, this.la), leerPares(garantia, this.lp), libro.enVuelo, -1, 1);
   }
 
+  /** Garantiza una sola vez por nonce dentro de la ventana de dos ticks (I-B). */
   garantizarUna(nonce: number, l: LoteRef, p: Pedido, libro: Libro): Float64Array | null {
     natural(nonce, 'Nonce');
     if (this.garantizados.some(vistos => vistos.has(nonce))) return null;
@@ -1407,6 +1418,7 @@ export class ArenaLotes implements ArenaMateria {
       dueno: this.duenoDe(s), pares: this.contenido(s, this.la, enBarrera).pares() };
   }
 
+  /** Composición de un lote vivo, con el calor. */
   muestra(ref: LoteRef): LoteGuardado { return this.muestraDeRanura(this.vivoSlot(ref)); }
 
   /** Fija la ubicación mientras el lote y su página aún corresponden a esta reacción. */
@@ -1416,6 +1428,7 @@ export class ArenaLotes implements ArenaMateria {
     return { celda, rol, ...coordenadasReaccion(celda, rol, this.op.terreno) };
   }
 
+  /** Lotes vivos de todos los hilos, en barrera. */
   *muestras(): IterableIterator<LoteGuardado> {
     for (let s = 0; s < this.op.lotes.slots; s++) if (this.activo(s)) yield this.muestraDeRanura(s, true);
   }
@@ -1448,6 +1461,7 @@ export class ArenaLotes implements ArenaMateria {
     for (const s of ranuras) yield this.muestraDeRanura(s, true);
   }
 
+  /** Ranuras retiradas y aún no reutilizadas, con la generación con la que quedaron. */
   *libres(): IterableIterator<LoteRef> {
     for (let s = 0; s < this.op.lotes.slots; s++) if (!this.activo(s)) {
       yield refDe(s, this.bloque(s).gen[s & MASCARA_BLOQUE]);
@@ -1477,6 +1491,7 @@ export class ArenaLotes implements ArenaMateria {
     return saldo;
   }
 
+  /** Carga una arena vacía en el orden de ranuras del punto de control. */
   cargar(lotes: readonly LoteGuardado[], libres: readonly LoteRef[]): void {
     if (this.op.lotes.slots !== 0) throw new Error('La carga de materia exige una arena vacía.');
     const porSlot = new Map(lotes.map(l => [slotDe(l.ref), l]));

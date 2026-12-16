@@ -1,3 +1,7 @@
+/**
+ * Digesto SHA-256 canónico del mundo y la primera diferencia entre dos estados.
+ * Los interruptores en valor neutro se omiten para no mover digestos históricos.
+ */
 import { createHash } from 'node:crypto';
 import { types } from 'node:util';
 import type { World } from './index.js';
@@ -7,6 +11,7 @@ import { todosApagados } from '../shared/interruptores.js';
 type Canonical = null | boolean | number | string | Canonical[] | { [key: string]: Canonical };
 const compareText = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
 
+/** Presupuesto y señales del gobernador que el formato canónico histórico sigue hasheando. */
 export interface GobernadorLegado {
   presupuestoMs: number;
   senales: readonly string[];
@@ -32,9 +37,9 @@ function canonical(value: unknown): Canonical {
     .sort(([a], [b]) => compareText(a, b)).map(([key, entry]) => [key, canonical(entry)]));
 }
 
-/** T101: full resident + pending dormant state, including effective laws and pending history.
- * External host capabilities cannot be serialized or inferred from resident state.
- * Persisted archive contents must be checked separately; a digest cannot read a host's disk.
+/** Estado residente y dormido pendiente, con leyes efectivas e historia pendiente.
+ * Lo que solo existe en el anfitrión no se serializa ni se infiere de ese estado.
+ * El archivo en disco se comprueba aparte: un digesto no lee el disco.
  */
 function canonicalWorld(world: World): Canonical {
   return canonical({ world: sinUidsDelMotor(world), params: paramsParaDigesto(world) });
@@ -50,9 +55,9 @@ function sinUidsDelMotor(world: World): World {
     retiredChunks: world.retiredChunks.map(c => conUid(c.animals) ? { ...c, animals: c.animals!.map(sinUid) } : c) };
 }
 
-/** T148 + V16: `motor.depuracion` es diagnóstico y las claves opt-in de V16 cuando están apagadas
- * (0 / false) no mueven el mundo; omitirlas en su valor neutro conserva byte a byte todos los digestos
- * históricos previos y las incluye en el hash en cuanto cualquier ley V16 se activa. */
+/** `motor.depuracion` es diagnóstico y las claves opt-in de V16 apagadas (0 / false) no mueven
+ * el mundo. Omitirlas en su valor neutro conserva byte a byte los digestos históricos y las
+ * incluye en el hash en cuanto cualquier ley V16 se activa. */
 function paramsParaDigesto(world: World, gobernador: GobernadorLegado = GOBERNADOR_DIGESTO_HISTORICO): object {
   const params = paramsOf(world);
   const { depuracion: _depuracion, percepcionV32: _percepcionV32, ...motor } = params.motor;
@@ -155,6 +160,7 @@ function emitCanonical(value: unknown, emit: (text: string) => void, numbers: nu
   emit('}');
 }
 
+/** SHA-256 hexadecimal del mundo canónico. No acumula el mundo entero en una sola cadena. */
 export function digestoCanonico(world: World, gobernadorLegado?: GobernadorLegado): string {
   const hash = createHash('sha256');
   // The scratch array owns its numeric entries and inherits no toJSON.
@@ -170,6 +176,7 @@ export function digestoCanonico(world: World, gobernadorLegado?: GobernadorLegad
   flush(); return hash.digest('hex');
 }
 
+/** Primera divergencia entre dos valores canónicos, con la ruta desde la raíz. */
 export interface CanonicalDifference { path: string; before: Canonical | undefined; after: Canonical | undefined; }
 function firstDifference(a: Canonical | undefined, b: Canonical | undefined, path: string): CanonicalDifference | null {
   if (Object.is(a, b)) return null;
@@ -189,21 +196,25 @@ function firstDifference(a: Canonical | undefined, b: Canonical | undefined, pat
   return null;
 }
 
+/** Primera diferencia canónica entre dos mundos, o `null` si coinciden. */
 export function diferenciaCanonica(a: World, b: World): CanonicalDifference | null {
   return firstDifference(canonicalWorld(a), canonicalWorld(b), '$');
 }
 
+/** Página 16×16 marcada como sucia para el hasher incremental. */
 export interface RegionHashPage { pageX: number; pageY: number; }
 /** The owner must change revision on slot/order/coordinate changes, including same-length edits.
  * A certificate is evidence of a validated topology, not a substitute for validating it.
  * Its tiles identity is checked independently, so a clone cannot inherit stale tile bindings. */
 export interface RegionHashTopologyCertificate { tiles: World['tiles']; revision: unknown; }
+/** Certificado de topología y si el hash normaliza el modo de ejecución. */
 export interface RegionHasherOptions {
   /** Compare CPU/SoA execution against hilos=1, natural, gpu=[], soaTerreno=false.
    * All other effective parameters, including motor's other switches, remain in the hash. */
   normalizeExecution?: boolean;
   topologyOf?: (world: World) => RegionHashTopologyCertificate | undefined;
 }
+/** Captura incremental: mapas vivos, hash global sin teselas activas y lo que cambió. */
 export interface RegionHashCapture {
   /** Live views owned by this hasher. Compare immediately; copy explicitly for an old snapshot. */
   regionHashes: Map<string, string>;
@@ -284,16 +295,16 @@ function regionValueHash(value: unknown): string {
   return hash.digest('hex');
 }
 
-/** T117: page masks rehash only touched pages, then only their changed regions. Original Tile
- * slots are hashed, never sorted by position or reduced by region: FP64 values remain exact.
+/** Las máscaras rehashean solo las páginas tocadas y luego solo sus regiones cambiadas. Se hashean
+ * las ranuras originales de cada tesela, sin ordenar por posición ni reducir por región: el FP64 queda exacto.
  *
- * Costs are intentionally explicit. First capture/topology changes/full refresh cost O(T).
- * Without a topology certificate, checking arbitrary mutable arrays also costs O(T) per call.
- * Stable certified updates cost touched page contents + pages in changed regions (a valid region
- * has at most 256/1024 pages), plus ALL non-tile globals. Dormant terrain/history/people are globals
- * and still traversed: this is not an O(touched) claim for the entire world's state. Returned Maps
- * are live so returning a capture does not copy every page/region on every barrier.
- * Dirty masks must cover every active-tile value/key mutation; undefined requests a full refresh. */
+ * La primera captura, un cambio de topología o un refresco completo cuestan O(T). Sin certificado
+ * de topología, revisar arreglos mutables también cuesta O(T) por llamada. Con certificado estable,
+ * el coste es el contenido de las páginas tocadas más las páginas de las regiones cambiadas (una
+ * región válida tiene como mucho 256 o 1024 páginas), más TODOS los globales que no son teselas.
+ * Terreno dormido, historia y personas siguen recorriéndose: no es un coste O(tocadas) del mundo
+ * entero. Los mapas devueltos están vivos: devolver la captura no copia cada página o región.
+ * La máscara sucia debe cubrir cada mutación de valor o clave de tesela activa; `undefined` pide refresco completo. */
 export class IncrementalRegionHasher {
   private tiles: World['tiles'] | undefined;
   private bindings: HashTileBinding[] = [];

@@ -1,3 +1,5 @@
+/** Muerte de una persona: el cuerpo queda en la celda y lo que llevaba se entrega a quien está cerca.
+ * Lo que nadie puede recibir sale de las reservas utilizables; no desaparece sin esa cuenta. */
 import type { World, Person } from '../mundo/tipos.js';
 import type { ChronicleEvent } from '../../shared/types.js';
 import { distance } from '../mundo/geometria.js';
@@ -8,7 +10,7 @@ import { ley } from '../params.js';
 import { ctxMateriaDe } from '../motor/acceso.js';
 import { celdaDeMuerte, morir, soltar } from '../materia/cuerpo.js';
 
-/** V23 (`v23.cuerpos`): la muerte deja el cuerpo como un lote Cadaver en la celda donde cayó (lo descompone la κ del
+/** Con `v23.cuerpos`, la muerte deja el cuerpo como un lote Cadaver en la celda donde cayó (lo descompone la κ del
  * suelo) y lo que la persona llevaba a cuestas queda en el suelo como objetos, con su forma. Nada sale del mundo. */
 export function dejarCadaver(world: World, person: Person): void {
   const cuerpo = person.cuerpo;
@@ -22,6 +24,9 @@ export function dejarCadaver(world: World, person: Person): void {
   person.cuerpo = undefined;
 }
 
+/** Entrega alimento, materias y patrimonio técnico a vecinos a distancia ≤ 2, con capacidad limitada.
+ * El remanente sale de las reservas utilizables y se asienta en la dinámica; el conocimiento no se copia.
+ * Con `v23.cuerpos`, el cadáver y la carga quedan en la celda (`dejarCadaver`) antes de la entrega. */
 export function transferEstate(world: World, person: Person,
   emitir: (e: Omit<ChronicleEvent, 'id' | 'tick'>) => void = e => { addEvent(world, e); }): void {
   const cuerpos = ley(world, 'cuerpos');

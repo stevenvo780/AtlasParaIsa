@@ -1,3 +1,6 @@
+/**
+ * Telemetría de percepción en un SAB: una fila por dueño, leída por el coordinador tras publicar.
+ */
 import { cargarAddon, errorCargaAddon } from '../gpu-nativo/addon.js';
 import { loteMinimoV32, type MedidasPercepcion, type PercepcionGpu } from '../gpu-nativo/percepcion.js';
 import type { TelemetriaGpuPercepcion } from './contratos.js';
@@ -9,6 +12,7 @@ const CAMPOS = ['aperturas', 'aceptadas', 'rechazadas', 'respaldos', 'esperas',
 const MEDIDAS = 3;
 const ANCHO = MEDIDAS + CAMPOS.length;
 
+/** Una fila por hilo: estado, sesión y lote mínimo, y a continuación las medidas de percepción. */
 export function reservarTelemetriaPercepcion(hilos: number): Float64Array<SharedArrayBuffer> {
   return new Float64Array(new SharedArrayBuffer(hilos * ANCHO * Float64Array.BYTES_PER_ELEMENT));
 }
@@ -22,8 +26,8 @@ export function publicarTelemetriaPercepcion(ranuras: Float64Array, hilo: number
   for (let i = 0; i < CAMPOS.length; i++) ranuras[inicio + MEDIDAS + i] = gpu.medidas[CAMPOS[i]!];
 }
 
+/** Suma las filas publicadas. Con un solo hilo no carga el addon: la telemetría queda en CPU. */
 export function reunirTelemetriaPercepcion(habilitada: boolean, hilos: number, ranuras?: Float64Array): TelemetriaGpuPercepcion {
-  // En un solo hilo, la telemetría también se mantiene en CPU sin cargar N-API.
   const addonCargado = habilitada && hilos > 1 && cargarAddon() !== null;
   const gpu: TelemetriaGpuPercepcion = {
     habilitada, addonCargado, dispositivo: 0, estado: 'cpu', loteMinimo: loteMinimoV32(), duenosActivos: 0,

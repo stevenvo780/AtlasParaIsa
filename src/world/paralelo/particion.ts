@@ -5,7 +5,7 @@ export interface StaticRegion {
   end: number;
 }
 
-/** Firma de los consumidores de la piscina anterior, hasta que se integren M2 y M3. */
+/** Orden de recorrido pedido por el consumidor. `partitionRegions` no lo aplica; el parámetro queda en la firma. */
 export type StaticRegionOrder = 'natural' | 'inverso' | 'adversarial';
 
 /** Reparte tramos de la entrada. La comprobación de solapes no ordena el trabajo. */

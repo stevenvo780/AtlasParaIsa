@@ -1,3 +1,7 @@
+/**
+ * Desplazamiento físico: un paso a una celda de tierra adyacente, sin cruzar agua ni teletransportar.
+ * Con cuerpo se paga C_MOVER·(masa+carga) J; con varios dueños se pisa tierra ajena sin escribir su tesela.
+ */
 import type { World, Person } from '../mundo/tipos.js';
 import { type TileLookup, distance, type Point } from '../mundo/geometria.js';
 import { outcome } from '../decision/personas.js';
@@ -24,11 +28,12 @@ import { ctxSi } from '../motor/acceso.js';
 import { anotarCruce, pisableAjena } from './frontera.js';
 
 
-/** Physical relief from the material state of the single cell underfoot. */
+/** Alivio físico del terreno bajo el pie: tráfico y empedrado reducen el esfuerzo, acotado a 0,55. */
 export function roadEffortFactor(tile: { traffic?: number; paved?: number } | undefined): number {
   return 1 - Math.min(0.55, Math.max(0, tile?.traffic ?? 0) * 0.45 + Math.max(0, tile?.paved ?? 0) * 0.15);
 }
 
+/** Búsqueda local de ruta: cuadrado de radio 24, a lo sumo 2048 nodos, 4 vecinos cardinales. */
 const ROUTE_RADIUS = 24;
 const ROUTE_MAX_NODES = 2048;
 const ROUTE_SIDE = 2 * ROUTE_RADIUS + 1;
@@ -43,6 +48,7 @@ const routeVisited = new Uint16Array(ROUTE_CELLS);
 let routeGeneration = 0;
 let routeInUse = false;
 
+/** ¿Se puede pisar (x, y)? `fromStart` es true en el primer paso (para puntuar caminos). */
 type Walkable = (x: number, y: number, fromStart: boolean) => boolean;
 
 function routeCoordinate(n: number): boolean {
@@ -132,6 +138,7 @@ function coordinateFirstStep(start: Point, person: Person, world: World, coast: 
   return best;
 }
 
+/** Primer paso de la ruta local: rejilla entera si el origen es representable; si no, por coordenadas. */
 function firstStep(start: Point, person: Person, world: World, coast: boolean, walkable: Walkable): Point | null {
   if (routeInUse || !routeCoordinate(start.x) || !routeCoordinate(start.y)) return coordinateFirstStep(start, person, world, coast, walkable);
   routeInUse = true;
@@ -140,8 +147,8 @@ function firstStep(start: Point, person: Person, world: World, coast: boolean, w
 }
 
 
-/** Breadth-first movement takes one adjacent land cell. It never crosses water or teleports. Con varios dueños, la tierra
- * de un chunk ajeno también se pisa (terreno compartido, sin tocar sus teselas) y `Dueno.emigrar` cede a la persona en F6. */
+/** Un paso BFS a una celda de tierra adyacente: no cruza agua ni teletransporta. Con varios dueños también se pisa
+ * tierra de un chunk ajeno (terreno compartido, sin tocar sus teselas) y `Dueno.emigrar` cede a la persona en F6. */
 export function move(world: World, person: Person, tileInArg?: TileLookup, readerArg?: ResidentTileReader | null): void {
   if (distance(person, person.target) < 0.5) return;
   const key = (p: Point) => `${p.x},${p.y}`;
@@ -154,8 +161,8 @@ export function move(world: World, person: Person, tileInArg?: TileLookup, reade
   };
   const startDistance = physicalRoads ? distance(start, person.target) : 0;
   let roadStep: Point | null = null, roadDistance = Infinity, roadBestDistance = Infinity, roadScore = Infinity;
-  // At most two cardinal neighbors can reduce Euclidean distance. Compare those in one pass;
-  // the road bonus cannot admit a step more than 0.15 farther than the best reducing neighbor.
+  // A lo sumo dos vecinos cardinales reducen la distancia euclídea. Se comparan en un pase;
+  // el bonus de camino no admite un paso más de 0,15 más lejos que el mejor vecino que acerca.
   const considerRoad = (x: number, y: number, tile: Tile | undefined): void => {
     if (!tile || tile.terrain === 'water') return;
     const d = distance({ x, y }, person.target);
@@ -187,7 +194,7 @@ export function move(world: World, person: Person, tileInArg?: TileLookup, reade
     return true;
   };
   let nextStep = firstStep(start, person, world, allowCoastalDetour, walkable);
-  // Keep route-selected detours around water/obstacles; roads only break local progress ties.
+  // Conserva los desvíos de la ruta alrededor de agua y obstáculos; el camino solo desempata el avance local.
   if (physicalRoads && roadStep && nextStep && !allowCoastalDetour) {
     const baselineDistance = distance(nextStep, person.target);
     if (baselineDistance < startDistance && baselineDistance <= roadBestDistance + 0.15) {
@@ -224,8 +231,8 @@ export function move(world: World, person: Person, tileInArg?: TileLookup, reade
     }
   }
   if (physicalRoads && person.fatigue > carryFatigue) {
-    // Water policy v1 receipts require the exact historical energy debit. Relieve only the
-    // bodily fatigue of carrying: liquid, work, energy ledger and admissibility stay conserved.
+    // Los recibos de la política de agua v1 exigen el débito histórico exacto de energía. Alivia
+    // solo la fatiga corporal de cargar: líquido, trabajo, libro de energía y admisión se conservan.
     person.fatigue = carryFatigue + (person.fatigue - carryFatigue) * roadEffortFactor(tileIn(start.x, start.y));
   }
   person.x = nextStep.x; person.y = nextStep.y;
@@ -256,8 +263,6 @@ export function move(world: World, person: Person, tileInArg?: TileLookup, reade
   }
 }
 
-
-// ── V23: andar con un cuerpo de átomos ───────────────────────────────────────────────────────────────────
 
 /** J ya pagados de un paso que aún no se dio: quien no alcanza a pagar uno entero lo completa en los siguientes. */
 const pagoPendiente = new WeakMap<Person, number>();

@@ -1,3 +1,7 @@
+/**
+ * Fachada del mundo: contexto espacial, tipos, creación, paso, ecología,
+ * acciones y validación. Cada símbolo está definido en su módulo.
+ */
 export { bindWorldContext, tileAt, normalizeViewport, worldContext } from './spatial.js';
 export type { Animal } from './animals.js';
 export { closePolicyGpuBatchers } from './gpu/politica-gpu.js';

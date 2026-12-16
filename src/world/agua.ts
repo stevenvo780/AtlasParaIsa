@@ -1,17 +1,21 @@
+/**
+ * Cuencas de agua superficial: quién conserva el agua potable de origen y qué fracción
+ * de regiones con tierra queda sin ella. Fuera de cuenca no hay recarga de `drinkingWater`.
+ */
 import type { Tile } from '../shared/types.js';
 import { verifiedChunkBlocks } from './tile-index.js';
 import { residentFastAccess, type ResidentFastAccess } from './soa/terreno.js';
 import { residentBackingArray, residentTopologyToken } from './soa/topologia.js';
 
 /**
- * Agua superficial en cuencas (T035, SC-004). `initializeEcosystem` (ecosystem.ts) gatea el
+ * Agua superficial en cuencas. `initializeEcosystem` (ecosystem.ts) gatea el
  * agua potable (manantial/charca/humedal) de cada tesela con `ruidoCuenca`: fuera de la cuenca
  * (ruido ≥ `agua.cuencas`) la tesela pierde su agua potable de origen, aunque conserva `moisture`
  * (la lluvia sigue). Con `cuencas = 1` (default) el ruido nunca alcanza el umbral: comportamiento
- * bit a bit igual al actual. Este módulo también expone la métrica de SC-004 de regiones sin agua
+ * bit a bit igual al actual. Este módulo también expone la métrica de regiones sin agua
  * superficial; la distancia media a agua potable de `worldStatistics` es la BFS de `statistics.ts`.
  *
- * Ronda de arreglo (2026-09-19): el gateo por sí solo NO era duradero — `EcosystemKernel.step`
+ * El gateo por sí solo NO era duradero — `EcosystemKernel.step`
  * (`ecosystem-kernel.ts`) recargaba cualquier manantial/charca/humedal con la lluvia sin mirar la
  * cuenca. Se exporta `enCuenca` precisamente para que `ecosystem-kernel.ts` use la MISMA regla al
  * decidir si una tesela puede recargarse: fuera de cuenca, ni la lluvia ni el goteo fijo del
@@ -65,7 +69,7 @@ const TIERRA = 1, AGUA = 2;
 const inRange = (r: number): boolean => r >= -REGION_BITS && r < REGION_BITS && Number.isInteger(r);
 
 /**
- * Lectura directa del SoA residente para recorridos de TODAS las teselas (V18 ola 2, carril C).
+ * Lectura directa del SoA residente para recorridos de TODAS las teselas.
  * Con `ResidentTopologyOwner` + `motor.soaTerreno`, cada `Tile` es un Proxy cuyos accesores
  * (`terreno.ts`) hacen un `WeakMap.get` por campo y tesela: en un mundo de 278 016 teselas, más de un
  * millón de llamadas por métrica. `residentFastAccess` ya expone los arrays contiguos; aquí se
@@ -73,7 +77,7 @@ const inRange = (r: number): boolean => r >= -REGION_BITS && r < REGION_BITS && 
  * reciente entre pasos de ecología): el llamador lee el objeto, como siempre (fail-closed).
  *
  * `chunkX/chunkY` (origen de cada chunk de 16 × 16) sólo existen si `tiles` es exactamente una
- * concatenación de chunks completos (`verifiedChunkBlocks`, T113): la tesela `256·k + s` es la casilla
+ * concatenación de chunks completos (`verifiedChunkBlocks`): la tesela `256·k + s` es la casilla
  * `s = ((y & 15) << 4) | (x & 15)` del chunk `k`. Entonces el vecino de una casilla interior es
  * aritmética pura y los 1 086 chunks de un mundo real sustituyen a 278 016 consultas de posición.
  */
@@ -98,6 +102,7 @@ interface LecturaCacheEntry {
 }
 const lecturaCache = new WeakMap<readonly Tile[], LecturaCacheEntry>();
 
+/** Celda SoA de cada tesela, resuelta una vez. `undefined` si el arreglo no es residente. */
 export function lecturaResidente(tiles: readonly Tile[]): LecturaResidente | undefined {
   const fast = residentFastAccess(tiles);
   if (!fast) return undefined;
@@ -150,8 +155,8 @@ export function lecturaResidente(tiles: readonly Tile[]): LecturaResidente | und
  * dadas) sin ninguna tesela con agua potable superficial (`drinkingWater > 0`). SC-004 parte 2:
  * objetivo ≥ 0,30. Una región 100 % océano (`terrain === 'water'`) no cuenta ni como seca ni como
  * húmeda: no tiene tierra donde alguien pueda pasar sed, así que incluirla infla artificialmente
- * la fracción sin que la regla de cuencas haya hecho nada (T035 ronda de arreglo, hallazgo
- * importante: «regionesSinAgua cuenta las regiones 100 % océano como "sin agua"»).
+ * la fracción sin que la regla de cuencas haya hecho nada (una región 100 % océano
+ * contada como «sin agua» inflaría la métrica).
  */
 export function regionesSinAgua(tiles: readonly Tile[], tamRegion = 16, lectura: LecturaResidente | undefined = lecturaResidente(tiles)): number {
   // Clave numérica empaquetada (|región| < 2^25 → entero seguro) y máscara de bits: sin cadenas ni objetos por tesela.

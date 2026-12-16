@@ -1,3 +1,7 @@
+/**
+ * Censo de portadores de recetas por lotes. Quien emigra deja −1 en el dueño anterior y +1 en el nuevo.
+ * Sin portadores, la receta queda perdida con su último perfil local y puede redescubrirse.
+ */
 import type { ChronicleEvent } from '../shared/types.js';
 import type { World } from './mundo/tipos.js';
 import type { Registro } from './motor/contratos.js';
@@ -19,6 +23,7 @@ function leerPerfilPerdido(bytes: Uint8Array): EntradaPerfilPerdido | undefined 
   return JSON.parse(Buffer.from(bytes.subarray(FIRMA_PERFIL.length)).toString('utf8')) as EntradaPerfilPerdido;
 }
 
+/** Delta de un dueño: cambios de censo, redescubrimientos y perfiles que se quedaron sin portador. */
 export interface ParteCulturaLotes {
   cambios: [id: number, diferencia: number][];
   recuperaciones: [id: number, suceso: Suceso][];
@@ -28,17 +33,20 @@ export interface ParteCulturaLotes {
 
 const BYTES = Float64Array.BYTES_PER_ELEMENT;
 const CABECERA_PERFILES = 2 * Int32Array.BYTES_PER_ELEMENT;
+/** Cuentas de portadores y perfiles perdidos, en buffers compartidos entre dueños. */
 export interface MemoriaCulturaLotes {
   /** Una celda por id. Cero indica ausencia y −1 una pérdida observada. */
   cuentas: SharedArrayBuffer;
   perfiles: SharedArrayBuffer;
 }
+/** Memoria compartida vacía: cuentas de portadores y perfiles de recetas ya perdidas. */
 export const compartirCulturaLotes = (): MemoriaCulturaLotes => ({
   cuentas: crearSAB(0, MAX_BYTES_REGISTRO),
   perfiles: crearSAB(CABECERA_PERFILES, 0x7fffffff),
 });
 
 const culturas = new WeakMap<Registro, CulturaLotes>();
+/** Cultura de lotes ya asociada a ese registro, si se construyó. */
 export const culturaLotesDe = (registro: Registro) => culturas.get(registro);
 
 function censar(personas: World['people'], portadores: Portadores): void {
@@ -80,11 +88,13 @@ export class CulturaLotes {
     culturas.set(registro, this);
   }
 
+  /** Censo local de partida. Si la memoria no es compartida, reconstruye también el mundo. */
   iniciarLocal(mundo: World): void {
     if (Array.isArray(this.#publicada)) this.iniciarMundo(mundo);
     censar(mundo.people, this.#previos);
   }
 
+  /** Reconstruye las pérdidas guardadas y publica la cuenta de cada portador vivo. */
   iniciarMundo(mundo: World): void {
     this.#publicada.fill(0);
     this.#perdidos = mundo.perfilesRecetasLotes ?? {};
@@ -111,6 +121,7 @@ export class CulturaLotes {
     mundo.totals.recetasRedescubiertas ??= 0;
   }
 
+  /** La cuenta publicada es −1: la pérdida ya se observó. */
   perdida(id: number): boolean {
     return this.#publicada[id] === -1;
   }
@@ -144,16 +155,19 @@ export class CulturaLotes {
     Atomics.store(cabecera, 0, ++this.#versionPerfiles);
   }
 
+  /** Anota el suceso de redescubrimiento, una sola vez por id en este paso. */
   recuperar(id: number, suceso: Suceso): void {
     if (!this.#recuperaciones.has(id)) this.#recuperaciones.set(id, suceso);
   }
 
+  /** Censa al cerrar el paso. En local publica ya; en compartido deja la parte para la barrera. */
   medir(mundo: World, emitir: (suceso: Suceso) => void): void {
     const parte = this.#parte(mundo.people);
     if (Array.isArray(this.#publicada)) this.cerrar(mundo, parte ? [parte] : [], emitir);
     else this.#pendiente = parte;
   }
 
+  /** Entrega y olvida la parte pendiente de este dueño. */
   tomarParte(): ParteCulturaLotes | undefined {
     const parte = this.#pendiente;
     this.#pendiente = undefined;
@@ -178,6 +192,7 @@ export class CulturaLotes {
     return { cambios, recuperaciones, perfiles };
   }
 
+  /** Suma las partes en la barrera, publica pérdidas o recuperaciones y emite el suceso. */
   cerrar(mundo: World, partes: readonly ParteCulturaLotes[], emitir: (suceso: Suceso) => void): void {
     if (!partes.length) return;
     const cambios = new Map<number, number>(), recuperaciones = new Map<number, Suceso>();

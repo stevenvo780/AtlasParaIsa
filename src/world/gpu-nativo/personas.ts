@@ -1,3 +1,7 @@
+/**
+ * Lado personas de la percepcion CUDA: arma el paquete, lanza
+ * percibir_personas y vuelca la salida en la percepcion de CPU.
+ */
 import {
   CELDAS_VENTANA, DISTANCIA_VENTANA, sellar, type PercepcionCpu, type VistaMundo,
 } from '../decision/percepcion.js';
@@ -9,6 +13,7 @@ import { gpuU32, PaquetePercepcion, type PendientePercepcion, type PercepcionGpu
 const ANCHO_ENTRADA = 31, ANCHO_SALIDA = 64, ANCHO_POLITICA = 212;
 const generaciones = new WeakMap<PendientePercepcion, Float64Array>();
 
+/** Sube terreno y pesos sucios y lanza percibir_personas; devuelve el pendiente CUDA. */
 export function lanzarPersonas(gpu: PercepcionGpu, vista: VistaMundo, lote: LotePercepcion, planes: readonly Plan[]): PendientePercepcion {
   const { terreno, frente } = vista, n = lote.slots.length;
   if (terreno.valores.length !== 7) throw new Error('R_TER exige exactamente 7 columnas de terreno');
@@ -55,6 +60,7 @@ export function lanzarPersonas(gpu: PercepcionGpu, vista: VistaMundo, lote: Lote
   return pendiente;
 }
 
+/** Lee la salida CUDA, valida generacion y candidatas, y sella el lote en CPU. */
 export function recibirPersonas(gpu: PercepcionGpu, pendiente: PendientePercepcion, vista: VistaMundo, lote: LotePercepcion,
   salida: PercepcionCpu): void {
   const r = gpu.recibir(pendiente, lote.tick), gen = generaciones.get(pendiente)!;

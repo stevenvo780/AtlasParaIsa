@@ -1,19 +1,30 @@
+/**
+ * Genoma y plasticidad de la política de conducta: observación local, pesos heredables
+ * y aprendizaje por el retorno real del cuerpo, con la misma aritmética FP64 que CUDA.
+ */
 import { localRandom } from './genetics.js';
 
+/** Entradas de la observación local, ya como fracción del cuerpo y del vecindario. */
 export const POLICY_INPUTS = 12;
+/** Unidades de la capa oculta. */
 export const POLICY_HIDDEN = 8;
+/** Acciones que puntúa la red, en el orden de sus doce salidas. */
 export const POLICY_ACTIONS = [
   'explore', 'eat', 'forage', 'drink', 'hunt', 'rest', 'share', 'gather',
   'farm', 'build', 'cooperate', 'tech',
 ] as const;
+/** Cuántos pesos heredables hay: capa oculta, su sesgo, capa de acción y su sesgo. */
 export const POLICY_WEIGHTS = POLICY_INPUTS * POLICY_HIDDEN + POLICY_HIDDEN
   + POLICY_HIDDEN * POLICY_ACTIONS.length + POLICY_ACTIONS.length;
 
+/** Pesos heredables de la red, cada uno en [-1, 1]. El sesgo adquirido no vive aquí. */
 export interface PolicyGenome { weights: number[]; }
 /** `baseline`, `at` y `body` sólo existen con V19/L (`conducta.aprendizajeCausal`): línea base de retorno por contexto
  * corporal, tick de la última observación y cuerpo (hambre, sed, fatiga, energía) en ese tick. Adquirido, no heredable. */
 export interface PolicyPlasticity { bias: number[]; trace: number[]; baseline?: number[]; at?: number; body?: number[]; }
+/** Contextos corporales de la línea base causal. */
 export const POLICY_CONTEXTS = ['ready', 'hungry', 'thirsty', 'tired'] as const;
+/** Uno de `POLICY_CONTEXTS`. */
 export type PolicyContext = typeof POLICY_CONTEXTS[number];
 
 /** Fractions in [0,1], measured by the caller from the body and its local
@@ -43,10 +54,12 @@ function record(value: unknown, keys: readonly string[]): value is Record<string
     && Reflect.ownKeys(value).length === keys.length
     && keys.every(key => Object.hasOwn(value, key));
 }
+/** Exige exactamente `POLICY_WEIGHTS` pesos finitos en [-1, 1]. */
 export function assertPolicyGenome(g: unknown): asserts g is PolicyGenome {
   if (!record(g, ['weights']) || !Array.isArray(g.weights)) throw new Error('Invalid policy genome');
   vector(g.weights, POLICY_WEIGHTS, -1, 1, 'policy weights');
 }
+/** Exige sesgo y traza propios y acotados; con línea base, también `at` y el cuerpo de cuatro magnitudes. */
 export function assertPolicyPlasticity(p: unknown): asserts p is PolicyPlasticity {
   const causal = p !== null && typeof p === 'object' && Object.hasOwn(p, 'baseline');
   if (!record(p, causal ? ['bias', 'trace', 'baseline', 'at', 'body'] : ['bias', 'trace']) || !Array.isArray(p.bias) || !Array.isArray(p.trace))
@@ -85,6 +98,7 @@ export function inheritPolicy(seed: number, childId: string, parentA: PolicyGeno
   });
   return { weights };
 }
+/** Sesgo y traza en cero, todavía sin línea base causal. */
 export function initialPolicyPlasticity(): PolicyPlasticity {
   return { bias: new Array<number>(12).fill(0), trace: new Array<number>(12).fill(0) };
 }
@@ -159,6 +173,7 @@ export function updatePolicyPlasticityCausal(plasticity: PolicyPlasticity, actio
   plasticity.baseline[contextIndex] = clamp(plasticity.baseline[contextIndex] + learningRate * (observed - plasticity.baseline[contextIndex]), -1, 1);
   return observed;
 }
+/** Lleva cada fracción local de [0, 1] a [-1, 1]. Un valor no finito es un error. */
 export function extractLocalObservation(input: LocalObservationInput): Float64Array {
   return Float64Array.from(OBSERVATION_KEYS, key => {
     const value = input[key];
@@ -166,6 +181,7 @@ export function extractLocalObservation(input: LocalObservationInput): Float64Ar
     return clamp(value, 0, 1) * 2 - 1;
   });
 }
+/** No linealidad de cada capa: `x / (1 + |x|)`. */
 export function softSign(x: number): number { return x / (1 + Math.abs(x)); }
 
 // Layout: W1[hidden][input] (0..95), b1 (96..103),
@@ -184,6 +200,7 @@ function evaluateRow(obs: ArrayLike<number>, oi: number, weights: ArrayLike<numb
     out[dest + a] = softSign(sum + (biases === null ? 0 : biases[bi + a]));
   }
 }
+/** Puntúa las doce acciones de un solo genoma, en FP64. */
 export function evaluatePolicySingle(obs: Float64Array | readonly number[],
   weights: Float64Array | readonly number[], plasticityBias?: readonly number[]): Float64Array {
   vector(obs, 12, -1, 1, 'observations'); vector(weights, 212, -1, 1, 'weights');
@@ -204,6 +221,7 @@ export function assertPolicyBatch(observations: Float64Array, weights: Float64Ar
   vector(weights, count * 212, -1, 1, 'weights');
   if (plasticityBiases !== null) vector(plasticityBiases, count * 12, -0.5, 0.5, 'plasticity biases');
 }
+/** Evalúa un lote en CPU, fila a fila, con la misma validación que el otro camino. */
 export function evaluatePoliciesCpu(observations: Float64Array, weights: Float64Array,
   plasticityBiases: Float64Array | null, count: number): Float64Array {
   assertPolicyBatch(observations, weights, plasticityBiases, count);
@@ -212,6 +230,7 @@ export function evaluatePoliciesCpu(observations: Float64Array, weights: Float64
     evaluateRow(observations, i * 12, weights, i * 212, plasticityBiases, i * 12, out, i * 12, hidden);
   return out;
 }
+/** Aporte `puntuación[acción] × peso`. Peso no positivo o acción desconocida valen 0. */
 export function policyActionBias(scores: Float64Array | readonly number[], action: string, weight: number): number {
   const index = actionIndex(action);
   if (weight <= 0 || index < 0) return 0;

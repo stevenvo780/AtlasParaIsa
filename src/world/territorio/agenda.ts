@@ -1,13 +1,22 @@
+/** Agenda territorial de un solo escritor: un vencimiento por par región/evento, en orden de tick,
+ * restaurable solo desde un corte de la misma época y el mismo tick. */
+
+/** Vencimiento pendiente: región, evento, tick en que vence y generación que lo identifica. */
 export interface EventoTerritorial {
   readonly region: string;
   readonly evento: string;
+  /** Tick de vencimiento, siempre posterior al tick de la agenda. */
   readonly tick: number;
+  /** Generación de esta programación: invalidar con una generación vieja no toca la nueva. */
   readonly generacion: number;
 }
 
+/** Corte durable: época, tick, última generación y vencimientos pendientes, para restaurar sin mezclar épocas. */
 export interface CorteAgendaTerritorial {
   readonly version: 1;
+  /** Época del estado durable; restaurar con otra época se rechaza. */
   readonly epoca: number;
+  /** Tick de la agenda al cortar; restaurar exige el mismo tick. */
   readonly tick: number;
   readonly ultimaGeneracion: number;
   readonly pendientes: readonly EventoTerritorial[];
@@ -27,13 +36,15 @@ const texto = (a: string, b: string): number => a < b ? -1 : Number(a > b);
 const comparar = (a: EventoTerritorial, b: EventoTerritorial): number => a.tick - b.tick || texto(a.region, b.region) || texto(a.evento, b.evento);
 
 /** Agenda de un solo escritor. Un par región/evento puede tener un solo vencimiento pendiente.
- * El índice permite retirar o sustituir una entrada sin acumular versiones obsoletas. */
+ * El índice permite retirar o sustituir una entrada sin acumular versiones obsoletas.
+ * Los pendientes se ordenan en montículo por tick, región y evento. */
 export class AgendaTerritorial {
   #tick: number;
   #ultimaGeneracion = 0;
   readonly #nodos: Nodo[] = [];
   readonly #porClave = new Map<string, Nodo>();
 
+  /** Agenda vacía cuyo tick actual es `tick` (entero ≥ 0). */
   constructor(tick = 0) {
     if (!entero(tick)) throw new RangeError('Tick inicial inválido');
     this.#tick = tick;
@@ -74,6 +85,7 @@ export class AgendaTerritorial {
     return vencidos;
   }
 
+  /** Instantánea ordenada de los pendientes. Solo es durable junto al estado de la misma época y tick. */
   corte(epoca: number): CorteAgendaTerritorial {
     if (!entero(epoca)) throw new RangeError('Época de agenda inválida');
     return { version: 1, epoca, tick: this.#tick, ultimaGeneracion: this.#ultimaGeneracion,

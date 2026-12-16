@@ -1,9 +1,7 @@
 /**
- * Parámetros configurables del mundo (T001, fase 0). Las claves y sus valores por
- * defecto fijan el comportamiento ACTUAL del simulador: introducir este módulo no
- * cambia ninguna dinámica. Los 13 workstreams paralelos importan estas claves; nadie
- * más que T001 edita este fichero. Los params viven en un WeakMap por mundo (no se
- * añaden campos a `World`, así se evita migrar snapshots guardados).
+ * Parámetros configurables del mundo. Las claves y sus valores por defecto fijan el
+ * comportamiento del simulador. Viven en un WeakMap por mundo (no se añaden campos a
+ * `World`, así se evita migrar snapshots guardados).
  *
  * Reglas 10, etapa 1 (2026-09-22): por primera vez un default CAMBIA la dinámica. Los mundos nuevos
  * nacen con `DEFAULT_PARAMS` (paquete de natalidad adoptado, `RULES_10_ADOPTED`); los mundos
@@ -16,6 +14,7 @@ import { DEMOGRAPHY_TICKS_PER_DAY, longevityAges, type LongevityLaw } from '../s
 import { splitParamList } from '../shared/param-syntax.js';
 import { INTERRUPTORES, INTERRUPTORES_APAGADOS, exigirCoherentes, type Interruptor, type InterruptoresV23 } from '../shared/interruptores.js';
 
+/** Parámetros efectivos de un mundo, agrupados por ley. */
 export interface WorldParams {
   cuerpo: {
     longevidadBaseDias: number;
@@ -56,19 +55,19 @@ export interface WorldParams {
   recursos: { capacidadBosque: number; capacidadPastizal: number; capacidadOtros: number; velocidadRegeneracion: number;
     decaimientoFertilidad: number; decaimientoComida: number; indiceFoliarResidual?: number };
   persistencia: { cadaTicks: number; ventanaEventosTicks: number; paginasSucias: boolean };
-  /** Agua superficial concentrada en cuencas: 1 = generación actual (todas las charcas/manantiales); < 1 conserva solo las de las cuencas más húmedas (T035).
+  /** Agua superficial concentrada en cuencas: 1 = generación actual (todas las charcas/manantiales); < 1 conserva solo las de las cuencas más húmedas.
    * `memoria` (2026-09-22, ley candidata SED): quien no percibe agua vuelve hacia la última celda con agua que vio
    * (o donde bebió) cuando la sed prevista AL LLEGAR —sed actual − agua que lleva + sed del camino— supera este
    * umbral, en vez de explorar al azar; el recuerdo se olvida al verlo seco. 1 = nunca (hoy: ni recuerda ni vuelve). */
   agua: { cuencas: number; memoria: number };
-  /** T102: configuración reservada; todavía no selecciona otro backend. T148: `depuracion` activa las
+  /** `depuracion` activa las
    * comprobaciones de la tabla de organismos (`soa/organismos.ts`: qué hilo escribió cada fila y el sello del frente
    * publicado). Es diagnóstico: no cambia la dinámica y no entra en el digesto canónico. `particionarPersonas` no tiene
    * efecto desde V23 (el motor de personas por particiones se retiró): se conserva porque está en el digesto canónico
    * de los mundos guardados y de los digestos dorados, con su valor (true en los mundos abiertos). */
   motor: { clonPorPaso: boolean; hilos: number; soaTerreno: boolean; particionarPersonas: boolean; percepcionV32?: boolean; gpu: number[]; orden: 'natural' | 'inverso' | 'adversarial'; depuracion: boolean };
   red: { deltas: boolean };
-  /** T100: admisión de colecciones; no son una política silenciosa de natalidad. */
+  /** Admisión de colecciones; no es una política silenciosa de natalidad. */
   limites: { teselasActivas: number; chunks: number; comunidades: number; fauna: number; aplicacion: 'historicos' | 'parametros' };
   /**
    * Leyes candidatas (noche de ciencia, 2026-09-22). `docs/ANALISIS-DINAMICAS-2026-09-21.md`
@@ -98,7 +97,7 @@ export interface WorldParams {
     /** V19/L: constante de tiempo (ticks, entero positivo) de la memoria local de resultados; inactiva con L apagada. */
     memoriaResultadoTicks: number };
   /** `social.maxComunidades`: tope de FUNDACIÓN de comunidades (`society.ts`), regla de conducta separada
-   * de la admisión `limites.comunidades` (revisión de T100, 2026-09-22). */
+   * de la admisión `limites.comunidades`. */
   social: { maxComunidades: number; disputaNecesidad: number; disputaEscasez: number; disputaRadio: number; disputaDestino: number; disputaEspera: number;
     ensenanzaRareza: number; confianzaSalida: number; distanciaAlternativa: number;
     /** Convivencia (hipótesis cohorte, 2026-09-22): vínculo mutuo que ganan por paso dos personas a
@@ -302,13 +301,17 @@ export const DEFAULT_PARAMS: WorldParams = deepFreeze(RAW_DEFAULTS);
  * aparte `readSnapshotParams` para las instantáneas sin perfil de límites.
  */
 export const HISTORICAL_PARAMS: WorldParams = deepFreeze(RAW_HISTORICAL);
+/** Las cuatro cotas de admisión, sin el modo `aplicacion`. */
 export type WorldLimits = Omit<WorldParams['limites'], 'aplicacion'>;
-/** Historical admission bounds, independent of the machine reading an old world. */
+/** Cotas de admisión históricas, independientes de la máquina que lee un mundo antiguo. */
 export const LEGACY_WORLD_LIMITS: Readonly<WorldLimits> = deepFreeze({ teselasActivas: DEFAULT_PARAMS.limites.teselasActivas,
   chunks: DEFAULT_PARAMS.limites.chunks, comunidades: DEFAULT_PARAMS.limites.comunidades, fauna: DEFAULT_PARAMS.limites.fauna });
+/** Versión de reglas desde la cual los límites de admisión viajan en la instantánea. */
 export const PARAMETER_LIMITS_RULES_VERSION = 9;
+/** Claves de admisión: teselas activas, chunks, comunidades y fauna. */
 export const WORLD_LIMIT_KEYS = ['teselasActivas', 'chunks', 'comunidades', 'fauna'] as const;
 
+/** Exige cuatro enteros seguros positivos; con `configured`, también `aplicacion`. */
 export function assertWorldLimits(value: unknown, configured = false): asserts value is WorldLimits {
   if (!value || typeof value !== 'object' || Array.isArray(value)
     || Reflect.ownKeys(value).length !== WORLD_LIMIT_KEYS.length + Number(configured)
@@ -319,16 +322,17 @@ export function assertWorldLimits(value: unknown, configured = false): asserts v
     throw new Error('Límites de admisión inválidos: se requieren cuatro enteros seguros positivos.');
 }
 
-/** A declared historical mode preserves previously inactive T102 numbers verbatim. */
+/** El modo `historicos` conserva verbatim las cotas de admisión que aún no regían. */
 export function effectiveLimits(params: WorldParams): Readonly<WorldLimits> {
   return params.limites.aplicacion === 'historicos' ? LEGACY_WORLD_LIMITS : params.limites;
 }
 
-/** Old rules are admitted under their historical bounds before migration. */
+/** Reglas anteriores a `PARAMETER_LIMITS_RULES_VERSION` entran con sus cotas históricas. */
 export function limitsOf(world: object, version?: number): Readonly<WorldLimits> {
   return version !== undefined && version < PARAMETER_LIMITS_RULES_VERSION ? LEGACY_WORLD_LIMITS : effectiveLimits(paramsOf(world));
 }
 
+/** Tope de planos en el modo abierto cuando la construcción no es modular. */
 export const OPEN_WORLD_MAX_BLUEPRINTS = 4096;
 
 /** Modo abierto V15 (`CARTA_OPEN_WORLD=1`): sin topes ficticios de estructuras, planos, lugares ni
@@ -446,6 +450,7 @@ const INTEGER_V19_KEYS: readonly string[] = ['v23.cadenciaMateria', 'conducta.me
 
 type ScalarDescriptor = { kind: 'number'; range: readonly [number, number]; integer?: boolean }
   | { kind: 'boolean' } | { kind: 'enum'; values: readonly string[] };
+/** Descriptor de una clave: escalar, o array de escalares con longitud mínima. */
 export type ParamDescriptor = ScalarDescriptor | { kind: 'array'; element: ScalarDescriptor; minLength: number; unique: boolean };
 type ParamValue = number | boolean | string | (number | boolean | string)[];
 

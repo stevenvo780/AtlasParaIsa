@@ -1,3 +1,7 @@
+/**
+ * Fauna individual: fisiología por tick, decisión local, cría y proyección sobre las teselas.
+ * La biomasa y el agua de la cría y de la presa se transfieren; no salen de un depósito invisible.
+ */
 import type { AnimalAction, AnimalDynamics, AnimalGenes, AnimalMorphology, AnimalSpecies, AnimalView } from '../shared/life.js';
 import { DEMOGRAPHY_TICKS_PER_DAY } from '../shared/demography.js';
 import type { ChronicleEvent, Tile } from '../shared/types.js';
@@ -20,9 +24,11 @@ import { faunaDe, faunaRegistrada, organismosDe } from './soa/organismos-mundo.j
 import { registrar } from './registro-invariantes.js';
 import { assertAnimalTraits } from './validation.js';
 
-// Los importadores del perfil de hardware y del soak aún usan las cifras históricas.
+/** Tope histórico de animales activos; lo siguen usando el perfil de hardware y el soak. */
 export const MAX_ACTIVE_ANIMALS = 8192;
+/** Recuerdos de celdas que conserva un animal. */
 export const MAX_ANIMAL_MEMORY = 12;
+/** Ticks que vive un recuerdo de fauna antes de caducar. */
 export const MEMORY_TTL = 480;
 const MATURITY = 600;
 /** Los fundadores materiales representan adultos de distintas edades ya presentes en la región. */
@@ -58,7 +64,9 @@ export const ACTIONS: readonly AnimalAction[] = ['roam', 'graze', 'drink', 'rest
 const LIFESPAN: Record<AnimalSpecies, number> = { hare: 18000, deer: 36000, boar: 30000, fish: 20000, wolf: 32000, fox: 26000 };
 const clamp = (n: number): number => Math.max(0, Math.min(1, n));
 interface Point { x: number; y: number; }
+/** Recuerdo de una celda: comida, agua, si ya se visitó y el tick en que se vio. */
 export interface AnimalMemory extends Point { tick: number; food: number; water: number; visited: boolean; }
+/** Individuo de fauna. `species` es el nombre guardado; la vista puede sustituirlo por la paleta histórica. */
 export interface Animal extends Omit<AnimalView, 'species'> {
   species: string;
   /** En fauna material, edad inicial más ticks de metabolismo residente. */
@@ -94,6 +102,7 @@ export interface EstadoFauna {
   heridoPor: number; heridoEn: number;
   extraido: { que: 'reserva' | 'fibra'; tick: number; por: number } | null;
 }
+/** Mundo mínimo del paso: semilla, tick, teselas, animales y la dinámica que el paso acumula. */
 export interface AnimalWorld {
   seed: number; tick: number; tiles: Tile[]; animals: Animal[]; animalCounter: number;
   animalDynamics: AnimalDynamics; reproductionEnabled?: boolean; siguienteUid?: number;
@@ -101,9 +110,10 @@ export interface AnimalWorld {
   structures?: readonly (Point & { condition: number; components: readonly string[] })[];
   weather?: 'clear' | 'rain';
 }
+/** Emite un suceso de crónica sin id ni tick; el diario se los asigna. */
 export type AnimalEmitter = (event: Omit<ChronicleEvent, 'id' | 'tick'>) => unknown;
 const key = (p: Point): string => `${p.x},${p.y}`;
-/** Clave de celda para los `Map`/`Set` del paso (sprint noche-perf 2026-09-22): un número único para
+/** Clave de celda para los `Map`/`Set` del paso: un número único para
  * cada par de enteros del dominio de coordenadas y, fuera de él, la cadena `key` de siempre. Dos
  * puntos comparten `cell` exactamente cuando comparten `key` (para números, la cadena identifica el
  * valor salvo `-0`/`+0`, igual que aquí), así que ningún conjunto ni recuento cambia: sólo deja de
@@ -119,6 +129,7 @@ const coordinate = (v: unknown): v is number => typeof v === 'number' && Number.
 const point = (v: unknown): v is Point => !!v && typeof v === 'object' && coordinate((v as Point).x) && coordinate((v as Point).y);
 const unit = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
 
+/** Hash determinista de semilla y texto. No usa `Math.random`. */
 export function hash(seed: number, text: string): number {
   return hashCerrar(hashParcial(seed >>> 0, text));
 }
@@ -127,6 +138,7 @@ export function hashParcial(n: number, text: string): number {
   for (let i = 0; i < text.length; i++) n = Math.imul(n ^ text.charCodeAt(i), 16777619);
   return n;
 }
+/** Cierra el hash parcial en el entero sin signo que usa el resto de la fauna. */
 export function hashCerrar(n: number): number {
   n = Math.imul(n ^ (n >>> 16), 0x7feb352d);
   n = Math.imul(n ^ (n >>> 15), 0x846ca68b);
@@ -158,7 +170,9 @@ function ensureMorphology(animal: Animal, seed: number): AnimalMorphology {
   }
   return animal.morphology;
 }
+/** Ciervo, jabalí o liebre: manada que se habitúa al poblado y se alarma si cazan cerca. */
 export const isHerdAnimal = (animal: Animal): boolean => animal.species === 'deer' || animal.species === 'boar' || animal.species === 'hare';
+/** Biomasa comestible según la especie visual y el tamaño morfológico. */
 export const animalBiomass = (animal: Animal): number => FOOD_PER_ANIMAL[especieVisual(animal.species)] * (0.75 + (animal.morphology?.size ?? 0.5) * 0.65);
 
 /** V23 serial physical overlay, after the fauna decision. All sensing is local
@@ -494,6 +508,7 @@ function invalidarRejillaFauna(world: AnimalWorld): void {
   const ambito = ambitosFauna.get(world);
   if (ambito) { ambito.arreglo = world.animals; ambito.indice = undefined; }
 }
+/** Abre la rejilla de fauna durante `fn` y la cierra al salir, también si `fn` falla. */
 export function conRejillaFauna<R>(world: AnimalWorld, fn: () => R): R {
   let ambito = ambitosFauna.get(world);
   if (!ambito) { ambito = { profundidad: 0, arreglo: world.animals }; ambitosFauna.set(world, ambito); }
@@ -1041,8 +1056,7 @@ function feedMaterial(animal: Animal, tile: Tile, world: AnimalWorld, state: Loc
  * moment any tile's `growth` crosses 0,04: `stepEcosystem`, `trampleTile` and `cultivateTile`
  * (`index.ts`, `ecosystem.ts`, `ecosystem-kernel.ts`) rewrite `growth` every tick, outside the fauna
  * capacity's declared scope (regla 1) and unseen from here. Maintaining the count incrementally needs
- * those sites to report their own deltas — proposed for T140 ("recuento incremental mantenido por el
- * paso ecológico"), not attempted here: a wrong number would change `digestoCanonico`. */
+ * those sites to report their own deltas. A wrong number would change `digestoCanonico`. */
 function faunaCapacity(tiles: readonly Tile[]): number {
   const fast = residentFaunaCapacity(tiles);
   if (fast !== undefined) return fast;
@@ -1109,6 +1123,7 @@ function reproduce(world: AnimalWorld, state: LocalState, active: Animal[], emit
   }
 }
 
+/** Un tick de fauna: fisiología, decisión, movimiento, comida, caza, cría y proyección a las teselas. */
 export function stepAnimals(world: AnimalWorld, emit?: AnimalEmitter): void {
   world.animals.sort(canonical);
   const state: LocalState = { tile: tileLookup(world.tiles), occupants: new Map(),
@@ -1233,6 +1248,7 @@ function alarmHerd(animals: readonly Animal[], at: Point, tick: number): void {
   }
 }
 
+/** Vista pública del animal. La reserva reproductiva sale redondeada a milésimas. */
 export function projectAnimal(animal: Animal, _tick: number): AnimalView {
   return { id: animal.id, species: especieVisual(animal.species), x: animal.x, y: animal.y, action: animal.action, reason: animal.reason,
     hunger: animal.hunger, thirst: animal.thirst, energy: animal.energy, fatigue: animal.fatigue, health: animal.health,
@@ -1242,6 +1258,7 @@ export function projectAnimal(animal: Animal, _tick: number): AnimalView {
     ...(animal.tends === undefined ? {} : { tends: animal.tends }),
     ...(animal.reproReserve === undefined ? {} : { reproReserve: Math.round(animal.reproReserve * 1000) / 1000 }) };
 }
+/** Rechaza un animal cuya edad, genes, memoria o reserva no cierran con el tick. */
 export function assertAnimal(value: unknown, tick: number, faunaV23 = false): asserts value is Animal {
   const fail = (): never => { throw new Error('Animal individual inválido.'); };
   if (!value || typeof value !== 'object') fail();
@@ -1270,6 +1287,7 @@ export function assertAnimal(value: unknown, tick: number, faunaV23 = false): as
     seen.add(key(memory));
   }
 }
+/** Rechaza una colección con ids repetidos, fuera de tesela o por encima del tope. */
 export function assertAnimals(value: unknown, tick: number, tiles?: Tile[], maxAnimals = Number.MAX_SAFE_INTEGER, faunaV23 = false): asserts value is Animal[] {
   if (!Number.isSafeInteger(maxAnimals) || maxAnimals < 1 || !Array.isArray(value) || value.length > maxAnimals) throw new Error('Colección de fauna inválida.');
   const ids = new Set<string>();

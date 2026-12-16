@@ -1,3 +1,7 @@
+/**
+ * Fotograma binario del tick: F0 abre la ranura, F6 escribe organismos y páginas, y el cierre publica sucesos y serie.
+ * Si no se publica, los cursores no avanzan y un fotograma completo vuelve a pedirse entero.
+ */
 import { serialize } from 'node:v8';
 import { isMarkedAsUntransferable } from 'node:worker_threads';
 import {
@@ -33,12 +37,14 @@ const codigoAccionPersona = new Map(ACCIONES_PERSONA_FOTOGRAMA.map((accion, codi
 /** Campos públicos que no están en las columnas ni en los sucesos de texto. */
 export type { VistaAnimalFotograma, VistaMundoFotograma, VistaPaginaFotograma, VistaPersonaFotograma } from '../../shared/fotograma.js';
 
+/** Vista lenta pedida aparte de las columnas: mundo, crónica, persona, animal o página. */
 export type SucesoVistaAdicional =
   | { tipo: 'mundo'; id: string; vista: VistaMundoFotograma | null }
   | { tipo: 'cronicaVista'; id: string; vista: readonly ChronicleEvent[] | null }
   | { tipo: 'persona'; id: string; vista: VistaPersonaFotograma | null }
   | { tipo: 'animal'; id: string; vista: VistaAnimalFotograma | null }
   | { tipo: 'pagina'; id: string; vista: VistaPaginaFotograma | null };
+/** Suceso de cinta o vista adicional que entra en el anillo o en el envío directo. */
 export type SucesoFotograma = Suceso | SucesoVistaAdicional;
 
 /** Registro interno del anillo. La cinta expande las altas agrupadas antes de aplicar los sucesos. */
@@ -66,10 +72,12 @@ export interface FuenteFotograma {
 }
 
 const fuentes = new WeakMap<EnlaceCinta, FuenteFotograma>();
+/** Ata al enlace quién produce sucesos y serie al cerrar el fotograma. */
 export function enlazarFuenteFotograma(enlace: EnlaceCinta, fuente: FuenteFotograma): void {
   fuentes.set(enlace, fuente);
 }
 
+/** Lote de sucesos transferido fuera del anillo, entre dos cursores ya reservados. */
 export interface SucesosFotogramaDirectos {
   type: 'sucesos-directos';
   secuencia: bigint;
@@ -82,6 +90,7 @@ export interface SucesosFotogramaDirectos {
 
 type EnvioSucesosDirectos = (lote: SucesosFotogramaDirectos, transferibles: ArrayBuffer[]) => void;
 const enviosDirectos = new WeakMap<SharedArrayBuffer, EnvioSucesosDirectos>();
+/** Registra el envío directo de sucesos para el control compartido del enlace. */
 export function enlazarSucesosDirectos(control: SharedArrayBuffer, enviar: EnvioSucesosDirectos): void {
   enviosDirectos.set(control, enviar);
 }

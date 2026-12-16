@@ -1,12 +1,20 @@
+/**
+ * Fila de fauna del frente: miedo, habituación, huella y velocidad junto al cuerpo y el genoma.
+ * No hay columna de especie; quien lee caza, ordeña o evita con esta columna y las fijas.
+ */
+
 import { CAMPOS_CUERPO, CUERPO_ANCHO, GENOMA_ANCHO, type FrenteEscritura } from '../motor/contratos.js';
 import type { VistaCuerpo } from '../materia/tipos.js';
 
 /** Columna que la ley de la fauna registra (`leyFauna.columnas`): lo que los demás leen de un animal para cazarlo,
  * ordeñarlo o evitarlo, además de las fijas. Sin columna de especie: la fauna V23 no la registra. */
 export const COLUMNA_FAUNA = 'fauna';
+/** Índices dentro de la columna `fauna`. */
 export const CAMPOS_FAUNA = { miedo: 0, habituacion: 1, huella: 2, velocidad: 3 } as const;
+/** Campos por animal en la columna `fauna`. */
 export const FAUNA_ANCHO = 4;
 
+/** Valores que `escribirFilaFaunaV23` vuelca en el frente siguiente. */
 export interface FilaFaunaV23 {
   slot: number; uid: number; x: number; y: number; chunk: number; objetivo: number; accion: number; tick: number;
   fertil: boolean; vista: VistaCuerpo; genoma: readonly number[];

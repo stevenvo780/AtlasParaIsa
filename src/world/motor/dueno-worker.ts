@@ -201,9 +201,10 @@ export function faseDueno(d: Dueno, tramo: number, control: Float64Array, conMat
     publicarCorte, telemetriaPercepcion));
 }
 
-// Primer segmento: F3 total existente. Después una fila por dueño con
-// cuatro subfases, y los acumulados del dispositivo para el banco.
+/** Columnas del perfil de CPU dentro de la fila de cada dueño. En el buffer, el primer segmento es el total de F3
+ * ya existente; después va una fila por dueño con cuatro subfases y los acumulados del dispositivo para el banco. */
 export const CPU_PERFIL_PERCEPCION = { percibir: 14, actuar: 15, aplicar: 16, publicar: 17, f0: 18, cierre: 19 } as const;
+/** Ancho de la fila de perfil de percepción de cada dueño. */
 export const ANCHO_PERFIL_PERCEPCION = 20;
 
 function tramoDueno(d: Dueno, tramo: number, control: Float64Array, conMateriaCargada: boolean, destinatariosGarantias?: ReadonlySet<number>,

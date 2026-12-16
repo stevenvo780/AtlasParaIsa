@@ -1,3 +1,8 @@
+/**
+ * Terreno SoA: páginas de la arena para el motor de dueños, y `TileStore` como espejo o autoridad de las teselas.
+ * La presencia va por sello, el doble frente es solo de `life`, y cada página tiene una sola autoridad escribible.
+ */
+
 import type { Biome, Feature, Species, Terrain, Tile } from '../../shared/types.js';
 import type { registrar, Violacion } from '../invariantes.js';
 import type { ChunkId, Col, Hilo, Terreno, TerrenoDueno } from '../motor/contratos.js';
@@ -17,6 +22,7 @@ type CampoTerreno = ReturnType<TerrenoDueno['escribible']>;
 interface CampoRegistrado { nombre: string; tipo: TipoTerreno; relleno: number }
 const VERSIONES_PAGINA = ['versionPagina', 'versionVisible'];
 
+/** Arena, índice de páginas y campos para que otro hilo abra el mismo terreno. */
 export interface TerrenoCompartido {
   arena: ArenaCompartida;
   topologia: Int32Array<SharedArrayBuffer>;
@@ -57,6 +63,7 @@ export class ArenaTerreno implements Terreno {
     for (const campo of compartido?.campos ?? []) this.vincularCampo(campo);
   }
 
+  /** Abre el terreno que publicó el coordinador. Esta copia no cambia la topología. */
   static conectar(descriptor: TerrenoCompartido): ArenaTerreno {
     return new ArenaTerreno(descriptor.verificar, descriptor);
   }
@@ -64,6 +71,7 @@ export class ArenaTerreno implements Terreno {
   get paginas(): number { return this.paginasMateria.slots; }
   get campos(): readonly string[] { return this.nombres; }
 
+  /** Declara un campo por celda antes de compartir. Solo el coordinador. */
   registrarCampo(nombre: string, tipo: TipoTerreno, relleno = 0): void {
     this.exigirCoordinador();
     this.vincularCampo({ nombre, tipo, relleno });
@@ -78,6 +86,7 @@ export class ArenaTerreno implements Terreno {
     this.columnas.set(nombre, columna);
   }
 
+  /** Descriptor para `conectar`: arena, topología, campos y si se comprueba el dueño al escribir. */
   compartir(): TerrenoCompartido {
     return { arena: this.paginasMateria.compartir(), topologia: this.topologia,
       campos: this.definiciones.slice(), verificar: this.verificar };
@@ -103,6 +112,7 @@ export class ArenaTerreno implements Terreno {
     return chunk;
   }
 
+  /** Baja en F0. Falla si la página aún tiene materia; la ranura liberada no reutiliza sus versiones. */
   baja(chunk: ChunkId): void {
     this.exigirCoordinador();
     const hilo = this.duenoChunk[chunk]!;
@@ -120,6 +130,7 @@ export class ArenaTerreno implements Terreno {
     this.versionIndice = (Atomics.add(this.topologia, 0, 1) + 1) | 0;
   }
 
+  /** Cambia el dueño de una página residente. Solo el coordinador. */
   asignar(chunk: ChunkId, hilo: Hilo): void {
     this.exigirCoordinador();
     this.validarHilo(hilo);
@@ -127,6 +138,7 @@ export class ArenaTerreno implements Terreno {
     Atomics.store(this.duenoChunk, chunk, hilo);
   }
 
+  /** Celda de `(x, y)`, o `-1` si la página no está indexada o la coordenada no es entera segura. */
   celda(x: number, y: number): number {
     if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) return -1;
     const chunk = this.paginaIndexada(Math.floor(x / PAGE_SIDE), Math.floor(y / PAGE_SIDE));
@@ -142,13 +154,16 @@ export class ArenaTerreno implements Terreno {
     return chunk;
   }
 
+  /** Página de la celda: el offset dentro de las 256 celdas son los 8 bits bajos. */
   chunkDe(celda: number): ChunkId { return celda >> 8; }
 
+  /** Publica la cobertura foliar de la página. `hilo` tiene que ser su dueño. */
   publicarVegetacion(chunk: ChunkId, cobertura: number, hilo: Hilo): void {
     this.comprobarDueno(chunk, hilo);
     this.vegetation[chunk] = cobertura;
   }
 
+  /** Columna completa del campo, con todas las páginas. */
   campo(nombre: string): Col { return this.columna(nombre); }
 
   private columna(nombre: string): CampoTerreno {
@@ -157,8 +172,10 @@ export class ArenaTerreno implements Terreno {
     return columna;
   }
 
+  /** Este terreno es su propio frente de lectura. */
   lectura(): Terreno { return this; }
 
+  /** Vista del dueño `hilo`: escribir y marcar solo sus páginas. */
   escritura(hilo: Hilo): TerrenoDueno {
     this.validarHilo(hilo);
     const arena = this;
@@ -218,6 +235,7 @@ export class ArenaTerreno implements Terreno {
   }
 }
 
+/** Invariante del terreno: cada página con dueño está indexada y su hilo cabe en el mundo. */
 export function registrarTerreno(alta: typeof registrar, leer: (mundo: World) => Terreno | null,
   leerHilos?: (mundo: World) => number | undefined): () => void {
   const id = 'motor.terreno';
@@ -244,7 +262,7 @@ export function registrarTerreno(alta: typeof registrar, leer: (mundo: World) =>
 }
 
 /**
- * `TileStore` (T112): el terreno en estructura de arrays, detrás de `motor.soaTerreno`. Un buffer por
+ * `TileStore`: el terreno en estructura de arrays, detrás de `motor.soaTerreno`. Un buffer por
  * campo sobre la arena de páginas (`arena.ts`), regiones de 256 × 256 como tablas de páginas
  * (`region.ts`), coordenadas implícitas en `(página, offset)` y presencia por sello (`presencia.ts`).
  * Enumerados como `Uint8` (0 = ausente); numéricos como `Float64` con `NaN` = ausente, que no choca con
@@ -463,7 +481,7 @@ export function residentFastAccess(tiles: readonly Tile[]): ResidentFastAccess |
   return owner ? residentStoreByOwner.get(owner)?.fastAccessIfResident(tiles) : undefined;
 }
 
-/** Puerta v18 para la persistencia: prueba qué teselas pudo escribir el camino paralelo/SAB sin setter JS.
+/** Puerta de persistencia: prueba qué teselas pudo escribir el camino paralelo/SAB sin setter JS.
  * `stampOfTile` devuelve la última serie paralela de la ranura SoA (256 teselas; 16 ranuras = 1 página de
  * instantánea de 4 096): 0 sin ligadura, `Infinity` si la ligó otro `TileStore`. Nunca da por limpia una
  * tesela cuyo valor puede venir de un SAB ajeno a esta puerta. */
@@ -491,6 +509,7 @@ export function residentSnapshotGate(tiles: Tile[]): ResidentSnapshotGate | unde
   return store?.snapshotGate();
 }
 
+/** Buffers del despacho paralelo: regiones, sellos de presencia y el par frente/fondo de cada campo residente. */
 export interface SharedTerrain {
   regions: readonly StaticRegion[];
   buffers: Record<string, SharedArrayBuffer>;
@@ -533,7 +552,7 @@ export class TileStore {
   private residentBusy = false;
   private residentRegionSide: 256 | 512 = 256;
   private residentEpoch = 0;
-  /** Sello v18 de escrituras en SAB que ningún setter JS vio: serie monotónica y, por ranura, la última serie
+  /** Sello de escrituras en SAB que ningún setter JS vio: serie monotónica y, por ranura, la última serie
    * que pudo escribirla. Es propio (no el buffer `dirty` compartido): el puente GPU captura `dirty` y lo pone
    * a cero ANTES de `commitParallel`, así que en la confirmación ya no distingue GPU de «nada sucio». */
   private parallelWriteSerial = 0;
@@ -686,7 +705,7 @@ export class TileStore {
   }
   clearDirty(): void { this.dirty.fill(0); }
 
-  /** T115: los objetos conservan identidad y claves, pero sus campos residentes tienen una sola
+  /** Los objetos conservan identidad y claves, pero sus campos residentes tienen una sola
    * autoridad sobre SAB. El worker escribe exclusivamente el fondo; no publica valores a los Tile. */
   prepareParallel(tiles: Tile[], regionSide: 256 | 512 = 256): SharedTerrain {
     if (regionSide !== 256 && regionSide !== 512) throw new RangeError('Geometría de región debe ser 256 o 512.');
@@ -722,7 +741,7 @@ export class TileStore {
           this.refreshModifiedBinding(binding);
         }
         this.residentModified.clear();
-        // V17: lo ya ligado aquí con sus coordenadas conserva celda, ranura y accesores; sólo se ubican,
+        // Lo ya ligado aquí con sus coordenadas conserva celda, ranura y accesores; sólo se ubican,
         // validan y ligan las teselas nuevas. El certificado de coordenadas evita releer x/y de las 278 k.
         const pass = ++residentPasses, sameCoordinates = token!.coordinates === this.residentTopology!.coordinates;
         const nextBindings = new Array<ResidentBinding>(tiles.length);
@@ -833,9 +852,11 @@ export class TileStore {
     return { regions: this.residentRegions, buffers, version: this.version, residentEpoch: this.residentEpoch };
   }
 
+  /** Certificado de la foto residente si `tiles` sigue siendo el array ligado a este almacén. */
   parallelTopologyCertificate(tiles: Tile[]): { tiles: Tile[]; revision: object } | undefined {
     return this.residentTiles === tiles ? { tiles, revision: this.residentRevision } : undefined;
   }
+  /** Coordenadas de las páginas con escrituras desde el último `clearDirty`. */
   dirtyPageCoordinates(): { pageX: number; pageY: number }[] {
     return this.dirtyPages().map(slot => ({ pageX: this.pageX[slot]!, pageY: this.pageY[slot]! }));
   }
@@ -868,10 +889,12 @@ export class TileStore {
       stampOfTile: tile => this.snapshotStampOfTile(tile) };
   }
 
+  /** Marca el despacho paralelo en curso: objeto y SoA no pueden escribir a la vez. */
   beginParallel(): void {
     if (this.residentBusy || this.taken) throw new Error(TWO_WRITERS);
     this.residentBusy = true;
   }
+  /** Suelta el despacho fallido y borra las altas de madera de ese fondo para no bloquear el reintento. */
   abortParallel(): void {
     // Camino excepcional: ninguna alta del fondo fallido puede impedir encolar la del reintento.
     this.residentWoodAdded.fill(0); this.residentWoodAddedQueue[0] = 0; this.residentWoodAddedQueue[1] = 0;
@@ -899,7 +922,7 @@ export class TileStore {
         seen.add(page); addedPages.push(page);
       }
     }
-    // v18: el fondo que los workers/GPU escribieron pasa al frente sin que ningún setter lo viera. El
+    // El fondo que los workers/GPU escribieron pasa al frente sin que ningún setter lo viera. El
     // buffer `dirty` compartido no sirve aquí como prueba por página (la GPU lo limpia antes de este
     // punto), así que se sellan TODAS las ranuras en uso: superconjunto fail-closed de las tocadas.
     this.refresh();
@@ -1221,7 +1244,7 @@ export class TileStore {
 
   /**
    * `livingNeighbors` de cada tesela de la última carga, en su orden, en una sola pasada con los arrays
-   * en variables locales: es la única lectura entre celdas de la ley y la que T115 repartirá por regiones.
+   * en variables locales: es la única lectura entre celdas de la ley.
    */
   livingNeighborCounts(threshold: number): Uint8Array {
     if (this.counts.length < this.loaded) this.counts = new Uint8Array(Math.max(this.loaded, Math.ceil(this.counts.length * 1.25)));

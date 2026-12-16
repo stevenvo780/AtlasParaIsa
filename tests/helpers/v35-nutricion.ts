@@ -1,3 +1,4 @@
+/** Nutrición del cuerpo (V35 P4–P5): la ración conserva los julios, el fósforo cierra el tejido y la cría elige nutriente o calorías según el hambre y lo que tiene al alcance. */
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { escalon } from '../../src/shared/interruptores.js';

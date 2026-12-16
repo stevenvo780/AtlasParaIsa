@@ -29,8 +29,6 @@ export function azarSembrado(semilla: number): () => number {
   };
 }
 
-// ── Memoria paginada de prueba (M1) ──────────────────────────────────────────────────────────────────────
-
 type SAB = SharedArrayBuffer & { grow(bytes: number): void };
 const SAB = SharedArrayBuffer as unknown as new(bytes: number, opciones: { maxByteLength: number }) => SAB;
 type Columna = { memoria: SAB; ancho: number; fill: number };
@@ -113,8 +111,6 @@ export function arenaDe(m: MemoriaArena, hilo: number, quimica: Pick<ServicioQui
   });
 }
 
-// ── Un mundo de materia real para una prueba ─────────────────────────────────────────────────────────────
-
 export type Base = ReturnType<typeof registrarSustanciasBase>;
 export type Contenido = Partial<Record<keyof Base, number>>;
 
@@ -170,8 +166,6 @@ export function materiaReal(opciones: { capacidad?: number; chunks?: number; hil
     cerrar: () => quimica.cerrar(),
   };
 }
-
-// ── Piscina de prueba (M1) ───────────────────────────────────────────────────────────────────────────────
 
 /** N workers que abren la arena real sobre los mismos SAB, cada uno como el hilo dueño de su índice, y corren `manejador`
  * de paso-worker. Cada uno tiene su química inmediata cargada del registro de `quimica` (`cargarSustancias`): los mismos

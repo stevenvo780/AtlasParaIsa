@@ -1,10 +1,12 @@
+/**
+ * V22: un hilo y semilla fija reproducen el mundo, y se diagnostican los costes de invención y censo en una escena grande.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { createWorld, stepWorld } from '../src/world/index.js';
 import { digestoCanonico } from '../src/world/digesto.js';
 import { parseParams, setParams } from '../src/world/params.js';
-import { ResidentTopologyOwner } from '../src/world/soa/topologia.js';
 import { worldStatistics } from '../src/world/statistics.js';
 import { constructionSite, depositMaterials, storedMaterialsNear, repairOpportunity } from '../src/world/inventions.js';
 

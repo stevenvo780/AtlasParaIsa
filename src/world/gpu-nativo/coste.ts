@@ -1,15 +1,9 @@
-// Controlador adaptativo de coste (diseno 5.7): activa la ruta GPU
-// con EMA de CPU >= 2,0 ms y lote minimo (32 filas), desactiva por debajo de
-// 1,0 ms (histeresis), sondea cada 64 despachos y cede a CPU solo si el
-// p99 de espera supera 5 ms (contencion real) o si el dispositivo devuelve error.
-// Tras ceder, programa sonda automatica espaciada por despachos CPU
-// con backoff 64,128,256... sin depender de reprobar() manual.
-// Cada despacho CPU se cuenta UNA sola vez y por UNA sola via:
-// observarCpu() (no existe otro metodo que incremente ese contador);
-// usarGpu() solo decide y nunca cuenta. Al vencer el backoff (64, 128,
-// 256 despachos, nunca 32) se admite una unica sonda en vuelo, y el
-// resultado de una sonda que nunca se lanzo se ignora.
+/**
+ * Controlador adaptativo de coste: histéresis de la EMA de CPU, lote mínimo
+ * y cesión a CPU por p99 de espera, pared o error, con sonda y backoff.
+ */
 
+/** Umbrales de histéresis, lote mínimo, periodo de sondeo, alfa de la EMA y escalera de backoff. */
 export interface OpcionesCoste {
   umbralActivacionMs?: number;
   umbralDesactivacionMs?: number;
@@ -36,6 +30,14 @@ function p99(muestras: readonly number[]): number {
   return ordenadas[Math.min(ordenadas.length - 1, Math.ceil(0.99 * ordenadas.length) - 1)]!;
 }
 
+/**
+ * Activa la GPU si la EMA de CPU es ≥ 2,0 ms y el lote tiene ≥ 32 filas;
+ * la apaga por debajo de 1,0 ms. Cada 64 despachos cede si el p99 de espera
+ * supera 5 ms, si la pared media supera la EMA o si el dispositivo falla.
+ * Tras ceder, sonda con backoff 64, 128, 256 (nunca 32), una en vuelo, sin
+ * reprobar() manual. Solo observarCpu() cuenta; usarGpu() decide. Una sonda
+ * que no llegó a lanzarse no aporta resultado.
+ */
 export class CosteGpu {
   readonly #op: Required<OpcionesCoste>;
   #emaCpuMs: number | null = null;
@@ -93,6 +95,7 @@ export class CosteGpu {
     return this.#emaCpuMs >= (this.#activo ? this.#op.umbralDesactivacionMs : this.#op.umbralActivacionMs);
   }
 
+  /** Concede la GPU sin contar el despacho. En sonda admite una sola en vuelo y exige el lote mínimo. */
   usarGpu(lote: number): boolean {
     if (this.#sondeando) {
       if (this.#sondaEnVuelo) return false;
@@ -112,6 +115,7 @@ export class CosteGpu {
     return lote >= this.#op.loteMinimo;
   }
 
+  /** Registra la espera. Fuera de sonda, al cumplir el periodo cede si el p99 pasa el umbral. */
   observarEsperaGpu(msEspera: number): void {
     if (!Number.isFinite(msEspera)) return;
     if (this.#sondeando) {
@@ -127,6 +131,7 @@ export class CosteGpu {
     const valor = p99(this.#esperas); this.#esperas = [];
     if (valor > this.#op.umbralP99Ms) this.#ceder(`p99 de espera ${valor.toFixed(3)} ms > ${this.#op.umbralP99Ms} ms`, false);
   }
+  /** Mismo contrato que observarEsperaGpu. */
   observarGpu(msEspera: number): void { this.observarEsperaGpu(msEspera); }
 
   #paredes: number[] = [];
@@ -158,7 +163,9 @@ export class CosteGpu {
     }
   }
 
+  /** Cede a CPU por error del dispositivo. Si la sonda estaba en vuelo, sube el backoff. */
   observarErrorGpu(mensaje: string): void { this.#ceder(`error del dispositivo: ${mensaje}`, this.#sondeando && this.#sondaEnVuelo); }
+  /** Mismo contrato que observarErrorGpu. */
   registrarFallo(mensaje: string): void { this.observarErrorGpu(mensaje); }
 
   #ceder(motivo: string, eraSonda: boolean): void {
@@ -168,6 +175,7 @@ export class CosteGpu {
     if (eraSonda) this.#indiceBackoff = Math.min(this.#indiceBackoff + 1, this.#op.backoffDespachos.length - 1);
   }
 
+  /** Limpia la cesión y el backoff. La sonda automática no depende de esta llamada. */
   reprobar(): void {
     this.#cedido = false; this.#motivoCesion = null; this.#despachos = 0; this.#esperas = [];
     this.#despachosDesdeCesion = 0; this.#indiceBackoff = 0; this.#sondeando = false; this.#sondaEnVuelo = false;

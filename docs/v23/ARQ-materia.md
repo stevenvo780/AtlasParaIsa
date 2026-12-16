@@ -2,6 +2,12 @@
 
 Base: `v24-base` (`849a895`); todas las rutas son relativas a ese árbol.
 
+**Nota V36 (2026-12-16).** Las fórmulas y las enmiendas de abajo se conservan. La capa está en `src/world/materia/`: `tipos.ts`, `arena.ts`, `libro.ts`, `checkpoint.ts`, `quimica.ts`, `servicio.ts`, `paso.ts`, `fluir.ts`, `paso-worker.ts`, `romper.ts`, `copiar.ts`, `mundo.ts`, `vistas.ts`, `cuerpo.ts`, `proceso.ts`, `piezas.ts`, `ley-mundo.ts`. No hay `materia/leyes.ts` ni `world/caza.ts`: la caza es `src/world/actuar/caza.ts` y la fauna sobre átomos es `src/world/ley-fauna.ts` (interruptor `v23.fauna`). Siguen en el árbol `chemistry.ts` (lo importan `actuar/`, `society.ts`, `technology.ts` y `inventions.ts`), `ecology-kernel.ts` (lo usa `ecosystem-kernel.ts`) y `ecologia-constantes.ts` (lo importan el paso escalar, `ley-mundo.ts` y `materia/mundo.ts`).
+
+Empedrado parcial: `calidadEmpedrado` (`piezas.ts`) devuelve la fracción de piedra de obra en la celda, en [0, 1]; `alivioCamino` (`actuar/mover.ts`) la suma al tráfico y el alivio no pasa de 0,55. Despensas de obra (`DepositoObra` en `piezas.ts`): `agua` entra por `Parte.Agua` en `volumen`; `comida` entra en `volumenSeco`, solo especies comestibles, sin forma y sin la fibra de madera (`masaComestibleObra`). Trueque comida↔madera, piedra o útil: ley `trueque` en `actuar/trueque.ts` (interruptor `v23.intentos`; entre dueños, `OfrecerTrueque` y `LiquidarTrueque`) y `actuar/recursos.ts` en el mismo dueño. El alimento portable pide forma 0 y al menos un 15 % de masa digerible; el material de trueque va sin agua y sin especies digeribles distintas de la madera. `habilitado` exige además `v23.cuerpos`, (`v23.tecnica` o `v23.obra`) y cooperación encendida.
+
+`CARTA_GPU_DISPOSITIVO` no lo lee la química. Lo lee `indiceGpuConfigurado` (`gpu-nativo/dispositivo.ts`) cuando `ligarPercepcionV32` crea sesión (más de un hilo y `params.motor.percepcionV32`). `pasoLote` en tarjeta sigue en `src/world/gpu/materia-gpu.ts` y `scripts/gpu/materia.cu`, por el canal `/dev/shm` de `gpu/canal.ts`, cuyo índice es el argumento `--device`.
+
 **Origen de las piezas.** La estructura viene de **materia-gpt**: capas estructura → forma → inventario → confirmación, y durabilidad desde el principio.
 
 - La sustituye en la representación química la de **materia-fable**, corregida con la distinción entre molécula y unidad. Es la única con un prototipo que funcionó.
@@ -61,7 +67,7 @@ Crecer = `sab.grow()` en barrera. Los arrays siguen su longitud, así que ningú
 - Roca: latente. `materiaInicial(seed, x, y)` la materializa al extraerla y lo anota como frontera.
 - Aire: 1 lote por página de 16×16.
 - Cuerpo: Tejido, Reserva y Digestivo, más Embrión si hay gestación.
-- Objetos, cadáveres y piezas de obra: lotes con `Forma`, en una lista CSR por página.
+- Objetos, cadáveres y piezas de obra: lotes con `Forma`, en una lista CSR por página. En V36 la despensa de una obra (`materia/piezas.ts`) parte el hueco: agua en `volumen` y comida comestible en `volumenSeco`.
 
 **Unidades:** 1 cuanto = 1 mmol de unidades de fórmula, y energía en J. `T = calor/(0,025·átomos)`, que es Dulong–Petit: 25 J/(mol·K) por átomo.
 
@@ -206,7 +212,7 @@ La tasa depende de cant/V, así que dividir un lote en dos mitades con grupos en
   - Q = ΔH de la oxidación completa (Hess, exacta).
 - **Propiedades del lote:** la mezcla es por percolación (la fase rígida endurece si supera 0,3 del volumen). El sellado es continuidad de la forma × (1 − fracción permeable). Aislamiento = 1 − conductancia de las fases.
 
-### 3.2 Las tres leyes de uso (`leyes.ts`)
+### 3.2 Las tres leyes de uso (`romper.ts`, `fluir.ts`, `copiar.ts`; no hay `leyes.ts`)
 
 - **Romper** (A contra B, trabajo W):
   - P = W·(1+filo_A)·(1+tenacidad_A·largo_A/ancho_A); r = dureza_A/dureza_B.
@@ -341,7 +347,7 @@ Sustituye la ejecución de una sola llamada de `finishProject` (`technology.ts:7
 - La búsqueda de programas: `proposeTechnologyProgram` :475, `advanceProject` :788 y `locallyUsefulDiscovery` :674.
 - El reparto por mayores restos (`technology.ts:127`, generalizado a átomos), el archivo y los diarios.
 - Los poliominós y la búsqueda de planos (`inventions.ts:111-153`, `:723-819`).
-- `exertBody` y `restBody`; `genetics.ts`, con un locus más; regiones y páginas (`soa/region.ts`); los caminos (el empedrado pasa a ser piezas de piedra).
+- `exertBody` y `restBody`; `genetics.ts`, con un locus más; regiones y páginas (`soa/region.ts`); los caminos (el empedrado pasa a ser piezas de piedra). En V36 es parcial: `calidadEmpedrado` y `desgastarEmpedrado` en `materia/piezas.ts`, y el tráfico sigue contando en `actuar/mover.ts`.
 
 ## 5) Migración por etapas
 
@@ -449,7 +455,7 @@ El coste es lineal en lotes activos más pares nuevos. A la escala de hoy, CPU b
 | R Reguladores de servidor | `server/governor.ts` (borrar), `server/app.ts:437-470,892`, `server/hardware-limits.ts` | — | baja | arranque y 1 h de humo |
 | B Cuerpos | `world/materia/cuerpo.ts`, `body.ts`, `demography.ts` | W | extrema | causas de muerte frente al control |
 | N Natalidad | `world/natalidad.ts`, borrar `natalidad-local.ts`, `params.ts` (poblacion), zona `reproduce` de `actuar/` | B (contrato, con un esbozo escalar mientras) | alta | N1 |
-| F Fauna y caza | `animals.ts`, `world/caza.ts`, zonas de caza y cuidado de `actuar/` | B, L | alta | F1, H1, I10 |
+| F Fauna y caza | `animals.ts`, `ley-fauna.ts`, `actuar/caza.ts` (no hay `world/caza.ts`) | B, L | alta | F1, H1, I10 |
 | T Tecnología y obra | `technology*.ts`, `shared/technology.ts`, `tecnologia-complejidad.ts`, `inventions.ts`, `shared/life.ts`, `world/materia/proceso.ts`; borra `chemistry.ts` (ambos), `material-affordances.ts` y `technology-water.ts` | B, L, P | extrema | Q1; puerta E5 |
 | E Escucha | `genetics.ts`, `whispers.ts` | cierre del equipo de mensajes | baja | W1 |
 | V Pantalla | `client/{landscape,terrain-field,structure-art,telemetry-hud,inspector-view,road-geology-art}.ts` y el panel Materia, `world/proyeccion.ts`, `shared/types.ts` | C0; W (datos); cierre de la UI v24 | media | extremo a extremo; FPS |

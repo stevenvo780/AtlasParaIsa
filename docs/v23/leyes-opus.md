@@ -2,6 +2,10 @@
 
 Base leída: `AtlasParaIsa-anexo/worktrees/v24-base` (849a895). Todas las rutas son relativas a ese árbol.
 
+**Nota V36 (2026-12-16).** Las leyes y los experimentos de abajo se conservan. Los números de línea de `v24-base` se quedan. El registro vivo es `src/world/motor/leyes.ts`: `leyMundo`, `leyCuerpos`, `leyFauna` (interruptor `fauna`, `src/world/ley-fauna.ts`), `leyCohesion` (`cohesion`, `src/world/cohesion.ts`), `leyActuar`, `leyInteracciones`, `leyTecnica`, `leyObra` (`src/world/materia/piezas.ts`), `leyNatalidad` (`src/world/natalidad.ts`), `leyComunidades` (`src/world/comunidades.ts`) y `leyTrueque` (`src/world/actuar/trueque.ts`). No hay `src/world/balance.ts` ni `src/world/caza.ts`: `balanceEscalar` y `balanceAtomos` están en `natalidad.ts`; la caza de la ley de átomos está en `ley-fauna.ts` y la heredada en `src/world/actuar/caza.ts`. `natalidad-local.ts` sigue, igual que `animals.ts` (`MAX_ACTIVE_ANIMALS`, `isHerdAnimal`, `SPECIES`; `MAX_ANIMALS_PER_TILE` ya no está) y `society.ts` (`updateCommunities`, `social.maxComunidades`) para cuando el interruptor está apagado. `src/server/governor.ts` no está.
+
+El trueque comida↔material está en `PARES` de `actuar/trueque.ts` (`food` con `wood`, `stone` y `tool`; `ALCANCE_TRUEQUE` = 2,5) y exige `v23.cuerpos`, técnica u obra, y `cooperationEnabled`. El empedrado es parcial: `calidadEmpedrado` y `desgastarEmpedrado` en `materia/piezas.ts`; el paso lo gasta `actuar/mover.ts`. La despensa de una obra parte el hueco: agua en `volumen` y comida comestible en `volumenSeco` (`piezas.ts`). El dosel no es una ley del registro: la captura de luz está en `materia/mundo.ts` y la vista por capas en `materia/ley-mundo.ts`. La percepción nativa elige tarjeta con `CARTA_GPU_DISPOSITIVO` (`indiceGpuConfigurado` en `src/world/gpu-nativo/dispositivo.ts`): vacío es 0; un valor que no es un entero de 0 a 63 degrada a CPU. `GENE_COUNT` es 8 y `ESCUCHA_LOCUS` es 7 en `genetics.ts`. `bonds` sigue siendo `Record<string, number>` (lo explica `comunidades.ts`). `MAX_FORMULAS` es 512 en `chemistry.ts`. `RULES_VERSION` es 14 y `TICKS_PER_DAY` es 2400 en `src/world/mundo/tipos.ts`.
+
 ## 1) Idea central
 
 1. Ningún número decide cuántos nacen, cuántos caben o cuántos se juntan: lo decide **lo que un cuerpo puede pagar** en masa y energía conservadas, y **lo que el suelo produce**.
@@ -15,7 +19,7 @@ Base leída: `AtlasParaIsa-anexo/worktrees/v24-base` (849a895). Todas las rutas 
 Dependo de la pieza «átomos» solo a través de este adaptador. Las etapas 1 a 4 lo implementan sobre los escalares de hoy (`inventory`, `energy`, `hunger`); cuando lleguen los átomos, solo se cambia la implementación.
 
 ```ts
-// src/world/balance.ts (nuevo; único punto de contacto con la pieza «átomos»)
+// src/world/balance.ts (nuevo en la propuesta; en V36 el balance está en natalidad.ts, no hay balance.ts)
 export interface Balance {
   masa(c: CuerpoRef): number;            // kg de cuerpo (estructura + reserva)
   reserva(c: CuerpoRef): number;         // kg movilizables sin dañar estructura
@@ -196,7 +200,7 @@ Cuatro leyes que valen para todo cuerpo, sea persona o animal:
 
 **Se borra:**
 - `natalidad-local.ts` entero (224 líneas). `effectiveCommunityCap` (:119-122) cae con las comunidades.
-- `index.ts:2293-2413` (`reproduce` y `fertile`) se reescribe en `src/world/natalidad.ts`, de unas 150 líneas.
+- `index.ts:2293-2413` (`reproduce` y `fertile`) se reescribe en `src/world/natalidad.ts`, de unas 150 líneas. En V36 `natalidad.ts` existe y convive con `natalidad-local.ts` y con `src/world/demografia/nacer.ts` (el cupo heredado).
 - `params.ts:43-51,228-230,377-384`: `nacimientosPorComprobacion`, `intervaloComprobacionTicks`, `natalidadVecindad`, `radioVecindadNatalidad`, `radioLugar`, `exigeComunidad`, `comprobacionContinua`. Se conservan `radioPareja` (1,5) y `cortejo`/`radioCortejo`.
 - `demography.ts:91-93`: los umbrales de hambre, energía y fatiga para ser elegible pasan a ser de reserva. Se conservan salud y edad.
 - `society.ts`:
@@ -226,7 +230,7 @@ Cuatro leyes que valen para todo cuerpo, sea persona o animal:
   - `:1929-1941` (`huntWorkDuration`, con 7 constantes);
   - `:1945-2004` (`canTend` con 0,45/0,35/480/120/2, `tendingAnimal`, `organicLot` con su fusión forzada y `tendNearbyAnimal` con 6 trabajos y fórmulas de rendimiento);
   - el bloque `quimica.emergente` de `:2063-2069`.
-  - Todo lo que queda de caza se reescribe en `src/world/caza.ts`, de unas 180 líneas: búsqueda de presa, persecución, daño y extracción.
+  - Todo lo que queda de caza se reescribe en `src/world/caza.ts`, de unas 180 líneas: búsqueda de presa, persecución, daño y extracción. En V36 ese fichero no está: la ley es `src/world/ley-fauna.ts` y el paso heredado es `src/world/actuar/caza.ts`.
 - `chemistry.ts:41-47,174-186,492,532-540,878,953`.
 - `technology.ts:97`: se quedan `maxHistory` y `maxMassPerInput` → carga.
 - `technology.ts:536,647-654,849,911` (`maxItems`), `technology-catalogue.ts:85`, `technology-memory.ts:111-117`.

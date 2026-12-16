@@ -1,3 +1,7 @@
+/**
+ * Barril de la capa GPU nativa: addon CUDA, dispositivo, staging pinned,
+ * residencia en VRAM, coste de activacion y autoprueba.
+ */
 export {
   cargarAddon, disponible, errorCargaAddon, esError, listarDispositivos,
   reiniciarCacheAddon, alineacionSab,

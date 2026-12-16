@@ -1,3 +1,4 @@
+/** Recuperación de la cinta: n=1 reconstruye el fotograma anterior, un apéndice incompleto se reintenta y un CRC malo se aísla sin perder los bloques vecinos. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, statSync, truncateSync, writeSync } from 'node:fs';

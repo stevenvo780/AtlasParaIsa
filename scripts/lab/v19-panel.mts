@@ -10,7 +10,7 @@ import { hostOpenWorldParams } from '../../src/server/hardware-limits.js';
 import { createWorld, stepWorld, TICKS_PER_DAY, closePolicyGpuBatchers, bindWorldContext, worldContext, type World } from '../../src/world/index.js';
 import { ResidentTopologyOwner } from '../../src/world/soa/topologia.js';
 import { closeEcosystemWorkers } from '../../src/world/ecosystem.js';
-import { DEFAULT_PARAMS, parseParams, paramsOf, setParams } from '../../src/world/params.js';
+import { DEFAULT_PARAMS, parseParams, setParams } from '../../src/world/params.js';
 import { digestoCanonico } from '../../src/world/digesto.js';
 
 function flag(k: string): string | undefined { const i = process.argv.indexOf(k); return i < 0 ? undefined : process.argv[i + 1]; }
@@ -41,7 +41,6 @@ function metrics(w: World, sampled: World[], birthBySpecies: Record<string, numb
   const div = (x: World) => x.communities.map(c => Number((c as any).diversity?.effectiveProcesses ?? (c as any).diversity ?? 0)).filter(Number.isFinite);
   const diversity = (worlds: World[]) => mean(worlds.flatMap(div));
   const opens = w.communities.map(c=>c.culture.openness), shares=w.communities.map(c=>c.culture.sharing), stews=w.communities.map(c=>c.culture.stewardship);
-  const conflictEvents = w.events.filter(e=>e.kind==='conflict');
   const close = (xs:number[]) => xs.length ? Math.sqrt(mean(xs.map(x=>(x-mean(xs))**2))) : 0;
   const installations = w.structures.flatMap(s=>s.installed ?? []);
   return {

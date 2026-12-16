@@ -1,3 +1,6 @@
+/**
+ * V33: el cliente compone solo el tick y la época vigentes, pide la ventana real de la cinta y no mezcla fotogramas.
+ */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';

@@ -1,3 +1,4 @@
+/** Azar reproducible (LCG) y casos de propiedad: cada caso repite la misma semilla, y si falla el error la conserva para reconstruir la entrada. */
 import { test } from 'node:test';
 
 export class AzarPropiedades {

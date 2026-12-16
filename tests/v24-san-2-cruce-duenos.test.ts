@@ -1,6 +1,8 @@
-// V24 Ola 2: cruce real entre dueños, sin muro invisible. Con 2 y 4 dueños, una persona junto a la frontera cruza al
-// dueño vecino (por orden y por decisión propia), vuelve, conserva cuerpo y carga, no se duplica ni se pierde, y el libro
-// de materia cuadra exacto antes y después de guardar y recargar.
+/**
+ * V24 Ola 2: cruce real entre dueños, sin muro invisible. Con 2 y 4 dueños, una persona junto a la frontera cruza al
+ * dueño vecino (por orden y por decisión propia), vuelve, conserva cuerpo y carga, no se duplica ni se pierde, y el libro
+ * de materia cuadra exacto antes y después de guardar y recargar.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Store } from '../src/server/store.js';

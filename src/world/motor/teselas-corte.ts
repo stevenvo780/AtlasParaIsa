@@ -1,8 +1,13 @@
+/**
+ * Transporte directo de teselas del corte en filas WPG3. Exige objetos planos, sin alias con el archivo
+ * ni con el resto del sobre; al recibir, deja las filas listas para el escritor.
+ */
 import { types } from 'node:util';
 import type { Tile } from '../../shared/types.js';
 import { ANCHO_TESELA, SNAPSHOT_TILE_FIELDS, encodeSnapshotTileRows, materializarTuplaTesela, rocaValida } from '../teselas-snapshot.js';
 import type { ParteMundo } from './reunir.js';
 
+/** Tramo WPG3: cuerpo UTF-8 y, si hace falta, la máscara de ausencias propias por fila. */
 export interface BloqueTeselasCorte {
   readonly filas: number;
   readonly cuerpo: Uint8Array;
@@ -10,11 +15,13 @@ export interface BloqueTeselasCorte {
   readonly ausenciasPropias?: readonly number[];
 }
 
+/** Texto de filas ya comprobadas y el índice donde empiezan en el array materializado. */
 export interface TramoTeselasVerificadas {
   readonly desde: number;
   readonly filas: readonly string[];
 }
 
+/** Tramos comprobados de un array de teselas y las teselas que se marquen después, por identidad del array. */
 export interface TeselasCorteVerificadas {
   readonly tramos: readonly TramoTeselasVerificadas[];
   readonly modificadas: ReadonlySet<Tile>;
@@ -28,14 +35,17 @@ const indices = new Map<string, number>(SNAPSHOT_TILE_FIELDS.map((campo, i) => [
 const utf8 = new TextEncoder();
 const utf8Estricto = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
+/** Liga la verificación a este array. El escritor la reconoce por identidad, no por una copia. */
 export function vincularTeselasVerificadas(tiles: readonly Tile[], datos: TeselasCorteVerificadas): void {
   verificadas.set(tiles, datos);
 }
 
+/** Lee la verificación ligada sin retirarla. */
 export function teselasVerificadasDe(tiles: readonly Tile[]): TeselasCorteVerificadas | undefined {
   return verificadas.get(tiles);
 }
 
+/** Retira la verificación ligada. Quien la pide se queda con la única copia. */
 export function tomarTeselasVerificadas(tiles: readonly Tile[]): TeselasCorteVerificadas | undefined {
   const datos = verificadas.get(tiles);
   verificadas.delete(tiles);

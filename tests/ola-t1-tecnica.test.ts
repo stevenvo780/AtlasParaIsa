@@ -1,3 +1,4 @@
+/** Técnica: ida y vuelta de receta y enseñanza, olvido con τ, vector funcional del lote y el mismo criterio de novedad que isGenuineFunctionalNovelty. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { codigoForma, formaDeCodigo } from '../src/shared/materia.js';

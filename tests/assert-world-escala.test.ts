@@ -1,3 +1,7 @@
+/**
+ * `assertWorld` es una comprobación, no una ley: no mueve el digesto, crece lineal con la
+ * población y sigue rechazando vínculos huérfanos, ids repetidos y autores inexistentes.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertWorld, createWorld, type World } from '../src/world/index.js';

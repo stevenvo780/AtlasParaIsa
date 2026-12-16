@@ -1,3 +1,4 @@
+/** Render del paisaje: luz continua, acentos acotados, escape de recetas, caché LRU y recuperación de WebGL; el modo observador limita la densidad y los fotogramas. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from '@playwright/test';
@@ -6,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { BoundedCache, classifyRenderer } from '../src/client/gpu-terrain.js';
 import { animalPose, daylightAt, newEventAccents, VISUAL_BUDGET } from '../src/client/visual-state.js';
 import type { WorldView } from '../src/shared/types.js';
-import type { TechnologyRecipe, TechnologyView } from '../src/shared/technology.js';
+import type { TechnologyRecipe } from '../src/shared/technology.js';
 import { recipeCard } from '../src/client/technology-art.js';
 
 test('visual time presents received daylight continuously and never makes an idle animal walk', () => {
@@ -297,7 +298,8 @@ test('render browser: modo observador limita dpr a 1×, throttlea a 30 fps y res
     const completo = await page.evaluate(async () => {
       const path = '/src/client/landscape.ts'; const { Landscape } = await import(/* @vite-ignore */ path);
       const canvas = document.querySelector('canvas')!;
-      const renderer = new Landscape(canvas, () => {}, undefined, undefined, { allowSoftwareWebGL: true });
+      const _renderer = new Landscape(canvas, () => {}, undefined, undefined, { allowSoftwareWebGL: true });
+      void _renderer;
       return { canvasW: canvas.width, cssW: canvas.clientWidth, dpr: window.devicePixelRatio };
     });
     assert.deepEqual(errors, []);

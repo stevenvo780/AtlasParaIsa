@@ -1,3 +1,6 @@
+/** Extrae un intervalo confirmado de cinta (nivel 0, una época) a un directorio sellado con `demo.json`.
+ * Uso: `node --import tsx scripts/lab/exportar-demo.mts <cinta> <tick-inicial> <tick-final> <dir-nuevo>`.
+ */
 import { closeSync, mkdirSync, openSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';

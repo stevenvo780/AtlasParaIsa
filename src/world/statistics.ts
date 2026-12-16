@@ -1,3 +1,7 @@
+/**
+ * Proyección de estadísticas del mundo: censo, Gini por región, comida, agua potable y técnica.
+ * Las métricas caras se reutilizan con cadencia; el mar no cuenta como fuente potable.
+ */
 import { especieVisual } from './animals.js';
 import type { ActividadPoblacion, PerfilActividad, Tile, WorldStats, WorldSample } from '../shared/types.js';
 import type { Person, World } from './index.js';
@@ -10,19 +14,18 @@ import type { TecnicaPersona } from '../shared/technology.js';
 import type { TecnicaMundoVisible } from '../shared/vistas-v23.js';
 import { contarFaunaChunk, worldContext } from './spatial.js';
 
+/** Estadísticas del mundo más las métricas de recursos que no viajan en cada paso. */
 export interface WorldStatsRecursos extends WorldStats { giniRecursosPorRegion: number; fraccionCeldasConComida: number; distanciaMediaAgua: number;
-  /** R1 (SC-004 parte 2, T035/T036e): cableada desde `agua.ts` (misma función que usan los tests
-   * de `agua.test.ts`) en vez de quedar sin consumidor. */
+  /** Regiones sin agua potable: la misma cuenta que publica `agua.ts`. */
   regionesSinAgua: number;
   /** Paso en el que se calcularon las métricas caras (gini, comida, agua, diversidad).
    * Las demás cifras son siempre del paso actual; estas se refrescan con cadencia. */
   statsTick: number }
 
-/** T041: las métricas de recursos recorren TODAS las teselas (y `distanciaMediaAgua` hace
- * una BFS completa). Con 12 clientes costaban ~444 ms por paso porque `projectWorld` las
- * recalculaba por cliente y por tick. Se refrescan cada 200 pasos (~20 s a 10 Hz) y entre
- * medias se reutiliza el último valor, marcado en la vista con `statsTick`. */
+/** Las métricas de recursos recorren todas las teselas y `distanciaMediaAgua` hace una BFS completa.
+ * Se refrescan cada 200 pasos; entre medias se reutiliza el último valor, marcado con `statsTick`. */
 export const ESTADISTICAS_CARAS_CADA_TICKS = 200;
+/** Último cálculo de las métricas caras y el paso en que se midieron. */
 export type EstadisticasCaras = { statsTick: number; giniRecursosPorRegion: number; fraccionCeldasConComida: number; distanciaMediaAgua: number; regionesSinAgua: number; diversidad: { conducta: number; oficios: number; total: number }; actividadPracticada: ActividadPoblacion; tecnicaMundo?: TecnicaMundoVisible };
 /** Cachés laterales (nunca viajan en la instantánea ni entran en `assertWorld`). */
 const carasPorMundo = new WeakMap<World, EstadisticasCaras>();
@@ -49,6 +52,7 @@ function estadisticasCaras(world: World, lectura: LecturaResidente | undefined):
   carasPorMundo.set(world, caras);
   return caras;
 }
+/** Recetas, procesos e intentos de un grupo, con ids todavía sin unir entre dueños. */
 export interface ParcialTecnicaMundo {
   conRecetas: number;
   procesosEnCurso: number;
@@ -74,6 +78,7 @@ export function parcialTecnicaMundo(personas: readonly { technology?: { tecnica?
   return { conRecetas, procesosEnCurso, intentos, porGeneracion: porGen };
 }
 
+/** Une parciales de técnica: cada receta distinta cuenta una sola vez. */
 export function reducirTecnicaMundo(partes: readonly ParcialTecnicaMundo[], tick: number): TecnicaMundoVisible {
   let conRecetas = 0, procesosEnCurso = 0, intentos = 0;
   const distintas = new Set<number>(), porGen = new Map<number, Set<number>>();
@@ -103,6 +108,7 @@ export function conCulturaLotes(tecnica: TecnicaMundoVisible, totals: World['tot
   return { ...tecnica, perdidas, redescubrimientos };
 }
 
+/** Censo de técnica visible, con la misma cadencia que las métricas caras; la cultura queda al día. */
 export function tecnicaMundoDe(world: World): TecnicaMundoVisible | undefined {
   if (!paramsOf(world).v23.tecnica) return undefined;
   const origen = origenTecnicaCorte.get(world);
@@ -129,12 +135,14 @@ export function perfilActividad(persona: Pick<Person, 'activity'>): PerfilActivi
   return { concentracion, reparto: Object.fromEntries(acciones) };
 }
 
+/** Suma de perfiles de actividad de un grupo, antes de promediar el reparto. */
 export interface ParcialActividad {
   conActividad: number;
   concentracion: number;
   reparto: Record<string, number>;
 }
 
+/** Agrega perfiles de actividad; el reparto aún no está dividido entre personas. */
 export function parcialActividad(personas: readonly Pick<Person, 'activity'>[]): ParcialActividad {
   const parcial: ParcialActividad = { conActividad: 0, concentracion: 0, reparto: Object.create(null) };
   for (const persona of personas) {
@@ -149,6 +157,7 @@ export function parcialActividad(personas: readonly Pick<Person, 'activity'>[]):
   return parcial;
 }
 
+/** Media de concentración y reparto de actividad a partir de parciales. */
 export function reducirActividad(partes: readonly ParcialActividad[]): ActividadPoblacion {
   let conActividad = 0, concentracion = 0;
   const reparto = new Map<string, number>();
@@ -219,6 +228,7 @@ export function giniRecursosPorRegion(tiles: readonly Tile[], lectura: LecturaRe
   return 2 * weighted / (n * sum) - (n + 1) / n;
 }
 
+/** Fracción de tierra (no agua) cuya comida supera el umbral. Sin tierra, 0. */
 export function fraccionCeldasConComida(tiles: readonly Tile[], umbral = 0.1, lectura: LecturaResidente | undefined = lecturaResidente(tiles)): number {
   let land = 0, withFood = 0;
   if (lectura) {
@@ -232,13 +242,11 @@ export function fraccionCeldasConComida(tiles: readonly Tile[], umbral = 0.1, le
   return land === 0 ? 0 : withFood / land;
 }
 
-/** Distancia BFS media (celdas cargadas) desde tierra hasta agua POTABLE conectada (4-vecinos);
- * sin ninguna fuente devuelve -1 (Infinity no sobrevive a JSON). R1 (SC-004 parte 3, hallazgo
- * residual T041): la semilla del BFS es SOLO `drinkingWater > 0` — el mar (`terrain === 'water'`)
- * nunca es fuente aquí, porque no es agua potable (`ecosystem.ts` fija `drinkingWater = 0` para
- * toda tesela oceánica) y contarlo infla artificialmente la conectividad, invirtiendo el veredicto
- * de SC-004 en mundos costeros (ver `.superpowers/sdd/tasks/t041-residuales.md`, hallazgo R1).
- * BFS por indices enteros sobre arrays tipados: sin objetos ni claves de cadena por celda visitada. */
+/** Distancia BFS media (celdas cargadas) desde tierra hasta agua potable conectada (4-vecinos);
+ * sin ninguna fuente devuelve -1 (`Infinity` no sobrevive a JSON). La semilla del BFS es solo
+ * `drinkingWater > 0`: el mar (`terrain === 'water'`) no es fuente, porque no es agua potable
+ * (`ecosystem.ts` fija `drinkingWater = 0` en toda tesela oceánica) y contarlo inflaría la
+ * conectividad. Recorre índices enteros, sin objetos ni claves de cadena por celda visitada. */
 export function distanciaMediaAgua(tiles: readonly Tile[], lectura: LecturaResidente | undefined = lecturaResidente(tiles)): number {
   const count = tiles.length;
   const distances = new Int32Array(count).fill(-1), queue = new Int32Array(count);
@@ -348,8 +356,9 @@ function positionLookup(tiles: readonly Tile[]): (x: number, y: number) => numbe
   return (x, y) => index.get(packPosition(x, y)) ?? -1;
 }
 
+/** Claves de los acumuladores de recursos y de vida social que `count` satura. */
 export const TOTAL_KEYS = ['foodHarvested','woodGathered','stoneGathered','hunts','waterConsumed','cooperation','teaching','trade','conflicts','births','cultivations','constructionHelp'] as const;
-/** Tope de cada suma de `count`. Lo comparte la reducción de T153 para que las dos vías no puedan divergir. */
+/** Tope de cada suma de `count`. Lo comparten las dos reducciones para que no puedan divergir. */
 export const TOTALS_CAP = 1e12;
 /**
  * Saturación de un acumulador: `Math.min(1e12, (current ?? 0) + amount)` en cada suma.
@@ -358,7 +367,9 @@ export const TOTALS_CAP = 1e12;
 export function saturateTotal(current: number | undefined, amount: number): number {
   return Math.min(TOTALS_CAP, (current ?? 0) + amount);
 }
+/** Acumuladores de `TOTAL_KEYS` en cero. */
 export function emptyTotals(): Record<string, number> { return Object.fromEntries(TOTAL_KEYS.map(key => [key, 0])); }
+/** Suma `amount` al acumulador `key`, saturado en `TOTALS_CAP`. */
 export function count(world: World, key: typeof TOTAL_KEYS[number] | 'roadsPaved', amount = 1): void {
   world.totals[key] = saturateTotal(world.totals[key], amount);
 }
@@ -369,10 +380,12 @@ function sample(world: World): WorldSample {
   for (const p of world.people) { hunger += p.hunger; energy += p.energy; fatigue += p.fatigue; thirst += p.thirst; }
   return { tick: world.tick, population: world.people.length, hunger: hunger / n, energy: energy / n, fatigue: fatigue / n, thirst: thirst / n, discoveries: world.discoveredChunks, settlements: world.settlementCount, cooperation: world.totals.cooperation ?? 0, births: world.totals.births ?? 0 };
 }
+/** Cada 60 pasos guarda una muestra y conserva las últimas 96. */
 export function recordSample(world: World): void {
   if (world.tick % 60 !== 0 || world.history.at(-1)?.tick === world.tick) return;
   world.history.push(sample(world)); world.history = world.history.slice(-96);
 }
+/** Vista de estadísticas del paso, memorizada por mundo para no repetir el barrido en el mismo tick. */
 export function worldStatistics(world: World): WorldStatsRecursos {
   // Memoria por (mundo, paso): `projectWorld` corre una vez por cliente conectado y el
   // recorrido de teselas y fauna es idéntico para todos dentro del mismo paso.
@@ -393,6 +406,7 @@ export function estadisticasFotograma(world: World, muestra: EstadisticasCaras |
   return { stats: computeWorldStatistics(world, lectura, caras), caras };
 }
 
+/** Fauna archivada fuera de las regiones activas, y el total junto con la fauna activa. */
 export function censoFauna(world: World, activa: number, clavesActivas?: ReadonlySet<string>): Pick<WorldStats, 'faunaArchivada' | 'faunaTotal'> {
   const contexto = worldContext(world);
   if (contexto.loadChunk && !contexto.censoFaunaArchivada) return {};
@@ -413,9 +427,8 @@ export function censoFauna(world: World, activa: number, clavesActivas?: Readonl
 function computeWorldStatistics(world: World, lectura: LecturaResidente | undefined, caras: EstadisticasCaras): WorldStatsRecursos {
   const actions: Record<string, number> = {}, biomes: Record<string, number> = {}, features: Record<string, number> = {}, generations: Record<string, number> = {}, wildlife: Record<string, number> = {};
   const materials = { wood: 0, stone: 0 }; let freshWater = 0, cultivatedTiles = 0, trailTiles = 0, pavedTiles = 0;
-  // T134 (FR-026): censo sobre TODA la población, no solo la de la cámara — `people` ahora se
-  // recorta por viewport (`projectWorld`), así que el recuento y las etapas de vida deben salir
-  // de aquí, no de contar el `people` recibido como hacía el cliente (`game.ts:419-437`).
+  // El censo cubre toda la población, no solo la de la cámara: `people` se recorta por viewport
+  // (`projectWorld`), así que el recuento y las etapas de vida salen de aquí.
   const cuerpo = paramsOf(world).cuerpo;
   const lifeStage = { juvenile: 0, adult: 0, senescent: 0, unknown: 0 };
   let neighbors = 0, identities = 0, protectedCount = 0;
@@ -431,7 +444,7 @@ function computeWorldStatistics(world: World, lectura: LecturaResidente | undefi
       if (typeof age !== 'number') lifeStage.unknown++;
       else if (age < traits.maturityAge) lifeStage.juvenile++; else if (age < traits.senescenceStart) lifeStage.adult++; else lifeStage.senescent++;
     } else {
-      // Server-computed, never absent: identities are always continuity-protected by role.
+      // Lo calcula el servidor y no falta: el rol de identidad queda protegido por continuidad.
       identities++; protectedCount++;
     }
   }

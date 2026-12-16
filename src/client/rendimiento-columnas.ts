@@ -34,12 +34,11 @@ function proyeccionVisible(runtime: RuntimeStats, grabada: boolean, proyeccion: 
     : medida('proyeccion', proyeccion ? 'api.world.performance.projectionMs' : 'world.performance.projectionMs', 'Proyección', proyeccionTexto(medida_.ms), 'Preparación de una vista', medida_.ms);
 }
 
-/** Rendimiento del estado recibido: cada medida una sola vez y ninguna que el servidor no midiera. Los pasos por segundo y las fases
- * viven en «Motor»; el guardado y su estado, en «Salud del servidor». */
-/** La preparación de una vista (`projectionMs`) y de dónde sale: `vivo` = una lectura actual de `/api/world`; `fotograma` = la del fotograma grabado que se mira. */
+/** Preparación de una vista (`projectionMs`) y de dónde sale: `vivo` = lectura actual de `/api/world`; `fotograma` = la del fotograma grabado que se mira. */
 export interface ProyeccionMedida { ms: number; origen: 'vivo' | 'fotograma' }
 
-/** `proyeccion`: `undefined` = la del propio `runtime` (si es una medida, > 0); `null` = no hay medida de esta vista. */
+/** Medidas del servidor que esta vista sí trae, cada una una sola vez. Los pasos por segundo y las fases viven en «Motor»; el guardado y su estado, en «Salud del servidor».
+ * `proyeccion`: `undefined` = la del propio `runtime` (si es una medida, > 0); `null` = no hay medida de esta vista. */
 export function seccionServidor(runtime: RuntimeStats | undefined, grabada = false, proyeccion?: ProyeccionMedida | null): string {
   if (!runtime) {
     const aviso = grabada ? 'Este fotograma no contiene medidas de rendimiento.' : 'El servidor todavía no envió sus medidas de rendimiento.';
@@ -68,6 +67,7 @@ export function seccionCinta(activa: boolean, estado: 'ok' | 'error', almacen: A
   return `<section class="stats-section" data-panel-cinta><div class="stats-section-heading"><h3>Cinta del mundo</h3><span>${esc(estado === 'error' ? 'Con error' : 'Grabando')}</span></div>${renderCintaTelemetria(almacen, 'compacta')}<p class="stats-note">El desglose por nivel (n0–n4) está en la barra de la cinta, menú ⋯.</p></section>`;
 }
 
+/** Lo que pinta la pestaña Rendimiento: el motor en vivo, si cabe, y la columna del servidor. */
 export interface EntradaRendimiento {
   /** Con la telemetría del motor visible (no en una grabación abierta como archivo). */
   enVivo: boolean;

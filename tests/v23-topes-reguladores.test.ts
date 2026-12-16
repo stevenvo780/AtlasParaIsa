@@ -1,3 +1,7 @@
+/**
+ * V23: la materia proyecta existencias por encima de los topes escalares y la recolección respeta
+ * la capacidad del cuerpo; la cooperación no trata las vistas escalares como stock.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { escalon } from '../src/shared/interruptores.js';

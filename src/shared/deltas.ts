@@ -1,5 +1,10 @@
+/**
+ * Deltas de `WorldView` ya proyectada: igualdad con semántica de JSON, parche por campo
+ * de tesela y reconstrucción compartiendo las teselas que el delta no toca.
+ */
 import type { PersonView, StateDelta, Tile, WorldView } from './types.js';
 
+/** Clave de tesela `x,y` en el mapa del delta. */
 export const tileKey = (t: { x: number; y: number }): string => `${t.x},${t.y}`;
 
 /** Un número no finito y `null` se serializan igual en JSON (`null`). */
@@ -100,6 +105,7 @@ export function computeStateDelta(prev: WorldView, next: WorldView): StateDelta 
     tileUpserts, tileRemovals, peopleUpserts, peopleRemovals, worldPatch: worldPatch as Partial<WorldView> };
 }
 
+/** Acepta el arreglo de teselas o el mapa `{ "x,y": patch }` de clientes antiguos. */
 export function normalizeTileUpserts(upserts: StateDelta['tileUpserts']): Array<Partial<Tile> & { x: number; y: number }> {
   if (Array.isArray(upserts)) return upserts;
   return Object.entries(upserts).map(([key, value]) => {

@@ -1,17 +1,19 @@
-// Ciclo de vida seguro de un dispositivo GPU: apertura perezosa con
-// piso de VRAM libre y cerrar() idempotente que libera todo lo creado
-// a traves del asa (modulos, streams, eventos, VRAM y registros host
-// asociados) antes de soltar el contexto primario.
+/**
+ * Ciclo de vida de un dispositivo GPU: apertura perezosa con piso de VRAM
+ * libre. cerrar(), si tiene éxito, libera módulos, streams, eventos, VRAM
+ * y registros host antes de soltar el contexto primario.
+ */
 import {
   cargarAddon, listarDispositivos, type ArgKernel, type DispositivoInfo,
   type ErrorGpu, type FuncionSpec, type Resultado,
 } from './addon.js';
 import type { CosteGpu } from './coste.js';
 
+/** Piso de VRAM libre al abrir (512 MiB). Por debajo, la apertura se rechaza. */
 export const VRAM_MIN_LIBRE_DEFECTO = 512 * 1024 * 1024;
 
 /**
- * V36 · Índice CUDA de la GPU que abre el motor: `CARTA_GPU_DISPOSITIVO`, 0 si no está. Un valor que no es un entero
+ * Índice CUDA de la GPU que abre el motor: `CARTA_GPU_DISPOSITIVO`, 0 si no está. Un valor que no es un entero
  * entre 0 y 63 devuelve un error estructurado y la apertura degrada a CPU (como una GPU ausente), en vez de caer en
  * silencio sobre la GPU 0, que puede ser justo la que el operador quiso evitar. Un índice que no existe lo rechaza el
  * driver al abrir y también degrada. El modo reproducible (`h=1`) no abre GPU, sea cual sea este valor.
@@ -25,20 +27,24 @@ export function indiceGpuConfigurado(env: NodeJS.ProcessEnv = process.env): { ok
     mensaje: `CARTA_GPU_DISPOSITIVO=${JSON.stringify(env.CARTA_GPU_DISPOSITIVO)} no es un índice de GPU (entero 0–63); sigo en CPU` } };
 }
 
+/** Piso de VRAM, controlador de coste y aviso cuando un OOM cede a CPU. */
 export interface OpcionesDispositivo {
   vramMinLibreBytes?: number;
   coste?: CosteGpu;
   alCederPorOom?: (error: ErrorGpu) => void;
 }
 
+/** Falta de memoria CUDA, piso de VRAM libre o código 2 del driver. */
 export function esOomGpu(error: ErrorGpu): boolean {
   return error.nombre === 'CUDA_ERROR_OUT_OF_MEMORY' || error.nombre === 'VRAM_INSUFICIENTE' || error.codigo === 2;
 }
 
+/** Dispositivo abierto, o error estructurado con VRAM libre y total si el driver las trae. */
 export type AperturaDispositivo =
   | { ok: true; dispositivo: DispositivoGpu }
   | { ok: false; error: ErrorGpu & { vramLibre?: number; vramTotal?: number } };
 
+/** Dispositivos CUDA visibles. Lista vacía si el addon o la biblioteca no están. Nunca lanza. */
 export function listar(): DispositivoInfo[] {
   return listarDispositivos();
 }
@@ -57,6 +63,10 @@ function exigir<T extends object>(r: Resultado<T>): asserts r is { ok: true } & 
   if (!r.ok) throw new Error(`GPU ${r.nombre} (${r.codigo}): ${r.mensaje}`);
 }
 
+/**
+ * Asa del contexto primario. Anota cada VRAM, stream, evento, módulo y
+ * registro host que crea para liberarlos en cerrar() antes del contexto.
+ */
 export class DispositivoGpu {
   readonly indice: number;
   readonly devId: number;
@@ -104,6 +114,7 @@ export class DispositivoGpu {
     return addon;
   }
 
+  /** Reserva VRAM y lanza si CUDA rechaza la asignación. Para un OOM sin excepción, asignarVramSegura. */
   asignarVram(bytes: number): number {
     const r = this.asignarVramSegura(bytes);
     if (!r.ok) throw new Error(`GPU ${r.error.nombre} (${r.error.codigo}): ${r.error.mensaje}`);
@@ -155,6 +166,7 @@ export class DispositivoGpu {
     if (!r.ok) return false;
     this.#eventos.delete(evId); return true;
   }
+  /** Carga el PTX y resuelve las firmas. `abiDriver` dice si el driver contrastó la ABI. */
   cargarPtx(ptx: string, funciones: FuncionSpec[]): { modId: number; fnIdPorNombre: Map<string, number>; abiDriver: boolean } {
     const r = this.#addon().cargarPtx(this.devId, ptx, funciones); exigir(r);
     this.#modulos.add(r.modId);
@@ -178,12 +190,15 @@ export class DispositivoGpu {
     if (!r.ok) return false;
     this.#hosts.delete(regId); return true;
   }
+  /** Copia host→VRAM asíncrona en el stream (0 es el stream por defecto del contexto). */
   copiarHtoD(vramId: number, vramOffset: number, regId: number, hostOffset: number, bytes: number, streamId = 0): void {
     exigir(this.#addon().copiarHtoDAsync(this.devId, vramId, vramOffset, regId, hostOffset, bytes, streamId));
   }
+  /** Copia VRAM→host asíncrona en el stream (0 es el stream por defecto del contexto). */
   copiarDtoH(regId: number, hostOffset: number, vramId: number, vramOffset: number, bytes: number, streamId = 0): void {
     exigir(this.#addon().copiarDtoHAsync(this.devId, regId, hostOffset, vramId, vramOffset, bytes, streamId));
   }
+  /** Lanza un kernel 1D ya cargado. Los argumentos siguen ArgKernel del addon. */
   lanzarKernel1D(fnId: number, gridX: number, blockX: number, streamId: number, args: ArgKernel[]): void {
     exigir(this.#addon().lanzarKernel1D(this.devId, fnId, gridX, blockX, streamId, args));
   }
@@ -207,6 +222,7 @@ export class DispositivoGpu {
   sincronizarStream(streamId = 0): void {
     exigir(this.#addon().sincronizarStream(this.devId, streamId));
   }
+  /** y = 2x + 1 sobre el dispositivo abierto. Devuelve Resultado y no lanza. */
   autoprueba(elementos = 16384): Resultado<{
     elementos: number; errores: number; bytes: number;
     h2dUs: number; kernelUs: number; dtohUs: number; totalUs: number;

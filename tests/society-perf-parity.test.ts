@@ -1,7 +1,8 @@
+/** Salida de comunidad en O(|G|): la misma decisión que el oráculo O(|G|²), sin estallido cuadrático, y el mismo digesto canónico. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
-import { createWorld, stepWorld, cloneWorld, type World, type Person } from '../src/world/index.js';
+import { createWorld, stepWorld, cloneWorld, type Person } from '../src/world/index.js';
 import { updateCommunities, culturalDistance } from '../src/world/society.js';
 import { digestoCanonico } from '../src/world/digesto.js';
 import { parseParams } from '../src/world/params.js';
@@ -32,7 +33,6 @@ test('society O(|G|) exit: matches reference O(|G|^2) decision bit-for-bit inclu
       formedAt: 0, cooperation: 0, disputes: 0,
     },
   ];
-  // 2 alternative contacts outside community-test
   const altIds: string[] = [];
   for (let i = 0; i < 3; i++) {
     const p = clonarPlantillaSintetica(template);
@@ -58,13 +58,11 @@ test('society O(|G|) exit: matches reference O(|G|^2) decision bit-for-bit inclu
   for (let i = 0; i < testMembers.length; i++) {
     const p = testMembers[i]!;
     if (i % 3 === 0) {
-      // Sparse low bonds -> well below 0.35
       p.bonds[testMembers[(i + 1) % testMembers.length]!.id] = 0.05;
     } else if (i % 3 === 1) {
       // Boundary: target average ~0.35 across ~199 peers (need extra ~0.15*199 = 29.85 -> 38 peers at 0.985)
       for (let k = 1; k <= 38; k++) p.bonds[testMembers[(i + k) % testMembers.length]!.id] = 0.985;
     } else {
-      // Well above 0.35
       for (let k = 1; k <= 120; k++) p.bonds[testMembers[(i + k) % testMembers.length]!.id] = 0.9;
     }
   }

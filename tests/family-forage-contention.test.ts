@@ -1,3 +1,4 @@
+/** Contienda de forrajeo familiar: quien va atrás no reclama una fuente que otro vaciará, paga la alternativa y no fabrica reserva sin alimento finito. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

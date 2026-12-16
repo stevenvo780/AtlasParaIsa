@@ -1,12 +1,17 @@
-/** Read-only deep statistics over received data; no simulation or DOM side effects. */
+/**
+ * Estadísticas profundas de solo lectura del panel Mundo, armadas con el estado ya recibido.
+ * No simula ni toca el DOM: un dato que no llegó no se dibuja como cero.
+ */
 import type { Nivel } from '../shared/cinta.js';
 import type { CommunityView, WorldView } from '../shared/types.js';
 import type { DivineWhisper, WorldDirectoryResponse } from '../shared/worldmap.js';
 import { DEMOGRAPHY_TICKS_PER_DAY } from '../shared/demography.js';
 import { CERO_LEGITIMO, esc, NO_APLICA, number, porcentajeConResolucion as percentage } from './ui-catalog.js';
 
+/** Pestañas de Mundo. `materia` y `performance` no se dibujan aquí: cada una vive en su panel. */
 export type MundoTab = 'life' | 'land' | 'communities' | 'technology' | 'materia' | 'performance';
 
+/** Recuentos derivados de las entidades recibidas. La ausencia suma 0 en este objeto; la UI no la pinta como medición. */
 export interface MundoDeepSummary {
   livingCount: number;
   tameCount: number;
@@ -19,7 +24,7 @@ export interface MundoDeepSummary {
 
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
 const sum = (ns: readonly number[]): number => ns.reduce((a, b) => a + b, 0);
-/** A missing measurement must not silently become a zero in the rendered UI. */
+/** Una medida ausente no se convierte en cero en la UI. */
 const measuredSum = (ns?: readonly (number | undefined)[]): number | undefined =>
   ns && ns.every(finite) ? sum(ns) : undefined;
 const note = (s: string): string => `<p class="stats-note">${esc(s)}</p>`;
@@ -29,7 +34,7 @@ type Fact = readonly [string, string, cero?: boolean];
 const marcaValor = (v: string, cero = false): string => v === '—' ? NO_APLICA : cero || v === '0%' ? CERO_LEGITIMO : '';
 const facts = (rows: readonly Fact[]): string => `<div class="stats-facts">${rows.map(([k, v, cero]) =>
   `<span style="flex-wrap:wrap">${esc(k)}<strong style="white-space:normal;overflow-wrap:anywhere"${marcaValor(v, cero)}>${esc(v)}</strong></span>`).join('')}</div>`;
-// Container-responsive even when the floating panel is resized without a viewport resize.
+// La rejilla sigue el ancho del panel aunque se redimensione sin cambiar el viewport.
 const grid = (body: string, columns = false): string => `<div class="${columns ? 'stats-two-columns' : 'stats-grid'}" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,max(160px,calc((100% - 36px)/4))),1fr));gap:12px">${body}</div>`;
 const cards = (rows: readonly Fact[]): string => grid(rows.map(([k, v]) =>
   `<article class="stat-card"><span>${esc(k)}</span><strong${marcaValor(v)}>${esc(v)}</strong></article>`).join(''));
@@ -45,7 +50,7 @@ const bars = (rows: readonly (readonly [string, number | undefined])[], unit = '
   }).join('')}</div>`;
 };
 
-/** Numeric summary counts received entities; absence yields 0 here, but stays unknown in UI. */
+/** Recuentos de las entidades recibidas. Aquí la ausencia da 0; en la UI sigue siendo «sin dato». */
 export function summarizeMundo(world: WorldView, directory?: WorldDirectoryResponse | null): MundoDeepSummary {
   const whispers = world.whispers ?? [];
   return {
@@ -184,7 +189,7 @@ function land(world: WorldView, directory: WorldDirectoryResponse | null | undef
     directory ? 'Hasta 12 obras del directorio global, ordenadas por celdas.' : 'Hasta 12 obras en vista, ordenadas por celdas.'));
 }
 
-/** Pluralizes from the rounded figure shown, so 2401 ticks reads «1 día», not «1 días». */
+/** Pluraliza con la cifra ya redondeada: 2401 pasos se leen «1 día», no «1 días». */
 const ageLabel = (ticks: number): string => {
   const days = number(ticks / DEMOGRAPHY_TICKS_PER_DAY, 2);
   return `${days} ${days === '1' ? 'día' : 'días'}`;
@@ -233,6 +238,7 @@ function technology(world: WorldView): string {
   return generaciones + oficios;
 }
 
+/** HTML de la pestaña pedida. `materia` y `performance` devuelven vacío: esas medidas se pintan en sus paneles. */
 export function renderMundoDeepStats(world: WorldView, tab: MundoTab, directory?: WorldDirectoryResponse | null, nivel: Nivel | null = null, extras: ExtrasMundo = {}): string {
   const personasParciales = nivel !== null && nivel >= 3;
   switch (tab) {

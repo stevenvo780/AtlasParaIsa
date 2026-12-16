@@ -1,3 +1,7 @@
+/**
+ * V36: el legado de un plano nacido en otro dueño se archiva al reunir y se recupera de SQLite
+ * sin reencolar la baja; generación, fecha del padre o autoría inválidas se rechazan.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Store } from '../src/server/store.js';

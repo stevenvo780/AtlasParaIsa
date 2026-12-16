@@ -1,3 +1,7 @@
+/**
+ * V18: el gateway del worker mantiene HTTP y WebSocket vivos durante un paso largo,
+ * con sesiones privadas, gestos idempotentes y paridad exacta al cerrar.
+ */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,7 +15,7 @@ import { WebSocket } from 'ws';
 import { createWorkerGateway, type WorkerGatewayOptions } from '../src/server/gateway.js';
 import { Store } from '../src/server/store.js';
 import { createApp } from '../src/server/app.js';
-import { createWorld, stepWorld, projectWorld } from '../src/world/index.js';
+import { projectWorld } from '../src/world/index.js';
 import { parseParams } from '../src/world/params.js';
 import { applyStateDelta } from '../src/shared/deltas.js';
 import type { Gesture, WorldView } from '../src/shared/types.js';
@@ -32,11 +36,11 @@ async function fixture(t: TestContext, overrides: Partial<WorkerGatewayOptions> 
     class Endpoint extends Duplex {
       peer!: Endpoint;
       remoteAddress = '127.0.0.1';
-      _read() {}
-      _write(chunk: Buffer, _encoding: BufferEncoding, done: (error?: Error | null) => void) {
+      override _read() {}
+      override _write(chunk: Buffer, _encoding: BufferEncoding, done: (error?: Error | null) => void) {
         queueMicrotask(() => { if (!this.peer.destroyed) this.peer.push(Buffer.from(chunk)); }); done();
       }
-      _final(done: () => void) { queueMicrotask(() => this.peer.push(null)); done(); }
+      override _final(done: () => void) { queueMicrotask(() => this.peer.push(null)); done(); }
       setTimeout() { return this; }
       setNoDelay() { return this; }
       setKeepAlive() { return this; }

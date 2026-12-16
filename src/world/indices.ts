@@ -1,6 +1,11 @@
+/**
+ * Techos de identidad del archivo dormido y pertenencia a la población viva.
+ * Reservan los sufijos `blueprint-N` y `structure-N` ya usados y responden si alguien está en `people`.
+ */
 import type { Person } from './index.js';
 import type { Chunk } from './terrain.js';
 
+/** Máximos sufijos vistos y si algún id numérico no cabe en un entero seguro. */
 export interface TechoArchivo {
   blueprint: number;
   structure: number;
@@ -24,6 +29,7 @@ function sufijo(prefix: 'blueprint' | 'structure', id: string, techo: TechoArchi
   return reserved;
 }
 
+/** Techo de un chunk, memorizado: archivado, el chunk ya no cambia. */
 export function techoDeChunk(chunk: Chunk): TechoArchivo {
   let techo = techoPorChunk.get(chunk);
   if (techo) return techo;
@@ -111,5 +117,7 @@ export function esMiembro(people: readonly Person[], person: Person, version?: n
   return set.has(person);
 }
 
+/** Pone a cero el contador de barridos de chunk (solo pruebas). */
 export function reiniciarEscaneosDeArchivoParaPruebas(): void { escaneosPorChunk = 0; }
+/** Cuántos chunks se escanearon desde el último reinicio de prueba. */
 export function escaneosDeArchivoParaPruebas(): number { return escaneosPorChunk ?? 0; }

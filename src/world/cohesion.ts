@@ -47,6 +47,7 @@ export const APETITO_POR_RASGO = 0.18;
 /** Puntos de decisión por celda con que un tramo de exploración prefiere seguir su rumbo (`explorationTarget`). */
 export const PESO_RUMBO = 0.2;
 
+/** Ley `n-cohesion`: no corre por tick; solo aporta candidatos cuando alguien decide. */
 export const leyCohesion: Ley = { id: 'n-cohesion', interruptor: 'cohesion' };
 
 // ── Piezas puras ─────────────────────────────────────────────────────────────────────────────────────────

@@ -1,3 +1,4 @@
+/** Parámetros en la instantánea: sobreviven al recargar, una legacy sin campo usa el modo histórico, y el despliegue solo pisa las claves que nombra. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../src/server/store.js';
@@ -26,7 +27,6 @@ test('los parámetros del mundo viajan en la instantánea y mandan al recargar',
     assert.deepEqual(paramsOf(loaded), params, 'un mundo recargado conserva sus params, no los defaults');
     assert.equal(paramsOf(loaded).agua.cuencas, 0.8);
     assert.equal(paramsOf(loaded).poblacion.maxima, 50);
-    // Guardar lo recargado reproduce el mismo cuerpo: los params no introducen deriva.
     reopened.save(loaded);
     assert.equal(filaInstantanea(reopened).digest, saved.digest, 'el dígeste sobrevive a la ida y vuelta');
   } finally { reopened.close(); }

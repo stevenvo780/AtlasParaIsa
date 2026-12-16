@@ -1,17 +1,21 @@
-// Doble bufer pinned sobre SharedArrayBuffer alineado a pagina.
-// El SAB de V8 puede arrancar en base % 4096 === 16 (medido en T01),
-// asi que se reservan 8 KiB de holgura y el offset exacto lo da el
-// helper nativo alineacionSab: (ptr + offset) % 4096 === 0 siempre.
+/**
+ * Doble bufer pinned sobre SharedArrayBuffer alineado a pagina.
+ * El SAB de V8 puede arrancar en base % 4096 === 16, asi que hay 8 KiB de
+ * holgura y alineacionSab deja (ptr + offset) % 4096 === 0.
+ */
 import { alineacionSab, cargarAddon } from './addon.js';
 import type { DispositivoGpu } from './dispositivo.js';
 
+/** Pagina de alineado del registro pinned (4096 bytes). */
 export const PAGINA = 4096;
+/** Holgura para corregir la base del SAB de V8 antes del alineado a pagina. */
 export const HOLGURA_SAB = 8192;
 
 function redondearPagina(bytes: number): number {
   return Math.ceil(bytes / PAGINA) * PAGINA;
 }
 
+/** Dos bufers pinned contiguos; el tick elige el slot con `tick & 1`. */
 export class StagingDoble {
   readonly sab: SharedArrayBuffer;
   /** Bytes utiles por bufer (multiplo de 4096). */
@@ -54,7 +58,9 @@ export class StagingDoble {
     return new Float32Array(this.sab, this.offsetAlineado + b * this.bytesPorBufer, this.bytesPorBufer / 4);
   }
 
+  /** true si la zona alineada ya tiene un regId pinned. */
   get registrado(): boolean { return this.#regId !== null; }
+  /** Identificador del registro host, o null si aun no se registro. */
   get regId(): number | null { return this.#regId; }
 
   /**

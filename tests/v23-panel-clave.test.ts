@@ -1,3 +1,7 @@
+/**
+ * V23: la clave de caché del panel cambia con otra versión de `panel.ts` o si `--params` cambia
+ * mientras una corrida espera en la cola.
+ */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -41,7 +45,7 @@ test('si el fichero de --params cambia mientras una corrida espera en la cola, l
   await panel;
   writeFileSync(ruta, JSON.stringify({ mundo: { natalidad: 2 } }));
   const servida = correrPanel(['--brazo', raiz, '--semillas', '9', '--replicas', '1', '--dias', '120', '--paralelo', '1', '--params', ruta, '--cache', cache, '--salida', join(base, 'servida-params')]);
-  const directa = correrPanel(['--brazo', raiz, '--semillas', '9', '--replicas', '1', '--dias', '120', '--paralelo', '1', '--params', ruta, '--cache', 'sin', '--salida', join(base, 'directa-params')]);
+  correrPanel(['--brazo', raiz, '--semillas', '9', '--replicas', '1', '--dias', '120', '--paralelo', '1', '--params', ruta, '--cache', 'sin', '--salida', join(base, 'directa-params')]);
   assert.equal(servida.codigo, 0, servida.stderr);
   const filas = (n: string) => biologia(leerFilas(join(base, n, '1-params-cambiantes-9-1.jsonl')));
   assert.deepEqual(filas('servida-params'), filas('directa-params'), 'la caché devolvió una corrida con otros parámetros');

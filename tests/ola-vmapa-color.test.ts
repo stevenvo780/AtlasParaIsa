@@ -1,3 +1,4 @@
+/** Color del mapa: cuerpo negro y brillo térmico, tramado Bayer de sustancias, vetas, un color estable por dueño y la lluvia que la atmósfera toma como número. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { aPaleta, brilloTermico, colorCuerpoNegro, colorTermico, escarcha, rgbDeEntero, sustanciaDelPixel, umbralBayer, PUNTO_DRAPER_K, BRILLO_PLENO_K, FUSION_HIELO_K } from '../src/client/terrain-field.js';

@@ -1,3 +1,4 @@
+/** T120: uno y varios hilos de ecología coinciden con el oráculo literal de `ecology()` y publican el fondo antes del kernel, reutilizando el mismo pool. */
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChronicleEvent, Tile } from '../src/shared/types.js';

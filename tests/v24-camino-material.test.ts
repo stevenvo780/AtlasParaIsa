@@ -1,3 +1,6 @@
+/**
+ * V24: la piedra colocada cambia la ruta y reduce el trabajo corporal del mismo paso.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { escalon } from '../src/shared/interruptores.js';

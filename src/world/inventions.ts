@@ -1,3 +1,7 @@
+/**
+ * Planos, obras y servicios locales: inventar, construir, reparar y custodiar agua y alimento.
+ * Cada entrega descuenta masa o trabajo; el desgaste y el cobijo no crean materia.
+ */
 import { TICKS_PER_DAY } from './mundo/tipos.js';
 import { serialize } from 'node:v8';
 import type { BlueprintView, StructureComponent, StructureView } from '../shared/life.js';
@@ -33,19 +37,30 @@ import { Rol, type LoteRef, type Paso } from './materia/tipos.js';
 
 type Emit = (event: Omit<ChronicleEvent, 'id' | 'tick'>) => ChronicleEvent;
 type Point = { x: number; y: number };
+/** Tope histórico de planos distintos en un mundo cerrado. */
 export const MAX_BLUEPRINTS = 64;
+/** Tope histórico de estructuras en un mundo cerrado. */
 export const MAX_STRUCTURES = 512;
+/** Con la ley `obra` no hay tope; si no, el de teselas activas o `MAX_STRUCTURES`. */
 export const structureCap = (world: World): number => ley(world, 'obra') ? Infinity
   : openWorldCaps(world) ? paramsOf(world).limites.teselasActivas : MAX_STRUCTURES;
+/** Con la ley `obra` no hay tope; si no, el modular, el mundo abierto o `MAX_BLUEPRINTS`. */
 export const blueprintCap = (world: World): number => ley(world, 'obra') ? Infinity
   : paramsOf(world).construccion.modular ? Number.MAX_SAFE_INTEGER : openWorldCaps(world) ? OPEN_WORLD_MAX_BLUEPRINTS : MAX_BLUEPRINTS;
+/** Trabajo de asentar una pieza, en julios por kilogramo. */
 export const COLOCACION_J_POR_KG = 20;
+/** Salto de temperatura, en kelvin, con el que el calor de la obra cuenta como cobijo. */
 export const SALTO_TERMICO_COBIJO_K = 20;
 const FORMA_OBRA_INICIAL = codigoForma({ largo: 1, ancho: 1, grueso: 0.12, hueco: 0.25, filo: 0 });
+/** Planta material: celdas, crecimiento compacto y código de forma de la pieza. */
 export interface PlanoObra { area: number; compacto: boolean; forma: number }
+/** Trabajo de un ensayo de invención, en las mismas unidades que `person.work`. */
 export const RESEARCH_WORK = 60;
+/** Trabajo de un paso de reparación. */
 export const REPAIR_WORK = 30;
+/** Ticks mínimos entre dos ensayos de la misma persona. */
 export const RESEARCH_COOLDOWN = 1200;
+/** Por debajo de esta condición la obra deja de dar servicio. */
 export const BROKEN_CONDITION = 0.1;
 const REPAIR_CONDITION_LIMIT = 0.95;
 /**
@@ -61,8 +76,11 @@ const ESPESOR_SOLIDO_BASE = basePieza.grueso * (1 - basePieza.hueco);
 function masaPiezaDeObra(f: Forma, area = f.largo * f.ancho): number {
   return area * MASA_PIEZA_KG_M2 * Math.max(1, f.grueso * (1 - f.hueco) / ESPESOR_SOLIDO_BASE);
 }
+/** Fatiga que cede un tick de reposo, en fracción de la escala [0, 1]. */
 export const REST_FATIGUE_RATE = 0.0018;
+/** Energía que recupera un tick de reposo, en la misma escala. */
 export const REST_ENERGY_RATE = 0.0011;
+/** Piezas de un plano: armazón, cubierta, cisterna, granero, huerta y hogar. */
 export const COMPONENTS: readonly StructureComponent[] = ['frame', 'roof', 'cistern', 'granary', 'garden', 'hearth'];
 const COSTS: Record<StructureComponent, BlueprintView['cost']> = {
   frame: { wood: 2, stone: 1, work: 20 }, roof: { wood: 4, stone: 2, work: 70 },
@@ -70,11 +88,9 @@ const COSTS: Record<StructureComponent, BlueprintView['cost']> = {
   garden: { wood: 2, stone: 1, work: 30 }, hearth: { wood: 1, stone: 2, work: 30 },
 };
 const clamp = (value: number, maximum = 1) => Math.max(0, Math.min(maximum, value));
-/** V18 ola 2: `Math.hypot` es el coste dominante de este módulo (≈ 60 % del tiempo propio con miles de habitantes: cada
- * llamada reserva un arreglo interno). Para dos argumentos V8 calcula `max·√Σ(|vᵢ|/max)²` con suma de Kahan; con dos
- * términos positivos la compensación de la primera vuelta es exactamente 0, así que se reduce a `√(a² + b²)·max` con las
- * mismas operaciones IEEE: el resultado es idéntico bit a bit (incluidos ±0, NaN e ∞). Al cargar el módulo se comprueba
- * contra `Math.hypot` en una muestra; si un motor distinto difiriera, se usa `Math.hypot`. */
+/** Para dos argumentos, V8 calcula `max·√Σ(|vᵢ|/max)²` con suma de Kahan; con dos términos positivos la
+ * compensación de la primera vuelta es 0, así que `√(a² + b²)·max` repite esas operaciones IEEE y queda
+ * idéntico bit a bit (incluidos ±0, NaN e ∞). Al cargar se contrasta con `Math.hypot`; si difiere, se usa ese. */
 export function hypotExact(x: number, y: number): number {
   const ax = Math.abs(x), ay = Math.abs(y);
   if (ax === Infinity || ay === Infinity) return Infinity;
@@ -107,11 +123,13 @@ function counts(components: readonly StructureComponent[]): Record<StructureComp
   return result;
 }
 const canonical = (components: readonly StructureComponent[]) => COMPONENTS.flatMap(component => components.filter(c => c === component));
+/** Recuento canónico de piezas, estable ante el orden del arreglo. */
 export const blueprintSignature = (components: readonly StructureComponent[]): string => {
   const n = counts(components);
   return `${n.frame}:${n.roof}:${n.cistern}:${n.granary}:${n.garden}:${n.hearth}`;
 };
 
+/** Madera, piedra y trabajo del plano; desde tres armazones el modular carga la estructura. */
 export function blueprintCost(components: readonly StructureComponent[], modular = false): BlueprintView['cost'] {
   let wood = 0, stone = 0, work = 0;
   for (let i = 0; i < components.length; i++) {
@@ -143,6 +161,7 @@ export function structureFootprintCells(structure: StructureView): Point[] {
 export const completedStructureCells = (s: StructureView): Point[] => s.cells?.length ? s.cells : footprintCells(s, s.footprint);
 const ORTHOGONAL = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const;
 const cellKey = (p: Point) => `${p.x},${p.y}`;
+/** Área, perímetro ortogonal y compacidad de las celdas ocupadas. */
 export function polyominoGeometry(cells: readonly Point[]): { area: number; perimeter: number; compactness: number } {
   const occupied = new Set(cells.map(cellKey));
   let perimeter = 0;
@@ -194,6 +213,7 @@ function growPolyomino(cells: Point[], wanted: number, compact: boolean, libre: 
 const PLANO_INICIAL: Readonly<PlanoObra> = { area: 1, compacto: true, forma: FORMA_OBRA_INICIAL };
 const planoObra = (b: BlueprintView): Readonly<PlanoObra> => (b as BlueprintView & { planoMaterial?: PlanoObra }).planoMaterial ?? PLANO_INICIAL;
 const PREFIJO_PLANO_OBRA = 'blueprint-obra-';
+/** Firma `área/compacto/forma` del plano material, o la planta inicial si no la trae. */
 export const firmaPlanoObra = (b: BlueprintView): string => {
   const { area, compacto, forma } = planoObra(b);
   return `${area}/${Number(compacto)}/${forma}`;
@@ -239,6 +259,7 @@ function fittingMaterial(world: World, anchor: Point, plano: Readonly<PlanoObra>
   return growPolyomino(cells, plano.area, plano.compacto, libre, anchor);
 }
 
+/** Las celdas caben en tierra libre, sin solapar otra obra. */
 export function isFootprintFree(world: World, cells: readonly Point[], ignoreStructureId?: string): boolean {
   if (!cells.length) return false;
   const keys = new Set(cells.map(c => `${c.x},${c.y}`));
@@ -265,6 +286,7 @@ function fittingFootprint(world: World, point: Point, components: readonly Struc
   return false;
 }
 
+/** Distancia mínima a una celda ya pagada de la obra. */
 export function structureDistance(point: Point, structure: StructureView): number {
   let minima = Infinity;
   for (const cell of completedStructureCells(structure)) minima = Math.min(minima, distance(point, cell));
@@ -297,6 +319,7 @@ function warehousesNear(world: World, person: Point): StructureView[] {
     .sort((a, b) => structureDistance(person, a) - structureDistance(person, b) || a.id.localeCompare(b.id));
 }
 
+/** Madera y piedra ya depositadas en almacenes modulares a la vista. */
 export function storedMaterialsNear(world: World, person: Point): { wood: number; stone: number } {
   const result = { wood: 0, stone: 0 };
   if (ley(world, 'obra')) return result;
@@ -373,6 +396,7 @@ export function validBlueprint(components: unknown, modular = false): components
     && wood <= 12 && stone <= 8;
 }
 
+/** Agua, alimento, captación, riego, reposo y durabilidad que prometen las piezas. */
 export function blueprintAffordances(components: readonly StructureComponent[]) {
   let frame = 0, roof = 0, cistern = 0, granary = 0, garden = 0, hearth = 0;
   for (let i = 0; i < components.length; i++) {
@@ -399,6 +423,7 @@ function blueprintName(components: readonly StructureComponent[]): string {
   return pieces.join(' · ');
 }
 
+/** Refugio de armazón y cubierta, sin inventor. */
 export function defaultBlueprint(): BlueprintView {
   const components: StructureComponent[] = ['frame', 'roof'];
   return { id: 'blueprint-base', name: blueprintName(components), components, generation: 0, parents: [], inventorId: null, tick: 0, uses: 0, usefulness: 0, cost: blueprintCost(components) };
@@ -463,8 +488,10 @@ function expansionCandidate(world: World, person: Person, blueprint = selectedBl
     const footprint = fittingFootprint(world, structure, blueprint.components, structure);
     if (footprint !== false) return { structure, cost, footprint, cells: undefined };
   }
+  return undefined;
 }
 
+/** Lo que falta acarrear o trabajar en el próximo viaje, no la obra entera. */
 export function constructionCost(world: World, person: Person): BlueprintView['cost'] {
   if (ley(world, 'obra')) {
     // Coste de la pieza de obra, en unidades de materials. La provisión para cultivo tiene su propio coste.
@@ -488,6 +515,7 @@ export function constructionCost(world: World, person: Person): BlueprintView['c
     work: Math.max(1, Math.min(30, site ? site.requiredWork - site.completedWork : (delta ?? cost).work)) };
 }
 
+/** Obra a medio hacer en esa celda, si la hay. */
 export function activeSiteAt(world: World, point: Point): StructureView | undefined {
   if (ley(world, 'obra')) return obraCercana(world, point, 0.5).find(s => obraEnConstruccion(s) && !!celdaPendiente(ctxMateriaDe(world), s));
   if (!paramsOf(world).construccion.modular) return;
@@ -510,14 +538,15 @@ export function partnerConstructionCost(world: World, person: Person): Blueprint
     work: Math.max(1, Math.min(30, site ? site.requiredWork - site.completedWork : cost.work)) };
 }
 
+/** Obra activa más cercana dentro del radio de construcción. */
 export function constructionSite(world: World, person: Point): StructureView | undefined {
   if (ley(world, 'obra')) {
     const c = ctxMateriaDe(world);
     return obraCercana(world, person, CONSTRUCTION_RADIUS).find(s => obraEnConstruccion(s) && !!celdaPendiente(c, s));
   }
   if (!paramsOf(world).construccion.modular) return;
-  // V20 keeps the V19 reach for active sites: anchor 7 + warehouse anchor 7 from the site <= HALO 14.
-  // Shrinking it to 3 left half-paid sites invisible a few steps away, so neighbours started new ones.
+  // Alcance de las obras activas: ancla 7 + ancla de almacén 7 desde la obra ≤ HALO 14.
+  // Encogerlo a 3 dejó obras a medias invisibles a pocos pasos, y los vecinos abrían otras.
   const radius = 7;
   return filtrarCerca(world.structures, person, radius + 1, s => !!s.site && distance(person, s) <= radius)
     .sort((a, b) => distance(person, a) - distance(person, b) || a.id.localeCompare(b.id))[0];
@@ -620,6 +649,7 @@ function usefulRepairs(world: World, person: Person, context?: ReturnType<typeof
   }).sort((a, b) => b.efficiency - a.efficiency || distance(person, a.structure) - distance(person, b.structure) || a.structure.id.localeCompare(b.structure.id));
 }
 
+/** Si conviene seguir una obra, ampliarla o abrir otra, y por qué. */
 export interface ConstructionOpportunity { score: number; reason: string; target?: Point; delivery?: 'site' | 'expansion'; workLeft?: boolean }
 
 /** Loads one person carries (the gather and delivery caps). */
@@ -767,6 +797,7 @@ const normalizedCost = (cost: BlueprintView['cost']) => cost.wood + cost.stone *
 const genotypeDistance = (a: readonly StructureComponent[], b: readonly StructureComponent[]) => {
   const ac = counts(a), bc = counts(b); return COMPONENTS.reduce((sum, component) => sum + Math.abs(ac[component] - bc[component]), 0);
 };
+/** Propuesta acotada: piezas o planta, padres, valor, eficiencia y novedad. */
 export interface InventionCandidate {
   components: StructureComponent[]; parents: string[]; value: number; efficiency: number; novelty: number;
   planoMaterial?: PlanoObra;
@@ -827,6 +858,7 @@ function candidatesFromKnown(world: World, person: Person, context: InventionCon
   return candidates;
 }
 
+/** Los que ningún otro domina a la vez en valor, eficiencia y novedad. */
 export function paretoCandidates(candidates: readonly InventionCandidate[]): InventionCandidate[] {
   return candidates.filter(candidate => !candidates.some(other => other !== candidate
     && other.value >= candidate.value && other.efficiency >= candidate.efficiency && other.novelty >= candidate.novelty
@@ -994,6 +1026,7 @@ function inventarObra(c: CtxLeyMateria, persona: Person, emit: Emit): boolean {
   }
   return false;
 }
+/** Si un ensayo local merece su coste, con la puntuación que ve quien decide. */
 export function inventionOpportunity(world: World, person: Person): { score: number; target: Point; reason: string } | undefined {
   if (ley(world, 'obra')) {
     if (!world.noveltyEnabled || !person.cuerpo) return;
@@ -1123,6 +1156,7 @@ function canteraCercana(c: CtxLeyMateria, p: Point): { celda: number; d: number 
       if (celda >= 0) return { celda, d: Math.sqrt(dx * dx + dy * dy) };
     }
   }
+  return undefined;
 }
 
 function fuenteDeReparacion(c: CtxLeyMateria, persona: Person, p: Point): boolean {
@@ -1148,6 +1182,7 @@ function celdaPendiente(c: CtxLeyMateria, s: StructureView, cobertura = COBERTUR
     const area = areas.get(cellKey(p)) ?? 0;
     if (area < AREA_OBRA_M2 * cobertura && elegible(p)) return { x: p.x, y: p.y, area };
   }
+  return undefined;
 }
 
 function oportunidadObraMaterial(c: CtxLeyMateria, persona: Person, placed: boolean): ConstructionOpportunity | undefined {
@@ -1313,6 +1348,7 @@ function construirObraMaterial(c: CtxLeyMateria, persona: Person, tile: Tile, em
   return null;
 }
 
+/** Paga materiales y trabajo y deja la obra sin sembrar reservas. */
 export function completeConstruction(world: World, person: Person, tile: Tile, emit: Emit): StructureView | null {
   if (ley(world, 'obra')) return construirObraMaterial(ctxMateriaDe(world), person, tile, emit);
   if (paramsOf(world).construccion.modular) return modularConstruction(world, person, tile, emit);
@@ -1381,6 +1417,7 @@ export function celdaPendienteDe(world: World, s: StructureView): Point | undefi
   if (!ley(world, 'obra')) return;
   const celda = celdaPendiente(ctxMateriaDe(world), s);
   if (celda) return { x: celda.x, y: celda.y };
+  return undefined;
 }
 
 /** V23: ¿puede el cuerpo pagar trabajo ahora? Exactamente lo que `pagar` hará: `quemar` necesita combustible Y O₂ para
@@ -1559,10 +1596,9 @@ function observeUse(world: World, structure: StructureView, benefit: number): vo
   const blueprint = world.blueprints.find(b => b.id === structure.blueprintId);
   if (blueprint) { blueprint.uses++; blueprint.usefulness = clamp(blueprint.usefulness + (clamp(benefit) - blueprint.usefulness) * 0.04); }
 }
-// Sprint noche-perf 2026-09-22: se descarta primero lo que está a más de `radius + 1` en algún eje (entonces
-// `Math.hypot` supera `radius` sin duda de redondeo) y el filtro completo, puro, decide igual que antes sobre
-// el resto; el orden de `world.structures` se conserva. Evita un `tileAt` por estructura en cada consulta.
-// Sprint noche-perf2: los candidatos salen del índice por casillas (indice-puntos.ts), en el orden del arreglo.
+// A más de `radius + 1` en algún eje, `Math.hypot` supera `radius` sin duda de redondeo; el filtro
+// completo decide igual sobre el resto y se conserva el orden de `world.structures`. Los candidatos
+// salen del índice por casillas, en el orden del arreglo.
 const functionalNear = (world: World, point: Point, radius = 1.5) => paramsOf(world).construccion.modular
   ? filtrarCerca(world.structures, point, radius + 2, s => hasCompletedBuilding(s) && s.condition > BROKEN_CONDITION && tileAt(world, s)?.terrain === 'shelter' && structureDistance(point, s) <= radius)
   : filtrarCerca(world.structures, point, radius + 1, s => Math.abs(s.x - point.x) <= radius + 1
@@ -1570,6 +1606,7 @@ const functionalNear = (world: World, point: Point, radius = 1.5) => paramsOf(wo
 const waterNearScratch = new WeakMap<World, StructureView[]>();
 // `foodCapacity = granary·0.7` es positiva exactamente cuando hay algún granero (y `waterCapacity` con alguna cisterna): basta mirar
 // el componente, sin construir el recuento ni el objeto de capacidades por estructura.
+/** Alimento en graneros cercanos en servicio; no lo debita. */
 export function foodAvailable(world: World, person: Point): number {
   if (ley(world, 'obra')) {
     const c = ctxMateriaDe(world);
@@ -1589,6 +1626,7 @@ export function hayDepositoObraEnDisco(world: World, centro: Point, radioDisco: 
     s => (estadoObra(s)?.[tipo] ?? -1) >= 0);
 }
 
+/** Energía del alimento evaluado en depósitos cercanos, en julios, sin debitar el stock. */
 export function comidaEnObra(c: CtxLeyMateria, cuerpo: NonNullable<Person['cuerpo']>, punto: Point, kg: number,
   evaluar: EvaluarAlimento = (l, kg) => energiaAlimento(c, cuerpo, l, kg), celdaDestino?: number): number {
   if (c.mundo.structures.length === 0) return 0;
@@ -1736,6 +1774,7 @@ export function guardarExcedenteDePaso(c: CtxLeyMateria, quien: Person): void {
 }
 
 const FORMA_GRAVA_ASENTADA = codigoForma({ largo: 1, ancho: 1, grueso: 0.01, hueco: 0, filo: 0 });
+/** Tráfico que suma una pisada al estimar cuántas veces se amortiza el empedrado. */
 export const HUELLA_POR_PISADA = 0.025;
 
 /** Al pasar se usa la grava de la propia tesela. Las huellas estiman cuántas veces se amortiza el trabajo. */
@@ -1793,6 +1832,7 @@ function hearthFuel(world: World, person: Person, structure: StructureView): num
   const lluvia = exposicionClimatica(world, person);
   return blueprintAffordances(structure.components).hearths * 0.0005 * (world.tick % 2400 >= 1800 ? 1 : lluvia);
 }
+/** Calidad de reposo del cobijo cercano, nunca por debajo del aire libre. */
 export function facilityRestQuality(world: World, person: Person): number {
   const outdoor = calidadReposoAlAireLibre(world, person);
   if (!world.shelterBenefitEnabled) return outdoor;
@@ -1830,6 +1870,7 @@ export function recordFacilityRest(world: World, person: Person, before?: Pick<P
   observeUse(world, structure, benefit / (REST_FATIGUE_RATE + REST_ENERGY_RATE));
 }
 
+/** Obra cercana cuya reparación sube el servicio lo bastante para pagarla. */
 export function repairOpportunity(world: World, person: Person): StructureView | undefined {
   if (ley(world, 'obra')) return oportunidadReparacionMaterial(world, person)?.estructura;
   if (person.materials.wood + (paramsOf(world).construccion.modular ? storedMaterialsNear(world, person).wood : 0) < 1) return;
@@ -1839,6 +1880,7 @@ export function repairOpportunity(world: World, person: Person): StructureView |
   return options.find(option => materials.wood >= option.steps)?.structure;
 }
 
+/** Celda de una obra material a la que esta persona puede reponer pieza ahora. */
 export function oportunidadReparacionMaterial(world: World, persona: Person, destino?: Point): { estructura: StructureView; celda: Point } | undefined {
   const c = ctxMateriaDe(world), cuerpo = persona.cuerpo;
   if (!cuerpo) return;
@@ -1850,8 +1892,10 @@ export function oportunidadReparacionMaterial(world: World, persona: Person, des
       p => (destino || distance(persona, p) <= alcance) && celdaObra(c, p) >= 0 && (!!obra.pendiente || fuenteDeReparacion(c, persona, p)));
     if (celda) return puedePagarTrabajo(c, cuerpo) ? { estructura, celda: { x: celda.x, y: celda.y } } : undefined;
   }
+  return undefined;
 }
 
+/** Repara la obra material de esa celda, si el cuerpo puede pagar el trabajo. */
 export function repararEnCelda(world: World, persona: Person, punto: Point, emit: Emit): boolean {
   return obraCercana(world, punto, 0.5).some(estructura => repair(world, persona, estructura, emit));
 }

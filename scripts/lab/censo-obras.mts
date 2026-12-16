@@ -9,7 +9,6 @@
  */
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { createWorld, stepWorld, TICKS_PER_DAY, worldContext, type World } from '../../src/world/index.js';
-import { paramsOf } from '../../src/world/params.js';
 import { crearComprobador, comprobarLeyes } from '../../src/world/invariantes.js';
 import { LEYES } from '../../src/world/motor/leyes.js';
 import { ctxSi, enlazarCtx } from '../../src/world/motor/acceso.js';

@@ -1,3 +1,4 @@
+/** Sociedad técnica: enseñar y cambiar se cobran una vez, exigen alcance y práctica, y el trueque no enseña el ancestro de fabricación ni adelanta el trabajo. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { type Person, type World } from '../src/world/index.js';

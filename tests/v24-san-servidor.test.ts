@@ -1,3 +1,4 @@
+/** Sanidad del servidor: la bitácora de recuperación conserva causa y perfil, y el lote B1 cubre sesiones, detalle, páginas, muestreo y cinta. */
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';

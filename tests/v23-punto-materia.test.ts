@@ -1,3 +1,7 @@
+/**
+ * V23: un punto del panel reabre plantillas, lotes y garantías de conservación de un mundo material
+ * y rechaza un punto que no guarda su materia.
+ */
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,3 +1,10 @@
+/**
+ * V17 (carril sociedad): fisión orgánica tipo Dunbar contra mega-comunidades, deriva
+ * bidireccional equilibrada de `stewardship` y nombres de comunidad sin colisiones.
+ * Todo actúa sólo con `social.derivaCultural > 0`; con 0 el mundo es el histórico bit
+ * a bit. V23: sin digestos dorados con valor fijo; el control (deriva por defecto) se corre
+ * en la propia prueba y se compara con la deriva apagada explícita y con una segunda corrida.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, type Person, type World } from '../src/world/index.js';
@@ -8,13 +15,6 @@ import { HISTORICAL_PARAMS, parseParams } from '../src/world/params.js';
 import type { ChronicleEvent } from '../src/shared/types.js';
 import { clonarPlantillaSintetica } from '../scripts/lib/curva-techo-fixture.js';
 
-/**
- * V17 (carril sociedad): fisión orgánica tipo Dunbar contra mega-comunidades, deriva
- * bidireccional equilibrada de `stewardship` y nombres de comunidad sin colisiones.
- * Todo actúa sólo con `social.derivaCultural > 0`; con 0 el mundo es el histórico bit
- * a bit. V23: sin digestos dorados con valor fijo; el control (deriva por defecto) se corre
- * en la propia prueba y se compara con la deriva apagada explícita y con una segunda corrida.
- */
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 function emit(w: World) {
   return (event: Omit<ChronicleEvent, 'id' | 'tick'>) => { const result = recordChronicleEvent(w, event); w.events.push(result); return result; };

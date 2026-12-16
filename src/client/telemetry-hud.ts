@@ -1,16 +1,20 @@
-/** Read-only telemetry over the received projection. No DOM, timers or simulation state. */
+/**
+ * Telemetría de solo lectura sobre la proyección recibida: indicadores, fichas y el grafo de comunidades.
+ * No toca el DOM, ni temporizadores, ni estado de simulación; lo ausente no se disfraza de cero.
+ */
 import type { Nivel } from '../shared/cinta.js';
-import type { AnimalView, CommunityView, PersonView, StructureView, WorldStats, WorldView } from '../shared/types.js';
+import type { AnimalView, CommunityView, PersonView, StructureView, WorldStats, WorldView, CausaAusencia } from '../shared/types.js';
 import type { TecnicaVisible } from '../shared/tecnica-visible.js';
 import { CERO_LEGITIMO, datoAusente, esc, NO_APLICA, number, percentage, porcentajeConResolucion, porcentajeMarcado } from './ui-catalog.js';
-import type { CausaAusencia } from '../shared/types.js';
 import { censoDe } from './censo-view.js';
 import type { WorldDirectoryResponse } from '../shared/worldmap.js';
 import type { EstadoSalud, LuzSalud } from './panel-motor.js';
 import { DIRT_TRAFFIC, PAVED_LEVEL } from './road-geology-art.js';
 import { ELEMENTS, geologyAt, type ChemOperator, type CompoundLot, type ElementSymbol, type ElementVector, type ThermalPhase } from '../shared/chemistry.js';
 
+/** Sección del HUD a la que lleva cada indicador. */
 export type HudNav = 'people' | 'life' | 'communities' | 'animals' | 'land' | 'technology' | 'performance';
+/** Indicador del HUD: a dónde navega, el valor visible y el detalle del `title`. */
 export interface TelemetryKpi { nav: HudNav; label: string; value: string; detail: string; summary?: string; }
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const count = (value: number | undefined): number => finite(value) ? Math.max(0, value) : 0;
@@ -18,7 +22,7 @@ const sum = (values: number[]): number => values.reduce((total, value) => total 
 const workActions = new Set(['farm', 'build', 'gather', 'forage', 'hunt', 'craft', 'research', 'invent', 'repair', 'cooperate', 'share']);
 const movingActions = new Set(['move', 'explore', 'approach', 'accompany', 'retreat']);
 
-/** Fractions of ALL reported actions; an empty distribution has no measured percentages. */
+/** Fracciones de todas las acciones informadas; una distribución vacía no tiene porcentajes medidos. */
 export function activitySplit(actions?: Record<string, number>) {
   let working = 0, resting = 0, moving = 0, survival = 0, other = 0;
   for (const [action, raw] of Object.entries(actions ?? {})) {
@@ -34,17 +38,22 @@ export function activitySplit(actions?: Record<string, number>) {
   return { total, working: fraction(working), resting: fraction(resting), moving: fraction(moving), survival: fraction(survival), other: fraction(other) };
 }
 
+/** Avance de cultivo de una casilla, en cinco tramos. */
 export type CropStage = 'unplowed' | 'plowed' | 'sprout' | 'growing' | 'ripe';
+/** Rótulo de cada tramo de cultivo. */
 export const cropLabels: Record<CropStage, string> = { unplowed: 'Sin arar', plowed: 'Arado', sprout: 'Brote', growing: 'En crecimiento', ripe: 'Cosecha madura' };
+/** Tramo según el avance: 0 sin arar y, a partir de ahí, un cuarto por etapa hasta la cosecha. */
 export function cropStage(cultivation = 0): CropStage {
   if (!finite(cultivation) || cultivation <= 0) return 'unplowed';
   return cultivation < .25 ? 'plowed' : cultivation < .5 ? 'sprout' : cultivation < .75 ? 'growing' : 'ripe';
 }
+/** Cuántas casillas de la cámara caen en cada tramo de cultivo. */
 export function cropCounts(tiles: WorldView['tiles']): Record<CropStage, number> {
   const stages: Record<CropStage, number> = { unplowed: 0, plowed: 0, sprout: 0, growing: 0, ripe: 0 };
   for (const tile of tiles) stages[cropStage(tile.cultivation)]++;
   return stages;
 }
+/** Recuentos de la cámara. Lo que este nivel de grabación no trae queda sin número, nunca en cero. */
 export function viewportCensus(world: WorldView, nivel: Nivel | null = null) {
   // En una vista completa el productor omite cultivation cuando vale cero.
   let crops: number | undefined;
@@ -55,12 +64,14 @@ export function viewportCensus(world: WorldView, nivel: Nivel | null = null) {
   return { people: nivel !== null && nivel >= 3 ? undefined : world.people.length,
     animals: world.animals?.length, structures: world.structures?.length, crops };
 }
+/** Una línea con habitantes, fauna, obras y cultivos de la cámara (≈ si el nivel 1 redondea). */
 export function viewportCensusText(world: WorldView, nivel: Nivel | null = null): string {
   const c = viewportCensus(world, nivel);
   return `Entorno cargado: ${number(c.people)} hab · ${number(c.animals)} fauna · ${number(c.structures)} obras registradas · ${nivel === 1 && c.crops !== undefined ? '≈' : ''}${number(c.crops)} cultivos`;
 }
 
 const axes = { sharing: 'Compartir', stewardship: 'Cuidado', openness: 'Apertura' } as const;
+/** Totales de comunidades y, por cada eje cultural, media, mínimo y máximo. */
 export function communitySummary(communities?: CommunityView[]) {
   const values = communities ?? [];
   const cultures = Object.keys(axes).map(key => {
@@ -72,6 +83,7 @@ export function communitySummary(communities?: CommunityView[]) {
   return { total: communities?.length, cooperation: communities ? sum(values.map(c => c.cooperation)) : undefined,
     disputes: communities ? sum(values.map(c => c.disputes)) : undefined, cultures };
 }
+/** La ficha trae recetas contadas o solo el número de las omitidas. */
 export function tieneRecetas(tecnica: TecnicaVisible): boolean {
   return tecnica.recetas.length > 0 || tecnica.omitidas > 0;
 }
@@ -117,6 +129,7 @@ function oficiosKpi(world: WorldView | null, esperaCinta: boolean): TelemetryKpi
     detail: `${number(recipes)} recetas registradas · ${number(items?.length)} objetos proyectados · ${number(forged)} herramientas químicas forjadas en vista · ${number(stats?.blueprints)} planos. Abrir Mundo › Técnica.` };
 }
 
+/** Los siete indicadores del HUD, cada uno con lo que el estado realmente trae. */
 export function telemetryKpis(world: WorldView | null, esperaCinta = false, nivel: Nivel | null = null): TelemetryKpi[] {
   const stats = world?.stats, census = world ? censoDe(world) : null;
   const generations = Object.entries(stats?.generations ?? {}).filter(([g, n]) => finite(Number(g)) && n > 0).map(([g]) => Number(g));
@@ -156,7 +169,7 @@ export function renderTelemetry(world: WorldView | null): string {
     + `<div class="hud-band">${kpis.filter(kpi => kpi.nav !== 'people').map(boton).join('')}</div>`;
 }
 
-/** Con ruta (V34) el hecho lleva `data-fuente` y mantiene la marca de cero del oráculo. */
+/** Con ruta el hecho lleva `data-fuente` y mantiene la marca de cero del oráculo. */
 function facts(entries: [string, string | undefined, string?, boolean?][], ausencia: CausaAusencia = 'no-grabado'): string {
   return `<div class="telemetry-facts">${entries.map(([label, value, fuente, cero]) => {
     const marca = value === '—' ? NO_APLICA : cero || value === '0%' ? CERO_LEGITIMO : '';
@@ -166,6 +179,7 @@ function facts(entries: [string, string | undefined, string?, boolean?][], ausen
 function section(title: string, body: string, scope?: string): string {
   return `<section class="stats-section telemetry-section"><h3 class="section-title">${esc(title)}</h3>${scope ? `<p class="stats-note">${esc(scope)}</p>` : ''}${body}</section>`;
 }
+/** Actividad, diversidad y acceso a recursos del mundo, con el paso en que se midieron. */
 export function renderLifeTelemetry(stats: WorldStats): string {
   const a = activitySplit(stats.actions);
   return section('Actividad vs descanso', facts([
@@ -180,7 +194,7 @@ export function renderLifeTelemetry(stats: WorldStats): string {
     ]), `Diversidad: población viva. Recursos: regiones activas. Medición: ${stats.statsTick === undefined ? 'paso no informado' : `paso ${number(stats.statsTick)}`}.`);
 }
 
-/** V19 fields can arrive as {width,height} or cell arrays; absent is unknown. */
+/** Obra tal como puede llegar: huella `{width,height}` o lista de celdas, obra en curso o piezas. Lo ausente es desconocido. */
 export type StructureTelemetry = Omit<StructureView, 'footprint' | 'site' | 'installed'> & {
   storedFood?: number; storedWood?: number; storedStone?: number;
   site?: StructureView['site'] | { progress?: number; requiredWork?: number; completedWork?: number } | boolean | null;
@@ -203,16 +217,17 @@ function isSitePending(site: StructureTelemetry['site']): boolean {
   }
   return ('progress' in site ? (site.progress ?? 0) : 0) < (site.requiredWork ?? 1);
 }
-/** Casillas que ocupa una obra: las celdas reales (V20/V23), una planta antigua, o 1 si solo se sabe que es una obra material de V26. */
+/** Casillas que ocupa una obra: las celdas reales, una planta antigua, o 1 si solo se sabe que es una obra material. */
 function cellsOf(s: StructureTelemetry): number | undefined {
   if (s.cells?.length) return s.cells.length;
   if (s.footprint !== undefined) return footprintArea(s.footprint);
   return s.faseObra || s.piezas ? 1 : undefined;
 }
-/** Una obra en curso: con `faseObra` (V26) la fase explícita —nunca una ruina—; sin ella, el campo `site` de las obras antiguas. */
+/** Una obra en curso: con `faseObra`, la fase explícita —nunca una ruina—; sin ella, el campo `site` de las obras antiguas. */
 function enCursoDeObra(s: StructureTelemetry): boolean {
   return s.faseObra ? s.faseObra.terminada === false && !s.faseObra.enRuinas : isSitePending(s.site);
 }
+/** Suma de almacenes y obras de la vista. Un total solo existe si alguna obra trajo ese campo. */
 export function structureRollup(structures?: readonly StructureTelemetry[]) {
   const values = structures ?? [];
   const optionalSum = (key: 'storedWood' | 'storedStone') => values.some(s => finite(s[key])) ? sum(values.map(s => s[key] ?? 0)) : undefined;
@@ -225,7 +240,7 @@ export function structureRollup(structures?: readonly StructureTelemetry[]) {
     installed: values.some(s => s.installed !== undefined) ? sum(values.map(s => s.installed?.length ?? 0)) : undefined,
     multiTile: conCasillas ? values.filter(s => (cellsOf(s) ?? 1) > 1).length : undefined,
     footprintTiles: conCasillas ? sum(values.map(s => cellsOf(s) ?? 1)) : undefined,
-    // V23: la fase material de cada obra y las piezas ya colocadas; solo existen si el servidor las mandó.
+    // La fase material y las piezas colocadas solo existen si el servidor las mandó.
     ...(conFase ? {
       terminadas: values.filter(s => s.faseObra?.terminada === true && !s.faseObra.enRuinas).length,
       ruinas: values.filter(s => s.faseObra?.enRuinas === true).length,
@@ -233,6 +248,7 @@ export function structureRollup(structures?: readonly StructureTelemetry[]) {
     } : {}),
     ...(conPiezas ? { piezas: sum(values.map(s => s.piezas?.length ?? 0)), masaPiezasKg: sum(values.flatMap(s => (s.piezas ?? []).map(l => finite(l.masa) ? l.masa : 0))) } : {}) };
 }
+/** Cultivos, almacenes, caminos y fauna de la cámara y de las regiones activas. */
 export function renderLandTelemetry(world: WorldView, nivel: Nivel | null = null): string {
   const cultivationMeasured = (nivel === null || nivel < 2) && world.tiles.length > 0;
   const stages = cropCounts(cultivationMeasured ? world.tiles : []);
@@ -255,7 +271,7 @@ export function renderLandTelemetry(world: WorldView, nivel: Nivel | null = null
       ['Casillas aún sin pieza', number('casillasPendientes' in s ? s.casillasPendientes : undefined), 'world.structures.faseObra.pendientes'],
       ['Piezas de obra colocadas', number('piezas' in s ? s.piezas : undefined), 'world.structures.piezas'], ['Masa de las piezas', 'masaPiezasKg' in s ? `${number(s.masaPiezasKg, 1)} kg` : '—', 'world.structures.piezas.masa'],
       ['Tecnología instalada', number(s.installed)], ['Obras de varias casillas', number(s.multiTile), 'world.structures.cells'], ['Casillas de huella', number(s.footprintTiles), 'world.structures.cells'],
-      // V34: lo que V23 no manda (madera, piedra o tecnología instalada de las obras antiguas) no se dibuja como «—».
+      // Lo que no llegó (madera, piedra o tecnología instalada de las obras antiguas) no se dibuja como «—».
     ].filter(([, valor]) => valor !== '—') as [string, string, string?][]), 'Existencias y obras según los campos recibidos; el dato que el servidor no manda no se dibuja.')
     + renderRoadsAndBuildingsRollup(world, nivel)
     + section('Fauna por especie y depredadores', facts([
@@ -266,6 +282,7 @@ export function renderLandTelemetry(world: WorldView, nivel: Nivel | null = null
       ['Depredación / muertes', ratio(dynamics?.predations)], ['Caza humana / muertes', ratio(dynamics?.humanHunts)],
     ]), 'El desglose por especie cuenta regiones activas. Las razones acumuladas se calculan cuando hay muertes.');
 }
+/** Comunidades y cultura: media, mínimo y máximo, sin ponderar por población. */
 export function renderCommunityTelemetry(communities?: CommunityView[]): string {
   const c = communitySummary(communities);
   return section('Sociedad y divergencia cultural', facts([
@@ -277,6 +294,7 @@ export function renderCommunityTelemetry(communities?: CommunityView[]): string 
   ]), 'Todas las comunidades. Cultura: media por comunidad · mínimo–máximo; no ponderada por población.');
 }
 
+/** Ficha de una persona: vital, oficio, actividad, compuestos y cultura que llegaron. */
 export function renderPersonTelemetry(p: PersonView): string {
   const stage = p.lifeStage ? { juvenile: 'Joven', adult: 'Adulto', senescent: 'Mayor' }[p.lifeStage] : undefined;
   const progress = finite(p.workProgress) && (p.working || p.workProgress > 0) ? `<div class="telemetry-work"><span>Trabajo en curso <strong${p.workProgress === 0 ? CERO_LEGITIMO : ''}>${esc(porcentajeConResolucion(p.workProgress))}</strong></span><meter aria-label="Progreso de la tarea" min="0" max="100" value="${esc(Math.round(Math.min(1, Math.max(0, p.workProgress)) * 100))}"></meter></div>` : '';
@@ -317,6 +335,7 @@ export function renderPersonTelemetry(p: PersonView): string {
     + (p.craftFocus || p.craftTint ? section('Oficio emergente', `${swatch(p.craftTint)}<strong>${esc(p.craftFocus ?? 'Práctica material')}</strong>`) : '')
     + actividad + personCompoundsSection(p) + habilidades;
 }
+/** Ficha de un animal: genes, morfología y habituación. Lo que falta lleva la causa. */
 export function renderAnimalTelemetry(animal: AnimalView & { reproductiveReserve?: number }, causaAusencia: CausaAusencia = 'no-grabado'): string {
   const reserve = animal.reproReserve ?? animal.reproductiveReserve;
   const decimal = (valor: number | undefined) => finite(valor) ? number(valor, 2) : undefined;
@@ -334,6 +353,7 @@ export function renderAnimalTelemetry(animal: AnimalView & { reproductiveReserve
     facts([['Estado', finite(animal.habituation) ? animal.habituation >= .75 ? 'Manso · aprovechable sin caza' : animal.habituation >= .45 ? 'Habituándose' : 'Salvaje' : undefined], ['Cuidados', finite(animal.tends) ? number(animal.tends) : undefined]], causaAusencia)
     + (finite(animal.habituation) ? `<meter aria-label="Habituación / Mansedumbre" min="0" max="1" value="${Math.max(0, Math.min(1, animal.habituation))}"${animal.habituation === 0 ? CERO_LEGITIMO : ''}>${esc(porcentajeConResolucion(animal.habituation))}</meter>` : ''), 'Habituación aprendida en vida; la morfología es heredable.');
 }
+/** Cultivo, camino y geología de una casilla. En nivel resumido, lo no medido queda ausente. */
 export function renderTileTelemetry(tile: WorldView['tiles'][number], seed?: number, causaAusencia: CausaAusencia = 'no-grabado'): string {
   const resumida = causaAusencia === 'nivel-resumido';
   const cultivo = resumida && !finite(tile.cultivation) ? undefined : cropLabels[cropStage(tile.cultivation)];
@@ -341,28 +361,31 @@ export function renderTileTelemetry(tile: WorldView['tiles'][number], seed?: num
   return facts([['Estado del cultivo', cultivo], ['Crecimiento', finite(tile.growth) ? porcentajeConResolucion(tile.growth) : undefined]], causaAusencia) + camino + geologySection(tile, seed);
 }
 
-/* ------------------------------------------------------------------ */
-/* V20 — caminos, geología, compuestos y química emergente             */
-/* ------------------------------------------------------------------ */
+/* Caminos, geología, compuestos y química emergente. */
 
+/** Fase térmica de un lote → rótulo. */
 export const phaseLabels: Record<ThermalPhase, string> = { raw: 'crudo', ground: 'molido', washed: 'lavado', fired: 'cocido', smelted: 'fundido', vitrified: 'vítreo' };
+/** Operador químico → infinitivo. */
 export const operatorLabels: Record<ChemOperator, string> = { grind: 'moler', wash: 'lavar', heat: 'calentar', bind: 'unir' };
+/** Símbolo de elemento → nombre en claro. */
 export const elementNames: Record<ElementSymbol, string> = { C: 'Carbono', Si: 'Silicio', Ca: 'Calcio', Fe: 'Hierro', S: 'Azufre', H: 'Hidrógeno' };
 /** Color propio de cada elemento en barras e insignias (carbón, pizarra, cal, óxido, azufre, agua). */
 export const elementColors: Record<ElementSymbol, string> = { C: '#4a4743', Si: '#8d9bab', Ca: '#e1dccb', Fe: '#b5532e', S: '#e0cf5a', H: '#5fb2d6' };
 const safeColor = (hex: string | undefined, fallback = '#a29484'): string => typeof hex === 'string' && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(hex) ? hex : fallback;
 const pct = (v: number | undefined): string => porcentajeConResolucion(finite(v) ? Math.max(0, Math.min(1, v)) : undefined);
 
+/** Pastilla de color de un compuesto; un hex inválido cae al neutro. */
 export function swatch(color: string | undefined): string { return `<i class="chem-swatch" style="background:${esc(safeColor(color))}" aria-hidden="true"></i>`; }
 
-/** Ocupación local: la senda necesita `traffic ≥ 0,25` y la calzada `paved ≥ 0,5` (mismos umbrales que el dibujo del mapa). */
+/** Ocupación local del camino: nada, senda o calzada. */
 export type RoadState = 'none' | 'trail' | 'paved';
+/** La senda necesita `traffic ≥ 0,25` y la calzada `paved ≥ 0,5` (mismos umbrales que el dibujo del mapa). El agua no tiene camino. */
 export function roadState(tile: { traffic?: number; paved?: number; terrain?: string }): RoadState {
   if (tile.terrain === 'water') return 'none';
   if (count(tile.paved) >= PAVED_LEVEL) return 'paved';
   return count(tile.traffic) >= DIRT_TRAFFIC ? 'trail' : 'none';
 }
-/** Alivio de esfuerzo al pisar la casilla. Refleja `roadEffortFactor` del servidor V20: 1 − min(0,55; tráfico·0,45 + empedrado·0,15). */
+/** Alivio de esfuerzo al pisar la casilla. Refleja `roadEffortFactor` del servidor: 1 − min(0,55; tráfico·0,45 + empedrado·0,15). */
 export function roadEffortRelief(tile: { traffic?: number; paved?: number }): number {
   return Math.min(.55, Math.max(0, Math.min(1, count(tile.traffic))) * .45 + Math.max(0, Math.min(1, count(tile.paved))) * .15);
 }
@@ -379,6 +402,7 @@ function pavingFact(paved: number | undefined): string {
   }
   return `<span data-tile-paved title="El mapa dibuja una calzada a partir de 0,5.">${label} · índice 0–1<strong>${esc(value)}</strong></span>`;
 }
+/** Camino, alivio de esfuerzo, pavimento y huellas de la casilla. */
 export function roadSection(tile: { traffic?: number; paved?: number; terrain?: string }): string {
   const state = roadState(tile), relief = roadEffortRelief(tile);
   return `<div class="telemetry-facts" data-tile-road="${state}"><span>Camino<strong>${esc(roadLabels[state])}</strong></span><span>Alivio de esfuerzo<strong>${esc(porcentajeConResolucion(relief))}</strong></span>${pavingFact(tile.paved)}${tile.traffic !== undefined ? `<span>Huellas de paso<strong>${esc(number(tile.traffic, 2))}</strong></span>` : ''}</div>`;
@@ -396,6 +420,7 @@ export function elementBar(vector: ElementVector): string {
   return `<div class="element-bar" role="img" aria-label="${esc(label)}" title="${esc(label)}">${ELEMENTS.map(e => `<span data-element="${e}" style="flex:${(count(vector[e]) / total).toFixed(4)} 1 0;background:${elementColors[e]}"></span>`).join('')}</div>`;
 }
 
+/** Geología latente de la casilla, derivada de la semilla. El agua no tiene, ni una semilla ausente. */
 export function geologySection(tile: WorldView['tiles'][number], seed: number | undefined): string {
   if (seed === undefined || !finite(seed) || tile.terrain === 'water') return '';
   const geo = geologyAt(seed, tile.x, tile.y, tile.biome, tile.feature);
@@ -427,7 +452,6 @@ export function renderRoadsAndBuildingsRollup(world: WorldView, nivel: Nivel | n
     if (road === 'trail') trails++;
     if (road === 'paved') paved++;
   }
-  // V34: `pavedTiles`, `synergyLinks` y `chemicalFormulas` no existen en V23 (salían siempre «—») y se quitaron.
   return section('Caminos y edificios', facts([
     ['Edificios poliominó', number(stats?.polyominoStructures)],
     ['Compuestos en bodegas de esta vista', hasStorage ? `${number(stored.length)} lotes · ${number(sum(stored.map(l => l.mass)), 2)} u.` : '—'],
@@ -440,25 +464,25 @@ export function renderRoadsAndBuildingsRollup(world: WorldView, nivel: Nivel | n
 
 
 const materialProperties = [['Dureza', 'hardness'], ['Tenacidad', 'toughness'], ['Sellado', 'seal'], ['Aislamiento', 'insulation'], ['Combustible', 'fuelPower'], ['Fertilidad', 'fertility'], ['Ligereza', 'lightness']] as const;
-/** Seven received chemical properties; absent legacy values stay unknown. */
+/** Las siete propiedades químicas recibidas; un valor legado ausente sigue siendo desconocido. */
 export function materialPropertiesMarkup(properties: Partial<CompoundLot['properties']> | undefined): string {
   return `<div class="chem-props">${materialProperties.map(([label, key]) => {
     const raw = properties?.[key], v = finite(raw) ? Math.max(0, Math.min(1, raw)) : undefined;
     return `<span>${label}${v === undefined ? `<small${NO_APLICA}>—</small>` : `<meter aria-label="${label}" min="0" max="1" value="${v}"></meter><small>${porcentajeMarcado(v)}</small>`}</span>`;
   }).join('')}</div>`;
 }
+/** Vivos con habituación conocida: mansos (≥ 0,75) y habituándose (≥ 0,45 y < 0,75). */
 export function habituatedFauna(animals?: readonly AnimalView[]) {
   const alive = (animals ?? []).filter(a => a.health > 0);
   return { known: alive.some(a => finite(a.habituation)), tame: alive.filter(a => (a.habituation ?? 0) >= .75).length,
     calming: alive.filter(a => (a.habituation ?? 0) >= .45 && (a.habituation ?? 0) < .75).length };
 }
+/** Objetos de la vista que ya son herramienta química forjada: masa, fórmula, fase trabajada y alguna capacidad. */
 export function forgedToolsCount(items?: NonNullable<WorldView['technology']>['items']): number | undefined {
   return items?.filter(item => item.mass > 0 && !!item.chemFormulaId && !!item.chemPhase && item.chemPhase !== 'raw' && item.chemPhase !== 'ground' && item.chemPhase !== 'washed' && Object.values(item.capacities).some(v => v > .08)).length;
 }
 
-/* ------------------------------------------------------------------ */
-/* V23 — luz del mundo y grafo de comunidades                          */
-/* ------------------------------------------------------------------ */
+/* Luz del mundo y grafo de comunidades. */
 
 /** Umbrales de lectura (no del mundo): caer un 10 % en un día pide atención; un 40 %, o quedarse sin nadie, es grave. */
 const CAIDA_ATENCION = .1, CAIDA_GRAVE = .4, TICKS_DIA = 2400;
@@ -478,10 +502,13 @@ export function luzMundo(world: WorldView | null): LuzSalud {
   return { estado, valor: `${number(vivos)} ${flecha}`, motivo: estado === 'sano' ? lectura : `Atención: ${lectura}` };
 }
 
+/** Persona en el grafo: lugar del mundo y comunidad, si tiene. */
 export interface NodoGrafo { id: string; nombre: string; x: number; y: number; comunidad: string | null }
+/** Comunidad del grafo: color y cuántos miembros declara. */
 export interface ComunidadGrafo { id: string; nombre: string; color: string; miembros: number }
 /** `mutua`: se conocen los dos sentidos y el peso es el menor (como la red de la ley de comunidades); si no, el sentido conocido. */
 export interface AristaGrafo { a: string; b: string; peso: number; mutua: boolean }
+/** Lo que el grafo puede dibujar: el mundo si llegó el directorio y, si no, la vista. */
 export interface DatosGrafo { nodos: NodoGrafo[]; comunidades: ComunidadGrafo[]; aristas: AristaGrafo[]; seleccion: string | null; alcance: 'mundo' | 'vista'; fichas: number }
 
 const colorSeguro = (hex: string | undefined, fallback: string): string => typeof hex === 'string' && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(hex) ? hex : fallback;
@@ -509,6 +536,7 @@ export function datosGrafo(world: WorldView, directory: WorldDirectoryResponse |
   return { nodos, comunidades, aristas: aristasConocidas(fichasLista), seleccion, alcance: directory ? 'mundo' : 'vista', fichas: fichasLista.length };
 }
 
+/** SVG del grafo y los nodos en coordenadas de ese SVG, para resolver el clic. */
 export interface GrafoDibujado { html: string; nodos: { id: string; nombre: string; x: number; y: number }[] }
 const ANCHO_GRAFO = 480, ALTO_GRAFO = 300, MARGEN_GRAFO = 14;
 const r1 = (v: number): string => (Math.round(v * 10) / 10).toString();

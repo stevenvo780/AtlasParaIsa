@@ -1,3 +1,4 @@
+/** Campos de tesela de la instantánea: la tupla sigue `SNAPSHOT_TILE_FIELDS`, conserva el signo y admite páginas con y sin roca latente. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Tile } from '../src/shared/types.js';

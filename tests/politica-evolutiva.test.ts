@@ -1,3 +1,4 @@
+/** Política evolutiva en FP64: topología 12/8/12, herencia determinista, plasticidad acotada y paridad Object.is entre CPU y CUDA. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

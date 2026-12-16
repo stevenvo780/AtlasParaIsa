@@ -1,3 +1,7 @@
+/**
+ * Reserva física de materia compartida: conserva referencias, vapor y saldo al reponer
+ * antes de ceder, y el guardado reabre VMAT, organismos y balance.
+ */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

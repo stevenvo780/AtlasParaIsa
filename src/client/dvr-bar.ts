@@ -13,8 +13,10 @@ import { esc } from './ui-catalog.js';
 import { renderCintaTelemetria } from './cinta-telemetria.js';
 import { SEGUNDOS_POR_TICK, TICKS_POR_DIA, VELOCIDADES, type DvrState, type ModoReloj, type Velocidad } from './dvr-player.js';
 
+/** Estado del reproductor que pinta la barra. `archivo` es una grabación cerrada, no el borde vivo. */
 export type DvrBarState = Pick<DvrState, 'playing' | 'speed' | 'currentTick' | 'minTick' | 'maxTick' | 'latestDay' | 'simHz' | 'serie' | 'bifurcaciones' | 'lagunas' | 'nivel' | 'aheadOfPlayhead' | 'atLiveEdge'> & Partial<Pick<DvrState, 'loading' | 'estado' | 'modoReloj' | 'playTick' | 'paso' | 'pasoSiguiente' | 'presenteConfirmado' | 'almacen'>> & { archivo?: boolean };
 
+/** Acciones del reproductor. Las opcionales faltan en montajes que aún no las conectan. */
 export interface DvrBarHandlers {
   togglePlay(): void;
   step(delta: -1 | 1): void;
@@ -26,9 +28,10 @@ export interface DvrBarHandlers {
   seek(tick: number): void;
   jumpLive(): void;
   reproducirTramo?(desde: number, hasta: number): void;
-  /** V34: el menú `⋯` (que dibuja la telemetría de la cinta) se abrió o se cerró: quien lo oye lee la meta al abrir y la refresca mientras siga abierto. */
+  /** El menú `⋯` (que dibuja la telemetría de la cinta) se abrió o se cerró: quien lo oye lee la meta al abrir y la refresca mientras siga abierto. */
   menuCinta?(abierto: boolean): void;
 }
+/** Barra ya montada: `update` parchea nodos y `destroy` suelta los oyentes. */
 export interface DvrBarController {
   update(state: DvrBarState): void;
   seleccionarTramo(tramo: { desde: number; hasta: number }): void;
@@ -52,7 +55,7 @@ export function etiquetaRitmo(state: Partial<Pick<DvrBarState, 'modoReloj' | 'sp
   return `${String(speed).replace('.', ',')}×`;
 }
 
-/** Nombre del nivel de la cinta (cinta-sonnet §2): lo que el usuario ve en la insignia. */
+/** Nombre del nivel de la cinta: lo que el usuario ve en la insignia. */
 export const NOMBRE_NIVEL: Record<Nivel, string> = {
   0: 'Detalle completo', 1: 'Sin telemetría', 2: 'Fauna en densidad', 3: 'Resumen diario', 4: 'Resumen de 10 días',
 };
@@ -229,6 +232,7 @@ function botonesRitmo(modo: ModoReloj, speed: Velocidad): string {
     + VELOCIDADES.map(s => `<button type="button" class="dvr-speed" ${marca(ritmo && s === speed)} data-dvr-speed="${s}" aria-pressed="${ritmo && s === speed}">${s}×</button>`).join('');
 }
 
+/** HTML de la fila de transporte. No engancha eventos; eso lo hace `mountDvrBar`. */
 export function renderDvrBar(state: DvrBarState, hoverPoint: SeriePunto | null = null): string {
   const modo = modoDe(state);
   const speed = VELOCIDADES.includes(state.speed) ? state.speed : 1;
@@ -341,7 +345,7 @@ export function mountDvrBar(container: HTMLElement, handlers: DvrBarHandlers): D
     if (!button || !container.contains(button)) return;
     // Un clic en la etiqueta solo abre o cierra. No elige un modo: eso lo hace un botón del menú, una sola vez.
     if (button.hasAttribute('data-dvr-ritmo')) { if (ritmoAbierto()) cerrarRitmo(true); else abrirRitmo(); return; }
-    // V30 (móvil): la cinta plegada guarda ritmo y borde vivo tras este botón; el estado vive en el contenedor.
+    // En móvil la cinta plegada guarda ritmo y borde vivo tras este botón; el estado vive en el contenedor.
     if (button.hasAttribute('data-dvr-plegar')) { container.classList.toggle('is-unfolded'); sincronizarPlegado(); return; }
     if (button.hasAttribute('data-dvr-mas')) { if (popoverAbierto()) cerrarPopover(true); else abrirPopover(); return; }
     if (button.hasAttribute('data-tramo-inicio') && last) { inicio = last.currentTick; actualizarTramo(); }

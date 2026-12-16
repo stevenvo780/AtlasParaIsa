@@ -1,20 +1,24 @@
-// Carga perezosa del addon nativo atlas-gpu. Si el .node no esta
-// compilado o libcuda.so.1 no existe, devuelve null y el motor sigue
-// en CPU sin excepciones (Constitucion VI). Ruta de prueba:
-// CARTA_GPU_NATIVO_RUTA apunta a otro .node.
+/**
+ * Carga perezosa de atlas-gpu: si falta el .node o libcuda.so.1 devuelve null
+ * y el motor sigue en CPU sin excepciones (Constitución VI). CARTA_GPU_NATIVO_RUTA
+ * apunta a otro .node de prueba.
+ */
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** Error estructurado del addon (`ok: false`). El contrato no usa excepciones. */
 export interface ErrorGpu {
   ok: false;
   codigo: number;
   nombre: string;
   mensaje: string;
 }
+/** Éxito con carga útil, o ErrorGpu. */
 export type Resultado<T extends object = object> = ({ ok: true } & T) | ErrorGpu;
 
+/** Dispositivo CUDA visible: nombre, VRAM, compute capability e id PCI. */
 export interface DispositivoInfo {
   indice: number;
   nombre: string;
@@ -25,14 +29,18 @@ export interface DispositivoInfo {
   pciBusId: string;
 }
 
+/** Argumento de kernel: puntero VRAM (con o sin `tipo`) o escalar con tipo de firma. */
 export type ArgKernel =
   | { tipo: 'vram'; vramId: number }
   | { vramId: number }
   | { tipo: 'u32' | 'i32' | 'f32' | 'f64' | 'i64'; valor: number };
 
+/** Tipos de firma PTX que el addon contrasta al cargar el módulo. */
 export type TipoFirma = 'vram' | 'u32' | 'i32' | 'f32' | 'f64' | 'i64';
+/** Función a resolver en el PTX: nombre y orden de argumentos. */
 export type FuncionSpec = { nombre: string; args: TipoFirma[] };
 
+/** Superficie cruda del .node. Cada método devuelve Resultado. */
 export interface AddonCrudo {
   disponible(rutaLib?: string): Resultado<{ disponible: boolean }>;
   listarDispositivos(): Resultado<{ dispositivos: DispositivoInfo[] }>;
@@ -163,8 +171,10 @@ export function alineacionSab(buffer: SharedArrayBuffer | ArrayBuffer | ArrayBuf
   }
 }
 
+/** Predicado de ErrorGpu sobre un Resultado. */
 export function esError(r: Resultado): r is ErrorGpu {
   return !r.ok;
 }
 
+/** Ruta del .node en caché, o undefined si no cargó. */
 export function rutaAddonCargado(): string | undefined { cargarAddon(); return rutaCargada; }

@@ -1,3 +1,4 @@
+/** Panel de salud: estado, paso, dispositivos y recargas; el cascarón declara la falta de datos, y GET /health acepta «parado» (503) y rechaza una forma inválida. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { etiquetaSalud, pedirSalud, renderPanelSalud, type SaludVisible } from '../src/client/salud-view.js';

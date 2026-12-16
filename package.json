@@ -11,6 +11,9 @@
     "build": "vite build && tsc -p tsconfig.server.json",
     "start": "ln -sf \"$(command -v node)\" dist/carta-isa && exec ./dist/carta-isa dist/server/server/main.js",
     "typecheck": "tsc --noEmit",
+    "typecheck:strict": "tsc -p tsconfig.strict.json --noEmit",
+    "lint": "node --import tsx scripts/lint-estricto.mts",
+    "lint:strict": "node --import tsx scripts/lint-estricto.mts --estricto",
     "test": "tsx --test --test-timeout=600000 tests/*.test.ts",
     "test:e2e": "playwright test",
     "test:soak": "tsx scripts/soak.ts",
@@ -25,7 +28,8 @@
     "lab:replica": "tsx scripts/lab/replica.ts",
     "lab:resumen": "tsx scripts/lab/resumen.ts",
     "banco:red": "tsx scripts/banco-red.mts",
-    "check": "npm run typecheck && npm test && npm run build"
+    "check": "npm run typecheck && npm test && npm run build",
+    "audit:calidad": "node --import tsx scripts/ops/auditar-calidad.mts"
   },
   "dependencies": {
     "ws": "8.21.3"

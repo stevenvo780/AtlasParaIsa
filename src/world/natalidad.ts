@@ -79,6 +79,7 @@ export interface EstadoCria {
   reserva: number; coste: number;                     // reserva mínima para empezar a gestar
 }
 
+/** Motivo por el que una persona no aporta genoma o no puede concebir. */
 export type CausaNoCria = 'rol' | 'inmadura' | 'vejez' | 'salud' | 'gestando' | 'enfriamiento' | 'reserva';
 
 /** Por qué no puede dar su genoma (null: puede). */
@@ -412,6 +413,7 @@ export function candidatoCortejo(world: World, p: Person): Candidate | undefined
  * cuerpo y se repone comiendo (átomos); `apremio` en [0, 1] es la falta sobre el coste. */
 export interface Provision { reserveTarget: number; comer: boolean; apremio: number }
 
+/** Reserva que falta para empezar a gestar o para cubrir el basal de quien ya gesta. `null` si no aplica o no falta. */
 export function provisionCrianza(world: World, p: Person): Provision | null {
   if (!world.reproductionEnabled || p.role !== 'neighbor') return null;
   const b = balanceDeMundo(world);
@@ -555,6 +557,7 @@ function aborto(c: CtxLey, b: Balance, madre: Person,
     cause: causa });
 }
 
+/** Ley `n` (`v23.natalidad`): natalidad pagada, sin cupo ni ventana. Sustituye al paso `reproduccion`. */
 export const leyNatalidad: Ley = {
   id: 'n', interruptor: 'natalidad', sustituye: ['reproduccion'],
   /** `progenitores`: clave (`claveDeId`) del id de cada progenitor, 0 si no lo tiene. `generacion`: la del genoma. */

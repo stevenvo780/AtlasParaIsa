@@ -1,9 +1,14 @@
+/**
+ * Apertura histórica de la materia tecnológica por actor, y las comprobaciones de que
+ * ese límite de serie y de tick no esconde ejecuciones ni inventa existencias.
+ */
 import { INTERRUPTORES_APAGADOS } from '../shared/interruptores.js';
 import type { TechnologyCheckpoint, TechnologyKnowledge, TechnologyState } from '../shared/technology.js';
 import { resolveTechnologyRecipe } from './technology-catalogue.js';
 import { assertContainedWater, assertWaterLedger } from './technology-water.js';
 import { POPULATION_HARD_LIMIT } from '../shared/life.js';
 
+/** Actor reducido a id, lotes y residuo: lo único que la apertura captura. */
 export interface TechnologyStockActor { id: string; technology: Pick<TechnologyKnowledge, 'items' | 'residue'>; }
 const integer = (value: unknown, max = Number.MAX_SAFE_INTEGER): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max;
@@ -63,7 +68,7 @@ function productSerial(id: string, max: number): number {
   }
   return integer(value, max) ? value : -1;
 }
-/** V18 ola 2: en el alfabeto de los ids `compareId` es el orden lexicográfico por unidades UTF-16 (el de `<`),
+/** En el alfabeto de los ids `compareId` es el orden lexicográfico por unidades UTF-16 (el de `<`),
  * así que una lista cuyos ids están todos en él se ordena con la comparación nativa de cadenas, sin recorrer
  * cada par carácter a carácter. Un id fuera del alfabeto, o que no es cadena, usa `compareId` como siempre
  * (incluido el mismo `TypeError` ante un id no cadena en una lista de 2 o más). */
@@ -103,13 +108,13 @@ export function captureTechnologyCheckpoint(state: TechnologyState, actors: read
     ...(state.water ? { water: { ...state.water } } : {}), inventories };
 }
 
-/** Shape/integrity of a historical opening, not a claim that subsequent flows close. */
-/** Un inventario por habitante vivo: espeja el tope anticorrupción de `assertWorld` (ruling R17); antes 128, y 32 antes de T041. Ya no limita el mundo. */
+/** Un inventario por habitante vivo: el mismo tope anticorrupción de `assertWorld` (ruling R17). No cupo fijo de mundo. */
 const MAX_CHECKPOINT_INVENTORIES = POPULATION_HARD_LIMIT;
 const ITEM_BITMAP_LIMIT = 2 ** 26;
 
 type LeyesInventario = Pick<typeof INTERRUPTORES_APAGADOS, 'natalidad' | 'tecnica'>;
 
+/** Integridad de forma de una apertura histórica. No afirma que los flujos posteriores cierren. */
 export function assertTechnologyCheckpoint(state: TechnologyState, tick: number, v23: LeyesInventario = INTERRUPTORES_APAGADOS): void {
   const checkpoint = state.checkpoint;
   if (checkpoint === undefined) return; // Legacy V5 is anchored explicitly by migrateWorld.
@@ -125,17 +130,15 @@ export function assertTechnologyCheckpoint(state: TechnologyState, tick: number,
     if (serial <= checkpoint.executionCounter ? event.tick > checkpoint.tick : event.tick <= checkpoint.tick) fail();
   }
   const actorIds = new Set<string>();
-  // V18 ola 2: un id `product-N` válido es exactamente su serial N (sin ceros a la izquierda), así que «repetido»
+  // Un id `product-N` válido es exactamente su serial N (sin ceros a la izquierda), así que «repetido»
   // equivale a «serial ya visto». Un mapa de bits por serial (≤ 2^26) reemplaza al `Set` de cadenas; fuera de ese
   // rango (o con un contador forjado) se usa un `Set` de seriales, con el mismo veredicto.
   const counter = state.itemCounter;
   const seenBits = Number.isSafeInteger(counter) && counter >= 0 && counter <= ITEM_BITMAP_LIMIT ? new Uint32Array((counter >>> 5) + 1) : undefined;
   const seenSerials = seenBits ? undefined : new Set<number>();
   let contained = 0;
-  // Sprint noche-perf2 2026-09-22: con ~230 habitantes cada rotación resolvía ~1 800 objetos, casi todos
-  // de unas pocas decenas de recetas, y cada resolución fuera de la ventana va al archivo. Dentro de esta
-  // validación nada cambia (resolver sin caché no toca el mundo), así que la respuesta por id es la misma
-  // en cada objeto: se resuelve una vez por id y validación. Un id que falla sigue fallando en su primer uso.
+  // Dentro de esta validación nada cambia (resolver sin caché no toca el mundo), así que la respuesta
+  // por id es la misma en cada objeto: se resuelve una vez. Un id que falla sigue fallando en su primer uso.
   const existed = new Map<string, boolean>();
   const recipeExisted = (id: string): boolean => {
     let result = existed.get(id);
@@ -194,7 +197,7 @@ function sameIds<T>(list: readonly T[], ids: readonly string[], key: (element: T
   return true;
 }
 
-// T143: último par (ids de actores, actorId de la apertura) para el que el padrón no había cambiado.
+// Último par (ids de actores, actorId de la apertura) para el que el padrón no había cambiado.
 // El predicado sólo depende de esas dos secuencias, así que si ambas coinciden posición a posición el
 // resultado es el mismo sin construir el Set: exacto por contenido, sobrevive a `cloneWorld` y a mundos
 // intercalados (fallan y se recalcula). Sigue siendo O(P) comparaciones sin memoria nueva; bajar a O(1)

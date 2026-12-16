@@ -1,3 +1,7 @@
+/**
+ * V23: una corrida que se detiene el día de la extinción da las mismas puertas que la que sigue
+ * hasta el horizonte con el mundo vacío, y la comparación no inventa biomasa ni diversidad.
+ */
 import assert from 'node:assert/strict';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

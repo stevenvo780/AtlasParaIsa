@@ -1,3 +1,7 @@
+/**
+ * Una reserva de agua ya pagada no puede dejar al sediento reintentando un trago que no
+ * puede manipular: el fallo exige recuperación y el balance de agua cierra igual.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertWorld, cloneWorld, createWorld, stepWorld, type World } from '../src/world/index.js';

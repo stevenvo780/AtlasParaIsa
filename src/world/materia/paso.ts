@@ -117,8 +117,7 @@ function volumenMolar(q: ServicioQuimico, id: SustanciaId, T: number): number {
 
 const DOS_M54 = 2 ** -54, DOS_M29 = 2 ** -29;
 /** Math.expm1 con su rama de argumento pequeño hecha aquí: la de fdlibm, que es la de V8 (|x| < 2⁻⁵⁴: x), así que el
- * resultado es el mismo bit a bit (tests/materia-rendimiento.test.ts). Casi la mitad de los argumentos de un suelo
- * vienen de canales lentos y no llegan a 2⁻⁵⁴. */
+ * resultado es el mismo bit a bit. */
 export function expm1(x: number): number { return x > -DOS_M54 && x < DOS_M54 ? x : Math.expm1(x); }
 /** Math.log1p con sus ramas de fdlibm para |x| < 2⁻²⁹ (x, y x − x²/2 desde 2⁻⁵⁴), las de V8, bit a bit. */
 export function log1p(x: number): number {
@@ -218,6 +217,7 @@ export function medirTermica(c: CtxPaso, l: LoteRef): Readonly<typeof termica> {
   return termica;
 }
 
+/** Estado del lote: átomos, T = calor / (capacidad por átomo) en K, y V en L como suma del volumen molar de cada sustancia. */
 export function medir(c: CtxPaso, l: LoteRef): Readonly<Estado> {
   const { arena, quimica } = c;
   const calor = arena instanceof ArenaLotes ? calorLeido : undefined;

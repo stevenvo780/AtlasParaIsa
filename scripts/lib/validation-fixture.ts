@@ -1,3 +1,6 @@
+/** Mundo sintético de validación a escala: `validationFixture(población, vínculos=64)` clona
+ * al habitante 2 de la semilla 51926 (mín. 16), anillos de vínculos y checkpoint tecnológico inicial.
+ */
 import { createWorld } from '../../src/world/index.js';
 import { captureTechnologyCheckpoint } from '../../src/world/technology-checkpoint.js';
 

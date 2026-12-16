@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { GPUParitySession, parityFixture, type ParityBackend, type ParityDiagnostic, type ParityOptions } from '../src/world/gpu/autoprueba.js';
 import { createWorld, cloneWorld, stepWorld } from '../src/world/index.js';
 import { digestoCanonico } from '../src/world/digesto.js';
-// @ts-ignore isolated benchmark helpers
+// @ts-expect-error módulo .mjs aislado del banco de ecología sin declaraciones .d.ts
 import { stepEcologyArrays, topology } from '../scripts/compute-ecology-core.mjs';
 
 function backend(divergentIndex?: number, desviacionGrande = false): ParityBackend & { closed: boolean; calls: number } {

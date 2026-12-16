@@ -1,3 +1,4 @@
+/** Política residente en GPU: paridad Object.is con la CPU, caída honesta si falta el protocolo, y el registro solo sube genomas nuevos. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

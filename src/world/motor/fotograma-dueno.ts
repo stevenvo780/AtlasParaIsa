@@ -1,5 +1,5 @@
 /**
- * Emisión opt-in de vistas lentas de cinta por dueño (Etapa 1).
+ * Emisión opt-in de vistas lentas de cinta por dueño.
  *
  * Cada dueño proyecta en F6 (dentro de `escribirFoto`, antes de `emigrar`) sus propias vistas lentas
  * (`pagina`, `estructura`, `persona`, `animal`, `texto`) y un resumen escalar O(1) para cabecera/serie,
@@ -55,6 +55,7 @@ export const LIMITE_BYTES_FOTO_DUENO_DEFECTO = 32 * 1024 * 1024;
 /** Tope combinado por defecto entre todos los dueños en un fotograma antes de caer al fallback reunido. */
 export const LIMITE_BYTES_FOTO_TOTAL_DEFECTO = 128 * 1024 * 1024;
 
+/** Campos de texto de persona que la proyección omite cuando valen `undefined`. */
 export const CAMPOS_TEXTO_OPCIONALES = ['recentMemory', 'specialty', 'craftTint', 'craftFocus'] as const;
 const CAMPOS_TEXTO_OBLIGATORIOS = ['name', 'color', 'reason', 'need'] as const;
 const WORKING_ACTIONS: ReadonlySet<string> = new Set(['gather', 'farm', 'build', 'hunt', 'invent', 'repair', 'research', 'craft', 'forage']);
@@ -73,6 +74,7 @@ const distance = (a: { x: number; y: number }, b: { x: number; y: number }): num
 const q2 = (n: number): number => Math.round(n * 100) / 100;
 const q2opt = <T extends number | undefined>(n: T): T => (typeof n === 'number' ? q2(n) : n) as T;
 
+/** Técnica del fotograma sin `checkpoint`: el punto de control es local al heap del dueño. */
 export function sinCheckpointTecnologiaFoto(tech: World['technology'] | undefined): unknown {
   if (!tech) return tech;
   const { checkpoint: _checkpoint, ...resto } = tech;
@@ -129,6 +131,7 @@ export interface EstadoCintaChunk {
   readonly animales: readonly { uid: number; confirmado: FirmaAnimal | null; tentativo?: FirmaAnimal | null }[];
 }
 
+/** Conteos y sumas del dueño que alimentan las estadísticas de la cinta. */
 export interface ResumenStatsDueno {
   readonly population: number;
   readonly hunger: number;
@@ -154,6 +157,7 @@ export interface ResumenStatsDueno {
   readonly lifeStage: { juvenile: number; adult: number; senescent: number; unknown: number };
 }
 
+/** Resumen escalar O(1) del dueño para la cabecera y la serie, medido antes de emigrar. */
 export interface ResumenFotoDueno {
   readonly poblacion: number;
   readonly faunaViva: number;
@@ -203,6 +207,7 @@ export interface PaginaPendienteCruce {
   readonly celdas: Omit<Tile, 'x' | 'y' | 'mat' | 'T'>[];
 }
 
+/** Parte de fotograma de un dueño: bloques de altas y bajas, páginas escritas y el resumen, o el aviso de desborde. */
 export interface ParteFotoDueno {
   readonly hilo: Hilo;
   readonly tick: number;
@@ -220,6 +225,7 @@ export interface ParteFotoDueno {
   readonly resumen: ResumenFotoDueno | null;
 }
 
+/** Partes de todos los dueños, la cabecera y las claves de chunk con las que el coordinador cierra el fotograma. */
 export interface LoteFotoDuenos {
   readonly hilos: number;
   readonly cabecera: World;
@@ -232,6 +238,7 @@ export interface LoteFotoDuenos {
   readonly altasTick?: ReadonlyMap<number, string>;
 }
 
+/** Contadores de diagnóstico de la emisión por dueño (límites, abortos, bytes). No alteran la física. */
 export interface TrazaFotogramaDuenos {
   emitidos: number;
   fallbacksLimite: number;
@@ -243,6 +250,7 @@ export interface TrazaFotogramaDuenos {
   migrantesTransferidos: number;
 }
 
+/** Traza de fotograma con todos los contadores en cero. */
 export function trazaFotogramaDuenosVacia(): TrazaFotogramaDuenos {
   return {
     emitidos: 0, fallbacksLimite: 0, fallbacksCompat: 0, abortos: 0,
@@ -442,6 +450,7 @@ function selloCuerpoAnimal(c: CtxLey, a: World['animals'][number]): string {
   return s;
 }
 
+/** Emite las vistas lentas de un dueño en F6 y reconcilia el commit en dos fases (`confirmado` / `tentativo`). */
 export class EmisorFotoDueno {
   readonly #limiteBytes: number;
   readonly #tecnologiaInicial: unknown;
@@ -1112,6 +1121,7 @@ export class EmisorFotoDueno {
   }
 }
 
+/** Métricas caras de la cinta, ya reducidas en el coordinador. */
 export interface EstadisticasCarasCinta {
   readonly statsTick: number;
   readonly giniRecursosPorRegion: number;
@@ -1173,7 +1183,6 @@ export function estadisticasCarasDesdeTerreno(
     }
   }
 
-  // Gini
   valoresGini.sort((a, b) => a - b);
   let sumGini = 0, weighted = 0;
   for (let i = 0; i < nChunks; i++) { const v = valoresGini[i]!; sumGini += v; weighted += (i + 1) * v; }

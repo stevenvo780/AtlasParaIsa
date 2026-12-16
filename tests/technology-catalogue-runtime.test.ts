@@ -1,3 +1,4 @@
+/** Catálogo en ejecución: la memoria de trabajo resuelve programas fríos sin enseñarlos, y el redescubrimiento pagado conserva identidad, autor, linaje y fecha. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindTechnologyCatalogue, enableTechnologyCatalogue, resolveTechnologyRecipe } from '../src/world/technology-catalogue.js';
@@ -171,10 +172,10 @@ test('real paid lineage exceeds generation 32 with bounded working memory and ex
 
 test('archive validation still rejects future references, missing ancestry and modified physical envelopes', () => {
   const cases = [
-    (host: TechnologyHost, a: TechnologyActor) => { a.technology.items[0]!.madeAt = 0; },
-    (host: TechnologyHost, a: TechnologyActor) => { a.technology.items[0]!.generation++; },
-    (host: TechnologyHost, a: TechnologyActor) => { a.technology.knownRecipes.push('recipe-999'); },
-    (host: TechnologyHost, a: TechnologyActor) => { a.technology.items[0]!.composition.stone++; },
+    (_host: TechnologyHost, a: TechnologyActor) => { a.technology.items[0]!.madeAt = 0; },
+    (_host: TechnologyHost, a: TechnologyActor) => { a.technology.items[0]!.generation++; },
+    (_host: TechnologyHost, a: TechnologyActor) => { a.technology.knownRecipes.push('recipe-999'); },
+    (_host: TechnologyHost, a: TechnologyActor) => { a.technology.items[0]!.composition.stone++; },
     (host: TechnologyHost, a: TechnologyActor) => { start(host, a, edge, ['recipe-1']); },
   ];
   for (const corrupt of cases) { const { host, a } = archiveScene(); corrupt(host, a); assert.throws(() => assertTechnology(host)); }

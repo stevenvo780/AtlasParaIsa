@@ -1,3 +1,4 @@
+/** Auditoría de supervivencia: el paso no muta, la ráfaga que desborda el anillo solo se audita por el diario y el fallo post-commit separa lo durable de lo verificado. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';

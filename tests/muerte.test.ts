@@ -1,3 +1,4 @@
+/** Muerte por deshidratación en el paso real: la crónica guarda lugar, tick y episodios previos, y el invariante rechaza historia de más o lugar distinto. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChronicleEvent } from '../src/shared/types.js';
@@ -77,11 +78,8 @@ test('a death by dehydration, produced by the real stepWorld wiring, records pla
   // here pins that guarantee for this specific event, not just for the journal in general.
   assert.doesNotThrow(() => assertChronicleEvent(death, world.tick));
 
-  // Inspector «Historia» renderer (FR-006): fed with this same real death event, `deathHistory`
-  // renders place, tick and the 3 prior episodes. NOTE for the orchestrator: this covers the
-  // renderer's own contract, not its wiring into the live inspector — `src/client/game.ts`
-  // (outside T015's file list) still builds the fallen-person card without calling it; see the
-  // "Ronda de arreglo" section of the T015 report for the ~2-3 line change that would close it.
+  // Inspector «Historia» (FR-006): fed with this same real death event, `deathHistory`
+  // renders place, tick and the 3 prior episodes.
   const html = deathHistory(death!);
   assert.match(html, /paso 100/);
   assert.match(html, new RegExp(`\\(${victim.x}, ${victim.y}\\)`));

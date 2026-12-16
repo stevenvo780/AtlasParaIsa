@@ -1,3 +1,12 @@
+/**
+ * Hipótesis CONFL (noche 2026-09-22): conflicto legible no letal, `social.memoriaDisputa`.
+ * Diagnóstico (`scripts/lab/diagnostico-disputas.ts`): hoy, en `resourceDispute`, cede quien llega
+ * primero a la comprobación —quien va antes en `world.people`—, no quien menos lo necesita, y queda
+ * treinta pasos inmóvil sin poder volver a elegir aunque su sed o su hambre pasen de 0,9. La ley: cede
+ * quien menos lo necesita (empate: el de id mayor), vuelve a elegir al paso siguiente y recuerda un día
+ * la fuente disputada, que al elegir dónde comer, beber o cazar le parece `memoriaDisputa` celdas más
+ * lejos. El histórico es 0; reglas 11 adopta 8 para mundos nuevos.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -8,16 +17,6 @@ import { createWorld, stepWorld, TICKS_PER_DAY, type Person, type World } from '
 import { digestoCanonico } from '../src/world/digesto.js';
 import { tileAt } from '../src/world/spatial.js';
 import { HISTORICAL_PARAMS, PARAM_RANGES, paramsOf, parseParams, setParams, type WorldParams } from '../src/world/params.js';
-
-/**
- * Hipótesis CONFL (noche 2026-09-22): conflicto legible no letal, `social.memoriaDisputa`.
- * Diagnóstico (`scripts/lab/diagnostico-disputas.ts`): hoy, en `resourceDispute`, cede quien llega
- * primero a la comprobación —quien va antes en `world.people`—, no quien menos lo necesita, y queda
- * treinta pasos inmóvil sin poder volver a elegir aunque su sed o su hambre pasen de 0,9. La ley: cede
- * quien menos lo necesita (empate: el de id mayor), vuelve a elegir al paso siguiente y recuerda un día
- * la fuente disputada, que al elegir dónde comer, beber o cazar le parece `memoriaDisputa` celdas más
- * lejos. El histórico es 0; reglas 11 adopta 8 para mundos nuevos.
- */
 
 const REGLAS10 = parseParams('social.disputaNecesidad=0.65,social.disputaEscasez=1,social.disputaRadio=2,social.memoriaDisputa=0');
 

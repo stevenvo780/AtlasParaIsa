@@ -1,3 +1,6 @@
+/**
+ * V23: KS, χ², t, signos y el emparejado de réplicas dan los valores tabulados y cuántas semillas harían falta.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chi2, emparejar, gammaQ, ks, permutacion, qKolmogorov, signos, tCuantil } from './v23-decision-equivalencia.js';
@@ -54,7 +57,7 @@ test('el emparejado separa semilla, orden y motor y da las semillas que harían 
   assert.ok(e.sigmaInteraccion < 0.01);
   assert.ok(e.necesarias <= 3);
   // Con diferencias que cambian de signo según la semilla, el IC es ancho y hacen falta más semillas.
-  const ruido = [1, 2, 3, 4].flatMap(s => [0, 1].map(o => ({ semilla: s, a: 0, b: (s % 2 ? 1 : -1) * 2 })));
+  const ruido = [1, 2, 3, 4].flatMap(s => [0, 1].map(_o => ({ semilla: s, a: 0, b: (s % 2 ? 1 : -1) * 2 })));
   const r = emparejar(ruido, 0.05 / 8, 1);
   assert.ok(!r.equivalente && r.necesarias > 4, `${r.ic} ${r.necesarias}`);
 });

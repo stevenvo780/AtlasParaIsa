@@ -1,3 +1,6 @@
+/**
+ * V23 I6: la cinta sobrevive a un SIGKILL a mitad de bloque, a una poda interrumpida y a un disco casi lleno, y rechaza CRC inválidos.
+ */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';

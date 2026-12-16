@@ -11,6 +11,7 @@ import type { SaludVisible } from './salud-view.js';
 import { fasesMedidas } from './rendimiento-view.js';
 import { cifraConResolucion, esc, number } from './ui-catalog.js';
 
+/** Ruta de `TelemetriaMotor`. 204: paso heredado, sin motor; 404: un servidor anterior sin la ruta. Ninguno se reintenta. */
 export const RUTA_MOTOR = '/api/motor';
 const TICKS_POR_DIA = 2400;
 
@@ -60,7 +61,9 @@ export function textoGpuPercepcion(g: TelemetriaGpuPercepcion): string {
   }
 }
 
+/** Coste de una fase del paso, en ms. */
 export interface FaseMotor { clave: string; etiqueta: string; ms: number }
+/** Tarjeta del corredor. `ms` y `mib` en null son «sin dato», no cero. */
 export interface TarjetaMotor { dispositivo: number; estado: 'ok' | 'cpu' | 'sin'; ms: number | null; mib: number | null }
 
 /** Lo que dibuja el panel, con `null` para «sin dato». */
@@ -83,6 +86,7 @@ export interface VistaMotor {
   recargas: number | null; servidor: SaludVisible['estado'] | null;
 }
 
+/** Elige la fuente (`motor`, si no `paso`, si no `nada`) y deja en null lo que ninguna trae. */
 export function vistaMotor(t: TelemetriaRecibida | null, salud: SaludVisible | null, paso: RuntimeStats | undefined, retraso: number | null = null): VistaMotor {
   const servidor = salud?.estado ?? null, recargas = salud?.recargas ?? null;
   if (t) {
@@ -114,7 +118,9 @@ export function vistaMotor(t: TelemetriaRecibida | null, salud: SaludVisible | n
   };
 }
 
+/** Semáforo compartido por las luces de Motor y de Materia. */
 export type EstadoSalud = 'sano' | 'atencion' | 'grave' | 'sin-dato';
+/** Lectura de una luz: estado, valor corto y motivo en claro. */
 export interface LuzSalud { estado: EstadoSalud; valor: string; motivo: string }
 
 /** Luz del motor: grave si el servidor se paró o no avanza; atención si se degradó, una tarjeta cayó a CPU, saltó

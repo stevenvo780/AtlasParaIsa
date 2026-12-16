@@ -1,3 +1,7 @@
+/**
+ * V20: el crecimiento en poliominós y las sinergias conservan celdas, costes enteros
+ * y stocks, y la validación estricta rechaza plantas o masas mal formadas.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { BlueprintView, StructureComponent, StructureView } from '../src/shared/life.js';
@@ -8,7 +12,7 @@ import { chunkKey } from '../src/world/terrain.js';
 import { parseParams, setParams } from '../src/world/params.js';
 import { blueprintCost, completeConstruction, completedStructureCells, computeStructureSynergy, contributeConstruction,
   defaultBlueprint, facilityRestQuality, fittingPolyomino, isFootprintFree, materialCapacity, polyominoCost,
-  polyominoGeometry, stepStructures, structureFootprintCells, waterAvailable } from '../src/world/inventions.js';
+  polyominoGeometry, stepStructures, structureFootprintCells } from '../src/world/inventions.js';
 import { assertChunkLife, assertEcosystemTile, assertStructures } from '../src/world/validation.js';
 import { assertTechnology, craftTechnology, researchTechnology, technologyWorkCost, workshopWorkFactor } from '../src/world/technology.js';
 

@@ -1,3 +1,4 @@
+/** Invariantes del laboratorio (conservación, garantías, nacimientos, referencias y vistas de materia) y los paneles de encender, población y caídas. */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

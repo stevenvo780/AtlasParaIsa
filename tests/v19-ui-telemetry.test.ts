@@ -1,3 +1,7 @@
+/**
+ * V19: el HUD de telemetría lee censo, oficios, fauna y vida solo desde la vista
+ * recibida, y los ayudantes no mutan el mundo.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AnimalView, CommunityView, PersonView, StructureView, WorldStats, WorldView } from '../src/shared/types.js';

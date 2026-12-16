@@ -26,14 +26,18 @@ import {
   type ResultadoProductos,
 } from './quimica.js';
 
+/** Dónde corre el solver: hilo propio, cola en el hilo actual, o síncrono de laboratorio. */
 export type ModoServicioQuimico = 'worker' | 'diferido' | 'inmediato';
 
+/** Opciones de creación: modo de ejecución y, si hay, registro append-only de sustancias. */
 export interface OpcionesServicioQuimico {
   /** 'worker': hilo propio (ARQ-materia §3.1); 'diferido': misma semántica de barrera en el hilo actual; 'inmediato': síncrono para laboratorio. */
   modo?: ModoServicioQuimico;
+  /** Registro append-only compartido; si falta, los ids viven solo en este servicio. */
   registroSustancias?: RegistroContenido;
 }
 
+/** Fila publicada del memo: pareja `(a, b, nivelT)` y su reacción, o null si no hay. */
 export interface FilaMemoQuimico {
   readonly a: SustanciaId;
   readonly b: SustanciaId;
@@ -41,6 +45,7 @@ export interface FilaMemoQuimico {
   readonly reaccion: Reaccion | null;
 }
 
+/** Servicio químico con conteos, memo publicado y cierre, para auditoría e I4. */
 export interface ServicioQuimicoAuditable extends ServicioQuimico {
   readonly modo: ModoServicioQuimico;
   totalSustancias(): number;
@@ -125,6 +130,7 @@ interface TrabajoPendiente {
   readonly nivelT: number;
 }
 
+/** Único escritor del registro de sustancias y del memo de reacciones. */
 export class ServicioQuimicoImpl implements ServicioQuimicoAuditable {
   readonly modo: ModoServicioQuimico;
   private readonly registroSustancias: RegistroContenido | undefined;
@@ -386,6 +392,7 @@ export class ServicioQuimicoImpl implements ServicioQuimicoAuditable {
   }
 }
 
+/** Crea el servicio; por defecto en modo `'worker'`. */
 export function crearServicioQuimico(opciones?: OpcionesServicioQuimico): ServicioQuimicoImpl {
   return new ServicioQuimicoImpl(opciones);
 }

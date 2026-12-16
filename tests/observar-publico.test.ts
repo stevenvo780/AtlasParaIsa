@@ -1,16 +1,15 @@
+/** `observarPublico` lee la instantánea sin alterar SQLite y coteja el último día completo contra el gemelo. */
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { Store } from '../src/server/store.js';
 import { createWorld, stepWorld, TICKS_PER_DAY } from '../src/world/index.js';
+import { observarPublico } from '../scripts/ops/observar-publico.mjs';
 
-async function observar(base: string, gemelo?: string): Promise<Record<string, any>> {
-  const script = pathToFileURL(join(process.cwd(), 'scripts/ops/observar-publico.mts')).href;
-  const cargar = new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<{ observarPublico: (options: { base: string; gemelo?: string }) => Record<string, any> }>;
-  return (await cargar(script)).observarPublico({ base, gemelo });
+function observar(base: string, gemelo?: string): ReturnType<typeof observarPublico> {
+  return observarPublico({ base, gemelo });
 }
 
 test('observa la instantánea sin alterar SQLite y detecta diferencias contra el gemelo', async () => {

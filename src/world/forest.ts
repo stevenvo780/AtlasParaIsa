@@ -1,7 +1,8 @@
+/**
+ * Sitios leñosos y stock inicial de madera. Propuesta de paisaje, no un modelo
+ * forestal calibrado: el sitio vive en coordenadas globales y un límite de chunk no lo resiembra.
+ */
 import type { Tile } from '../shared/types.js';
-
-/* Proposed landscape distribution, not an empirically calibrated forest model.
- * The site exists in global coordinates; chunk boundaries never reseed it. */
 
 function unit(seed: number, x: number, y: number, salt: number): number {
   let value = seed ^ salt ^ Math.imul(x, 0x9e3779b1) ^ Math.imul(y, 0x85ebca77);
@@ -19,9 +20,9 @@ function field(seed: number, x: number, y: number, scale: number, salt: number):
   return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
 }
 
-/** One candidate root within each globally aligned 2×2 area. Smooth habitat
- * fields decide which candidates exist, leaving broad gaps and denser groves.
- * The stratum limits density, not movement: neighboring roots may be adjacent. */
+/** Una raíz candidata en cada área 2×2 alineada al mundo. Campos de hábitat suaves
+ * deciden cuáles existen: quedan claros amplios y bosquetes más densos.
+ * El estrato limita la densidad, no el movimiento: raíces vecinas pueden ser adyacentes. */
 export function woodySite(seed: number, x: number, y: number, biome: Tile['biome']): boolean {
   if (biome !== 'forest' && biome !== 'grassland') return false;
   const sx = Math.floor(x / 2), sy = Math.floor(y / 2);
@@ -33,8 +34,8 @@ export function woodySite(seed: number, x: number, y: number, biome: Tile['biome
   return unit(seed, sx, sy, 1320) < occupancy;
 }
 
-/** Initial stock only. A caller must never use this to refill an existing zero.
- * Ground plants remain vegetation/food; an empty forest site is not a stump. */
+/** Solo el stock inicial. Quien llama no debe usarlo para rellenar un cero ya existente.
+ * Las plantas de suelo siguen siendo vegetación o comida; un sitio de bosque vacío no es un tocón. */
 export function initialWood(seed: number, tile: Pick<Tile, 'x' | 'y' | 'terrain' | 'biome' | 'vegetation'>): number {
   if (tile.terrain === 'water') return 0;
   const material = unit(seed, tile.x, tile.y, 700);

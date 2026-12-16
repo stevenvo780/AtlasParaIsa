@@ -1,3 +1,4 @@
+/** Cola de intentos de materia: un Dar o un envío se abona una vez, el muerto deposita en el Suelo y Tomar conserva los cuatro κ aunque el lote caduque. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { escalon } from '../src/shared/interruptores.js';

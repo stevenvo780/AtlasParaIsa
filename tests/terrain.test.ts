@@ -1,3 +1,4 @@
+/** Terreno procedural: trozos reproducibles, elevación continua en las costuras, seis biomas con recursos acotados y dominio semiabierto de coordenadas. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CHUNK_SIZE, MAX_COORDINATE, chunkCoords, chunkKey, generateChunk, generateTile, proceduralPlaceName } from '../src/world/terrain.js';

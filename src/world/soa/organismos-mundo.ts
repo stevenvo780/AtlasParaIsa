@@ -1,3 +1,8 @@
+/**
+ * Registro por mundo de la tabla común: personas y fauna comparten ranuras y un solo contador durable de uid.
+ * Un clon o una carga rearman la tabla; los uid siguen en cada persona y cada animal.
+ */
+
 import type { Animal } from '../animals.js';
 import type { FrentePublico } from '../motor/contratos.js';
 import { paramsOf } from '../params.js';
@@ -50,6 +55,7 @@ export class OrganismosMundo {
 
 const registros = new WeakMap<object, OrganismosMundo>();
 
+/** Tabla de este mundo. La primera llamada la crea con `siguienteUid` y `motor.depuracion`. */
 export function organismosDe(mundo: MundoOrganismos): OrganismosMundo {
   let registro = registros.get(mundo);
   if (!registro) {
@@ -70,5 +76,7 @@ export function registrarOrganismos(mundo: object, registro: OrganismosMundo): v
  * pierden: viven en cada persona y cada animal. */
 export function olvidarOrganismos(mundo: object): void { registros.delete(mundo); }
 
+/** Fauna de la tabla de este mundo; crea el registro si todavía no existe. */
 export const faunaDe = (mundo: MundoOrganismos): FaunaSoA => organismosDe(mundo).fauna;
+/** Fauna ya registrada en el mundo, sin crear la tabla. */
 export const faunaRegistrada = (mundo: object): FaunaSoA | undefined => registros.get(mundo)?.fauna;

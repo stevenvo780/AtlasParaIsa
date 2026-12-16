@@ -1,4 +1,4 @@
-// El servidor simula una llamada bloqueada que no lee el EOF cuando cae el motor.
+/** Proceso que simula una llamada bloqueada que no lee el EOF cuando cae el motor, para dejar el canal huérfano. */
 import { fileURLToPath } from 'node:url';
 import { CanalCompartido } from '../../src/world/gpu/canal.js';
 

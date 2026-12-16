@@ -1,3 +1,4 @@
+/** Crónica con dos dueños: sucesos asentados sin rebote entre ticks y muestras de historia sin duplicar. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Store } from '../src/server/store.js';

@@ -1,3 +1,7 @@
+/**
+ * V24: el kernel conserva la evaporación exacta de día y de noche en serie y en paralelo, y
+ * el almacén de cinta retirado no vuelve mientras siguen exportados sus contratos.
+ */
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';

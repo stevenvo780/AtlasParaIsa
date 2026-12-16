@@ -1,6 +1,6 @@
 /**
- * INTERFAZ PUENTE del aplicador de intentos (carril m5; ARQ-motor §3.2). El esqueleto lo fijó la preparación de la
- * oleada: m5 rellena los cuerpos y puede añadir exportaciones, pero no cambia estas firmas (las consume m4a).
+ * INTERFAZ PUENTE del aplicador de intentos (carril m5; ARQ-motor §3.2). Las firmas las consume m4a: este módulo
+ * rellena los cuerpos y puede añadir exportaciones, pero no las cambia.
  *
  * El dueño destino aplica cada intento contra su estado actual. Orden de resolución de un intento: los `Ley.aplicar`
  * de las leyes encendidas, en el orden de `LEYES`, hasta que una devuelva 'hecho' o 'rechazo'; si todas pasan, el
@@ -19,6 +19,7 @@ import {
 } from './contratos.js';
 import { leyesActivas } from './leyes.js';
 
+/** Ley de interacciones, reexportada para quien resuelve intentos desde este módulo. */
 export { leyInteracciones };
 
 // Incluye el tick del primer intento y los dos ticks en los que puede seguir en tránsito.
@@ -28,6 +29,7 @@ const AL_DIGESTIVO = new Float64Array([Rol.Digestivo, 0]);
 const A_LA_RESERVA = new Float64Array([Rol.Reserva, 0]);
 let lotesCelda = new Float64Array(1);
 
+/** Diagnóstico del aplicador de un dueño en el tick: cada intento de ley cae en una de estas cuentas. */
 export interface BalanceAplicador {
   enviados: number;
   aplicados: number;

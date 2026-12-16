@@ -1,3 +1,4 @@
+/** Un número obligatorio no finito se rechaza sin confirmar ni erosionar slots, colas ni el digesto guardado. */
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { mkdtempSync, rmSync } from 'node:fs';

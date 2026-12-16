@@ -1,10 +1,14 @@
+/**
+ * Trabajo del tick: pagar esfuerzo (o julios de reserva), acumular hasta la duración y aplicar el resultado
+ * (recoger, forrajear, cultivar, cazar, construir, inventar, reparar).
+ */
 import type { Person, World } from '../mundo/tipos.js';
-import { trackedPrey, huntWorkDuration, organicLot, HUNT_ORGANIC } from './caza.js';
-import { gatherResources, forageFood } from './recursos.js';
+import { trackedPrey, huntWorkDuration, organicLot, HUNT_ORGANIC, cazarAnimal, extraerDeAnimal, valorDeAnimal, animalVisto } from './caza.js';
+import { gatherResources, forageFood, TOTAL_CAZA_KG, celdaEsPropia, contar, escalaBocado, gastarMaderaEnSuelo, marcarCarne } from './recursos.js';
 import { clamp } from '../mundo/geometria.js';
 import { addEvent } from '../mundo/crear.js';
 import { outcome } from '../decision/personas.js';
-import { paramsOf } from '../params.js';
+import { paramsOf, ley } from '../params.js';
 import { constructionCost, completeConstruction, invent, repair, repararEnCelda } from '../inventions.js';
 import { constructionWorkFactor, huntingWorkFactor, useTool, recordTechnologyBenefit, consumeHuntingTools } from '../technology.js';
 import type { Tile } from '../../shared/types.js';
@@ -14,21 +18,20 @@ import { count } from '../statistics.js';
 import { harvestAt } from '../animals.js';
 import { HAMBRE_POR_UNIDAD } from '../ecologia-constantes.js';
 import { primeroCerca } from '../indice-puntos.js';
-import { ley } from '../params.js';
 import { RADIUS } from '../mundo/tipos.js';
 import { ctxMateriaDe, type CtxLeyMateria } from '../motor/acceso.js';
 import { Clase, REF_NULA, slotDe, type Ref } from '../motor/contratos.js';
 import { masCercano } from '../motor/vecinos.js';
 import { pagar, soltar, trasladarAlimento } from '../materia/cuerpo.js';
 import { Rol, type Cuerpo } from '../materia/tipos.js';
-import { cazarAnimal, extraerDeAnimal, valorDeAnimal, animalVisto } from './caza.js';
-import { TOTAL_CAZA_KG, celdaEsPropia, contar, escalaBocado, gastarMaderaEnSuelo, marcarCarne } from './recursos.js';
 import { desgastarUtil, utilPortatil } from '../materia/proceso.js';
 
+/** Coste corporal de un tick de trabajo: energía y fatiga, atenuadas por la resiliencia. */
 export function workEffort(person: Person, work = 1) {
   return { energy: work * 0.0003, fatigue: work * 0.00025 * (1.2 - person.traits.resilience * 0.4) };
 }
 
+/** Duración en ticks de forrajear, acortada por la habilidad. */
 export function forageDuration(person: Person): number {
   return Math.ceil(18 * (1 - (person.skills.forage ?? 0) * 0.25));
 }
@@ -46,6 +49,7 @@ function workDuration(world: World, person: Person, action = person.action): num
   return base;
 }
 
+/** Un tick de la tarea en curso: paga el esfuerzo y, al completar la duración, aplica el resultado en la tesela. */
 export function performWork(world: World, person: Person, tile: Tile): void {
   if (person.cuerpo && ley(world, 'cuerpos')) {
     const c = ctxMateriaDe(world);
@@ -100,7 +104,7 @@ export function performWork(world: World, person: Person, tile: Tile): void {
   } else if (person.action === 'hunt' && (tile.fauna ?? 0) >= 1) {
     const emergent = paramsOf(world).quimica.emergente;
     const biomass = harvestAt(world,tile,person.id,event=>addEvent(world,event), emergent ? person.huntingPreyId : undefined);
-    // One carcass: 80% edible, 20% hide/bone/tallow into universal chemistry.
+    // Un cadáver: 80 % comestible; 20 % (cuero, hueso, sebo) entra a la química universal.
     const food = emergent ? biomass * 0.8 : biomass;
     if (emergent && biomass > 0) organicLot(world, person, biomass * 0.2, HUNT_ORGANIC);
     const stored = Math.min(0.25 - person.inventory, food * 0.5);
@@ -140,6 +144,7 @@ function rastroVigente(person: Person, tick: number): Person['ultimaPresa'] {
   // Una fila del frente puede llegar antes que su identidad. Hasta que haya id o se elija otra presa,
   // la caza sin presa fijada conserva la última celda vista, identificada por el UID de aquella fila.
   if (person.huntingPreyId === undefined ? rastro.preyId.startsWith('uid:') : rastro.preyId === person.huntingPreyId) return rastro;
+  return undefined;
 }
 /** ¿Sigue vigente el rastro de la presa que persigue `person`? Es de SU presa actual (`huntingPreyId`) y no ha caducado. */
 export function tieneRastroPresaVigente(person: Person, tick: number): boolean {

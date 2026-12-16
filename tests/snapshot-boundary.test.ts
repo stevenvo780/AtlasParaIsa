@@ -1,3 +1,4 @@
+/** Una instantánea legible pero inválida no autoriza saltar a un checkpoint anterior; el JSON ilegible sí. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../src/server/store.js';

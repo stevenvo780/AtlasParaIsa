@@ -87,6 +87,7 @@ export function teselaAjena(terreno: Terreno, celda: number, tick?: number): Til
 }
 
 const cruces = new WeakMap<World, Map<Person, Point>>();
+/** Recuerda el origen de `persona` al cruzar a tierra ajena; la primera anotación del tick es la que vale. */
 export function anotarCruce(mundo: World, persona: Person, origen: Point): void {
   let pendientes = cruces.get(mundo);
   if (!pendientes) cruces.set(mundo, pendientes = new Map());

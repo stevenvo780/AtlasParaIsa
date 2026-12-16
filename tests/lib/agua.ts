@@ -1,5 +1,3 @@
-import type { Tile } from '../../src/shared/types.js';
-
 /**
  * Distancia Manhattan EN LÍNEA RECTA media (en celdas) desde una muestra determinista de teselas
  * de tierra hasta la tesela de agua potable (`drinkingWater > 0`) más cercana de las mismas
@@ -11,6 +9,8 @@ import type { Tile } from '../../src/shared/types.js';
  * conectividad real (no cruza mar ni montaña y cuenta el mar como fuente); esta es una línea recta
  * muestreada que no cuenta el mar. Sustituir una por otra cambiaría los umbrales.
  */
+import type { Tile } from '../../src/shared/types.js';
+
 export function distanciaMediaAguaManhattan(tiles: readonly Tile[], muestras = 200): number {
   const tierra = tiles.filter(tile => tile.terrain !== 'water');
   const agua = tiles.filter(tile => (tile.drinkingWater ?? 0) > 0);

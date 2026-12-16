@@ -1,3 +1,6 @@
+/**
+ * V23: el guardado completo repone los lotes a cuestas por encima del tope escalar, y un corte v1 recupera el portador sin saltarse el inventario heredado.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Store } from '../src/server/store.js';

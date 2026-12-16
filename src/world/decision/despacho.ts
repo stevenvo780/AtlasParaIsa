@@ -101,6 +101,7 @@ export class PercibidorPiscina implements PercibidorCompartido {
   readonly dispositivo = 'cpu' as const;
   /** Filas que percibió cada hilo (0 = el que simula), sumadas desde que se creó. */
   readonly filas: Float64Array;
+  /** Filas que reclama cada hilo en una tanda. */
   tanda = TANDA_PERCEPCION;
   readonly #piscina: Piscina<DatosHilos>;
   readonly #control: Int32Array;
@@ -136,11 +137,14 @@ export class PercibidorPiscina implements PercibidorCompartido {
   /** Lo medido desde la última lectura (y lo pone a cero). */
   medidas(): MedidaPiscina { const m = this.#medida; this.#medida = medidaVacia(); return m; }
 
+  /** Fija la vista compartida. Si cambia, el próximo despacho se la manda a los hilos. */
   fuentes(vista: VistaMundo): void {
     if (vista !== this.#vista) { this.#vista = vista; this.#cambio = true; }
   }
 
+  /** Percibe el lote en la ranura 0 y espera a los hilos. */
   lanzar(lote: LotePercepcion, planes: readonly Plan[]): void { this.#despachar(FASE.percibir, 0, lote, planes); }
+  /** Salida de la ranura 0, la del último `lanzar`. */
   esperar(): PercepcionCpu { return this.#ranuras[0]!.salida; }
 
   /** Solo las ventanas del lote, en la ranura 1 (la 0 sigue libre para recalcular el tramo de una tarjeta). */
@@ -149,6 +153,7 @@ export class PercibidorPiscina implements PercibidorCompartido {
     return this.#ranuras[1]!.salida;
   }
 
+  /** Cierra el canal y detiene la piscina. */
   cerrar(): Promise<void> { this.#canal.close(); return this.#piscina.cerrar(); }
 
   #despachar(fase: number, r: 0 | 1, lote: LotePercepcion, planes: readonly Plan[]): void {
@@ -226,8 +231,9 @@ type CpuDelProceso = PercibidorPiscina | PercibidorLocal;
  */
 export class PercibidorTarjetas implements PercibidorCompartido {
   readonly dispositivo;
-  /** Lotes de cada tarjeta y del CPU en el último despacho, y cuántos tramos fueron al CPU desde que se creó. */
+  /** Lotes de cada tarjeta y del CPU en el último despacho. */
   ultimosLotes: readonly LoteGpuMedido[] = [];
+  /** Tramos con actores que fueron al CPU desde que se creó el percibidor. */
   tramosEnCpu = 0;
   #puente: ReturnType<typeof crearPuentePercepcion> | undefined;
   #lote: LotePercepcion | undefined;
@@ -240,26 +246,28 @@ export class PercibidorTarjetas implements PercibidorCompartido {
     this.dispositivo = `gpu${gpu[0] ?? 0}` as const;
   }
 
-  /** Tarjetas que siguen activas y sus servidores CUDA. */
+  /** Tarjetas que siguen activas. */
   get tarjetas(): number { return this.#puente?.tarjetas ?? 0; }
+  /** Dispositivo y pid de cada servidor CUDA que sigue en pie. */
   pids(): { dispositivo: number; pid: number }[] { return this.#puente?.pids() ?? []; }
 
+  /** Pasa la vista al CPU y al puente. El puente (contexto CUDA y NVRTC) nace con el primer mundo, fuera del plazo del tick. */
   fuentes(vista: VistaMundo): void {
     this.cpu.fuentes(vista);
     this.#vista = vista;
-    // Las tarjetas arrancan con el primer mundo (contexto CUDA y NVRTC, fuera del plazo del tick).
     this.#puente ??= crearPuentePercepcion(this.gpu, vista.frente, vista.terreno, this.cpu, false, this.ventanasGpu, this.porCoste);
     this.#puente.fuentes(vista.frente, vista.terreno);
   }
 
+  /** Reparte el lote entre las tarjetas. Si no hay actores, se percibe en el CPU. */
   lanzar(lote: LotePercepcion, planes: readonly Plan[]): void {
     this.#lote = lote; this.#planes = planes;
-    // Un lote vacío (nadie decide en este tick) no va a las tarjetas.
     this.#vacio = lote.slots.length === 0;
     if (this.#vacio) this.cpu.lanzar(lote, planes);
     else this.#puente!.puente.lanzar(lote, planes);
   }
 
+  /** Espera al puente (o al CPU, si el lote iba vacío) y completa las ventanas que falten. */
   esperar(plazoMs: number): PercepcionCpu {
     if (this.#vacio) return this.cpu.esperar();
     const lote = this.#lote!, planes = this.#planes!;
@@ -271,6 +279,7 @@ export class PercibidorTarjetas implements PercibidorCompartido {
     return this.#salida = conVentanas(this.#vista!, lote, planes, p, this.#salida, ventanas);
   }
 
+  /** Apaga el puente de tarjetas. El CPU del proceso sigue vivo. */
   cerrar(): void { this.#puente?.puente.cerrar(); }
 }
 

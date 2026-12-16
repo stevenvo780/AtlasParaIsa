@@ -1,11 +1,13 @@
+/**
+ * Evaluador de políticas 12→8→12 en GPU: el hilo principal espera un SAB y un worker posee
+ * el stdio binario de un proceso Python/NVRTC persistente, sin proceso ni JIT por lote.
+ */
 import { Worker } from 'node:worker_threads';
 import { closeSync, existsSync, openSync, readSync, unlinkSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertPolicyBatch, evaluatePoliciesCpu, POLICY_WEIGHTS } from '../politica.js';
 
-// Like puente.ts: main thread waits on a SAB; a JS worker owns asynchronous
-// binary stdio to one persistent Python/NVRTC process. No per-batch process/JIT.
 const WORKER_CODE = String.raw`
 const { parentPort, workerData } = require('node:worker_threads');
 const { spawn } = require('node:child_process');
@@ -136,6 +138,7 @@ parentPort.on('message',async job=>{
 });
 `;
 
+/** Opciones del batcher: NVRTC, plazo de espera del anfitrión, transporte y reparto entre dispositivos. */
 export interface PolicyGpuOptions {
   /** Explicit overrides also allow deterministic failure-path tests. */
   nvrtc?: string;
@@ -177,7 +180,7 @@ function createShmFile(): { fd: number; path: string } | null {
       shmPaths.add(path);
       if (!shmExitHook) {
         shmExitHook = true;
-        process.on('exit', () => { for (const p of shmPaths) { try { unlinkSync(p); } catch {} } });
+        process.on('exit', () => { for (const p of shmPaths) { try { unlinkSync(p); } catch { /* el archivo shm ya fue eliminado al salir */ } } });
       }
       return { fd, path };
     } catch { /* collide: try next monotonic seq */ }
@@ -185,7 +188,7 @@ function createShmFile(): { fd: number; path: string } | null {
   return null;
 }
 function unlinkShm(path: string | null): void {
-  if (path !== null && shmPaths.delete(path)) { try { unlinkSync(path); } catch {} }
+  if (path !== null && shmPaths.delete(path)) { try { unlinkSync(path); } catch { /* el archivo shm ya estaba desvinculado */ } }
 }
 function bytesOf(view: ArrayBufferView): Uint8Array {
   return new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
@@ -325,7 +328,7 @@ export class PolicyGpuBatcher {
     }
   }
   private closeShm(): void {
-    if (this.shmFd !== null) { try { closeSync(this.shmFd); } catch {} }
+    if (this.shmFd !== null) { try { closeSync(this.shmFd); } catch { /* el descriptor shm ya estaba cerrado */ } }
     this.shmFd = null;
     unlinkShm(this.shmPath);
   }
@@ -334,7 +337,7 @@ export class PolicyGpuBatcher {
     // terminate() alone does not terminate a worker's subprocess on timeout.
     const pid = Atomics.load(this.control, 1);
     if (pid > 0) {
-      try { process.kill(pid, 'SIGKILL'); } catch {}
+      try { process.kill(pid, 'SIGKILL'); } catch { /* el subproceso ya terminó antes del SIGKILL */ }
       // Reap the child before terminating its owner worker, including timeout.
       Atomics.wait(this.control, 2, 0, 5000);
     }
@@ -520,7 +523,7 @@ export class PolicyGpuBatcher {
 
   close(): void {
     if (this.closed) return;
-    try { this.drain(); } catch {}
+    try { this.drain(); } catch { /* la evaluación en vuelo ya falló al cerrar */ }
     this.closed = true;
     if (this.worker === null) { this.closeShm(); return; }
     try {
@@ -547,6 +550,7 @@ export interface ResidentPolicyActor {
   obs: Float64Array;
   bias: Float64Array;
 }
+/** Contadores del registro de slots: llamadas, residentes, huecos libres, altas, bajas y compactaciones. */
 export interface ResidentPolicyRegistryStats {
   calls: number; residentActors: number; highWater: number; freeSlots: number;
   syncedRows: number; lastSyncedRows: number; evictedRows: number; compactions: number;

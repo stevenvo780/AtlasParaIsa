@@ -1,3 +1,6 @@
+/**
+ * V23: el lector reconstruye tramos con cámara, épocas y lagunas; la pasarela HTTP y el salto I5 respetan el mismo contrato.
+ */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { spawnSync } from 'node:child_process';

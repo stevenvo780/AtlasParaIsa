@@ -12,7 +12,11 @@
  * F5 muertes y partos; F6 publica sus filas. A los demás se les escribe por intento (`Golpear`, `Tomar`).
  */
 import type { AnimalView } from '../shared/life.js';
-import { AGUA_FORRAJE_POR_SECO, C_MOVER, FRACCION_MASA_MORDISCO, KAPPA0, KAPPA_HUMANA, M0, SALUD_FERTIL, TRANSITO_TICKS } from '../shared/naturaleza.js';
+import {
+  AGUA_FORRAJE_POR_SECO, C_MOVER, FRACCION_MASA_MORDISCO, KAPPA0, KAPPA_HUMANA, M0, SALUD_FERTIL, TRANSITO_TICKS,
+  DENSIDAD_MEDIA_PASTO, TASA_INGESTA, TASA_PASTOREO, EXPONENTE_PASTOREO, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL,
+  TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA,
+} from '../shared/naturaleza.js';
 import { ACTIONS, MAX_ANIMAL_MEMORY, MEMORY_TTL, RADIO_PAREJA, SPECIES, syncFauna, type Animal, type EstadoFauna } from './animals.js';
 import {
   AREA_CELDA, DISTANCIA_CRUCE, GEN, GENES_FAUNA, HUELLA_FORMA, decisionVacia, elegirFaunaV23, huella, prefiereCarne, radioVista, velocidadDe,
@@ -52,7 +56,7 @@ import { count } from './statistics.js';
 import { CHUNK_SIZE } from './terrain.js';
 
 // ── Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí ─────────────────────
-import { DENSIDAD_MEDIA_PASTO, TASA_INGESTA, TASA_PASTOREO, EXPONENTE_PASTOREO, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL, TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA } from '../shared/naturaleza.js';
+/** Tasas, capacidades y pasos genéticos de la fauna (SI), definidos en `shared/naturaleza.ts`. */
 export { TASA_INGESTA, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL, TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA };
 
 /** Las seis plantillas fundadoras: genes de partida y masa adulta en kg. El índice es el linaje (`Plantilla.linaje`), en
@@ -119,9 +123,9 @@ interface Estado {
   jPorKgPasto: number;
   /** m² ocupados por celda propia (Σ huellas de los animales de este dueño). */
   ocupacion: Map<number, number>;
-  /** Agua bebible desde una celda de tierra por tener una vecina de agua, por tick. */
   /** Copia de `ocupacion` mientras se percibe en F2 (CPU). */
   ocupacionF2: CacheCelda;
+  /** Agua bebible desde una celda de tierra por tener una vecina de agua, por tick. */
   aguaVecina: CacheCelda;
   aguaPotable: CacheCelda;
   aguaAbierta: CacheCelda;
@@ -154,6 +158,7 @@ export class CacheCelda {
   private readonly fuera = new Map<number, number>();
   private ultimaPagina = -1;
   private ultimoBloque: BloqueCelda | undefined = undefined;
+  /** Suelta los bloques reservados y el mapa de claves fuera de rango. */
   clear(): void {
     this.bloques.clear();
     this.fuera.clear();
@@ -176,6 +181,7 @@ export class CacheCelda {
     }
     return this.fuera.get(celda);
   }
+  /** Guarda `valor` para `celda` hasta el próximo `clear()`. */
   set(celda: number, valor: number): void {
     if (!((celda | 0) === celda && celda >= 0)) { this.fuera.set(celda, valor); return; }
     const pagina = celda >> 8, i = celda & 255;
@@ -303,9 +309,9 @@ function fundadorMasCercano(a: Animal, acuatico: boolean): number {
 }
 
 /**
- * Un animal heredado (sin cuerpo) pasa a la V23: materializa su cuerpo como fuente declarada («fauna que se materializa
- * con su chunk»), con el genoma de su fundador más cercano y sus propios genes de hoy. Devuelve un objeto NUEVO con todas
- * sus propiedades (regla h: nada se añade a un objeto ya creado); quien llama lo pone en su lugar.
+ * Un animal heredado (sin cuerpo) pasa a esta ley: materializa su cuerpo como fuente declarada («fauna que se materializa
+ * con su chunk»), con el genoma de su fundador más cercano y sus genes actuales. Escribe en el mismo objeto: la tabla
+ * de la fauna identifica la ranura por identidad, y un objeto nuevo la perdería.
  */
 function convertir(c: CtxLeyMateria, a: Animal): void {
   const e = estado(c), cols = campos(c, e), celda = c.terreno.celda(a.x, a.y);
@@ -619,6 +625,7 @@ function enviar(c: CtxLey, a: Ref, i: Omit<Intento, 'a'>): void {
   c.buzon.enviar(dueno >= 0 ? dueno : c.hilo, { ...i, a, celda });
 }
 
+/** Encola un `Golpear` contra `presa`. Con intentos va al buzón de su dueño; sin ellos, si es propio, queda en los mordiscos de este tick. */
 export function golpearAnimal(c: CtxLeyMateria, de: Ref, presa: Ref, golpe: Float64Array, desde = -1): void {
   const i: Intento = { tipo: TipoIntento.Golpear, de, a: presa, celda: desde, lote: REF_NULA,
     nonce: c.id('nonce'), materia: null, dato: golpe, bytes: null };
@@ -1174,7 +1181,7 @@ function loteFaunaGpu(c: CtxLeyMateria, e: Estado, gpu: PercepcionGpu): LoteFaun
   return { gpu, actores, filas, lectura, preparacionMs: 0 };
 }
 
-/** Captura de F2 para contrastar el kernel con la misma ley y el mismo Philox. */
+/** Captura de F2 para contrastar el kernel de fauna con la misma ley y el mismo Philox: actores, lectura y el oráculo en CPU. */
 export function capturaFaunaV32(c: CtxLeyMateria, gpu: PercepcionGpu) {
   const e = estado(c), lote = loteFaunaGpu(c, e, gpu);
   return {
@@ -1215,6 +1222,7 @@ function elegirLoteGpu(c: CtxLeyMateria, e: Estado, lote: LoteFaunaGpu): void {
   }
 }
 
+/** Ley `f` (`v23.fauna`): cada animal tiene el mismo cuerpo de átomos que una persona. Sustituye al paso `fauna`. */
 export const leyFauna: Ley = {
   id: 'f', interruptor: 'fauna', sustituye: ['fauna'],
   columnas: [[COLUMNA_FAUNA, 'f32', FAUNA_ANCHO]],

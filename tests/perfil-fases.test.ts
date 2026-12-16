@@ -1,9 +1,6 @@
 /**
- * T107 (perfil por fase y fracción serial). `stepWorld` mide sus 11 fases con el reloj
- * inyectado en `FaseMedicion` (nunca `performance.now`/`Date.now` dentro de `src/world`, regla
- * 3); `stepOnce` (app.ts) añade `save` y `broadcast` y publica las 13 en `runtime.fases` +
- * `runtime.fraccionSerial`. `fraccionSerial` no cuenta el clon del paso (`cloneMs` es un campo
- * aparte, fuera de la lista de `FaseNombre` que pide esta tarea).
+ * Perfil por fase: `stepWorld` mide sus 11 fases con el reloj inyectado en `FaseMedicion` (regla 3: nunca `performance.now` ni `Date.now` en `src/world`).
+ * `stepOnce` añade `save` y `broadcast`; `fraccionSerial` no cuenta el clon del paso (`cloneMs` queda fuera de `FaseNombre`).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,8 +1,13 @@
+/**
+ * Enlace del cliente con el mundo: estados, deltas, gestos, recetas y fichas.
+ * El servidor es dueño del mundo; un gesto se reintenta con su id original y no se afirma lo que no llegó.
+ */
 import { PROTOCOL_VERSION, type ClientMessage, type Gesture, type GestureResult, type PersonDetail, type ServerMessage, type StateDelta, type TechnologyRecipe, type Viewport, type WorldView } from '../shared/types.js';
 import { applyStateDelta } from '../shared/deltas.js';
 
 /** Ventana de fusión de cámaras: 6–7 mensajes/s como máximo, bajo el cupo de 120 por 10 s del servidor. */
 const VIEWPORT_COALESCE_MS = 150;
+/** Estado del enlace con el servidor. */
 export type ConnectionStatus = 'connecting' | 'live' | 'offline';
 interface Callbacks {
   world: (world: WorldView) => void;
@@ -11,15 +16,15 @@ interface Callbacks {
   expired: () => void;
   error: (message: string) => void;
   pending: (pending: boolean) => void;
-  /** A null definition means the server could not serve it, never that the procedure is empty. */
+  /** Una definición nula significa que el servidor no pudo servirla, nunca que el procedimiento esté vacío. */
   recipe?: (id: string, recipe: TechnologyRecipe | null) => void;
-  /** T036(h): a null persona means that identity is not in the served world, never that it lived nothing. */
+  /** Una ficha nula significa que esa identidad no está en el mundo servido, nunca que no haya vivido nada. */
   persona?: (id: string, persona: PersonDetail | null) => void;
-  /** V33: la cabeza de la cinta avanzó (el servidor la anuncia cuando cambia; sustituye al sondeo de `/api/cinta/meta`). */
+  /** La cabeza de la cinta avanzó: el servidor la anuncia cuando cambia y sustituye al sondeo de `/api/cinta/meta`. */
   cintaCabeza?: (cabeza: Extract<ServerMessage, { type: 'cintaCabeza' }>) => void;
 }
 
-/** The server owns the world. This class retries an input with its original ID. */
+/** El servidor es dueño del mundo. Reintenta un gesto con su id original. */
 export class Connection {
   private socket: WebSocket | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -37,12 +42,12 @@ export class Connection {
   private readonly askedRecipes = new Set<string>();
   private readonly askedPeople = new Set<string>();
   private subscribeMs = 0;
-  /** T137: última vista completa aplicada (base de los deltas). V18: a lo sumo UN `resync` en vuelo:
+  /** Última vista completa aplicada (base de los deltas). A lo sumo un `resync` en vuelo:
    * cada delta perdido nuevo pedía otro, y en un enlace lento eso gasta el cupo de mensajes del
    * servidor antes de que llegue el `state` que ya viene de camino. Lo limpia todo `state` aceptado. */
   private lastWorld: WorldView | null = null;
   private resyncPendiente = false;
-  /** M2: tamaño (en caracteres UTF-16 ≈ bytes del JSON) y hora de llegada de los últimos estados recibidos.
+  /** Tamaño (en caracteres UTF-16 ≈ bytes del JSON) y hora de llegada de los últimos estados recibidos.
    * Solo se mide; no cambia el protocolo ni lo que se pide al servidor. */
   private readonly received: { size: number; at: number }[] = [];
   /** Un `state` que el servidor manda en trozos (`/ws?ack=1`): cuántos marcos faltan y los recibidos. */
@@ -51,7 +56,7 @@ export class Connection {
   private urlViewport = 'null';
   private status: ConnectionStatus = 'connecting';
   private browserOffline = false;
-  /** V21: con la cinta activa el mundo llega del DVR; el socket sigue vivo (gestos, recetas, fichas) pero sus estados no se entregan. */
+  /** Con la cinta activa el mundo llega del DVR; el socket sigue vivo (gestos, recetas, fichas) pero sus estados no se entregan. */
   private tapeMode = false;
   private readonly onOffline = (): void => {
     if (this.stopped) return;
@@ -72,6 +77,7 @@ export class Connection {
   };
   constructor(private callbacks: Callbacks) {}
 
+  /** Abre el socket y escucha si el navegador pierde o recupera la red. */
   start(): void {
     if (typeof window !== 'undefined') {
       window.addEventListener('offline', this.onOffline);
@@ -80,6 +86,7 @@ export class Connection {
     void this.connect();
   }
 
+  /** Cierra el socket y deja de reintentar. */
   stop(): void {
     this.stopped = true;
     clearTimeout(this.retryTimer);
@@ -95,6 +102,7 @@ export class Connection {
     this.pending = null;
   }
 
+  /** Envía un gesto si el enlace está en vivo y no hay otro pendiente. Devuelve si quedó en curso. */
   send(gesture: Gesture): boolean {
     if (this.stopped || this.status !== 'live' || this.pending) return false;
     this.pending = gesture;
@@ -103,13 +111,13 @@ export class Connection {
     return true;
   }
 
-  /** V24-1C: con la cinta activa el servidor no empuja el mundo (cadencia de 1/h: el latido de aplicación
+  /** Con la cinta activa el servidor no empuja el mundo (cadencia de 1/h: el latido de aplicación
    * mantiene vivo el socket) en vez de recibir y descartar el 100 % en `accept`. El socket sigue abierto para
    * `persona`/`recipe`/`viewport`/`ack`, que no dependen de la cadencia. */
   private static readonly TAPE_THROTTLE_MS = 3_600_000;
   /** `true` si el servidor ya aplicó el freno de la cinta (hay que deshacerlo al volver al vivo). */
   private throttleEnviado = false;
-  /** V21: `true` = el mundo lo dicta la cinta (DVR). Los estados por WebSocket se siguen acusando y encadenando (el servidor no se
+  /** `true`: el mundo lo dicta la cinta (DVR). Los estados por WebSocket se siguen acusando y encadenando (el servidor no se
    * atasca) pero NO llegan a `callbacks.world`; recetas y fichas siguen pidiéndose por el mismo socket. Al volver a `false` se
    * restaura la cadencia (o se reabre el socket, que nace a ritmo normal), se pide un estado completo para reanudar
    * el modo vivo y se retransmite la cámara. */
@@ -143,9 +151,10 @@ export class Connection {
     this.pedirResync();
   }
 
+  /** Si el mundo mostrado lo dicta la cinta y los estados del socket no se entregan. */
   get isTapeMode(): boolean { return this.tapeMode; }
 
-  /** Camera requests only change the projection; the server owns exploration. */
+  /** La cámara solo cambia la proyección; la exploración la decide el servidor. */
   setViewport(viewport: Viewport): void {
     if (this.stopped || ![viewport.x, viewport.y, viewport.width, viewport.height].every(Number.isFinite)) return;
     const width = Math.max(1, Math.min(96, Math.ceil(viewport.width)));
@@ -154,14 +163,14 @@ export class Connection {
     if (JSON.stringify(next) === JSON.stringify(this.viewport)) return;
     this.viewport = next;
     if (this.tapeMode) return; // la cámara de la cinta la gestiona el DVR; el socket no proyecta nada que se vaya a mostrar
-    // V18: el temporizador NO se reinicia con cada movimiento. Antes un arrastre continuo lo rearmaba sin parar
-    // y el servidor no sabía de la cámara hasta soltar (mapa vacío); ahora sale como mucho cada 150 ms y siempre
+    // El temporizador no se reinicia con cada movimiento: un arrastre continuo lo rearmaría sin parar
+    // y el servidor no vería la cámara hasta soltar (mapa vacío). Sale como mucho cada 150 ms y siempre
     // con la última cámara (los intermedios se funden). El terreno ya visto se pinta desde la caché del cliente.
     if (this.viewportTimer !== undefined) return;
     this.viewportTimer = setTimeout(() => { this.viewportTimer = undefined; this.sendViewport(); }, VIEWPORT_COALESCE_MS);
   }
 
-  /** Modo ligero móvil (T024/T036a): pide al servidor una cadencia mínima para ESTE cliente.
+  /** Modo ligero: pide al servidor una cadencia mínima para este cliente.
    * Se recuerda y se reenvía en cada reconexión, porque el servidor no la conserva entre sockets. */
   suscribir(intervaloMs: number): void {
     if (!Number.isFinite(intervaloMs) || intervaloMs < 0) return;
@@ -169,7 +178,7 @@ export class Connection {
     if (!this.tapeMode) this.transmit({ type: 'suscripcion', intervaloMs: this.subscribeMs });
   }
 
-  /** A procedure's steps are not part of the snapshot; a reader asks for one at a time. */
+  /** Los pasos de un procedimiento no viajan en la instantánea; se pide uno cada vez. */
   requestRecipe(id: string): boolean {
     if (this.stopped || !/^recipe-[1-9]\d{0,9}$/.test(id) || this.askedRecipes.has(id)) return false;
     if (!this.transmit({ type: 'recipe', id })) return false;
@@ -180,8 +189,8 @@ export class Connection {
   /** La consulta de una receta venció sin respuesta: se permite volver a pedirla. */
   releaseRecipe(id: string): void { this.askedRecipes.delete(id); }
 
-  /** T036(h): experiences, trust and remembered procedures are not part of the snapshot;
-   * the inspector asks for one inhabitant at a time. */
+  /** Experiencias, confianza y procedimientos recordados no viajan en la instantánea;
+   * el inspector pide un habitante cada vez. */
   requestPersona(id: string): boolean {
     if (this.stopped || !/^[A-Za-z0-9_:-]{1,50}$/.test(id) || this.askedPeople.has(id)) return false;
     if (!this.transmit({ type: 'persona', id })) return false;
@@ -189,7 +198,7 @@ export class Connection {
     return true;
   }
 
-  /** M2: lo que este navegador recibe por actualización (media de las últimas 20) y cuántas llegan por segundo. */
+  /** Lo que este navegador recibe por actualización (media de las últimas 20) y cuántas llegan por segundo. */
   reception(): { lastBytes: number; meanBytes: number; perSecond: number | null } | null {
     if (!this.received.length) return null;
     const last = this.received.at(-1)!, first = this.received[0]!;
@@ -214,7 +223,7 @@ export class Connection {
   }
 
   private updateStatus(status: ConnectionStatus): void {
-    // A question asked to a socket that died was never answered; leaving it pending would silence the next one.
+    // Una pregunta hecha a un socket que murió nunca tuvo respuesta; dejarla pendiente silenciaría la siguiente.
     if (status !== 'live') { this.askedRecipes.clear(); this.askedPeople.clear(); }
     this.status = status;
     this.callbacks.status(status);
@@ -238,7 +247,7 @@ export class Connection {
     this.resyncPendiente = false;
     this.operationalState = operationalState;
     this.viewportSignature = viewportSignature;
-    if (this.tapeMode) return; // V21+V24-1C: el mostrado es el de la cinta; con el freno de cadencia casi no llegan (el que llegue en vuelo se descarta aquí)
+    if (this.tapeMode) return; // El mostrado es el de la cinta; con el freno de cadencia casi no llegan (el que llegue en vuelo se descarta aquí)
     this.callbacks.world(world);
   }
 
@@ -250,7 +259,7 @@ export class Connection {
     if (this.transmit(this.viewport ? { type: 'resync', viewport: this.viewport } : { type: 'resync' })) this.resyncPendiente = true;
   }
 
-  /** T137+V18: aplica un delta sobre la base aplicada, sin fugas ni parpadeos: mientras la base no
+  /** Aplica un delta sobre la base aplicada, sin fugas ni parpadeos: mientras la base no
    * coincida no se emite ningún mundo nuevo (la última vista buena se queda), un delta ya aplicado
    * no se acusa otra vez (un `ack` viejo forzaría un `state` completo en el servidor) y un delta
    * que no se puede aplicar se trata como base perdida, no como mundo a medias. La cadena manda:
@@ -408,7 +417,7 @@ export class Connection {
       if (this.stopped || this.pending?.id !== gesture.id) return;
       if (typeof body.accepted === 'boolean' && body.id === gesture.id) this.result(body);
       else {
-        // A malformed request is not a persisted gesture; never claim that it was applied.
+        // Una petición mal formada no es un gesto persistido; nunca se afirma que se aplicó.
         if (response.status >= 400 && response.status < 500) {
           this.pending = null;
           this.callbacks.pending(false);

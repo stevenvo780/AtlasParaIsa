@@ -1,3 +1,7 @@
+/**
+ * Paso material en GPU: empaqueta lotes y reacciones (ABI little endian de materia.cu),
+ * espera la propuesta de tripletas y solo el dueño del lote la aplica.
+ */
 import { channel } from 'node:diagnostics_channel';
 import { ClaseSustancia, type SustanciaId } from '../../shared/materia.js';
 import { CAPACIDAD_ATOMO, EPSILON_G, NU, R, S_GAS } from '../../shared/naturaleza.js';
@@ -17,6 +21,7 @@ const perfilGpu = channel('atlas:materia:gpu'), perfilCuda = channel('atlas:mate
  * Cada lote lleva las tripletas (a, b, veces) en orden de aplicación o la marca (0, 0, 0) para rehacerlo en CPU. */
 export interface VecesGpu { desde: Int32Array; tripletas: Float64Array; ms?: number; lotesCpu?: number }
 
+/** Paso material asíncrono de un canal: lanzar el lote, esperar la propuesta y cerrar. */
 export interface PasoMateriaGpu {
   lanzar(c: CtxPaso, lotes: ArrayLike<LoteRef>, kappas: ArrayLike<number>, dt: number, tick: number): void;
   esperar(plazoMs: number): VecesGpu;
@@ -264,6 +269,7 @@ export function prepararMateriaGpu(canal: CanalGpu, plazoMs: number): void {
   } finally { liberar(); }
 }
 
+/** Crea el paso material de un canal ya abierto. Cerrar no libera el canal del puente salvo una orden en vuelo. */
 export function crearPasoMateriaGpu(canal: CanalGpu): PasoMateriaGpu {
   let pendiente: { tick: number; despacho: number; salida: number; maxTripletas: number; limites: Int32Array; pendientes: Uint8Array;
     msPreparar: number; msEnviar: number; liberar(): void } | undefined;

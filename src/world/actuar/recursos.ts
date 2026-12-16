@@ -1,3 +1,7 @@
+/**
+ * Comer, beber, forrajear y recoger: de teselas escalares o, con cuerpos, de lotes de materia (átomos y julios).
+ * Incluye el trueque material en el mismo dueño (conservación de materia y calor).
+ */
 import { TICKS_PER_DAY, type World, type Person } from '../mundo/tipos.js';
 import { clamp, distance } from '../mundo/geometria.js';
 import { outcome } from '../decision/personas.js';
@@ -10,7 +14,7 @@ import { guardarEnObra, takeFood, takeWater, BROKEN_CONDITION } from '../inventi
 import { assimilateFood, hydrateBody } from '../body.js';
 import { HAMBRE_POR_UNIDAD, SED_POR_UNIDAD, SED_POR_PASO } from '../ecologia-constantes.js';
 import { demographicTraits } from '../demography.js';
-import { type WorldParams, paramsOf } from '../params.js';
+import { type WorldParams, paramsOf, ley } from '../params.js';
 import { WATER_QUANTA_PER_UNIT } from '../material-affordances.js';
 import { drinkContainedWater, beginWaterPreparation } from '../technology-water.js';
 import { useTool, recordTechnologyBenefit } from '../technology.js';
@@ -18,7 +22,6 @@ import { compoundToolBonus, performChemistryExperiment } from '../chemistry.js';
 import { harvestMaterial } from '../ecosystem.js';
 import { filtrarCerca } from '../indice-puntos.js';
 import { marcarTesela } from '../soa/barrera-percepcion.js';
-import { ley } from '../params.js';
 import { ctxMateriaDe, ctxSi, refDeOrganismo, type CtxLeyMateria } from '../motor/acceso.js';
 import { REF_NULA, slotDe } from '../motor/contratos.js';
 import { extraerEscalar, hojasDeCeldaMaterial, lotesDeCelda, refrescarCeldaMaterial, rocaDe, sustanciasDe, type LotesCelda } from '../materia/ley-mundo.js';
@@ -33,13 +36,19 @@ import { desgastarUtil, especiesDe, utilPortatil, volumenLote } from '../materia
 import { formaDeCodigo } from '../../shared/materia.js';
 import { DENSIDAD_AGUA_KG_M3, KG_POR_CUANTO_AGUA } from '../materia/piezas.js';
 import { ErrorFatalMotor } from '../paralelo/barrera.js';
-import { CAPACIDAD_ATOMO, RESERVA_OBJETIVO_J_KG } from '../../shared/naturaleza.js';
+import {
+  CAPACIDAD_ATOMO, RESERVA_OBJETIVO_J_KG, BOCADO_KG, CARGA_MASA, CARGA_VOLUMEN, DENSIDAD_CUERPO,
+  EXPONENTE_BOCADO, FORRAJEO_KG, KAPPA0, KG_POR_UNIDAD_MATERIAL, SORBO_KG, TRABAJO_J_TICK, T_CUERPO,
+} from '../../shared/naturaleza.js';
 
+/** Umbral de existencias por debajo del cual forrajear se considera vacío. */
 export const MIN_FORAGE_STOCK = 0.005;
 
+/** Masa de alimento (unidades de tesela) que se intenta recoger al forrajear sin cuerpos. */
 export const FORAGE_AMOUNT = 0.06;
 
 
+/** Come de la tesela actual: cosecha biomasa, reserva una parte y asimila el resto. Con cuerpos, `comerConCuerpo`. */
 export function eat(world: World, person: Person, current: Tile, currentCell: number, fast?: ResidentFastAccess): void {
   if (person.cuerpo && ley(world, 'cuerpos')) { comerConCuerpo(world, person, person.cuerpo, current); return; }
   const foodBefore = fast && currentCell >= 0 ? fast.foodArr[currentCell]! : current.food;
@@ -54,7 +63,7 @@ export function eat(world: World, person: Person, current: Tile, currentCell: nu
     marcarTesela(current);
   }
   count(world, 'foodHarvested', harvest);
-  // Harvested biomass is divided between today's meal and a bounded portable reserve.
+  // La biomasa cosechada se reparte entre la comida de hoy y una reserva portátil acotada.
   const saved = Math.min(harvest * 0.25, 0.25 - person.inventory);
   person.inventory += saved;
   let consumed = harvest - saved;
@@ -69,6 +78,7 @@ export function eat(world: World, person: Person, current: Tile, currentCell: nu
 }
 
 
+/** Bebe de agua local y, si falta, de lo contenido. Con cuerpos, `beberConCuerpo`. */
 export function drink(world: World, person: Person, current: Tile, currentCell: number, fast: ResidentFastAccess | undefined, physiology: ReturnType<typeof demographicTraits>, params: WorldParams): void {
   if (person.cuerpo && ley(world, 'cuerpos')) { beberConCuerpo(world, person, person.cuerpo, current); return; }
   const needed = Math.min(0.006, person.thirst / SED_POR_UNIDAD);
@@ -91,6 +101,7 @@ export function drink(world: World, person: Person, current: Tile, currentCell: 
 }
 
 
+/** Recoge madera o piedra de la tesela, acotado a la capacidad de carga. Con obra, `recogerACuestas`. */
 export function gatherResources(world: World, person: Person, tile: Tile): boolean {
   const cuerpo = ley(world, 'cuerpos') ? person.cuerpo : undefined;
   if (cuerpo && ley(world, 'obra')) return recogerACuestas(world, person, cuerpo, tile);
@@ -123,6 +134,7 @@ export function gatherResources(world: World, person: Person, tile: Tile): boole
 }
 
 
+/** Guarda alimento de la tesela en el inventario. Con cuerpos, `forrajearACuestas`. */
 export function forageFood(world: World, person: Person, tile: Tile): boolean {
   if (person.cuerpo && ley(world, 'cuerpos')) return forrajearACuestas(world, person, person.cuerpo, tile);
   let success = false;
@@ -146,7 +158,6 @@ export function forageFood(world: World, person: Person, tile: Tile): boolean {
 import type { TotalV23 } from '../totales-v23.js';
 
 // Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí.
-import { BOCADO_KG, CARGA_MASA, CARGA_VOLUMEN, DENSIDAD_CUERPO, EXPONENTE_BOCADO, FORRAJEO_KG, KAPPA0, KG_POR_UNIDAD_MATERIAL, SORBO_KG, TRABAJO_J_TICK, T_CUERPO } from '../../shared/naturaleza.js';
 export { BOCADO_KG, EXPONENTE_BOCADO, FORRAJEO_KG, KG_POR_UNIDAD_MATERIAL, SORBO_KG };
 
 /** Contadores de `world.totals` que lee el laboratorio (kg acumulados en la vida del mundo). */
@@ -160,6 +171,7 @@ export const TOTAL_RECOGIDA_KG: TotalV23 = 'v23RecogidaKg';
 export const TOTAL_CARGA_KG_TICK: TotalV23 = 'v23CargaKgTick';
 export const TOTAL_MASA_KG_TICK: TotalV23 = 'v23MasaKgTick';
 
+/** Acumula un total de laboratorio en `world.totals` si la cantidad es positiva. */
 export function contar(world: World, clave: string, cantidad: number): void {
   if (!(cantidad > 0)) return;
   world.totals[clave] = (world.totals[clave] ?? 0) + cantidad;
@@ -220,11 +232,13 @@ function extraerDeCelda(world: World, tile: Tile, recurso: 'comida' | 'agua', ca
 
 /** Lotes de carne que esta persona lleva desde una caza o un cadáver: lo que come de ellos cuenta como dieta de fauna. */
 const carneACuestas = new WeakMap<Person, Set<LoteRef>>();
+/** Marca un lote de la carga como carne cazada (cuenta en la dieta de fauna). */
 export function marcarCarne(person: Person, lote: LoteRef): void {
   let s = carneACuestas.get(person);
   if (!s) carneACuestas.set(person, s = new Set());
   s.add(lote);
 }
+/** Quita la marca de carne cazada de un lote de la carga. */
 export function desmarcarCarne(person: Person, lote: LoteRef): void {
   const s = carneACuestas.get(person);
   if (!s) return;
@@ -432,6 +446,7 @@ export function vistaMateriales(c: CtxLeyMateria, person: Person): void {
 /** ¿Es `lote` carne que `person` lleva desde una caza o recibida de carne cazada? */
 export function esCarneACuestas(person: Person, lote: LoteRef): boolean { return carneACuestas.get(person)?.has(lote) === true; }
 
+/** Clase de bien que una pierna de trueque entrega. */
 export type TipoTrueque = 'wood' | 'stone' | 'tool' | 'food';
 /** `conteoForma` y `utiles` cuentan TODA la carga viva con forma (también un recipiente con agua o comida dentro); `lotes.tool`
  * y `formaDe`, solo los útiles que se pueden dar como material; `lotes.food` y `comidaKg`, solo lotes comestibles portátiles sin forma. */
@@ -464,7 +479,9 @@ interface SesionTrueque {
 const sesionesTrueque = new WeakMap<World, SesionTrueque>();
 const ofertasPendientes = new WeakMap<Person, number>();
 
+/** Precinta a esta persona como ofertante de trueque en este tick. */
 export function marcarTruequePendiente(p: Person, tick: number): void { ofertasPendientes.set(p, tick); }
+/** ¿Esta persona tiene una oferta de trueque abierta en este tick? */
 export function truequePendiente(p: Person, tick: number): boolean { return ofertasPendientes.get(p) === tick; }
 
 /** Cuántos ticks tienen que pasar entre dos trueques de la misma persona (como `evaluateCooperation` con la suya). */
@@ -779,6 +796,7 @@ function cargaTrueque(c: CtxLeyMateria, p: Person, resumen?: ResumenTrueque): Ca
   return resumen ? (resumen.carga ??= medirCargaTrueque(c, p)) : medirCargaTrueque(c, p);
 }
 
+/** Inventario de trueque de `p`, reutilizando el resumen de F3 si sigue vigente. */
 export function inventarioParaElegirTrueque(c: CtxLeyMateria, p: Person): InventarioTrueque {
   const sesion = sesionesTrueque.get(c.mundo);
   const vigente = sesion?.dueno === c && sesion.tick === c.tick ? sesion : undefined;

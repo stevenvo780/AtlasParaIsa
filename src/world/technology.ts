@@ -1,12 +1,17 @@
+/**
+ * Tecnología del mundo: operaciones físicas sobre composición y propiedades, proyectos
+ * que conservan la masa, y la técnica de lotes cuando rige `v23.tecnica`.
+ */
 import type { ChronicleEvent } from '../shared/types.js';
 import type { StructureView } from '../shared/life.js';
-import type { Capability, Composition, Material, MaterialBatch, MaterialProperties, MaterialRequirement, OperationInstruction, PhysicalOperation, ResourceMass, TechnologyExecution, TechnologyKnowledge, TechnologyProgram, TechnologyProject, TechnologyRecipe, TechnologyState, TechnologyView } from '../shared/technology.js';
+import type { Capability, Composition, Material, MaterialBatch, MaterialProperties, MaterialRequirement, OperationInstruction, PhysicalOperation, ResourceMass, TechnologyExecution, TechnologyKnowledge, TechnologyProgram, TechnologyProject, TechnologyRecipe, TechnologyState, TechnologyView, RecetaRecordada, TecnicaPersona } from '../shared/technology.js';
 import { localRandom } from './genetics.js';
 import { culturaLotesDe } from './cultura-lotes.js';
 import { assertTechnologyCheckpoint } from './technology-checkpoint.js';
 import { assertTechnologyJournal } from './technology-journal.js';
 import { appendTechnologyExecution as appendExecution, technologyStock } from './technology-execution.js';
 import { assertTechnologyWater, assertWaterExecution, containedWaterStock, freeWaterCarryQuanta, settleContainedWaterCapacity, waterEnvelope } from './technology-water.js';
+/** Existencias contables del actor, definidas en el libro de ejecución. */
 export { technologyStock } from './technology-execution.js';
 import { assertTechnologyCatalogueState, catalogueEnabled, findTechnologyRecipe, hasTechnologyFunction, registerTechnologyRecipe, resolveTechnologyRecipe, technologyCatalogueTotals, technologyMemoryCapacity, updateTechnologyRecipeStats } from './technology-catalogue.js';
 import { fuerzaReceta, nuevaTecnica, olvidarRecetas, pruneTechnologyCompetence, recetaRecordada, recordarReceta, rememberRecipe, tauRecetaTicks, technologyProjectPins, touchKnownRecipe, usarReceta } from './technology-memory.js';
@@ -15,7 +20,6 @@ import { firstTileAt } from './tile-index.js';
 import { boundParamsOf, HISTORICAL_PARAMS, ley, paramsOf, type WorldParams } from './params.js';
 import { ACTIVE_CAPABILITY_THRESHOLD, DEFAULT_NOVELTY_TOLERANCE, distanciaEquivalente, isGenuineFunctionalNovelty, novedadFuncional, type PerfilFuncional } from './tecnologia-complejidad.js';
 import type { Person } from './mundo/tipos.js';
-import type { RecetaRecordada, TecnicaPersona } from '../shared/technology.js';
 import { formaDeCodigo } from '../shared/materia.js';
 import { ctxSi, type CtxLeyMateria } from './motor/acceso.js';
 import { REF_NULA, slotDe, TipoIntento } from './motor/contratos.js';
@@ -32,6 +36,7 @@ import type { CompoundLot } from '../shared/chemistry.js';
 import { marcarTesela } from './soa/barrera-percepcion.js';
 export type * from '../shared/technology.js';
 
+/** Quien investiga, fabrica y lleva lotes: posición, cuerpo y conocimiento local. */
 export interface TechnologyActor {
   id: string; x: number; y: number; energy: number; fatigue: number;
   hunger?: number; thirst?: number; curiosity?: number; name?: string;
@@ -39,6 +44,7 @@ export interface TechnologyActor {
   technology: TechnologyKnowledge;
 }
 type Emit = (event: Omit<ChronicleEvent, 'id' | 'tick'>) => unknown;
+/** Anfitrión mínimo: semilla, tick, personas y estado tecnológico. */
 export interface TechnologyHost {
   seed: number; tick: number; people: TechnologyActor[]; technology: TechnologyState;
   tiles?: { x: number; y: number; drinkingWater?: number; wood?: number; stone?: number; terrain?: string; moisture?: number; vegetation?: number; cultivation?: number; fauna?: number }[];
@@ -48,9 +54,13 @@ export interface TechnologyHost {
   structures?: StructureView[];
   retiredChunks?: { structures?: StructureView[] }[];
 }
+/** Masa de una unidad de madera o piedra en la escala de la composición. */
 export const MASS_UNIT = 1000;
+/** Las seis capacidades, en el orden del bitmap de funciones. */
 export const CAPABILITIES: readonly Capability[] = ['cutting', 'storage', 'insulation', 'cultivation', 'binding', 'abrasion'];
+/** Operaciones físicas admitidas. Ni el nombre ni la identidad de la receta entran en las propiedades. */
 export const PHYSICAL_OPERATIONS: readonly PhysicalOperation[] = ['combine', 'separate', 'form', 'abrade', 'heat', 'cool', 'compress', 'weave'];
+/** Catalizador que cada operación puede exigir o aprovechar. */
 export const OPERATION_CATALYSTS: Record<PhysicalOperation, readonly Capability[]> = {
   combine: ['binding'], separate: ['cutting', 'abrasion'], form: ['cutting', 'abrasion'], abrade: ['abrasion'],
   heat: ['insulation'], cool: ['storage'], compress: ['cultivation'], weave: ['binding'],
@@ -90,24 +100,22 @@ function availableRawMaterials(host: TechnologyHost, actor: TechnologyActor): Te
   const stored = storedMaterialsNear(host, actor);
   return { wood: actor.materials.wood + stored.wood, stone: actor.materials.stone + stored.stone };
 }
-/** `host.people.includes(x)` on the decision path (T141 inventory: `technology.ts:584,605`): a cache
- * keyed by the array itself, invalidated by length, like `tile-index.ts` and `rejilla.ts`. Exact
- * because `host.people` (`world.people`) only ever gets reassigned to a new array (a death, `filter`
- * in `lineage.ts`) or grown with `push` (a birth, T141) — both change the reference or the length, so
- * a stale entry can never be read. The `Set` holds the SAME references as the array, so `.has(x)` is
- * exactly `.includes(x)`: `Array.prototype.includes` and `Set.prototype.has` both use SameValueZero,
- * which for objects is `===`. */
+/** Caché de `host.people.includes(x)` en el camino de decisión. La clave es el arreglo y se invalida
+ * por longitud: `world.people` solo se reasigna (muerte, `filter`) o crece con `push` (nacimiento).
+ * El `Set` guarda las mismas referencias, así que `.has(x)` es `.includes(x)` (SameValueZero, `===`). */
 const peopleMemberships = new WeakMap<readonly TechnologyActor[], { length: number; members: Set<TechnologyActor> }>();
 function isHostMember(people: readonly TechnologyActor[], actor: TechnologyActor): boolean {
   let cached = peopleMemberships.get(people);
   if (!cached || cached.length !== people.length) { cached = { length: people.length, members: new Set(people) }; peopleMemberships.set(people, cached); }
   return cached.members.has(actor);
 }
+/** Estado vacío: contadores, libro de masas y presupuestos del anfitrión sin catálogo. */
 export function defaultTechnologyState(): TechnologyState {
   return { version: 1, recipes: [], history: [], historyDropped: 0, recipeCounter: 0, itemCounter: 0, executionCounter: 0,
     ledger: { imported: empty(), estateLoss: empty(), work: 0, energy: 0, fuelMass: 0, attempts: 0, failures: 0, crafted: 0, toolUses: 0, shared: 0, recycled: 0 },
     budgets: { maxRecipes: 256, maxSteps: 12, maxInputs: 4, maxItems: 16, maxHistory: 256, maxGeneration: 32, maxMassPerInput: 4000 } };
 }
+/** Conocimiento local vacío. Con `v23.tecnica` nace la técnica de olvido. */
 export function initialTechnologyKnowledge(v23?: Pick<WorldParams['v23'], 'tecnica' | 'intentos'>): TechnologyKnowledge {
   return { knownRecipes: [], items: [], residue: empty(), attempts: 0, lastAttempt: -120, project: null, learnedFrom: [], competence: {},
     ...(v23?.tecnica || v23?.intentos ? { waterPreparation: undefined } : {}),
@@ -154,16 +162,17 @@ function rawProperties(c: Composition): MaterialProperties {
     edge: 0.03 * (1 - water), containment: 0, insulation: wood * 0.58 + stone * 0.08,
     leverage: 0.05, cohesion: (1 - water) * 0.62, temperature: 0, alignment: 0, firing: 0 };
 }
+/** Lote de una sola materia bruta, generación 0, con las propiedades de esa composición. */
 export function rawMaterial(material: Material, quantity = MASS_UNIT): MaterialBatch {
   const composition = empty(); composition[material] = quantity;
   return { id: `raw:${material}`, recipeId: null, composition, mass: quantity, properties: rawProperties(composition), generation: 0, madeAt: 0, parentItems: [], initialMass: quantity };
 }
-/** Las seis capacidades de un lote en el orden de `CAPABILITIES`, escritas en `out` sin crear objetos (V18: eran
- * `materialCapacities` + `itemCapacities` ≈ 2,7 % del paso a 3 207 habitantes). Es la única fórmula: las
- * demás funciones la leen de aquí, así que no hay dos versiones que puedan divergir. Lee SÓLO `mass`,
- * `initialMass`, `composition.water` y las once propiedades que aparecen abajo —nada se cachea, un cambio
- * en sitio de `mass`, `composition` o `properties` se ve en la llamada siguiente—. Mismas expresiones y
- * mismo orden de operaciones que la versión con objeto: salida idéntica bit a bit (también `-0` y `NaN`). */
+/** Las seis capacidades de un lote en el orden de `CAPABILITIES`, escritas en `out` sin crear objetos.
+ * Es la única fórmula: las demás funciones la leen de aquí, así que no hay dos versiones que puedan
+ * divergir. Lee SÓLO `mass`, `initialMass`, `composition.water` y las once propiedades que aparecen
+ * abajo —nada se cachea, un cambio en sitio de `mass`, `composition` o `properties` se ve en la llamada
+ * siguiente—. Mismas expresiones y mismo orden de operaciones que la versión con objeto: salida
+ * idéntica bit a bit (también `-0` y `NaN`). */
 function fillCapacities(batch: MaterialBatch, out: Float64Array): void {
   const p = batch.properties, integrity = clamp(batch.mass / Math.max(1, batch.initialMass));
   const solidity = 1 - batch.composition.water / Math.max(1, batch.mass);
@@ -177,6 +186,7 @@ function fillCapacities(batch: MaterialBatch, out: Float64Array): void {
 }
 const capacityScratch = new Float64Array(6);
 const CAPABILITY_SLOT: Readonly<Record<Capability, number>> = { cutting: 0, storage: 1, insulation: 2, cultivation: 3, binding: 4, abrasion: 5 };
+/** Las seis capacidades del lote, leídas de la única fórmula. */
 export function materialCapacities(batch: MaterialBatch): Record<Capability, number> {
   const c = capacityScratch; fillCapacities(batch, c);
   return { cutting: c[0]!, storage: c[1]!, insulation: c[2]!, cultivation: c[3]!, binding: c[4]!, abrasion: c[5]! };
@@ -186,6 +196,7 @@ function materialCapacity(batch: MaterialBatch, capability: Capability): number 
   fillCapacities(batch, capacityScratch);
   return capacityScratch[CAPABILITY_SLOT[capability]]!;
 }
+/** Producto coherente o fallo, y el residuo que conserva lo que la operación separó. */
 export interface OperationResult { product: MaterialBatch | null; residue: Composition; success: boolean; reason: string; }
 /** Laws operate on physical state. Neither recipe names nor identity affect any property. */
 export function applyPhysicalOperation(instruction: OperationInstruction, inputs: readonly MaterialBatch[], catalyst = 0): OperationResult {
@@ -249,9 +260,11 @@ export function applyPhysicalOperation(instruction: OperationInstruction, inputs
   return { product: { ...structuredClone(inputs[0]!), composition, mass: remaining, initialMass: remaining,
     properties: p, parentItems: inputs.map(i => i.id), generation: Math.min(Number.MAX_SAFE_INTEGER, Math.max(...inputs.map(i => i.generation)) + 1) }, residue, success: true, reason: 'physical transformation' };
 }
+/** Identidad del programa: insumos y pasos, sin nombre ni autor. */
 export function programSignature(program: TechnologyProgram): string {
   return JSON.stringify([program.inputs.map(i => [i.source, i.material ?? '', i.recipeId ?? '', i.mass]), program.steps.map(s => [s.op, s.intensity, s.shape ?? '', s.material ?? '', s.catalyst ?? '', s.requiredCatalyst ?? ''])]);
 }
+/** Cabe en los presupuestos y cada paso es una operación física admisible, con masa entera. */
 export function validTechnologyProgram(program: TechnologyProgram, state = defaultTechnologyState()): boolean {
   if (!program || !Array.isArray(program.inputs) || !Array.isArray(program.steps) || program.inputs.length < 1 || program.inputs.length > state.budgets.maxInputs || program.steps.length < 1 || program.steps.length > state.budgets.maxSteps) return false;
   return program.inputs.every(i => i && ['raw', 'product', 'residue'].includes(i.source) && Number.isSafeInteger(i.mass) && i.mass >= 30 && i.mass <= state.budgets.maxMassPerInput &&
@@ -259,6 +272,7 @@ export function validTechnologyProgram(program: TechnologyProgram, state = defau
     program.steps.every(s => s && PHYSICAL_OPERATIONS.includes(s.op) && Number.isInteger(s.intensity) && s.intensity >= 1 && s.intensity <= 4 && (s.shape === undefined || SHAPES.includes(s.shape)) && (s.material === undefined || MATERIALS.includes(s.material)) && (s.catalyst === undefined || OPERATION_CATALYSTS[s.op].includes(s.catalyst)) && (s.requiredCatalyst === undefined || OPERATION_CATALYSTS[s.op].includes(s.requiredCatalyst)));
 }
 function fuelCost(program: TechnologyProgram): number { return program.steps.reduce((n, s) => n + (s.op === 'heat' ? s.intensity * 50 : 0), 0); }
+/** Trabajo entero del programa. Calentar cuesta más que el resto de operaciones, a igual intensidad. */
 export function technologyWorkCost(program: TechnologyProgram): number { return 10 + program.inputs.length * 3 + program.steps.reduce((n, s) => n + 3 + s.intensity * (s.op === 'heat' ? 3 : 1), 0); }
 interface Withdrawal { inputs: MaterialBatch[]; imported: Composition; fuel: Composition; fuelInputs: ResourceMass[]; itemMasses: Map<string, number>; itemCompositions: Map<string, Composition>; residue: Composition; waterTile?: { readonly x: number; readonly y: number; drinkingWater?: number }; }
 /** Plans aggregate demands before touching stocks; repeating an input cannot overspend it. */
@@ -326,11 +340,11 @@ function withdraw(host: TechnologyHost, actor: TechnologyActor, plan: Withdrawal
 }
 function itemResource(i: MaterialBatch): string { return i.recipeId ? `recipe:${i.recipeId}` : 'unclassified'; }
 function compositionResources(c: Composition, prefix: string): ResourceMass[] { return MATERIALS.filter(m => c[m]).map(m => ({ resourceId: `${prefix}:${m}`, mass: c[m] })); }
+/** La mejor capacidad de cada tipo entre los objetos que lleva el actor. */
 export function toolCapacities(actor: TechnologyActor): Record<Capability, number> {
   return itemCapacities(actor.technology.items);
 }
-/** Lo mismo que `toolCapacities` de un actor con esos objetos, sin construir el actor (sprint noche-perf2:
- * los llamadores copiaban la persona entera sólo para cambiarle el inventario). */
+/** Lo mismo que `toolCapacities` de un actor con esos objetos, sin construir el actor. */
 export function itemCapacities(items: readonly MaterialBatch[]): Record<Capability, number> {
   const c = capacityScratch;
   let cutting = 0, storage = 0, insulation = 0, cultivation = 0, binding = 0, abrasion = 0;
@@ -341,6 +355,7 @@ export function itemCapacities(items: readonly MaterialBatch[]): Record<Capabili
   }
   return { cutting, storage, insulation, cultivation, binding, abrasion };
 }
+/** Recibo de un uso: el desgaste ya está comprometido; el beneficio del mundo se anota después. */
 export interface ToolReceipt { executionId: string; itemId: string; recipeId: string | null; capability: Capability; power: number; wear: number; }
 function bestTool(actor: TechnologyActor, capability: Capability) {
   return actor.technology.items.map(item => ({ item, power: materialCapacity(item, capability) })).filter(i => i.power > 0.07)
@@ -368,6 +383,7 @@ export function useTool(host: TechnologyHost, actor: TechnologyActor, capability
   maintainTechnologyMemory(host, actor);
   return { executionId: event.id, itemId: best.item.id, recipeId: best.item.recipeId, capability, power, wear };
 }
+/** Anota el beneficio ya medido en el mundo. Un recibo confirmado no admite un beneficio posterior. */
 export function recordTechnologyBenefit(host: TechnologyHost, actor: TechnologyActor, receipt: ToolReceipt | undefined, actualBenefit: number): void {
   if (!receipt || !Number.isFinite(actualBenefit) || actualBenefit <= 0) return;
   const state = host.technology;
@@ -647,6 +663,7 @@ function dependencyCraft(host: TechnologyHost, actor: TechnologyActor, known: Te
   }
   return;
 }
+/** Siguiente trabajo justificado: seguir lo pagado, fabricar una cadena o investigar con lo que hay. */
 export function technologyOpportunity(host: TechnologyHost, actor: TechnologyActor): { kind: 'research' | 'craft'; score: number; reason: string; recipeId?: string } | undefined {
   if (actor.energy < 0.3 || actor.fatigue > 0.72 || Math.max(actor.hunger ?? 0, actor.thirst ?? 0) > 0.78) return;
   const v23 = ctxTecnica(host);
@@ -828,6 +845,7 @@ function advanceProject(host: TechnologyHost, actor: TechnologyActor, kind: Tech
   project.energyPaid += energy; host.technology.ledger.work++; host.technology.ledger.energy += energy;
   return project.progress >= project.requiredWork ? finishProject(host, actor, project, emit) : false;
 }
+/** Un tick de investigación: el proceso de lotes si rige la técnica; si no, el proyecto clásico. */
 export function researchTechnology(host: TechnologyHost, actor: TechnologyActor, emit?: Emit): boolean {
   const v23 = ctxTecnica(host);
   if (v23) return esPersonaV23(actor) && host.noveltyEnabled !== false && trabajarTecnica(v23, actor, 'research');
@@ -852,6 +870,7 @@ export function cancelTechnologyProject(host: TechnologyHost, actor: TechnologyA
   maintainTechnologyMemory(host, actor);
   return true;
 }
+/** Un tick de fabricación de una receta conocida, o del oficio que ya está en curso. */
 export function craftTechnology(host: TechnologyHost, actor: TechnologyActor, recipeId?: string, emit?: Emit): boolean {
   const v23 = ctxTecnica(host);
   if (v23) {
@@ -866,6 +885,7 @@ export function craftTechnology(host: TechnologyHost, actor: TechnologyActor, re
     .sort((a, b) => (actor.technology.competence[b.id]?.benefit ?? 0) - (actor.technology.competence[a.id]?.benefit ?? 0) || (actor.technology.competence[b.id]?.successes ?? 0) - (actor.technology.competence[a.id]?.successes ?? 0) || a.id.localeCompare(b.id))[0]?.id;
   return advanceProject(host, actor, 'craft', selected, emit);
 }
+/** Enseñanza cercana: quien enseña paga energía y quien aprende recuerda el proceso, sin mover materia. */
 export function shareTechnology(host: TechnologyHost, teacher: TechnologyActor, learner: TechnologyActor, emit?: Emit, recipeId?: string): boolean {
   if (host.cooperationEnabled === false || host.learningEnabled === false || teacher === learner || teacher.id === learner.id || distance(teacher, learner) > 2 || teacher.energy < 0.05) return false;
   const v23 = ctxTecnica(host);
@@ -1001,12 +1021,13 @@ function viewCapacities(values: Record<Capability, number>): Record<Capability, 
   for (const capability of CAPABILITIES) out[capability] = Math.round(values[capability] * 1000) / 1000;
   return out;
 }
+/** Vista de las recetas residentes y de los objetos del viewport, con el error de masa del libro. */
 export function projectTechnology(host: TechnologyHost, itemOwners: readonly TechnologyActor[] = host.people): TechnologyView {
   const state = host.technology, all = host.people.flatMap(p => p.technology.items), composition = sum(all.map(i => i.composition)), residue = sum(host.people.map(p => p.technology.residue));
   const importedMass = mass(state.ledger.imported), productMass = mass(composition), residueMass = mass(residue), totals = technologyCatalogueTotals(host);
   const installedMass = fixedTechnologyAssets(host).reduce((n, item) => n + item.mass, 0);
-  /** T036(h): el repertorio de cada actor (≈13 KiB) ya no viaja en cada `state`: el inspector lo pide
-   * por habitante con `{type:'persona'}`. FR-026: `items` se recorta al mismo viewport que `people`. */
+  /** El repertorio de cada actor no viaja en cada `state`: el inspector lo pide por habitante
+   * con `{type:'persona'}`. `items` se recorta al mismo viewport que `people` (FR-026). */
   return { recipes: state.recipes.map(recipe => ({ id: recipe.id, name: recipe.name, generation: recipe.generation, capacities: viewCapacities(recipe.capacities) })),
     items: itemOwners.flatMap(p => p.technology.items.map(i => {
     const affordance = state.water ? containerAffordance(i) : undefined;
@@ -1030,6 +1051,7 @@ export function technologyRecipeDetail(host: TechnologyHost, id: string): Techno
   try { return resolveTechnologyRecipe(host, id, { cache: false }); } catch { return undefined; }
 }
 
+/** Cierra el estado: masa importada = productos + residuo + combustible + patrimonio, y también agua, diario y apertura. */
 export function assertTechnology(host: TechnologyHost): void {
   const fail = () => { throw new Error('Estado de tecnología física inválido.'); };
   const finite = (n: unknown, max = Number.MAX_SAFE_INTEGER): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= max;
@@ -1122,6 +1144,7 @@ export function assertTechnology(host: TechnologyHost): void {
 // lo que se recuerda lo decide el olvido y lo que se lleva, la carga del cuerpo.
 
 import { CARGA_MASA, CARGA_VOLUMEN, DENSIDAD_CUERPO, DURACION_PASO, PROB_VARIAR_CONOCIDA, PROB_CRUZAR } from '../shared/naturaleza.js';
+/** Carga, densidad del cuerpo, duración de un paso y probabilidad de variar o cruzar una receta. */
 export { CARGA_MASA, CARGA_VOLUMEN, DENSIDAD_CUERPO, DURACION_PASO, PROB_VARIAR_CONOCIDA, PROB_CRUZAR };
 
 type PersonaTecnica = Person & { cuerpo: Cuerpo };
@@ -1454,6 +1477,7 @@ export function codificarEnsenanza(r: Pick<RecetaRecordada, 'id' | 'generacion' 
   for (const x of r.vector) { d.setFloat64(o, x, true); o += 8; }
   return b;
 }
+/** Lee una enseñanza «T1E». Null si el sobre no cierra o el id no es un entero seguro. */
 export function decodificarEnsenanza(b: Uint8Array): Pick<RecetaRecordada, 'id' | 'generacion' | 'padres' | 'vector'> | null {
   if (b.length < 24 || b[0] !== 0x54 || b[1] !== 0x31 || b[2] !== 0x45 || b[3] !== 0x01) return null;
   const d = new DataView(b.buffer, b.byteOffset, b.byteLength);
@@ -1478,7 +1502,7 @@ export function aprenderReceta(c: CtxLeyMateria, p: Person, e: Pick<RecetaRecord
 
 /** La receta que `maestro` enseñaría a `aprendiz` (la más usada que no sepa ya; el aprendiz se lee de su propio estado
  * si es de este dueño, y si no, se enseña igual: recordar la refresca). */
-export function recetaParaEnsenar(c: CtxLeyMateria, maestro: Person, aprendiz: Person | null, recetaId?: number): RecetaRecordada | undefined {
+export function recetaParaEnsenar(_c: CtxLeyMateria, maestro: Person, aprendiz: Person | null, recetaId?: number): RecetaRecordada | undefined {
   const sabe = aprendiz?.technology.tecnica;
   return tecnicaDe(maestro).recetas.filter(r => (recetaId === undefined || r.id === recetaId) && !(sabe && recetaRecordada(sabe, r.id)))
     .sort((a, b) => b.usada - a.usada || a.id - b.id)[0];

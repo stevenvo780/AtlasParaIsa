@@ -1,3 +1,7 @@
+/**
+ * V26: edad, metabolismo, sed y clima de la fauna (inanición, hipertermia, escorrentía) conservan el tejido.
+ * El saldo de materia cierra al cruzar ventanas de clima y al entregar agua entre dueños.
+ */
 import assert from 'node:assert/strict';
 import { channel } from 'node:diagnostics_channel';
 import test from 'node:test';

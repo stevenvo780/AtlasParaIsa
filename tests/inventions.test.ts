@@ -1,3 +1,7 @@
+/**
+ * Invención y obra: gramática de planos, coste exacto, utilidad atribuida y
+ * investigación pagada que no altera el genoma ni el azar del clima.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { BlueprintView, StructureComponent } from '../src/shared/life.js';

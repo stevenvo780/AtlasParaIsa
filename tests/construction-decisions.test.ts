@@ -1,3 +1,4 @@
+/** Decisión autónoma de construir: un techo equivalente ya percibido no se duplica, y el desgaste moderado elige repararlo y reunir la madera que esa reparación paga. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, tileAt } from '../src/world/index.js';

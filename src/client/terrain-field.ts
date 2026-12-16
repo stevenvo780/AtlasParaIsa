@@ -1,6 +1,12 @@
-/** Pure, world-space classification of one native (16 px) terrain pixel. */
+/**
+ * Clasificación pura, en coordenadas del mundo, de un píxel nativo de terreno (16 px) y el color de su materia.
+ * Solo lee la plantilla 3×3 de la casilla: bioma, agua, cobertura y tránsito, más temperatura y composición.
+ */
+
+/** Lado en píxeles de una casilla nativa de terreno. */
 export const TERRAIN_ART = 16;
 
+/** Muestra de una casilla vecina: bioma, agua, cobertura y tránsito. */
 export interface FieldSample {
   biome: string;
   water: boolean;
@@ -8,6 +14,7 @@ export interface FieldSample {
   traffic: number;
 }
 
+/** Píxel ya clasificado: agua, arena, hierba, desgaste y el bioma de tierra ganador. Se rellena in situ. */
 export interface FieldPixel {
   corners: [number, number, number, number];
   weights: [number, number, number, number];
@@ -36,6 +43,7 @@ interface FieldQuad {
   saddle: 0 | 1 | 2;
   biomes: BiomeGroup[];
 }
+/** Plantilla 3×3 preparada: cuatro cuadrantes, sesgos de bioma y profundidad de agua compartida en las esquinas. */
 export interface TerrainStencil {
   owner: FieldSample;
   samples: readonly FieldSample[];
@@ -54,6 +62,7 @@ function biomeBias(biome: string): number {
   }
 }
 
+/** Arma la plantilla 3×3. Exige exactamente nueve muestras, en orden de fila. */
 export function prepareTerrainStencil(samples: readonly FieldSample[]): TerrainStencil {
   if (samples.length !== 9) throw new RangeError('terrain stencil requires exactly 3 × 3 cells');
   const quads = [] as FieldQuad[];
@@ -81,8 +90,8 @@ export function prepareTerrainStencil(samples: readonly FieldSample[]): TerrainS
       saddle: a.water && d.water && !b.water && !c.water ? 1 : b.water && c.water && !a.water && !d.water ? 2 : 0,
       biomes });
   }
-  // Each corner belongs to four cells. Adjacent tiles compute the same shared
-  // corner from their own 3 × 3 stencil, so depth cannot jump at a tile edge.
+  // Cada esquina pertenece a cuatro casillas. Las teselas vecinas calculan la misma
+  // esquina compartida desde su propia plantilla 3×3, así la profundidad no salta en el borde.
   const corner = (a: number, b: number, c: number, d: number): number =>
     (Number(samples[a]!.water) + Number(samples[b]!.water)
       + Number(samples[c]!.water) + Number(samples[d]!.water)) / 4;
@@ -91,6 +100,7 @@ export function prepareTerrainStencil(samples: readonly FieldSample[]): TerrainS
       corner(3, 4, 6, 7), corner(4, 5, 7, 8)] };
 }
 
+/** Píxel vacío reutilizable; `classifyTerrainPixel` escribe encima. */
 export function newFieldPixel(): FieldPixel {
   return { corners: [0, 0, 0, 0], weights: [0, 0, 0, 0], biome: '', water: false,
     waterValue: 0, sand: false, sandEdge: false, grass: false, grassEdge: false,
@@ -99,6 +109,7 @@ export function newFieldPixel(): FieldPixel {
 
 function smooth(value: number): number { return value * value * (3 - 2 * value); }
 
+/** Hash entero determinista de un píxel del mundo; no depende del orden de horneado. */
 export function hash3(x: number, y: number, salt: number): number {
   let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(salt | 0, 2246822519);
   h = (h ^ (h >>> 13)) >>> 0;
@@ -106,9 +117,10 @@ export function hash3(x: number, y: number, salt: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
+/** `hash3` llevado a [0, 1). */
 export function rnd(x: number, y: number, salt: number): number { return hash3(x, y, salt) / 4294967296; }
 
-/** Smooth value noise; the seed lattice is fixed in world pixels. */
+/** Ruido de valor suavizado; la retícula de semilla está fija en píxeles del mundo. */
 export function materialNoise(x: number, y: number, scale: number, salt: number): number {
   const gx = Math.floor(x / scale), gy = Math.floor(y / scale);
   const u = smooth(x / scale - gx), v = smooth(y / scale - gy);
@@ -119,7 +131,7 @@ export function materialNoise(x: number, y: number, scale: number, salt: number)
 
 const BAYER_4X4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5] as const;
 
-/** Four water tones from the shared 3 × 3 corners; ordered transitions stay in world space. */
+/** Cuatro tonos de agua desde las esquinas compartidas del 3×3; el tramado ordenado queda en el espacio del mundo. */
 export function waterDepthTone(
   wx: number, wy: number, cellX: number, cellY: number, stencil: TerrainStencil, waterValue: number,
 ): number {
@@ -152,7 +164,7 @@ function pixelGeometry(bx: number, by: number): PixelGeometry {
 const PIXEL_GEOMETRY = Array.from({ length: 256 }, (_, index) => pixelGeometry(index % 16, index >> 4));
 const EDGE_WAVE = [-.09, -.045, 0, .045, .09, .045, 0, -.045] as const;
 
-/** Reads only the 3 × 3 stencil centred on (cellX, cellY). Reuse `out` per pixel. */
+/** Lee solo la plantilla 3×3 centrada en (cellX, cellY). Reutiliza `out` en cada píxel. */
 export function classifyTerrainPixel(
   wx: number, wy: number, cellX: number, cellY: number,
   stencil: TerrainStencil, out: FieldPixel,
@@ -168,8 +180,8 @@ export function classifyTerrainPixel(
   const wa = weights[0], wb = weights[1], wc = weights[2], wd = weights[3];
   const fine = materialNoise(wx, wy, 7, 351);
   out.fine = fine;
-  // The four centre indicators form a marching-squares scalar field. At a saddle,
-  // the diagonal water centres receive a thin bridge on their own diagonal.
+  // Los cuatro indicadores del centro forman un campo escalar de marching squares. En una silla,
+  // los centros de agua en diagonal reciben un puente fino sobre su propia diagonal.
   let waterValue = 0;
   if (quad.waterMask === 15) waterValue = 1;
   else if (quad.waterMask !== 0) {
@@ -191,8 +203,8 @@ export function classifyTerrainPixel(
     return out;
   }
 
-  // Centre the eight-pixel wave on the nearest cell edge. The two pixels on
-  // either side use the same offset and conserve area at a 1↔0 boundary.
+  // La onda de ocho píxeles se centra en el borde de casilla más cercano. Los dos píxeles
+  // a cada lado usan el mismo desplazamiento y conservan el área en un límite 1↔0.
   const verticalPhase = (wy + 2 * (cellX + left)) & 7;
   const horizontalPhase = (wx + 2 * (cellY + top)) & 7;
   const verticalWave = EDGE_WAVE[verticalPhase]!;
@@ -212,7 +224,7 @@ export function classifyTerrainPixel(
     owner = stencil.samples[ownerIndex] ?? stencil.owner;
     localX = wx - actualCellX * 16; localY = wy - actualCellY * 16;
   }
-  // A zero stock can borrow at most the three border pixels of its neighbour.
+  // Un stock en cero puede tomar como mucho los tres píxeles de borde de su vecino.
   const nearEdge = Math.min(localX, 15 - localX, localY, 15 - localY) <= 3;
   const grassDelta = cover + coverNoise - coverThreshold;
   const wearDelta = traffic + trafficNoise - trafficThreshold;
@@ -222,8 +234,8 @@ export function classifyTerrainPixel(
   out.wearEdge = out.wear && wearDelta < .065;
   out.cover = cover;
 
-  // Compare the *sum* of bilinear weights per land biome, then renormalize only
-  // the winning biome in the raster. The noise bends the boundary by a few pixels.
+  // Se compara la *suma* de pesos bilineales por bioma de tierra y solo se renormaliza
+  // el bioma ganador en el ráster. El ruido dobla el límite unos pocos píxeles.
   if (quad.biomes.length === 1) out.biome = quad.biomes[0]!.biome;
   else if (quad.biomes.length === 2) {
     const first = quad.biomes[0]!, second = quad.biomes[1]!;
@@ -250,9 +262,7 @@ export function classifyTerrainPixel(
   return out;
 }
 
-/* ------------------------------------------------------------------ */
-/* V23: color de la materia (composición y temperatura de la tesela)   */
-/* ------------------------------------------------------------------ */
+/* Color aparente de la tesela: composición, temperatura y escarcha. */
 
 // PUNTO_DRAPER_K y FUSION_HIELO_K viven en shared/naturaleza.ts (integrador) y se reexportan aquí.
 import { PUNTO_DRAPER_K, FUSION_HIELO_K } from '../shared/naturaleza.js';
@@ -264,6 +274,7 @@ export const ESCARCHA_PLENA_K = 10;
 /** Paso de cuantización de cada canal de la paleta (niveles de 0–255): mantiene el pixel-art en una paleta finita. */
 export const PASO_PALETA = 8;
 
+/** Canal rojo, verde y azul, cada uno en 0–255. */
 export type Rgb = [number, number, number];
 
 /** `0xRRGGBB` (como `Propiedades.color`) → [r, g, b]. */

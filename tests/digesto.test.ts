@@ -1,3 +1,4 @@
+/** Digesto canónico: ignora el orden de inserción de los registros, distingue el cero con signo e incluye páginas dormidas que el snapshot omite. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cloneWorld, createWorld } from '../src/world/index.js';

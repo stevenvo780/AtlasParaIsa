@@ -1,3 +1,7 @@
+/**
+ * V17: desvío costero de largo alcance idéntico en 1 y 4 hilos, peregrinación S/I de varios
+ * días sin tocar los recuerdos de Steven, y paridad histórica con las leyes en 0.
+ */
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import {

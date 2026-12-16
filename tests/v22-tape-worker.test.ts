@@ -1,3 +1,6 @@
+/**
+ * V22: el hilo de la cinta por puerto devuelve créditos, revoca el enlace al fallar y solo reabre con uno nuevo.
+ */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';

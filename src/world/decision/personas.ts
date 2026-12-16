@@ -1,3 +1,5 @@
+/** Elección de la siguiente acción de una persona sobre lo percibido en F2 y el estado privado del cuerpo.
+ * Urgencias, oficios y política compiten en el disco local; el camino se paga y no se crea materia. */
 import { exposicionClimatica } from '../clima.js';
 import { ROUTE_CELLS, needRatesScratch, type Candidate, ventajaComparativa, copyBody, bodilyShelter, bodilyDamage, immediateMeal, avoidedDamageScore, needRates, tileIsDesert, tileExposure, personById, canRecoverWaterHandling, soaCell, placeById, drinkingBody, RASGO_DEL_OFICIO, foodStock } from './sentidos.js';
 import { type Person, type World, RADIUS, TICKS_PER_DAY } from '../mundo/tipos.js';
@@ -246,11 +248,10 @@ export function choose(world: World, person: Person, policyScores?: Map<string, 
   if (memoriaDisputa > 0 && person.conflictMemory && world.tick - person.conflictMemory.tick >= TICKS_PER_DAY) person.conflictMemory = undefined;
   const disputada = memoriaDisputa > 0 ? person.conflictMemory : undefined;
   const recelo = (tile: Point) => disputada && distance(tile, disputada) < disputaDestino ? memoriaDisputa : 0;
-  // Sprint noche-perf: `primero*` (orden.ts) da el mismo elemento que `filter(…).sort(…)[0]` sin ordenar. Con
-  // `recelo` el comparador sigue siendo diferencia de una clave finita por celda (preorden total), así que la
-  // fusión CONFL + perf elige exactamente la misma celda que el `filter().sort()[0]` de la rama CONFL.
-  // Lo percibido es la mejor celda de un filtro f32 algo más ancho que la ley (planes.ts): si cumple la ley y las
-  // condiciones propias, es también la mejor de las que las cumplen; si no, se busca como siempre.
+  // `primero*` (orden.ts) da el mismo elemento que `filter(…).sort(…)[0]` sin ordenar. Con `recelo` el
+  // comparador sigue siendo diferencia de una clave finita por celda (preorden total), así que se elige la misma
+  // celda. Lo percibido es la mejor de un filtro f32 algo más ancho que la ley (planes.ts): si cumple la ley y las
+  // condiciones propias, es también la mejor; si no, se busca como siempre.
   let food = percibida(CONSULTA.comida), comidaJ = 0, tasaComida = 0, buscaNutriente = false;
   if (cuerpo && materia) {
     food = undefined;
@@ -1194,7 +1195,8 @@ export function explorationTarget(world: World, person: Person, tiles: Tile[], c
 
 function valueKey(person: Person, action: Action): string { return `${person.thirst > 0.5 ? 'thirsty' : person.hunger > 0.5 ? 'hungry' : person.fatigue > 0.5 ? 'tired' : 'ready'}:${action}`; }
 
-/** Update only after an observed outcome, including failed work. Skills require useful production. */
+/** Actualiza preferencias solo tras un resultado observado, también si el trabajo falló. La habilidad exige producción útil;
+ * el genoma no cambia. */
 export function outcome(world: World, person: Person, action: Action, benefit: number, useful = true): void {
   const key = `${person.intentContext}:${action}`;
   if (world.adaptationEnabled) person.values[key] = Math.max(-0.3, Math.min(0.3, (person.values[key] ?? 0) + person.genome.learningRate * (benefit - (person.values[key] ?? 0))));

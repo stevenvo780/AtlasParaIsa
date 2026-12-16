@@ -1,3 +1,7 @@
+/**
+ * Reducción de la vista por nivel de cinta (L0–L4) y comparadores del escritor
+ * equivalentes a `isDeepStrictEqual` sin construir la tesela reducida.
+ */
 import { isDeepStrictEqual } from 'node:util';
 import { DESCRIPCION_NIVEL, type DensidadCinta, type Nivel } from '../../shared/cinta.js';
 import type { AnimalView, PersonView, Tile, WorldView } from '../../shared/types.js';
@@ -17,6 +21,7 @@ export type VistaCinta = Omit<WorldView, 'people' | 'animals' | 'tiles'> & {
   densidades?: DensidadCinta[];
 };
 
+/** Quita las claves cuyo valor es `undefined`. */
 function sinAusentes<T extends object>(registro: T): T {
   for (const clave of Object.keys(registro) as (keyof T)[]) {
     if (registro[clave] === undefined) delete registro[clave];
@@ -24,7 +29,7 @@ function sinAusentes<T extends object>(registro: T): T {
   return registro;
 }
 
-// El contrato congelado de bloques y deltas usa WorldView también para las vistas reducidas.
+/** El contrato congelado de bloques y deltas usa `WorldView` también para las vistas reducidas. */
 function enContrato(vista: VistaCinta): WorldView & VistaCinta {
   return sinAusentes(vista) as WorldView & VistaCinta;
 }
@@ -33,6 +38,7 @@ function enContrato(vista: VistaCinta): WorldView & VistaCinta {
 const BANDAS = { cultivation: 4, traffic: 5, food: 12, drinkingWater: 12, vegetation: 12, moisture: 15, growth: 12, fertility: 12 } as const;
 const camposBandeados = Object.keys(BANDAS) as (keyof typeof BANDAS)[];
 
+/** Tesela de L1: los campos de `BANDAS` quedan en su ancho de banda, en centésimas. */
 function teselaBandeada(tesela: Tile): Tile {
   const reducida = { ...tesela };
   for (const campo of camposBandeados) {
@@ -45,11 +51,13 @@ function teselaBandeada(tesela: Tile): Tile {
   return reducida;
 }
 
+/** Persona de L2 y L3: identidad, posición, rol y oficio, sin telemetría. */
 function estadoPersona({ id, x, y, name, role, color, action, communityId, lifeStage, craftFocus, craftTint }: PersonView) {
   return sinAusentes({ id, x, y, name, role, color, action, craftFocus, craftTint,
     ...(communityId === undefined ? {} : { communityId }), ...(lifeStage === undefined ? {} : { lifeStage }) });
 }
 
+/** Técnica visible de L1: recetas, proceso sin pasos e intentos. */
 function resumenTecnicaL1(persona: PersonView): PersonView['tecnicaVista'] {
   const t = persona.tecnicaVista; if (!t) return undefined;
   return { recetas: t.recetas.map(r => ({ id: r.id, generacion: r.generacion, usada: r.usada, padres: [...r.padres] })),
@@ -57,6 +65,7 @@ function resumenTecnicaL1(persona: PersonView): PersonView['tecnicaVista'] {
     proceso: t.proceso ? { tipo: t.proceso.tipo, receta: t.proceso.receta, paso: t.proceso.paso, total: t.proceso.total, desde: t.proceso.desde, pasos: [] } : null,
     intentos: t.intentos };
 }
+/** Persona de L1: estado, motivo, memoria, oficio y técnica resumida. */
 function personaSinTelemetria(persona: PersonView) {
   const { reason, need, recentMemory, specialty, controlMode, blueprintId, working, target, craftTint, craftFocus } = persona;
   const tecnicaVista = resumenTecnicaL1(persona);
@@ -64,14 +73,17 @@ function personaSinTelemetria(persona: PersonView) {
     controlMode, blueprintId, working, target, craftTint, craftFocus, ...(tecnicaVista ? { tecnicaVista } : {}) });
 }
 
+/** Animal de L1: especie, posición, acción, motivo, generación, padres, genes y morfología. */
 function animalSinTelemetria({ id, species, x, y, action, reason, generation, parents, genes, morphology }: AnimalView) {
   return sinAusentes({ id, species, x, y, action, reason, generation, parents, genes, morphology });
 }
 
+/** Tesela de L2: coordenadas, terreno y bioma si lo hay. */
 function terreno({ x, y, terrain, biome }: Tile) {
   return biome === undefined ? { x, y, terrain } : { x, y, terrain, biome };
 }
 
+/** Cuentas por chunk: personas y fauna por especie, ordenadas por `chunkY` y `chunkX`. */
 function densidades(personas: readonly PersonView[], fauna: readonly AnimalView[]): DensidadCinta[] {
   const celdas = new Map<string, DensidadCinta>();
   function celda({ x, y }: { x: number; y: number }): DensidadCinta {
@@ -129,7 +141,7 @@ export function cuantizarTeselaCinta(tesela: Tile): Tile {
   return r ?? tesela;
 }
 
-// V36 · Comparadores del escritor. Cada uno responde exactamente `isDeepStrictEqual(previa, f(tesela))` para su
+// Comparadores del escritor. Cada uno responde exactamente `isDeepStrictEqual(previa, f(tesela))` para su
 // reducción `f` (cuantizar, bandear, terreno o la identidad) sin construir la tesela reducida: en una página viva la
 // mayoría de las celdas no cambian lo que la cinta graba, y construirla y compararla con el comparador genérico de Node
 // costaba más que todo lo demás del fotograma. Fuera de la forma de una tesela (prototipo que no es `Object.prototype`,
@@ -196,12 +208,14 @@ function valorIgual(a: unknown, b: unknown, propias = false): boolean {
   return rapida ?? isDeepStrictEqual(a, b);
 }
 
+/** Claves enumerables propias. Un hueco de array no cuenta. */
 function cuentaClaves(o: object): number {
   let n = 0;
   for (const _ in o) n++;
   return n;
 }
 
+/** El campo entra en `CENTESIMAS` y `cuantizarTeselaCinta` lo redondea a 0,01. */
 function esCentesima(campo: string): boolean {
   switch (campo) {
     case 'vegetation': case 'moisture': case 'food': case 'drinkingWater': case 'fertility': case 'growth':
@@ -331,6 +345,7 @@ export function reducidaIgual(nivel: 1 | 2, previa: Tile | undefined, tesela: Ti
   return cuentaClaves(p) === n;
 }
 
+/** Ancho de banda de L1 en centésimas, o 0 si el campo no se bandea. */
 function anchoBanda(campo: string): number {
   switch (campo) {
     case 'cultivation': return BANDAS.cultivation;

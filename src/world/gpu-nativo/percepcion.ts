@@ -1,3 +1,7 @@
+/**
+ * Percepcion nativa en GPU 0 (fauna y personas): paquete de parches, kernels
+ * de firma fija y una sesion CUDA por mundo. Bajo el lote minimo no hay contexto.
+ */
 import { Worker } from 'node:worker_threads';
 import type { World } from '../mundo/tipos.js';
 import { TICKS_PER_DAY } from '../mundo/tipos.js';
@@ -7,12 +11,15 @@ import { DispositivoGpu, indiceGpuConfigurado } from './dispositivo.js';
 import { ResidenciaVram, type TokenSubida } from './residencia.js';
 import { StagingDoble } from './staging.js';
 
+/** Canal independiente: fauna o personas, cada uno con residencia y staging propios. */
 export type LadoPercepcion = 'fauna' | 'personas';
+/** ABI de aplicar_parches, percibir_fauna y percibir_personas; el orden es el indice PTX. */
 export const FIRMA_PERCEPCION: FuncionSpec[] = [
   { nombre: 'aplicar_parches', args: ['vram', 'vram', 'u32', 'u32', 'u32'] },
   { nombre: 'percibir_fauna', args: ['vram', 'vram', 'vram', 'u32', 'u32', 'u32', 'u32', 'u32', 'vram'] },
   { nombre: 'percibir_personas', args: ['vram', 'vram', 'vram', 'u32', 'u32', 'u32', 'u32', 'vram', 'vram'] },
 ];
+/** Envuelve un entero como argumento u32 de kernel. */
 export const gpuU32 = (valor: number): ArgKernel => ({ tipo: 'u32', valor });
 const capacidad = (n: number) => 2 ** Math.ceil(Math.log2(Math.max(n, 1)));
 const CABECERA = 4;
@@ -28,8 +35,11 @@ export class PaquetePercepcion {
     this.#datos = new Float64Array(capacidad(this.#fin));
     this.#datos.set([tick, despacho, epoca, filas]);
   }
+  /** Palabras f64 del paquete; el buffer crece a la siguiente potencia de dos. */
   get datos(): Float64Array { return this.#datos; }
+  /** Primera palabra de filas, tras tick, despacho, epoca y filas. */
   get entradas(): number { return CABECERA; }
+  /** Anexa palabras f64 y devuelve el offset donde empiezan. */
   anexar(valores: ArrayLike<number>): number {
     const desde = this.#fin, fin = desde + valores.length;
     if (fin > this.#datos.length) {
@@ -41,11 +51,13 @@ export class PaquetePercepcion {
     this.#fin = fin;
     return desde;
   }
+  /** Registra un parche (destino, origen, ancho, paso) hacia el vramId de la tabla. */
   parche(tabla: number, destino: number, valores: ArrayLike<number>, paso = 1): void {
     let rangos = this.#parches.get(tabla);
     if (!rangos) { rangos = []; this.#parches.set(tabla, rangos); }
     rangos.push(destino, this.anexar(valores), valores.length, paso);
   }
+  /** Cierra el paquete: bytes listos para HtoD y los rangos de descriptores. */
   cerrar(): { bytes: Uint8Array; rangos: { tabla: number; inicio: number; n: number }[] } {
     const rangos = Array.from(this.#parches, ([tabla, datos]) => ({ tabla, inicio: this.anexar(datos), n: datos.length / 4 }));
     return { bytes: new Uint8Array(this.#datos.buffer, 0, this.#fin * 8), rangos };
@@ -75,6 +87,7 @@ interface Trabajo {
   stride: number;
   args: (entrada: ArgKernel, salida: ArgKernel) => ArgKernel[];
 }
+/** Despacho CUDA aun no aceptado: eco del lote, ticket de subida y vista de salida. */
 export interface PendientePercepcion {
   readonly tick: number;
   readonly despacho: number;
@@ -88,6 +101,7 @@ export interface PendientePercepcion {
   /** Ms de espera atribuidos a ESTE lado (0 si su recibir no espero). */
   esperaMs?: number;
 }
+/** Contadores de la sesion: lotes, bytes movidos, esperas y tiempos de pared y CUDA. */
 export interface MedidasPercepcion {
   aperturas: number;
   aceptadas: number;
@@ -144,12 +158,9 @@ const CALENTAR = `
   }
 `;
 
-/** Umbral natural de activacion por dueno: a 1x (1.382 animales / 16 duenos
- * en T140400, ~86 actores por dueno) ningun dueno alcanza 256, asi que no se
- * precalienta ni se abre ningun contexto CUDA, no se reserva VRAM y esa
- * corrida va entera en CPU. Solo cuando un dueno cruza 256 actores se
- * precalienta y se abre GPU 0 para ese dueno (a 5x, ~375 actores por dueno,
- * la GPU va 2,95x mas rapida). Configurable con
+/** Umbral de activacion por dueno. Por debajo no se precalienta, no se abre
+ * contexto CUDA y no se reserva VRAM: la corrida sigue en CPU. Al cruzarlo se
+ * precalienta y se abre GPU 0 para ese dueno. Configurable con
  * CARTA_PERCEPCION_V32_LOTE_MINIMO o por constructor. */
 export function loteMinimoV32(opcion?: number): number {
   const crudo = opcion ?? Number(process.env.CARTA_PERCEPCION_V32_LOTE_MINIMO ?? 256);
@@ -183,8 +194,10 @@ export class PercepcionGpu {
       personas: new ControladorCosteGpu({ loteMinimo }) };
   }
 
+  /** true mientras el dispositivo, el stream y los kernels siguen abiertos. */
   get sesionAbierta(): boolean { return this.#sesion !== undefined; }
 
+  /** reposo sin trabajo, cpu, ok con lotes aceptados, o error de apertura vigente. */
   get estadoTelemetria(): 'reposo' | 'cpu' | 'ok' | 'error' {
     if (!this.habilitada || this.#cierre) return 'cpu';
     const calentando = this.#calentando;
@@ -217,6 +230,7 @@ export class PercepcionGpu {
     this.#bloqueadoHasta = this.#plazoReintentoApertura();
     this.#fallosApertura++;
   }
+  /** true si este lado debe despachar el tick en la GPU. */
   usar(lado: LadoPercepcion, tick: number, filas: number): boolean {
     if (!this.habilitada || this.hilos === 1 || tick < TICKS_PER_DAY || this.#cierre) return false;
     if (performance.now() < this.#bloqueadoHasta) return false;
@@ -252,6 +266,7 @@ export class PercepcionGpu {
     } catch (error) { this.ultimoError = String(error); this.#registrarFalloApertura(); }
   }
 
+  /** Ultimo fallo de precalentamiento, apertura o kernel, si hubo uno. */
   ultimoError: string | undefined;
 
   /** El banco y las pruebas abren explícitamente. El motor llega aquí tras precalentar. */
@@ -295,6 +310,7 @@ export class PercepcionGpu {
     this.#calentando = undefined;
   }
 
+  /** Tabla VRAM del lado; si no cabe, la amplia a la siguiente potencia de dos. */
   tabla(lado: LadoPercepcion, nombre: string, palabras: number): Tabla {
     const canal = this.#canal(lado), previa = canal.tablas.get(nombre);
     if (previa && previa.capacidad >= palabras) return previa;
@@ -315,6 +331,7 @@ export class PercepcionGpu {
     }
     return canal;
   }
+  /** Sube el paquete, aplica los parches, lanza el kernel del lado y baja el resultado. */
   lanzar(lote: Trabajo): PendientePercepcion {
     const { lado, paquete, stride } = lote;
     const sesion = this.#sesion!, { dispositivo: d, stream } = sesion;
@@ -362,6 +379,7 @@ export class PercepcionGpu {
     this.medidas.bajadaBytes += bajada;
     return p;
   }
+  /** Espera el evento del tick una sola vez, confirma los tickets y comprueba el eco CUDA. */
   recibir(p: PendientePercepcion, tick: number): DataView {
     if (p.tick !== tick || p.epoca !== this.epoca || !this.#pendientes.has(p) || this.#sesion !== p.sesion) {
       throw new Error('Resultado nativo de otro tick o época');
@@ -385,6 +403,7 @@ export class PercepcionGpu {
         r.getFloat64(16, true) !== p.epoca || r.getFloat64(24, true) !== p.filas) throw new Error('Eco CUDA inválido');
     return r;
   }
+  /** Consume el pendiente y suma filas, pared y espera al coste de su lado. */
   aceptar(p: PendientePercepcion, ms: number): void {
     if (!this.#pendientes.delete(p)) throw new Error('Resultado CUDA consumido previamente');
     if (p.canal.cronometro) this.medidas.cudaMs += p.sesion.dispositivo.tiempoEventos(...p.canal.cronometro) ?? 0;
@@ -394,12 +413,14 @@ export class PercepcionGpu {
     coste.observarParedGpu(ms);
     coste.observarGpu(p.esperaMs ?? 0);
   }
+  /** Registra el rechazo, avisa y retira la sesion CUDA de esta epoca. */
   fallar(lado: LadoPercepcion, error: unknown, filas: number): void {
     this.#falloVigente = true;
     this.ultimoError = String(error);
     this.medidas.rechazadas += filas;
     this.coste[lado].observarErrorGpu(this.ultimoError);
     this.#retirarSesion();
+    // lint-permitir sin-console-en-mundo: diagnóstico de respaldo al fallar el addon GPU nativo
     console.warn(`V32 GPU 0 (${lado}, época ${this.epoca}): ${this.ultimoError}`);
   }
   #retirarSesion(): void {
@@ -409,6 +430,7 @@ export class PercepcionGpu {
     this.medidas.vramBytes = 0;
     if (s && !s.dispositivo.cerrar()) this.#retiradas.push(s.dispositivo);
   }
+  /** Cierra el precalentamiento, la sesion y los dispositivos que quedaron abiertos. */
   cerrar(): void {
     this.#cierre = true;
     this.#soltarPrecalentamiento();
@@ -418,13 +440,16 @@ export class PercepcionGpu {
 }
 
 const porMundo = new WeakMap<World, PercepcionGpu>();
+/** Sesion de percepcion ligada al mundo, si ya se creo. */
 export function gpuPercepcionDe(mundo: World): PercepcionGpu | undefined { return porMundo.get(mundo); }
+/** Cierra la sesion previa y liga una nueva a este mundo y epoca. */
 export function ligarGpuPercepcion(mundo: World, hilos: number, epoca: number, habilitada: boolean): void {
   cerrarGpuPercepcion(mundo);
   // CARTA_PERCEPCION_V32_SOLO_CPU=1: V32 activa (Philox en CPU) sin lanzar GPU; para el banco A/B.
   const soloCpu = process.env.CARTA_PERCEPCION_V32_SOLO_CPU === '1';
   if (hilos > 1 && habilitada) porMundo.set(mundo, new PercepcionGpu(hilos, epoca, !soloCpu));
 }
+/** Cierra y desliga la sesion de percepcion de este mundo. */
 export function cerrarGpuPercepcion(mundo: World): void {
   porMundo.get(mundo)?.cerrar();
   porMundo.delete(mundo);

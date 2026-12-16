@@ -1,3 +1,7 @@
+/**
+ * V24: la cinta conserva en L0 una piedra material y su retirada, y una página de otro dueño
+ * mantiene el pavimento de la instantánea material.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clientDelta, codificarBloque, decodificarBloque } from '../src/server/cinta/formato.js';

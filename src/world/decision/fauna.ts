@@ -1,14 +1,21 @@
+/** Decisión de la fauna: planes por especie y, con `v23.fauna`, elección continua por genes, masa y energía.
+ * Hambre, sed, miedo, pasto, carroña, presa y pareja se valoran sobre lo ya percibido; nadie se teletransporta. */
 import type { AnimalAction, AnimalSpecies } from '../../shared/life.js';
 import {
   MEMORY_TTL, RADIO_PAREJA, RAZON_PAREJA, RAZON_REPOSO_CRIA, SPECIES, especieVisual, hashCerrar, hashParcial, listoParaCriar, listoSalvoEnergia,
   type Animal, type AnimalMemory, type AnimalWorld,
 } from '../animals.js';
 import { Clase, type Consulta, type ConsultaOrganismo, type Plan, type Ref } from '../motor/contratos.js';
-import { ALFA_HABITUACION, C_MOVER, EXPONENTE_PASTOREO, TASA_PASTOREO, VIDA_EXPONENTE, VIDA_L0 } from '../../shared/naturaleza.js';
+import {
+  ALFA_HABITUACION, C_MOVER, EXPONENTE_PASTOREO, TASA_PASTOREO, VIDA_EXPONENTE, VIDA_L0, HUELLA_FORMA, AREA_CELDA,
+  VELOCIDAD_L0, VELOCIDAD_EXPONENTE, RADIO_VISTA_MIN, RADIO_VISTA_GEN, ALARMA_CALMA, OLVIDO_HABITUACION,
+  DISTANCIA_CRUCE, CAPACIDAD_DIGESTIVO, TASA_INGESTA, TRANSITO_TICKS,
+} from '../../shared/naturaleza.js';
 import { primero, primerosDos } from '../orden.js';
 
 interface Point { x: number; y: number; }
 interface Resource extends Point { food: number; water: number; }
+/** Tesela del rombo visible: alimento, agua, brote y animales que la ocupaban al empezar la decisión. */
 export interface VisibleTile extends Resource {
   /** `growth ?? 0` de la celda: lo único que la decisión mira del crecimiento (el alimento ya lo incluye). */
   brote: number; novelty: number | undefined;
@@ -16,6 +23,7 @@ export interface VisibleTile extends Resource {
   ocupantes: readonly Animal[] | undefined;
 }
 
+/** Percepción ya armada para la fauna discreta, y buffers donde la decisión anota recursos y vecinos. */
 export interface PercepcionFauna {
   visibles(animal: Animal, plan: PlanFauna): readonly VisibleTile[];
   ocupantes(x: number, y: number): readonly Animal[] | undefined;
@@ -41,10 +49,12 @@ const RECURSOS = [recurso(AGUA, HAY_AGUA), recurso(ALIMENTO, HAY_ALIMENTO)] as c
 const DIETA: Readonly<Partial<Record<AnimalSpecies, readonly AnimalSpecies[]>>> = {
   wolf: ['hare', 'deer', 'boar', 'fox'], fox: ['hare'],
 };
+/** ¿`especie` caza a `presa` en la dieta discreta (lobo o zorro)? */
 export function presaDe(especie: string, presa: string): boolean {
   return DIETA[especieVisual(especie)]?.some(p => p === presa) ?? false;
 }
 
+/** Plan de consultas de un animal: radio, depredadores, presas y la pareja coespecífica. */
 export interface PlanFauna extends Plan {
   readonly radio: number;
   readonly presas: number;
@@ -58,6 +68,7 @@ function consultaDe(especie: AnimalSpecies, radio: number, columnaEspecie: numbe
 }
 
 const planes = new Map<string, PlanFauna>();
+/** Plan memorizado por especie, radio y columna. Las consultas no dependen del individuo. */
 export function planFauna(animal: Animal, columnaEspecie: number): PlanFauna {
   const species = especieVisual(animal.species), { genes } = animal;
   const radio = 2 + Math.floor(genes.perception * 4), radioAmenaza = Math.min(radio, 1 + Math.floor(genes.perception * 5));
@@ -75,6 +86,7 @@ export function planFauna(animal: Animal, columnaEspecie: number): PlanFauna {
   return plan;
 }
 
+/** ¿El hábitat (agua, refugio o tierra) cae en el intervalo transitable del plan? */
 export function habitableParaPlan(plan: PlanFauna, agua: boolean, refugio: boolean): boolean {
   const habitat = agua ? 1 : refugio ? 2 : 0;
   return habitat >= plan.transitable[1]! && habitat <= plan.transitable[2]!;
@@ -119,8 +131,8 @@ function safety(threats: readonly Animal[], p: Point): number {
   for (const t of threats) min = Math.min(min, distancia(t, p));
   return min;
 }
-/** Atractivo de explorar la tesela: función pura de la tesela, calculada una vez (`t.novelty`) y no en cada comparación. */
-/** `prefijo` es el estado del hash de `${animal.id}:` con la semilla, común a todas las celdas del animal. */
+/** Atractivo de explorar la tesela: función pura, calculada una vez (`t.novelty`). `prefijo` es el hash de
+ * `${animal.id}:` con la semilla, común a todas las celdas del animal. */
 function novelty(animal: Animal, prefijo: number, tick: number, t: VisibleTile): number {
   let value = t.novelty;
   if (value === undefined) {
@@ -152,6 +164,7 @@ function parejaCercana(animal: Animal, state: PercepcionFauna, plan: PlanFauna):
   }
   return mate;
 }
+/** Elige huir, beber, cazar, pastar, descansar o acercarse a la pareja, y deja la acción en el animal. */
 export function decidirFauna(animal: Animal, world: AnimalWorld, state: PercepcionFauna, plan: PlanFauna): void {
   const visible = state.visibles(animal, plan), threats: Animal[] = [];
   const ax = animal.x, ay = animal.y, id = animal.id, carnivoro = animal.genes.carnivory >= 0.6;
@@ -205,7 +218,7 @@ export function decidirFauna(animal: Animal, world: AnimalWorld, state: Percepci
     // Si solo le faltan fuerzas para criar, descansa. El hambre y la sed siguen subiendo durante la recuperación.
     else if (state.encuentro && listoSalvoEnergia(animal, state.reserva)) { action = 'rest'; reason = RAZON_REPOSO_CRIA; }
     else {
-      // V19/M: sin amenaza ni necesidad urgente, un animal listo para criar se acerca a la pareja conespecífica
+      // Sin amenaza ni necesidad urgente, un animal listo para criar se acerca a la pareja conespecífica
       // lista más cercana (desempate canónico) que detecta por olor o llamada a ≤ `RADIO_PAREJA` celdas: incluye a
       // todas las que ve (su vista es ≤ 6). Es el movimiento pagado de siempre; nadie se traslada ni aparece.
       const mate = state.encuentro && listoParaCriar(animal, state.reserva) ? parejaCercana(animal, state, plan) : undefined;
@@ -232,10 +245,10 @@ export const GEN = {
   velocidad: 0, percepcion: 1, metabolismo: 2, carnivoria: 3, eficienciaAgua: 4, camuflaje: 5,
   cautela: 6, lnMasa: 7, pelaje: 8, defensa: 9, acuatico: 10,
 } as const;
+/** Anchura del genoma de fauna: once genes continuos, en el orden de `GEN`. */
 export const GENES_FAUNA = 11;
 
-// ── Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí ─────────────────────
-import { HUELLA_FORMA, AREA_CELDA, VELOCIDAD_L0, VELOCIDAD_EXPONENTE, RADIO_VISTA_MIN, RADIO_VISTA_GEN, ALARMA_CALMA, OLVIDO_HABITUACION, DISTANCIA_CRUCE, CAPACIDAD_DIGESTIVO, TASA_INGESTA, TRANSITO_TICKS } from '../../shared/naturaleza.js';
+/** Constantes físicas del integrador (`shared/naturaleza.ts`): huella, área de celda, velocidad, vista, alarma y distancia de cruce. */
 export { HUELLA_FORMA, AREA_CELDA, VELOCIDAD_L0, VELOCIDAD_EXPONENTE, RADIO_VISTA_MIN, RADIO_VISTA_GEN, ALARMA_CALMA, OLVIDO_HABITUACION, DISTANCIA_CRUCE };
 
 const sat01 = (n: number): number => n < 0 ? 0 : n > 1 ? 1 : n;
@@ -329,6 +342,7 @@ export interface DecisionFaunaV23 {
   huyeDe: number;                // uid de la mayor amenaza; 0 si ninguna
   miedo: number; habituacion: number;
 }
+/** Decisión en reposo: sin presa, sin pareja y sin amenaza. */
 export const decisionVacia = (): DecisionFaunaV23 => ({
   accion: 'rest', tx: 0, ty: 0, razon: '', presa: -1, presaUid: 0, pareja: 0, huyeDe: 0, miedo: 0, habituacion: 0,
 });
@@ -382,8 +396,10 @@ function pasoHaciaAgua(yo: YoFauna, p: PercepcionFaunaV23, miHuella: number): Ce
       colaAgua[fin++] = v;
     }
   }
+  return undefined;
 }
 
+/** Elige la acción del tick desde el cuerpo, lo percibido en F2 y el azar del dueño. Escribe en `out`. */
 export function elegirFaunaV23(yo: YoFauna, p: PercepcionFaunaV23, azar: () => number, out: DecisionFaunaV23,
   viaV32 = false): DecisionFaunaV23 {
   const g = yo.genoma, cautela = g[GEN.cautela] ?? 0.5, carn = sat01(g[GEN.carnivoria] ?? 0);
@@ -547,6 +563,7 @@ const RAZONES_GPU = [
 
 const MASCARAS_RAZON_GPU = [1, 2, 4, 8, 8, 16, 8, 33, 32, 32];
 
+/** Traduce los índices de acción y razón del kernel al par que pinta el cliente. Rechaza un par imposible. */
 export function accionFaunaGpu(accion: number, razon: number): { accion: AnimalAction; razon: string } {
   const a = ACCIONES_GPU[accion], r = razon === 7 ? RAZON_PAREJA : RAZONES_GPU[razon];
   if (a === undefined || r == null || !(MASCARAS_RAZON_GPU[razon]! & (1 << accion))) {

@@ -1,3 +1,4 @@
+/** Mensajes Divinos y mapa del mundo: oír y cumplir con retraso, desvanecer por plazo, minimapa en nibbles y directorio con S e I. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { activeWhisperForPerson, enqueueWhisper, FULFIL_DEADLINE_TICKS, MAX_ACTIVE_WHISPERS, parseWhisperRequest, STALL_CHECKS, stepWhispers, WHISPER_LIFETIME_TICKS, type WhisperRecord } from '../src/world/whispers.js';

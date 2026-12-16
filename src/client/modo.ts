@@ -1,5 +1,5 @@
 /**
- * Una carta para Isa — modo ligero móvil (corrige P1, FR-008).
+ * Modo ligero móvil.
  *
  * `completo` dibuja con toda la resolución posible; `observador` recorta dpr
  * y fps para un móvil de gama baja. La elección es del visitante
@@ -35,8 +35,8 @@ function noWebgl2(): boolean {
   if (typeof document === 'undefined') return true;
   let gl: WebGL2RenderingContext | null;
   try { gl = document.createElement('canvas').getContext('webgl2') as WebGL2RenderingContext | null; } catch { return true; }
-  // Sonda de usar y tirar: libera el contexto de inmediato (no memoizamos `decidirModo`, ver informe
-  // T024) para no agotar el límite de contextos WebGL2 del navegador. `getExtension` puede faltar en
+  // Sonda de usar y tirar: libera el contexto de inmediato (no se memoiza `decidirModo`)
+  // para no agotar el límite de contextos WebGL2 del navegador. `getExtension` puede faltar en
   // un stub de test o fallar en un navegador raro: no debe cambiar el resultado ya decidido arriba.
   try { gl?.getExtension?.('WEBGL_lose_context')?.loseContext(); } catch { /* best-effort */ }
   return !gl;
@@ -68,13 +68,13 @@ export interface RendererProfile {
 const RENDERER_PROFILES: Record<Modo, RendererProfile> = {
   // Escritorio: sin recorte de nitidez (hasta 3×) ni tope de fps propio.
   completo: { dprCeiling: 3, fpsCap: null },
-  // Móvil de gama baja (P1, FR-008): clava el dpr efectivo en 1× (contrato T024) y throttlea a 30 fps para no quemar batería/CPU.
+  // Móvil de gama baja: el dpr efectivo queda en 1× y el bucle, en 30 fps.
   observador: { dprCeiling: 1, fpsCap: 30 },
 };
 
 /**
- * R5: el techo de dpr y el tope de fps se derivan ESTRICTAMENTE de `Modo` — nunca de una
- * heurística suelta releída aparte (tamaño de pantalla, memoria, WebGL2…). Pura, sin DOM.
+ * El techo de dpr y el tope de fps salen solo de `Modo`, nunca de una heurística
+ * releída aparte (pantalla, memoria, WebGL2). Pura, sin DOM.
  */
 export function rendererProfile(modo: Modo): RendererProfile {
   return RENDERER_PROFILES[modo];

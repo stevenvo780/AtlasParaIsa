@@ -1,3 +1,7 @@
+/**
+ * Compañía y cuidado: compartir alimento (escalar, mismo dueño o intento `Dar`) y encuentros de S e I.
+ * Una pausa juntos reduce cansancio; no crea alimento ni borra hambre.
+ */
 import { type World, type Person, MAX_HABITS, RADIUS, TICKS_PER_DAY } from '../mundo/tipos.js';
 import { distance, clamp } from '../mundo/geometria.js';
 import { outcome } from '../decision/personas.js';
@@ -20,10 +24,14 @@ import {
 } from '../motor/contratos.js';
 import { cercanos } from '../motor/vecinos.js';
 
+/** Porción de alimento que se ofrece al compartir (kg). */
 const PORCION_COMPARTIDA_KG = 0.025;
+/** Destino del intento `Dar`: el digestivo de quien recibe. */
 const PORCION_AL_DIGESTIVO = new Float64Array([Rol.Digestivo, 0]);
+/** Columna del frente: S/I en disposición de compañía (1) u otra acción (0). */
 const COLUMNA_COMPANIA = 'interacciones.compania';
 
+/** Ley m5: encuentros por el frente (F4), publica compañía (F6) y aplica `Vincular`. */
 export const leyInteracciones: Ley = {
   id: 'm5', interruptor: 'intentos', sustituye: ['encuentros'],
   columnas: [[COLUMNA_COMPANIA, 'u8', 1]],
@@ -32,6 +40,7 @@ export const leyInteracciones: Ley = {
   aplicar: { Vincular: aplicarVinculo },
 };
 
+/** Ofrece una porción de alimento a quien más hambre tiene cerca, si el donante puede. */
 export function share(world: World, donor: Person): void {
   if (ley(world, 'intentos')) {
     compartirPorIntento(ctxMateriaDe(world), donor);
@@ -82,6 +91,7 @@ export function share(world: World, donor: Person): void {
   }
 }
 
+/** Comparte átomos en el mismo dueño: de la carga o reserva del donante al digestivo del receptor. */
 function compartirEnElMismoDueno(c: CtxLeyMateria, donante: Person): void {
   if (!donante.cuerpo || donante.hunger >= 0.5 || c.tick - donante.lastShared < 30) return;
   const mundo = c.mundo;
@@ -110,6 +120,7 @@ function compartirEnElMismoDueno(c: CtxLeyMateria, donante: Person): void {
 }
 
 
+/** Encuentro de S e I en el mundo de un solo dueño: memoria de pareja, pausa y vínculo. */
 export function encounters(world: World): void {
   if (ley(world, 'intentos')) return;
   const s = world.people.find(p => p.role === 'S');
@@ -136,7 +147,7 @@ export function encounters(world: World): void {
   if (distance(s, i) > 1.5 || s.action === 'retreat' || i.action === 'retreat' || s.socialLoad > 0.8 || i.socialLoad > 0.8) return;
   if (!(s.action === 'approach' || s.action === 'accompany' || s.action === 'rest' || s.action === 'share') || !(i.action === 'approach' || i.action === 'accompany' || i.action === 'rest' || i.action === 'share')) return;
   for (const person of [s, i]) {
-    // Shared pauses reduce exertion; they do not create food or erase hunger.
+    // Una pausa compartida reduce el esfuerzo; no crea alimento ni borra el hambre.
     person.fatigue = clamp(person.fatigue - 0.0006);
     person.energy = clamp(person.energy + 0.00025 * clamp((1 - person.hunger) / 0.5));
     person.socialLoad = clamp(person.socialLoad + 0.002);
@@ -168,10 +179,12 @@ export function encounters(world: World): void {
   for (const person of [s, i]) remember(person, world, reunion ? 'Un reencuentro tras caminos distintos ayudó a recuperar el ritmo.' : 'Una pausa acompañada ayudó a recuperar el ritmo.', event.id, place?.id);
 }
 
+/** Suma `aumento` al vínculo local de `persona` con `id`. */
 function aportarVinculo(persona: Person, id: string, aumento: number): void {
   persona.bonds[id] = clamp((persona.bonds[id] ?? 0.2) + aumento);
 }
 
+/** Envía un intento `Vincular` al dueño del slot destino. */
 function enviarVinculo(c: CtxLey, de: Ref, s: Slot, aumento: number): void {
   const f = c.frente;
   c.buzon.enviar(f.dueno[s], {
@@ -180,6 +193,7 @@ function enviarVinculo(c: CtxLey, de: Ref, s: Slot, aumento: number): void {
   });
 }
 
+/** Aplica `Vincular`: suma el aumento al vínculo del receptor con quien lo envió. */
 function aplicarVinculo(c: CtxLey, i: Intento): Aplicado {
   if ((i.dato !== null && i.dato.length > 1) || (i.bytes !== null && i.bytes.length > 0)) return 'paso';
   const f = c.frente, de = slotDe(i.de);
@@ -193,6 +207,7 @@ function aplicarVinculo(c: CtxLey, i: Intento): Aplicado {
   return 'hecho';
 }
 
+/** Comparte por intento `Dar`: debita una porción propia y la envía al digestivo del receptor (mismo u otro dueño). */
 function compartirPorIntento(c: CtxLeyMateria, donante: Person): void {
   if (!donante.cuerpo || donante.hunger >= 0.5 || c.tick - donante.lastShared < 30) return;
   const de = refDeOrganismo(c, donante);
@@ -257,10 +272,12 @@ function compartirPorIntento(c: CtxLeyMateria, donante: Person): void {
   remember(donante, c.mundo, `Ofreció alimento ${destino}.`, evento, lugar?.id);
 }
 
+/** ¿Está esta persona en una acción de compañía y sin sobrecarga social? */
 function enCompania(p: Person): boolean {
   return p.socialLoad <= 0.8 && (p.action === 'approach' || p.action === 'accompany' || p.action === 'rest' || p.action === 'share');
 }
 
+/** F6: publica si cada S/I propia está en disposición de compañía. */
 function publicarCompania(c: CtxLey): void {
   const columna = c.escritura.u8(COLUMNA_COMPANIA);
   for (const [s, persona] of c.personas) {
@@ -268,6 +285,7 @@ function publicarCompania(c: CtxLey): void {
   }
 }
 
+/** F4: encuentros de S e I por el frente. La pausa reduce cansancio; no crea alimento ni borra hambre. */
 function encuentrosPorFrente(c: CtxLey): void {
   const f = c.frente, compania = f.col(COLUMNA_COMPANIA);
   const { params, mundo, tick } = c, { vinculoEncuentro } = params.social;

@@ -1,3 +1,7 @@
+/**
+ * El respaldo verifica el mundo copiado con el WAL en vivo, conserva el archivo y rechaza
+ * una copia que deja de coincidir con la fuente ya validada.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';

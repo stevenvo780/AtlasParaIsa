@@ -1,3 +1,4 @@
+/** Guardado del Store: reutilizar los programas SQL conserva los bytes, y la caché de recetas residentes no esconde una corrupción. */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

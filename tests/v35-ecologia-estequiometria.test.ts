@@ -1,3 +1,7 @@
+/**
+ * V35: el pastoreo deja tronco y residuo foliar con agua según humedad, y el pasto publicado coincide bit a bit con Vida.
+ * Dos trayectorias h=1 reproducen el digesto sin CUDA y con balance exacto.
+ */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';

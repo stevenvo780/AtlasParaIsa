@@ -1,5 +1,5 @@
 /**
- * V33 — Teselas de la cinta en columnas (`formato: 'col'`). Isomorfo: lo codifica el lector y lo decodifica el
+ * Teselas de la cinta en columnas (`formato: 'col'`). Isomorfo: lo codifica el lector y lo decodifica el
  * reproductor. Una lista de teselas pasa a una columna por campo:
  *
  * - `x`, `y`: enteros en diferencias con la tesela anterior (un encuadre por filas queda en 1 y 0 casi siempre).
@@ -21,11 +21,14 @@ export interface ColumnaTeselas {
   t: 'p' | 'q' | 'n' | 'j';
   /** Posiciones (en diferencias) de las teselas que llevan el campo; ausente = todas. */
   i?: number[];
+  /** Paleta de textos cuando `t === 'p'`. */
   p?: string[];
+  /** Escala de enteros cuando `t === 'q'`; ausente = 1. */
   s?: number;
   v: unknown[];
 }
 
+/** Encuadre en columnas: cuántas teselas, coordenadas en diferencias y una columna por campo. */
 export interface TilesColumnar {
   n: number;
   x: number[];
@@ -36,6 +39,7 @@ export interface TilesColumnar {
 /** Escalas que se prueban en orden: la primera exacta gana. */
 const ESCALAS = [1, 2, 4, 10, 20, 32, 100, 1000] as const;
 
+/** Diferencias respecto al valor anterior; el primero queda como absoluto (`previo = 0`). */
 function diferencias(valores: readonly number[]): number[] {
   const r = new Array<number>(valores.length);
   let previo = 0;
@@ -43,6 +47,7 @@ function diferencias(valores: readonly number[]): number[] {
   return r;
 }
 
+/** Suma acumulada de las diferencias; inversa de `diferencias`. */
 function acumulados(difs: readonly number[]): number[] {
   const r = new Array<number>(difs.length);
   let suma = 0;
@@ -67,8 +72,10 @@ function escalaExacta(valores: readonly number[]): number | undefined {
   return undefined;
 }
 
+/** Recolección de un campo: posiciones, valores y si todos son texto o número. */
 interface Recogida { pos: number[]; val: unknown[]; textos: boolean; numeros: boolean }
 
+/** Pasa la lista de teselas al formato en columnas. Con `decodeTilesCol`, la ida y vuelta tras JSON es exacta. */
 export function encodeTilesCol(tiles: readonly Tile[]): TilesColumnar {
   const n = tiles.length;
   const xs = new Array<number>(n), ys = new Array<number>(n);
@@ -117,6 +124,7 @@ export function encodeTilesCol(tiles: readonly Tile[]): TilesColumnar {
   return { n, x: diferencias(xs), y: diferencias(ys), c: columnas };
 }
 
+/** Reconstruye las teselas. Falla si faltan coordenadas o valores, o si una posición cae fuera de rango. */
 export function decodeTilesCol(col: TilesColumnar): Tile[] {
   const { n } = col;
   const xs = acumulados(col.x), ys = acumulados(col.y);

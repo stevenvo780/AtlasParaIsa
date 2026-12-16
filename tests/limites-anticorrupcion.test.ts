@@ -1,3 +1,7 @@
+/**
+ * Anticorrupción de límites (T100): la instantánea ancha conserva el digesto al reabrir,
+ * y ni la cría ni la fundación se rigen por el cupo de admisión.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

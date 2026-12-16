@@ -1,3 +1,4 @@
+/** JSON exacto: misma sintaxis que `JSON.stringify` salvo el token del cero con signo, y fallo explícito si el motor no tiene `JSON.rawJSON`. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

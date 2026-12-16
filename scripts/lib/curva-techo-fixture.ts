@@ -1,3 +1,6 @@
+/** Plantilla de persona sintética para instrumentos de techo/curva: `clonarPlantillaSintetica`
+ * clona el cuerpo de la plantilla y reinicia `technology` al estado inicial de `createWorld`.
+ */
 import type { TechnologyKnowledge } from '../../src/shared/technology.js';
 import { initialTechnologyKnowledge } from '../../src/world/technology.js';
 

@@ -1,3 +1,4 @@
+/** Fixture de percepción GPU: terreno, planes y frente, con variantes de empate, borde de página y fauna acuática. */
 import { localRandom } from '../../src/world/genetics.js';
 import {
   CAMPOS_CUERPO, CEREBRO, COLUMNAS_CEREBRO, COLUMNAS_FIJAS, CUERPO_ANCHO, GENOMA_ANCHO,

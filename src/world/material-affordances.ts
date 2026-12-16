@@ -1,3 +1,7 @@
+/**
+ * Agua libre en recipientes: capacidad, fuga y trasvase en cuantos enteros.
+ * El contenido no altera la composición; el punto fijo no fabrica ni pierde agua en silencio.
+ */
 import type { MaterialBatch, MaterialProperties } from '../shared/technology.js';
 
 /** Existing technology extraction uses 50 material mass units per normalized
@@ -15,19 +19,24 @@ export interface WaterInteractionPolicy {
   flowQuantaPerTick: number;
   quantaPerWork: number;
 }
+/** Coeficientes de la política versión 1; no son leyes de material calibradas. */
 export const DEFAULT_WATER_POLICY: Readonly<WaterInteractionPolicy> = Object.freeze({
   version: 1, fixedPointDenominator: 1_000_000, capacityPerSolidMass: 8,
   leakagePerTickNumerator: 1000, flowQuantaPerTick: 250, quantaPerWork: 250,
 });
 
+/** Lote estructural: masa, composición y propiedades en [0, 1]. El agua de composición no es llenado. */
 export type PhysicalMaterialBatch = Pick<MaterialBatch, 'mass' | 'initialMass' | 'composition' | 'properties'>;
+/** Agua libre, en cuantos, y resto de fuga estrictamente menor que el denominador. */
 export interface WaterContents { water: number; leakRemainder: number; }
+/** Capacidad y fuga que da la contención ya pagada, no el nombre de la receta. */
 export interface ContainerAffordance {
   capacityQuanta: number;
   leakageNumerator: number;
   structuralMass: number;
   solidMass: number;
 }
+/** Dos depósitos ya localizados, con tiempo transcurrido y presupuesto de trabajo finito. */
 export interface WaterFlowState {
   sourceWater: number;
   destinationWater: number;
@@ -37,6 +46,7 @@ export interface WaterFlowState {
   elapsedTicks: number;
   workAvailable: number;
 }
+/** Trasvase entero: cuantos movidos, deltas y trabajo gastado una sola vez. */
 export interface QuantizedWaterFlow {
   sourceWater: number;
   destinationWater: number;
@@ -46,10 +56,12 @@ export interface QuantizedWaterFlow {
   workSpent: number;
   workRemaining: number;
 }
+/** Un tramo de fuga: contenidos resultantes y cuantos exportados al sumidero. */
 export interface WaterLeak {
   contents: WaterContents;
   leakedQuanta: number;
 }
+/** Exceso al bajar la capacidad: lo que cabe en el sumidero y la exportación ambiental explícita. */
 export interface WaterOverflow {
   contents: WaterContents;
   sinkWater: number;
@@ -93,6 +105,7 @@ function assertPhysicalBatch(batch: PhysicalMaterialBatch): void {
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) fail('material property');
   }
 }
+/** Exige cuantos enteros y un resto de fuga dentro del denominador; vacío implica resto 0. */
 export function assertWaterContents(value: unknown, denominator = DEFAULT_WATER_POLICY.fixedPointDenominator): asserts value is WaterContents {
   integer(denominator, 'fixed-point denominator', 1);
   if (!object(value)) fail('contents');

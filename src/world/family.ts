@@ -1,3 +1,7 @@
+/**
+ * Parentesco, afinidad de pareja y reserva familiar al compartir comida.
+ * Con la ley `v23.natalidad` no hay pareja pactada: criar vive en natalidad.
+ */
 import type { Person, World } from './index.js';
 import { demographicTraits, updateDemography } from './demography.js';
 import { localRandom } from './genetics.js';
@@ -5,7 +9,9 @@ import { DEFAULT_PARAMS, ley, paramsOf } from './params.js';
 import { algunoCerca } from './indice-puntos.js';
 import { vecinos } from './rejilla.js';
 
+/** Comida de inventario que una intención familiar aparta antes de compartir el resto. */
 export const FAMILY_RESERVE_TARGET = 0.12;
+/** Ración mínima de un gesto de compartir, en las mismas unidades que el inventario. */
 export const SHARE_AMOUNT = 0.025;
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -23,6 +29,7 @@ export function pairAffinity(a: Person, b: Person, radioPareja: number = DEFAULT
   return (1 - distance(a, b) / radioPareja) + ((a.bonds[b.id] ?? 0) + (b.bonds[a.id] ?? 0)) / 2;
 }
 
+/** Desempate determinista de una pareja en este tick: semilla, tick e identidades ordenadas. */
 export function pairTie(world: Pick<World, 'seed' | 'tick'>, a: Person, b: Person): number {
   const lo = a.id < b.id ? a.id : b.id, hi = a.id < b.id ? b.id : a.id;
   return localRandom(world.seed, `reproduce:${world.tick}:${lo}:${hi}`)();
@@ -55,6 +62,7 @@ export function reproductiveReadiness(world: World, person: Person): boolean {
     energy: person.energy, fatigue: person.fatigue }, { exposure: 0, shelter: 0, protected: false }, 0).offspringEligible;
 }
 
+/** Pareja local viable y la reserva de comida que esa intención aparta. */
 export interface FamilyOpportunity { partner: Person; reserveTarget: number; }
 
 /** One decision's visible workers, preserving their order within each physical cell. */

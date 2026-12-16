@@ -1,7 +1,12 @@
+/**
+ * Arena de ranuras SoA: un `SharedArrayBuffer` crecible por columna y un asignador con cerrojo.
+ * La capacidad se publica después de crecer; una vez compartida, solo el coordinador la crece en F0.
+ */
 /// <reference lib="es2024.sharedmemory" />
 
 import { conCerrojo, ErrorFatalMotor } from '../paralelo/barrera.js';
 
+/** Vistas tipadas que puede alojar una columna de la arena. */
 export type Elements = Uint8Array | Uint16Array | Uint32Array | Int16Array | Int32Array | Float32Array | Float64Array;
 type Tipo = 'Uint8Array' | 'Uint16Array' | 'Uint32Array' | 'Int16Array' | 'Int32Array' | 'Float32Array' | 'Float64Array';
 type Constructor<T extends Elements> = {
@@ -20,6 +25,7 @@ interface ColumnaCompartida {
 }
 interface Columna extends ColumnaCompartida { vista: Elements }
 
+/** Descriptor para que otro hilo reconstruya la misma arena sin copiar las columnas. */
 export interface ArenaCompartida {
   control: SharedArrayBuffer;
   enlaces: SharedArrayBuffer;
@@ -32,6 +38,7 @@ const OCUPADA = 0xffffffff;
 const MAX_RANURAS = OCUPADA - 1; // El enlace libre es ranura + 1 y reserva 0 y OCUPADA.
 const CRECIMIENTO = 1.25;
 
+/** Reserva un `SharedArrayBuffer` de `bytes`, crecible hasta `maxBytes`. */
 export function crearSAB(bytes: number, maxBytes: number): SharedArrayBuffer {
   return new SharedArrayBuffer(bytes, { maxByteLength: maxBytes });
 }
@@ -78,6 +85,7 @@ export class PageArena {
     }
   }
 
+  /** Reconstruye la arena de otro hilo a partir del descriptor de `compartir`. */
   static conectar(descriptor: ArenaCompartida): PageArena {
     return new PageArena(descriptor);
   }
@@ -109,6 +117,7 @@ export class PageArena {
     return vista;
   }
 
+  /** Publica control, enlaces y columnas. A partir de aquí no se registran campos nuevos. */
   compartir(): ArenaCompartida {
     this.compartida = true;
     return {
@@ -151,6 +160,7 @@ export class PageArena {
     });
   }
 
+  /** Devuelve la ranura a la lista libre. El cliente decide si sus valores siguen valiendo. */
   release(ranura: number): void {
     this.bajoCerrojo(() => {
       if (!Number.isInteger(ranura) || ranura < 0 || ranura >= this.slots || this.enlaces[ranura] !== OCUPADA) {

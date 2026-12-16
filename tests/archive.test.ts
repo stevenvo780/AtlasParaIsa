@@ -1,3 +1,7 @@
+/**
+ * Contrato del archivo de terreno y de las migraciones V1–V4: restaurar el estado editado,
+ * fallar cerrado ante corrupción y no reescribir la fuente al leer.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

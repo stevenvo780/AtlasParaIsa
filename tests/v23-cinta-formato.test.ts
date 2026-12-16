@@ -1,3 +1,6 @@
+/**
+ * V23: el formato CNT2 reconstruye cortes cuantizados, detecta corrupción y acota lo que descomprime cada lectura.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { crc32 } from 'node:zlib';

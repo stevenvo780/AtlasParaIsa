@@ -1,3 +1,7 @@
+/**
+ * V18: las tuplas residentes del guardado coinciden con el escritor histórico,
+ * incluido el cero con signo, el orden de los rechazos y el JSON exacto.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtempSync, rmSync } from 'node:fs';

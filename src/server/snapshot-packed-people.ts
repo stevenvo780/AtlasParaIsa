@@ -1,11 +1,16 @@
+/**
+ * Páginas de personas WPF1, WPD1 (pesos aparte por UID) y WZP1 (una trama Zstd).
+ * Los pesos quedan en F64LE privado. WPF1 o WPD1 inválido es error semántico; una trama WZP1 inválida, físico.
+ */
 import { constants, isUtf8 } from 'node:buffer';
 import { types } from 'node:util';
 import { constants as zstd, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import { stringifyExact } from '../shared/exact-json.js';
 import { SnapshotPhysicalError, SnapshotSemanticError } from './snapshot.js';
 
-// WPF1 fixes the width on disk independently of the motor's current policy.
+/** Ancho fijo en disco de los pesos de persona, independiente de la política vigente del motor. */
 export const WPF1_WEIGHT_COUNT = 212;
+/** Bytes F64LE de `WPF1_WEIGHT_COUNT` pesos. */
 export const WPF1_WEIGHT_BYTES = WPF1_WEIGHT_COUNT * Float64Array.BYTES_PER_ELEMENT;
 const HEADER_BYTES = 16, MAGIC = Buffer.from('WPF1').readUInt32LE(0);
 const DETACHED_MAGIC = Buffer.from('WPD1').readUInt32LE(0);
@@ -20,13 +25,15 @@ const utf8Strict = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const lookupGetter: (this: object, key: PropertyKey) => unknown =
   Object.getOwnPropertyDescriptor(Object.prototype, '__lookupGetter__')!.value;
 
+/** Fila lista para la página: JSON exacto, tamaño en bytes y pesos ya capturados si se extrajeron. */
 export interface PackedPersonRow {
   readonly json: string;
-  /** Weights captured when this row was prepared, before any flush callbacks. */
+  /** Pesos capturados al preparar la fila, antes de cualquier callback de volcado. */
   readonly weights?: readonly number[];
   readonly bytes: number;
 }
 
+/** Pesos de una fila, en array o solo en los bytes privados asociados por el códec. */
 export type PackedPersonWeights = Pick<PackedPersonRow, 'weights'>;
 type StoredBinaryWeights =
   | { readonly body: Buffer; readonly offset: number }
@@ -45,14 +52,17 @@ const capturedJsonProperty: PropertyDescriptor = {
   },
 };
 
+/** Lanza el error semántico de una página WPF1 o WPD1 que no cierra. */
 function failure(reason: string, cause?: unknown): never {
   throw new SnapshotSemanticError(`Invalid WPF1 people page ${reason}. Explicit recovery required.`, { cause });
 }
 
+/** Hay pesos en el array de la fila o en los bytes privados del códec. */
 export function hasPackedPersonWeights(row: PackedPersonRow): boolean {
   return row.weights !== undefined || binaryWeights.has(row);
 }
 
+/** Conserva los pesos (array o bytes privados) sin el JSON de la fila. */
 export function retainPackedPersonWeights(row: PackedPersonRow): PackedPersonWeights {
   const retained: PackedPersonWeights = row.weights === undefined ? {} : { weights: row.weights };
   const stored = binaryWeights.get(row);
@@ -69,6 +79,7 @@ export function marcarPoliticaBasePesos(
   policyBasePesos.set(policy, { validar, copiar });
 }
 
+/** Suelta la marca de política diferida: esa base publicada ya no respalda el objeto. */
 export function olvidarPoliticaBasePesos(policy: object): void {
   policyBasePesos.delete(policy);
 }
@@ -82,7 +93,7 @@ export function esPoliticaBasePesosValida(policy: unknown, uid: unknown): boolea
   return claves.length === 1 && claves[0] === 'weights' && entrada.validar(uid);
 }
 
-/** Copy a prepared row's F64LE weights. The original bytes stay private to the codec. */
+/** Copia los pesos F64LE de una fila preparada. Los bytes originales siguen siendo privados del códec. */
 export function copyPackedPersonWeights(row: PackedPersonWeights, destino: Buffer, offset: number): boolean {
   const stored = binaryWeights.get(row), weights = row.weights;
   if (stored === undefined && weights === undefined) return false;
@@ -113,6 +124,7 @@ function plainRecord(value: unknown): value is Record<string, unknown> {
   return (prototype === Object.prototype || prototype === null) && !('toJSON' in value);
 }
 
+/** Peso de persona WPF1: un número dentro de [-1, 1]. */
 export function isPackedPersonWeight(value: unknown): value is number {
   return typeof value === 'number' && value >= -1 && value <= 1;
 }
@@ -145,10 +157,12 @@ function jsonRow(record: Record<string, unknown>, weights?: readonly number[]): 
   return weights === undefined ? { json, bytes } : { json, weights, bytes };
 }
 
+/** Fila JSON de la persona, sin extraer pesos. */
 export function prepareInlinePerson(record: Record<string, unknown>): PackedPersonRow {
   return jsonRow(record);
 }
 
+/** Prepara la fila: enlaza la base de pesos publicada, extrae un registro plano, o deja el JSON entero. */
 export function preparePackedPerson(record: Record<string, unknown>): PackedPersonRow {
   const policyProp = plainRecord(record) ? Object.getOwnPropertyDescriptor(record, 'policy') : undefined;
   const policyObj = policyProp?.enumerable && Object.hasOwn(policyProp, 'value') ? policyProp.value : undefined;
@@ -170,8 +184,8 @@ export function preparePackedPerson(record: Record<string, unknown>): PackedPers
   }
   const weights = packableWeights(record);
   if (!weights || Object.getOwnPropertySymbols(record).length !== 0) return jsonRow(record);
-  // Spread keeps the position of the existing policy key. Keep accessor-bearing
-  // records on the original stringifier, which controls when their getters run.
+  // El spread conserva la posición de la clave `policy`. Los registros con accessors
+  // siguen en el serializador original, que decide cuándo corren sus getters.
   for (const key in record) if (lookupGetter.call(record, key) !== undefined) return jsonRow(record);
   const prepared = Object.getPrototypeOf(record) === null
     ? { __proto__: null, ...record, policy: EMPTY_POLICY }
@@ -253,6 +267,7 @@ function u32(value: number): boolean {
   return Number.isSafeInteger(value) && value >= 0 && value <= MAX_U32;
 }
 
+/** Bytes de una página: cabecera, máscara, separadores del array JSON y el total de las filas. */
 export function packedPeoplePageBytes(rowCount: number, sumRowBytes: number): number {
   if (!u32(rowCount) || !u32(sumRowBytes)) failure('byte count');
   return HEADER_BYTES + Math.ceil(rowCount / 8) + 2 + Math.max(0, rowCount - 1) + sumRowBytes;
@@ -260,7 +275,7 @@ export function packedPeoplePageBytes(rowCount: number, sumRowBytes: number): nu
 
 function assertSize(count: number, jsonBytes: number, bytes: number): void {
   const jsonMinimum = count === 0 ? 2 : 1 + 3 * count;
-  // Like JSON organism pages, a large individual can occupy a page by itself.
+  // Igual que las páginas JSON de organismos, un individuo grande puede ocupar una página él solo.
   if (!u32(count) || !u32(jsonBytes) || jsonBytes < jsonMinimum
     || bytes > maxPageBytes(count)) failure('byte count');
 }
@@ -269,17 +284,18 @@ function maxPageBytes(count: number): number {
   return count === 1 ? MAX_UTF8_TEXT_BYTES : MAX_PAGE_BYTES;
 }
 
-/** Header: magic, JSON byte count, row count, packed count. Then a mask (least
- * significant bit first), one UTF-8 JSON array, and F64LE weights in row order. */
+/** Cabecera: magic, bytes de JSON, filas y filas con pesos. Luego una máscara (bit
+ * menos significativo primero), un array JSON UTF-8 y los pesos F64LE en orden de fila. */
 export function encodePackedPeoplePage(rows: readonly PackedPersonRow[]): Buffer {
   return encodePeoplePage(rows, false);
 }
 
-/** WPD1 preserves the WPF1 header, mask and JSON. Weights live in separate UID pages. */
+/** WPD1 conserva cabecera, máscara y JSON de WPF1. Los pesos viven en páginas de UID aparte. */
 export function encodeDetachedPackedPeoplePage(rows: readonly PackedPersonRow[]): Buffer {
   return encodePeoplePage(rows, true);
 }
 
+/** Escribe WPF1 o, si `detached`, WPD1 sin el bloque de pesos. */
 function encodePeoplePage(rows: readonly PackedPersonRow[], detached: boolean): Buffer {
   const count = rows.length;
   let packedCount = 0, sumJsonBytes = 0;
@@ -324,10 +340,12 @@ function encodePeoplePage(rows: readonly PackedPersonRow[], detached: boolean): 
   return body;
 }
 
+/** Decodifica una página WPF1 y reinyecta los pesos F64LE en el hueco `policy.weights`. */
 export function decodePackedPeoplePage(body: Uint8Array, count: number, parse: (json: string) => unknown): unknown[] {
   return decodePeoplePage(body, count, parse);
 }
 
+/** Lee WPF1 o, si `cargarPesos` resuelve cada UID, WPD1. Comprueba máscara, UTF-8 y pesos. */
 function decodePeoplePage(body: Uint8Array, count: number, parse: (json: string) => unknown,
   cargarPesos?: (uid: number) => number[]): unknown[] {
   if (body.byteLength < HEADER_BYTES) failure('header');
@@ -372,7 +390,7 @@ function decodePeoplePage(body: Uint8Array, count: number, parse: (json: string)
       const uid = row.uid;
       if (!Object.hasOwn(row, 'uid') || typeof uid !== 'number' || !Number.isSafeInteger(uid) || uid <= 0)
         failure('detached policy uid');
-      // The resolver checks the referenced policy's values when decoding its weight page.
+      // Quien resuelve el UID comprueba los valores de la política al decodificar su página de pesos.
       const weights = cargarPesos(uid);
       if (!Array.isArray(weights) || weights.length !== WPF1_WEIGHT_COUNT) failure('detached policy weight count');
       policy.weights = weights;
@@ -389,12 +407,14 @@ function decodePeoplePage(body: Uint8Array, count: number, parse: (json: string)
   return rows;
 }
 
+/** Lanza el error físico de una página WZP1 o de una trama Zstd que no cierra. */
 function compressedFailure(reason: string, cause?: unknown): never {
   throw new SnapshotPhysicalError(`Invalid WZP1 people page ${reason}.`, { cause });
 }
 
-// Node's streaming decoder can return the full output even if the frame trailer
-// was truncated. Check the boundaries of a single Zstd frame (RFC 8878 §3.1.1).
+/** El decodificador por tramos de Node puede devolver la salida entera aunque el
+ * remolque de la trama esté truncado. Se comprueban los límites de una sola trama
+ * Zstd (RFC 8878 §3.1.1). */
 function assertCompleteZstdFrame(frame: Buffer, rawBytes: number): void {
   if (frame.length < 8 || frame.readUInt32LE(0) !== ZSTD_MAGIC) compressedFailure('Zstd frame header');
   const descriptor = frame[4]!;
@@ -410,7 +430,7 @@ function assertCompleteZstdFrame(frame: Buffer, rawBytes: number): void {
       : BigInt(frame.readUIntLE(sizeAt, sizeBytes) + (sizeBytes === 2 ? 256 : 0));
     if (size !== BigInt(rawBytes)) compressedFailure('Zstd frame content size');
   }
-  // An exact power of two has a zero window mantissa in the descriptor.
+  // Una potencia de dos exacta deja la mantisa de ventana en cero en el descriptor.
   const maxWindowDescriptor = (MAX_ZSTD_WINDOW_LOG - 10) << 3;
   if (singleSegment ? rawBytes > 2 ** MAX_ZSTD_WINDOW_LOG : frame[5]! > maxWindowDescriptor)
     compressedFailure('Zstd frame window');
@@ -420,7 +440,7 @@ function assertCompleteZstdFrame(frame: Buffer, rawBytes: number): void {
     const header = frame.readUIntLE(blockAt, 3);
     const type = (header >>> 1) & 3;
     if (type === 3) compressedFailure('Zstd block type');
-    blockAt += 3 + (type === 1 ? 1 : header >>> 3); // RLE stores only its repeated byte.
+    blockAt += 3 + (type === 1 ? 1 : header >>> 3); // RLE guarda solo el byte que repite.
     if ((header & 1) === 0) continue;
     if (blockAt + checksumBytes === frame.length) return;
     break;
@@ -428,9 +448,9 @@ function assertCompleteZstdFrame(frame: Buffer, rawBytes: number): void {
   compressedFailure('Zstd frame length');
 }
 
-/** Store a WPF1 or WPD1 page as-is or as WZP1 plus its original u32 byte count and one Zstd frame. */
+/** Guarda la página WPF1 o WPD1 tal cual, o como WZP1: conteo u32 original y una trama Zstd. */
 export function encodeStoredPackedPeoplePage(raw: Uint8Array): Uint8Array {
-  // The existing format permits oversized pages with just one row.
+  // El formato admite páginas por encima del tope cuando hay una sola fila.
   if (raw.byteLength > MAX_PAGE_BYTES) return raw;
   const compressed = zstdCompressSync(raw, ZSTD_COMPRESSION);
   const length = COMPRESSED_HEADER_BYTES + compressed.byteLength;
@@ -442,15 +462,18 @@ export function encodeStoredPackedPeoplePage(raw: Uint8Array): Uint8Array {
   return body;
 }
 
+/** Decodifica una página guardada: WPF1 tal cual, o WZP1 con una trama Zstd completa. */
 export function decodeStoredPackedPeoplePage(body: Uint8Array, count: number, parse: (json: string) => unknown): unknown[] {
   return decodePeoplePage(unwrapStoredPeoplePage(body, count), count, parse);
 }
 
+/** Igual que la página guardada, con los pesos WPD1 resueltos por UID. */
 export function decodeStoredDetachedPackedPeoplePage(body: Uint8Array, count: number, parse: (json: string) => unknown,
   cargarPesos: (uid: number) => number[]): unknown[] {
   return decodePeoplePage(unwrapStoredPeoplePage(body, count), count, parse, cargarPesos);
 }
 
+/** Devuelve el cuerpo WPF1 o WPD1, o lo descomprime si el magic es WZP1 y la trama cierra. */
 function unwrapStoredPeoplePage(body: Uint8Array, count: number): Uint8Array {
   const stored = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
   if (stored.length < 4 || stored.readUInt32LE(0) !== COMPRESSED_MAGIC) return body;

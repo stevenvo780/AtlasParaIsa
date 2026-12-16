@@ -1,3 +1,10 @@
+/**
+ * Hipótesis COM (noche 2026-09-22), ley candidata `social.radioConvivencia`: la pertenencia a una
+ * comunidad es con quién convivo y en quién confío, no una etiqueta de nacimiento. Con el default 0
+ * `updateCommunities` es la de hoy bit a bit; con > 0 (a) un núcleo de confianza que vive a más de ese
+ * radio del centro de su comunidad funda la suya, y (b) cada cual pasa a —o, sin comunidad, se une a—
+ * la comunidad de la mayoría de sus vecinos de confianza.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -10,14 +17,6 @@ import { recordChronicleEvent } from '../src/world/chronicle-journal.js';
 import { digestoCanonico } from '../src/world/digesto.js';
 import { DEFAULT_PARAMS, HISTORICAL_PARAMS, PARAM_RANGES, paramsOf, parseParams, setParams, type WorldParams } from '../src/world/params.js';
 import type { ChronicleEvent } from '../src/shared/types.js';
-
-/**
- * Hipótesis COM (noche 2026-09-22), ley candidata `social.radioConvivencia`: la pertenencia a una
- * comunidad es con quién convivo y en quién confío, no una etiqueta de nacimiento. Con el default 0
- * `updateCommunities` es la de hoy bit a bit; con > 0 (a) un núcleo de confianza que vive a más de ese
- * radio del centro de su comunidad funda la suya, y (b) cada cual pasa a —o, sin comunidad, se une a—
- * la comunidad de la mayoría de sus vecinos de confianza.
- */
 
 const LAB = 'poblacion.cortejo=1,poblacion.exigeComunidad=false,poblacion.comprobacionContinua=true,conducta.habituacion=0.35';
 

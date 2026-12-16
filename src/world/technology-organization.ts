@@ -1,9 +1,14 @@
+/**
+ * Observación de organización desde sobres de existencias y de flujos: realizaciones
+ * estequiométricas de la ventana de recibos, no del archivo ni de la caché residente.
+ */
 import type { OrganizationAnalysis, OrganizationExecution, OrganizationObservation, OrganizationProcess, OrganizationQuantity } from '../shared/organization.js';
 import type { Composition, ResourceMass, TechnologyCheckpoint, TechnologyExecution, TechnologyKnowledge, TechnologyRecipe, TechnologyState } from '../shared/technology.js';
 import { analyzeOrganization } from './organization.js';
 import { assertTechnologyCheckpoint, technologyHistoryGap } from './technology-checkpoint.js';
 import { resolveTechnologyRecipe, withArchiveReadBatch } from './technology-catalogue.js';
 
+/** Actor reducido a id, lotes y residuo: lo que la observación puede cerrar contra el checkpoint. */
 export interface TechnologyOrganizationActor { id: string; technology: Pick<TechnologyKnowledge, 'items' | 'residue'>; }
 type Stock = Map<string, number>;
 type FlowRecord = TechnologyExecution & { transferId?: string; counterpartyId?: string };
@@ -40,7 +45,7 @@ const physicalStock = (items: readonly { recipeId: string | null; mass: number }
 };
 const actorStock = (actor: { technology: { items: readonly { recipeId: string | null; mass: number }[]; residue: Composition } }): Stock =>
   physicalStock(actor.technology.items, actor.technology.residue);
-/** Misma comprobación que antes, sin `Map` ni arreglos temporales cuando el inventario es pequeño. */
+/** La misma igualdad de lote y residuo, sin `Map` ni arreglos temporales si el inventario es pequeño. */
 const SMALL_INVENTORY = 4;
 const samePhysicalStock = (opening: TechnologyCheckpoint['inventories'][number], actor: TechnologyOrganizationActor): boolean => {
   const current = actor.technology.items, expected = opening.items;
@@ -267,6 +272,7 @@ export function observeTechnologyOrganization(state: TechnologyState, actors: re
   return { observation, diagnostics: sorted(diagnostics) };
 }
 
+/** Pasa la observación al análisis de organización y suma sus diagnósticos a los fallos de evidencia. */
 export function analyzeTechnologyOrganization(state: TechnologyState, actors: readonly TechnologyOrganizationActor[], tick: number): OrganizationAnalysis {
   const { observation, diagnostics } = observeTechnologyOrganization(state, actors, tick);
   const result = analyzeOrganization(observation);

@@ -1,3 +1,7 @@
+/**
+ * Continuidad de un chunk dormido: ventanas macro del intervalo y luz media entre dos ticks.
+ * El desborde de especies cubre las altas transitorias de cada despertar.
+ */
 import { LUZ_CREPSCULO } from '../ecologia-constantes.js';
 import { TICKS_PER_DAY } from '../mundo/tipos.js';
 import type { ChunkMeta } from '../spatial.js';

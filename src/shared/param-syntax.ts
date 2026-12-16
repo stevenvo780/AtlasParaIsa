@@ -1,3 +1,8 @@
+/**
+ * Parte listas de parámetros (`a=v,b=w` o un barrido) sin cortar comas que viven
+ * dentro de JSON o de cadenas entre comillas.
+ */
+
 /** Comas de asignaciones o de un barrido; las de JSON pertenecen al valor. */
 export function splitParamList(input: string): string[] {
   const pieces: string[] = [], brackets: string[] = [];

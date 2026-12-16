@@ -1,11 +1,3 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { createWorld, ecology, phaseAt, TICKS_PER_DAY, type World } from '../src/world/index.js';
-import { initializeEcosystem, stepEcosystem } from '../src/world/ecosystem.js';
-import { DEFAULT_PARAMS, paramsOf } from '../src/world/params.js';
-import { generateChunk } from '../src/world/terrain.js';
-import type { Tile } from '../src/shared/types.js';
-
 /**
  * Ley logística CON el kernel dentro (R4, segunda mitad del hallazgo).
  *
@@ -22,6 +14,14 @@ import type { Tile } from '../src/shared/types.js';
  * que cada chunk que se activa entra con celdas por encima de su capacidad y tarda días en bajar.
  * Esa es la procedencia real de las celdas sobre-capacidad que se ven en un mundo vivo.
  */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createWorld, ecology, phaseAt, TICKS_PER_DAY, type World } from '../src/world/index.js';
+import { initializeEcosystem, stepEcosystem } from '../src/world/ecosystem.js';
+import { DEFAULT_PARAMS, paramsOf } from '../src/world/params.js';
+import { generateChunk } from '../src/world/terrain.js';
+import type { Tile } from '../src/shared/types.js';
+
 const capacidad = (tile: Tile): number => tile.biome === 'forest' ? DEFAULT_PARAMS.recursos.capacidadBosque
   : tile.biome === 'grassland' ? DEFAULT_PARAMS.recursos.capacidadPastizal : DEFAULT_PARAMS.recursos.capacidadOtros;
 

@@ -1,3 +1,6 @@
+/** Respaldos SQLite: `backup | restore | previous [--slot 1|2]` sobre CARTA_DATA_DIR (por defecto `data`).
+ * `npm run backup|restore|recover:previous`; `restore` exige directorio nuevo. No compila.
+ */
 import { existsSync, chmodSync, mkdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { Store } from '../src/server/store.js';

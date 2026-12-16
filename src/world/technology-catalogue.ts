@@ -1,3 +1,7 @@
+/**
+ * Catálogo de programas: cola sin confirmar, ventana residente, lectura del archivo
+ * y diversidad funcional en un bitmap de 6⁶ casillas.
+ */
 import type { Capability, TechnologyCatalogueTotals, TechnologyRecipe, TechnologyState } from '../shared/technology.js';
 import { POPULATION_HARD_LIMIT } from '../shared/life.js';
 import { boundParamsOf } from './params.js';
@@ -7,20 +11,22 @@ export interface TechnologyCatalogueReader {
   findBySignature(signature: string, atTick: number): TechnologyRecipe | null;
   /** `true` sólo si `resolve` devuelve SIEMPRE un objeto nuevo, plano y sin partes compartidas con
    * nada que el anfitrión conserve (el Store: cada lectura es una copia). Entonces la resolución no
-   * necesita su propio `structuredClone` defensivo (sprint noche-perf 2026-09-22). Sin la marca, se
-   * clona como siempre. */
+   * necesita su propio `structuredClone` defensivo. Sin la marca, se clona como siempre. */
   readonly freshCopies?: boolean;
-  /** Opcional (sprint noche-perf2 2026-09-22): ejecuta `read` —un paso del mundo, que SÓLO lee
-   * definiciones archivadas y nunca escribe en el archivo— como un lote a fecha de `atTick`: el anfitrión
-   * puede validar su memoria de lecturas una vez para todo el lote. Sin el método, cada lectura se valida sola. */
+  /** Opcional: ejecuta `read` —un paso del mundo, que SÓLO lee definiciones archivadas y nunca
+   * escribe en el archivo— como un lote a fecha de `atTick`: el anfitrión puede validar su memoria
+   * de lecturas una vez para todo el lote. Sin el método, cada lectura se valida sola. */
   readonly readBatch?: <T>(atTick: number, read: () => T) => T;
 }
+/** Estado y tick con los que se lee o se admite una receta. */
 export interface TechnologyCatalogueHost { technology: TechnologyState; tick: number; }
 /** Backstop for distinct uncommitted definitions/statistics. The host commits early below this
  * bound; unlike the former fixed 65 536, the admission ceiling follows the world's structural
  * population bound, like the technology and chronicle journals. */
 export const MAX_PENDING_TECHNOLOGY_RECIPES = POPULATION_HARD_LIMIT;
+/** Umbral de confirmación anticipada: tres cuartos del tope, con un cuarto de holgura. */
 export const TECHNOLOGY_CATALOGUE_COMMIT_THRESHOLD = Math.floor(MAX_PENDING_TECHNOLOGY_RECIPES * 0.75);
+/** Palabras del bitmap de funciones: ceil(6⁶ / 32). Cada capacidad entra en 6 niveles. */
 export const TECHNOLOGY_FUNCTION_WORDS = 1458; // ceil(6 ** 6 / 32)
 const capabilities: readonly Capability[] = ['cutting', 'storage', 'insulation', 'cultivation', 'binding', 'abrasion'];
 const readers = new WeakMap<TechnologyState, TechnologyCatalogueReader>();
@@ -39,6 +45,7 @@ export function bindTechnologyCatalogue(state: TechnologyState, reader: Technolo
   readers.set(state, reader);
 }
 export function catalogueEnabled(state: TechnologyState): boolean { return state.catalogue !== undefined; }
+/** Definiciones o estadísticas aún sin confirmar. */
 export function technologyCataloguePendingCount(state: TechnologyState): number {
   return state.catalogue?.pending.length ?? 0;
 }
@@ -46,6 +53,7 @@ export function technologyCataloguePendingCount(state: TechnologyState): number 
 export function technologyCatalogueNearCapacity(state: TechnologyState): boolean {
   return technologyCataloguePendingCount(state) >= TECHNOLOGY_CATALOGUE_COMMIT_THRESHOLD;
 }
+/** Casilla 0…6⁶−1: cada capacidad, en [0, 1], se cuantiza en seis niveles. */
 export function technologyFunctionCode(values: Record<Capability, number>): number {
   let result = 0, factor = 1;
   for (const capability of capabilities) {
@@ -62,6 +70,7 @@ function addFunction(words: number[], code: number): boolean {
   if (containsFunction(words, code)) return false;
   const index = code >>> 5; words[index] = (words[index]! | (1 << (code & 31))) >>> 0; return true;
 }
+/** Cuántas casillas del bitmap están ocupadas. */
 export function technologyFunctionCount(words: readonly number[]): number {
   let count = 0;
   for (const word of words) { let n = word >>> 0; while (n) { n = (n & (n - 1)) >>> 0; count++; } }
@@ -93,6 +102,7 @@ export function enableTechnologyCatalogue(state: TechnologyState,
   state.catalogue = { version: 1, committedThrough, pending: state.recipes.filter(recipe => serial(recipe.id) > committedThrough),
     totals: totalsOf(state.recipes), functions, memoryCapacity };
 }
+/** Cupo de instrucciones locales: el del catálogo si está activo; si no, el de recetas. */
 export function technologyMemoryCapacity(state: TechnologyState): number {
   return catalogueEnabled(state) ? Math.min(state.budgets.maxRecipes, state.catalogue!.memoryCapacity) : state.budgets.maxRecipes;
 }
@@ -105,18 +115,15 @@ function checkedRecipe(host: TechnologyCatalogueHost, recipe: TechnologyRecipe, 
   return recipe;
 }
 /**
- * Índices de resolución (sprint noche-perf2 2026-09-22). Con ~230 habitantes cada paso hace ~2 300
- * resoluciones, y cada una recorría `pending` (media 289 recetas, crece hasta el guardado) y la ventana
- * residente (256) con `find`, y reconstruía la ventana entera con un bucle JS. Ahora:
- *  - `pending` sólo crece por `push` entre guardados y se REEMPLAZA por `[]` al confirmar; su índice
- *    id → PRIMERA receta con ese id (como `find`) va asociado a la identidad del arreglo y se extiende
- *    cuando crece su longitud; si encoge, se reconstruye.
- *  - la ventana (`state.recipes`) siempre se reemplaza por un arreglo nuevo en `cacheRecipe`; su índice
- *    id → receta va asociado a la identidad y longitud del arreglo vigente y `cacheRecipe` lo traslada al
- *    arreglo nuevo con los mismos cambios (fuera el id tocado, dentro al final, fuera los expulsados).
- * Un índice sólo se usa si todas las entradas son objetos con id de texto y, en la ventana, los ids son
- * únicos (lo exige `assertTechnologyCatalogueState`); si no, vuelve el recorrido lineal de siempre.
- * Misma respuesta que `find`, mismo contenido y orden de la ventana tras cada toque, mismos objetos.
+ * Índices de resolución. `pending` sólo crece por `push` entre guardados y se REEMPLAZA por `[]` al
+ * confirmar; su índice id → PRIMERA receta con ese id (como `find`) va asociado a la identidad del
+ * arreglo y se extiende cuando crece su longitud; si encoge, se reconstruye. La ventana
+ * (`state.recipes`) siempre se reemplaza por un arreglo nuevo en `cacheRecipe`; su índice id → receta
+ * va asociado a la identidad y longitud vigentes y `cacheRecipe` lo traslada con los mismos cambios
+ * (fuera el id tocado, dentro al final, fuera los expulsados). Un índice sólo se usa si todas las
+ * entradas son objetos con id de texto y, en la ventana, los ids son únicos (lo exige
+ * `assertTechnologyCatalogueState`); si no, vuelve el recorrido lineal. Misma respuesta que `find`,
+ * mismo contenido y orden de la ventana tras cada toque, mismos objetos.
  */
 interface RecipeIndex { length: number; byId: Map<string, TechnologyRecipe> | null; bySignature?: Map<string, TechnologyRecipe>; }
 const pendingIndexes = new WeakMap<TechnologyRecipe[], RecipeIndex>();
@@ -163,13 +170,11 @@ function residentRecipe(recipes: TechnologyRecipe[], id: string): TechnologyReci
   return byId ? byId.get(id) : recipes.find(recipe => recipe.id === id);
 }
 /**
- * V18 ola 2: sin catálogo, `resolveTechnologyRecipe` era `state.recipes.find(…)` (hasta 256 recetas por
- * búsqueda, cientos de miles de búsquedas por paso en mundos sin Store). Índice id → POSICIÓN de la
- * PRIMERA receta con ese id, asociado a la identidad y la longitud del arreglo (como `windowIndex`). Un
- * acierto sólo se devuelve si el elemento de esa posición sigue siendo un objeto con ese id; un fallo,
- * o un acierto que ya no cuadra (cambio en sitio de un elemento o de su id), vuelve al `find` de siempre.
- * La única diferencia posible con `find` exigiría ids repetidos en `state.recipes`, que
- * `assertTechnology` rechaza; con repetidos al construirlo, el índice ni se usa.
+ * Sin catálogo, la búsqueda es la de `find` sobre `state.recipes`. Índice id → POSICIÓN de la PRIMERA
+ * receta con ese id, asociado a la identidad y la longitud del arreglo (como `windowIndex`). Un acierto
+ * sólo se devuelve si el elemento de esa posición sigue siendo un objeto con ese id; si no cuadra
+ * (cambio en sitio de un elemento o de su id), vuelve al `find`. Ids repetidos harían diferir del
+ * `find`, y `assertTechnology` los rechaza: al construir el índice con repetidos, ni se usa.
  */
 const standaloneIndexes = new WeakMap<TechnologyRecipe[], { length: number; byId: Map<string, number> | null }>();
 function standaloneRecipe(recipes: TechnologyRecipe[], id: string): TechnologyRecipe | undefined {
@@ -245,34 +250,21 @@ function cacheRecipe(host: TechnologyCatalogueHost, recipe: TechnologyRecipe): v
   state.recipes = next;
 }
 /**
- * Sesión de resolución (sprint noche-perf2 2026-09-22). `cooperationOpportunity` evalúa, sin cambiar
- * nada del mundo, a cada vecino a ≤ 7 celdas y resuelve por par ~45 recetas: con ~230 habitantes son
- * ~2 000 toques de la ventana por paso, y cada toque copiaba la ventana entera (256) en un arreglo
- * nuevo. Durante una sesión la ventana vive en un `Map` en el mismo orden (el orden de inserción de un
- * `Map` es el orden de la ventana): tocar es borrar y volver a poner al final y, si sobra, quitar el
- * primero —exactamente `filter` + `push` + `slice(-max)` con ids únicos y la ventana sin exceso—. Al
- * terminar se materializa UNA vez en un arreglo nuevo. Mientras dura, `state.recipes` sigue siendo el
- * arreglo de antes, intacto (como para quien lo estuviera recorriendo con el algoritmo de siempre); sólo
- * lo leen este módulo y el Store, y toda función de aquí que lo lee o lo cambia fuera de la resolución
- * cierra antes la sesión. Una sesión sólo se abre con el catálogo activo, ids únicos en la ventana,
- * `maxRecipes` entero positivo y la ventana sin exceso; si no, todo sigue el camino de siempre.
- */
-/**
- * Memoria de la sesión (V18 ola 2). Perfil del mundo real (3 207 habitantes): con 32 instrucciones por
- * persona y la ventana de 256, `evaluateCooperation` resuelve por cada vecino las recetas del maestro y
- * del aprendiz; las que no caben en la ventana se volvían a LEER Y COPIAR del archivo en cada
- * resolución (la misma receta, decenas de veces en una misma decisión), y cada resolución repetía la
- * expresión regular del id y `checkedRecipe`. Durante una sesión nada de eso puede cambiar:
- *  - `archived`: la copia que el archivo dio para cada id en esta sesión. El paso lee una sola foto del
- *    archivo (`readBatch`) y toda escritura (estadísticas, registro, confirmación) cierra antes la sesión,
- *    así que una segunda lectura daría una copia con el mismo contenido. La búsqueda sigue el orden de
- *    siempre —pendientes, ventana, y sólo entonces el archivo— y los toques de la ventana son los mismos,
- *    en el mismo orden: la ventana final es la de siempre.
- *  - `checked`: id → objeto ya validado (id, tiempo y estadísticas) en esta sesión. Sólo se salta la
- *    validación si la búsqueda devuelve EXACTAMENTE ese objeto.
- * Las dos memorias se vacían si cambia algo que la validación o la búsqueda leen (tick, `recipeCounter`,
- * el catálogo, el arreglo `pending` o su longitud): fallan cerradas aunque alguien cambie el estado sin
- * pasar por este módulo.
+ * Sesión de resolución. La ventana vive en un `Map` cuyo orden de inserción es el de la ventana: tocar
+ * es borrar y volver a poner al final y, si sobra, quitar el primero —exactamente `filter` + `push` +
+ * `slice(-max)` con ids únicos y la ventana sin exceso—. Al terminar se materializa UNA vez. Mientras
+ * dura, `state.recipes` sigue siendo el arreglo de antes, intacto; toda función que lo lee o lo cambia
+ * fuera de la resolución cierra antes la sesión. Sólo se abre con el catálogo activo, ids únicos,
+ * `maxRecipes` entero positivo y la ventana sin exceso; si no, sigue el camino de siempre.
+ *
+ * Durante la sesión nada de lo que la validación o la búsqueda leen puede cambiar:
+ *  - `archived`: la copia que el archivo dio para cada id. El paso lee una sola foto (`readBatch`) y
+ *    toda escritura (estadísticas, registro, confirmación) cierra antes la sesión, así que una segunda
+ *    lectura daría el mismo contenido. El orden sigue siendo pendientes, ventana y sólo entonces el
+ *    archivo; los toques, los mismos y en el mismo orden.
+ *  - `checked`: id → objeto ya validado (id, tiempo y estadísticas). Sólo se salta la validación si la
+ *    búsqueda devuelve EXACTAMENTE ese objeto.
+ * Las dos memorias se vacían si cambia tick, `recipeCounter`, el catálogo, `pending` o su longitud.
  */
 interface RecipeSession {
   lru: Map<string, TechnologyRecipe>; max: number; touched: boolean; utilityAware: boolean;
@@ -307,6 +299,7 @@ function sessionMemoFor(host: TechnologyCatalogueHost, session: RecipeSession): 
   }
   return session;
 }
+/** Agrupa resoluciones y materializa la ventana una sola vez al salir. */
 export function withRecipeSession<T>(host: TechnologyCatalogueHost, evaluate: () => T): T {
   const state = host.technology;
   if (sessions.has(state) || !catalogueEnabled(state)) return evaluate();
@@ -325,8 +318,8 @@ export function withRecipeSession<T>(host: TechnologyCatalogueHost, evaluate: ()
   };
   return inSession();
 }
-/** Ejecuta `read` como un lote de lecturas del anfitrión a fecha de `host.tick` (sprint noche-perf2):
- * `stepWorld` lo usa para todo el paso, que sólo LEE el archivo. Sin anfitrión con lotes, llama y ya. */
+/** Ejecuta `read` como un lote de lecturas del anfitrión a fecha de `host.tick`: el paso sólo LEE
+ * el archivo. Sin anfitrión con lotes, llama y ya. */
 export function withArchiveReadBatch<T>(host: TechnologyCatalogueHost, read: () => T): T {
   const reader = readers.get(host.technology);
   return reader?.readBatch ? reader.readBatch(host.tick, read) : read();
@@ -396,6 +389,7 @@ function resolveInSession(host: TechnologyCatalogueHost, session: RecipeSession,
   if (cache) touchInSession(session, recipe);
   return recipe;
 }
+/** Busca por firma en pendientes, ventana y archivo, y deja la definición en la ventana. */
 export function findTechnologyRecipe(host: TechnologyCatalogueHost, signature: string): TechnologyRecipe | undefined {
   const state = host.technology;
   endRecipeSession(state);
@@ -416,12 +410,14 @@ export function findTechnologyRecipe(host: TechnologyCatalogueHost, signature: s
   checkedRecipe(host, recipe);
   cacheRecipe(host, recipe); return recipe;
 }
+/** Si esa casilla del bitmap —o del catálogo suelto— ya tiene una receta. */
 export function hasTechnologyFunction(host: TechnologyCatalogueHost, capacities: Record<Capability, number>): boolean {
   const code = technologyFunctionCode(capacities), state = host.technology;
   return catalogueEnabled(state) ? containsFunction(state.catalogue!.functions, code)
     : state.recipes.some(recipe => technologyFunctionCode(recipe.capacities) === code);
 }
 
+/** Admite una definición nueva, correlativa y de firma inédita, y actualiza totales y bitmap. */
 export function registerTechnologyRecipe(host: TechnologyCatalogueHost, recipe: TechnologyRecipe): void {
   const state = host.technology, catalogue = state.catalogue;
   endRecipeSession(state);
@@ -441,6 +437,7 @@ export function registerTechnologyRecipe(host: TechnologyCatalogueHost, recipe: 
   if (addFunction(catalogue.functions, code)) catalogue.totals.functionalDiversity++;
   cacheRecipe(host, recipe);
 }
+/** Suma fabricación, usos o utilidad. El delta queda en la cola hasta la confirmación durable. */
 export function updateTechnologyRecipeStats(host: TechnologyCatalogueHost, id: string,
   delta: { manufactured?: number; uses?: number; utility?: number }): void {
   if (Object.keys(delta).some(key => !['manufactured', 'uses', 'utility'].includes(key)) ||
@@ -463,6 +460,7 @@ export function updateTechnologyRecipeStats(host: TechnologyCatalogueHost, id: s
   Object.assign(recipe, next);
   if (catalogue) cacheRecipe(host, recipe);
 }
+/** Totales del catálogo, o los recalculados de la ventana si no hay archivo. */
 export function technologyCatalogueTotals(host: TechnologyCatalogueHost): TechnologyCatalogueTotals {
   return catalogueEnabled(host.technology) ? { ...host.technology.catalogue!.totals } : totalsOf(host.technology.recipes);
 }
@@ -498,6 +496,7 @@ export function assertTechnologyCatalogueState(host: TechnologyCatalogueHost): v
     if (recipe.generation > totals.maxGeneration || !containsFunction(catalogue.functions, technologyFunctionCode(recipe.capacities))) fail('resident summary disagrees');
   }
 }
+/** Instantánea con la cola vacía y el prefijo confirmado hasta `recipeCounter`. Sólo vale si el anfitrión confirma todo de una vez. */
 export function technologyCatalogueStateForCommit(state: TechnologyState): TechnologyState {
   endRecipeSession(state);
   return state.catalogue === undefined ? state : { ...state, catalogue: { ...state.catalogue, committedThrough: state.recipeCounter, pending: [] } };

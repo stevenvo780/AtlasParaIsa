@@ -1,3 +1,5 @@
+// PRNG Philox 4x32 de 10 rondas en dispositivo. siguiente() entrega
+// uniformes en [0, 1). azar_actor parte tick y uid en mitades de 32 bits.
 #pragma once
 #include <stdint.h>
 

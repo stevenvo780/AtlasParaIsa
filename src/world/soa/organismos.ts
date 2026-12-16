@@ -1,3 +1,8 @@
+/**
+ * Tabla SoA de organismos con doble frente sobre SAB: altas, cuarentena de bajas y publicación en la barrera.
+ * Con varios dueños el reparto de ranuras vive en memoria compartida; agotar la reserva virtual es fatal.
+ */
+
 import { crc32 } from 'node:zlib';
 import { conCerrojo, ErrorFatalMotor } from '../paralelo/barrera.js';
 import {
@@ -217,6 +222,7 @@ export class TablaOrganismosSoA implements TablaOrganismos {
     this.lecturaActual = this.frente(this.lecturaActual.tick, 0);
   }
 
+  /** Frente publicado. Una copia conectada lo rearma cuando el coordinador publicó otro tick. */
   lectura(): FrentePublico { return this.actual; }
 
   /** Identidad viva del frente publicado, aunque el dueño ya haya empezado a escribir el siguiente. */
@@ -247,11 +253,13 @@ export class TablaOrganismosSoA implements TablaOrganismos {
     };
   }
 
+  /** Descriptor del frente para otro hilo de lectura (`conectarFrente`). */
   compartir(): FrenteCompartido {
     return { estado: this.estado.buffer as SharedArrayBuffer, columnas: [...this.campos].map(([nombre, { tipo, lados }]) =>
       ({ nombre, tipo, lados: [lados[0].buffer as SharedArrayBuffer, lados[1].buffer as SharedArrayBuffer] })) };
   }
 
+  /** Vista del frente siguiente. Cada `fila` comprueba que `hilo` sea el dueño de la ranura. */
   escritura(hilo: Hilo): FrenteEscritura {
     const lectura = this.actual, lado = this.siguiente;
     const vigente = (): void => {
@@ -275,6 +283,7 @@ export class TablaOrganismosSoA implements TablaOrganismos {
     };
   }
 
+  /** Reserva una ranura en el frente siguiente y devuelve su `Ref` (generación incluida). */
   alta(hilo: Hilo, clase: Clase): Ref {
     if (!Number.isInteger(hilo) || hilo < 0 || hilo > 0x7fffffff) throw new RangeError('Hilo de alta inválido.');
     // Una copia conectada es de un solo dueño: quien la usa sin saber de hilos (la fauna) da de alta con el suyo.
@@ -353,6 +362,7 @@ export class TablaOrganismosSoA implements TablaOrganismos {
     return (gen.buffer as SABCrece).maxByteLength / gen.BYTES_PER_ELEMENT;
   }
 
+  /** Marca la fila muerta y sube `gen`. La ranura entra en cuarentena hasta dos ticks después de publicarse. */
   baja(hilo: Hilo, ref: Ref): void {
     if (this.conectada) hilo = this.hilo;
     const slot = slotDe(ref), lado = this.siguiente;
@@ -381,12 +391,14 @@ export class TablaOrganismosSoA implements TablaOrganismos {
     }
   }
 
+  /** En verificación, el CRC32 del frente publicado no puede haber cambiado durante el tick. */
   verificarFrente(): void {
     if (this.verificar && this.crc !== this.sello(this.lecturaActual)) {
       throw new Error('CRC32 del frente público de organismos cambió durante el tick.');
     }
   }
 
+  /** El coordinador sella el frente `tick`, pasa las bajas a cuarentena y copia el lado publicado al siguiente. */
   publicar(tick: number): FrentePublico {
     if (this.conectada) throw new Error('Solo el coordinador publica el frente de organismos.');
     if (!Number.isSafeInteger(tick) || tick < this.lecturaActual.tick) throw new RangeError('Tick de frente inválido.');

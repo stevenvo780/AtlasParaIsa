@@ -1,3 +1,6 @@
+// Un hilo por persona. En un disco de radio 7 marca hasta siete celdas
+// candidatas y, si hay slot de cerebro, evalua una red 12-8-12 con
+// softsign sobre la politica residente.
 #include "percepcion_abi.cuh"
 
 struct EntradaPersona {

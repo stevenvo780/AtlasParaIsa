@@ -1,3 +1,6 @@
+/**
+ * V23: las garantías durables reencaminan por UID, no repiten una entrega y devuelven lo en vuelo al lote vivo o a la celda guardada.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { hostOpenWorldParams } from '../src/server/hardware-limits.js';

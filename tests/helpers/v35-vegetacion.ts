@@ -1,3 +1,4 @@
+/** Vegetación (V35 P2–P3): la lluvia de semillas usa el frente anterior, la página dormida publica cobertura cero y un dosel sin tronco vuelve a producir madera. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { balanceConservacion, paramsDeEncender } from '../../scripts/lab/encender.mjs';

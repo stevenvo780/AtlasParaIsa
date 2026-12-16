@@ -1,3 +1,4 @@
+/** Localidad del reparto: Morton y transpuesto, halo entre dominios, cesión de chunks y holgura. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compararLocalidad } from '../src/world/motor/localidad.js';

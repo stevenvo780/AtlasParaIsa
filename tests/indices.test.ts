@@ -1,3 +1,7 @@
+/**
+ * Cachés de `techoDelArchivo` y `esMiembro`: la longitud invalida la capa del
+ * arreglo y un relevo intermedio queda obsoleto como mucho un paso.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { StructureView } from '../src/shared/life.js';

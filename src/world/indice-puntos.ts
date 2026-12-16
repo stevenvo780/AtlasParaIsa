@@ -1,9 +1,5 @@
 /**
- * Índice espacial de arreglos de puntos que no se mueven: lugares y estructuras (sprint noche-perf2
- * 2026-09-22). Con ~230 habitantes cada decisión recorría TODOS los lugares (144) y estructuras (134)
- * para quedarse con los que están a pocas celdas: el filtro de obra de `choose` hacía 108 000
- * distancias por paso y `functionalNear` revisaba 131 000 estructuras, y ambos crecen con la población
- * y la edad del mundo (k≈1,9–2,5).
+ * Índice espacial de arreglos de puntos que no se mueven: lugares y estructuras.
  *
  * El índice agrupa las POSICIONES del arreglo en casillas de `LADO` celdas y va asociado a la identidad
  * y la longitud del arreglo, como `tileAt`: lugares y estructuras sólo crecen por `push` o se
@@ -18,6 +14,7 @@
  * Si algún elemento no es un objeto con coordenadas numéricas finitas (o fuera de ±2^23 casillas), o la
  * consulta no es finita, se recorre el arreglo entero como siempre.
  */
+/** Coordenadas de un lugar o una estructura. El índice las trata como fijas mientras el arreglo conserve identidad y longitud. */
 export interface Punto { readonly x: number; readonly y: number }
 
 const LADO = 4;
@@ -97,6 +94,7 @@ function obtenerIndice(puntos: readonly Punto[]): Indice {
 // siempre (el orden de llamada del predicado no cambia), acotando el bucle al rectángulo ocupado
 // (saltar casillas vacías no cambia ninguna llamada al predicado) y avanzando la clave por
 // incrementos exactos —en SMI de 30 bits cuando todas las casillas caben en [-16 384, 16 383].
+/** `true` si algún punto a ≤ `alcance` celdas cumple `pred`. Equivale a `some` dentro de ese rectángulo. */
 export function algunoCerca<T extends Punto>(puntos: readonly T[], centro: Punto, alcance: number, pred: (punto: T) => boolean): boolean {
   if (puntos.length === 0) return false;
   const ind = obtenerIndice(puntos), mapa = ind.celdas;
@@ -122,6 +120,7 @@ export function algunoCerca<T extends Punto>(puntos: readonly T[], centro: Punto
   }
   return false;
 }
+/** El de menor índice dentro del alcance que cumple `pred`. Equivale a `find` sobre el arreglo. */
 export function primeroCerca<T extends Punto>(puntos: readonly T[], centro: Punto, alcance: number, pred: (punto: T) => boolean): T | undefined {
   if (puntos.length === 0) return undefined;
   const ind = obtenerIndice(puntos), mapa = ind.celdas;
@@ -152,7 +151,7 @@ export function primeroCerca<T extends Punto>(puntos: readonly T[], centro: Punt
   }
   return mejor >= 0 ? puntos[mejor] : undefined;
 }
-/** Optional distinct caller-owned result; default calls still return a fresh mutable array. */
+/** Si el llamador pasa `out`, se reutiliza; si no, cada llamada devuelve un arreglo mutable nuevo. */
 function filtrarEn<T extends Punto>(puntos: readonly T[], pred: (punto: T) => boolean, out?: T[]): T[] {
   const result = out ?? [];
   result.length = 0;
@@ -221,6 +220,7 @@ function filtrarFilas<T extends Punto>(puntos: readonly T[], filas: ReadonlyMap<
   return materializarOrdenado(puntos, posiciones, out);
 }
 
+/** Puntos del alcance que cumplen `pred`, en el orden del arreglo. Equivale a `filter`; `out` se vacía y se reutiliza. */
 export function filtrarCerca<T extends Punto>(puntos: readonly T[], centro: Punto, alcance: number, pred: (punto: T) => boolean, out?: T[]): T[] {
   if (out) out.length = 0;
   if (puntos.length === 0) return out ?? [];

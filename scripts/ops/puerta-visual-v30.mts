@@ -1,3 +1,8 @@
+/**
+ * Puerta visual V30: con Playwright mide solapes, recortes y lienzo libre del HUD en escritorio, tableta y móvil.
+ * CLI: `npx tsx scripts/ops/puerta-visual-v30.mts --url <http://…> [--password <pass>] --salida <dir> [--libre-movil 75] [--espera-ms 3000]`.
+ * Escribe PNG e `informe-visual.json` en `--salida`; no toca el mundo, solo el navegador contra la URL dada.
+ */
 import { chromium, type Page } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

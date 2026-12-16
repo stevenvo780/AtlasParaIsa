@@ -1,3 +1,7 @@
+/**
+ * Linaje y un tick demográfico: valida el legado, aplica exposición y archiva a quien muere.
+ * No crea descendientes ni recursos; el patrimonio del fallecido exige liquidación explícita.
+ */
 import { channel } from 'node:diagnostics_channel';
 import type { ChronicleEvent } from '../shared/types.js';
 import type { LegacyRecord, DemographicDeathCause, DemographicState, DemographicTransition } from '../shared/demography.js';
@@ -18,9 +22,11 @@ import { ctxMateriaDe, ctxSi, type CtxLeyMateria } from './motor/acceso.js';
 import { desgastarUtil, utilPortatil } from './materia/proceso.js';
 import { TRABAJO_J_TICK } from '../shared/naturaleza.js';
 
+/** Canal de diagnóstico con la muestra de exposición climática de cada cuerpo. */
 export const CANAL_EXPOSICION = 'atlas:demografia:exposicion';
 const canalExposicion = channel(CANAL_EXPOSICION);
 
+/** Clima, cobijo, cuerpo y transición demográfica publicados en `CANAL_EXPOSICION`. */
 export interface MuestraExposicion {
   semilla: number; tick: number; id: string; uid?: number; rol: Person['role']; x: number; y: number;
   lluvia: boolean; intensidadLluvia: number; tipoTecho: 'material' | 'legado' | 'ninguno' | 'no-evaluado'; techo: number | null;
@@ -41,6 +47,7 @@ function muestraCuerpo(c: CtxLeyMateria | undefined, cuerpo: Person['cuerpo']): 
     reservaJ: reservaJ(c, cuerpo), gestacion: cuerpo.gestacion !== undefined };
 }
 
+/** Fichas recientes que conserva la caché de legado, además de las aún referenciadas. */
 export const RECENT_LEGACY_COUNT = 32;
 const CAUSES: readonly DemographicDeathCause[] = ['starvation', 'dehydration', 'exposure', 'senescence'];
 /** De estos rasgos, `assertLegacyRecord` recalcula desde el genoma los cinco primeros, que sólo dependen de él,
@@ -71,7 +78,6 @@ function printable(value: string): boolean {
   for (let i = 0; i < value.length; i++) { const code = value.charCodeAt(i); if (code < 0x20 || code === 0x7f) return false; }
   return true;
 }
-/** Medido (V18): `Object.keys` copia la caché de enumeración de V8 y es 3-4× más rápido que contar con `for…in`. */
 const keysAre = (value: object, keys: readonly string[]) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const fail = (): never => { throw new Error('Registro de identidad o población inválido.'); };
 
@@ -249,6 +255,7 @@ export function completarLegadoDePlanos(world: World): void {
   }
 }
 
+/** Exige vivos distintos del legado y causas que suman las muertes registradas. */
 export function assertPopulation(world: World): void {
   if (!integer(world.tick) || !Array.isArray(world.people) || !Array.isArray(world.legacy) || !Array.isArray(world.retiredLegacy)) fail();
   const alive = new Set<string>();
@@ -280,6 +287,7 @@ export function assertPopulation(world: World): void {
     || dynamics.deaths < archived) fail();
 }
 
+/** Avisos del paso: la crónica y, si queda patrimonio, la liquidación antes de archivar. */
 export interface PopulationCallbacks {
   emit: (event: Omit<ChronicleEvent, 'id' | 'tick'>) => void;
   /** Owns every estate transfer/loss. All simultaneous deaths have been marked before it runs. */

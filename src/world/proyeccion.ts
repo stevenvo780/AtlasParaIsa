@@ -1,3 +1,7 @@
+/**
+ * Proyección pública del mundo en el tick de corte: personas, animales, teselas y química,
+ * sin contextos de dueño, arenas ni estado privado.
+ */
 import { PROTOCOL_VERSION, type PersonDetail, type PersonView, type Tile, type Viewport, type WorldView } from '../shared/types.js';
 import type { TechnologyState } from '../shared/technology.js';
 import { publicGeologyKey, type ChemicalFormulaView, type ChemistrySummaryView } from '../shared/chemistry.js';
@@ -27,6 +31,7 @@ import type { Migrante } from './motor/contexto.js';
 type PersonaV23 = Pick<PersonView, 'cuerpoVisto' | 'crianza' | 'tecnicaVista'>;
 type AnimalV23 = Pick<ReturnType<typeof projectAnimal>, 'cuerpoVisto' | 'v23'>;
 type TeselaV23 = Pick<Tile, 'mat' | 'T' | 'paved'>;
+/** Campos de mundo que las leyes dejan en el corte público. */
 export type MundoV23 = Pick<WorldView, 'lotes' | 'sustancias' | 'aire' | 'reaccionObservada' | 'reacciones' | 'regionesVivas'>;
 /** Solo datos públicos, serializables y del tick del corte; nunca contextos/arenas del dueño. */
 export interface VistasV23Corte {
@@ -39,6 +44,7 @@ export interface VistasV23Corte {
 }
 const vistasCorte = new WeakMap<World, VistasV23Corte>();
 
+/** Campos públicos de una persona tras los ganchos `proyectar.persona`. */
 export function proyectarPersonaV23(c: CtxLey, p: Person): PersonaV23 {
   const vista: PersonView = { id: p.id, name: p.name, role: p.role, x: p.x, y: p.y,
     color: p.color, action: p.action, reason: p.reason, energy: p.energy, hunger: p.hunger,
@@ -47,6 +53,7 @@ export function proyectarPersonaV23(c: CtxLey, p: Person): PersonaV23 {
   return { cuerpoVisto: vista.cuerpoVisto, crianza: vista.crianza, tecnicaVista: vista.tecnicaVista };
 }
 
+/** Campos públicos de un animal tras los ganchos `proyectar.animal`. */
 export function proyectarAnimalV23(c: CtxLey, a: Animal): AnimalV23 {
   const vista = projectAnimal(a, c.tick);
   for (const ley of leyesActivas(c.params.v23)) ley.proyectar?.animal?.(c, a, vista);
@@ -57,6 +64,7 @@ export function proyectarAnimalV23(c: CtxLey, a: Animal): AnimalV23 {
 export function enriquecerReaccion(c: CtxLey, obs: ReaccionObservada): ReaccionObservada {
   return ubicarReaccion(obs, c.terreno);
 }
+/** Igual que `enriquecerReaccion`, para toda la lista observada. */
 export function enriquecerReacciones(c: CtxLey, lista: readonly ReaccionObservada[]): ReaccionObservada[] {
   return ubicarReacciones(lista, c.terreno);
 }
@@ -185,13 +193,14 @@ export function teselasV23DelCorte(world: World): ReadonlyMap<string, TeselaV23>
 }
 
 const clamp = (n: number, max = 1): number => Math.max(0, Math.min(max, n));
-// El coste escalar de trabajo de una pieza material es uno. La vista no necesita abrir los lotes del dueño.
+/** Fracción de obra en [0, 1]. Con la ley de obra el trabajo ya es esa fracción: el coste de una pieza es uno y la vista no abre los lotes del dueño. */
 export function progresoConstruccion(world: World, persona: Person): number {
   return clamp(paramsOf(world).v23.obra ? persona.work : persona.work / constructionCost(world, persona).work);
 }
 
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** Oficio visible: hasta dos acciones practicadas al menos tres veces. */
 export function specialty(person: Person): string {
   const names: Record<string, string> = { explore: 'exploración', eat: 'recolección de alimento', forage: 'cosecha y provisión', drink: 'búsqueda de agua', hunt: 'caza', rest: 'recuperación', share: 'cuidado', gather: 'materiales', farm: 'cultivo', build: 'construcción', cooperate: 'cooperación' };
   const practiced = Object.entries(person.activity).filter(([, count]) => count >= 3).sort((a, b) => b[1] - a[1]).slice(0, 2);
@@ -213,7 +222,7 @@ export function projectPaving(paved: number | undefined): number | undefined {
   const rounded = r3(paved);
   return paved < 0.5 && rounded === 0.5 ? paved : rounded;
 }
-/** T036(h): las cantidades (existencias, huellas, fauna) no viajan cuando valen 0; el cliente las lee
+/** Las cantidades (existencias, huellas, fauna) no viajan cuando valen 0; el cliente las lee
  * con `?? 0`. Las magnitudes del terreno viajan siempre, porque ahí un cero es un dato. Se asignan
  * directamente (sin objetos ni spreads intermedios por tesela). */
 export function projectTile(t: Tile, fast?: ResidentFastAccess): Tile {
@@ -302,6 +311,7 @@ export function projectChemistry(world: World): ChemistrySummaryView {
     maxTemperatureTier: state.maxTemperatureTier ?? maxTemperatureTier, byOperator };
 }
 
+/** Vista de protocolo para la cámara: terreno, gente en cuadro y resúmenes públicos. */
 export function projectWorld(world: World, viewport?: Viewport, context: WorldContext = worldContext(world),
   decorarPersona?: (persona: Person, vista: PersonView) => void): WorldView {
   bindWorldContext(world, context);
@@ -327,7 +337,7 @@ export function projectWorld(world: World, viewport?: Viewport, context: WorldCo
   }
   // La ley de longevidad del mundo, leída una vez por proyección: decide `lifeStage` de cada persona.
   const cuerpo = paramsOf(world).cuerpo;
-  // T134: `people` se recorta con la misma prueba de cámara que `projectTerrain` aplica a `tiles`,
+  // `people` se recorta con la misma prueba de cámara que `projectTerrain` aplica a `tiles`,
   // con una celda de margen para que nadie parpadee al entrar en cuadro. El censo (`stats.census`)
   // sigue viendo toda la población.
   const visible = (p: { x: number; y: number }, margin: number): boolean =>
@@ -387,8 +397,8 @@ export function projectWorld(world: World, viewport?: Viewport, context: WorldCo
   return vista;
 }
 
-/** T036(h): la biografía de UN habitante, servida a petición y de sólo lectura, como
- * `technologyRecipeDetail`. Una identidad que ya no vive devuelve `undefined`: ausente, no vacía. */
+/** Biografía de un habitante, a petición y de sólo lectura.
+ * Una identidad que ya no vive devuelve `undefined`: ausente, no vacía. */
 export function personDetail(world: World, id: string): PersonDetail | undefined {
   if (typeof id !== 'string' || id.length > 50) return undefined;
   const person = world.people.find(p => p.id === id);

@@ -1,12 +1,14 @@
+/**
+ * Puente GPU de la ecología: paridad estadística con la CPU, subida dispersa
+ * acotada, caída limpia del subproceso y reparto Dual-GPU en la costura.
+ */
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, phaseAt } from '../src/world/index.js';
-import { parseParams, paramsOf } from '../src/world/params.js';
-import { closeEcosystemWorkers, ecosystemGpuDiagnostics, killGpuSubprocessForTest } from '../src/world/ecosystem.js';
-import { stepEcosystem, stepLocalEcology } from '../src/world/ecosystem.js';
+import { parseParams, paramsOf, DEFAULT_PARAMS } from '../src/world/params.js';
+import { closeEcosystemWorkers, ecosystemGpuDiagnostics, killGpuSubprocessForTest, stepEcosystem, stepLocalEcology } from '../src/world/ecosystem.js';
 import { gpuNvrtcAvailable, ResidentGpuBridge, GPU_FIELDS } from '../src/world/gpu/puente.js';
 import { dispositivosGpuApagados, EcosystemKernel, runParallelEcosystem } from '../src/world/ecosystem-kernel.js';
-import { DEFAULT_PARAMS } from '../src/world/params.js';
 import type { SharedTerrain } from '../src/world/soa/terreno.js';
 import type { EcosystemBarrierEvent } from '../src/world/ecosystem-kernel.js';
 import { TOLERANCIA_ECOLOGIA, asegurarParecidas, asegurarTeselasParecidas, diferencias } from './hardware/ecologia-gpu.js';

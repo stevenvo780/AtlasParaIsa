@@ -1,3 +1,19 @@
+/**
+ * Noche de ciencia 2026-09-22 — cuatro leyes CANDIDATAS declaradas como parámetros.
+ * `docs/ANALISIS-DINAMICAS-2026-09-21.md` mide tres cierres del mundo vigente: la elección
+ * de acción se traba en cooperar (97 % de la cooperación es enseñanza), las disputas por
+ * recursos no ocurren jamás (conflictos y turnos = 0) y la pertenencia a una comunidad se
+ * decide el día 1 y no vuelve a revisarse. Las trece claves nuevas abren esos cerrojos sin
+ * decidir por ellos: sus defaults son las constantes que hoy están escritas en el código.
+ *
+ * Las cifras literales de este fichero se midieron con un script equivalente a `replica()`
+ * (Store temporal adjunto y guardado ANTES del primer paso, como `scripts/lab/replica.ts`,
+ * para que rijan las leyes de tecnología de producción y no las del catálogo aislado).
+ *
+ * Reglas 10, etapa 1 (2026-09-22): los defaults de un mundo NUEVO adoptan cinco de estas leyes.
+ * Todo este fichero mide las leyes candidatas A PARTIR DEL MUNDO DE ANTES, así que sus réplicas
+ * parten de `HISTORICAL_PARAMS` explícitos (`BASE`): «defaults» aquí significa «params históricos».
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -17,22 +33,6 @@ import { researchTechnology, technologyWorkCost, type TechnologyProgram } from '
 import { resolveTechnologyRecipe } from '../src/world/technology-catalogue.js';
 import { DEFAULT_PARAMS, HISTORICAL_PARAMS, PARAM_DESCRIPTORS, PARAM_RANGES, paramsOf, parseParams, setParams, type WorldParams } from '../src/world/params.js';
 
-/**
- * Noche de ciencia 2026-09-22 — cuatro leyes CANDIDATAS declaradas como parámetros.
- * `docs/ANALISIS-DINAMICAS-2026-09-21.md` mide tres cierres del mundo vigente: la elección
- * de acción se traba en cooperar (97 % de la cooperación es enseñanza), las disputas por
- * recursos no ocurren jamás (conflictos y turnos = 0) y la pertenencia a una comunidad se
- * decide el día 1 y no vuelve a revisarse. Las trece claves nuevas abren esos cerrojos sin
- * decidir por ellos: sus defaults son las constantes que hoy están escritas en el código.
- *
- * Las cifras literales de este fichero se midieron con un script equivalente a `replica()`
- * (Store temporal adjunto y guardado ANTES del primer paso, como `scripts/lab/replica.ts`,
- * para que rijan las leyes de tecnología de producción y no las del catálogo aislado).
- *
- * Reglas 10, etapa 1 (2026-09-22): los defaults de un mundo NUEVO adoptan cinco de estas leyes.
- * Todo este fichero mide las leyes candidatas A PARTIR DEL MUNDO DE ANTES, así que sus réplicas
- * parten de `HISTORICAL_PARAMS` explícitos (`BASE`): «defaults» aquí significa «params históricos».
- */
 const BASE = HISTORICAL_PARAMS;
 
 /** Réplica mínima de laboratorio: Store temporal y `save` antes de simular (como
@@ -265,7 +265,7 @@ function aula() {
   return { world, teacher, learner, discover };
 }
 
-test('(iv) social.ensenanzaRareza ordena por difusión cuando el gain empata', t => {
+test('(iv) social.ensenanzaRareza ordena por difusión cuando el gain empata', () => {
   const { world, teacher, learner, discover } = aula();
   const difundida = discover(teacher);
   const variante = structuredClone(edge); variante.steps[1]!.intensity = 3;

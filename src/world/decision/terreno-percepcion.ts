@@ -1,3 +1,5 @@
+/** Terreno que percibe el mundo: páginas 16×16 de los campos de percepción, con versión por página
+ * para no releer un disco de radio 7 que no cambió desde la captura de F2. */
 import type { Tile } from '../../shared/types.js';
 import type { ChunkId, TerrenoDueno } from '../motor/contratos.js';
 import type { TileLookup } from '../mundo/geometria.js';
@@ -7,6 +9,7 @@ import { ArenaTerreno, type ResidentFastAccess, type TerrenoCompartido } from '.
 import { CAMPOS_PERCEPCION, TERRENOS } from './planes.js';
 
 const COORDINADOR = 0;
+/** Marca de `duenoSiguiente`: la página se archiva y ningún hilo la adopta. */
 export const PAGINA_EN_RETIRADA = -2;
 const CELDAS_PAGINA = 256;
 /** Un NaN del SoA es un campo ausente: 0, como lo lee `choose`. */

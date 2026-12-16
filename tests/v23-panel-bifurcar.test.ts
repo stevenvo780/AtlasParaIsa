@@ -1,3 +1,7 @@
+/**
+ * V23: bifurcar el panel en un punto guardado reproduce las filas de censo de la corrida seguida
+ * y rechaza las opciones que no pueden dar un resultado exacto.
+ */
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

@@ -1,3 +1,4 @@
+/** Campo de terreno del cliente: cubierta y tránsito cruzan el borde, el agua queda en una región conexa y la profundidad no hace costura de tesela. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyTerrainPixel, newFieldPixel, prepareTerrainStencil, waterDepthTone, type FieldSample } from '../src/client/terrain-field.js';

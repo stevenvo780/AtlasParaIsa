@@ -1,3 +1,4 @@
+/** Crecimiento de arenas compartidas y del terreno: solo el coordinador crece, las vistas siguen la longitud y agotar fuera de F0 es fatal. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { loadavg } from 'node:os';

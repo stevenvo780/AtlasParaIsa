@@ -1,3 +1,8 @@
+/**
+ * Códec de la instantánea en línea: tuplas de teselas sin pérdida, parámetros
+ * versionados y replay. Bytes ilegibles son error físico; una violación de códec
+ * o de parámetros, semántico.
+ */
 import type { InterruptoresV23 } from '../shared/interruptores.js';
 import type { Gesture, GestureResult, Tile } from '../shared/types.js';
 import type { Chunk } from '../world/terrain.js';
@@ -10,38 +15,37 @@ import { GOBERNADOR_DIGESTO_HISTORICO, type GobernadorLegado } from '../world/di
 
 export { SNAPSHOT_TILE_FIELDS, encodeSnapshotTileRows } from '../world/teselas-snapshot.js';
 
-// Lossless JSON tuples avoid repeating twenty property names for every active tile
-// on every durable step. Old object snapshots remain readable. No float quantization.
+/** Tuplas JSON sin pérdida: no repiten nombres de campo ni cuantizan flotantes. Las instantáneas objeto antiguas siguen siendo legibles. */
 export const SNAPSHOT_TILE_ENCODING = 'tiles-tuple-v1';
-/** T133: archived (retired) chunks reuse the tile tuple for `tiles` only; every
- * other chunk field (animals, structures, places, …) keeps its plain JSON shape,
- * so SQLite queries over `$.animals`/`$.structures` keep working unchanged. */
+/** Los chunks archivados reutilizan la tupla solo en `tiles`; el resto (animales, estructuras, lugares, …)
+ * conserva su JSON plano, así que las consultas SQLite sobre `$.animals` y `$.structures` siguen igual. */
 export const ARCHIVED_CHUNK_TILE_ENCODING = 'chunk-tiles-tuple-v1';
-/** R8: los `WorldParams` viven en un `WeakMap` por instancia (params.ts, ruling R3), así
- * que `load()` reconstruía el mundo desde JSON SIN ellos y volvía silenciosamente a
- * `DEFAULT_PARAMS`. Viajan en la instantánea como campo versionado y aparte del `World`:
- * el objeto del mundo sigue sin llevarlos. Una instantánea SIN campo usa los valores
- * históricos y declara ahora su modo de admisión histórico.
+/** Los `WorldParams` viven en un `WeakMap` por instancia, así que `load()` reconstruía
+ * el mundo desde JSON sin ellos y volvía en silencio a `DEFAULT_PARAMS`. Viajan en la
+ * instantánea como campo versionado y aparte del `World`: el objeto del mundo sigue
+ * sin llevarlos. Una instantánea sin campo usa los valores históricos y declara ahora
+ * su modo de admisión histórico.
  *
- * Reglas 10, etapa 1 (2026-09-22): «valores históricos» son `HISTORICAL_PARAMS`, nunca
- * `DEFAULT_PARAMS`. Desde que los defaults de un mundo NUEVO adoptan el paquete de natalidad,
- * completar una instantánea antigua con ellos le cambiaría las leyes en silencio. Los
- * escritores históricos (reglas < 9) omitían el campo cuando los params eran los suyos por
- * defecto, es decir los históricos: `LEGACY_PARAMS_BODY` es ese cuerpo, y un mundo viejo con
- * los defaults NUEVOS sí declara sus params para no volver al leerse como histórico. */
+ * «Valores históricos» son `HISTORICAL_PARAMS`, nunca `DEFAULT_PARAMS`. Desde que los
+ * defaults de un mundo nuevo adoptan el paquete de natalidad, completar una instantánea
+ * antigua con ellos le cambiaría las leyes en silencio. Los escritores históricos
+ * (reglas < 9) omitían el campo cuando los params eran los suyos por defecto, es decir
+ * los históricos: `LEGACY_PARAMS_BODY` es ese cuerpo, y un mundo viejo con los defaults
+ * nuevos sí declara sus params para no volver al leerse como histórico. */
 const PARAMS_ENCODING = 'params-v1';
 const LEGACY_PARAMS_BODY = stringifyExact({ ...HISTORICAL_PARAMS, limites: LEGACY_WORLD_LIMITS });
 const HISTORICAL_LIMIT_MODE_PARAMS = parseParams('limites.aplicacion=historicos', HISTORICAL_PARAMS);
 const PAVED_TILE_RULES_VERSION = 14;
-/** Only unreadable bytes justify trying an older checkpoint automatically. */
+/** Solo unos bytes ilegibles justifican probar automáticamente un checkpoint anterior. */
 export class SnapshotPhysicalError extends Error {}
-/** Readable bytes with an explicitly recognized codec/parameter violation. */
+/** Bytes legibles con una violación de códec o de parámetros reconocida de forma explícita. */
 export class SnapshotSemanticError extends Error {}
 
-/** Host changes are captured at their actual tick, after the mutation and before
- * the next step. Numeric simulation output is never a dirty page. */
+/** Cambio del anfitrión en su tick real, después de la mutación y antes del paso siguiente. La salida numérica de la simulación nunca es una página sucia. */
 export interface SnapshotReplayChange { tick: number; path: string[]; present: boolean; value?: unknown; }
+/** Cabecera común del replay: reglas, tick, profundidad y raíz SHA-256. */
 export interface SnapshotReplayBase { snapshotReplay: 1; rules: number; tick: number; depth: number; root: string; }
+/** Checkpoint completo o delta contra el padre, con entradas, cambios y diarios. */
 export type SnapshotReplay = SnapshotReplayBase & (
   { kind: 'checkpoint'; body: string }
   | { kind: 'delta'; parent: string; inputs: { gesture: Gesture; result: GestureResult }[];
@@ -49,12 +53,14 @@ export type SnapshotReplay = SnapshotReplayBase & (
 );
 const replayObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const replayDigest = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+/** Rechaza una ruta vacía, con `__proto__`, `prototype` o `constructor`, o que pise un campo reservado de la instantánea. */
 export function assertReplayPath(path: unknown): asserts path is string[] {
   if (!Array.isArray(path) || !path.length || path.some(key => typeof key !== 'string' || !key.length
     || ['__proto__', 'prototype', 'constructor'].includes(key))
     || ['tick', 'version', 'chronicleJournal', 'snapshotReplay', 'snapshotEncoding', 'params', 'paramsEncoding'].includes(path[0]))
     throw new SnapshotSemanticError('Invalid replay dirty path. Explicit recovery required.');
 }
+/** Lee el valor actual de `path`. `$params` viaja con `stringifyExact` de los params del mundo. */
 export function captureReplayChange(world: World, path: string[]): SnapshotReplayChange {
   assertReplayPath(path);
   if (path.length === 1 && path[0] === '$params')
@@ -70,8 +76,7 @@ export function captureReplayChange(world: World, path: string[]): SnapshotRepla
   return { tick: world.tick, path: [...path], present,
     ...(present ? { value: JSON.parse(stringifyExact((value as Record<string, unknown>)[key])) } : {}) };
 }
-/** The durable reader supplies parent lookup and simulation; an ordinary JSON
- * snapshot reader must never accidentally accept this transport as a world. */
+/** El lector durable resuelve el padre y simula. Un lector JSON ordinario no acepta este transporte como mundo. */
 export function readSnapshotReplay(value: unknown): SnapshotReplay | null {
   if (!replayObject(value) || !Object.hasOwn(value, 'snapshotReplay')) return null;
   const fail = (): never => { throw new SnapshotSemanticError('Invalid snapshot replay. Explicit recovery required.'); };
@@ -101,13 +106,13 @@ export function readSnapshotReplay(value: unknown): SnapshotReplay | null {
   return value as unknown as SnapshotReplay;
 }
 
+/** La versión de reglas es un entero seguro entre 1 y `RULES_VERSION`. */
 function assertSnapshotRulesVersion(record: Record<string, unknown>): void {
   if (!Number.isSafeInteger(record.version) || (record.version as number) < 1 || (record.version as number) > RULES_VERSION)
     throw new SnapshotSemanticError('Invalid snapshot rules version. Explicit recovery required.');
 }
 
-/** Admission is checked before tuples/pages are expanded. The profile is transport
- * metadata; effective laws remain the complete params covered by the world digest. */
+/** La admisión se comprueba antes de expandir tuplas o páginas. El perfil es transporte; las leyes efectivas siguen siendo los params completos que cubre el digesto. */
 export function readSnapshotLimits(record: Record<string, unknown>, params?: WorldParams | null): Readonly<WorldLimits> {
   assertSnapshotRulesVersion(record);
   if (params === undefined) params = readSnapshotParams(record);
@@ -136,6 +141,7 @@ export function readSnapshotLimits(record: Record<string, unknown>, params?: Wor
   return limits;
 }
 
+/** Rechaza teselas, chunks, comunidades o fauna por encima del límite de admisión de la instantánea. */
 export function assertSnapshotCounts(record: Record<string, unknown>, limits: Readonly<WorldLimits>, v23: Readonly<InterruptoresV23>, tileCount?: number): void {
   if (tileCount !== undefined && tileCount > (record.version === 1 ? 1120 : limits.teselasActivas))
     throw new SnapshotSemanticError('Invalid snapshot tile encoding. Explicit recovery required.');
@@ -144,6 +150,7 @@ export function assertSnapshotCounts(record: Record<string, unknown>, limits: Re
     || !v23.fauna && Array.isArray(record.animals) && record.animals.length > limits.fauna)
     throw new SnapshotSemanticError('Invalid snapshot collection limit. Explicit recovery required.');
 }
+/** Arma el registro durable: teselas aparte, params versionados y perfil de límites. Un campo reservado del mundo impide escribir. */
 export function snapshotRecord(world: World, params: WorldParams, tiles: unknown): Record<string, unknown> {
   if (Object.hasOwn(world, 'snapshotReplay')) throw new Error('Reserved snapshot replay field. Snapshot was not written.');
   if (Object.hasOwn(world, 'snapshotEncoding')) throw new Error('Reserved snapshot encoding field. Snapshot was not written.');
@@ -154,21 +161,22 @@ export function snapshotRecord(world: World, params: WorldParams, tiles: unknown
   const current = world.version >= PARAMETER_LIMITS_RULES_VERSION;
   const serializedParams = current ? params : { ...params, limites: Object.fromEntries(WORLD_LIMIT_KEYS.map(key => [key, params.limites[key]])) };
   const encoded: Record<string, unknown> = { ...world, retiredChunks: [], retiredLegacy: [], tiles, tileEncoding: SNAPSHOT_TILE_ENCODING };
-  // Current snapshots declare the mode even with defaults; old encoders retain
-  // their historical omission convention.
+  // Las instantáneas actuales declaran el modo aunque sea el de defecto; los
+  // codificadores viejos conservan su convención de omitirlo.
   delete encoded.params; delete encoded.paramsEncoding;
   if (current || stringifyExact(serializedParams) !== LEGACY_PARAMS_BODY) { encoded.paramsEncoding = PARAMS_ENCODING; encoded.params = serializedParams; }
   if (current) encoded.limitsProfile = { version: 2, aplicacion: params.limites.aplicacion,
     ...Object.fromEntries(WORLD_LIMIT_KEYS.map(key => [key, limits[key]])) };
   return encoded;
 }
+/** Serializa el mundo. Las teselas usan el JSON nativo ya validado; el resto, `stringifyExact`. */
 export function encodeSnapshot(world: World, params: WorldParams = DEFAULT_PARAMS): string {
   const encoded = snapshotRecord(world, params, undefined);
   const nativo = params.v23.guardadoCompleto;
   encoded.tiles = encodeSnapshotTileRows(world.tiles, 0, world.tiles.length, nativo);
-  // Tile scalars were checked above. Keep their native serializer fast instead
-  // of running a JS replacer for every scalar a second time. Metadata still uses
-  // the exact scalar writer. Property order and ordinary bytes remain unchanged.
+  // Los escalares de tesela ya se comprobaron. Su serializador nativo evita un
+  // replacer JS por cada escalar. Los metadatos siguen con el escritor exacto.
+  // El orden de propiedades y los bytes ordinarios no cambian.
   const fields: string[] = [];
   for (const [key, value] of Object.entries(encoded)) {
     const fragment = key === 'tiles' ? JSON.stringify(value) : stringifyExact(value);
@@ -183,7 +191,7 @@ function hasSnapshotLimitMode(record: Record<string, unknown>): boolean {
     && Object.hasOwn(params.limites, 'aplicacion'));
 }
 
-/** Preserve a v1 profile's interpretation when its transport marker is removed. */
+/** Conserva la interpretación de un perfil v1 cuando se retira su marca de transporte. */
 function retainSnapshotLimitMode(record: Record<string, unknown>): void {
   if (Object.hasOwn(record, 'limitsProfile') && !hasSnapshotLimitMode(record)) {
     const params = readSnapshotParams(record);
@@ -225,25 +233,14 @@ export function separarGobernadorLegado(
   return { params, gobernador: { presupuestoMs, senales, politica } };
 }
 
-/**
- * Valida los parámetros sin modificar la instantánea. El `World` recibe sus leyes
- * con `setParams`, después de extraerlas. Sin campo ni perfil ⇒ params históricos,
- * con modo explícito; no se activa una opción T102 reservada al migrar. Un campo presente se valida contra
- * `PARAM_RANGES` como cualquier entrada: un dígeste recalculado no legitima un
- * parámetro imposible. Las claves que el campo NO nombra se completan SIEMPRE con
- * `HISTORICAL_PARAMS` (reglas 10 y 11), sea cual sea la versión de reglas: una
- * instantánea sólo omite una clave si se escribió antes de que existiera.
- *
- * Poda ola 1 (2026-09-27): las claves de NAT-L y vocación que una instantánea antigua
- * nombre con su valor inerte se sueltan al cargar (nunca decidieron nada); con otro
- * valor esa instantánea usó la ley de verdad y se rechaza (recuperación explícita).
- */
+/** Natalidad local y vocación: con su valor inerte se sueltan al cargar; con otro valor la instantánea se rechaza. */
 const CLAVES_PODADAS_INERTES: readonly (readonly [string, string, unknown])[] = [
   ['poblacion', 'natalidadLocal', 0],
   ['poblacion', 'radioProvision', 16],
   ['conducta', 'vocacion', 0],
   ['conducta', 'vocacionTope', 0.9],
 ];
+/** Copia los params y quita solo las claves podadas que siguen en su valor inerte. */
 function sinClavesPodadas(params: Record<string, unknown>): Record<string, unknown> {
   const clon = structuredClone(params);
   for (const [seccion, hoja, inerte] of CLAVES_PODADAS_INERTES) {
@@ -257,6 +254,19 @@ function sinClavesPodadas(params: Record<string, unknown>): Record<string, unkno
   }
   return clon;
 }
+/**
+ * Valida los parámetros sin modificar la instantánea. El `World` recibe sus leyes
+ * con `setParams`, después de extraerlas. Sin campo ni perfil, params históricos
+ * con modo explícito; no se activa una opción reservada al migrar. Un campo presente
+ * se valida contra `PARAM_RANGES` como cualquier entrada: un digesto recalculado no
+ * legitima un parámetro imposible. Las claves que el campo no nombra se completan
+ * siempre con `HISTORICAL_PARAMS` (reglas 10 y 11), sea cual sea la versión de reglas:
+ * una instantánea solo omite una clave si se escribió antes de que existiera.
+ *
+ * Las claves de natalidad local y vocación que una instantánea antigua nombre con su
+ * valor inerte se sueltan al cargar (nunca decidieron nada); con otro valor esa
+ * instantánea usó la ley de verdad y se rechaza (recuperación explícita).
+ */
 export function readSnapshotParams(value: unknown): WorldParams {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return HISTORICAL_PARAMS;
   const record = value as Record<string, unknown>;
@@ -271,6 +281,7 @@ export function readSnapshotParams(value: unknown): WorldParams {
     throw new SnapshotSemanticError(`Invalid snapshot parameters: ${error.message} Explicit recovery required.`, { cause: error });
   }
 }
+/** Lee los params y los retira del valor, para que el mundo no los conserve como campos propios. */
 export function takeSnapshotParams(value: unknown): WorldParams {
   const params = readSnapshotParams(value);
   if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -278,6 +289,7 @@ export function takeSnapshotParams(value: unknown): WorldParams {
   }
   return params;
 }
+/** `JSON.parse`. Un `SyntaxError` pasa a error físico; el resto de excepciones se propaga. */
 export function parseSnapshotJSON(body: string): unknown {
   let value: unknown;
   try { value = JSON.parse(body); }
@@ -287,6 +299,7 @@ export function parseSnapshotJSON(body: string): unknown {
   }
   return value;
 }
+/** Materializa tuplas de tesela. Sin versión, o con reglas anteriores al pavimento, admite el ancho histórico. */
 export function decodeSnapshotTileRows(rows: unknown[], rulesVersion?: number): Tile[] {
   // Los chunks archivados no llevan versión de reglas y también pueden contener tuplas históricas.
   const allowLegacyWidth = rulesVersion === undefined || rulesVersion < PAVED_TILE_RULES_VERSION;
@@ -298,6 +311,7 @@ export function decodeSnapshotTileRows(rows: unknown[], rulesVersion?: number): 
     return materializarTuplaTesela(row);
   });
 }
+/** Admite la instantánea en línea: params, límites, conteos y tuplas. El replay y las partes exigen el lector durable. */
 export function decodeSnapshotValue(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
   const record = value as Record<string, unknown>;
@@ -320,18 +334,19 @@ export function finishDecodedRecord(record: Record<string, unknown>): void {
   retainSnapshotLimitMode(record);
   delete record.limitsProfile;
 }
+/** Parsea y decodifica una instantánea en línea. */
 export function decodeSnapshot(body: string): unknown { return decodeSnapshotValue(parseSnapshotJSON(body)); }
-/** T133: encode a retired chunk with its tiles as tuples (same lossless rows as
- * `tiles-tuple-v1`); all other fields travel exactly as `stringifyExact(chunk)` wrote them. */
+/** Codifica un chunk retirado con sus teselas en tuplas (las mismas filas sin pérdida que
+ * `tiles-tuple-v1`); el resto de campos viaja como lo escribió `stringifyExact`. */
 export function encodeArchivedChunk(chunk: Chunk): string {
   if (!chunk || typeof chunk !== 'object' || !Array.isArray(chunk.tiles))
     throw new Error('Invalid archived chunk tiles. Snapshot was not written.');
   let rows = encodeSnapshotTileRows(chunk.tiles);
-  // Coordinates are implicit in a chunk: tile i sits at (cx*16 + i%16, cy*16 + i/16),
-  // exactly as `assertChunk` requires (same rationale as the SoA terrain of T112).
-  // When every tile matches that derivation, drop the two leading slots; the decoder
-  // rebuilds them from the grid. La fila con roca latente mantiene x e y para
-  // que su ancho no coincida con el de una tupla histórica completa.
+  // Las coordenadas van implícitas en el chunk: la tesela i está en
+  // (cx*16 + i%16, cy*16 + i/16), como exige `assertChunk`. Si todas coinciden,
+  // se omiten los dos primeros campos y el decodificador los reconstruye desde la
+  // cuadrícula. La fila con roca latente mantiene x e y para que su ancho no
+  // coincida con el de una tupla histórica completa.
   if (Number.isSafeInteger(chunk.cx) && Number.isSafeInteger(chunk.cy)) {
     const x0 = chunk.cx * 16, y0 = chunk.cy * 16;
     if (rows.every((row, i) => row[0] === x0 + i % 16 && row[1] === y0 + Math.floor(i / 16)))
@@ -339,8 +354,8 @@ export function encodeArchivedChunk(chunk: Chunk): string {
   }
   const encoded: Record<string, unknown> = { ...(chunk as unknown as Record<string, unknown>),
     tiles: rows, tileEncoding: ARCHIVED_CHUNK_TILE_ENCODING };
-  // Same fast path as `encodeSnapshot`: tiles already validated, keep their native
-  // serializer so `-0` rawJSON rows survive; the rest uses the exact writer.
+  // El mismo camino que `encodeSnapshot`: teselas ya validadas y serializador nativo,
+  // para que sobrevivan las filas con `-0`; el resto usa el escritor exacto.
   const fields: string[] = [];
   for (const [key, value] of Object.entries(encoded)) {
     const fragment = key === 'tiles' ? JSON.stringify(value) : stringifyExact(value);
@@ -348,8 +363,7 @@ export function encodeArchivedChunk(chunk: Chunk): string {
   }
   return `{${fields.join(',')}}`;
 }
-/** Accepts both the historical plain-JSON chunk body and `chunk-tiles-tuple-v1`,
- * returning exactly the same `Chunk` (same keys and values) in either case. */
+/** Acepta el JSON plano histórico y `chunk-tiles-tuple-v1`, y devuelve el mismo `Chunk` (mismas claves y valores). */
 export function decodeArchivedChunk(body: string): Chunk {
   const value: unknown = JSON.parse(body);
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value as Chunk;

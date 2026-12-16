@@ -1,3 +1,4 @@
+/** Vecinos de localidad: el radio corto conserva el orden entre páginas y ranuras, y un tick o frente nuevo descarta subceldas viejas. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Clase, refDe, type CtxLectura } from '../src/world/motor/contratos.js';
@@ -18,9 +19,10 @@ function visitas(datos: ReturnType<typeof frente>, x: number, y: number, radio: 
   const salida: Visita[] = [];
   const ctx = { frente: datos } as unknown as CtxLectura;
   cercanos(ctx, x, y, radio, clase, (s, d2) => {
-    if (datos.clase[s] !== Clase.Persona) return;
+    if (datos.clase[s] !== Clase.Persona) return undefined;
     salida.push([s, d2]);
     if (salida.length >= limite) return false;
+    return undefined;
   });
   return salida;
 }

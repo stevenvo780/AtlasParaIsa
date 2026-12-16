@@ -1,3 +1,7 @@
+/**
+ * Copia del mundo para un paso. Conserva la identidad que el estado ya comparte
+ * y deja un punto para deshacer lo que no llegó a confirmarse.
+ */
 import type { World, WorldContext } from './index.js';
 import { bindWorldContext, worldContext } from './spatial.js';
 import { ResidentTopologyOwner } from './soa/topologia.js';
@@ -38,8 +42,7 @@ function cloneState<T>(value: T, shared: Map<object, unknown>): T {
 export function cloneWorld(world: World, context: WorldContext): World;
 export function cloneWorld(world: World): World;
 export function cloneWorld(world: World, context: WorldContext = worldContext(world)): World {
-  // Same state and same sharing as structuredClone: the non-tile state of the aged 51926
-  // laboratory fixture copies in 2.23 ms instead of 8.11 ms (T103).
+  // Mismo estado y mismo compartir que structuredClone.
   const draft: World = cloneState({ ...world, tiles: [], retiredChunks: [] }, new Map());
   const tileOwnership = worldContext(world).tileOwnership || context?.tileOwnership
     ? new ResidentTopologyOwner() : undefined;
@@ -51,13 +54,13 @@ export function cloneWorld(world: World, context: WorldContext = worldContext(wo
   draft.retiredChunks = [...world.retiredChunks];
   bindWorldContext(draft, { ...worldContext(world), ...(context && typeof context === 'object' ? context : {}), tileOwnership });
   setParams(draft, paramsOf(world));
-  // T041: la cadencia de las métricas caras vive en una caché lateral por mundo; el clon
+  // La cadencia de las métricas caras vive en una caché lateral por mundo; el clon
   // de cada paso la hereda para no recalcular la BFS de agua en cada tick.
   heredarEstadisticas(draft, world);
   return draft;
 }
 
-/** T104: copia profunda del estado serializable (objetos llanos y arrays), sin el recorrido genérico
+/** Copia profunda del estado serializable (objetos llanos y arrays), sin el recorrido genérico
  * de `structuredClone`. Un prototipo ajeno se rechaza en vez de copiarse mal. `copias` conserva la
  * identidad compartida entre el estado y las colas que el Store confirmará (`technology.history` y
  * `technology.journal.pending`, `technology.recipes` y `technology.catalogue.pending`, `events` y
@@ -85,14 +88,14 @@ function copiaProfunda(value: object, copias: Map<object, unknown>): unknown {
   return copy;
 }
 
-/** T104: lo que hace falta para deshacer un paso que no llegó a confirmarse. */
+/** Lo que hace falta para deshacer un paso que no llegó a confirmarse. */
 export interface PuntoDeRestauracion {
   /** Deja el mundo exactamente como estaba cuando se tomó el punto. Se usa una sola vez:
    * al restaurar, el mundo se queda con los objetos del punto y este deja de ser válido. */
   restaurar(): void;
 }
 
-/** T104: copia acotada a lo que un paso puede tocar, para simular sobre el mundo vigente
+/** Copia acotada a lo que un paso puede tocar, para simular sobre el mundo vigente
  * (`motor.clonPorPaso=false`) sin perder la atomicidad del paso.
  * · teselas: la copia se la queda el mundo y el punto guarda las confirmadas. `syncFauna` hace
  *   `delete tile.species`, que degrada la forma del objeto; con teselas nuevas cada paso el recorrido

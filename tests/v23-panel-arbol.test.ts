@@ -1,3 +1,7 @@
+/**
+ * V23: la caché del panel no archiva una corrida del árbol nuevo bajo la clave del viejo
+ * (commit en cola, skip-worktree o assume-unchanged con git status limpio).
+ */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,7 +26,7 @@ test('un commit en el brazo mientras una corrida espera en la cola no deja en la
   // Lo que la caché sirva para el árbol original (la gemela, que nunca cambió) tiene que ser lo que ese árbol simula.
   for (const semilla of [7, 9]) {
     const servida = correrPanel(['--brazo', gemela, '--semillas', String(semilla), '--replicas', '1', '--dias', '120', '--paralelo', '1', '--cache', cache, '--salida', join(base, `servida-${semilla}`)]);
-    const directa = correrPanel(['--brazo', gemela, '--semillas', String(semilla), '--replicas', '1', '--dias', '120', '--paralelo', '1', '--cache', 'sin', '--salida', join(base, `directa-${semilla}`)]);
+    correrPanel(['--brazo', gemela, '--semillas', String(semilla), '--replicas', '1', '--dias', '120', '--paralelo', '1', '--cache', 'sin', '--salida', join(base, `directa-${semilla}`)]);
     assert.equal(servida.codigo, 0, servida.stderr);
     const filas = (salida: string) => biologia(leerFilas(join(base, salida, `1-gemela-${semilla}-1.jsonl`)));
     assert.deepEqual(filas(`servida-${semilla}`), filas(`directa-${semilla}`), `semilla ${semilla}: la caché devolvió una corrida de otro árbol`);

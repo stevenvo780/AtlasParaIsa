@@ -1,11 +1,13 @@
+/**
+ * El mundo público ya no es reproducible bit a bit (hilos y GPU cambian el resultado). Se conserva
+ * la reproducibilidad del modo de un solo dueño: un hilo, sin GPU, con semilla explícita.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertWorld, createWorld, stepWorld, type World } from '../src/world/index.js';
 import { digestoCanonico } from '../src/world/digesto.js';
 import { DEFAULT_PARAMS, paramsOf } from '../src/world/params.js';
 
-// El mundo público ya no es reproducible bit a bit (hilos y GPU cambian el resultado). Se conserva
-// la reproducibilidad del modo de un solo dueño: un hilo, sin GPU, con semilla explícita.
 const PASOS = 600;
 
 function correr(seed: number): World {

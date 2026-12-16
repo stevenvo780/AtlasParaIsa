@@ -1,10 +1,7 @@
-// Gestor de tablas residentes en VRAM con confirmacion ligada a un evento CUDA
-// que ESTA clase graba en el mismo stream de la copia. subirSiSucia encola la
-// copia y registra inmediatamente el evento; versionSubida solo se publica
-// cuando CUDA confirma ese evento (consultarEvento/esperarEvento). Todo el
-// estado del ticket (tabla, version, rango, slot de staging, evento, stream)
-// vive en un Map privado; el llamador solo recibe un token opaco congelado
-// que no se puede mutar ni ligar a otro evento.
+/**
+ * Tablas residentes en VRAM. La copia HtoD y su evento CUDA van al mismo stream;
+ * versionSubida solo se publica cuando ese evento queda confirmado.
+ */
 import type { DispositivoGpu } from './dispositivo.js';
 import type { StagingDoble } from './staging.js';
 
@@ -56,6 +53,7 @@ interface TicketInterno {
   confirmado: boolean;
 }
 
+/** Resultado de subirSiSucia: copia encolada, ya vigente, o rechazo con ok:false. */
 export interface ResultadoSubida {
   subida: boolean;
   bytes: number;
@@ -66,6 +64,15 @@ export interface ResultadoSubida {
   mensaje?: string;
 }
 
+/**
+ * Gestor de tablas residentes en VRAM con confirmacion ligada a un evento CUDA
+ * que ESTA clase graba en el mismo stream de la copia. subirSiSucia encola la
+ * copia y registra inmediatamente el evento; versionSubida solo se publica
+ * cuando CUDA confirma ese evento (consultarEvento/esperarEvento). Todo el
+ * estado del ticket (tabla, version, rango, slot de staging, evento, stream)
+ * vive en un Map privado; el llamador solo recibe un token opaco congelado
+ * que no se puede mutar ni ligar a otro evento.
+ */
 export class ResidenciaVram {
   readonly #dispositivo: DispositivoGpu;
   readonly #tablas = new Map<string, TablaInterna>();
@@ -78,6 +85,7 @@ export class ResidenciaVram {
 
   constructor(dispositivo: DispositivoGpu) { this.#dispositivo = dispositivo; }
 
+  /** Reserva VRAM y deja la tabla con versionSubida -1 (nada confirmado aun). */
   definirTabla(nombre: string, bytes: number): TablaResidente {
     if (this.#cerrada) throw new Error('ResidenciaVram cerrada');
     if (this.#tablas.has(nombre)) throw new Error(`tabla residente duplicada: ${nombre}`);
@@ -87,12 +95,15 @@ export class ResidenciaVram {
     this.#tablas.set(nombre, tabla);
     return this.#vista(tabla);
   }
+  /** Igual que definirTabla, pero devuelve ok:false en vez de lanzar. */
   definirTablaSegura(nombre: string, bytes: number): { ok: true; tabla: TablaResidente } | { ok: false; error: { nombre: string; mensaje: string } } {
     try { return { ok: true, tabla: this.definirTabla(nombre, bytes) }; } catch (e) { return { ok: false, error: { nombre: 'OOM_O_ERROR', mensaje: e instanceof Error ? e.message : String(e) } }; }
   }
   /** Copia congelada del estado de la tabla; el llamador nunca recibe el objeto interno. */
   tabla(nombre: string): TablaResidente { return this.#vista(this.#interna(nombre)); }
+  /** Nombres de las tablas definidas, en orden de alta. */
   nombres(): string[] { return [...this.#tablas.keys()]; }
+  /** true si la version confirmada en VRAM no es versionActual. */
   estaSucia(nombre: string, versionActual: number): boolean { return this.#interna(nombre).versionSubida !== versionActual; }
   // `versionSubida` solo la publica #publicar, tras confirmar el evento CUDA ligado a una subida completa:
   // no existe ninguna API publica para fijarla a mano.
@@ -121,6 +132,7 @@ export class ResidenciaVram {
       stagingSlot: t.stagingSlot, streamId: t.streamId, completa: t.completa, confirmado: t.confirmado,
     });
   }
+  /** true si el slot de staging tiene una subida en vuelo o quedo envenenado. */
   buferOcupado(b: 0 | 1): boolean { return this.#buferesOcupados.has(b) || this.#buferesEnvenenados.has(b); }
 
   /** Resuelve un token a su ticket interno: solo el objeto exacto que emitimos (no copias ni clones). */
@@ -177,6 +189,10 @@ export class ResidenciaVram {
     return this.#publicar(t);
   }
 
+  /**
+   * Encola el HtoD si versionActual no esta vigente y graba el evento en el mismo stream.
+   * No publica versionSubida: eso queda para confirmar o esperarYConfirmar.
+   */
   subirSiSucia(
     nombre: string,
     versionActual: number,
@@ -232,6 +248,7 @@ export class ResidenciaVram {
     return { subida: true, bytes: datos.byteLength, ticket: token, pendiente: true };
   }
 
+  /** Espera la copia pendiente, si la hay, y libera la VRAM. false si CUDA no termina. */
   liberarTabla(nombre: string): boolean {
     const t = this.#tablas.get(nombre);
     if (t === undefined) return true;
@@ -250,6 +267,7 @@ export class ResidenciaVram {
     this.#tablas.delete(nombre);
     return true;
   }
+  /** Libera todas las tablas. false si alguna copia no pudo esperarse. */
   cerrar(): boolean {
     if (this.#cerrada) return true;
     let todoOk = true;

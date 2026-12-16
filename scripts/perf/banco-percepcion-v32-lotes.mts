@@ -1,3 +1,7 @@
+/**
+ * Banco cabeza a cabeza de percepción por lotes V32 (CPU y GPU CUDA) en dos escalas sintéticas.
+ * Uso: `tsx scripts/perf/banco-percepcion-v32-lotes.mts <salida.json>`. Tras 5 pasos de mundo y 5 iteraciones de calentamiento, mide 30 repeticiones (1.382 fauna / 313 personas y 6.000 / 1.500) y guarda mediana, media, KiB de PCIe y MiB de VRAM.
+ */
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { paramsDeEncender } from '../lab/encender.mjs';

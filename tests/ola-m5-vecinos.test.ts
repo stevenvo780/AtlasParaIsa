@@ -1,3 +1,4 @@
+/** Frente de vecinos: cercanos y el más cercano coinciden con fuerza bruta, el empate usa el azar dado y el índice se rehace al cambiar el tick. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Clase, REF_NULA, refDe, type CtxLectura } from '../src/world/motor/contratos.js';

@@ -1,3 +1,9 @@
+/**
+ * Instrumentos de medida del laboratorio (scripts/lab/instrumentos.ts, ronda INSTR 2026-09-22):
+ * conducta por TIEMPO (`diversidadConductaTiempo`) y comida compartida
+ * (`cooperacionAcumuladaPorTipo.foodShared`). Garantía de no intrusión: con y sin observadores el
+ * mundo es bit a bit el mismo (digestoCanonico) y los dia-NNN.json coinciden salvo los campos nuevos.
+ */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -12,13 +18,6 @@ import { CONDUCTA_DIMENSIONS, indiceDiversidad } from '../src/world/diversidad.j
 import { worldStatistics } from '../src/world/statistics.js';
 import { parseParams } from '../src/world/params.js';
 import { ACCIONES, censoComunidades, diversidadEntreGrupos, indiceDiversidadConActividad, InstrumentosConducta, repertorioAbierto, repertorioAbiertoDurable, sinDescanso } from '../scripts/lab/instrumentos.js';
-
-/**
- * Instrumentos de medida del laboratorio (scripts/lab/instrumentos.ts, ronda INSTR 2026-09-22):
- * conducta por TIEMPO (`diversidadConductaTiempo`) y comida compartida
- * (`cooperacionAcumuladaPorTipo.foodShared`). Garantía de no intrusión: con y sin observadores el
- * mundo es bit a bit el mismo (digestoCanonico) y los dia-NNN.json coinciden salvo los campos nuevos.
- */
 
 /** Paquete de leyes de la etapa 1 (mismo que las réplicas r2/Psinagua de la noche 2026-09-22). */
 const ETAPA1 = 'persistencia.cadaTicks=300,poblacion.cortejo=2,poblacion.radioCortejo=128,poblacion.exigeComunidad=false,poblacion.comprobacionContinua=true,conducta.habituacion=0.35';
@@ -252,7 +251,6 @@ test('CLI: réplica corta con y sin instrumentos — digestoCanonico idéntico y
   // La réplica ya no escribe nada del techo de laboratorio.
   for (const r of [replicaCon, replicaSin]) { assert.ok(!('techoLab' in r) && !('techoLabDetalle' in r)); assert.equal(r.servidor, 'no, mide stepWorld en el sitio'); }
 
-  // Coherencia de los campos nuevos.
   const componentes = con.diversidadConductaComponentes as { conducta: number; oficios: number };
   assert.equal((componentes.conducta + componentes.oficios) / 2, con.diversidadConducta, 'los componentes son los del índice antiguo');
   const tiempo = con.diversidadConductaTiempoComponentes as { conducta: number; oficios: number };

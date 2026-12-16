@@ -1,3 +1,4 @@
+/** Estado del catálogo: la cola admite definiciones y estadísticas más allá del tope fijo antiguo, y el commit no se reconoce hasta el acuse explícito. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

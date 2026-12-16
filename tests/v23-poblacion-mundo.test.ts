@@ -1,3 +1,7 @@
+/**
+ * V23: poblar, medir y reanudar un punto sobre el mundo real (régimen abierto del panel, un hilo, sin tarjeta).
+ * Sondas cortas: la torre va cargada.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -10,7 +14,6 @@ import { tileAt } from '../src/world/spatial.js';
 import { crearComprobador } from '../src/world/invariantes.js';
 import { agrupar, agruparEspacio, archivoDeChunks, cargarPunto, celdasDeTierra, clavePersona, guardarPunto, medir, paramsDeCorrida, poblar, ventana, type Grupo, type Registro, type Zona } from '../scripts/lab/poblacion.mjs';
 
-// Pruebas con el mundo de verdad (régimen abierto del panel, un hilo, sin tarjeta). Sondas cortas: la torre va cargada.
 const ZONA: Zona = { x: 0, y: 0, ancho: 48, alto: 32 };
 const abierto = () => paramsDeCorrida({ regimen: 'abierto', hilos: 1, gpu: [] });
 const sembrado = (semilla: number, n: number, siembra = semilla) => {

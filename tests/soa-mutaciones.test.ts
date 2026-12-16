@@ -1,3 +1,4 @@
+/** Mutaciones del Tile residente: cada escritura real ensucia al dueño, el drenaje deduplica y un raw revoca el certificado sin fingir seguimiento. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Tile } from '../src/shared/types.js';

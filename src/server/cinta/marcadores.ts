@@ -19,11 +19,13 @@ const PERFIL = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const ENTERO = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 const VIGENTES = 'en BETWEEN ? AND ?';
 
+/** Rangos L0 que los marcadores vigentes piden conservar (el podador no los borra). */
 export function fijadosEn(db: DatabaseSync, ahoraMs: number): ReturnType<MarcadoresCinta['fijados']> {
   return db.prepare(`SELECT epoca,t AS t0,t+? AS t1 FROM marcadores WHERE ${VIGENTES} ORDER BY epoca,t`)
     .all(FIJACION_TICKS, ahoraMs - FIJACION_MS, ahoraMs).map(fila => ({ ...fila })) as ReturnType<MarcadoresCinta['fijados']>;
 }
 
+/** Si el segmento L0 cubre un marcador vigente, el podador lo conserva. */
 export function segmentoFijado(db: DatabaseSync, s: SegmentoCinta, ahoraMs: number): boolean {
   return s.nivel === 0 && !!db.prepare(`SELECT 1 FROM marcadores WHERE ${VIGENTES} AND epoca=? AND t BETWEEN ? AND ? LIMIT 1`)
     .get(ahoraMs - FIJACION_MS, ahoraMs, s.epoca, s.t0 - FIJACION_TICKS, s.t1);
@@ -37,6 +39,7 @@ export interface MarcadoresCinta {
   fijados(ahoraMs: number): { epoca: number; t0: number; t1: number }[];
   cerrar(): void;
 }
+/** Abre el catálogo de marcadores en `cinta.idx.sqlite`; sin índice, leer y fijados quedan vacíos. */
 export function abrirMarcadores(directorioCinta: string): MarcadoresCinta {
   const ruta = join(directorioCinta, INDICE_CINTA);
   const db = statSync(ruta, { throwIfNoEntry: false }) && new DatabaseSync(ruta);
@@ -155,8 +158,11 @@ export class ColaMarcadores {
       }
     });
   }
+  /** Lee los marcadores de un perfil en el hilo SQLite. */
   async leer(perfil: string): Promise<Marcador[]> { return await this.pedir({ perfil }) ?? []; }
+  /** Persiste un marcador (y recorta a 5 por perfil) en el hilo SQLite. */
   async guardar(marcador: Marcador): Promise<void> { await this.pedir({ marcador }); }
+  /** Rechaza lo pendiente y termina el hilo. */
   async cerrar(error = new Error('La cola de marcadores está cerrada.')): Promise<void> {
     this.cerrado = true;
     await this.revocar(error);

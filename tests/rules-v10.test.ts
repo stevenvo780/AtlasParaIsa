@@ -1,3 +1,5 @@
+/** Reglas 10, etapa 1 (2026-09-22): un mundo V9 es un mundo de antes, así que estas pruebas lo crean
+ * con `HISTORICAL_PARAMS` explícitos; los defaults de un mundo NUEVO adoptan el paquete de natalidad. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../src/server/store.js';
@@ -5,9 +7,6 @@ import { cloneWorld, createWorld, RULES_VERSION, stepWorld, type World } from '.
 import { digestoCanonico } from '../src/world/digesto.js';
 import { HISTORICAL_PARAMS, parseParams, paramsOf } from '../src/world/params.js';
 import { type ConLimpieza, laboratorio } from './lib/store.js';
-
-/** Reglas 10, etapa 1 (2026-09-22): un mundo V9 es un mundo de antes, así que estas pruebas lo crean
- * con `HISTORICAL_PARAMS` explícitos; los defaults de un mundo NUEVO adoptan el paquete de natalidad. */
 
 const laboratory = (t: ConLimpieza) => laboratorio(t, 'atlas-reglas10-');
 

@@ -1,3 +1,7 @@
+/**
+ * V23: el laboratorio de población recupera la ley de longevidad, las edades estacionarias y las tasas
+ * por habitante (χ², Kolmogorov–Smirnov, intervalos y transitorios) sobre registros sintéticos.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertWorld, createWorld, TICKS_PER_DAY } from '../src/world/index.js';

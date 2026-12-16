@@ -19,7 +19,6 @@ import { PROTOCOL_VERSION, type Tile, type WorldView } from '../src/shared/types
 /* Cinta sintética: fotogramas completos y sus deltas                  */
 /* ------------------------------------------------------------------ */
 
-const flush = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 const TILE_COUNT = 400;
 
 /** Mundo determinista por tick: 8 personas se mueven cada tick; solo `food` de la tesela `tick % 40` cambia. */

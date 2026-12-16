@@ -1,3 +1,5 @@
+/** Política neuronal de cada persona: observación local, pesos heredados y plasticidad de lo vivido.
+ * Acredita la consecuencia corporal real; lo aprendido en vida no pasa a la descendencia. */
 import { type World, type Person, RADIUS } from '../mundo/tipos.js';
 import { distance } from '../mundo/geometria.js';
 import type { Action, Tile } from '../../shared/types.js';
@@ -12,8 +14,8 @@ import type { Vencidos, VistaMundo } from './percepcion.js';
 import { PLAN } from './planes.js';
 
 
-/** V19/L (`conducta.aprendizajeCausal`): acredita la consecuencia corporal REAL observada desde la última marca a la
- * acción que la precedió; el retorno lo mide `updatePolicyPlasticityCausal`, no una constante por acción hecha. */
+/** Acredita la consecuencia corporal real observada desde la última marca a la acción que la precedió
+ * (`conducta.aprendizajeCausal`). El retorno lo mide `updatePolicyPlasticityCausal`, no una constante por acción hecha. */
 export function creditCausalOutcome(world: World, person: Person, action: Action | 'rest', serviceBenefit = 0): void {
   const { conducta } = paramsOf(world);
   const { plasticity } = ensurePersonPolicy(world, person);
@@ -23,6 +25,8 @@ export function creditCausalOutcome(world: World, person: Person, action: Action
 }
 
 
+/** Genoma de política y plasticidad de la persona; los crea si todavía no había decidido.
+ * El genoma es el heredado. La plasticidad de lo vivido arranca vacía y no se copia a la descendencia. */
 export function ensurePersonPolicy(world: World, person: Person): { genome: PolicyGenome; plasticity: PolicyPlasticity } {
   if (!person.policy) person.policy = founderPolicy(world.seed, person.id);
   if (!person.policyPlasticity) person.policyPlasticity = initialPolicyPlasticity();
@@ -30,10 +34,11 @@ export function ensurePersonPolicy(world: World, person: Person): { genome: Poli
 }
 
 
-/** Observación estrictamente local (radio ≤ 4 en teselas, ≤ 7 en vecinos) para la red de política V12.
- * El índice de teselas llega ya construido desde `prepararCerebros` (una vez por paso). */
 const policyNearby: Person[] = [];
 
+/** Observación local del disco de radio `RADIUS` para la red de política. El índice de teselas llega ya
+ * construido desde `prepararCerebros` (una vez por paso). Si hay `out`, escribe desde `offset` y no reserva;
+ * no gasta reservas del mundo. */
 export function localPolicyObservation(
   world: World,
   person: Person,

@@ -17,6 +17,7 @@ export const TEXTO_RED = 'No se pudo leer el detalle.';
 export const TEXTO_BUSCANDO = 'Buscando el detalle exacto…';
 export const TEXTO_FONDO = 'Esa casilla solo llegó reconstruida desde el fondo: no queda su detalle grabado.';
 
+/** Tramo grabado de un nivel: de `t0` a `t1`, y cuántos fotogramas quedan en él. */
 export interface CoberturaNivel { nivel: Nivel; t0: number; t1: number; fotogramas: number }
 /** `completa` = la vista ya trae la telemetría que L1 omite. `cabezal` es el tick ya emitido. */
 export interface ContextoDetalle {
@@ -26,10 +27,12 @@ export interface ContextoDetalle {
   /** Qué se inspecciona en esa celda; persona por defecto (compatibilidad con la ficha existente). */
   kind?: 'person' | 'animal' | 'tile';
 }
+/** Celda extraída del fotograma, más sustancias, lotes y planos de ese mundo. */
 export type DetalleCelda = ReturnType<typeof extraerDetalleCelda> & Pick<WorldView, 'sustancias' | 'lotes' | 'blueprints'>;
 export interface PedidoCelda { epoca: number; tick: number; x: number; y: number; instancia?: string;
   /** Identidad y tipo pedidos: el detalle debe ser ESA fauna/obra, no cualquier ocupante de la celda. */
   id?: string; kind?: 'person' | 'animal' | 'tile' }
+/** L0 de una celda aceptado, o el motivo por el que el chunk no sirve. */
 export type JuicioCelda = { ok: true; detalle: DetalleCelda } | { ok: false; motivo: MotivoRechazo };
 /** L0 de una celda para fauna/obra/tesela: lo que el chunk 1×1 trae de esa celda, sin inventar ausentes. */
 export function juzgarDetalleCelda(chunk: ChunkResp, pedido: PedidoCelda): JuicioCelda {
@@ -55,9 +58,13 @@ export function juzgarDetalleCelda(chunk: ChunkResp, pedido: PedidoCelda): Juici
   }
   return { ok: true, detalle: { ...detalle, tesela: teselaGrabada, sustancias: frame.sustancias, lotes: frame.lotes, blueprints: frame.blueprints } };
 }
+/** Persona cuyo L0 se pide: época, tick, id y, si viene, la instancia del mundo. */
 export interface PedidoDetalle { epoca: number; tick: number; id: string; instancia?: string }
+/** Por qué un chunk no es el detalle exacto pedido. `fondo` es tesela reconstruida, no grabada. */
 export type MotivoRechazo = 'cercano' | 'podado' | 'ausente' | 'nivel' | 'epoca' | 'instancia' | 'fondo';
+/** L0 de una persona aceptado, o el motivo del rechazo. */
 export type JuicioDetalle = { ok: true; persona: PersonView } | { ok: false; motivo: MotivoRechazo };
+/** Red, pausa y contexto que inyecta quien monta el botón. Este módulo no los posee. */
 export interface DepsDetalle {
   pedir: (req: ChunkReq, signal: AbortSignal) => Promise<ChunkResp>;
   /** `true` solo si estaba en marcha y quedó en pausa. */
@@ -68,9 +75,11 @@ export interface DepsDetalle {
   alCambiar?: () => void;
 }
 
+/** Energía y hambre finitas: la telemetría que un nivel resumido omite ya vino en la vista. */
 export const personaYaCompleta = (p: Partial<Pick<PersonView, 'energy' | 'hunger'>> | null | undefined): boolean =>
   !!p && Number.isFinite(p.energy) && Number.isFinite(p.hunger);
 
+/** El tick cae en la cobertura L0 y esa cobertura todavía tiene fotogramas. */
 export function l0Cubre(niveles: readonly CoberturaNivel[], tick: number): boolean {
   const l0 = niveles.find(n => n.nivel === 0);
   return !!l0 && l0.fotogramas > 0 && tick >= l0.t0 && tick <= l0.t1;
@@ -91,9 +100,11 @@ export function pedidoChunk(ctx: Pick<ContextoDetalle, 'epoca' | 'tick' | 'x' | 
   return { n: 1, nivel: 0, epoca: ctx.epoca, t: ctx.tick, x: v.x, y: v.y, w: v.w, h: v.h };
 }
 
+/** Hay botón: nivel resumido, cabezal en el tick, cobertura L0 y ventana válida. Una persona ya completa no se pide. */
 export const sePuedePedir = (ctx: ContextoDetalle | null): ctx is ContextoDetalle =>
   !!ctx && ctx.nivel !== null && ctx.nivel !== 0 && (ctx.kind !== undefined && ctx.kind !== 'person' ? true : !ctx.completa) && ctx.cabezal === ctx.tick && !!ctx.id && l0Cubre(ctx.niveles, ctx.tick) && !!pedidoChunk(ctx);
 
+/** Clave de caché: instancia, época, tick e id. Si no es persona, también kind y celda. */
 export const claveDetalle = (p: PedidoDetalle & Partial<Pick<ContextoDetalle, 'kind' | 'x' | 'y'>>): string => {
   const celda = p.kind && p.kind !== 'person' ? `:${p.kind}:${Math.floor(p.x!)}:${Math.floor(p.y!)}` : '';
   return `${p.instancia ? `${p.instancia}:` : ''}${p.epoca}:${p.tick}:${p.id}${celda}`;
@@ -151,6 +162,7 @@ export class DetalleCinta {
   private estado: Estado = { tipo: 'oculto' };
   private vista: { clave: string; persona: PersonView } | null = null;
   private vistaCelda: { clave: string; detalle: DetalleCelda } | null = null;
+  /** Detalle de celda guardado solo si el contexto sigue siendo esa misma clave. */
   detalleCeldaSiCoincide(ctx: ContextoDetalle | null): DetalleCelda | null {
     return ctx && this.vistaCelda?.clave === claveDetalle(ctx) ? this.vistaCelda.detalle : null;
   }
@@ -164,10 +176,12 @@ export class DetalleCinta {
   constructor(private readonly deps: DepsDetalle) {}
   get cacheTamano(): number { return this.cache.length; }
 
+  /** PersonView guardada solo si el contexto sigue siendo esa misma clave. */
   personaSiCoincide(ctx: ContextoDetalle | null): PersonView | null {
     return ctx && this.vista?.clave === claveDetalle(ctx) ? this.vista.persona : null;
   }
 
+  /** Sección `#detalle-cinta`, creada delante de `#inhabitant-card` si todavía no está. */
   nodoEn(raiz: ParentNode): HTMLElement {
     let nodo = raiz.querySelector<HTMLElement>('#detalle-cinta');
     if (nodo) return nodo;

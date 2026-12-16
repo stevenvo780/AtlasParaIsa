@@ -1,3 +1,4 @@
+/** Muestra de carga del motor: frente confirmado, cobertura por dueño y coherencia con el checkpoint. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { paramsDeEncender } from '../scripts/lab/encender.mjs';

@@ -1,28 +1,41 @@
+/**
+ * Códec CNT2: índice little-endian con CRC32, fotogramas por sectores y partes
+ * crudas o Zstd (CRC y longitud cruda propios). Codifica, verifica y lee bloques.
+ */
 import { isDeepStrictEqual } from 'node:util';
 import { constants, crc32, zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 import type { Nivel } from '../../shared/cinta.js';
 import type { TapeClientDelta, TapeEntityPatch, TapeIdentified, TapeObjectPatch, TapePartialUpsert, TapeTechPatch } from '../../shared/tape-delta.js';
 import type { StructureView, Tile, Viewport, WorldView } from '../../shared/types.js';
 
+/** Cabecera CNT2: 33 bytes, CRC32 en el offset 25 y longitud del índice en el 29. */
 const CABECERA = 33;
+/** Offset del CRC32 del directorio dentro de la cabecera. */
 const CRC = 25;
+/** Offset de la longitud del directorio (sin la cabecera). */
 const LONGITUD_INDICE = 29;
+/** Entrada de fotograma en el índice: tick, campos y número de partes. */
 const CABECERA_FOTOGRAMA = 16;
+/** Entrada de parte: sector, bytes comprimidos, bytes crudos y CRC32. */
 const ENTRADA_PARTE = 16;
+/** Entrada de sector: rectángulo (cuatro doubles) y margen. */
 const ENTRADA_SECTOR = 33;
+/** Tope del directorio CNT2. */
 const MAX_INDICE = 16 * 1024 ** 2;
+/** El escritor cierra el bloque antes de alcanzar `MAX_INDICE`. */
 const UMBRAL_INDICE = 15 * 1024 ** 2;
 // Cota de lo que descomprime una lectura de un fotograma (cada parte y la suma de las que lee), no del bloque: un
 // mundo grande sigue grabando y lo que pase de ella se lee por sectores. Ronda el largo máximo de una cadena de V8.
 const MAX_CRUDO = 512 * 1024 ** 2;
-// Medido con el banco del códec (revisión de C1c): con 64 el bloque ocupa menos que con 16 o 32 y el salto con
-// cámara de un mundo de 50.000 entidades sigue siendo el más rápido; con 128 la cámara lee casi un cuadrante entero.
+// Lado de sector del bloque CNT2: con 64 ocupa menos que con 16 o 32 y el salto con cámara de un mundo
+// de 50.000 entidades sigue siendo el más rápido; con 128 la cámara lee casi un cuadrante entero.
 const LADO_SECTOR = 64;
 const COMPRESION = { params: { [constants.ZSTD_c_compressionLevel]: 1 } };
 const VENTANA = { [constants.ZSTD_d_windowLogMax]: 23 };
 // JSON.stringify escapa este separador dentro de cualquier valor.
 const SEPARADOR_TESELA = '\x1e';
 
+/** Cabecera verificada de un bloque CNT2: nivel, rango de ticks, fotogramas y CRC del índice. */
 export interface MetadatosBloque {
   nivel: Nivel;
   t0: number;
@@ -34,14 +47,19 @@ export interface MetadatosBloque {
 interface Rectangulo { x0: number; y0: number; x1: number; y1: number; margen: number }
 interface Parte { sector: number; offset: number; bytes: number; crudos: number; crc: number }
 interface Marco { tick: number; campos: number; partes: Parte[] }
+/** Índice parseado: sectores, marcos (partes con offset y CRC) y tamaño del directorio. */
 export interface IndiceBloque extends MetadatosBloque {
   sectores: Rectangulo[];
   marcos: Marco[];
   bytesIndice: number;
 }
+/** Lee `[offset, offset+bytes)` del cuerpo CNT2. */
 export type LeerBytes = (offset: number, bytes: number) => Buffer;
+/** Recibe cada tesela visible al armar el JSON del marco (coordenadas y JSON ya recortado). */
 export type LeerTesela = (x: string, y: string, json: string) => void;
+/** Líneas de una parte y, si se diferió, el JSON crudo de `lotes`. */
 export interface ParteDecodificada { lineas: readonly string[]; lotes?: Buffer }
+/** JSON de `lotes` diferido: texto o bytes aún no parseados. */
 export type LotesDiferidos = string | Buffer;
 /** El callback recibe una parte cuyo CRC ya se verificó y devuelve sus líneas decodificadas. */
 export type LineasParte = (parte: Readonly<Parte>, decodificar: () => ParteDecodificada, sinLotes: boolean) => ParteDecodificada;
@@ -61,19 +79,20 @@ const camposPosicion = ['x', 'y', 'cells', 'footprint'] as const;
 interface FilasSector { indices: number[]; valores: unknown[] }
 type ParteCodificada = Omit<Parte, 'offset'>;
 interface MarcoCodificado { tick: number; campos: number; partes: ParteCodificada[] }
-/** `lineas`: la línea de cada tesela (`lineaTesela`) de `tiles` o `tilesPatch`, ya armada por quien la guarda (V36). */
+/** `lineas`: la línea de cada tesela (`lineaTesela`) de `tiles` o `tilesPatch`, ya armada por quien la guarda. */
 type EntradaMarco = ({ base: WorldView } | { delta: TapeClientDelta }) & { lineas?: readonly string[] };
 
 /** La fila de una tesela en su sector: `x,y:` y su JSON. El escritor la conserva para no volver a serializar la base. */
 export const lineaTesela = (t: Tile): string => `${t.x},${t.y}:${JSON.stringify(t)}`;
 
+/** Sector de origen de una entidad y la posición con la que se amplía su cobertura. */
 function domicilio(sector: number, { x, y, cells, footprint }: Posicion): Domicilio {
   return { sector, x, y, cells, footprint };
 }
 
 /** Cota acumulada del índice. Un parche parcial conserva su sector de origen y no añade sectores. */
 export function cotaIndiceBloque(base: WorldView): (delta: TapeClientDelta) => boolean {
-  // V36 · Clave entera (sin cadena por fila) para los sectores de ±2¹³; fuera de ese rango, la cadena de siempre.
+  // Clave entera (sin cadena por fila) para los sectores de ±2¹³; fuera de ese rango, la cadena de siempre.
   const sectores = new Set<number | string>();
   const agregar = (x: number, y: number, margen: number): void => {
     const sx = sectorDe(x), sy = sectorDe(y);
@@ -114,7 +133,7 @@ function codificadorDeBloque(nivel: Nivel, original: number, guardar: (datos: Bu
   const sectores: Rectangulo[] = [];
   const porOrigen = [new Map<number, Map<number, number>>(), new Map<number, Map<number, number>>()];
   const domicilios = listasEspaciales.map(() => new Map<string, Domicilio>());
-  // V36 · Las filas llegan agrupadas por página: la última búsqueda de cada margen resuelve casi todas.
+  // Las filas llegan agrupadas por página: la última búsqueda de cada margen resuelve casi todas.
   const ultimoSector = [{ sx: NaN, sy: NaN, i: 0 }, { sx: NaN, sy: NaN, i: 0 }];
   const sector = (x: number, y: number, margen = 0): number => {
     const sx = sectorDe(x), sy = sectorDe(y);
@@ -288,6 +307,7 @@ function codificadorDeBloque(nivel: Nivel, original: number, guardar: (datos: Bu
   };
 }
 
+/** Arma el directorio CNT2 y su CRC. `indiceEn` reescribe `t0`, `t1` y los ticks relativos. */
 function prepararIndiceBloque(nivel: Nivel, original: number, sectores: Rectangulo[], marcos: MarcoCodificado[]) {
   const bytesIndice = 4 + ENTRADA_SECTOR * sectores.length + marcos.reduce((n, m) => n + CABECERA_FOTOGRAMA + ENTRADA_PARTE * m.partes.length, 0);
   if (bytesIndice > MAX_INDICE) throw errorFormato('Tamaño de índice');
@@ -331,6 +351,7 @@ function prepararIndiceBloque(nivel: Nivel, original: number, sectores: Rectangu
   return { indiceEn, bytes };
 }
 
+/** Abre el codificador con el fotograma base ya emitido. */
 function iniciarBloque(nivel: Nivel, base: WorldView, guardar: (datos: Buffer) => void, lineas?: readonly string[]) {
   const { agregarMarco, finalizar } = codificadorDeBloque(nivel, base.tick, guardar);
   agregarMarco({ base, lineas });
@@ -359,6 +380,7 @@ export function codificarBloquePorPartes(nivel: Nivel, base: WorldView, deltas: 
   return codificador.cerrar();
 }
 
+/** Codifica el bloque en memoria; el resultado reescribe `t0` en el índice y concatena las partes. */
 export function prepararBloque(nivel: Nivel, base: WorldView, deltas: readonly TapeClientDelta[]): (t0?: number) => Buffer {
   const partes: Buffer[] = [];
   const { agregar, finalizar } = iniciarBloque(nivel, base, datos => { partes.push(datos); });
@@ -372,6 +394,7 @@ export function codificarBloque(nivel: Nivel, base: WorldView, deltas: readonly 
   return prepararBloque(nivel, base, deltas)();
 }
 
+/** Parsea y verifica el directorio CNT2 (CRC del índice); no descomprime las partes. */
 export function leerIndiceBloque(leer: LeerBytes, longitud: number): IndiceBloque {
   if (longitud < CABECERA) throw errorFormato('Tamaño de bloque');
   const cabecera = leer(0, CABECERA);
@@ -431,11 +454,13 @@ export function indiceCoincide(leer: LeerBytes, indice: IndiceBloque): boolean {
     && crc32(leer(CABECERA, indice.bytesIndice - CABECERA), crc32(h.subarray(LONGITUD_INDICE), crc32(h.subarray(0, CRC)))) === indice.crc;
 }
 
+/** Comprueba el CRC32 de los bytes de la parte. No descomprime. */
 function verificarParte(p: Parte, datos: Buffer): Buffer {
   if (crc32(datos) !== p.crc) throw errorFormato('CRC32');
   return datos;
 }
 
+/** Sectores del índice que intersectan la cámara (0 siempre: cabecera global). */
 export function sectoresVisibles(indice: IndiceBloque, camara: Viewport): Set<number> {
   // Personas y edificios usan el margen de una tesela de la proyección. El resto usa el rectángulo exacto.
   const limites = [0, 1].map(m => ({
@@ -496,6 +521,7 @@ function decodificarGlobal(bruto: Buffer, compartido: boolean): ParteDecodificad
   return { lineas, lotes: compartido ? Buffer.from(lotes) : lotes };
 }
 
+/** Quita `lotes` del JSON global y, si hay callback, se lo entrega. */
 function separarLotes(global: string, recibir?: (json: string) => void): string {
   if (!recibir || !global.includes(CLAVE_LOTES)) return global;
   const campos: string[] = [];
@@ -639,12 +665,14 @@ export function verificarBloque(datos: Buffer): MetadatosBloque {
   return verificarBloqueLeido((offset, bytes) => datos.subarray(offset, offset + bytes), datos.length);
 }
 
+/** Verifica índice y CRC de cada parte sin descomprimir. */
 export function verificarBloqueLeido(leer: LeerBytes, longitud: number): MetadatosBloque {
   const { sectores: _, marcos, bytesIndice: __, ...meta } = leerIndiceBloque(leer, longitud);
   for (const m of marcos) for (const p of m.partes) verificarParte(p, leer(p.offset, p.bytes));
   return meta;
 }
 
+/** Decodifica el bloque completo a `WorldView` base y deltas. */
 export function decodificarBloque(datos: Buffer): MetadatosBloque & { baseFrame: WorldView; deltas: TapeClientDelta[] } {
   const leer: LeerBytes = (offset, bytes) => datos.subarray(offset, offset + bytes);
   const indice = leerIndiceBloque(leer, datos.length);
@@ -653,14 +681,17 @@ export function decodificarBloque(datos: Buffer): MetadatosBloque & { baseFrame:
     deltas: marcos.slice(1).map((_, i) => JSON.parse(leerMarcoJson(indice, i + 1, leer)) as TapeClientDelta) };
 }
 
+/** Igualdad de un valor del delta: `===` o `isDeepStrictEqual`. */
 function igual(a: unknown, b: unknown): boolean {
   return a === b || isDeepStrictEqual(a, b);
 }
 
+/** La clave está en el objeto y su valor no es `undefined`. */
 function campo(o: Record<string, unknown>, clave: string): boolean {
   return Object.hasOwn(o, clave) && o[clave] !== undefined;
 }
 
+/** Parche `set`/`unset` de un objeto plano entre dos fotogramas. */
 function cambiosObjeto(cur: Record<string, unknown>, prev: Record<string, unknown>): TapeObjectPatch {
   const set = Object.create(null) as Record<string, unknown>;
   for (const k of Object.keys(cur)) {
@@ -672,6 +703,7 @@ function cambiosObjeto(cur: Record<string, unknown>, prev: Record<string, unknow
   return unset ? { set, unset } : { set };
 }
 
+/** Parche de una lista con identidad: altas, bajas, parciales (`_p`) y orden. */
 function entidades<T extends TapeIdentified>(current: T[], previous: T[]): TapeEntityPatch<T> {
   const mismoOrden = current === previous || (current.length === previous.length && current.every((v, i) => v.id === previous[i]!.id));
   const old = mismoOrden ? undefined : new Map(previous.map(v => [v.id, v]));
@@ -696,6 +728,7 @@ const conCambios = (p: TapeEntityPatch<TapeIdentified>): boolean =>
   !!(p.upserts.length || p.removed.length || p.order);
 const coord = (t: Tile): string => `${t.x},${t.y}`;
 
+/** Rellena `tilesPatch` y `removedTiles` según el orden que conserva el cliente. */
 function cambiosTeselas(previous: Tile[], current: Tile[], delta: TapeClientDelta): void {
   if (!previous.length && !current.length) return; // El escritor de cinta calcula su parche por separado.
   const antes = new Map(previous.map((t, i) => [coord(t), { t, i }]));

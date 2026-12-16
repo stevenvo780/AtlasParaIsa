@@ -1,4 +1,9 @@
+/**
+ * Cuaderno del HUD: páginas abiertas, modo consola (`dock` / `max`) y el orden único del Esc.
+ * En escritorio las ventanas conviven; por debajo de `CUADERNO_EXCLUSIVO_MAX` solo queda una.
+ */
 import { PanelManager, type FloatingPanel } from './panel-manager.js';
+/** Páginas del cuaderno. La Crónica es un `<dialog>`; el resto, cajones `#<página>-drawer`. */
 export type NotebookPage = 'population' | 'inspector' | 'settings' | 'whisper' | 'stats' | 'chronicle';
 /** V34: `dock` = las ventanas del cuaderno como siempre; `max` = la ventana de arriba ocupa la fila 2 entre las dos barras. */
 export type NotebookMode = 'dock' | 'max';
@@ -21,7 +26,7 @@ export const CONSOLA_PESTANAS: readonly { page: NotebookPage; etiqueta: string }
   { page: 'whisper', etiqueta: 'Susurros' }, { page: 'settings', etiqueta: 'Ajustes' }, { page: 'chronicle', etiqueta: 'Crónica' },
 ];
 
-/** Desktop windows coexist; mobile and tablet keep one window and a return point. */
+/** Pila de páginas abiertas. En pantallas estrechas solo una ventana; al cerrar, el foco vuelve a su disparador. */
 export class Notebook {
   private readonly opened = new Set<NotebookPage>();
   private mode: NotebookMode = 'dock';
@@ -44,6 +49,7 @@ export class Notebook {
 
   private width(): number { return this.root.ownerDocument?.defaultView?.innerWidth ?? CUADERNO_EXCLUSIVO_MAX + 1; }
 
+  /** Abre o cierra una página (`open` por defecto alterna). En ancho ≤ `CUADERNO_EXCLUSIVO_MAX`, abrir una cierra las demás. */
   show(page: NotebookPage, open = !this.opened.has(page)): boolean {
     if (open && this.width() <= CUADERNO_EXCLUSIVO_MAX) this.opened.clear();
     if (open) { this.opened.delete(page); this.opened.add(page); this.panels[page]?.bringToFront(); }
@@ -127,7 +133,7 @@ export class Notebook {
   destroy(): void { this.root.ownerDocument?.defaultView?.removeEventListener('resize', this.onResize); this.onModeChange = null; }
 }
 
-/** The focused tab follows the selected tab; no trap and no positive tabindex. */
+/** La pestaña enfocada sigue a la elegida (flechas, Inicio y Fin): sin trampa de foco ni tabindex positivo. */
 export function wireTabs(container: HTMLElement, attribute: string, select: (value: string) => void): void {
   const tabs = [...container.querySelectorAll<HTMLButtonElement>(`[${attribute}]`)];
   for (const tab of tabs) {
@@ -178,6 +184,7 @@ export interface CapasEsc {
   /** 7) Hay al menos una ventana del cuaderno abierta. */
   panel: boolean;
 }
+/** La única capa que este Esc cierra. `mapa` es el fondo: no queda nada por encima. */
 export type AccionEsc = 'dvr' | 'dialogo' | 'menu-movil' | 'consola-a-dock' | 'capas' | 'casilla' | 'tareas' | 'dirigir' | 'panel' | 'mapa';
 /** Primera capa que aplica; solo una por pulsación. Lo que sigue en pie es lo que el siguiente Esc cerrará. */
 export function resolverEsc(capas: CapasEsc): AccionEsc {
@@ -191,14 +198,14 @@ export function resolverEsc(capas: CapasEsc): AccionEsc {
   return 'mapa';
 }
 
-/* ── Historia / Presente ───────────────────────────────────────────────────────────────────────────── */
+/** Texto de la banda: Historia (cinta, listas de esa cámara) o Presente (en vivo). */
 export function textoBandaModo(historia: boolean): { modo: 'historia' | 'presente'; texto: string } {
   return historia
     ? { modo: 'historia', texto: 'Viendo Historia · cinta. Las listas reflejan la cámara del momento' }
     : { modo: 'presente', texto: 'En vivo · Presente' };
 }
 
-/* ── Salto al mapa: centrar en el área visible, no en el lienzo entero ─────────────────────────────── */
+/** Tramo horizontal ya ocupado por un cajón, en px del lienzo (`izq` inclusive, `der` exclusive). */
 export interface TramoOcupado { izq: number; der: number }
 /**
  * Desplazamiento horizontal (px) del centro del hueco libre más ancho respecto al centro del lienzo: lo que se suma para
@@ -219,7 +226,7 @@ export function desplazamientoCentroLibre(ancho: number, ocupados: readonly Tram
   return libre ? (libre.izq + libre.der) / 2 - ancho / 2 : 0;
 }
 
-/* ── Chips de ancla al tope de las pestañas largas ─────────────────────────────────────────────────── */
+/** Chip de salto en una pestaña de Mundo. Si `selector` no está, `titulo` busca un h3/h4; sin ninguno de los dos, el chip se oculta. */
 export interface AnclaDef { id: string; etiqueta: string; selector: string; titulo?: RegExp }
 /** Pestaña de Mundo → bloques a los que se salta. Un chip sin bloque en la vista actual se oculta. */
 export const ANCLAS_MUNDO: Readonly<Record<string, readonly AnclaDef[]>> = {
@@ -239,7 +246,7 @@ export const ANCLAS_MUNDO: Readonly<Record<string, readonly AnclaDef[]>> = {
   ],
 };
 
-/* ── Inspector: una pestaña en `dock`, las tres secciones a la vez en `max` ────────────────────────── */
+/** Secciones del Inspector (Ahora, Equipo, Historia). En `max` se ven las tres; en `dock`, solo la activa. */
 export const INSPECTOR_SECCIONES = ['now', 'kit', 'story'] as const;
 /** ¿Se oculta esta sección? En consola maximizada ninguna (Ahora | Equipo | Historia en 3 columnas); en `dock`, todas menos la activa. */
 export function inspectorSeccionOculta(seccion: string, activa: string, inspectorMaximizado: boolean): boolean {

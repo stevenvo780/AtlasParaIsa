@@ -1,3 +1,4 @@
+/** Fallos de la piscina: un error, una muerte o un plazo vencido son fatales, no se reintentan y tras el cierre nadie sigue escribiendo. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { threadId } from 'node:worker_threads';

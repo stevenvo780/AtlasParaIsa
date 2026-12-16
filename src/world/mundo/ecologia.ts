@@ -1,3 +1,7 @@
+/**
+ * Paso local de clima y regeneración: humedad, vegetación y comida de cada tesela.
+ * El agua vecina es fuente explícita de humedad; la capacidad del bioma acota el crecimiento.
+ */
 import type { World, WorldContext } from './tipos.js';
 import { random, addEvent, phaseAt } from './crear.js';
 import { clamp } from './geometria.js';
@@ -13,7 +17,7 @@ import { residentFastAccess } from '../soa/terreno.js';
 import { residentBackingArray } from '../soa/topologia.js';
 
 
-/** Exportada para que la evidencia de T013 aplique la ley real a un mapa amplio sin pagar el coste del paso completo. */
+/** Aplica la ley ecológica real al mapa residente, sin el coste del paso completo del mundo. */
 export function ecology(world: World, execution?: EcologyExecution): void {
   if (world.tick % INTERVALO_TIEMPO_TICKS === 0) sortearTiempo(world, random(world), event => { addEvent(world, event); });
   if (world.tick % INTERVALO_ECOLOGIA_TICKS !== 0) return;
@@ -44,7 +48,7 @@ export function ecology(world: World, execution?: EcologyExecution): void {
     }
     return value;
   };
-  // Índice fijado antes del recorrido (sprint noche-perf 2026-09-22): este bucle sólo cambia campos de
+  // Índice fijado antes del recorrido: este bucle sólo cambia campos de
   // las teselas, nunca `world.tiles`, así que es la misma tesela que devolvería `tileAt` en cada vuelta,
   // sin crear cuatro pares y cuatro puntos por tesela.
   const tileIn = tileLookup(world.tiles);
@@ -73,7 +77,7 @@ export function ecology(world: World, execution?: EcologyExecution): void {
     const bound = cell >= 0 && !!fast && !!terrainArr && !!biomeArr && !!moistureArr && !!vegArr && !!foodArr;
     if (bound && terrainArr![cell] === WATER) continue;
     if (!bound && tile.terrain === 'water') continue;
-    // Neighbor water is an explicit, local moisture source (same four cells, same short-circuit order).
+    // El agua vecina es una fuente de humedad explícita y local (las mismas cuatro celdas, el mismo cortocircuito).
     const nearWater = waterAt(tile.x - 1, tile.y) || waterAt(tile.x + 1, tile.y) || waterAt(tile.x, tile.y - 1) || waterAt(tile.x, tile.y + 1);
     let moisture = bound ? moistureArr![cell]! : tile.moisture;
     let vegetation = bound ? vegArr![cell]! : tile.vegetation;

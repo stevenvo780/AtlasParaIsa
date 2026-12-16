@@ -1,3 +1,4 @@
+/** Fallos fatales de la piscina estática: un import o export inválido y `process.exit` abortan por memoria compartida, y la partición rechaza todo solape. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

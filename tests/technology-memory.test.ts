@@ -1,3 +1,4 @@
+/** Memoria de recetas: la admisión ordena por recencia, desaloja solo lo desprotegido y no inventa competencia ni recupera una instrucción ya olvidada. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { TechnologyKnowledge } from '../src/shared/technology.js';

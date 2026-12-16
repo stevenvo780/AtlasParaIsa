@@ -1,3 +1,7 @@
+/**
+ * HTML del cascarón del mundo: lienzo, HUD, cajones del cuaderno y diálogos.
+ * La opción `observerOnly` omite los controles de órdenes al montar el markup.
+ */
 import type { AnimalView } from '../shared/types.js';
 import { animalColors, speciesNames, speciesPlural } from './life-art.js';
 import { icon, orders } from './ui-catalog.js';
@@ -6,12 +10,13 @@ import { renderTelemetry } from './telemetry-hud.js';
 import { etiquetaSalud, renderPanelSalud } from './salud-view.js';
 import { GRUPOS } from './cronica.js';
 
-/** V21: texto único de ayuda cuando el servidor sólo deja observar (sin órdenes ni gestos). */
+/** Texto único de ayuda cuando el servidor sólo deja observar (sin órdenes ni gestos). */
 export const OBSERVER_NOTE = 'Observación pura: cada habitante decide por su cuenta.';
-/** V21: controles de dirección directa / intervención que desaparecen en modo observador (`observerOnly`). */
+/** Controles de dirección directa e intervención que desaparecen en modo observador (`observerOnly`). */
 export const OBSERVER_HIDDEN_IDS = ['direct-toggle', 'person-controls', 'task-palette'] as const;
 
 interface ShellNode { hidden?: boolean | 'until-found'; textContent: string | null; classList?: { toggle(token: string, force?: boolean): unknown }; setAttribute?(name: string, value: string): void }
+/** Documento mínimo para aplicar el modo observador sin el DOM del navegador. */
 export interface ShellDocument { getElementById(id: string): ShellNode | null }
 
 /**
@@ -32,7 +37,7 @@ export function applyObserverOnly(doc: ShellDocument, on: boolean): void {
   const help = doc.getElementById('control-help'); if (help) help.textContent = OBSERVER_NOTE;
 }
 
-/** V34: texto, título y icono del botón de maximizar según el modo (el HUD los actualiza al cambiar). */
+/** Texto, título e icono del botón de maximizar según el modo (el HUD los actualiza al cambiar). */
 export function rotuloMaximizar(maximizada: boolean): { etiqueta: string; titulo: string; icono: string } {
   return maximizada
     ? { etiqueta: 'Restaurar', titulo: 'Restaurar (F)', icono: icon.minimize }
@@ -64,6 +69,7 @@ function controlesDePersona(observerOnly: boolean): string {
       </footer>`;
 }
 
+/** Devuelve el HTML del mundo. Con `observerOnly` no incluye «Dirigir» ni la paleta de tareas. */
 export function worldShell(opciones: WorldShellOptions = {}): string {
   const observerOnly = !!opciones.observerOnly;
   return `<main id="game" class="game-shell" aria-label="Mundo vivo de la carta">

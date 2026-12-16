@@ -1,3 +1,9 @@
+/**
+ * Reglas 10, etapa 1 (2026-09-22): los mundos NUEVOS nacen con el paquete de natalidad medido esa
+ * noche (cortejo 2, radio de cortejo 128, comunidad opcional, muestreo continuo, habituación 0,35);
+ * los mundos ANTERIORES conservan su conducta: toda clave que su instantánea no nombra se completa
+ * con `HISTORICAL_PARAMS`, nunca con `DEFAULT_PARAMS`. Evidencia y cifras: `docs/REGLAS.md` § «Reglas 10».
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -10,13 +16,6 @@ import { deploymentParams } from '../src/server/deployment-params.js';
 import { cloneWorld, createWorld, RULES_VERSION, stepWorld, TICKS_PER_DAY, type World } from '../src/world/index.js';
 import { digestoCanonico } from '../src/world/digesto.js';
 import { DEFAULT_PARAMS, HISTORICAL_PARAMS, RULES_10_ADOPTED, paramsOf, parseParams, setParams, type WorldParams } from '../src/world/params.js';
-
-/**
- * Reglas 10, etapa 1 (2026-09-22): los mundos NUEVOS nacen con el paquete de natalidad medido esa
- * noche (cortejo 2, radio de cortejo 128, comunidad opcional, muestreo continuo, habituación 0,35);
- * los mundos ANTERIORES conservan su conducta: toda clave que su instantánea no nombra se completa
- * con `HISTORICAL_PARAMS`, nunca con `DEFAULT_PARAMS`. Evidencia y cifras: `docs/REGLAS.md` § «Reglas 10».
- */
 
 const checksum = (body: string) => createHash('sha256').update(body).digest('hex');
 function laboratorio(t: { after(callback: () => void): void }): { path: string; store: Store } {

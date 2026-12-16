@@ -1,3 +1,7 @@
+/**
+ * Banco de red: el desglose del `state` suma el total, el techo de bytes se cumple y los
+ * campos acotados no crecen con la población fuera de cámara.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 // `.mjs` (no `.mts`): tsx resuelve el especificador ESM contra el fuente `.mts`,

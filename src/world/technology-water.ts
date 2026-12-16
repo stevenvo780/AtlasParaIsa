@@ -1,3 +1,7 @@
+/**
+ * Agua contenida en lotes: cuantos enteros, fugas con resto fraccionario, acarreo y un libro
+ * que cierra apertura + llenado + recibido = cierre + consumo + pérdida + enviado.
+ */
 import type { ContainedWater, MaterialBatch, TechnologyExecution, WaterExecution, WaterLedger, WaterStock } from '../shared/technology.js';
 import type { TechnologyActor, TechnologyHost } from './technology.js';
 import type { BodyState } from './body.js';
@@ -12,9 +16,13 @@ import { assertWaterContents, capacityOverflowReturns, containerAffordance, DEFA
   leakIntegerRemainder, WATER_QUANTA_PER_UNIT } from './material-affordances.js';
 import { marcarTesela } from './soa/barrera-percepcion.js';
 
+/** Energía corporal por unidad de trabajo al llenar o beber. */
 export const WATER_WORK_ENERGY = 0.00045;
+/** Fatiga corporal por unidad de trabajo de agua. */
 export const WATER_WORK_FATIGUE = 0.00032;
+/** Ticks máximos de una preparación de reserva; pasado el plazo, la fase se cierra. */
 export const WATER_PREPARATION_MAX_TICKS = 16;
+/** Horizonte, en ticks, con el que se estima la sed al decidir cuánta agua guardar. */
 export const WATER_RESERVE_HORIZON = 180;
 type WaterActor = TechnologyActor & BodyState;
 const integer = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
@@ -24,36 +32,37 @@ const keys = (value: unknown, required: string[], optional: string[] = []): valu
   !!value && typeof value === 'object' && !Array.isArray(value) && required.every(k => Object.hasOwn(value, k))
   && Object.keys(value).every(k => required.includes(k) || optional.includes(k));
 function safe(n: number): number { if (!integer(n)) fail(); return n; }
-/** `host.people.includes(x)` on the decision path (T141 inventory: `technology-water.ts:224,283,298`):
- * same cache as `technology.ts`, independent here to keep this file's scope self-contained. Keyed by
- * the array itself and invalidated by length, like `tile-index.ts` and `rejilla.ts`: `host.people`
- * (`world.people`) only ever gets reassigned to a new array (a death, `filter` in `lineage.ts`) or
- * grown with `push` (a birth, T141), both of which change the reference or the length, so a stale
- * entry can never be read. The `Set` holds the SAME references as the array, so `.has(x)` is exactly
- * `.includes(x)`: both use SameValueZero, which for objects is `===`. */
+/** Caché de `host.people.includes(x)`, propia de este archivo. La clave es el arreglo y se invalida
+ * por longitud: `world.people` solo se reasigna (muerte, `filter`) o crece con `push` (nacimiento).
+ * El `Set` guarda las mismas referencias, así que `.has(x)` es `.includes(x)` (SameValueZero, `===`). */
 const peopleMemberships = new WeakMap<readonly TechnologyActor[], { length: number; members: Set<TechnologyActor> }>();
 function isHostMember(people: readonly TechnologyActor[], actor: TechnologyActor): boolean {
   let cached = peopleMemberships.get(people);
   if (!cached || cached.length !== people.length) { cached = { length: people.length, members: new Set(people) }; peopleMemberships.set(people, cached); }
   return cached.members.has(actor);
 }
+/** Libro de agua en cero: nada llenado, bebido ni perdido, y ningún trabajo pagado. */
 export function emptyWaterLedger(): WaterLedger {
   return { version: 1, policyVersion: 1, filled: 0, consumed: 0, environmentalLoss: 0, work: 0, energy: 0 };
 }
+/** Cuantos de agua por lote que los contiene, ordenados por id. */
 export function containedWaterStock(actor: TechnologyActor): WaterStock[] {
   return actor.technology.items.filter(i => (i.contents?.water ?? 0) > 0).map(i => ({ itemId: i.id, quanta: i.contents!.water }))
     .sort((a, b) => a.itemId.localeCompare(b.itemId));
 }
+/** Suma de los cuantos contenidos. */
 export function containedWaterQuanta(actor: TechnologyActor): number { return sum(containedWaterStock(actor)); }
 /** Raw inventories and residue also occupy the same mass scale; contents add payload. */
 export function carriedTechnologyMass(actor: TechnologyActor): number {
   return actor.technology.items.reduce((n, item) => n + item.mass + (item.contents?.water ?? 0), 0)
     + Object.values(actor.technology.residue).reduce((n, mass) => n + mass, 0) + (actor.materials.wood + actor.materials.stone) * 1000;
 }
+/** Cuantos que aún caben en el presupuesto de masa acarreada. */
 export function freeWaterCarryQuanta(host: TechnologyHost, actor: TechnologyActor): number {
   const b = host.technology.budgets;
   return Math.max(0, Math.floor(b.maxItems * b.maxInputs * b.maxMassPerInput - carriedTechnologyMass(actor)));
 }
+/** Contenido válido: versión, cuantos, resto de fuga y un tick que no se adelanta al mundo. */
 export function assertContainedWater(value: unknown, tick: number): asserts value is ContainedWater {
   if (!keys(value, ['version', 'water', 'leakRemainder', 'lastTick']) || value.version !== 1 || !integer(value.lastTick) || value.lastTick > tick) fail();
   assertWaterContents(value);
@@ -68,6 +77,7 @@ function stock(value: unknown): value is WaterStock[] {
   }
   return integer(sum(value));
 }
+/** El sobre conserva cuantos y casa con la acción: llenar, beber, fuga, verter, traslado o acarreo. */
 export function assertWaterExecution(event: Pick<TechnologyExecution, 'kind' | 'water' | 'work' | 'energy' | 'benefit'>): void {
   const w = event.water;
   if (w === undefined) { if (event.kind === 'water') fail(); return; }
@@ -107,6 +117,7 @@ export function assertWaterExecution(event: Pick<TechnologyExecution, 'kind' | '
   if (w.action === 'spill' && (event.kind === 'water' ? (!w.lost || event.work || event.energy || event.benefit)
     : !['use', 'research', 'craft', 'recycle', 'estate'].includes(event.kind))) fail();
 }
+/** Existencias, preparación y libro cierran con los recibos observados desde el checkpoint. */
 export function assertTechnologyWater(host: TechnologyHost): void {
   const ledger = host.technology.water;
   let current = 0;
@@ -172,6 +183,7 @@ export function assertTechnologyWater(host: TechnologyHost): void {
   if (totals.filled !== ledger.filled || totals.consumed !== ledger.consumed || totals.environmentalLoss !== ledger.environmentalLoss
     || totals.work !== ledger.work || Math.abs(totals.energy - ledger.energy) > 1e-12) fail();
 }
+/** `filled` = agua actual + consumida + pérdida ambiental; trabajo y energía no negativos. */
 export function assertWaterLedger(ledger: WaterLedger, current: number): void {
   if (!keys(ledger, ['version', 'policyVersion', 'filled', 'consumed', 'environmentalLoss', 'work', 'energy']) || ledger.version !== 1 || ledger.policyVersion !== 1
     || ![ledger.filled, ledger.consumed, ledger.environmentalLoss, ledger.work].every(integer)

@@ -1,3 +1,6 @@
+/**
+ * V23: la fauna cruza la frontera entre dueños sin exceder el área de la celda de destino, y un alta o una retirada de chunk no deja el cuerpo en quien ya no lo tiene.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { escalon } from '../src/shared/interruptores.js';

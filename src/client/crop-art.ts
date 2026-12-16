@@ -1,5 +1,5 @@
 /**
- * V19 — ciclo de vida visual de los cultivos y labores agrícolas.
+ * Ciclo de vida visual de los cultivos y labores agrícolas.
  *
  * Presentación pura: todo sale de campos reales de la tesela (`cultivation`, `food`, `growth`/`vegetation`,
  * `moisture`) y de la persona (`action`, `working`, `workProgress`). Nada se inventa ni se simula aquí.
@@ -10,7 +10,9 @@
 import type { Tile } from '../shared/types.js';
 import { hash3 } from './terrain-field.js';
 
+/** 0 recién arada, 1 brotando, 2 creciendo, 3 lista para cosechar. */
 export type CropStage = 0 | 1 | 2 | 3;
+/** Campos reales de la tesela. Si falta `growth`, la etapa usa `vegetation`. */
 export type CropTile = Pick<Tile, 'cultivation' | 'food' | 'vegetation' | 'moisture'> & { growth?: number };
 
 /** Por debajo de esta labranza la tesela no se considera cultivada. */
@@ -94,10 +96,7 @@ export function paintCropField(g: CanvasRenderingContext2D, tile: CropTile & { x
   }
 }
 
-/* ------------------------------------------------------------------ */
-/* Labores en vivo                                                     */
-/* ------------------------------------------------------------------ */
-
+/** Labor en vivo sobre el terreno: labrar, cosechar o comer del cultivo. */
 export type CropWorkMode = 'till' | 'harvest' | 'eat';
 
 /**
@@ -111,6 +110,7 @@ export function cropWorkMode(action: string, working: boolean, moving: boolean, 
   return null;
 }
 
+/** Un fotograma de labor. Quien dibuja no guarda estado: solo recibe `t` y los datos. */
 export interface CropWorkDraw {
   mode: CropWorkMode;
   /** Pies de la persona en píxeles de arte. */

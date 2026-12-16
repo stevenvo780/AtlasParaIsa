@@ -1,6 +1,15 @@
+/**
+ * sprint/journal-caps-20260929. Reproduce, sin las 38 días reales, el fallo de
+ * `CUPO20-8103.log` (3 775 vecinos, `persistencia.cadaTicks=300`): el diario de tecnología (y,
+ * con el mismo patrón, el de crónica) moría con «journal is full» mucho antes de los 65 536
+ * pendientes que hoy admite. Ambas pruebas de bulto usan recibos/eventos sintéticos, sin
+ * físico ni recursos, para acumular volumen barato — el punto es el TOPE, no la jugabilidad
+ * (mismo espíritu que `scripts/lab/t100-escala-procesos.mts`, que fabrica su mundo grande
+ * directamente en vez de simularlo desde cero).
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorld, stepWorld, assertWorld, type World } from '../src/world/index.js';
+import { createWorld, stepWorld, assertWorld } from '../src/world/index.js';
 import { digestoCanonico } from '../src/world/digesto.js';
 import {
   recordChronicleEvent, chronicleJournalPendingCount, chronicleJournalNearCapacity,
@@ -14,15 +23,6 @@ import { appendTechnologyExecution } from '../src/world/technology-execution.js'
 import type { TechnologyState } from '../src/shared/technology.js';
 import { laboratorio } from './lib/store.js';
 
-/**
- * sprint/journal-caps-20260929. Reproduce, sin las 38 días reales, el fallo de
- * `CUPO20-8103.log` (3 775 vecinos, `persistencia.cadaTicks=300`): el diario de tecnología (y,
- * con el mismo patrón, el de crónica) moría con «journal is full» mucho antes de los 65 536
- * pendientes que hoy admite. Ambas pruebas de bulto usan recibos/eventos sintéticos, sin
- * físico ni recursos, para acumular volumen barato — el punto es el TOPE, no la jugabilidad
- * (mismo espíritu que `scripts/lab/t100-escala-procesos.mts`, que fabrica su mundo grande
- * directamente en vez de simularlo desde cero).
- */
 const OLD_TECHNOLOGY_CAP = 65_536;
 const OLD_CHRONICLE_CAP = 32_768;
 

@@ -1,3 +1,15 @@
+/**
+ * V18 (Lane 7): coste de proyección, estadísticas y organización en mundos masivos.
+ *
+ * `observeTechnologyOrganization`, `regionesSinAgua`, `vectorConducta`/`indiceDiversidad`,
+ * `giniRecursosPorRegion`, `distanciaMediaAgua` y `worldStatistics` se reescribieron sin
+ * alocaciones por tesela/habitante/evento. Cota de equivalencia (0 ULP):
+ *  - las funciones pequeñas se comparan bit a bit (`Object.is`) con una copia literal de la
+ *    implementación anterior, incluida en este fichero (`ref*`), sobre fixtures deterministas;
+ *  - la observación de organización tecnológica y `worldStatistics` se comparan con resúmenes
+ *    SHA-256 de dos corridas de lo mismo sobre los mismos fixtures (V23: sin resúmenes dorados con valor fijo), tanto en
+ *    casos válidos como en mundos corruptos (45 mutaciones × 3 escenas) que ejercen los 22 diagnósticos fail-closed.
+ */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -13,19 +25,6 @@ import { assertTechnologyCheckpoint, captureTechnologyCheckpoint } from '../src/
 import { defaultTechnologyState, initialTechnologyKnowledge, recordTechnologyBenefit, researchTechnology, settleTechnologyEstate, transferTechnologyItem, useTool,
   type TechnologyActor, type TechnologyHost, type TechnologyProgram } from '../src/world/technology.js';
 import { PROGRAMA_FILO as edge, proyectoInvestigacion } from './lib/escenas.js';
-
-/**
- * V18 (Lane 7): coste de proyección, estadísticas y organización en mundos masivos.
- *
- * `observeTechnologyOrganization`, `regionesSinAgua`, `vectorConducta`/`indiceDiversidad`,
- * `giniRecursosPorRegion`, `distanciaMediaAgua` y `worldStatistics` se reescribieron sin
- * alocaciones por tesela/habitante/evento. Cota de equivalencia (0 ULP):
- *  - las funciones pequeñas se comparan bit a bit (`Object.is`) con una copia literal de la
- *    implementación anterior, incluida en este fichero (`ref*`), sobre fixtures deterministas;
- *  - la observación de organización tecnológica y `worldStatistics` se comparan con resúmenes
- *    SHA-256 de dos corridas de lo mismo sobre los mismos fixtures (V23: sin resúmenes dorados con valor fijo), tanto en
- *    casos válidos como en mundos corruptos (45 mutaciones × 3 escenas) que ejercen los 22 diagnósticos fail-closed.
- */
 
 // ---------------------------------------------------------------------------------------------
 // Utilidades

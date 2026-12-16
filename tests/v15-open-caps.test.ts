@@ -1,3 +1,7 @@
+/**
+ * V15: topes del mundo abierto (`openWorldCaps`) frente al legado — estructuras, lugares,
+ * planos, fauna, recarga en caliente, proyección y arranque manual del servidor.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

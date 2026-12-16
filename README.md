@@ -5,7 +5,7 @@ aprenden, fabrican y se reproducen bajo leyes locales. El objetivo completo y su
 criterios de aceptación están en [GOAL.md](GOAL.md).
 
 **Estado:** lo publicado (commit, reglas, protocolo, SQLite y directorio del mundo) está en
-[docs/ESTADO.md](docs/ESTADO.md), la única fuente de ese estado. [PLAN](PLAN.md#estado-actual)
+[docs/ESTADO.md](docs/ESTADO.md), la única fuente de ese estado. [PLAN](PLAN.md#hoja-de-ruta-vigente-v30)
 identifica lo pendiente y [EVIDENCIA](docs/EVIDENCIA.md) registra las mediciones. No se declara autonomía sostenida ni cierre del proyecto. El servicio
 activo es `atlas-publico.service` en **la torre** (detalle en [docs/ESTADO.md](docs/ESTADO.md));
 los servicios anteriores (`atlas-servidor.service` en la torre hasta el 23-09, y `atlas-puente.service`
@@ -56,7 +56,7 @@ Auditoría integral de 12 revisores independientes + refutación adversarial: `R
 
 ## Estado 2026-09-19 (sprint)
 
-El mismo día de la revisión de arriba se corrigieron y calibraron las 4 leyes del motor que explicaban las cinco quejas: senescencia como riesgo Gompertz gradual (no un corte de edad), capacidad de carga logística por bioma con decaimiento de fertilidad, agua superficial concentrada en cuencas, y elección de pareja por afinidad con variación genética real en los fundadores, además de persistencia por cadencia validada en frontera. El resultado se desplegó en producción (`https://atlas.humanizar.tech`) a las **11:19**, commit **`835f3d5`**, con la política de mundo nuevo por versión publicada ya descrita más abajo. Los defaults calibrados son el fallback analítico de `research.md` (sin barrido T031 ejecutado por el límite de tiempo del sprint); están documentados con sus fórmulas en [REGLAS.md](docs/REGLAS.md#parámetros-del-mundo-srcworldparamsts-sprint-2026-09-19).
+El mismo día de la revisión de arriba se corrigieron y calibraron las 4 leyes del motor que explicaban las cinco quejas: senescencia como riesgo Gompertz gradual (no un corte de edad), capacidad de carga logística por bioma con decaimiento de fertilidad, agua superficial concentrada en cuencas, y elección de pareja por afinidad con variación genética real en los fundadores, además de persistencia por cadencia validada en frontera. El resultado se desplegó en producción (`https://atlas.humanizar.tech`) a las **11:19**, commit **`835f3d5`**, con la política de mundo nuevo por versión publicada ya descrita más abajo. Los defaults calibrados son el fallback analítico de `research.md` (ese fichero ya no está en este árbol; sin barrido T031 ejecutado por el límite de tiempo del sprint); están documentados con sus fórmulas en [REGLAS.md](docs/REGLAS.md#parámetros-del-mundo-srcworldparamsts-sprint-2026-09-19).
 
 | Indicador | Antes del sprint | Producción tras el sprint |
 |---|---|---|
@@ -192,15 +192,18 @@ En `bf6431b`, 256 recetas y generación tecnológica 32 detenían la búsqueda. 
 
 | Comando | Qué hace |
 |---|---|
-| `npm run dev` | Ejecuta el servidor TypeScript con `tsx`; sirve la interfaz ya compilada en `dist/client`. No incluye recarga automática del cliente. |
-| `npm run typecheck` | Comprueba los tipos de aplicación, pruebas y scripts. |
-| `npm test` | Ejecuta las pruebas Node de mundo y servidor. |
-| `npm run build` | Compila la interfaz con Vite y el servidor con TypeScript. |
-| `npm run check` | Ejecuta tipos, pruebas Node y compilación, en ese orden. |
-| `npm run test:e2e` | Ejecuta las pruebas de navegador disponibles con Playwright. Requiere sus navegadores instalados. |
-| `npm run test:smoke` | Comprueba el servidor compilado, contraseña, reinicio tras `SIGKILL` y revocación en un mundo temporal. Requiere `npm run build`. |
-| `npm run test:soak` | Simula cinco días del modelo con guardado SQLite por paso, reinicio y copia; escribe `artifacts/soak.json`. |
-| `npm run techo -- --seed 51926 --escala habitantes --hilos 1 --hasta 2000 --salida <dir>` | Mide la curva de techo (`p50`, `p95`, `tickHz`, RSS) en escala de `habitantes` o `teselas` sobre un `Store` SQLite temporal (`scripts/curva-techo.mts`). |
+| `npm run dev` | `tsx src/server/main.ts`. Sirve la interfaz ya compilada en `dist/client`. No incluye recarga automática del cliente. |
+| `npm run typecheck` | `tsc --noEmit` con `tsconfig.json` (`src`, `tests`, `scripts` y `*.config.ts`). |
+| `npm run typecheck:strict` | `tsc -p tsconfig.strict.json --noEmit`. `tsconfig.json` ya activa todas las banderas estrictas; este comando ejecuta `tsconfig.strict.json` como perfil dedicado, con el mismo alcance (`src`, `tests`, `scripts` y `*.config.ts`). |
+| `npm run lint` | `node --import tsx scripts/lint-estricto.mts`. Recorre `src/`, `scripts/` y `tests/` (omite `node_modules` y `dist`). Sale 1 si hay errores: CRLF, `debugger`, `@ts-ignore` / `@ts-nocheck` / `@ts-expect-error` sin justificación, `console.log` / `debug` / `info` en `src/world`, y en `tests/` o `scripts/` los códigos `TS6133`, `TS6192`, `TS6196`, `TS7030`, `TS4114` y `TS7029` que reporta `tsc --noEmit` con `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`, `noFallthroughCasesInSwitch` y `noImplicitOverride`. En `src/` esos códigos quedan en aviso, igual que espacios finales, `catch` vacío sin comentario explicativo, `console.warn` / `error` en `src/world` y `@ts-ignore` / `@ts-nocheck` con texto. La cobertura de cabeceras `/**` es informativa y no cambia el código de salida. |
+| `npm run lint:strict` | El mismo `scripts/lint-estricto.mts` con `--estricto`. Los avisos pasan a error y el comando sale 1 si queda alguno. |
+| `npm test` | `tsx --test --test-timeout=600000 tests/*.test.ts`. |
+| `npm run build` | `vite build && tsc -p tsconfig.server.json`. |
+| `npm run check` | `npm run typecheck && npm test && npm run build`, en ese orden. No lanza `lint`, `lint:strict` ni `typecheck:strict`. |
+| `npm run test:e2e` | `playwright test`. Requiere sus navegadores instalados. |
+| `npm run test:smoke` | `tsx scripts/smoke.ts`. Comprueba el servidor compilado, contraseña, reinicio tras `SIGKILL` y revocación en un mundo temporal. Requiere `npm run build`. |
+| `npm run test:soak` | `tsx scripts/soak.ts`. Simula cinco días del modelo con guardado SQLite por paso, reinicio y copia; escribe `artifacts/soak.json`. |
+| `node --import tsx scripts/perf/banco-motor-v23.mts` | `package.json` no define `techo` y `scripts/curva-techo.mts` no está en el árbol. `scripts/lib/curva-techo-fixture.ts` no tiene CLI. Este banco mide p50/p95 del tick con `stepWorld` (`--personas`, `--hilos`, `--gpu`, `--salida`; la cabecera del fichero lista el resto). El banco de escenas es `node --import tsx scripts/perf/banco-motor-v24.mts ESCENAS.json DIRECTORIO_NUEVO`. |
 | `npm run banco:red -- --clientes 12 --escalas 40,1000,10000 --pasos 5` | Mide el tamaño por campo del `state` WebSocket, egress total, descartes y sockets con hasta 12 clientes simultáneos (`scripts/banco-red.mts`). |
 | `COMPUTE_NVRTC=/opt/cuda/lib64/libnvrtc.so npx tsx scripts/banco-escala-extrema-gpu.mts` | Banco del tick ecológico íntegro en SoA hasta 32 M celdas: CPU (1/8/28 hilos) frente a GPU `[0]` y `[0,1]` con residencia VRAM y control `Object.is`. |
 | `npx tsx scripts/check-links.ts` | Comprueba que todos los enlaces relativos en los `.md` versionados apunten a rutas versionadas existentes. |
@@ -232,7 +235,7 @@ Los controles del auditor están incluidos en `npm test`. Los controles de proce
 
 ## Laboratorio
 
-El laboratorio de réplicas masivas (T016–T018 de `specs/001-mundo-solido-masivo/tasks.md`, retirada; en Git) ejecuta simulaciones deterministas fuera del servidor, sin navegador ni WebSocket, para medir las leyes del mundo con cifras (constitución II: evidencia). Tres comandos npm:
+El laboratorio de réplicas masivas (T016–T018 de `specs/001-mundo-solido-masivo/tasks.md`, campaña retirada del árbol; el puntero vigente es [specs/002-mundo-ilimitado/RETIRADA.md](specs/002-mundo-ilimitado/RETIRADA.md)) ejecuta simulaciones deterministas fuera del servidor, sin navegador ni WebSocket, para medir las leyes del mundo con cifras (constitución II: evidencia). Tres comandos npm:
 
 ```sh
 # Una réplica individual determinista
@@ -249,11 +252,11 @@ npm run lab:resumen -- --entrada artifacts/lab/mi-corrida --control artifacts/la
 
 `npm run lab` corre `scripts/lab/barrido.ts`: encola réplicas como procesos hijos con concurrencia acotada (por defecto `availableParallelism()-2`), mata el grupo de procesos completo y marca "abortada" la réplica que supere `--timeout` (600 s por defecto), y al terminar invoca automáticamente `scripts/lab/resumen.ts` sobre la salida.
 
-`npm run lab:resumen` agrega un directorio de barrido en `resumen.json` y `resumen.md`, con semáforo 🟢🟡🔴 solo para las 4 métricas con umbral explícito en `spec.md` (SC-002 supervivencia de fundadores, SC-003 diversidad ≥0,6, SC-004 Gini ≥0,35, SC-005 cero muertes de causa desconocida); el resto se reporta comparado contra el grupo de control (`params: {}`) sin semáforo.
+`npm run lab:resumen` (`tsx scripts/lab/resumen.ts`) agrega un directorio de barrido en `resumen.json` y `resumen.md`. El semáforo 🟢🟡🔴 de `scripts/lab/resumen.ts` usa SC-002 (supervivencia de fundadores al día 10 ≥ 70 %), SC-003 (diversidad al día 5 ≥ 0,60), SC-004 (Gini ≥ 0,35 y regiones sin agua ≥ 30 %) y SC-005 (cero muertes de causa desconocida). Verde es cumplir el umbral; amarillo, quedar entre la mitad y el umbral; rojo, quedar por debajo. El grupo también queda en rojo si hay colapso temprano, rotura de determinismo o faltan datos para esas métricas. El `spec.md` de `specs/001-mundo-solido-masivo/` salió del árbol con esa campaña. El resto se reporta comparado contra el grupo de control (`params: {}`) sin semáforo propio.
 
 **Aviso operativo: pinnear un worktree para líneas base.** El laboratorio importa el código de simulación por ruta absoluta al árbol de trabajo compartido, sin aislar una copia. Si el árbol principal sigue recibiendo commits en vivo (p. ej. otro workflow de desarrollo en paralelo), una réplica larga puede arrancar con una versión del código y terminar corriendo sobre otra sin que se note (ver el aviso de integridad en `docs/evidencia-2026-09-19/linea-base-reglas-viejas-16x25.md`). Para una línea base o comparación que deba ser estable, fija un worktree de git en el commit exacto que se quiere medir (`git worktree add`) y apunta la réplica a ese worktree en vez de al árbol principal mientras haya desarrollo activo.
 
-Con `persistencia.cadaTicks=1` (el default de `params.ts`), guardar cada tick cuesta caro (~32 ms/tick, un día completo ≈78 s); para barridos grandes conviene pasar `--params "persistencia.cadaTicks=200"` (en producción el servidor usa `100`) para acelerar sin dejar de ejercitar el guardado periódico con `Store`. Detalle completo en `scripts/lab/README.md`.
+Con `persistencia.cadaTicks=1` (el default de `src/world/params.ts`), guardar cada tick cuesta caro (~32 ms/tick, un día completo ≈78 s); para barridos grandes conviene pasar `--params "persistencia.cadaTicks=200"` para acelerar sin dejar de ejercitar el guardado periódico con `Store`. El fallback de código `PRODUCTION_PARAMS` (`src/server/deployment-params.ts`) es `persistencia.cadaTicks=100,persistencia.ventanaEventosTicks=24000`. La unidad de la torre `scripts/systemd/torre/publico.sh` exporta `persistencia.cadaTicks=200` y `persistencia.ventanaEventosTicks=2400`. Detalle del laboratorio en `scripts/lab/README.md`.
 
 ## Mapa del proyecto
 
@@ -261,6 +264,7 @@ Con `persistencia.cadaTicks=1` (el default de `params.ts`), guardar cada tick cu
 - `src/server/`: HTTP/WebSocket, sesión privada, transacciones y continuidad.
 - `src/client/`: paisaje con cachés y WebGL2/Canvas 2D, carta, fichas, estadísticas, crónica y controles accesibles en DOM.
 - `src/shared/`: contrato de datos visible; el navegador no recibe el estado interno completo.
-- `tests/` y `scripts/`: comprobaciones y operaciones locales.
+- `tests/` y `scripts/`: comprobaciones y operaciones locales. Cómo lanzarlas: [tests/README.md](tests/README.md).
+- `native/atlas-gpu/`: addon N-API y kernels CUDA. Diseño y contrato de error: [native/atlas-gpu/README.md](native/atlas-gpu/README.md).
 
-El [plan](PLAN.md), la [experiencia](docs/EXPERIENCIA.md), la [construcción](docs/CONSTRUCCION.md) y las [reglas implementadas](docs/REGLAS.md) explican el alcance y sus límites. La simulación no depende de un LLM en ejecución.
+El [mapa del código](docs/MAPA-CODIGO.md) recorre los módulos de esas capas y el [catálogo de scripts](scripts/README.md) lista las operaciones de `scripts/`. La [arquitectura del motor](docs/ARQUITECTURA.md) describe el proceso, los dueños y la materia; el [borrador de diseño V37](docs/DISENO-V37-BORRADOR.md) propone los frentes siguientes sin cambiar reglas ni código. El [plan](PLAN.md), la [experiencia](docs/EXPERIENCIA.md), la [construcción](docs/CONSTRUCCION.md) y las [reglas implementadas](docs/REGLAS.md) explican el alcance y sus límites. La simulación no depende de un LLM en ejecución.

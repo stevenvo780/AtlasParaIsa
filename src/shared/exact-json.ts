@@ -1,9 +1,11 @@
-// JSON's number grammar includes -0 and JSON.parse preserves its IEEE sign bit.
-// The native stringifier alone emits +0. Keep the same JSON shape and ordinary
-// bytes, replacing only that scalar with its exact JSON token.
-// rawJSON ships in the minimum Node engine (22.22). Resolve it lazily: importing
-// world modules for client constants must not require a browser JSON extension.
+/**
+ * Serialización JSON que conserva el bit de signo de `-0`.
+ * La gramática incluye `-0` y `JSON.parse` preserva el signo IEEE; `JSON.stringify` nativo emite `+0`.
+ * Misma forma JSON y mismos bytes, salvo ese escalar. `JSON.rawJSON` se resuelve en perezoso
+ * (Node ≥ 22.22): el cliente importa este módulo y no puede exigir una extensión del JSON del navegador.
+ */
 let negativeZero: unknown;
+/** Sustituye `-0` por el token JSON exacto (`JSON.rawJSON('-0')`); cualquier otro valor pasa igual. */
 export function exactJsonNumber(value: unknown): unknown {
   if (typeof value !== 'number' || !Object.is(value, -0)) return value;
   if (negativeZero === undefined) {
@@ -118,6 +120,10 @@ function legacyNeedsExactReplacer(value: unknown): boolean {
   }
   return false;
 }
+/**
+ * `JSON.stringify` que emite `-0` cuando el valor lo trae.
+ * Con `nativo`, o si el sondeo no ve `-0` ni formas opacas, usa el stringify ordinario (mismos bytes).
+ */
 export function stringifyExact(value: unknown, nativo = false): string {
   if (nativo || !needsExactReplacer(value) || !legacyNeedsExactReplacer(value)) return JSON.stringify(value);
   return JSON.stringify(value, exactReplacer);

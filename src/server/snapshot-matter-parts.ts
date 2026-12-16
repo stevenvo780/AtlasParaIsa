@@ -1,3 +1,7 @@
+/**
+ * Partes de materia: manifiesto VMPT (crudo o Zstd) sobre el VMAT, con SHA-256
+ * por tramo y CRC32 del cuerpo. La caché de tramos no omite ninguna comprobación.
+ */
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
@@ -6,6 +10,7 @@ import { codificarCheckpointEnTramos, decodificarCheckpoint, decodificarCheckpoi
 import type { MateriaCheckpoint, Sustancia } from '../world/materia/tipos.js';
 import { SnapshotPhysicalError } from './snapshot.js';
 
+/** Tope de una parte de materia, cruda o almacenada, y de la ventana Zstd al descomprimir. */
 export const MAX_SNAPSHOT_MATTER_PART_BYTES = 4 * 1024 * 1024;
 const VMAT = 0x54414d56, VMPT = 0x54504d56; // little endian
 const VERSION_VMAT = 1;
@@ -24,6 +29,7 @@ const checksum = (body: Uint8Array): string => createHash('sha256').update(body)
 interface Referencia { readonly digest: string; readonly bytes: number; readonly comprimida: boolean; }
 interface Manifiesto { readonly digest: string; readonly longitud: number; readonly partes: readonly Referencia[]; }
 const marcaPreparado = Symbol('partes de materia preparadas');
+/** Vale opaco de `prepare`: SHA-256 del VMAT, longitud cruda y bytes de manifiesto más partes. */
 export interface PreparedMatterParts {
   readonly [marcaPreparado]: true;
   readonly digest: string;
@@ -44,8 +50,10 @@ const RETENCION_TRAMOS_MAX_BYTES = 64 * 1024 * 1024;
 let tramosPrevios = new Map<string, PartePreparada>();
 const tramoStats = { hits: 0, misses: 0 };
 
+/** El cuerpo no es un error semántico: bytes o manifiesto ilegibles son error físico. */
 function error(message: string): never { throw new SnapshotPhysicalError(message); }
 
+/** VMAT antiguo (`null`) o manifiesto VMPT. Rechaza versión, longitud o partes que no cierran. */
 function leerManifiesto(body: Uint8Array): Manifiesto | null {
   const vista = new DataView(body.buffer, body.byteOffset, body.byteLength);
   if (body.length >= 4 && vista.getUint32(0, true) === VMAT) return null;
@@ -73,6 +81,7 @@ function leerManifiesto(body: Uint8Array): Manifiesto | null {
   return { digest, longitud, partes };
 }
 
+/** Serializa el manifiesto VMPT v1 (crudo) o v2 (el bit alto de la longitud marca Zstd). */
 function codificarManifiesto({ digest, longitud, partes }: Manifiesto): Uint8Array {
   const body = new Uint8Array(HEADER_BYTES + ENTRY_BYTES * partes.length);
   const vista = new DataView(body.buffer);
@@ -89,6 +98,7 @@ function codificarManifiesto({ digest, longitud, partes }: Manifiesto): Uint8Arr
   return body;
 }
 
+/** Instalar, escribir, leer y recoger comparten la transacción SQLite del llamador. */
 function exigirTransaccion(db: DatabaseSync): void {
   if (!db.isTransaction) throw new Error('Las partes de materia requieren una transacción SQLite.');
 }
@@ -98,10 +108,12 @@ function exigirTransaccion(db: DatabaseSync): void {
 export class SnapshotMatterParts {
   constructor(private readonly db: DatabaseSync) {}
 
+  /** Hay tabla `snapshot_matter_parts` en `main`. */
   static installed(db: DatabaseSync): boolean {
     return !!db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='snapshot_matter_parts'").get();
   }
 
+  /** Crea la tabla STRICT (digesto TEXT, BLOB acotado) dentro de la transacción del llamador. */
   static install(db: DatabaseSync): void {
     exigirTransaccion(db);
     db.exec(`CREATE TABLE IF NOT EXISTS main.snapshot_matter_parts (
@@ -171,6 +183,7 @@ export class SnapshotMatterParts {
     return preparado;
   }
 
+  /** Inserta las partes y devuelve el manifiesto. Un digesto ya retenido debe coincidir con su SHA-256. */
   write(preparado: PreparedMatterParts): Uint8Array {
     exigirTransaccion(this.db);
     const partes = preparados.get(preparado);
@@ -185,6 +198,7 @@ export class SnapshotMatterParts {
     return codificarManifiesto({ ...preparado, partes });
   }
 
+  /** Digestos de un manifiesto. Un VMAT antiguo, o `null`, no referencia partes. */
   static references(body: Uint8Array | null): string[] {
     const manifiesto = body === null ? null : leerManifiesto(body);
     return manifiesto?.partes.map(parte => parte.digest) ?? [];
@@ -219,6 +233,7 @@ export class SnapshotMatterParts {
     return manifiesto ? this.verificarManifiesto(manifiesto) : checksum(body);
   }
 
+  /** Lee cada parte, comprueba longitud y SHA-256, descomprime Zstd y sella el VMAT crudo. */
   private *partesVerificadas(manifiesto: Manifiesto): IterableIterator<Uint8Array> {
     if (!SnapshotMatterParts.installed(this.db))
       return error('Falta la tabla de partes de materia.');
@@ -250,6 +265,7 @@ export class SnapshotMatterParts {
     if (sha.digest('hex') !== manifiesto.digest) return error('Las partes no coinciden con el SHA-256 del VMAT.');
   }
 
+  /** Recorre las partes y exige cabecera VMAT v1 y CRC32, sin devolver la carga útil. */
   private verificarManifiesto(manifiesto: Manifiesto): string {
     const cabecera = new Uint8Array(8);
     const sello = new Uint8Array(CRC_BYTES);

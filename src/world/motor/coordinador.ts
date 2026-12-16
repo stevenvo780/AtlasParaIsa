@@ -332,6 +332,7 @@ class MotorUnico implements Motor {
 
   muestraPerfilPaso(): PerfilPasoMotor | undefined {
     if (this.#perfilPaso?.tick === this.#mundo.tick) return this.#perfilPaso;
+    return undefined;
   }
 
   reparto(): RepartoVisible | undefined {
@@ -1374,6 +1375,7 @@ class MotorDuenos implements Motor {
   muestraPerfilPaso(): PerfilPasoMotor | undefined {
     const perfil = this.#perfilPaso;
     if (this.#piscina && !this.#fatal && perfil?.tick === this.#d.frente.tick && perfil.epoca === this.#epoca) return perfil;
+    return undefined;
   }
 
   muestraCarga(): MuestraCargaMotor | undefined {

@@ -1,3 +1,4 @@
+/** Archivo tecnológico: esquema, origen, definiciones, estadísticas y recibos quedan inmutables y con digesto; la lectura a fecha no muta ni decodifica el futuro. */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';

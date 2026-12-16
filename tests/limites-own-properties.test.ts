@@ -1,3 +1,7 @@
+/**
+ * Límites del mundo: solo valen propiedades propias enumerables; una clave, un símbolo
+ * o un modo oculto se rechaza antes de asociar o de confirmar.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createWorld } from '../src/world/index.js';

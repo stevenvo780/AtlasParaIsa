@@ -1,3 +1,7 @@
+/**
+ * V19 fase 2 (B/T): la construcción modular y las obras por propiedades conservan masa,
+ * trabajo pagado y la trayectoria local mientras los interruptores siguen apagados.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { BlueprintView, StructureComponent, StructureView } from '../src/shared/life.js';
@@ -12,7 +16,7 @@ import { blueprintAffordances, blueprintCost, blueprintSignature, completeConstr
   storedMaterialsNear, takeWater } from '../src/world/inventions.js';
 import { assertBlueprint, assertChunkLife, assertStructures } from '../src/world/validation.js';
 import { cooperate } from '../src/world/society.js';
-import { assertTechnology, consumeConstructionTools, installTechnologyItem, materialCapacities, projectTechnology,
+import { assertTechnology, installTechnologyItem, materialCapacities, projectTechnology,
   researchTechnology, settleTechnologyEstate, technologyWorkCost } from '../src/world/technology.js';
 
 function scene(modular = false, properties = false, seed = 51926) {

@@ -1,3 +1,7 @@
+/**
+ * Tamaño del `state` en el cable: resúmenes de receta sin programas, dieta por cámara, biografía
+ * a petición, y cotas de `RuntimeStats` y `regionesVivas` que no crecen con la población.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, projectWorld, personDetail, VIEW_EVENTS, VIEW_MEMORIES, TICKS_PER_DAY, type World } from '../src/world/index.js';

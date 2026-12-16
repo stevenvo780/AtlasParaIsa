@@ -1,3 +1,4 @@
+/** Censo de fauna archivada (V35 P6): el total se conserva al archivar, guardar y despertar, y el escritor WAL lo avanza sin releer los chunks del tick frontera. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';

@@ -1,21 +1,24 @@
+/**
+ * Diario de la crónica: contrapresión sobre lo no confirmado, nunca un truncado silencioso.
+ * El sello durable es un digesto SHA-256 del prefijo confirmado, en el orden de emisión.
+ */
 import { createHash } from 'node:crypto';
 import type { ChronicleEvent } from '../shared/types.js';
 import { MAX_COORDINATE } from './terrain.js';
 import { POPULATION_HARD_LIMIT } from '../shared/life.js';
 
 /**
- * Backpressure on uncommitted observations, never a silent history truncation.
- *
- * Raised 2026-09-29 (sprint/journal-caps-20260929), same incident and reasoning as
- * `MAX_PENDING_TECHNOLOGY_EXECUTIONS` in `technology-journal.ts` (read that comment first): a
- * fixed 32 768 is the same class of arbitrary ceiling that killed a replica's technology journal.
- * `chronicleJournalNearCapacity` below is the actual fix — the host commits early — this constant
- * is only the last-resort backstop. Tied to `POPULATION_HARD_LIMIT` like `MAX_CHRONICLE_ACTORS`
- * just below, at half its value to keep this journal's old 2:1 ratio against the technology one.
+ * Contrapresión sobre observaciones sin confirmar: nunca un truncado silencioso del historial.
+ * `chronicleJournalNearCapacity` es el arreglo de verdad (el anfitrión confirma antes); esta constante
+ * es solo el tope de último recurso. Va ligada a `POPULATION_HARD_LIMIT`, como `MAX_CHRONICLE_ACTORS`,
+ * a la mitad, y así conserva la razón 2:1 de este diario frente al de tecnología.
  */
 export const MAX_PENDING_CHRONICLE_EVENTS = POPULATION_HARD_LIMIT / 2;
+/** A partir de aquí (tres cuartos del tope) el anfitrión debe confirmar ya, sin esperar su cadencia. */
 export const CHRONICLE_JOURNAL_COMMIT_THRESHOLD = Math.floor(MAX_PENDING_CHRONICLE_EVENTS * 0.75);
+/** Digesto de 64 ceros: aún no hay ningún evento confirmado. */
 export const EMPTY_CHRONICLE_DIGEST = '0'.repeat(64);
+/** Cobertura del diario: sello del prefijo confirmado y eventos que todavía no son duraderos. */
 export interface ChronicleJournal {
   version: 1;
   startsAfter: number;
@@ -23,18 +26,22 @@ export interface ChronicleJournal {
   committedDigest: string;
   pending: ChronicleEvent[];
 }
+/** Anfitrión del diario: tick, contador, eventos visibles y el diario si ya está abierto. */
 export interface ChronicleHost {
   tick: number; eventCounter: number; events: ChronicleEvent[]; chronicleJournal?: ChronicleJournal;
 }
 const integer = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
-/** Un evento puede listar a todos los habitantes vivos (p.ej. `community`): espeja el tope anticorrupción de `assertWorld` (ruling R17); antes 128, y 32 antes de T041. Ya no limita el mundo. */
+/** Un evento puede listar a todos los habitantes vivos (p. ej. `community`): espeja el tope anticorrupción de `assertWorld` (ruling R17). Ya no limita el mundo. */
 const MAX_CHRONICLE_ACTORS = POPULATION_HARD_LIMIT;
 
+/** Serie positiva de un id `eN`, o `null` si la identidad no es serial. */
 export function chronicleSerial(id: string): number | null {
   if (typeof id !== 'string' || !/^e[1-9]\d*$/.test(id)) return null;
   const serial = Number(id.slice(1)); return integer(serial) ? serial : null;
 }
+/** Aborta: un diario inválido exige recuperación explícita, no un arreglo en silencio. */
 export function chronicleFailure(reason: string): never { throw new Error(`Chronicle journal ${reason}. Explicit recovery required.`); }
+/** Rechaza un evento mal formado o cuyo lugar de muerte no coincide con el suyo. */
 export function assertChronicleEvent(value: unknown, tick: number): asserts value is ChronicleEvent {
   if (!value || typeof value !== 'object' || Array.isArray(value)) chronicleFailure('invalid event');
   const event = value as ChronicleEvent;
@@ -54,6 +61,7 @@ export function assertChronicleEvent(value: unknown, tick: number): asserts valu
     || !text(event.text) || !text(event.cause) || !['simulation','sample','approved'].includes(event.source)
     || (event.x !== undefined && !coordinate(event.x)) || (event.y !== undefined && !coordinate(event.y)) || !deathOk) chronicleFailure('invalid event');
 }
+/** Cobertura, secuencia pendiente y acuerdo entre eventos visibles y la cola. */
 export function assertChronicleJournal(world: ChronicleHost): void {
   const journal = world.chronicleJournal;
   if (journal === undefined) return;
@@ -93,6 +101,7 @@ export function enableChronicleJournal(world: ChronicleHost): void {
   assertChronicleJournal(world);
 }
 
+/** Eventos aún no confirmados; cero si el diario no está abierto. */
 export function chronicleJournalPendingCount(world: ChronicleHost): number {
   return world.chronicleJournal?.pending.length ?? 0;
 }
@@ -115,6 +124,7 @@ export function recordChronicleEvent(world: ChronicleHost, input: Omit<Chronicle
   journal.pending.push(event); world.eventCounter++;
   return event;
 }
+/** Instantánea de confirmación: la cola queda vacía y el digesto es el que trae el anfitrión. */
 export function chronicleForCommit(world: ChronicleHost, digest: string): ChronicleJournal {
   assertChronicleJournal(world);
   return { version: 1, startsAfter: world.chronicleJournal!.startsAfter,

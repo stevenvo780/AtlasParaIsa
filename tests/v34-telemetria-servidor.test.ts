@@ -1,3 +1,6 @@
+/**
+ * V34: la pasarela publica telemetría viva (dueños, cinta, percepción) y /health ata paso, hora y coste del mismo guardado.
+ */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

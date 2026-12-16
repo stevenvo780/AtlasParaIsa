@@ -1,3 +1,4 @@
+/** Susurros: `stepWhispersCon` equivale a `stepWhispers`, el radio es donde la voz cae a `CAIDA_AUDIBLE` y un regional solo oye a quien está cerca. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ALCANCE_VOZ, CAIDA_AUDIBLE, RADIO_AUDIBLE, audibilidad, enqueueWhisper, oyentesDeArreglo, stepWhispers, stepWhispersCon,

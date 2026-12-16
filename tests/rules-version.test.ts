@@ -1,3 +1,4 @@
+/** Lectura de reglas viejas: V6–V11 sube de etiqueta sin reescribir historia ni params, y un estado físico corrupto no pasa. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertWorld, cloneWorld, createWorld, migrateWorld, RULES_VERSION, stepWorld } from '../src/world/index.js';

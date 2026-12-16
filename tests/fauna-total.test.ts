@@ -1,3 +1,7 @@
+/**
+ * Censo `faunaTotal`: la fauna retirada sobrevive al archivado y deja de
+ * contarse cuando ese chunk vuelve a estar activo.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld } from '../src/world/index.js';

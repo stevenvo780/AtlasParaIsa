@@ -1,3 +1,4 @@
+/** Agua transportada en la ficha: vacío, parcial, lleno e ilegible no se adivinan, y refrescar el contenido no mueve foco, scroll ni cámara. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';

@@ -1,3 +1,4 @@
+/** Sed sin reserva visible: la búsqueda local se paga, el agua fuera de percepción no dirige el primer paso y la comida o el agotamiento urgente siguen pudiendo ganar. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, cloneWorld, stepWorld } from '../src/world/index.js';

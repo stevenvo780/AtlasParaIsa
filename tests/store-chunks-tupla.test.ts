@@ -1,3 +1,4 @@
+/** Chunks dormidos en tupla: ida y vuelta de cada campo, lectura del JSON histórico y reanimación idéntica tras cargar el Store. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

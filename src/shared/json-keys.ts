@@ -1,4 +1,6 @@
-/** Detecta claves repetidas en JSON válido, también si una clave está escapada. */
+/**
+ * Recorre un JSON ya válido y rechaza objetos con claves repetidas, también si la clave va escapada.
+ */
 export function clavesJsonUnicas(body: string): boolean {
   const stack: (Set<string> | null)[] = [];
   const pool: Set<string>[] = [];

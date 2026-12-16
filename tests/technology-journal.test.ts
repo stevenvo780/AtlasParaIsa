@@ -1,3 +1,4 @@
+/** Diario de recibos: lo que sale del anillo reciente se conserva hasta el acuse, y un prefijo declarado no descarta lo que la instantánea todavía retiene. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertTechnology, defaultTechnologyState, initialTechnologyKnowledge, recordTechnologyBenefit,

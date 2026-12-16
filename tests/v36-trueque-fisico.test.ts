@@ -1,3 +1,7 @@
+/**
+ * V36: el trueque físico, en el mismo dueño y entre dueños, cambia alimento, madera, piedra y útiles
+ * con conservación exacta, alcance 2,5, anti-ping-pong y rechazo si la carga no cabe.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { escalon } from '../src/shared/interruptores.js';
@@ -19,7 +23,7 @@ import { ctxMateriaDe, type CtxLeyMateria } from '../src/world/motor/acceso.js';
 import { duenoSi } from '../src/world/motor/contexto.js';
 import { REF_NULA, TipoIntento, slotDe, unSoloDueno } from '../src/world/motor/contratos.js';
 import { crearMotor } from '../src/world/motor/coordinador.js';
-import { TICKS_PER_DAY, type Person, type World } from '../src/world/mundo/tipos.js';
+import { TICKS_PER_DAY, type Person } from '../src/world/mundo/tipos.js';
 import { parseParams, setParams } from '../src/world/params.js';
 import { cooperate, cooperationOpportunity } from '../src/world/society.js';
 import { addEvent } from '../src/world/mundo/crear.js';

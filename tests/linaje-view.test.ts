@@ -1,3 +1,4 @@
+/** Vista de linaje: difuntos con causa, días y progenitores, y generación, comunidad, edad y genealogía leídas del estado real. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, projectWorld } from '../src/world/index.js';

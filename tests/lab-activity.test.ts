@@ -1,3 +1,7 @@
+/**
+ * Métricas de actividad del laboratorio: cuentan el uso útil observado y excluyen
+ * invención, fabricación, agua e historia anterior a la ventana.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';

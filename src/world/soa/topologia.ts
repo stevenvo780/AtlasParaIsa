@@ -1,7 +1,13 @@
+/**
+ * Proxies del array y de cada tesela residente: el certificado de topología solo lo emite el anfitrión.
+ * Una mutación, un getter ajeno o un prototipo cambiado revocan el atajo y obligan al barrido seguro.
+ */
+
 import type { Tile } from '../../shared/types.js';
 
 /** Certificados emitidos por interceptores, nunca por identidad/longitud solas. */
 export interface ResidentTopologyToken { readonly array: object; readonly coordinates: object; }
+/** Avisa antes y después de una mutación lógica, salvo durante el mantenimiento del SoA. */
 export interface ResidentMutationObserver {
   before(): void;
   after(key: PropertyKey, descriptorChanged?: boolean): void;
@@ -11,7 +17,7 @@ interface ObservedTile {
   observer?: ResidentMutationObserver;
   maintenance: number;
   opaque: Set<PropertyKey>;
-  /** Escrituras lógicas observadas de ESTA tesela; monotónica y nunca drenada (v18). A diferencia de
+  /** Escrituras lógicas observadas de ESTA tesela; monotónica y nunca drenada. A diferencia de
    * `changedTiles`/`drainChangedTiles` —un canal con un solo consumidor que vacía al leer—, esta revisión
    * la pueden cotejar varios consumidores sin robarse eventos: cada uno recuerda la última que confirmó. */
   revision: number;
@@ -64,6 +70,7 @@ export class ResidentTopologyOwner {
   /** Proxies con escrituras lógicas desde el último drenaje; Set conserva identidad, orden y O(tocados). */
   private readonly changedTiles = new Set<Tile>();
 
+  /** Tesela nueva con backing privado. Escribir `x`, `y` o `terrain` revoca el certificado que depende de ellos. */
   tile(source: Tile): Tile {
     const target = { ...source }, state: ObservedTile = { owner: this, maintenance: 0, opaque: new Set(), revision: 0 };
     const owner = this;
@@ -139,6 +146,7 @@ export class ResidentTopologyOwner {
     return changed;
   }
 
+  /** Copia y envuelve `source`. Si ya es de este anfitrión y no tiene huecos, reusa el backing privado. */
   tiles(source: readonly Tile[]): Tile[] {
     // No llama métodos sustituibles de source: el backing no puede escapar por un slice ajeno.
     const len = source.length;
@@ -254,6 +262,7 @@ export class ResidentTopologyOwner {
   terrainToken(): object { return this.terrainRevision; }
 }
 
+/** Certificado del array si este anfitrión lo emitió y ninguna tesela es opaca o insegura. */
 export function residentTopologyToken(tiles: Tile[]): ResidentTopologyToken | undefined {
   const state = observedArrays.get(tiles);
   return state?.owner.token(state);
@@ -281,6 +290,7 @@ export function residentBackingArray(tiles: readonly Tile[]): readonly Tile[] {
 export function residentTileRevision(tile: Tile): number | undefined {
   return observedTiles.get(tile)?.revision;
 }
+/** Misma revisión de array y de coordenadas: el atajo SoA puede reutilizarse. */
 export const sameResidentTopology = (a: ResidentTopologyToken | undefined, b: ResidentTopologyToken | undefined): boolean =>
   a !== undefined && b !== undefined && a.array === b.array && a.coordinates === b.coordinates;
 
@@ -289,10 +299,12 @@ export function observeResidentTile(tile: Tile, observer: ResidentMutationObserv
   const state = observedTiles.get(tile);
   if (state) state.observer = observer;
 }
+/** Aviso previo a una mutación del array observado. */
 export function observeResidentArray(tiles: Tile[], before: (() => void) | undefined): void {
   const state = observedArrays.get(tiles);
   if (state) state.observer = before;
 }
+/** Ejecuta `operation` sin contar sus escrituras como cambios lógicos (ligadura de accesores del SoA). */
 export function maintainResidentTile<T>(tile: Tile, operation: () => T): T {
   const state = observedTiles.get(tile);
   if (!state) return operation();

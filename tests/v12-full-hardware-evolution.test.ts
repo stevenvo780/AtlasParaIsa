@@ -1,3 +1,7 @@
+/**
+ * V12: evolución abierta a hardware completo (`hostOpenWorldParams`, paridad serie/partición,
+ * estadística CPU–GPU, no-herencia Baldwin y natalidad local sin techo de comunidades).
+ */
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

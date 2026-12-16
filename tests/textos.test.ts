@@ -1,3 +1,4 @@
+/** `enClaro`: las claves internas no llegan a la pantalla, y cada título y texto de la carta se muestra literal. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, projectWorld, personDetail } from '../src/world/index.js';

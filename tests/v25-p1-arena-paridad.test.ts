@@ -1,3 +1,4 @@
+/** V25 P1 arena: paridad de ArenaLotes bajo, en y sobre las ranuras, sin fugas, y conservación exacta tras 120 ticks en V23. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ClaseSustancia, TIPOS } from '../src/shared/materia.js';

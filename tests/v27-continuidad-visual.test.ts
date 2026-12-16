@@ -1,3 +1,7 @@
+/**
+ * V27 y V31: zoom, cámara y residencia conservan la escena visible al reencuadrar.
+ * La entrada en frío, lejos y en el mapa, muestra terreno pronto y reparte el horneado sin colgar el hilo.
+ */
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';

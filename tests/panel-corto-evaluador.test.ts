@@ -1,3 +1,4 @@
+/** Evaluador del panel corto: veredictos M1–M6 sobre bitácoras de réplica, cobertura diaria, límites inclusivos y el smoke de instrumentación. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

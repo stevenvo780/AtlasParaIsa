@@ -1,3 +1,7 @@
+/**
+ * Retiro a materia fría: archiva la región y conserva VMAT, balance y reapertura,
+ * también si la limpieza del disco falla después de validar la página.
+ */
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

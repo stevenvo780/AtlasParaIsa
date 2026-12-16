@@ -28,11 +28,14 @@ type Lectura = Pick<CtxLectura, 'frente' | 'terreno'>;
 
 // ── Ventana ──────────────────────────────────────────────────────────────────────────────────────────────
 
+/** Lado de la ventana cuadrada (2·r + 1, con r = `RADIUS`). */
 export const LADO_VENTANA = 2 * RADIUS + 1;
+/** Celdas de la ventana, también las que caen fuera del disco. */
 export const CELDAS_VENTANA = LADO_VENTANA * LADO_VENTANA;
 /** `ventana[k]`: ≥ 0 pasos BFS; SIN_RUTA transitable sin ruta; FUERA fuera del disco, ausente o intransitable.
  * `k = (dy + r)·15 + dx + r`: recorrerla en orden es el orden de filas (dy, luego dx) de siempre. */
 export const SIN_RUTA = -1, FUERA = -2;
+/** Índice de la celda de la persona, el centro de la ventana. */
 export const CENTRO_VENTANA = RADIUS * LADO_VENTANA + RADIUS;
 const EN_DISCO = Uint8Array.from({ length: CELDAS_VENTANA }, (_, k) => {
   const dx = k % LADO_VENTANA - RADIUS, dy = Math.floor(k / LADO_VENTANA) - RADIUS;
@@ -323,8 +326,8 @@ export function coherente(ctx: Lectura, lote: LotePercepcion, planes: readonly P
   return true;
 }
 
-/** Red 12→8→12 de `politica.ts` (mismas operaciones FP64 y en el mismo orden) con la plasticidad dentro de la
- * última activación, como hoy; luego la tabla W por los rasgos, si el plan la trae. */
+/** Red 12→8→12 de `politica.ts` (mismas operaciones FP64 y en el mismo orden), con la plasticidad dentro de la
+ * última activación; luego la tabla W por los rasgos, si el plan la trae. */
 function cerebro(obs: Col, pol: Col, ses: Col, slot: number, plan: PlanResuelto, frente: FrentePublico, salida: Float32Array, desde: number): void {
   const { entradas: E, ocultas: H, acciones: A } = CEREBRO;
   const o = slot * COLUMNAS_CEREBRO.observacion, w = slot * COLUMNAS_CEREBRO.politica, b = slot * COLUMNAS_CEREBRO.sesgo;
@@ -348,11 +351,13 @@ export class PercibidorCpu implements Percibidor {
   readonly dispositivo = 'cpu' as const;
   #salida: PercepcionCpu | undefined;
   constructor(private readonly ctx: Lectura) {}
+  /** Percibe el lote en este hilo y sella tick y despacho. */
   lanzar(lote: LotePercepcion, planes: readonly Plan[]): void {
     this.#salida = reservarPercepcion(lote.slots.length, planes, this.#salida);
     percibirLote(this.ctx, lote, planes, this.#salida);
     sellar(this.#salida, lote);
   }
+  /** Salida del último `lanzar`. */
   esperar(): PercepcionCpu {
     if (!this.#salida) throw new Error('esperar sin lanzar');
     return this.#salida;
@@ -373,9 +378,11 @@ export interface DescriptorVista { terreno: TerrenoCompartido; frente: FrenteCom
 export class VistaMundo implements Lectura {
   private comparacionPesos?: { fila: Float64Array; bytes: Buffer; frentes: WeakMap<Float64Array, Buffer> };
   private constructor(readonly terreno: TerrenoPercepcion, private readonly leer: () => FrentePublico, readonly organismos?: OrganismosMundo) {}
+  /** Vista del dueño: tabla de organismos de este mundo y su terreno. */
   static de(organismos: OrganismosMundo, terreno: TerrenoPercepcion): VistaMundo {
     return new VistaMundo(terreno, () => organismos.tabla.lectura(), organismos);
   }
+  /** Vista de solo lectura rehecha en otro hilo a partir del descriptor compartido. */
   static desde(d: DescriptorVista): VistaMundo {
     const frente = conectarFrente(d.frente);
     return new VistaMundo(TerrenoPercepcion.conectar(d.terreno), () => frente.leer());
@@ -466,6 +473,7 @@ const medidaVacia = (): MedidaRevalidacion => ({ filas: 0, aceptadas: 0, rehecha
 /** Elige el percibidor del lote según `motor` (hilos y tarjetas); lo registra `despacho.ts`. */
 export type ElegirPercibidor = (motor: WorldParams['motor'], cpu: PercibidorCpu) => Percibidor | PercibidorCompartido | undefined;
 let elegir: ElegirPercibidor | undefined;
+/** Fija o retira quién elige el percibidor del proceso. Lo registra `despacho.ts` al importarse. */
 export function registrarPercibidores(e: ElegirPercibidor | undefined): void { elegir = e; }
 
 /**
@@ -483,11 +491,12 @@ export class PercepcionDelPaso {
   set percibidor(p: Percibidor | PercibidorCompartido) { this.#fijado = p; }
   #fijado: Percibidor | PercibidorCompartido | undefined;
   readonly #motor: () => WorldParams['motor'];
-  /** Con `medir`, `medida` cuenta las filas rehechas por cada criterio y lo que cuesta cada uno. */
+  /** Si está activo, `medida` cuenta las filas rehechas por cada criterio y lo que cuesta cada uno. */
   medir = false;
   /** Lo que lleva F2 desde que se creó: captura (frente y páginas), columnas del cerebro y despacho (lanzar, esperar,
    * ventanas que falten y comprobación), en ms de pared del hilo que simula. */
   readonly tiempos = { despachos: 0, filas: 0, capturaMs: 0, cerebroMs: 0, despachoMs: 0 };
+  /** Conteos de la revalidación (filas, aceptadas, rehechas y milisegundos por criterio). */
   medida = medidaVacia();
   readonly #cpu: PercibidorCpu;
   readonly #mundo: MundoOrganismos;
@@ -577,11 +586,8 @@ export class PercepcionDelPaso {
       try {
         const pendiente = lanzarPersonas(gpu, this.vista, lote, this.planes);
         const salida = this.#ventanas = reservarPercepcion(n, this.planes, this.#ventanas);
-        // Medido (T03-opt, GPU 0): ventanasLote cuesta 2,14 ms/313 personas y
-        // 10,9 ms/1500 en un hilo (0,13 y 0,68 ms por dueno con 16 duenos).
-        // Bajar ventana+ventanaCelda del kernel sumaria ~1,35 KiB/persona de
-        // bajada frente a 64 B actuales; no compensa en 1x ni en 5x. El kernel
-        // queda conectado solo para candidatas y utilidades, que si gana.
+        // Las ventanas se quedan en CPU: bajarlas del kernel no compensa el volumen.
+        // El kernel sigue para candidatas y utilidades, que sí compensan.
         ventanasLote(this.vista, lote, this.planes, salida);
         recibirPersonas(gpu, pendiente, this.vista, lote, salida);
         if (!coherente(this.vista, lote, this.planes, salida)) throw new Error('Salida de personas incoherente');

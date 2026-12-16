@@ -1,3 +1,4 @@
+/** Digesto en streaming: rechaza entradas no canónicas, lee cada hueco de un array largo una sola vez e ignora su `toJSON`. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld } from '../src/world/index.js';

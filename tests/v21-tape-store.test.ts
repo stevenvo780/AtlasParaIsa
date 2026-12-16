@@ -1,3 +1,6 @@
+/**
+ * V21: la proyección pública de la cinta y la serie duradera conservan el balance demográfico fuera de L0 (I1/I9).
+ */
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';

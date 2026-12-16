@@ -2,16 +2,20 @@
 
 Fecha: 2026-11-24. Carril de validación; no se editó código del repositorio.
 
+**Nota V36 (2026-12-16).** Las tablas y el veredicto de abajo son la corrida de aquel día (NUEVO `v24-base` 849a895 contra CONTROL `a7ec79b`). No se vuelven a medir aquí. `lab/lanzador.mjs`, `lab/params-nuevo.json`, `lab/params-control.json`, `lab/diag-natalidad.mjs`, `lab/diag-planos.mjs` y `lab/raw/` no están en este worktree. El panel vivo es `scripts/lab/panel.ts`; el criterio, `scripts/lab/criterio-terminado.mts`.
+
+Rutas que el texto cita y ya no caen en esas líneas: `TICKS_PER_DAY` = 2400 está en `src/world/mundo/tipos.ts` y lo reexporta `src/world/index.ts`. `projectChemistry` en `src/world/chemistry.ts` publica `totalFormulas: state.formulas.length`; `formulaCounter` sigue en el estado. `src/world/proyeccion.ts` usa `state.totalFormulas ?? formulas.length`. El conteo de poliominós con más de una celda está en `statistics.ts` (`polyominoStructures`, cerca de la línea 522). `hunts` es una clave de `TOTAL_KEYS` en ese mismo fichero. `fittingPolyomino` y `polyominoCost` siguen en `inventions.ts`. `poblacion.radioPareja` por defecto sigue en 3 (`params.ts`). `natalidad-local.ts` sigue; con `v23.natalidad` manda `src/world/natalidad.ts`. La fauna de átomos es `src/world/ley-fauna.ts` (`v23.fauna`); la cohesión, `src/world/cohesion.ts` (`v23.cohesion`); el dosel, la captura de luz de `src/world/materia/mundo.ts` y la vista de `materia/ley-mundo.ts`. El trueque comida↔material es `src/world/actuar/trueque.ts`. La GPU de percepción usa `CARTA_GPU_DISPOSITIVO` (`src/world/gpu-nativo/dispositivo.ts`). El empedrado (`calidadEmpedrado`, `desgastarEmpedrado`, gastado desde `actuar/mover.ts`) y la despensa (`volumen` de agua, `volumenSeco` de comida) están en `src/world/materia/piezas.ts`. `MAX_FORMULAS` sigue en 512 (`chemistry.ts`).
+
 ## Veredicto corto
 
 1. **No es seguro desplegar todavía como «validado».** No porque v23 empeore a V22 (no lo hace de forma detectable), sino porque el propio V22 se extingue y la validación no llegó a 60 días en las semillas que viven. Lo que sí se puede afirmar: a 15 días v23 ≥ V22 en 6 de 8 semillas y a la vez 4 de 8 semillas NUEVO y 5 de 8 CONTROL pierden a todos los mortales entre los días 20 y 31.
-2. **Los «15 días» de Gemini eran 1,5 días.** `chequeo-emergencia-8389.txt:10` avanza `15 * 240` pasos = 3 600 ticks; un día son 2 400 (`TICKS_PER_DAY`, `src/world/index.ts:70`). Ese chequeo nunca vio el día 17-30 donde ocurre el colapso.
+2. **Los «15 días» de Gemini eran 1,5 días.** `chequeo-emergencia-8389.txt:10` avanza `15 * 240` pasos = 3 600 ticks; un día son 2 400 (`TICKS_PER_DAY`, `src/world/index.ts:70` en aquel árbol; en V36 la constante está en `src/world/mundo/tipos.ts`). Ese chequeo nunca vio el día 17-30 donde ocurre el colapso.
 3. **La extinción de mortales es previa a v23** (ver tabla: 5 de 5 semillas de CONTROL terminadas se extinguen). Es un cuello de botella demográfico del lanzamiento con 14 fundadores, no una ley química.
 4. **Con el tope de 40 min por réplica** las 4 semillas que viven (51926, 7, 19101, 19103 en NUEVO; 51926, 7, 19104 en CONTROL) llegaron solo a los días 17-26. Faltan los días 30/45/60 para ellas: es lo que bloquea una decisión firme.
 
 ## Método (reproducible)
 
-- Lanzador único: `lab/lanzador.mjs` (importa `createWorld`/`stepWorld`/`parseParams` del brazo; sin servidor ni BD). 1 día = 2 400 ticks; censo cada 5 días y fila diaria de población (para fechar la extinción); `fin` con estado `completo` / `tope-tiempo`.
+- Lanzador único: `lab/lanzador.mjs` (importa `createWorld`/`stepWorld`/`parseParams` del brazo; sin servidor ni BD). En V36 ese lanzador no está; `createWorld` y `stepWorld` viven en `src/world/mundo/crear.ts` y `src/world/mundo/paso.ts`. 1 día = 2 400 ticks; censo cada 5 días y fila diaria de población (para fechar la extinción); `fin` con estado `completo` / `tope-tiempo`.
 - Parámetros idénticos en ambos brazos (diferencia entre `lab/params-nuevo.json` y `lab/params-control.json`: ninguna): `hostOpenWorldParams()` + `deploymentParams(CARTA_PARAMS de publico.sh)` resueltos en la torre (modo abierto de producción: `quimica.emergente`, `construccion.modular/poliminosYSinergia`, `terreno.caminosFisicos`, natalidad por vecindad, etc.) con `motor.hilos=1`, `motor.gpu=[]` (la paridad 0 ULP entre hilos es invariante del motor; no se re-verificó aquí).
 - Brazos: NUEVO = `AtlasParaIsa-anexo/worktrees/v24-base` (849a895); CONTROL = árbol principal en solo lectura (a7ec79b).
 - Panel: 8 semillas × 2 brazos. Tope de 40 min de reloj por réplica.
@@ -20,8 +24,8 @@ Fecha: 2026-11-24. Carril de validación; no se editó código del repositorio.
 
 ### Correcciones a las métricas de Gemini
 - Días: `15 * 240` → `15 * 2400`.
-- Fórmulas: `w.chemistry?.totalFormulas` no existe en el estado; `totalFormulas` es un campo de la **proyección** (`src/world/chemistry.ts:614`). El contador real es `world.chemistry.formulas.length` (vivas) y `formulaCounter` (acumuladas, `chemistry.ts:26-28`); `statistics.ts:359` usa el primero. De ahí el «0».
-- Poliominós: Gemini contó `cells.length >= 3`; la estadística oficial cuenta `> 1` (`src/world/statistics.ts:354`). Aquí se informa `>1` y las celdas máximas.
+- Fórmulas: `w.chemistry?.totalFormulas` no existe en el estado; `totalFormulas` es un campo de la **proyección** (`src/world/chemistry.ts:614` en aquel árbol; en V36 lo arma `projectChemistry` como `state.formulas.length`). El contador real es `world.chemistry.formulas.length` (vivas) y `formulaCounter` (acumuladas, `chemistry.ts:26-28` entonces; el campo sigue en `chemistry.ts`). `statistics.ts:359` en aquel árbol usa el primero. De ahí el «0».
+- Poliominós: Gemini contó `cells.length >= 3`; la estadística oficial cuenta `> 1` (`src/world/statistics.ts:354` entonces; en V36 es `polyominoStructures` en `statistics.ts`). Aquí se informa `>1` y las celdas máximas.
 - «Cazas»: se usa el acumulado `world.totals.hunts` (el `activity.hunt` por persona se pierde al morir). «Mansos» = animales con `habituation >= 0.45`; «cuidados» = suma de `tends` de animales vivos (no hay contador acumulado en el motor).
 
 ## Análisis

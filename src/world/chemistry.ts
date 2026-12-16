@@ -28,8 +28,10 @@ import type { MaterialBatch } from '../shared/technology.js';
 import { marcarTesela } from './soa/barrera-percepcion.js';
 import { ley } from './params.js';
 
+/** Nivel térmico: 0 ambiente, 1 hogar, 2 horno. */
 export type TemperatureTier = 0 | 1 | 2;
 
+/** Catálogo de fórmulas del mundo y los contadores que leen la conservación y la proyección. */
 export interface ChemistryState {
   formulas: ChemicalFormulaView[];
   formulaCounter: number;
@@ -64,6 +66,7 @@ const PHASES: readonly ThermalPhase[] = ['raw', 'ground', 'washed', 'fired', 'sm
 const PHASE_RANK: Record<ThermalPhase, number> = { raw: 0, ground: 1, washed: 2, fired: 3, vitrified: 4, smelted: 5 };
 const PHASE_TIER: Record<ThermalPhase, TemperatureTier> = { raw: 0, ground: 0, washed: 0, fired: 1, vitrified: 2, smelted: 2 };
 
+/** Estado químico vacío: sin fórmulas ni lotes, operadores en cero y horno aún apagado. */
 export function defaultChemistryState(): ChemistryState {
   return { formulas: [], formulaCounter: 0, lotCounter: 0, byOperator: { grind: 0, wash: 0, heat: 0, bind: 0 }, maxTemperatureTier: 0 };
 }
@@ -238,6 +241,7 @@ export interface ChemOperatorOptions {
   actorId?: string | null;
 }
 
+/** Balance de un operador: producto, lo que salió del lote (`byproduct`, `evaporatedH`) y el agua real gastada. */
 export interface ChemOperatorResult {
   product: CompoundLot;
   byproduct?: ElementVector;
@@ -333,6 +337,7 @@ export function applyChemOperator(op: ChemOperator, a: CompoundLot, options: Che
 // ---------------------------------------------------------------------------------------------
 // Hornos y experimentación autónoma
 
+/** Obra que puede hacer de hogar u horno: piezas, estado y, si los hay, aislamiento y lotes guardados. */
 export interface ChemStructureLike {
   components: readonly string[];
   condition: number;
@@ -421,8 +426,10 @@ export function pruneFormulaCatalog(state: ChemistryState, target = FORMULA_PRUN
 }
 const ORGANIC_FEATURES = new Set(['tree', 'pine', 'palm', 'stump', 'reeds', 'berries', 'flowers', 'cactus']);
 
+/** Obra vecina de un experimento, con el agua real que puede ceder a un lavado. */
 export interface ChemExperimentStructure extends ChemStructureLike { water: number }
 
+/** Balance de un experimento autónomo: lote resultante, masa que entró desde madera o piedra y lo que salió del sistema. */
 export interface ChemExperimentResult {
   lot: CompoundLot;
   formula: ChemicalFormulaView;
@@ -750,6 +757,7 @@ export function spendCompoundMass(lots: CompoundLot[], index: number, mass: numb
   return spent;
 }
 
+/** Lo que pasó del inventario químico al objeto forjado: lote, fórmula, fase y vector elemental gastado. */
 export interface CompoundInfusion { lotId: string; formulaId: string; phase: ThermalPhase; spent: ElementVector; spentMass: number }
 
 function forgeUtility(p: MaterialProperties): number {
@@ -931,6 +939,7 @@ function assertProperties(v: unknown, label: string): void {
 const isPhase = (v: unknown): v is ThermalPhase => typeof v === 'string' && (PHASES as readonly string[]).includes(v);
 const isTier = (v: unknown): v is TemperatureTier => v === 0 || v === 1 || v === 2;
 
+/** Rechaza lotes cuya masa no coincide con su composición, o con id, fase o propiedades fuera de contrato. */
 export function assertCompoundLots(lots: unknown): void {
   if (lots === undefined) return;
   if (!Array.isArray(lots)) throw new TypeError('compounds: debe ser un arreglo');
@@ -951,6 +960,7 @@ export function assertCompoundLots(lots: unknown): void {
   });
 }
 
+/** Rechaza un catálogo incoherente: tope de fórmulas (salvo la técnica V23), contadores, operadores, fases y firmas. */
 export function assertChemistryState(state: unknown, tick: number, tecnicaV23 = false): void {
   if (!isRecord(state)) throw new TypeError('chemistry: estado ausente');
   const { formulas, formulaCounter, lotCounter, byOperator, maxTemperatureTier } = state;

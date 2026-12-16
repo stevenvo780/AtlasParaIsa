@@ -1,3 +1,7 @@
+/**
+ * Arrancar desde un respaldo es un hecho que Isa lee en la crónica y que el operador tiene que poder ver.
+ * Decir que el mundo «retoma desde su último momento guardado» es falso tras un rescate: se retrocede y se pierde lo simulado en medio.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -8,12 +12,6 @@ import { createApp } from '../src/server/app.js';
 import { createWorld, type World } from '../src/world/index.js';
 import { type ConLimpieza, directorioTemporal, filaInstantanea } from './lib/store.js';
 
-/**
- * R2 (ronda de corrección): arrancar desde un respaldo es un hecho que Isa lee en la
- * crónica y que el operador tiene que poder ver. Mientras el rescate fue silencioso, el
- * suceso de pausa publicaba «el mundo retoma desde su último momento guardado», que tras
- * un rescate es literalmente falso: se retrocede y se pierde lo simulado en medio.
- */
 const password = 'synthetic-test-password-only';
 const laboratory = (t: ConLimpieza) => ({ path: join(directorioTemporal(t, 'atlas-rescate-test-'), 'world.sqlite') });
 /** Deja un archivo con dos guardados y el vigente ilegible; devuelve el retroceso simulado. */

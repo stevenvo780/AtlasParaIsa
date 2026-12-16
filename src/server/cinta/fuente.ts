@@ -1,3 +1,7 @@
+/**
+ * Fuente de fotogramas de la cinta: cortes reunidos o por dueños, serie demográfica
+ * y archivo de páginas dormidas de `world.sqlite` (solo lectura, para la siembra).
+ */
 import { existsSync } from 'node:fs';
 import { serialize } from 'node:v8';
 import { publicGeologyKey } from '../../shared/chemistry.js';
@@ -37,20 +41,24 @@ const TIPOS_GLOBALES = new Set<string>([
   'lugar', 'recuerdo', 'plano', 'comunidad', 'susurro',
 ]);
 
+/** Química auditable del contexto de materia, si el tick la trae. */
 function quimicaDe(c: unknown): ServicioQuimicoAuditable | undefined {
   return (c as CtxLeyMateria | undefined)?.quimica as ServicioQuimicoAuditable | undefined;
 }
 
+/** Suma en `destino` las cuentas de `origen`. */
 function sumarMapa(destino: Record<string, number>, origen: Readonly<Record<string, number>>): void {
   for (const [k, v] of Object.entries(origen)) destino[k] = (destino[k] ?? 0) + v;
 }
 
+/** Funde contadores que ya incluyen `base`: cada valor aporta solo el incremento. */
 function fundirNumero(base: number, valores: readonly number[]): number {
   let suma = base;
   for (const v of valores) suma += v - base;
   return suma;
 }
 
+/** Une listas por `id`: primero `base`, luego lo nuevo de cada extra. */
 function unirPorId<T extends { id: string }>(base: readonly T[], extras: readonly (readonly T[])[]): T[] {
   const salida = [...base];
   const vistos = new Set(base.map(v => v.id));
@@ -64,6 +72,7 @@ function unirPorId<T extends { id: string }>(base: readonly T[], extras: readonl
   return salida;
 }
 
+/** Punto de serie: población, nacimientos y muertes del tramo, fauna, estructuras, sustancias y Hz. */
 export function serieDeCinta(mundo: World, base: ReturnType<typeof demografiaDeCinta>, hz: number,
   contexto: unknown = ctxSi(mundo)): Record<CampoSerie, number> {
   const actual = demografiaDeCinta(mundo);
@@ -72,6 +81,10 @@ export function serieDeCinta(mundo: World, base: ReturnType<typeof demografiaDeC
     sustancias: quimicaDe(contexto)?.totalSustancias() ?? mundo.chemistry?.formulas.length ?? 0, hz };
 }
 
+/**
+ * Emisor de sucesos de cinta: corte reunido, corte por dueños (fail-closed) y confirmación
+ * del estado publicado. La crónica y las sustancias nuevas salen en ambos caminos.
+ */
 export function fuenteFotograma(inicial: World, epoca: number, instancia: string, runtime: RuntimeStats,
   hz: () => number, leerEvento: (serial: number) => ChronicleEvent | undefined): FuenteFotograma {
   const base = demografiaDeCinta(inicial);
@@ -90,11 +103,13 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
   let caminoSiguiente: 'ninguno' | 'reunido' | 'duenos' = ultimoCamino;
   let serialSiguiente = serial, sustanciasSiguientes = sustancias;
 
+  /** Hace falta remuestrear caras: fotograma completo, cambio de época o tramo vencido. */
   function necesitaCaras(tick: number, epoca: number, completo: boolean): boolean {
     return completo || !carasConfirmadas || carasConfirmadas.epoca !== epoca || tick < carasConfirmadas.tick
       || tick - carasConfirmadas.muestra.statsTick >= ESTADISTICAS_CARAS_CADA_TICKS;
   }
 
+  /** Crónica nueva y sustancias aparecidas desde la última confirmación. */
   function emitirCronicaYSustancias(c: CtxF0, mundo: World): SucesoFotograma[] {
     const sucesos: SucesoFotograma[] = primero ? arranque.map(evento => ({ tipo: 'cronica', evento })) : [];
     const diario = mundo.chronicleJournal;
@@ -116,6 +131,7 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
 
   return {
     necesitaCaras,
+    /** Corte del mundo reunido: un suceso por vista que cambió, más crónica y sustancias. */
     corte(c, f, paginas, mundo = c.mundo) {
       const muestra = necesitaCaras(f.tick, f.epoca, f.completo) ? null : carasConfirmadas!.muestra;
       const { stats, caras } = estadisticasFotograma(mundo, muestra);
@@ -251,6 +267,7 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
       return { sucesos, serie: serieDeCinta(mundo, base, hz(), c) };
     },
 
+    /** Corte por dueños. `null` si el lote no cierra y hay que caer al reunido (fail-closed). */
     cortePorDuenos(c, f, paginas, lote: LoteFotoDuenos) {
       if (lote.partes.length !== lote.hilos) return null;
       let totalBytes = 0;
@@ -319,7 +336,6 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
       siguiente = anterior;
       caminoSiguiente = 'duenos';
 
-      // Serie
       let poblacion = 0, fauna = 0, estructuras = 0;
       for (const r of resumenes) {
         poblacion += r.poblacion;
@@ -338,7 +354,6 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
         hz: hz(),
       };
 
-      // Listas globales unidas
       const extras = resumenes.slice(1);
       const places = unirPorId(m.places, extras.map(r => r.nuevos.places))
         .map(p => ({ id: p.id, name: p.name, x: p.x, y: p.y, description: p.description, gatherings: p.gatherings }));
@@ -531,6 +546,7 @@ export function fuenteFotograma(inicial: World, epoca: number, instancia: string
       return { sucesos, bloques, serie };
     },
 
+    /** Publica el estado del último corte emitido. */
     confirmar(f) {
       anterior = siguiente;
       globalesAnterior = globalesSiguientes;
@@ -555,6 +571,7 @@ export interface ArchivoDormidas {
    * y la última anterior, que es lo que se veía al empezarla. Cada página va proyectada como la pinta la pasarela.
    */
   grupos(tMundo: number, desde: number): Generator<PaginaDormida[]>;
+  /** Cierra el `world.sqlite` abierto en solo lectura. */
   cerrar(): void;
 }
 

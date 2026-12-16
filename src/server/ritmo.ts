@@ -15,6 +15,7 @@
  * retroceso del reloj reinicia la ventana en esa marca.
  */
 
+/** Tope de marcas y horizonte temporal de la ventana del medidor. */
 export interface OpcionesMedidorRitmo {
   /** Marcas que guarda como mucho (2 … `MAX_PASOS_RITMO_TOPE`). Por defecto 240; fuera de rango, el defecto. */
   maxPasos?: number;
@@ -22,7 +23,9 @@ export interface OpcionesMedidorRitmo {
   ventanaMs?: number;
 }
 
+/** Marcas por defecto: 240. A 500 Hz la ventana cubre un ciclo de guardado de 200 ticks. */
 export const MAX_PASOS_RITMO = 240;
+/** Horizonte por defecto de la ventana, en milisegundos. */
 export const VENTANA_RITMO_MS = 10_000;
 /** Tope de `maxPasos`: la cola es un `Float64Array` reservado de una vez (512 KiB como mucho). */
 export const MAX_PASOS_RITMO_TOPE = 65_536;
@@ -34,6 +37,7 @@ function ritmoDe(cantidad: number, span: number): number {
   return Number.isFinite(hz) && hz > 0 ? hz : 0;
 }
 
+/** Ritmo neto de pared: pasos confirmados partidos por el tiempo que cubre la ventana. */
 export class MedidorRitmo {
   readonly maxPasos: number;
   readonly ventanaMs: number;

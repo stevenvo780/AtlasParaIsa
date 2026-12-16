@@ -1,3 +1,8 @@
+/**
+ * Filas de animales en la tabla de organismos: el estado sigue en el objeto y el frente publica lo que leen los demás.
+ * El uid durable vive en el animal y vuelve con él del archivo, de un paso deshecho, de un clon y de una carga.
+ */
+
 import { ACTIONS, animalBiomass, especieVisual, SPECIES, type Animal } from '../animals.js';
 import { CAMPOS_CUERPO, Clase, CUERPO_ANCHO, GENOMA_ANCHO, REF_NULA, slotDe, type FrenteEscritura, type FrentePublico, type Ref } from '../motor/contratos.js';
 import { TablaOrganismosSoA } from './organismos.js';
@@ -20,6 +25,7 @@ const uidsLocales = (): Uids => { let siguiente = 1; return () => siguiente++; }
 export class FaunaSoA {
   private readonly filas = new WeakMap<Animal, Fila>();
   private readonly residentes = new Map<number, Fila>();
+  /** Índice de la columna `especie` en el frente publicado. */
   readonly columnaEspecie: number;
 
   constructor(readonly tabla = new TablaOrganismosSoA(), private readonly uids: Uids = uidsLocales()) {
@@ -27,10 +33,13 @@ export class FaunaSoA {
     this.columnaEspecie = this.tabla.lectura().columnas.indexOf(ESPECIE);
   }
 
+  /** `Ref` de la fila de este dueño, o `REF_NULA` si el animal no está aquí. */
   ref(animal: Animal): Ref { return this.filas.get(animal)?.ref ?? REF_NULA; }
 
+  /** Animal residente en la ranura, si esta copia lo tiene. */
   animal(slot: number): Animal | undefined { return this.residentes.get(slot)?.animal; }
 
+  /** La fila deja este dueño sin darse de baja; la ranura sigue viva. */
   soltar(animal: Animal): Ref {
     const fila = this.filas.get(animal);
     if (!fila) return REF_NULA;
@@ -39,6 +48,7 @@ export class FaunaSoA {
     return fila.ref;
   }
 
+  /** El animal llega con la `Ref` que ya tenía. El uid sale del animal o del contador durable. */
   adoptar(animal: Animal, ref: Ref): void {
     const uid = animal.uid ??= this.uids();
     const s = slotDe(ref), slot = s <= 0x3fffffff ? s | 0 : s;
@@ -47,6 +57,7 @@ export class FaunaSoA {
     this.residentes.set(slot, fila);
   }
 
+  /** Altas y bajas para que las filas de este dueño sean exactamente `animales`. */
   sincronizar(animales: readonly Animal[]): void {
     if (this.residentes.size === animales.length && animales.every(animal => this.filas.has(animal))) return;
     const vigentes = new Set(animales);
@@ -59,6 +70,7 @@ export class FaunaSoA {
     for (const animal of animales) if (!this.filas.has(animal)) this.alta(animal);
   }
 
+  /** Escribe y publica el frente del tick con un solo dueño (hilo 0). */
   publicar(tick: number, celda?: (x: number, y: number) => number, chunkDe?: (celda: number) => number,
     fertil?: (animal: Animal) => boolean): FrentePublico {
     this.escribir(this.tabla.escritura(0), tick, celda, chunkDe, fertil);

@@ -1,3 +1,6 @@
+/**
+ * V23: el guardado repartido entre dueños conserva la comunidad tras la baja de un miembro remoto.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Store } from '../src/server/store.js';

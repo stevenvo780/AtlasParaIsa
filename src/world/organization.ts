@@ -1,3 +1,7 @@
+/**
+ * Analiza recibos de organización —clausura alimentaria, RAF máximo y balance material—
+ * sin mutar el mundo ni inferir evidencia que no vino en la observación.
+ */
 import type {
   OrganizationAnalysis, OrganizationDependency, OrganizationExecution, OrganizationObservation,
   OrganizationProcess, OrganizationQuantity, OrganizationResourceBalance,

@@ -1,3 +1,4 @@
+/** Escenas compartidas: el programa de filo, el aula de maestro y aprendiz, la familia seca de forrajeo y el registro de habitantes inyectados en el checkpoint tecnológico. */
 import type { TechnologyProgram, TechnologyProject } from '../../src/shared/technology.js';
 import { createWorld, type Person, type World } from '../../src/world/index.js';
 import { HISTORICAL_PARAMS, type WorldParams } from '../../src/world/params.js';

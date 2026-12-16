@@ -1,3 +1,4 @@
+/** Capacidad de carga y estadísticas de recursos: la ley reproduce el oráculo congelado solo con las capacidades viejas, y comida, Gini y distancia al agua cuentan agua potable, nunca el mar. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Tile } from '../src/shared/types.js';

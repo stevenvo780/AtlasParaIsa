@@ -1,3 +1,4 @@
+/** Parámetros del mundo: parseo cerrado y congelado, identidad por instancia, y las opciones reservadas no cambian la física del paso. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, cloneWorld, stepWorld } from '../src/world/index.js';
@@ -20,7 +21,6 @@ test('parseParams acepta "a.b=1,c.d=2" y devuelve un clon nuevo con overrides', 
   assert.notStrictEqual(params, DEFAULT_PARAMS);
   assert.equal(params.cuerpo.longevidadBaseDias, 14);
   assert.equal(params.genes.varianzaFundadores, 0.15);
-  // El resto de las claves conserva los defaults.
   assert.equal(params.cuerpo.longevidadPorResiliencia, DEFAULT_PARAMS.cuerpo.longevidadPorResiliencia);
   assert.equal(params.poblacion.maxima, DEFAULT_PARAMS.poblacion.maxima);
 });

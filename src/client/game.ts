@@ -1,3 +1,7 @@
+/**
+ * Cliente del mundo: sesión, paisaje, cinta y consolas. El servidor es la autoridad;
+ * esta página muestra lo recibido y pide gestos, sin simular.
+ */
 import { makeFloatingPanel, type FloatingPanel } from './panel-manager.js';
 import { GRAPHICS_STORAGE_KEY, loadGraphicsSettings, saveGraphicsSettings, sanitizeGraphicsSettings, applyPreset, renderGraphicsSettingsHtml, minZoomLabel, GRAPHICS_PRESETS, type GraphicsPreset, type GraphicsSettings } from './graphics-settings.js';
 import { isMapLayerId, toggleLayer, clearLayers, activeLayersSummary, renderLayersPopoverHtml, capasV23Disponibles, capasDelMapa } from './layers-control.js';
@@ -54,10 +58,10 @@ import './hud.css';
 
 const root = document.querySelector<HTMLDivElement>('#app')!;
 let world: WorldView | null = null;
-/** Integrador (pedido de vmapa): firma de las capas V23 disponibles; al cambiar se rehace el menú de capas. */
+/** Firma de las capas V23 disponibles; al cambiar se rehace el menú de capas. */
 let capasV23Firma = '';
 let connection: Connection | null = null;
-/** V21: reproductor DVR de la cinta (`/api/cinta/*`), su barra y el bucle rAF que lo avanza. `null` = modo vivo por WebSocket. */
+/** Reproductor DVR de la cinta (`/api/cinta/*`), su barra y el bucle rAF que lo avanza. `null` = modo vivo por WebSocket. */
 let dvr: DvrPlayer | null = null;
 /** Ficha L0 de un habitante en vista resumida. Nodo aparte: no entra en el HTML de la tarjeta. */
 const detalleCinta = new DetalleCinta({
@@ -77,7 +81,7 @@ let dvrRaf = 0;
 let tapeRetry: ReturnType<typeof setTimeout> | null = null;
 let tapeStartup: 'idle' | 'loading' | 'unavailable' = 'idle';
 let tapeViewport: Viewport | null = null;
-/** V33: perfil de cinta activo, la cámara con la que arrancó el paisaje y lo último que se guardó (sin repetir escrituras). */
+/** Perfil de cinta activo, la cámara con la que arrancó el paisaje y lo último que se guardó (sin repetir escrituras). */
 let perfilCinta: PerfilCinta | null = null;
 let camaraRestaurada: CamaraGuardada | null = null;
 /** El foco del presente con que arrancó la cinta (si el servidor lo dio): a dónde recentrar si la cámara guardada era de otro mundo. */
@@ -86,11 +90,12 @@ let ultimaCamaraGuardada = '';
 let ultimaCamaraEn = -Infinity;
 let camaraLista = false; // el paisaje ya se hidrató con un fotograma de la cinta: su cámara vale la pena recordarla
 let lastTapeHudAt = 0;
-/** V21: el servidor sólo deja observar (sin órdenes ni gestos): la UI de dirección e intervención no existe. */
+/** El servidor solo deja observar (sin órdenes ni gestos): la UI de dirección e intervención no existe. */
 let observerOnly = false;
 let agencyEnabled = false;
+/** Banderas de sesión del servidor: cinta, observación, archivo y si hay agencia. */
 interface SessionFlags { tapeEnabled?: boolean; observerOnly?: boolean; archiveMode?: boolean; agencyEnabled?: boolean }
-/** V33: lo que el servidor deja en `<script type="application/json" id="atlas-bootstrap">` del HTML (sin script en línea: la CSP sigue en `script-src 'self'`). */
+/** Lo que el servidor deja en `<script type="application/json" id="atlas-bootstrap">` del HTML (sin script en línea: la CSP sigue en `script-src 'self'`). */
 interface Bootstrap { session: { authenticated: boolean } & SessionFlags; foco?: { x: number; y: number }; instanceId?: string; meta?: CintaMeta; marcadores?: Marcador[] }
 /** Se lee una vez, de forma síncrona, al arrancar: quita el viaje a `/api/session`. Algo ilegible = sin bootstrap (se pide como siempre). */
 function leerBootstrap(): Bootstrap | null {
@@ -114,8 +119,8 @@ function guardarCookiePerfil(id: string): void {
   try { document.cookie = `atlas_perfil=${id}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`; } catch { /* Sin cookies: se piden por HTTP. */ }
 }
 let landscape: Landscape | null = null;
-/** La cámara conserva las teselas del tramo actual mientras espera una ventana nueva. */
-// V24: 640 trozos de 16×16 (≈ 164 k teselas): alejar al zoom mínimo (≈ 480×270 teselas a 1080p) cabe sin expulsar lo visible.
+/** La cámara conserva las teselas del tramo actual mientras espera una ventana nueva.
+ * 640 trozos de 16×16 (≈ 164 k teselas): al zoom mínimo (≈ 480×270 teselas a 1080p) cabe sin expulsar lo visible. */
 const tileCache = new ClientTileCache(640);
 let selected: Selection = { kind: 'person', id: 's' };
 let activePersonId = 's';
@@ -125,7 +130,7 @@ let following = false;
 let status: ConnectionStatus = 'connecting';
 let pending = false;
 let visita: { instanceId: string; anterior: number | null; tick: number; contadores: VisitCounters | null } | null = null;
-/** M5: los episodios que este navegador recibió en esta visita (sin duplicados, acotados) y los hitos
+/** Episodios que este navegador recibió en esta visita (sin duplicados, acotados) y los hitos
  * guardados en visitas anteriores de este mismo mundo (localStorage, como mucho 80). */
 const cronica = new CronicaBuffer();
 const evidenceTimeline = new EvidenceTimeline<ChronicleEvent>();
@@ -141,33 +146,32 @@ let hitosGuardados: HitoGuardado[] = [];
 let journalFilter: GrupoCronica | 'todo' = 'todo';
 let populationSignature = '', inspectorSignature = '', statsSignature = '';
 let statsTab: 'life' | 'land' | 'communities' | 'technology' | 'materia' | 'performance' = 'life';
-/** M2: modo de dibujo decidido al entrar; el HUD dice «cada 5 s (ligero)» en observador. */
+/** Modo de dibujo decidido al entrar; el HUD dice «cada 5 s (ligero)» en observador. */
 let modoActual: Modo = 'completo';
 let populationKind: 'people' | 'animals' | 'communities' | 'structures' = 'people';
 let notebook: Notebook | null = null;
 let inspectorTab: 'now' | 'kit' | 'story' = 'now';
 let focusedRecipe: string | null = null;
 let focusedCommunity: string | null = null;
-/** Steps requested one by one: the snapshot only carries each procedure's identity and capacities. */
+/** Pasos pedidos de uno en uno: la instantánea solo trae la identidad y las capacidades de cada procedimiento. */
 const recipeDetails = new Map<string, TechnologyRecipe | null>();
 /** Recetas cuya consulta SÍ salió por el socket y aún no tiene respuesta (id → hora del envío). Una consulta que no salió no está pendiente. */
 const recetasPendientes = new Map<string, number>();
 const RECETA_ESPERA_MS = 8000;
 let recetaVencimiento: ReturnType<typeof setTimeout> | null = null;
-/** T036(h): biografías pedidas de una en una; el `state` sólo trae la identidad y el estado de ahora.
- * M3: cada ficha recuerda el paso en que llegó y se vuelve a pedir como mucho cada `PERSONA_REFRESCO`
- * pasos (antes se borraba en cada paso y la ficha abierta se pedía ~10 veces por segundo). */
+/** Biografías pedidas de una en una; el `state` solo trae la identidad y el estado de ahora.
+ * Cada ficha recuerda el paso en que llegó y se vuelve a pedir como mucho cada `PERSONA_REFRESCO` pasos. */
 const personaDetails = new Map<string, { detail: PersonDetail | null; tick: number }>();
 const PERSONA_REFRESCO = 20;
-/** M3: a quién estamos yendo a buscar fuera de la cámara; su ficha trae la posición exacta. */
+/** A quién se va a buscar fuera de la cámara; su ficha trae la posición exacta. */
 let buscando: string | null = null;
-/** M1: lo que el servidor contestó sobre cada identidad pedida (true = vive en el mundo servido). No caduca por tick:
+/** Lo que el servidor contestó sobre cada identidad pedida (true = vive en el mundo servido). No caduca por tick:
  * una muerte llega por `demography.recent`, que manda sobre este registro. */
 const personaVivo = new Map<string, boolean>();
 let soundscape = new SpatialSoundscape();
 /** El paisaje sonoro de esta sesión tiene su grafo creado (puede estar retenido por el navegador hasta un gesto). */
 let soundEnabled = false;
-/** V35: silencio elegido a propósito con «Sonido» (se recuerda en `carta.soundMuted`); sin él, el mundo suena al entrar. */
+/** Silencio elegido a propósito con «Sonido» (se recuerda en `carta.soundMuted`); sin él, el mundo suena al entrar. */
 let soundMuted = false;
 /** Escucha del primer gesto que desbloquea el audio cuando el navegador lo retiene (política de autoplay). */
 let soundUnlock: (() => void) | null = null;
@@ -186,11 +190,11 @@ let uiRaf = 0;
 let directory: WorldDirectoryResponse | null = null;
 let focoTrasDirectorio: Selection | null = null;
 let ambitoHistorico = false;
+/** Historia: modo archivo, o cinta que aún no confirmó el borde vivo. */
 const esHistoria = (): boolean => !!sessionFlags.archiveMode
   || !!dvr?.enabled && !dvr.presenteConfirmado;
-/** V24-1C: ver un fotograma grabado = estar en Historia. Con la cinta en Borde vivo (`!esHistoria()`) la vista es el
- * presente: las fichas `persona` por WS y la Red de confianza siguen vivas (antes `vistaGrabada()` era `true` con la
- * cinta activa y dejaba 0 aristas, arcos ocultos y detalle incompleto). */
+/** Ver un fotograma grabado es estar en Historia. Con la cinta en Borde vivo (`!esHistoria()`) la vista es el
+ * presente: las fichas `persona` por WS y la Red de confianza siguen vivas. */
 const vistaGrabada = (): boolean => esHistoria();
 const directorioVisible = (): WorldDirectoryResponse | null => esHistoria() ? null : directory;
 /** Antes de la primera respuesta del directorio no es lo mismo que tras un fallo. */
@@ -205,9 +209,9 @@ let directoryBusy = false, mapBusy = false, whispersBusy = false, saludBusy = fa
 /** Salud y motor: la última lectura de /health, la telemetría del motor (null hasta la primera; `motorRuta` = 'no' si
  * este servidor no sirve la ruta) y los fotogramas saltados de la lectura anterior, para la luz del motor. */
 let metaCintaEn = 0;
-/** V34: el menú `⋯` de la cinta y Rendimiento comparten el sondeo de `/api/cinta/meta`; `firmaCintaVista` es lo último que dibujó Rendimiento. */
+/** El menú `⋯` de la cinta y Rendimiento comparten el sondeo de `/api/cinta/meta`; `firmaCintaVista` es lo último que dibujó Rendimiento. */
 let menuCintaAbierto = false, rendimientoObservado = false, menuObservado = false, firmaCintaVista = '';
-/** V34: `projectionMs` de una lectura actual de `/api/world` (Borde vivo con la cinta activa; el fotograma de la cinta trae la de su momento). */
+/** `projectionMs` de una lectura actual de `/api/world` (Borde vivo con la cinta activa; el fotograma de la cinta trae la de su momento). */
 let proyeccionViva: { ms: number; en: number } | null = null, proyeccionIntentoEn = 0, proyeccionBusy = false;
 /** Repinta Rendimiento cuando la lectura viva vence (sin una lectura nueva que lo haga), para que no cuelgue una tarjeta vencida. */
 let proyeccionVencimiento: ReturnType<typeof setTimeout> | null = null;
@@ -228,6 +232,7 @@ let vistaRevision = 0;
 const DIRECTORY_ROWS = 300;
 const el = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 const mobile = (): boolean => matchMedia('(max-width: 760px)').matches;
+/** Persiste la visita, los contadores y los hitos de este mundo en el navegador. */
 function saveVisit(): void {
   if (!world || sessionFlags.archiveMode) return;
   try {
@@ -238,14 +243,15 @@ function saveVisit(): void {
     const vistos = new Map(hitosGuardados.map(h => [h.id, h]));
     for (const event of cronica.todos()) if (esHito(event)) vistos.set(event.id, { id: event.id, tick: event.tick, kind: event.kind, text: event.text });
     saveHitos(localStorage, world, [...vistos.values()].sort((a, b) => a.tick - b.tick));
-  } catch { /* Optional. */ }
+  } catch { /* El almacenamiento es opcional. */ }
 }
+/** Abre o actualiza la visita del presente; si el paso avanzó desde la anterior, muestra el regreso. */
 function registrarVisitaPresente(current: WorldView): void {
   const { instanceId, tick } = current;
   if (sessionFlags.archiveMode || !validWorldInstanceId(instanceId)) return;
   if (visita?.instanceId !== instanceId) {
     let anterior: number | null = null;
-    try { anterior = readStoredWorldVisit(localStorage, instanceId); } catch { /* Browser storage is optional. */ }
+    try { anterior = readStoredWorldVisit(localStorage, instanceId); } catch { /* El almacenamiento del navegador es opcional. */ }
     visita = { instanceId, anterior, tick, contadores: contadoresDe(current) };
   } else if (tick < visita.tick) return;
   else {
@@ -296,7 +302,7 @@ function armarDesbloqueo(): void {
   }, { skip: event => !!(event.target as Element | null)?.closest?.('#sound-toggle') });
 }
 /**
- * V35: único arranque del paisaje sonoro (botón, entrada al mundo, primer gesto y «Volumen ambiental»).
+ * Único arranque del paisaje sonoro (botón, entrada al mundo, primer gesto y «Volumen ambiental»).
  * Un arranque en curso no admite otro: dos start() simultáneos abrirían dos AudioContext y solo se guardaría el último.
  */
 async function encenderSonido(avisar = true): Promise<void> {
@@ -318,7 +324,7 @@ function silenciarSonido(): void {
 /** Volumen elegido desde fuera del deslizador (pulsar «Sonido» con el volumen a 0): se guarda y se refleja en Ajustes. */
 function fijarVolumenSonoro(volume: number): void {
   graphicsSettings = sanitizeGraphicsSettings({ ...graphicsSettings, soundVolume: volume }); graphicsChosen = true;
-  try { saveGraphicsSettings(localStorage, graphicsSettings); } catch { /* Private browsing. */ }
+  try { saveGraphicsSettings(localStorage, graphicsSettings); } catch { /* Navegación privada: no se puede guardar. */ }
   soundscape.setVolume(graphicsSettings.soundVolume);
   const input = document.getElementById('setting-sound-volume') as HTMLInputElement | null; if (input) input.value = String(graphicsSettings.soundVolume);
   const out = document.getElementById('setting-sound-volume-out'); if (out) out.textContent = `${Math.round(graphicsSettings.soundVolume * 100)} %`;
@@ -330,7 +336,7 @@ function ajustarSonidoAlVolumen(): void {
   if (!soundEnabled || !soundscape.running) void encenderSonido(); else syncSoundButton();
 }
 /**
- * V35: al entrar al mundo el paisaje sonoro arranca solo, salvo silencio explícito o volumen 0. Si la página aún no tuvo
+ * Al entrar al mundo el paisaje sonoro arranca solo, salvo silencio explícito o volumen 0. Si la página aún no tuvo
  * ningún gesto (recarga con la sesión abierta) no se abre un AudioContext que nacería retenido: se espera al primer
  * toque, clic o tecla. Tras el clic de «Entrar» suena de inmediato; si el navegador lo retiene igual, el gesto lo reanuda.
  */
@@ -342,8 +348,10 @@ function prepararSonido(): void {
   const activacion = (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } }).userActivation;
   if (activacion?.hasBeenActive !== false) void encenderSonido(false);
 }
+/** Cierra conexión, cinta, paisaje y sonido y deja el cliente listo para otra pantalla. */
 function clean(): void { stopClientUi(); stopTape(); observerOnly = false; agencyEnabled = false; tileCache.clear(); activeLayers = clearLayers(); saveVisit(); connection?.stop(); landscape?.destroy(); stopSound(); connection = null; landscape = null; world = null; pending = false; following = false; control = 'inspect'; populationSignature = ''; capasV23Firma = ''; inspectorSignature = ''; statsSignature = ''; if (statsTrailing) { clearTimeout(statsTrailing); statsTrailing = null; } focusedCommunity = null; statsTab = 'life'; populationKind = 'people'; }
 
+/** Pantalla de acceso: pide la contraseña y, si el servidor acepta, entra al mundo. */
 function loginScreen(message = ''): void {
   clean(); root.innerHTML = `<main class="entry-page"><div class="entry-monogram">${icon.leaf}<span>UN MUNDO PRIVADO POR DESCUBRIR</span></div><section class="entry-card" aria-labelledby="entry-title"><div class="letter-stamp" aria-hidden="true">I<span>PARA TI</span></div><p class="eyebrow">UN LUGAR PARA ENCONTRARNOS</p><h1 id="entry-title">Una carta<br>para <em>Isa.</em></h1><p class="entry-intro">Un mundo que crece.<br>Muchas vidas. Tu forma de recorrerlo.</p><form id="login-form"><label for="password">Contraseña privada</label><input id="password" name="password" type="password" autocomplete="current-password" required placeholder="La llave de este lugar"><button class="button primary entry-submit" type="submit">Entrar a la carta ${icon.arrow}</button><p id="login-error" class="form-message" role="status">${esc(message)}</p></form><div class="entry-footnote">${icon.leaf}<span>Lo pequeño también puede contener un mundo.</span></div></section><p class="entry-footer">UNA CARTA PARA ISA · ACCESO PRIVADO</p></main>`;
   el<HTMLFormElement>('login-form').addEventListener('submit', async event => {
@@ -358,7 +366,7 @@ function loginScreen(message = ''): void {
   });
 }
 
-/** V21: banderas del servidor (`tapeEnabled`, `observerOnly`); sin respuesta válida, modo vivo clásico. */
+/** Banderas del servidor (`tapeEnabled`, `observerOnly`); sin respuesta válida, modo vivo clásico. */
 async function readSessionFlags(): Promise<SessionFlags> {
   try {
     const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(10_000) });
@@ -375,19 +383,20 @@ function startupSettings(): GraphicsSettings {
   return !saved && decidirModo() === 'observador' ? applyPreset('ligero', loaded) : loaded;
 }
 
+/** Monta el shell, la conexión o la cinta, y el paisaje según las banderas de sesión. */
 function enterWorld(flags: SessionFlags = {}): void {
   clean();
   tapeViewport = null;
   personaInspeccionada = null;
   sessionFlags = flags;
   visita = null; status = 'connecting'; cronica.clear(); evidenceDirty = true; hitosGuardados = []; journalFilter = 'todo';
-  // V34: con el servidor en observación pura el shell nace sin controles de órdenes (nada que ocultar después).
+  // En observación pura el shell nace sin controles de órdenes.
   agencyEnabled = !!flags.agencyEnabled && !flags.archiveMode;
   observerOnly = !!((flags.observerOnly && !agencyEnabled) || flags.archiveMode);
   root.innerHTML = worldShell({ observerOnly });
   inspectorTab = 'now';
   focusedRecipe = null; focusedCommunity = null; statsSignature = ''; recipeDetails.clear(); recetasPendientes.clear(); personaDetails.clear(); personaVivo.clear(); olvidarVistos(); buscando = null;
-  // El perfil de Ajustes decide el modo de dibujo (Ligero = observador); ya no hay otro conmutador que lo deje atrapado.
+  // El perfil de Ajustes decide el modo de dibujo (Ligero = observador).
   graphicsSettings = startupSettings();
   const modo = modoDeAjustes(graphicsSettings); modoActual = modo;
   if (!flags.archiveMode) connection = new Connection({ world: receiveWorld, status: value => { status = value; if (value !== 'live') soltarRecetasPendientes(); else retomarRecetaEnfocada(); renderStatus(); }, pending: value => { pending = value; if (!value) landscape?.setPendingTarget(null); renderControls(); }, result: result => message(result.message, result.accepted), error: text => message(text, false), expired: () => loginScreen('La sesión terminó. Vuelve a entrar para ver la carta.'), cintaCabeza: cabeza => { dvr?.actualizarCabeza(cabeza); }, recipe: (id, recipe) => { recipeDetails.set(id, recipe); recetasPendientes.delete(id); statsSignature = ''; if (statsTab === 'technology' && !el('stats-drawer').hidden) renderStats(); }, persona: (id, persona) => { if (vistaGrabada()) return; personaDetails.set(id, { detail: persona, tick: world?.tick ?? 0 }); personaVivo.set(id, persona !== null); if (persona) recordarPersona(persona, world?.tick ?? 0); llegoPersona(id, persona); if (statsTab === 'communities') renderStats(); if (selected?.kind === 'person' && selected.id === id) { inspectorSignature = ''; renderInspector(); } } });
@@ -398,7 +407,7 @@ function enterWorld(flags: SessionFlags = {}): void {
     recordarCamaraDeCinta();
   }, () => { following = false; renderControls(); }, { modo });
   landscape.setTileCache(tileCache);
-  // T036(a): en observador el mundo llega cada 5 s (el servidor acota a 1000 ms) y el terreno se
+  // En observador el mundo llega cada 5 s (el servidor acota a 1000 ms) y el terreno se
   // dibuja en Canvas 2D: ni WebGL2 ni una cadencia que un móvil lento no puede sostener.
   if (modo === 'observador') connection?.suscribir(5000);
   startClientUi(); wire(); wireClientUi();
@@ -411,9 +420,6 @@ function enterWorld(flags: SessionFlags = {}): void {
   connection?.start();
 }
 
-/* ------------------------------------------------------------------ */
-/* V21 — cinta DVR: el mundo se reproduce desde `/api/cinta/*` a 60 fps  */
-/* ------------------------------------------------------------------ */
 /** Con la cinta, el HUD pesado se rehace a ≈ 6 Hz (y en cada salto); el paisaje recibe todos los fotogramas. */
 function refrescarAmbitoTemporal(): void {
   const historia = esHistoria();
@@ -430,7 +436,7 @@ function refrescarAmbitoTemporal(): void {
   renderInspector(); renderStatus();
 }
 
-/** V33: recuerda la cámara del paisaje en cinta, como mucho cada 2 s y solo si cambió (`ya`: al salir, sin esperar). Antes
+/** Recuerda la cámara del paisaje en cinta, como mucho cada 2 s y solo si cambió (`ya`: al salir, sin esperar). Antes
  * de que el primer fotograma hidrate el paisaje su cámara no es la del usuario y no se guarda. */
 function recordarCamaraDeCinta(ya = false): void {
   if (!camaraLista || !perfilCinta || !dvr || !landscape || sessionFlags.archiveMode) return;
@@ -443,19 +449,20 @@ function recordarCamaraDeCinta(ya = false): void {
   guardarCamara(perfilCinta.perfil, { ...c, ...(world?.instanceId ? { instanceId: world.instanceId } : {}) });
 }
 
+/** Aplica un fotograma de la cinta: ingiere teselas, actualiza el paisaje y, si toca, el HUD. */
 function receiveTapeFrame(frame: WorldView, info: DvrFrameInfo): void {
   const now = performance.now();
   const corte = info.discontinuity || info.reason === 'start';
   // Paseo (y un hueco corto): el deslizamiento de cuerpos ya existente dura hasta el fotograma siguiente.
   // Un hueco largo o una discontinuidad no se estira: no se inventan acciones entre medias.
   landscape?.setDvrHold(!corte && dvr?.playing ? info.tickIntervalMs : 0);
-  // V22: con trozos delta solo se ingieren las teselas que cambiaron (10–50) en vez de las ~6.000 de la vista.
+  // Con trozos delta solo se ingieren las teselas que cambiaron (10–50) en vez de las ~6.000 de la vista.
   // Sin `changedTiles` (fotograma completo, base de trozo, salto) se ingiere la vista entera como siempre.
   const tiles = corte ? frame.tiles : info.changedTiles ?? frame.tiles;
-  // V24: el paisaje también recibe `changedTiles`: solo rehornea los trozos de 8×8 que tocan esas teselas.
+  // El paisaje también recibe `changedTiles`: solo rehornea los trozos de 8×8 que tocan esas teselas.
   const desplazamiento = info.reason === 'seek' || info.reason === 'step';
   if (info.reason === 'refresh') vistaRevision++;
-  // V33: el sello `(epoca, tick)` es el del fotograma del reproductor: el paisaje lo fija antes de ingerir (un cambio de
+  // El sello `(epoca, tick)` es el del fotograma del reproductor: el paisaje lo fija antes de ingerir (un cambio de
   // época invalida lo horneado) y la caché de teselas lo recibe igual en bases y deltas.
   const epoca = info.epoca;
   landscape?.setDvrEpoch(epoca);
@@ -491,6 +498,7 @@ function receiveTapeFrame(frame: WorldView, info: DvrFrameInfo): void {
   }
 }
 
+/** Arranca el reproductor de la cinta, la barra y el bucle de avance; si falla, vuelve al WebSocket. */
 function startTape(retryOnFailure = false): void {
   const container = document.getElementById('dvr-bar'); if (!container || dvr) return;
   const archivo = !!sessionFlags.archiveMode;
@@ -509,7 +517,7 @@ function startTape(retryOnFailure = false): void {
       if (dvr === player) loginScreen('La sesión terminó. Vuelve a entrar para ver la carta.');
     },
   });
-  // V33: lo que el HTML ya trajo (meta ligera, marcadores del perfil, foco) evita viajes en serie antes del primer trozo.
+  // Lo que el HTML ya trajo (meta ligera, marcadores del perfil, foco) evita viajes en serie antes del primer trozo.
   const inicio = !archivo && arranque?.session === sessionFlags ? arranque : null; arranque = null;
   const perfil = archivo ? null : new PerfilCinta({ red: red.marcadores });
   if (perfil) {
@@ -517,7 +525,7 @@ function startTape(retryOnFailure = false): void {
     if (inicio?.marcadores) perfil.fijarIniciales(inicio.marcadores);
     else if (perfil.esNuevo) perfil.fijarIniciales([]); // perfil estrenado: el servidor no puede tener nada suyo
   }
-  // V33: la cámara de arranque es EXACTAMENTE la ventana que el paisaje pedirá al hidratarse (`computeTapeRequestWindow`),
+  // La cámara de arranque es exactamente la ventana que el paisaje pedirá al hidratarse (`computeTapeRequestWindow`),
   // para que su primer informe sea la misma y no cueste otro viaje. Esa cámara es la guardada del perfil o, si no hay, el
   // foco del presente: el paisaje arranca en ella (`setInitialCamera`) en vez de centrarse en la persona `S` del primer
   // fotograma. Al reanudar un marcador esa `S` histórica puede estar lejos del foco y centrarse en ella pediría otra
@@ -555,7 +563,7 @@ function startTape(retryOnFailure = false): void {
     onStateChange: state => {
       if (dvr !== player) return;
       dvrEstado = state;
-      // V34: lo que Rendimiento dibuja de la cinta (tamaño, tope, estado, niveles, formato) se rehace si cambia CUALQUIERA de esos campos.
+      // Lo que Rendimiento dibuja de la cinta (tamaño, tope, estado, niveles, formato) se rehace si cambia cualquiera de esos campos.
       const firma = firmaCinta(state.almacen, state.estado);
       if (firma !== firmaCintaVista) { firmaCintaVista = firma; if (motorAbierto()) renderStats(); }
       landscape?.setDvrPlaying(state.playing);
@@ -580,7 +588,7 @@ function startTape(retryOnFailure = false): void {
       return;
     }
     tapeStartup = 'idle';
-    landscape?.setDvrMode(true); // el DVR ya entrega a 60 fps: el colchón V18 de Landscape sobraría (solo interpola A→B)
+    landscape?.setDvrMode(true); // el DVR ya entrega a 60 fps: el colchón de Landscape sobraría (solo interpola A→B)
     if (player.escenaInicial?.tramo) dvrBar?.seleccionarTramo(player.escenaInicial.tramo);
     container.hidden = false; el('game').classList.add('has-dvr'); renderStatus();
     const ajustarAltura = () => el('game').style.setProperty('--alto-cinta', `${container.offsetHeight}px`);
@@ -593,6 +601,7 @@ function startTape(retryOnFailure = false): void {
   });
 }
 
+/** Para el reproductor, su barra y el modo cinta del paisaje. */
 function stopTape(): void {
   ambitoHistorico = false;
   perfilCinta = null; camaraRestaurada = null; focoDeArranque = null; camaraLista = false; landscape?.setInitialCamera(null);
@@ -625,8 +634,8 @@ function tapeShortcut(event: KeyboardEvent): void {
 }
 
 type Drawer = NotebookPage;
+/** Abre, cierra o sustituye una consola. Maximizada, otra ventana la sustituye sin salir del modo. */
 function drawer(name: Drawer, open?: boolean): void {
-  // V34: dentro de la consola maximizada abrir otra ventana la sustituye (sin apilarlas ni salir del modo).
   const abrir = open ?? !(notebook?.isOpen(name) ?? false);
   if (name === 'chronicle' && abrir && !notebook?.isMaximized()) { renderJournal(); el<HTMLDialogElement>('chronicle-dialog').showModal(); return; }
   let next: boolean;
@@ -645,9 +654,6 @@ function drawer(name: Drawer, open?: boolean): void {
   if (name === 'chronicle' && next) renderJournal();
   actualizarBandaModo();
 }
-/* ------------------------------------------------------------------ */
-/* V34 — Modo Consola entre barras, navegación ≤ 2 clics y Esc por capas */
-/* ------------------------------------------------------------------ */
 /** Scroll de cada consola al cambiar de modo o de pestaña: lo que está oculto (display: none) lo pierde, así que se recuerda aparte. */
 const scrollGuardado = new WeakMap<HTMLElement, number>();
 const desplazables = (): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('.game-drawer, #stats-scroll, #stats-content, #inhabitant-card, #population-list, #settings-body, #journal-events, #chronicle-dialog')];
@@ -705,7 +711,7 @@ function actualizarBandaModo(): void {
   }
 }
 
-/* ── Saltar al mapa: contrae la consola y centra la cámara en el área que dejan libre los cajones ── */
+/** Desplazamiento para centrar en el hueco que dejan los cajones abiertos. */
 function offsetDelAreaVisible(): number {
   const lienzo = el('landscape').getBoundingClientRect();
   const ocupados = [...root.querySelectorAll<HTMLElement>('.hud-dock > .game-drawer:not([hidden])')]
@@ -719,6 +725,7 @@ function contraerParaSaltar(): boolean {
   conservarScroll(() => { if (notebook!.top() === 'chronicle') notebook!.show('chronicle', false); notebook!.setMode('dock'); });
   return true;
 }
+/** Centra la cámara en una casilla: contrae la consola si tapa el mapa y abre el Inspector. */
 function saltarAlMapa(x: number, y: number): void {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
   const desdeConsola = contraerParaSaltar();
@@ -743,7 +750,7 @@ function verSeleccionEnElMapa(): void {
 
 /** Mundo tiene un solo scroll por pestaña: `#stats-scroll` en Rendimiento (Salud y el contenido se desplazan juntos), `#stats-content` en las demás. */
 function reiniciarScrollMundo(): void { el('stats-scroll').scrollTop = 0; el('stats-content').scrollTop = 0; }
-/* ── Chips de ancla: saltos suaves dentro de las pestañas largas de Mundo ── */
+/** Nodo de una ancla de Mundo: el selector o, si no, el título de la sección. */
 function buscarAncla(def: AnclaDef): HTMLElement | null {
   const cajon = document.getElementById('stats-drawer'); if (!cajon) return null;
   const directo = cajon.querySelector<HTMLElement>(def.selector);
@@ -759,6 +766,7 @@ function actualizarAnclas(): void {
   if (nav.dataset.firma !== firma) { nav.dataset.firma = firma; nav.innerHTML = vistas.map(def => `<button type="button" data-ancla="${def.id}">${esc(def.etiqueta)}</button>`).join(''); }
   nav.hidden = vistas.length === 0;
 }
+/** Lleva el scroll de Mundo a una ancla de la pestaña actual. */
 function irAAncla(id: string): void {
   const def = (ANCLAS_MUNDO[statsTab] ?? []).find(item => item.id === id), destino = def ? buscarAncla(def) : null;
   if (!destino) return;
@@ -784,7 +792,7 @@ function abrirLinaje(llevar = true): void {
   detalle.scrollIntoView({ block: 'start' }); detalle.querySelector('summary')?.focus({ preventScroll: true });
 }
 
-/* ── Esc por capas y atajos F / ? ── */
+/** Capas de Escape abiertas ahora; cada pulsación cierra solo la primera. */
 function capasDeEsc(event: KeyboardEvent): CapasEsc {
   return {
     popoverDvr: event.defaultPrevented,
@@ -814,6 +822,7 @@ function manejarEsc(event: KeyboardEvent): void {
     case 'mapa': if (document.activeElement === document.body || !document.activeElement) el('landscape').focus({ preventScroll: true }); // sin nada más que cerrar; no le quita el foco al menú móvil ni a un botón
   }
 }
+/** Atajos de consola (Esc, F, ?) y clics de maximizar, pestañas, mapa y anclas. */
 function wireConsola(): void {
   const { signal } = hudChrome!;
   // En document, no en #game: con el foco en <body> (o fuera de #game) Esc también cierra la capa que toque. El menú ≡ es una capa más de la pila (`menu-movil`), no un segundo manejador.
@@ -852,6 +861,7 @@ function setPickingWhisper(active: boolean): void {
   syncPickingMode();
 }
 function syncPickingMode(): void { landscape?.setPickMode(control !== 'direct' && !pickingWhisper ? 'inspect' : 'ground'); }
+/** Selecciona un habitante que está en la cámara y abre su ficha. */
 function choosePerson(id: string, focus = true): void {
   const person = world?.people.find(p => p.id === id); if (!person) { irAPersona(id); return; }
   personaInspeccionada = id;
@@ -861,7 +871,7 @@ function choosePerson(id: string, focus = true): void {
   inspectorSignature = ''; renderInspector(); renderPopulation(); renderControls(); drawer('inspector', true); el('inspector-tab-now').focus({ preventScroll: true }); if (!pending) message('');
   void detalleCinta.verSiDisponible();
 }
-/** M3: seleccionar a alguien que no está en la cámara. Si murió hace poco se abre su despedida; si no,
+/** Selecciona a alguien que no está en la cámara. Si murió hace poco se abre su despedida; si no,
  * se centra la cámara en la última posición conocida y se pide su ficha, que trae la posición exacta.
  * Cuando entra en cuadro, la ficha completa aparece sola (la selección ya es suya). */
 function irAPersona(id: string): void {
@@ -883,19 +893,21 @@ function irAPersona(id: string): void {
   }
   inspectorSignature = ''; renderInspector(); renderPopulation(); renderControls(); drawer('inspector', true); el('inspector-tab-now').focus({ preventScroll: true }); if (!pending) message('');
 }
-/** M3: respuesta de una ficha. Si íbamos a buscar a esa persona, la cámara va a su posición exacta. */
+/** Respuesta de una ficha. Si se iba a buscar a esa persona, la cámara va a su posición exacta. */
 function llegoPersona(id: string, persona: PersonDetail | null): void {
   if (persona?.x !== undefined && persona.y !== undefined && persona.id === idDeRol('S', world)) landscape?.setHome({ x: persona.x, y: persona.y });
   if (vistaGrabada() || buscando !== id) return;
   buscando = null;
   if (persona?.x !== undefined && persona.y !== undefined) landscape?.focus(persona.x, persona.y);
 }
+/** Selecciona un animal visible y abre su ficha. */
 function chooseAnimal(id: string, focus = true): void {
   const animal = world?.animals?.find(a => a.id === id); if (!animal) return;
   inspectorTab = 'now'; toggleTasks(false); selected = { kind: 'animal', id }; control = 'inspect'; following = false; landscape?.follow(null); landscape?.select(selected);
   if (focus) landscape?.focus(animal.x, animal.y);
   inspectorSignature = ''; renderInspector(); renderPopulation(); renderControls(); drawer('inspector', true); el('inspector-tab-now').focus({ preventScroll: true });
 }
+/** Clic en el mapa: susurro, orden de movimiento o selección de habitante, animal o casilla. */
 function pick(selection: Selection): void {
   if (pickingWhisper && selection.kind === 'tile') {
     setWhisperTile(selection.x, selection.y, true); setPickingWhisper(false); drawer('whisper', true); return;
@@ -908,6 +920,7 @@ function pick(selection: Selection): void {
   inspectorSignature = ''; renderInspector(); drawer('inspector', true);
 }
 function person(): PersonView | undefined { return world?.people.find(p => p.id === activePersonId); }
+/** No se puede dirigir: observación, historia, pausa, sin conexión, orden pendiente o sin persona. */
 function direccionBloqueada(): boolean {
   return observerOnly || esHistoria() || !world || !!world.paused || status !== 'live' || pending || selected.kind !== 'person' || !person();
 }
@@ -916,10 +929,13 @@ function focusTile(x: number, y: number): void {
   following = false; control = 'inspect'; landscape?.focusTile(x, y); renderControls();
 }
 function message(text: string, accepted?: boolean): void { const output = document.getElementById('gesture-result'); if (output) { output.textContent = text; output.hidden = !text; output.dataset.accepted = accepted === undefined ? 'pending' : String(accepted); } }
-function send(input: Omit<Gesture, 'id'>): boolean { if (esHistoria() || !world || world.paused || status !== 'live' || pending) return false; if (connection?.send({ ...input, id: crypto.randomUUID() })) { landscape?.flushPlayback(); /* V18 capa 1.5: la orden se ve sobre el estado más reciente */ landscape?.setPendingTarget(input); message('Esperando la confirmación del mundo…'); return true; } return false; }
-function sendCommand(order: Order, position?: { x: number; y: number }): void { if (observerOnly) return; const p = person(); if (!p || selected.kind === 'animal') return; const x = position?.x ?? p.x, y = position?.y ?? p.y; // V18: el destino se marca al instante; el servidor lo aplica en su siguiente paso.
+/** Envía un gesto solo en vivo, sin pausa y sin otra orden pendiente. */
+function send(input: Omit<Gesture, 'id'>): boolean { if (esHistoria() || !world || world.paused || status !== 'live' || pending) return false; if (connection?.send({ ...input, id: crypto.randomUUID() })) { landscape?.flushPlayback(); /* La orden se ve sobre el estado más reciente. */ landscape?.setPendingTarget(input); message('Esperando la confirmación del mundo…'); return true; } return false; }
+/** Ordena a la persona activa. El destino se marca al instante; el servidor lo aplica en su siguiente paso. */
+function sendCommand(order: Order, position?: { x: number; y: number }): void { if (observerOnly) return; const p = person(); if (!p || selected.kind === 'animal') return; const x = position?.x ?? p.x, y = position?.y ?? p.y;
   if (send({ kind: 'command', agentId: p.id, order, x, y }) && order === 'move') landscape?.markDestination({ x, y }, p.id); if (order === 'auto') { control = 'inspect'; renderControls(); } }
 
+/** Engancha los controles del HUD de esta entrada al mundo. */
 function wire(): void {
   root.removeEventListener('click', navigateEntity);
   root.addEventListener('click', navigateEntity);
@@ -992,7 +1008,7 @@ function wire(): void {
   for (const dialog of root.querySelectorAll<HTMLDialogElement>('dialog')) dialog.querySelector('.dialog-close')!.addEventListener('click', () => { if (dialog.classList.contains('is-consola')) drawer('chronicle', false); else dialog.close(); });
   el('logout-button').addEventListener('click', async () => { try { const response = await fetch('/api/logout', { method: 'POST', credentials: 'same-origin', signal: AbortSignal.timeout(10_000) }); if (!response.ok) throw new Error(); loginScreen(); } catch { loginScreen('Ocultamos la carta, pero no pudimos revocar la sesión. Vuelve a conectar para cerrar la sesión.'); } });
   el('zoom-in').addEventListener('click', () => landscape?.zoom(1)); el('zoom-out').addEventListener('click', () => landscape?.zoom(-1)); el('map-reset').addEventListener('click', () => { following = false; landscape?.follow(null); const s = world?.people.find(p => p.role === 'S'); if (s) { landscape?.fit(); renderControls(); return; } irAPersona(idDeRol('S', world)); });
-  // M3: S e I se encuentran aunque estén fuera de la cámara (la ficha a demanda trae su posición).
+  // S e I se encuentran aunque estén fuera de la cámara (la ficha a demanda trae su posición).
   for (const role of ['S', 'I'] as const) el(`focus-${role.toLowerCase()}`).addEventListener('click', () => choosePerson(idDeRol(role, world)));
   el('follow-toggle').addEventListener('click', () => { if (selected.kind === 'tile') return; following = !following; landscape?.follow(following ? selected.id : null, selected.kind); renderControls(); if (mobile()) drawer('inspector', false); });
   document.getElementById('direct-toggle')?.addEventListener('click', () => { if (observerOnly) return; control = control === 'direct' ? 'inspect' : 'direct'; renderControls(); if (control === 'direct' && mobile()) drawer('inspector', false); });
@@ -1001,7 +1017,7 @@ function wire(): void {
   wireHudChrome(); wireConsola();
   el<HTMLFormElement>('tile-form').addEventListener('submit', event => { event.preventDefault(); const x = Number(el<HTMLInputElement>('tile-x').value), y = Number(el<HTMLInputElement>('tile-y').value); if (!Number.isInteger(x) || !Number.isInteger(y)) return; selected = { kind: 'tile', x, y }; focusTile(x, y); landscape?.select(selected); inspectorSignature = ''; renderInspector(); if (!el('layers-popover').hidden) toggleLayers(); drawer('inspector', true); });
   el('landscape').addEventListener('keydown', event => { const keyboard = event as KeyboardEvent; if (control !== 'direct' || keyboard.ctrlKey || keyboard.metaKey || keyboard.altKey || keyboard.repeat) return; const key = keyboard.key.toLowerCase(); const offsets: Record<string, [number, number]> = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] }; const offset = offsets[key], p = person(); if (!offset || !p) return; event.preventDefault(); sendCommand('move', { x: p.x + offset[0], y: p.y + offset[1] }); });
-  // V34: un solo destino para la salud del motor y del servidor (Mundo › Rendimiento, a la altura de Salud); la luz Mundo abre Vida.
+  // Un solo destino para la salud del motor y del servidor (Mundo › Rendimiento, a la altura de Salud); la luz Mundo abre Vida.
   el('salud-chip').addEventListener('click', () => abrirRendimiento());
   el('salud-motor').addEventListener('click', () => { abrirRendimiento(); void refreshMotor(); });
   el('salud-mundo').addEventListener('click', () => { selectStatsTab('life'); drawer('stats', true); });
@@ -1049,10 +1065,10 @@ function wire(): void {
   });
 }
 
+/** Un enlace del cuaderno mueve la cámara o la selección; no envía un gesto. */
 function navigateEntity(event: MouseEvent): void {
   const link = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-person-link], [data-community], [data-recipe], [data-place-x]');
   if (!link || !world) return;
-  // A link changes the camera or notebook selection, never submits a gesture.
   if (link.dataset.personLink) {
     const dialogo = link.closest<HTMLDialogElement>('dialog[open]');
     if (dialogo && !dialogo.classList.contains('is-consola')) dialogo.close();
@@ -1065,7 +1081,7 @@ function navigateEntity(event: MouseEvent): void {
     card?.scrollIntoView({ block: 'nearest' }); card?.focus({ preventScroll: true });
   } else if (link.dataset.recipe) {
     focusedRecipe = link.dataset.recipe; statsSignature = '';
-    // Opening a procedure is what asks the server for its steps; the snapshot never carries them.
+    // Abrir un procedimiento es lo que pide sus pasos al servidor; la instantánea nunca los trae.
     pedirReceta(focusedRecipe);
     selectStatsTab('technology'); drawer('stats', true);
     const detail = [...el('stats-content').querySelectorAll<HTMLDetailsElement>('details')].find(detail=>detail.dataset.detail===`recipe-${focusedRecipe}`);
@@ -1079,9 +1095,9 @@ function navigateEntity(event: MouseEvent): void {
   }
 }
 
-/** Session-owned V24 windows, network refreshes and camera/audio bridge. */
+/** Ventanas, sondeos y puente de cámara y audio de esta sesión de interfaz. */
 function startClientUi(): void {
-  // V30: la rejilla del HUD coloca cada ventana; solo pasa a flotar (y se recuerda) cuando se arrastra.
+  // La rejilla del HUD coloca cada ventana; solo pasa a flotar (y se recuerda) cuando se arrastra.
   const pages: NotebookPage[] = ['population', 'whisper', 'inspector', 'settings', 'stats'];
   // Ventanas libres solo en escritorio; en móvil rige la hoja única del cuaderno (sin estilos en línea).
   const syncPanels = (): void => {
@@ -1100,7 +1116,7 @@ function startClientUi(): void {
   minimap = mountMinimap(el<HTMLCanvasElement>('minimap-canvas'), focusTile);
   if (!sessionFlags.archiveMode) {
     uiSession = new AbortController();
-    // V33: ni el mapa, ni la salud, ni el motor compiten con el primer trozo de la cinta: arrancan con el primer fotograma pintado
+    // Ni el mapa, ni la salud, ni el motor compiten con el primer trozo de la cinta: arrancan con el primer fotograma pintado
     // (o a los 6 s, para que un mundo que no pinta siga mostrando su estado).
     sondeosDeFondo = false;
     uiTimers.push(setTimeout(iniciarSondeosDeFondo, 6000));
@@ -1112,7 +1128,7 @@ function startClientUi(): void {
     }, 3000));
     // Con el panel «Motor» abierto la telemetría se lee cada segundo; cerrado, basta con la luz del indicador.
     uiTimers.push(setInterval(() => {
-      // V34: el tamaño de la cinta en disco solo viaja en la meta (la cabeza del socket no lo trae): Rendimiento y el menú `⋯` la comparten.
+      // El tamaño de la cinta en disco solo viaja en la meta (la cabeza del socket no lo trae): Rendimiento y el menú `⋯` la comparten.
       // Con la página oculta no se observa nada; al volver a verse, la primera lectura es inmediata.
       sincronizarSondeoCinta();
       if (document.hidden) return;
@@ -1134,7 +1150,7 @@ function startClientUi(): void {
       const key = JSON.stringify(viewport);
       if (key !== previous) {
         previous = key; minimap?.updateViewport(viewport);
-        // V24: la ventana pedida al servidor ya no sigue a la cámara paso a paso; las coordenadas salen de la cámara.
+        // La ventana pedida al servidor no sigue a la cámara paso a paso; las coordenadas salen de la cámara.
         el('camera-coordinates').textContent = `${Math.floor(camera.x)}, ${Math.floor(camera.y)}`;
         if (!whisperPicked && !el('whisper-drawer').hidden) followWhisperTile(); // lo que se ve en el formulario es lo que se envía
       }
@@ -1170,6 +1186,7 @@ function iniciarSondeosDeFondo(): void {
   void refreshSalud();
   void refreshMotor();
 }
+/** Aborta sondeos, paneles y el bucle de esta sesión de interfaz. */
 function stopClientUi(): void {
   uiSession?.abort(); uiSession = null;
   hudChrome?.abort(); hudChrome = null;
@@ -1194,12 +1211,14 @@ function rotularMinimapa(): void {
   const rotulo = el('minimap-status');
   if (rotulo.textContent !== texto) rotulo.textContent = texto;
 }
+/** Pide el mapa del mundo y actualiza el minimapa; tras un fallo espera antes de reintentar. */
 async function refreshMap(): Promise<void> {
   const session = uiSession; if (!session || mapBusy || document.hidden || Date.now() < mapRetryAt) return; mapBusy = true;
   try { const data = await uiJson('/api/worldmap', session, validMap); if (session !== uiSession) return; mapFailures = 0; minimapLectura = data; minimap?.updateMap(data); rotularMinimapa(); }
   catch { if (session === uiSession) { mapFailures = Math.min(mapFailures + 1, 5); mapRetryAt = Date.now() + 3000 * 2 ** mapFailures; rotularMinimapa(); } }
   finally { if (session === uiSession) mapBusy = false; }
 }
+/** Lee `/health` y refresca el chip y el panel de salud. */
 async function refreshSalud(): Promise<void> {
   const session = uiSession;
   if (!session || saludBusy || document.hidden) return;
@@ -1219,7 +1238,7 @@ async function refreshSalud(): Promise<void> {
 let saludHtml = '';
 function pintarPanelSalud(): void {
   const panel = document.getElementById('panel-salud'); if (!panel) return;
-  // V34: paso, hora y coste del guardado salen de `/health`, los tres del mismo guardado; el fotograma de la cinta puede ser de otro paso.
+  // Paso, hora y coste del guardado salen de `/health`, los tres del mismo guardado; el fotograma de la cinta puede ser de otro paso.
   const html = renderPanelSalud(ultimaSalud);
   // «hace X s» envejece con el reloj: se compara el HTML ya dibujado, no los datos.
   if (html !== saludHtml) { saludHtml = html; panel.innerHTML = html; }
@@ -1231,6 +1250,7 @@ function anotarMateria(next: WorldView): void {
   if (lectura) anotarCiclo(cicloMateria, lectura);
 }
 const motorAbierto = (): boolean => !el('stats-drawer').hidden && statsTab === 'performance';
+/** Lee la telemetría del motor; sin ruta o sin lectura válida no reutiliza la anterior. */
 async function refreshMotor(): Promise<void> {
   const session = uiSession;
   if (!session || motorBusy || motorRuta === 'no' || document.hidden) return;
@@ -1311,6 +1331,7 @@ function armarVencimientoProyeccion(): void {
     if (sesion === uiSession && proyeccionViva === viva && motorAbierto()) renderStats(); // `proyeccionVigente()` ya la da por vencida
   }, PROYECCION_VIGENCIA_MS - (Date.now() - viva.en) + 20);
 }
+/** Vista del motor para las luces: telemetría, salud, ritmo y retraso de la cinta si la hay. */
 function vistaMotorActual() {
   const retraso = dvrEstado?.enabled ? Math.max(0, dvrEstado.maxTick - dvrEstado.playTick) : null;
   return vistaMotor(motorTelemetria, ultimaSalud, world?.performance, retraso);
@@ -1330,6 +1351,7 @@ function renderSaludIndicador(): void {
   const firma = firmaMotor(motor, luz);
   if (firma !== motorFirma) { motorFirma = firma; motorVersion++; if (motorAbierto()) renderStats(); }
 }
+/** Lee el directorio global en vivo y, si había un salto pendiente, centra esa persona. */
 async function refreshDirectory(): Promise<void> {
   const session = uiSession; if (!session || directoryBusy || document.hidden || esHistoria()) return; directoryBusy = true;
   try {
@@ -1398,6 +1420,7 @@ function renderWhispers(): void {
   const intents: Record<DivineWhisperIntent, string> = { travel: 'Viajar', explore: 'Explorar', gather: 'Recolectar', build: 'Construir', craft: 'Crear', tend: 'Cuidar fauna' };
   el('whisper-list').innerHTML = [...whispers].sort((a, b) => b.createdTick - a.createdTick).map(w => `<article class="whisper-card"><span class="whisper-state">${esc(labels[w.status] ?? w.status)}</span><strong>${esc(w.personName ?? w.personId ?? 'Quien pase por el lugar')}</strong><p>${esc(w.note)}</p><button type="button" data-whisper-x="${esc(w.x)}" data-whisper-y="${esc(w.y)}">${esc(w.x)}, ${esc(w.y)} · ${esc(intents[w.intent] ?? w.intent)}</button></article>`).join('') || '<p class="drawer-note">Aún no hay susurros recibidos.</p>';
 }
+/** Chips de las cinco sustancias con más masa entre los lotes de la vista. */
 function leyendaSustancias(vista: WorldView | null): string {
   const masas = new Map<number, number>();
   for (const lote of vista?.lotes ?? []) {
@@ -1412,6 +1435,7 @@ function leyendaSustancias(vista: WorldView | null): string {
   }).join('');
   return `<div class="sustancias-leyenda" data-sustancias-leyenda aria-label="Masa de lotes visibles por sustancia principal"><small>Lotes en vista · masa por sustancia principal</small>${chips}</div>`;
 }
+/** Redibuja el menú de capas y la leyenda de calor y de lotes. */
 function renderLayers(chipsSustancias = leyendaSustancias(world)): void {
   const options = el('layers-options'), focused = (document.activeElement as HTMLElement | null)?.dataset?.layer;
   const disponibles = capasV23Disponibles(world);
@@ -1423,7 +1447,7 @@ function renderLayers(chipsSustancias = leyendaSustancias(world)): void {
   const summary = el('layers-summary'); summary.hidden = !visibles.size; summary.textContent = activeLayersSummary(visibles);
   const legend = el('heat-legend');
   legend.hidden = !visibles.size && !chipsSustancias;
-  // V30: la leyenda se pliega; abierta mientras haya capas activas, plegada si solo resume los lotes en vista.
+  // La leyenda se pliega; abierta mientras haya capas activas, plegada si solo resume los lotes en vista.
   const abierta = leyendaAbierta ?? visibles.size > 0;
   legend.classList.toggle('is-collapsed', !abierta);
   const titulo = visibles.size ? `Capas · ${visibles.size}` : 'Lotes en vista';
@@ -1447,7 +1471,7 @@ function setMenuMovil(open: boolean): void {
   document.querySelector<HTMLElement>('.game-top')?.classList.toggle('is-menu-open', open);
   el('hud-menu-toggle').setAttribute('aria-expanded', String(open));
 }
-/** V30: menú ≡ de la barra (móvil) y `aria-expanded` de Mapa. Nada de esto cambia qué se mide. */
+/** Menú ≡ de la barra (móvil) y `aria-expanded` de Mapa. Nada de esto cambia qué se mide. */
 function wireHudChrome(): void {
   hudChrome?.abort(); hudChrome = new AbortController();
   const { signal } = hudChrome;
@@ -1463,6 +1487,7 @@ function toggleLayers(): void {
   if (!panel.hidden && mobile()) notebook?.close();
   el('layers-toggle').setAttribute('aria-expanded', String(!panel.hidden));
 }
+/** Engancha capas, ajustes gráficos, minimapa y el formulario de susurros. */
 function wireClientUi(): void {
   renderLayers();
   el('layers-toggle').addEventListener('click', toggleLayers);
@@ -1476,7 +1501,7 @@ function wireClientUi(): void {
   el('layers-options').addEventListener('click', layerClick); el('heat-legend').addEventListener('click', layerClick);
   const applyGraphics = (): void => {
     graphicsSettings = sanitizeGraphicsSettings(graphicsSettings);
-    try { saveGraphicsSettings(localStorage, graphicsSettings); } catch { /* Private browsing. */ }
+    try { saveGraphicsSettings(localStorage, graphicsSettings); } catch { /* Navegación privada: no se puede guardar. */ }
     graphicsChosen = true;
     // Ligero ⇄ Ultra/Equilibrado cambia el modo de dibujo (GPU, dpr, fps y cadencia del mundo), que se decide al entrar: se reentra.
     if (modoDeAjustes(graphicsSettings) !== modoActual) { enterWorld(sessionFlags); return; }
@@ -1531,10 +1556,10 @@ function wireClientUi(): void {
 function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.tiles, changedTiles?: readonly Tile[], corte = false, epoca = 0): void {
   if (!world || corte || next.tick < world.tick) cicloMateria = cicloVacio();
   if (corte || next.tick !== world?.tick || next.materia !== world.materia) anotarMateria(next);
-  // T036(g): un procedimiento puede reformularse mientras el mundo avanza. La caché describe un
+  // Un procedimiento puede reformularse mientras el mundo avanza. La caché describe un
   // paso concreto: al cambiar `tick` deja de ser válida y se vuelve a preguntar bajo demanda.
-  // M3: la ficha a demanda ya no se borra en cada paso (ver PERSONA_REFRESCO); las definiciones de receta
-  // son inmutables por id y nunca se invalidan por tick (T041).
+  // La ficha a demanda no se borra en cada paso (ver PERSONA_REFRESCO); las definiciones de receta
+  // son inmutables por id y nunca se invalidan por tick.
   recordarVistos(next);
   if (!corte || !world) tileCache.ingest(tilesToIngest, next.tick, epoca);
   const sNow = next.people.find(p => p.role === 'S'); if (sNow) landscape?.setHome({ x: sNow.x, y: sNow.y });
@@ -1574,7 +1599,7 @@ function receiveWorld(next: WorldView, tilesToIngest: readonly Tile[] = next.til
   if (!el('population-drawer').hidden) renderPopulation();
   renderInspector(); renderStatus(); if (el<HTMLDialogElement>('chronicle-dialog').open) renderJournal();
 }
-/** V21: en observación pura toda ayuda de la lista se completa con la nota única (sin «dar una orden»). */
+/** En observación pura toda ayuda de la lista se completa con la nota única (sin «dar una orden»). */
 function observerNote(text: string): string { return observerOnly ? `${OBSERVER_NOTE} ${text}` : text; }
 const causaNivel = (detalleRecibido = false): 'nivel-resumido' | 'no-grabado' => (dvr?.nivel ?? 0) > 0 && !detalleRecibido ? 'nivel-resumido' : 'no-grabado';
 function renderTelemetryHud(current: WorldView): void {
@@ -1589,6 +1614,7 @@ function renderTelemetryHud(current: WorldView): void {
   }
   el('viewport-census').textContent = viewportCensusText(current, dvr?.nivel ?? null);
 }
+/** Lista de Vidas: directorio global si lo hay; si no, la instantánea de la cámara. */
 function renderPopulation(): void {
   if (!world) return;
   const directorio = directorioVisible();
@@ -1642,7 +1668,7 @@ function replacePersonCard(html: string): void {
   restore();
   refrescarDetalleCinta();
 }
-/** Contexto del habitante en pantalla. Null si el cajón está cerrado, no hay fotograma o el mundo no es ese instante. */
+/** Obras cuya huella cubre la casilla: celdas, piezas o el rectángulo del plano. */
 function obrasEnCelda(vista: WorldView, x: number, y: number): NonNullable<WorldView['structures']> {
   return vista.structures?.filter(s => {
     if (s.cells?.length) return s.cells.some(c => c.x === x && c.y === y);
@@ -1651,6 +1677,7 @@ function obrasEnCelda(vista: WorldView, x: number, y: number): NonNullable<World
       && y >= s.y && y < s.y + (s.footprint?.height ?? 1);
   }) ?? [];
 }
+/** Contexto del habitante en pantalla. Null si el cajón está cerrado, no hay fotograma o el mundo no es ese instante. */
 function contextoDetalle(): ContextoDetalle | null {
   const cajon = document.getElementById('inspector-drawer');
   if (!cajon || cajon.hidden || !dvr?.enabled || dvr.epocaFotograma == null || !world) return null;
@@ -1681,7 +1708,7 @@ function refrescarDetalleCinta(): void {
   if (!cajon || cajon.hidden) return;
   detalleCinta.sincronizar(detalleCinta.nodoEn(cajon));
 }
-/** M2: «IR A S I · Ficha». El botón de ficha no repite S o I (ya tienen su botón, que queda marcado). */
+/** «IR A S I · Ficha». El botón de ficha no repite S o I (ya tienen su botón, que queda marcado). */
 function syncSelectionLabel(): void {
   const title = el('inspector-title').textContent ?? '';
   const selection = selected, role = selection.kind === 'person' ? world?.people.find(p => p.id === selection.id)?.role ?? visto(selection.id)?.role ?? (selection.id === idDeRol('S', world) ? 'S' : selection.id === idDeRol('I', world) ? 'I' : undefined) : undefined;
@@ -1698,7 +1725,7 @@ function selectInspectorTab(tab: typeof inspectorTab, resetScroll = true): void 
     const active = button.dataset.inspectorTab === tab;
     button.setAttribute('aria-selected', String(active)); button.tabIndex = active ? 0 : -1;
   }
-  // V34: con el Inspector maximizado las tres secciones (Ahora | Equipo | Historia) se ven a la vez, en 3 columnas;
+  // Con el Inspector maximizado las tres secciones (Ahora | Equipo | Historia) se ven a la vez, en 3 columnas;
   // al contraer a `dock` vuelve la pestaña activa única.
   const tresColumnas = !!notebook?.isMaximized() && notebook.top() === 'inspector';
   el('inhabitant-card').dataset.columnas = tresColumnas ? '3' : '1';
@@ -1720,6 +1747,7 @@ function vinculosEnMapa(trust: PersonDetail['trust']): VinculoMapa[] {
   const comunidadDe = new Map((world?.people ?? []).map(q => [q.id, q.communityId ?? null]));
   return trust.filter(t => Number.isFinite(t.value) && t.value > 0).map(t => { const c = comunidadDe.get(t.id); return { id: t.id, peso: Math.min(1, t.value), color: (c && colores.get(c)) || '#a29484' }; });
 }
+/** Ficha del Inspector según la selección: persona, animal o casilla. */
 function renderInspector(): void {
   if (!world) return;
   const contexto = contextoDetalle();
@@ -1762,7 +1790,7 @@ function renderInspector(): void {
     const p = detallePersona ?? world.people.find(p => p.id === id);
     if (!p) {
       const legacy = world.demography?.recent.find(entry=>entry.id===id);
-      // M1: estar fuera de `people` no es morir. Solo `demography.recent` acredita una muerte; si no,
+      // Estar fuera de `people` no es morir. Solo `demography.recent` acredita una muerte; si no,
       // se pregunta al servidor (la ficha a demanda mira el mundo entero) y se dice lo que contestó.
       const estado = ausenteEstado(world, id, vistaGrabada() ? undefined : personaVivo.get(id));
       const cachedAbsent = personaDetails.get(id);
@@ -1772,11 +1800,11 @@ function renderInspector(): void {
       // S e I se llaman así en el mundo (createWorld); su botón ya lo dice aunque aún no se les haya visto.
       const name = legacy?.name ?? nombreConocido(id, world) ?? directorioVisible()?.people.find(entry => entry.id === id)?.name ?? (id === idDeRol('S', world) ? 'S' : id === idDeRol('I', world) ? 'I' : undefined);
       el('inspector-title').textContent = name ?? 'Fuera de esta vista';
-      // M3: la posición exacta llega con la ficha a demanda; si no, la última en que se la vio.
+      // La posición exacta llega con la ficha a demanda; si no, la última en que se la vio.
       const detail = vistaGrabada() ? undefined : cachedAbsent?.detail, known = vistaGrabada() ? undefined : visto(id);
       const where = detail?.x !== undefined && detail.y !== undefined ? { x: detail.x, y: detail.y, exact: true } : known?.x !== undefined && known.y !== undefined ? { x: known.x, y: known.y, exact: false } : null;
       const away = `<p class="game-reason" data-absent="fuera">Vive fuera de esta vista${where ? `, en ${esc(number(where.x))}, ${esc(number(where.y))}` : ''}.</p><p class="drawer-note">${buscando === id ? 'Yendo a su posición; la ficha completa aparece al entrar en cuadro.' : where && !where.exact ? `Última posición vista en esta visita (paso ${esc(number(known?.tick))}).` : 'Sigue en el mundo, fuera de la zona que muestra la cámara.'}</p>${buscando === id ? '' : `<button class="button secondary" data-person-link="${esc(id)}">${icon.focus} Ir a ${esc(name ?? 'su posición')}</button>`}`;
-      // T036(b): la «Historia» de una identidad difunta es su contexto de muerte (FR-006). Un evento
+      // La «Historia» de una identidad difunta es su contexto de muerte. Un evento
       // sin campo `death` (crónica antigua) no dibuja nada, en vez de un hueco que parezca un dato.
       const farewell = world.events.find(event => event.kind === 'death' && event.actors.includes(id));
       const posicionViva = vistaGrabada() ? directorioVisible()?.people.find(entry => entry.id === id) : undefined;
@@ -1786,7 +1814,7 @@ function renderInspector(): void {
       replacePersonCard(legacy ? `<p class="game-reason">Esta vida terminó en el paso ${esc(legacy.diedAt)}.</p><p class="drawer-note">${esc(deathCauses[legacy.cause] ?? legacy.cause)}</p><p class="drawer-note">Generación ${esc(legacy.generation)}. Su historia permanece en la crónica del mundo.</p>${farewell ? deathHistory(farewell) : ''}` : vistaGrabada() ? sinFichaGrabada : estado === 'fuera' ? away : estado === 'no-servido' ? '<p class="drawer-note" data-absent="no-servido">El servidor no tiene ahora a esta identidad entre las vidas del mundo. Si murió hace tiempo, su despedida ya no está entre las 32 más recientes.</p>' : `<p class="drawer-note" data-absent="comprobando">${buscando === id ? 'Buscando su posición en el mundo…' : 'Fuera de esta vista. Comprobando con el servidor si sigue en el mundo…'}</p>`);
       if (following) { following=false; landscape?.follow(null); } control='inspect'; inspectorSignature='';return;
     }
-    // T036(h): la biografía no viaja en el `state`; se pide al abrir la ficha y se cachea por tick.
+    // La biografía no viaja en el `state`; se pide al abrir la ficha y se cachea por tick.
     const cached = personaDetails.get(p.id);
     // La ficha a demanda procede del servidor actual, no del fotograma histórico.
     const historical = vistaGrabada();
@@ -1799,7 +1827,7 @@ function renderInspector(): void {
     const visibleEvents = visible.events;
     const signature = JSON.stringify([linea, esHistoria(), p, persona ?? null, visible.key, world.events.map(event => event.id), ownCommunity, world.blueprints, world.technology?.items.filter(item=>item.ownerId===p.id), world.technology?.knowledge?.find(entry=>entry.actorId===p.id) ?? null, world.technology?.recipes, world.sustancias?.map(s => s.id), world.people.filter(q => q.role !== 'neighbor').map(q => [q.role, q.x, q.y])]); if (signature === inspectorSignature) return; inspectorSignature = signature;
     el('inspector-title').textContent = p.name; el('person-controls').hidden = false; el('person-primary').hidden = false; const source = world.memories.find(m => m.text === p.recentMemory)?.source;
-    // The progress meter is rendered by the always-visible telemetry below.
+    // El medidor de avance lo pinta la telemetría que va siempre visible, más abajo.
     const sections = inheritedAndLearned(persona ? { ...p, working: false, experiences: persona.experiences, trust: persona.trust } : { ...p, working: false }, world, persona?.recipeIds, persona ?? null, id => { const event = cronica.get(id) ?? world?.events.find(event => event.id === id); return event && event.tick <= currentTick ? event : undefined; }, visibleEvents, { repertorio: historical ? 'no-grabado' : 'cargando', ausencia: (dvr?.nivel ?? 0) >= 2 ? causaNivel(!!detallePersona) : 'no-grabado' });
     const color = /^#[\da-f]{3,8}$/i.test(p.color) ? p.color : '#a4805b';
     const agencia = agencyEnabled && !vistaGrabada() ? `<div class="agency-controls" data-agency-controls><span>${p.controlMode === undefined ? datoAusente(causaNivel(), 'El modo de control') : p.controlMode === 'directed' ? 'Dirigido ahora' : 'Autónomo ahora'}</span><button type="button" class="button secondary" data-agency="dirigir"${direccionBloqueada() ? ' disabled' : ''}>Dirigir</button><button type="button" class="button secondary" data-agency="auto"${direccionBloqueada() ? ' disabled' : ''}>Devolver autonomía</button></div>` : '';
@@ -1826,6 +1854,7 @@ function renderInspector(): void {
     replacePersonCard(`${linea}<p class="tile-biome">${esc(biomes[tile.biome ?? ''] ?? terrains[tile.terrain])} <span>· ${esc(tile.x)}, ${esc(tile.y)}</span></p>${reposo ? '<p class="rest-zone-note" data-rest-zone>Zona en reposo: el servidor no simula esta región ahora; lo que ves es su estado guardado o una vista previa generada con la semilla. Cambiará cuando alguien llegue.</p>' : ''}${structures.map(structure=>structureCard(structure, fuente)).join('')}${structures.length ? '<details class="person-detail" data-detail="structure-ground"><summary>Suelo y recursos del lugar</summary>' : ''}<p class="game-reason">${esc((structures.length ? undefined : place?.description) ?? 'El terreno y los recursos abren posibilidades distintas para cada habitante.')}</p><div class="game-needs"><h3>Recursos del lugar</h3>${meter('Humedad', tile.moisture, causaNivel(!!detalleCelda?.tesela))}${meter('Vegetación', tile.vegetation, causaNivel(!!detalleCelda?.tesela))}${meter('Alimento', tile.food, causaNivel(!!detalleCelda?.tesela))}</div>${tile.wood !== undefined || tile.stone !== undefined ? `<div class="material-pouch">${tile.wood !== undefined ? `<span>${icon.leaf}<strong>${resourceQuantity(tile.wood)}</strong> madera</span>` : ''}${tile.stone !== undefined ? `<span>${icon.hammer}<strong>${resourceQuantity(tile.stone)}</strong> piedra</span>` : ''}</div>` : ''}${renderTileTelemetry(tile, world.geologyKey, !detalleCelda?.tesela && (dvr?.nivel ?? 0) >= 2 ? 'nivel-resumido' : 'no-grabado')}${materiaTeselaFicha(tile, sustanciasVista)}${lotesFicha(lotes, sustanciasVista, tile.x, tile.y)}<div class="tile-facts">${tile.drinkingWater !== undefined ? `<span>Agua en el terreno<strong>${resourceQuantity(tile.drinkingWater)} u.</strong></span>` : ''}${world.animals === undefined && tile.species && tile.fauna !== undefined ? `<span>${esc(({ hare: 'Liebres', deer: 'Venados', boar: 'Jabalíes', fish: 'Peces' } as Record<string, string>)[tile.species] ?? tile.species)}<strong>${number(tile.fauna)} animales</strong></span>` : ''}${tile.cultivation !== undefined ? `<span>Cultivo<strong>${percentage(tile.cultivation)}</strong></span>` : ''}${tile.fertility !== undefined ? `<span>Fertilidad<strong>${percentage(tile.fertility)}</strong></span>` : ''}${tile.traffic !== undefined ? `<span>Huellas de paso<strong>${number(tile.traffic, 1)}</strong></span>` : ''}</div>${structures.length ? '</details>' : ''}${world.animals ? `<p class="drawer-note">${world.animals.filter(a => a.x === tile.x && a.y === tile.y).length} animales individuales en esta casilla.</p>` : ''}${place ? `<p class="drawer-note" data-place-gatherings>${place.gatherings ? `Aquí se compartió comida ${number(place.gatherings)} ${place.gatherings === 1 ? 'vez' : 'veces'}.` : 'Aquí todavía no se ha compartido comida.'}</p>` : ''}<p class="drawer-note">${observerOnly ? OBSERVER_NOTE : 'Selecciona un habitante para dar una orden; puedes compartir un susurro desde Susurros.'}</p>`);
   }
 }
+/** Estado de seguir, dirigir y tareas según observación, historia, pausa y conexión. */
 function renderControls(): void {
   syncPickingMode();
   const selection = selected;
@@ -1840,6 +1869,7 @@ function renderControls(): void {
   el('control-help').textContent = observerOnly ? OBSERVER_NOTE : esHistoria() ? 'Estás viendo un fotograma guardado.' : pending ? 'Esperando confirmación del mundo.' : world?.paused ? 'Mundo en pausa · las tareas esperan.' : status !== 'live' ? 'Sin conexión para dar tareas.' : control === 'direct' ? 'Toca un destino · WASD camina · Esc sale.' : 'Una tarea cambia su actividad. Sus necesidades siguen contando.';
   el('game').classList.toggle('direct-mode', control === 'direct');
 }
+/** Rótulo de conexión: grabación, historia, en vivo, pausa o reconexión. */
 function renderStatus(): void {
   if (!document.getElementById('connection-label')) return;
   if (sessionFlags.archiveMode) {
@@ -1854,14 +1884,14 @@ function renderStatus(): void {
   el('connection-notice').hidden = (status === 'live' || tape) && !paused; el('connection-notice').textContent = paused ? world?.pauseReason ?? 'El mundo está en pausa para proteger lo guardado.' : status === 'offline' ? 'Sin conexión. Ves el último estado recibido; las órdenes esperan hasta reconectar.' : 'Conectando con el mundo…';
   renderRhythm(); renderControls(); if (!el('stats-drawer').hidden) renderStats();
 }
-/** M2: cadencia de la vista en modo ligero y ritmo del mundo frente al pedido. */
+/** Cadencia de la vista en modo ligero y ritmo del mundo frente al pedido. */
 function renderRhythm(): void {
   const rhythm = el('world-rhythm'), live = status === 'live' && !world?.paused;
   const pace = ritmo(world?.performance?.tickHz, world?.performance?.tickHzObjetivo);
   const text = !live ? '' : modoActual === 'observador' ? (pace?.lento ? 'cada 5 s · mundo lento' : 'cada 5 s · modo ligero') : pace?.lento ? `${pace.pasosPorSegundo} · más lento` : '';
   rhythm.hidden = !text; rhythm.textContent = text; rhythm.dataset.kind = modoActual === 'observador' ? 'light' : 'slow';
 }
-/** M5: «Desde tu última visita» con lo que cambió (contadores del estado real) y los hitos, no 3 episodios al azar. */
+/** «Desde tu última visita»: lo que cambió (contadores del estado) y los hitos guardados. */
 function returnCard(current: WorldView, since: number): void {
   let counters = null; try { counters = readVisitCounters(localStorage, current); } catch { counters = null; }
   const resumen = resumenDesdeVisita(counters, since, current);
@@ -1872,6 +1902,7 @@ function returnCard(current: WorldView, since: number): void {
   card.innerHTML = `<button class="icon-button" aria-label="Cerrar resumen de regreso">×</button><p class="eyebrow">DESDE TU ÚLTIMA VISITA</p><h2>El mundo siguió su camino.</h2><p class="return-summary">${esc(resumen.dias)}${resumen.cambios.length ? ` ${esc(resumen.cambios.join(' · '))}.` : counters ? ' Sin nacimientos, muertes ni regiones nuevas.' : ''}</p>${hitos.length ? `<ul>${hitos.map(h => `<li><small>${esc(momento(h.tick))} · ${esc(clasificar({ kind: h.kind as ChronicleEvent['kind'], text: h.text }).etiqueta)}</small> ${esc(enClaro(h.text, { world: current }))}</li>`).join('')}</ul>` : ''}${counters ? '' : '<p class="return-note">Esta es la primera visita que guarda contadores: la próxima vez se verá qué cambió.</p>'}`;
   card.querySelector('button')!.addEventListener('click', () => { card.hidden = true; });
 }
+/** Crónica de este navegador, con los hitos de visitas anteriores. */
 function renderJournal(): void {
   for (const chip of root.querySelectorAll<HTMLButtonElement>('[data-journal-filter]')) chip.setAttribute('aria-pressed', String(chip.dataset.journalFilter === journalFilter));
   // Los hitos que este navegador vio en visitas anteriores (localStorage) no se pierden: se listan con su
@@ -1895,6 +1926,7 @@ function selectStatsTab(tab: typeof statsTab): void {
   el('stats-content').setAttribute('aria-labelledby', `stats-tab-${tab}`); renderStats();
 }
 
+/** Diagnóstico gráfico que el paisaje informa a Rendimiento. */
 interface GraphicsDiagnostics {
   fps?: number; frameMs?: number; backend?: string; gpuStatus?: string; gpuLabel?: string;
   visibleAnimals?: number; visibleStructures?: number; visibleTiles?: number; drawCalls?: number; cacheBuilds?: number; cacheEntries?: number; cacheBytes?: number;
@@ -1910,11 +1942,12 @@ function inventionStats(): string {
   const dynamics = stats.inventionDynamics;
   return `<section class="stats-section"><div class="stats-section-heading"><h3>Proyectos y construcciones</h3><span>Aprendidos en el mundo</span></div><div class="stats-grid">${statCard('Planos conocidos', number(stats.blueprints), 'Familias y variantes registradas')}${statCard('Investigaciones', number(dynamics?.attempts), 'Intentos acumulados')}${statCard('Variantes aceptadas', number(dynamics?.accepted), 'Proyectos viables')}${statCard('Reparaciones', number(dynamics?.repairs), 'Acciones con material y trabajo')}${statCard('Lluvia recogida', number(dynamics?.waterCollected, 2), 'Agua en cisternas')}${statCard('Alimento retirado', number(dynamics?.foodTaken, 2), 'Consumido desde graneros')}</div>${distribution(stats.structures, componentNames, 'componentes')}<p class="stats-note">Las estructuras combinan funciones. Se desgastan, conservan existencias reales y pueden repararse.</p>${world?.blueprints?.length ? `<details class="person-detail" data-detail="blueprints"><summary>Cuaderno de proyectos (${world.blueprints.length})</summary>${world.blueprints.slice(-24).map(blueprint=>blueprintCard(blueprint, world)).join('')}${world.blueprints.length > 24 ? '<p>Se muestran los 24 proyectos más recientes.</p>' : ''}</details>` : ''}</section>`;
 }
+/** Nota de la ventana de población recibida, en días del modelo (2 400 pasos). */
 function populationWindow(points: { tick: number; value: number }[]): string {
   const samples = points.filter(p => Number.isFinite(p.tick) && Number.isFinite(p.value)).slice(-96);
   if (!samples.length) return '<p class="stats-note" data-population-window>No se han recibido muestras de población. Los acumulados se muestran aparte.</p>';
   const first = samples[0]!.tick, last = samples.at(-1)!.tick;
-  // The existing simulation and daylight presentation use 2,400 ticks per model day.
+  // El día del modelo y la presentación de la luz duran 2 400 pasos.
   const days = (last - first) / 2400;
   return `<p class="stats-note stats-scope-note" data-population-window>Ventana recibida: pasos ${number(first)}–${number(last)} · ${number(days, 2)} días simulados entre muestras (${samples.length} ${samples.length === 1 ? 'muestra' : 'muestras'}). La curva incluye S/I y vecinos; no es un registro completo de nacimientos y muertes.</p>`;
 }
@@ -1926,7 +1959,7 @@ function recibidoPorNavegador(): string {
     : ''; // sin muestra real no hay tarjeta: ni «—» ni un cero
 }
 /**
- * V24: el panel de estadísticas solo se rehace si está abierto y algo cambió. Lo que cambia con cada paso del mundo
+ * El panel de estadísticas solo se rehace si está abierto y algo cambió. Lo que cambia con cada paso del mundo
  * (tick/secuencia) lo refresca a lo sumo una vez por segundo; cambiar de pestaña, de foco, de receta o de estado lo
  * rehace al momento. Antes se reconstruía su HTML ~6 veces por segundo y competía con el dibujo del mapa.
  */
@@ -1992,6 +2025,7 @@ function nodoDelGrafo(event: MouseEvent): { id: string; nombre: string } | null 
   for (const n of grafo.dibujo.nodos) { const d = (n.x - punto.x) ** 2 + (n.y - punto.y) ** 2; if (d < distancia) { distancia = d; mejor = n; } }
   return mejor;
 }
+/** HTML de la pestaña abierta de Mundo. */
 function renderStatsContent(tecnica: string | null): void {
   const panel = document.getElementById('stats-content'); if (!panel) return;
   if (!world) {
@@ -2008,14 +2042,14 @@ function renderStatsContent(tecnica: string | null): void {
   const alcance = fotograma ? ` data-fotograma="${esc(JSON.stringify(fotograma))}"` : '';
   const stamp = `<div class="stats-scope"${alcance}><span class="scope-dot"></span><span>${origen} · paso ${number(world.tick)}</span></div>`;
   if (statsTab === 'technology') {
-    // V34: sin el cuaderno legado de procedimientos, la receta enfocada desde una ficha se muestra siempre aquí, y «Pedir los pasos» sigue vivo.
+    // La receta enfocada desde una ficha se muestra siempre aquí, y «Pedir los pasos» sigue vivo.
     const targeted = (focusedRecipe ? recipeDetails.get(focusedRecipe) : null) ?? world.technology?.recipes.find(recipe=>recipe.id===focusedRecipe);
     const sinPasos = focusedRecipe !== null && recipeDetails.get(focusedRecipe) === null;
     // «Pedir los pasos» solo se ofrece si pulsarlo puede hacer algo: en Historia no se consulta, tras un `null` no hay nada que pedir y una consulta en vuelo no se repite.
     const consulta: ConsultaPasos = esHistoria() ? 'historia' : sinPasos ? 'no-disponible' : focusedRecipe !== null && targeted && !('program' in targeted) && recetasPendientes.has(focusedRecipe) ? 'pendiente' : 'disponible';
     const missing = sinPasos && !targeted ? `<p class="stats-note">Los pasos de ${esc(focusedRecipe!)} no están disponibles en este mundo ahora.</p>` : '';
-    // V34: Oficios se construye solo con lo que V23 mide (`tecnicaMundo`, fichas de cámara, reacciones, actividad). El catálogo
-    // `technology.dynamics`, la química algebraica y la organización heredadas ya no existen en el mundo y salieron de aquí.
+    // Oficios se arma con la técnica medida, las fichas de cámara, las reacciones y la actividad.
+    // El catálogo `technology.dynamics` no forma parte de este panel.
     panel.innerHTML = stamp + (tecnica ?? '') + missing + (targeted ? recipeCard(targeted, world.technology, targeted.id === focusedRecipe ? consulta : esHistoria() ? 'historia' : 'disponible') : '');
     return;
   }
@@ -2026,8 +2060,8 @@ function renderStatsContent(tecnica: string | null): void {
   if (statsTab === 'performance') {
     const graphics = (landscape as (Landscape & { getDiagnostics?: () => GraphicsDiagnostics }) | null)?.getDiagnostics?.();
     const gpuLabels: Record<string, string> = { hardware: 'WebGL · adaptador físico reconocido', software: 'Respaldo Canvas2D · adaptador de software', unverified: 'WebGL activo · hardware sin verificar', 'context-lost': 'Contexto perdido · respaldo Canvas2D', active: 'GPU activa', ready: 'GPU preparada', available: 'GPU disponible', pending: 'Consultando GPU', initializing: 'Inicializando GPU', unavailable: 'GPU no disponible', unsupported: 'GPU no compatible', disabled: 'GPU desactivada', failed: 'GPU no disponible', lost: 'Dispositivo perdido', 'device-lost': 'Dispositivo perdido', fallback: 'Respaldo gráfico activo' };
-    // V24-1C: el retraso real de la cinta (`vistaMotorActual`): en Historia dice «días atrás», no «en vivo»,
-    // y las fases salen del paso recibido (antes `undefined` dejaba 0 barras en `[data-fase]`).
+    // El retraso real de la cinta (`vistaMotorActual`): en Historia dice «días atrás», no «en vivo»,
+    // y las fases salen del paso recibido: sin él, `[data-fase]` queda en 0 barras.
     const motor = vistaMotorActual();
     const enVivo = !sessionFlags.archiveMode, luz = luzMotor(motor, saltadosAntes);
     const recibido = recibidoPorNavegador();
@@ -2035,7 +2069,7 @@ function renderStatsContent(tecnica: string | null): void {
     const medidoElDibujo = !!graphics && typeof graphics.fps === 'number' && Number.isFinite(graphics.fps) && graphics.fps > 0;
     const msDibujo = graphics?.frameMs;
     const navegador = `<section class="stats-section" data-navegador><div class="stats-section-heading"><h3>Este navegador · gráficos</h3><span>${esc(graphics?.backend === 'canvas2d-cached' ? 'Canvas2D con caché' : graphics?.backend === 'webgl2' ? 'WebGL2' : 'Esperando diagnóstico')}</span></div>${graphics ? `<div class="gpu-state"><span>${icon.layers}</span><div><strong>${esc(gpuLabels[graphics.gpuStatus ?? ''] ?? graphics.gpuStatus ?? 'Estado gráfico sin informar')}</strong><p>${esc(graphics.gpuLabel ?? 'El navegador no informó un nombre de dispositivo.')}</p></div></div><div class="stats-grid">${medidoElDibujo ? `${statCard('Dibujo', `${number(graphics.fps, 1)} FPS`, 'Frecuencia observada en esta pestaña')}${typeof msDibujo === 'number' && Number.isFinite(msDibujo) && msDibujo > 0 ? statCard('CPU por cuadro', cifraConResolucion(msDibujo, 2, 'ms'), 'Preparación y envío del dibujo') : ''}` : '<p class="stats-note" data-dibujo-midiendo>Midiendo el dibujo: la primera ventana de medida aún no se cerró.</p>'}${statCard('Casillas visibles', number(graphics.visibleTiles), 'Trabajo de esta cámara')}${statCard('Animales visibles', number(graphics.visibleAnimals), 'Cuerpos dibujados en esta cámara')}${statCard('Construcciones visibles', number(graphics.visibleStructures), 'Componentes de estructuras')}${statCard('Composiciones', number(graphics.drawCalls), 'Sprites y texturas, no todas las operaciones')}${statCard('Caché gráfico', `${number(graphics.cacheBytes === undefined ? undefined : graphics.cacheBytes / 1048576, 2)} MiB`, `${number(graphics.cacheEntries)} entradas · ${number(graphics.cacheBuilds)} construcciones`)}</div>` : '<p class="stats-empty">Todavía no hay diagnóstico del renderizador. No se puede afirmar que la GPU esté activa.</p>'}${recibido ? `<div class="stats-grid">${recibido}</div>` : ''}<p class="stats-note">La CPU del servidor decide lo que ocurre; los gráficos de esta pestaña dibujan el estado recibido. Los tiempos de dibujo no miden la ocupación de la GPU. Cerrar la pestaña no detiene el mundo.</p></section>`;
-    // V34: tres columnas (Modo Consola): ritmo y fases · hilos, dueños y GPU nativa · cinta y navegador. «Salud del servidor» es la franja de arriba.
+    // Tres columnas: ritmo y fases · hilos, dueños y GPU nativa · cinta y navegador. «Salud del servidor» es la franja de arriba.
     // Con la cinta en Borde vivo el fotograma trae la proyección de cuando se grabó: se muestra la de una lectura actual (o ninguna).
     const viva = proyeccionVigente();
     const proyeccion = proyeccionDeLecturaViva() ? (viva ? { ms: viva.ms, origen: 'vivo' as const } : null) : undefined;
@@ -2055,7 +2089,7 @@ function renderStatsContent(tecnica: string | null): void {
       : '';
     panel.innerHTML = `${stamp}${renderCommunityTelemetry(world.communities)}${redComunidades(world)}<p class="stats-note">Las comunidades se forman en el mundo simulado, de la más poblada a la menos. Su cultura y confianza cambian con las interacciones; pertenecer a grupos distintos no implica hostilidad.</p>${sueltos !== null ? `<p class="stats-note stats-scope-note" data-without-community>${number(sueltos)} ${sueltos === 1 ? 'vida no pertenece' : 'vidas no pertenecen'} a ninguna comunidad (pertenecer es opcional).</p>` : ''}${resumenCultural(world)}${notaVentana}${mostradas.length ? mostradas.map(community => {
       const color = /^#[\da-f]{3,8}$/i.test(community.color) ? community.color : '#779264';
-      // T134 (FR-026): `members` ya no viaja completo — solo quien está en la cámara. `memberCount`
+      // `members` no viaja completo: solo quien está en la cámara. `memberCount`
       // trae el total real; si faltan miembros por estar fuera de vista, se dice explícitamente
       // en vez de dar a entender que la lista mostrada es la comunidad entera.
       const total = community.memberCount ?? community.members.length;
@@ -2082,7 +2116,7 @@ function renderStatsContent(tecnica: string | null): void {
   }
   const history = stats.history ?? [];
   const actionLabels = Object.fromEntries(Object.entries(actions).map(([key, text]) => [key, text]));
-  // M7: cooperación por tipo (identidad de society.ts), comida compartida, graneros y desacuerdos con quién cedió.
+  // Cooperación por tipo (identidad de society.ts), comida compartida, graneros y desacuerdos con quién cedió.
   const visibles = evidenciaVisible(world.tick).events;
   const accumulated = `${seccionJuntos(world, visibles)}${seccionDesacuerdos(world, visibles)}`;
   panel.innerHTML = `${stamp}${demographicSummary(world)}${vidasQueTerminaron(world)}${renderLifeTelemetry(stats)}<div class="stats-grid">${statCard('Energía media', porcentajeConResolucion(stats.meanEnergy), 'Estado corporal, no afecto', '', stats.meanEnergy === 0)}${statCard('Hambre media', porcentajeConResolucion(stats.meanHunger), 'Necesidad de alimento', '', stats.meanHunger === 0)}${statCard('Sed media', porcentajeConResolucion(stats.meanThirst), 'Necesidad de agua', '', stats.meanThirst === 0)}${statCard('Cansancio medio', porcentajeConResolucion(stats.meanFatigue), 'Necesidad de descanso', '', stats.meanFatigue === 0)}</div>${recentEvidence(world, undefined, visibles)}${populationWindow(history.map(p => ({ tick: p.tick, value: p.population })))}<div class="stats-chart-grid">${sparkline(history.map(p => ({ tick: p.tick, value: p.population })), 'Población · ventana recibida', 'habitantes')}${sparkline(history.map(p => ({ tick: p.tick, value: p.energy * 100 })), 'Energía media', '% media', [0, 100])}</div>${seccionNacimientos(world)}<section class="stats-section"><div class="stats-section-heading"><h3>Qué están haciendo</h3><span>Todo el mundo, ahora</span></div>${distribution(stats.actions, actionLabels, '')}${notaAcercamientos(world)}</section><div class="stats-two-columns"><section class="stats-section"><div class="stats-section-heading"><h3>Generaciones</h3><span>${generacionMaxima(world) !== null ? `La más alta viva: G${generacionMaxima(world)}` : 'Habitantes'}</span></div>${distribution(stats.generations, Object.fromEntries(Object.keys(stats.generations).map(key => [key, `Generación ${key}`])), '')}</section><section class="stats-section"><div class="stats-section-heading"><h3>Historia que se acumula</h3></div><div class="stats-facts"><span>Regiones descubiertas<strong>${number(world.discoveredChunks)}</strong></span><span>Asentamientos construidos<strong>${number(world.settlementCount)}</strong></span><span>Animales cazados<strong>${number(stats.totals.hunts)}</strong></span><span>Acciones de cultivo<strong>${number(stats.totals.cultivations)}</strong></span></div></section></div>${accumulated}${scope}`;
@@ -2103,6 +2137,7 @@ document.addEventListener('visibilitychange', () => {
     if (!el('whisper-drawer').hidden || whispersRelectura) void refreshWhispers();
   }
 });
+/** Arranque: usa el bootstrap del HTML o, si no hay, pregunta `/api/session`. */
 async function boot(): Promise<void> {
   arranque = leerBootstrap();
   if (arranque) { // sin viaje a `/api/session`: el HTML ya la trae

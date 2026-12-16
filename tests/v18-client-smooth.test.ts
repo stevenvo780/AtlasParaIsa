@@ -1,3 +1,7 @@
+/**
+ * V18: suavizado del cliente — cadencia, planeo de cuerpos, caché de teselas, colchón de
+ * reproducción y pintura de cultivos y arquitectura modular.
+ */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AtmosphereSmoother, CadenceEstimator, MotionTracker, PlaybackBuffer, daylightAt, glideEase, parseRgb, MOTION_LIMITS, CADENCE_LIMITS, PLAYBACK_LIMITS } from '../src/client/visual-state.js';

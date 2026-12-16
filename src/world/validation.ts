@@ -1,3 +1,7 @@
+/**
+ * Comprueba fauna, ecosistema, planos y estructuras antes de aceptar un mundo o una región dormida.
+ * Las instantáneas viejas siguen válidas sin campos nuevos; la masa de las piezas no se sustituye por un coste inventado.
+ */
 import { INTERRUPTORES_APAGADOS } from '../shared/interruptores.js';
 import type { Tile } from '../shared/types.js';
 import type { World } from './index.js';
@@ -8,7 +12,7 @@ import type { BlueprintView, StructureView } from '../shared/life.js';
 import { firmaPlanoObra, validBlueprint, blueprintCost, blueprintAffordances, blueprintSignature, blueprintCap, materialCapacity, structureFootprintCells, polyominoCost } from './inventions.js';
 import { chunkKey } from './terrain.js';
 import { LEGACY_WORLD_LIMITS, limitsOf, paramsOf } from './params.js';
-/** Optional V23 traits: legacy snapshots remain valid without adding fields. */
+/** Rasgos animales opcionales. Una instantánea antigua sigue siendo válida si no los trae. */
 export function assertAnimalTraits(animal: { morphology?: unknown; habituation?: unknown; tends?: unknown; lastTended?: unknown; lastHunted?: unknown }, tick: number): void {
   const unit = (n: unknown): boolean => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
   const fail = (): never => { throw new Error('Rasgos animales V23 inválidos.'); };
@@ -22,6 +26,7 @@ export function assertAnimalTraits(animal: { morphology?: unknown; habituation?:
   for (const t of [animal.lastTended, animal.lastHunted]) if (t !== undefined
     && !(typeof t === 'number' && Number.isSafeInteger(t) && t >= 0 && t <= tick)) fail();
 }
+/** Rasgos de ecosistema en [0, 1] o enteros admitidos. Con `required`, exige los campos. */
 export function assertEcosystemTile(tile: Tile, required = true): void {
   const fail = (): never => { throw new Error('Elemento del ecosistema inválido.'); };
   if (tile.paved !== undefined && (typeof tile.paved !== 'number' || !Number.isFinite(tile.paved) || tile.paved < 0 || tile.paved > 1)) fail();
@@ -41,8 +46,8 @@ const integer = (v: unknown,max=Number.MAX_SAFE_INTEGER): v is number => number(
 const string = (v: unknown,max=200): v is string => typeof v==='string' && v.length>0 && v.length<=max;
 const coordinate = (v: unknown): v is number => typeof v==='number'&&Number.isSafeInteger(v)&&v>=-10_000_000&&v<10_000_000;
 const fail = (detalle: string): never => { throw new Error(`Estado de vida o estructuras inválido. ${detalle}`); };
-/** Costura del integrador (t2): un plano de obra material (`planoMaterial`, inventions.ts) no tiene coste
- * escalar (madera/piedra/trabajo = 0): su coste es la masa de las piezas. Se valida su forma y no el coste. */
+/** Un plano de obra material (`planoMaterial`) no tiene coste escalar (madera, piedra y trabajo valen 0):
+ * su coste es la masa de las piezas. Se valida la forma, no un coste escalar. */
 const lote = (v: unknown): v is number => typeof v==='number'&&Number.isSafeInteger(v)&&v>=-1;
 function planoObraValido(v: unknown): boolean {
   return object(v)&&integer(v.area)&&v.area>=1&&typeof v.compacto==='boolean'&&typeof v.forma==='number'&&Number.isSafeInteger(v.forma)
@@ -59,6 +64,7 @@ function obraMaterialValida(v: unknown): boolean {
   return pieza(q)&&number(q.trabajoJ,Number.MAX_VALUE)&&(q.proceso===null||object(q.proceso));
 }
 const componentesMaterialesValidos = (v: unknown): boolean => Array.isArray(v) && v.every(c => string(c, 100));
+/** Plano de obra: forma, autoría y coste. El material no tiene coste escalar; el clásico debe coincidir con el calculado. */
 export function assertBlueprint(value: unknown,tick: number,maxGeneration=64,modular=false): asserts value is BlueprintView {
   if(object(value)&&value.planoMaterial!==undefined){
     if(!planoObraValido(value.planoMaterial)||!string(value.id,100)||!string(value.name,200)||!componentesMaterialesValidos(value.components)||!integer(value.generation)
@@ -70,9 +76,10 @@ export function assertBlueprint(value: unknown,tick: number,maxGeneration=64,mod
   const b=value as unknown as BlueprintView, cost=blueprintCost(b.components,modular);
   if(b.cost.wood!==cost.wood||b.cost.stone!==cost.stone||b.cost.work!==cost.work)fail('Coste del plano distinto del calculado.');
 }
+/** Estructuras: identidad, huella conexa, capacidad y terreno compatible. */
 export function assertStructures(value: unknown,tick: number,tiles: Tile[],maxTiles=LEGACY_WORLD_LIMITS.teselasActivas,obraActiva=false): asserts value is StructureView[] {
-  // The construction policy limits new work; it must not discard valid older roofs
-  // when several archived regions become resident together.
+  // La política de obra limita el trabajo nuevo; no descarta refugios viejos válidos
+  // cuando varias regiones archivadas vuelven a estar residentes a la vez.
   if(!Array.isArray(value)||(!obraActiva&&value.length>Math.min(maxTiles,tiles.length)))fail('Cantidad de estructuras fuera de rango.');
   const positions=new Map(tiles.map(t=>[`${t.x},${t.y}`,t])),ids=new Set<string>(),occupied=new Set<string>();
   for(const s of value as StructureView[]) {
@@ -180,12 +187,14 @@ export function assertStructures(value: unknown,tick: number,tiles: Tile[],maxTi
     ids.add(s.id);
   }
 }
+/** Fauna y estructuras de una región dormida, si el chunk declara vida versión 4. */
 export function assertChunkLife(chunk: Chunk,tick: number,obraActiva=false,faunaActiva=false): void {
   if(chunk.lifeVersion!==undefined&&chunk.lifeVersion!==4)fail('Versión de vida de una región dormida.');
   if(chunk.lifeVersion===4&&(chunk.animals===undefined||chunk.structures===undefined))fail('Falta fauna o estructuras en una región dormida.');
   if(chunk.animals!==undefined){assertAnimals(chunk.animals,tick,chunk.tiles,undefined,faunaActiva);assertFaunaStock(chunk.tiles,chunk.animals);}
   if(chunk.structures!==undefined)assertStructures(chunk.structures,tick,chunk.tiles,undefined,obraActiva);
 }
+/** Geometría, terreno y lugares de una región dormida de 16×16. */
 export function assertDormantTerrain(chunk:Chunk,tick:number,ecosystemRequired:boolean,v23: Pick<typeof INTERRUPTORES_APAGADOS, 'obra' | 'materia'>=INTERRUPTORES_APAGADOS):void {
   if(!object(chunk)||!integer(chunk.lastTick,tick)||!Number.isSafeInteger(chunk.cx)||!Number.isSafeInteger(chunk.cy)||!coordinate(chunk.cx*16)||!coordinate(chunk.cy*16)||chunk.key!==`${chunk.cx},${chunk.cy}`||typeof chunk.discovered!=='boolean'||!Array.isArray(chunk.tiles)||chunk.tiles.length!==256||!Array.isArray(chunk.places)||(!v23.obra&&chunk.places.length>256))fail('Datos o dimensiones de una región dormida.');
   for(const [i,t] of chunk.tiles.entries()){
@@ -202,6 +211,7 @@ function assertFaunaStock(tiles:Tile[],animals:World['animals']):void {
   const counts=new Map<string,number>();for(const a of animals){const key=`${a.x},${a.y}`;counts.set(key,(counts.get(key)??0)+1);}
   for(const tile of tiles)if((tile.fauna??0)!==(counts.get(`${tile.x},${tile.y}`)??0))fail('La fauna individual y el recuento por tesela no coinciden.');
 }
+/** Cierra el estado de vida: contadores, planos, autoría, dinámicas y uids únicos de organismos. */
 export function assertLifeState(world: World): void {
   const limits=limitsOf(world,world.version);
   const {obra:obraActiva,fauna:faunaActiva}=paramsOf(world).v23;

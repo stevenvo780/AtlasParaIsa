@@ -1,3 +1,4 @@
+/** Catálogo durable del Store: los programas pagados sobreviven a la caché corta y a la recarga fría, y no se reconocen estadísticas que no quedaron pendientes. */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

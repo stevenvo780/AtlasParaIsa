@@ -1,3 +1,7 @@
+/**
+ * Filas de fauna del corte: bloques JSON exactos transferibles y tramos verificados atados al array de la instantánea.
+ * Si una fila no es representable o comparte identidad con teselas o personas, no hay vía directa.
+ */
 import { types } from 'node:util';
 import { stringifyExact } from '../../shared/exact-json.js';
 import { clavesJsonUnicas } from '../../shared/json-keys.js';
@@ -5,16 +9,19 @@ import type { Animal } from '../animals.js';
 import type { Cuerpo, Gestacion } from '../materia/tipos.js';
 import type { ParteMundo } from './reunir.js';
 
+/** Bloque transferible: cantidad de filas y su JSON exacto en UTF-8, una fila por línea. */
 export interface BloqueFaunaCorte {
   readonly filas: number;
   readonly cuerpo: Uint8Array;
 }
 
+/** Rango de animales del corte y los bloques que lo codifican. */
 export interface TramoFaunaCorte {
   readonly desde: number;
   readonly bloques: readonly BloqueFaunaCorte[];
 }
 
+/** Rango cuyas filas JSON ya se contrastaron y siguen en el orden del corte. */
 export interface TramoFaunaVerificada {
   readonly desde: number;
   readonly filas: readonly string[];
@@ -42,18 +49,22 @@ export function vincularFaunaCorte(animales: readonly Animal[], tramos: readonly
   cortes.set(animales, tramos);
 }
 
+/** Tramos de fauna preparados para este array, si los hay. No los consume. */
 export function faunaCorteDe(animales: readonly Animal[]): readonly TramoFaunaCorte[] | undefined {
   return cortes.get(animales);
 }
 
+/** Asocia las filas verificadas al array de la instantánea, mientras ese array viva. */
 export function vincularFaunaVerificada(animales: readonly Animal[], tramos: readonly TramoFaunaVerificada[]): void {
   verificadas.set(animales, tramos);
 }
 
+/** Lee los tramos verificados de este array sin consumirlos. */
 export function faunaVerificadaDe(animales: readonly Animal[]): readonly TramoFaunaVerificada[] | undefined {
   return verificadas.get(animales);
 }
 
+/** Entrega y olvida los tramos verificados de este array. */
 export function tomarFaunaVerificada(animales: readonly Animal[]): readonly TramoFaunaVerificada[] | undefined {
   const tramos = verificadas.get(animales);
   verificadas.delete(animales);
@@ -105,6 +116,7 @@ function comparteFilas(filas: readonly object[], vistos: WeakSet<object>): boole
   return false;
 }
 
+/** Bloques directos solo si las filas son representables y no comparten identidad con teselas o personas. */
 export function prepararFaunaDirecta(parte: ParteMundo): BloqueFaunaCorte[] | undefined {
   const { animals, tiles, people, ...resto } = parte, vistos = new WeakSet<object>();
   if (!Array.isArray(animals) || !representable(animals, vistos)) return undefined;
@@ -137,6 +149,7 @@ export function prepararFaunaCorte(animales: readonly Animal[]): BloqueFaunaCort
   return bloques;
 }
 
+/** Los bloques cubren exactamente las filas esperadas y cada cuerpo es un buffer transferible entero. */
 export function validarFaunaCorte(bloques: readonly BloqueFaunaCorte[], esperadas: number): boolean {
   let filas = 0;
   for (const bloque of bloques) {

@@ -1,3 +1,4 @@
+/** Perfil en CPU1: fases del paso material frente al paso directo, y telemetría histórica sin leyes. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { escalon } from '../src/shared/interruptores.js';

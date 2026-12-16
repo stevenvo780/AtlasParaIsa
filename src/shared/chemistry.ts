@@ -3,12 +3,17 @@
  * y tipos compartidos de materiales/sinergia de estructuras (servidor + cliente, cero estado extra por tesela).
  */
 
+/** Las 6 especies elementales conservadas (C, Si, Ca, Fe, S, H). */
 export const ELEMENTS = ['C', 'Si', 'Ca', 'Fe', 'S', 'H'] as const;
 export type ElementSymbol = typeof ELEMENTS[number];
+/** Conteos o fracciones por elemento; `geologyAt` normaliza a suma 1. */
 export type ElementVector = Record<ElementSymbol, number>;
+/** Fase térmica del lote; entra en las propiedades materiales y el color. */
 export type ThermalPhase = 'raw' | 'ground' | 'washed' | 'fired' | 'smelted' | 'vitrified';
+/** Operador químico que produjo la fórmula. */
 export type ChemOperator = 'grind' | 'wash' | 'heat' | 'bind';
 
+/** Propiedades materiales continuas derivadas del vector elemental y la fase. */
 export interface MaterialProperties {
   hardness: number;
   toughness: number;
@@ -22,6 +27,7 @@ export interface MaterialProperties {
   colorHex: string;
 }
 
+/** Lote de compuesto: composición, fase, masa y propiedades derivadas. */
 export interface CompoundLot {
   id: string;
   formulaId: string;
@@ -31,6 +37,7 @@ export interface CompoundLot {
   properties: MaterialProperties;
 }
 
+/** Fórmula química descubierta, tal como viaja en la vista. */
 export interface ChemicalFormulaView {
   id: string;
   signature: string;
@@ -45,6 +52,7 @@ export interface ChemicalFormulaView {
   properties: MaterialProperties;
 }
 
+/** Resumen de química del mundo para la vista (fórmulas, lotes, operador, temperatura). */
 export interface ChemistrySummaryView {
   formulas: ChemicalFormulaView[];
   totalFormulas: number;
@@ -53,6 +61,7 @@ export interface ChemistrySummaryView {
   byOperator: Record<ChemOperator, number>;
 }
 
+/** Perfil de material de una estructura (fuerza, aislamiento, sello, tinte). */
 export interface StructureMaterialProfile {
   strength: number;
   insulation: number;
@@ -60,6 +69,7 @@ export interface StructureMaterialProfile {
   tint: string;
 }
 
+/** Sinergia espacial de estructuras vecinas (bordes, calor, riego, taller, horno). */
 export interface StructureSynergyView {
   sharedEdges: number;
   heated: boolean;
@@ -68,14 +78,17 @@ export interface StructureSynergyView {
   kilnTier?: 0 | 1 | 2;
 }
 
+/** Vector elemental nulo (todos los conteos en 0). */
 export function emptyVector(): ElementVector {
   return { C: 0, Si: 0, Ca: 0, Fe: 0, S: 0, H: 0 };
 }
 
+/** Masa del vector: suma de los seis conteos. */
 export function vectorMass(v: ElementVector): number {
   return v.C + v.Si + v.Ca + v.Fe + v.S + v.H;
 }
 
+/** Fracciones que suman 1; vector nulo si la masa no es positiva. */
 export function normalizeVector(v: ElementVector): ElementVector {
   const total = vectorMass(v);
   if (!(total > 0)) return emptyVector();

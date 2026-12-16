@@ -1,13 +1,19 @@
+/**
+ * Terreno procedural por semilla y posición: bioma, humedad y materiales, sin caché ni azar compartido.
+ * Las coordenadas enteras tienen un intervalo técnico; el mapa generado no tiene borde.
+ */
 import type { Biome, PlaceView, Tile } from '../shared/types.js';
 import { initializeEcosystem } from './ecosystem.js';
 import { initialWood } from './forest.js';
 import type { Animal } from './animals.js';
 import type { StructureView } from '../shared/life.js';
 
+/** Lado del chunk, en celdas. Cada región guarda 256 teselas. */
 export const CHUNK_SIZE = 16;
-/** Technical integer-coordinate guard, not the boundary of a generated map. Upper bound is exclusive. */
+/** Cota técnica de coordenadas enteras, exclusiva por arriba. No es el borde de un mapa generado. */
 export const MAX_COORDINATE = 10_000_000;
 
+/** Región de terreno, con lugares y, si está en vida 4, fauna y estructuras dormidas. */
 export interface Chunk {
   key: string;
   cx: number;
@@ -21,7 +27,7 @@ export interface Chunk {
   lifeVersion?: 4;
 }
 
-/** Existing roofs gain an identity, without adding food, water or materials. */
+/** Da identidad a refugios ya presentes, sin añadir comida, agua ni materiales. */
 export function legacyStructures(tiles: Tile[], tick: number): StructureView[] {
   return tiles.filter(tile => tile.terrain === 'shelter').map(tile => ({
     id: `structure-legacy-${tile.x}-${tile.y}`, x: tile.x, y: tile.y, blueprintId: 'blueprint-base',
@@ -46,7 +52,7 @@ function assertSeed(seed: number): void {
   }
 }
 
-/** Integer lattice hash: all inputs remain exact within the supported coordinate range. */
+/** Hash de retícula entera: las entradas siguen exactas en el intervalo de coordenadas admitido. */
 function hash(seed: number, x: number, y: number, salt: number): number {
   let value = seed ^ salt ^ Math.imul(x, 0x9e3779b1) ^ Math.imul(y, 0x85ebca77);
   value = Math.imul(value ^ (value >>> 16), 0x7feb352d);
@@ -58,7 +64,7 @@ function unit(seed: number, x: number, y: number, salt: number): number {
   return hash(seed, x, y, salt) / 0x1_0000_0000;
 }
 
-/** Smooth interpolation uses global lattice coordinates, including floor for negative cells. */
+/** Interpolación suave en coordenadas globales de retícula, con `floor` también en celdas negativas. */
 function noise(seed: number, x: number, y: number, scale: number, salt: number): number {
   const px = x / scale, py = y / scale;
   const ix = Math.floor(px), iy = Math.floor(py);
@@ -76,18 +82,19 @@ function octaves(seed: number, x: number, y: number, scale: number, salt: number
     + noise(seed, x, y, scale / 4, salt + 2) * 0.25) / 1.75;
 }
 
+/** Coordenadas de chunk de una celda. Rechaza enteros fuera del intervalo técnico. */
 export function chunkCoords(x: number, y: number): { cx: number; cy: number } {
   assertCoordinate(x); assertCoordinate(y);
   return { cx: Math.floor(x / CHUNK_SIZE), cy: Math.floor(y / CHUNK_SIZE) };
 }
 
-/** Accepts cell coordinates. For example (-1, 16) belongs to chunk "-1,1". */
+/** Clave `"cx,cy"` de la celda. Por ejemplo (−1, 16) pertenece al chunk `"-1,1"`. */
 export function chunkKey(x: number, y: number): string {
   const { cx, cy } = chunkCoords(x, y);
   return `${cx},${cy}`;
 }
 
-/** No persistent cache or shared random stream: a cell is a pure function of seed and position. */
+/** Tesela pura de semilla y posición: sin caché persistente ni flujo aleatorio compartido. */
 export function generateTile(seed: number, x: number, y: number, cuencas = 1): Tile {
   assertSeed(seed); assertCoordinate(x); assertCoordinate(y);
   const continents = octaves(seed, x, y, 512, 100);
@@ -98,11 +105,11 @@ export function generateTile(seed: number, x: number, y: number, cuencas = 1): T
   const rainfall = octaves(seed, x, y, 192, 500);
   const detail = noise(seed, x, y, 8, 600);
   const naturalElevation = clamp(0.45 + continents * 0.34 + hills * 0.13 + ridge * 0.11 - valley * 0.13);
-  // A smooth, finite spawn highland keeps the initial region usable; terrain beyond it is unmodified.
+  // Meseta de arranque suave y finita: deja usable la región inicial y no altera el terreno más allá.
   const spawnWeight = 1 - fade(clamp((Math.hypot(x - 17, y - 13) - 24) / 48));
   const elevation = clamp(lerp(naturalElevation, Math.max(0.57, naturalElevation), spawnWeight));
   const moisture = clamp(0.5 + rainfall * 0.65 - Math.max(0, elevation - 0.5) * 0.3 + valley * 0.22);
-  // Water occupies the low continental/valley field; saturated land remains a traversable wetland.
+  // El agua ocupa el campo bajo continental o de valle; la tierra saturada sigue siendo humedal transitable.
   const water = elevation < 0.37;
   let biome: Biome;
   if (water) biome = 'ocean';
@@ -141,15 +148,14 @@ const LANDMARKS: Record<Biome, readonly string[]> = {
 };
 const QUALIFIERS = ['de la brisa', 'del horizonte', 'de las vueltas', 'del alba', 'del poniente', 'de las nubes', 'del silencio', 'de la luz'] as const;
 
-/** Descriptive generated names carry no invented biography or claims about prior visits. */
+/** Nombre descriptivo del lugar. No inventa biografía ni afirma visitas previas. */
 export function proceduralPlaceName(seed: number, x: number, y: number): string {
   const biome = generateTile(seed, x, y).biome!;
   const nouns = LANDMARKS[biome];
   return `${nouns[hash(seed, x, y, 800) % nouns.length]} ${QUALIFIERS[hash(seed, x, y, 801) % QUALIFIERS.length]}`;
 }
 
-/** 64 nombres de pila cortos y sin artículo, tomados del paisaje (V18: sustituye al `El 389` que
- * salía de cortar `proceduralPlaceName` por el primer espacio). */
+/** 64 nombres de pila cortos y sin artículo, tomados del paisaje. */
 const PERSON_NAMES = [
   'Alba', 'Brisa', 'Cauce', 'Río', 'Piedra', 'Roble', 'Lumbre', 'Sauce', 'Nube', 'Senda', 'Monte', 'Musgo',
   'Rocío', 'Estero', 'Vega', 'Cima', 'Tierra', 'Sol', 'Lluvia', 'Canto', 'Junco', 'Ceniza', 'Aurora', 'Bruma',
@@ -167,6 +173,7 @@ export function proceduralPersonName(seed: number, serial: number, generation: n
   return `${name} ${serial}`.slice(0, 70);
 }
 
+/** Genera las 256 teselas del chunk y, a veces, un lugar de paisaje todavía sin significado. */
 export function generateChunk(seed: number, cx: number, cy: number, cuencas = 1): Chunk {
   assertSeed(seed);
   const limit = MAX_COORDINATE / CHUNK_SIZE;

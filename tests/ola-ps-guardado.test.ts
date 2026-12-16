@@ -1,3 +1,4 @@
+/** Guardado completo paginado: mundo y materia del mismo tick, épocas al reabrir, y un corte entre escrituras que conserva el binario anterior. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';

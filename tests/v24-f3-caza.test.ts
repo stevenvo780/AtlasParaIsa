@@ -1,3 +1,7 @@
+/**
+ * F3 `huntForecast`: corta al hallar presa pagable, conserva cuidado, empates y legado,
+ * y la guarda V30.1 no caza el último animal de una celda con hambre leve.
+ */
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AnimalMorphology, AnimalSpecies } from '../src/shared/life.js';
@@ -206,7 +210,7 @@ test('F3 huntForecast: tras hallar primera presa pagable evita huntWorkDuration 
   assert.equal(medicion2.celdasInspeccionadas, 2, 'solo revisa d<=2 y corta antes de d>=3');
 });
 
-test('F3 huntForecast: con química y v23.fauna apagada conserva cuidado posterior elegible; con v23.fauna activa lo descarta', t => {
+test('F3 huntForecast: con química y v23.fauna apagada conserva cuidado posterior elegible; con v23.fauna activa lo descarta', () => {
   // 1. Con química y v23.fauna apagada + elegible: presa salvaje en (1,0), animal habituado posterior en (2,0),
   //    y muchas presas lejanas en d >= 3. Conserva el cuidado (forage sobre el habituado) sin recalcular trabajo.
   const { world: wApagada, person: pApagada, baseAnimal: bApagada } = crearEscena({ quimica: { emergente: true } });

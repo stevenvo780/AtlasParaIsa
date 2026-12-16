@@ -1,3 +1,4 @@
+/** Corte directo de personas: forma V8, filas WPF1 y rechazo de bytes, pesos o recuentos incoherentes. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deserialize, serialize } from 'node:v8';

@@ -1,3 +1,7 @@
+/**
+ * Complejidad tecnológica acumulativa, determinista y sin reloj, azar ni inspección de hardware.
+ * Separa cadenas compuestas del ruido de microvariantes y decide cuándo compactar recibos de agua.
+ */
 import {
   CAPABILITIES,
   materialCapacities,
@@ -6,12 +10,6 @@ import {
   type TechnologyRecipe,
   type TechnologyState,
 } from './technology.js';
-
-/**
- * Señal pura y determinista de complejidad tecnológica acumulativa (T171: sin relojes, sin azar,
- * sin inspección de hardware). Separa progreso funcional y cadenas compuestas reales del ruido de
- * microvariantes redundantes, y decide cuándo compactar recibos rutinarios de agua.
- */
 
 /** Umbral mínimo para considerar activa una capacidad física (alineado con el umbral de catalizador). */
 export const ACTIVE_CAPABILITY_THRESHOLD = 0.1;
@@ -31,6 +29,7 @@ const ROUTINE_WATER_RECEIPT_KINDS: ReadonlySet<string> = new Set([
   'carry',
 ]);
 
+/** Recuento de recetas, perfiles distintos, generaciones y puntuación sin inflar microvariantes. */
 export interface TechComplexitySummary {
   totalRecipes: number;
   distinctFunctionalProfiles: number;

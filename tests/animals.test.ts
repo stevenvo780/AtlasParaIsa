@@ -1,3 +1,7 @@
+/**
+ * Contrato de la fauna: fisiología compartida, recursos finitos, depredación e identidades,
+ * y caché de `syncFauna` idéntica a recomputar ocupación, edad y archivo.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Tile, ChronicleEvent } from '../src/shared/types.js';

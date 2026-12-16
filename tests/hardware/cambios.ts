@@ -1,3 +1,4 @@
+/** Observador de teselas de la matriz: certificado del dueño real y captura incremental de páginas sucias por trayectoria. */
 import { IncrementalRegionHasher, type RegionHashCapture, type RegionHashPage,
   type RegionHashTopologyCertificate } from '../../src/world/digesto.js';
 import type { World } from '../../src/world/index.js';

@@ -1,12 +1,13 @@
 /**
- * V20 — caminos y geología latente sobre el suelo horneado.
+ * Caminos y geología sobre el suelo horneado.
  *
- * Módulo de presentación pura: solo `fillStyle` + `fillRect` sobre un contexto 2D, sin DOM ni estado. Se pinta una sola
+ * Presentación pura: solo `fillStyle` + `fillRect` sobre un contexto 2D, sin DOM ni estado. Se pinta una sola
  * vez dentro del trozo de terreno en caché (`landscape.ts`), así que no cuesta nada por fotograma.
  *
  *  - `paintRoadTile`: senda de tierra pisada (tráfico) y calzada empedrada (`paved`), autoconectadas con los vecinos N/E/S/O.
  *  - `paintEmpedradoIncipiente`: las losas reales ya asentadas (0 < `paved` < 0,5) que aún no forman calzada.
  *  - `paintGeologyVeins`: vetas de hierro, cal y sal deducidas de `geologyAt(seed, …)` (la misma función que usa el servidor).
+ *  - `paintVetasComposicion`: vetas de `Tile.mat` cuando el servidor ya sirvió la composición (no se mezclan con las latentes).
  */
 import { geologyAt } from '../shared/chemistry.js';
 import type { Tile } from '../shared/types.js';
@@ -15,16 +16,20 @@ import type { SustanciaId } from '../shared/materia.js';
 
 const ART = 16;
 
-/** Umbrales del contrato V20: por encima de ellos la casilla ya es camino. */
+/** Umbrales del contrato de camino y de veta: por encima, la casilla ya es camino o la veta aflora. */
 export const DIRT_TRAFFIC = 0.25;
 export const PAVED_LEVEL = 0.5;
 export const IRON_VEIN = 0.24;
 export const LIME_VEIN = 0.28;
 export const SALT_VEIN = 0.22;
 
+/** Senda de tierra pisada o calzada empedrada. */
 export type RoadKind = 'dirt' | 'paved';
+/** Veta latente: hierro, cal o sal. */
 export type VeinKind = 'Fe' | 'Ca' | 'S';
+/** Casilla mínima para decidir si hay camino: terreno, tráfico y empedrado. */
 export type RoadTileLike = Pick<Tile, 'terrain'> & { traffic?: number; paved?: number };
+/** Vecinos en cruz (norte, este, sur, oeste) para autoconectar la senda o la calzada. */
 export interface RoadNeighbors { n?: RoadTileLike | null; e?: RoadTileLike | null; s?: RoadTileLike | null; w?: RoadTileLike | null }
 
 const finite = (v: number | undefined): number => typeof v === 'number' && Number.isFinite(v) ? v : 0;
@@ -36,13 +41,14 @@ export function roadKind(tile: RoadTileLike | null | undefined): RoadKind | null
   return finite(tile.traffic) >= DIRT_TRAFFIC ? 'dirt' : null;
 }
 
-/** V23: por debajo de la calzada, `paved` ya mide piedra de obra asentada en la casilla: 0 sin piedra, 1–4 losas sueltas. */
+/** Por debajo de la calzada, `paved` ya mide piedra de obra asentada en la casilla: 0 sin piedra, 1–4 losas sueltas. */
 export function losasEmpedrado(tile: RoadTileLike | null | undefined): number {
   const paved = finite(tile?.paved);
   if (!tile || tile.terrain === 'water' || !(paved > 0) || paved >= PAVED_LEVEL) return 0;
   return Math.max(1, Math.min(4, Math.ceil(paved / PAVED_LEVEL * 4)));
 }
 
+/** Lados por los que el camino continúa hacia el vecino. */
 export interface RoadLinks { n: boolean; e: boolean; s: boolean; w: boolean }
 /** Qué lados continúan en camino (senda o calzada): la autoconexión de 4 vecinos. */
 export function roadLinks(neighbors: RoadNeighbors): RoadLinks {
@@ -179,7 +185,7 @@ const VEIN = {
 
 /** Qué vetas aflora `geologyAt` en la casilla (vacío en agua, refugio o sin semilla). Pura: sirve a la ficha y a las pruebas. */
 export function veinsAt(tile: Tile, seed: number | undefined): { kind: VeinKind; amount: number }[] {
-  // V23: con composición servida, las vetas salen de ella (`vetasDeComposicion`), no de la geología latente.
+  // Con composición servida, las vetas salen de ella (`vetasDeComposicion`), no de la geología latente.
   if (tile.mat?.length) return [];
   if (seed === undefined || !Number.isFinite(seed) || tile.terrain === 'water' || tile.terrain === 'shelter') return [];
   const geo = geologyAt(seed, tile.x, tile.y, tile.biome, tile.feature), out: { kind: VeinKind; amount: number }[] = [];
@@ -243,7 +249,7 @@ export function paintVetasComposicion(g: CanvasRenderingContext2D, tile: Tile, c
     if (!color) continue;
     const sombra = hexDe([color[0] * .7 | 0, color[1] * .7 | 0, color[2] * .7 | 0]);
     const luz = hexDe([Math.min(255, color[0] + 40), Math.min(255, color[1] + 40), Math.min(255, color[2] + 40)]);
-    // V30: la veta es un velo del color de la sustancia (no una mota opaca): el suelo se lee como suelo y la Geología la detalla.
+    // La veta es un velo del color de la sustancia (no una mota opaca): el suelo se lee como suelo y la Geología la detalla.
     const base = hexToRgba(hexDe(color), '.42'), salt = 170 + indice * 40;
     for (let i = 0; i < trazos; i++) {
       const bx = 1 + hash3(tile.x, tile.y, salt + i) % 13, by = 1 + hash3(tile.x, tile.y, salt + 20 + i) % 13;

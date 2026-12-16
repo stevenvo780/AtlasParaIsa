@@ -1,3 +1,4 @@
+/** Detalle de la cinta: pedido L0 de una celda, PersonView íntegro del tick exacto, ceros conservados y caché que no presta un aborto ni otra instancia. */
 import assert from 'node:assert/strict';
 import { DvrPlayer } from '../src/client/dvr-player.js';
 import { test } from 'node:test';

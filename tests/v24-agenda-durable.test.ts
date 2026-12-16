@@ -1,3 +1,7 @@
+/**
+ * V24: la agenda territorial se confirma y se recupera junto al mundo material paginado;
+ * solo la recuperación explícita vuelve a un slot anterior a la agenda.
+ */
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test from 'node:test';

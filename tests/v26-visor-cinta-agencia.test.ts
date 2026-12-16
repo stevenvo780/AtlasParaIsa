@@ -1,3 +1,7 @@
+/**
+ * V26: el visor agrega técnica, cinta y obra por alcance (L0–L2), con reacciones, cooperación y fase de obra.
+ * Sin agencia el observador sigue en 410; la orden solo pasa con sesión autenticada.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

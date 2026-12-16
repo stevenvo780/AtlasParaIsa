@@ -1,3 +1,6 @@
+/**
+ * V23: el trabajo, el cobijo, la herencia y la bebida pagan y gastan materia real del cuerpo, y el guardado admite un pago parcial.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { channel } from 'node:diagnostics_channel';

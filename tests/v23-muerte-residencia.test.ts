@@ -1,3 +1,6 @@
+/**
+ * V23: la muerte de una persona o de fauna deja el cadáver y la carga en la celda material aunque la percepción esté vacía o la página retirada.
+ */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { balanceConservacion, paramsDeEncender } from '../scripts/lab/encender.mjs';

@@ -1,3 +1,6 @@
+/**
+ * V23: la roca a cuestas cambia de dueño con la persona y, al reabrir un guardado, no vuelve a una celda del suelo.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { recogerACuestas } from '../src/world/actuar/recursos.js';

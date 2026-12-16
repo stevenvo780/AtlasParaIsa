@@ -1,3 +1,6 @@
+/**
+ * V23: la arena reserva de una vez todos los chunks que se activan en la misma barrera.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sembrarMundo } from '../scripts/perf/banco-motor-v23.mjs';

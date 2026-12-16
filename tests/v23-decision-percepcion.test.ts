@@ -1,3 +1,7 @@
+/**
+ * V23: la percepción de F2 (ventana, consultas, cerebro y ranuras) coincide entre hilos y con el estado vivo,
+ * y una respuesta de otro despacho o una escritura sin barrera no entra en el frente.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, type World } from '../src/world/index.js';

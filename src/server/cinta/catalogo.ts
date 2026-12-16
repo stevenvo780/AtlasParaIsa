@@ -1,3 +1,7 @@
+/**
+ * Catálogo SQLite (`cinta.idx.sqlite`, versión 4) y segmentos CNT2 por nivel: épocas, bloques,
+ * páginas dormidas, cuarentena y publicación solo de bytes ya sincronizados a disco.
+ */
 import {
   closeSync, fdatasyncSync, fsyncSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, statSync,
   ftruncateSync, unlinkSync, writeSync,
@@ -9,19 +13,27 @@ import type { Apertura, Bifurcacion, EntradaCatalogo, Hito, Laguna, Nivel, Serie
 import type { Tile } from '../../shared/types.js';
 import { verificarBloqueLeido, type LeerBytes } from './formato.js';
 
+/** Niveles de la cinta CNT2 (L0…L4). */
 export const NIVELES = [0, 1, 2, 3, 4] as const;
+/** Nombre del índice SQLite en el directorio de la cinta. */
 export const INDICE_CINTA = 'cinta.idx.sqlite';
+/** `PRAGMA user_version` del catálogo. `paginas_dormidas` y `cuarentena` se añaden sin subirla. */
 export const VERSION_CATALOGO = 4;
+/** Tope de bytes de un archivo `seg-NNNNNN.cnt` antes de abrir el siguiente. */
 export const MAX_SEGMENTO = 64 * 1024 ** 2;
 const VENTANA_ESCRITURA = 1024 ** 2;
 
+/** Ganchos de prueba: corte a mitad de append, tras `fdatasync` del bloque, o tras podar el catálogo. */
 export type PuntoEscritura = 'mitad de bloque' | 'bloque sincronizado' | 'catálogo podado';
+/** Fila de `epocas`: instancia, `tMundo` de apertura y alcance visual. */
 export interface EpocaCinta {
   id: number; instanciaId: string; tMundo: number; t1: number; visibleHasta: number | null;
 }
+/** Fila de `segmentos` con `visibleHasta` de su época (huérfano si `t0` queda más allá). */
 export interface SegmentoCinta {
   id: number; epoca: number; nivel: Nivel; t0: number; t1: number; bytes: number; visibleHasta: number | null;
 }
+/** Fila de `bloques`: offset y CRC del cuerpo CNT2 en su segmento. */
 export interface BloqueCinta {
   segmento: number; epoca: number; nivel: Nivel; t0: number; t1: number;
   offset: number; bytes: number; crc: number; fotogramas: number;
@@ -36,7 +48,9 @@ export interface FilaDormida { clave: string; t: number; cuerpo: Uint8Array }
 /** `cota`: el último tick que la época aporta a la historia de la época desde la que se mira (inclusive). */
 export interface EslabonLinaje { id: number; tMundo: number; cota: number }
 
+/** Comprime las teselas finales de una página dormida (cuerpo BLOB de `paginas_dormidas`). */
 export const cuerpoDormida = (teselas: readonly Tile[]): Buffer => zstdCompressSync(Buffer.from(JSON.stringify(teselas)));
+/** Descomprime el BLOB de una fila de `paginas_dormidas`. */
 export const teselasDormida = (cuerpo: Uint8Array): Tile[] => JSON.parse(zstdDecompressSync(cuerpo).toString()) as Tile[];
 
 /** Filas de páginas dormidas por transacción al sembrar. */
@@ -81,13 +95,16 @@ export function filaVisible(cadena: readonly EslabonLinaje[], epoca: number, fil
   return !!eslabon && filaT <= Math.min(t, eslabon.cota);
 }
 
+/** Bloque en `cuarentena`: el índice lo conserva y el lector lo salta. */
 export type BloqueAislado = Pick<BloqueCinta, 'segmento' | 'offset' | 'epoca' | 'nivel' | 't0' | 't1'> & { motivo: string };
 
+/** Ruta de un segmento CNT2: `{directorio}/n{nivel}/seg-NNNNNN.cnt`. */
 export function rutaSegmento(directorio: string, nivel: Nivel, id: number): string {
   return join(directorio, `n${nivel}`, `seg-${String(id).padStart(6, '0')}.cnt`);
 }
 const esSegmento = (nombre: string): boolean => /^seg-\d+\.cnt$/.test(nombre);
 
+/** `fsync` del directorio: hace durable un `rename`/`unlink` o un `seg-*.cnt` recién creado. */
 export function sincronizarDirectorio(path: string): void {
   const fd = openSync(path, 'r');
   try { fsyncSync(fd); } finally { closeSync(fd); }
@@ -154,6 +171,10 @@ function verificarSegmento(path: string, segmento: SegmentoCinta, bloques: Bloqu
   } finally { if (fd !== undefined) closeSync(fd); }
 }
 
+/**
+ * Índice durable (`WAL` + `synchronous=FULL`) y archivos `n{nivel}/seg-NNNNNN.cnt`.
+ * Al abrir relee el CRC del último segmento de cada nivel; con `verificar` también los sellados.
+ */
 export class CatalogoCinta {
   readonly db: DatabaseSync;
 
@@ -273,6 +294,7 @@ export class CatalogoCinta {
     }
   }
 
+  /** Bloques aislados (CRC o índice incoherente) que el lector debe saltar. */
   cuarentena(): BloqueAislado[] {
     return this.db.prepare('SELECT * FROM cuarentena ORDER BY segmento,offset').all()
       .map(fila => ({ ...fila })) as unknown as BloqueAislado[];
@@ -284,10 +306,12 @@ export class CatalogoCinta {
     catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
 
+  /** Época de id más alto, o `undefined` si la cinta está vacía. */
   ultimaEpoca(): EpocaCinta | undefined {
     return this.db.prepare('SELECT * FROM epocas ORDER BY id DESC LIMIT 1').get() as unknown as EpocaCinta | undefined;
   }
 
+  /** Abre una época: registra bifurcación y laguna si el `tMundo` no continúa el último bloque visual. */
   abrir(a: Apertura): number {
     const anterior = this.ultimaEpoca();
     const id = anterior ? Math.max(a.epoca, anterior.id + 1) : a.epoca;
@@ -319,6 +343,7 @@ export class CatalogoCinta {
       .run(epoca, h.t, h.tipo, id, h.importancia, JSON.stringify(h));
   }
 
+  /** Publica serie, hitos, catálogo de sustancias y filas de páginas dormidas de la época. */
   flujos(epoca: number, serie: readonly SeriePunto[], hitos: readonly Hito[], entradas: readonly EntradaCatalogo[],
     dormidas: readonly FilaDormida[] = []): void {
     this.transaccion(() => {
@@ -385,11 +410,13 @@ export class CatalogoCinta {
     return nuevas;
   }
 
+  /** Segmentos de todas las épocas, con `visibleHasta` para detectar huérfanos. */
   segmentos(): SegmentoCinta[] {
     return this.db.prepare(`SELECT s.*, e.visibleHasta FROM segmentos s JOIN epocas e ON e.id=s.epoca ORDER BY s.id`)
       .all() as unknown as SegmentoCinta[];
   }
 
+  /** Bytes de `cinta.idx.sqlite` más WAL y SHM, para el presupuesto de poda. */
   bytesIndice(): number {
     let bytes = 0;
     for (const sufijo of ['', '-wal', '-shm']) {
@@ -398,6 +425,7 @@ export class CatalogoCinta {
     return bytes;
   }
 
+  /** Anexa un bloque ya materializado en un `Buffer`. */
   escribirBloque(epoca: number, data: Buffer, segmento: SegmentoCinta | undefined): void {
     this.escribirBloqueLeido(epoca, (offset, bytes) => data.subarray(offset, offset + bytes), data.length, segmento);
   }
@@ -438,6 +466,7 @@ export class CatalogoCinta {
     } finally { closeSync(fd); }
   }
 
+  /** Quita el segmento del índice (si `protegido` no lo impide) y borra el archivo CNT2. */
   borrarSegmento(s: SegmentoCinta, protegido?: () => boolean, trasBorrar?: () => void): boolean {
     let borrado = false;
     this.transaccion(() => {

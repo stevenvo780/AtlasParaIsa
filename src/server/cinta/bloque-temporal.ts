@@ -1,3 +1,7 @@
+/**
+ * Cuerpo de un bloque CNT2 en construcción: partes en RAM hasta el presupuesto, y derrame a un
+ * temporal anónimo en el volumen de la cinta (`unlink` inmediato) respetando `reservaDisco`.
+ */
 import { closeSync, openSync, readSync, statfsSync, unlinkSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -44,6 +48,7 @@ export class CuerpoBloqueCinta {
     return disco.bavail * disco.bsize - this.reservaDisco;
   }
 
+  /** Acumula bytes; si superan el presupuesto, derrama al temporal del volumen (si cabe). */
   agregar(datos: Buffer): void {
     const total = this.bytes + datos.length;
     if (this.topeTemporal === undefined && total > this.presupuesto) {
@@ -78,11 +83,13 @@ export class CuerpoBloqueCinta {
     for (const parte of partes) this.partes.push(parte);
   }
 
+  /** Antes del append: si el destino no cabe junto al temporal, recupera el cuerpo a RAM. */
   prepararDestino(bytes: number): void {
     // Incluye el índice y el espacio que otros escritores consumieron durante la preparación.
     if (this.fd !== null && bytes > this.disponible()) this.volverARam();
   }
 
+  /** Lecturas por offset del bloque (índice + cuerpo). El catálogo consume cada una antes de pedir la siguiente. */
   lector(indice: Buffer, bytes: number): LeerBytes {
     if (bytes !== indice.length + this.bytes) throw new Error('Longitud del bloque de cinta incoherente.');
     const fd = this.fd;
@@ -122,6 +129,7 @@ export class CuerpoBloqueCinta {
     };
   }
 
+  /** Libera RAM y cierra el descriptor del temporal anónimo. */
   cerrar(): void {
     this.partes.length = 0;
     if (this.fd !== null) {

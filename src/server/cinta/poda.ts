@@ -1,3 +1,7 @@
+/**
+ * Poda de segmentos CNT2: deja sitio al append respetando `topeBytes`, cuotas por nivel,
+ * `RESERVA_DISCO` (4 GiB) y los segmentos fijados por marcadores.
+ */
 import { statfsSync } from 'node:fs';
 import { CINTA, type Nivel } from '../../shared/cinta.js';
 import type { CatalogoCinta, SegmentoCinta } from './catalogo.js';
@@ -6,8 +10,11 @@ import { fijadosEn, segmentoFijado } from './marcadores.js';
 /** Lo que la cinta deja libre en su disco. Con la ruta por defecto, el mundo comparte ese espacio. */
 export const RESERVA_DISCO = 4 * 1024 ** 3;
 
+/** Holgura extra al presupuesto: margen de escritura, reserva de disco y sonda de espacio libre. */
 export interface Holguras {
+  /** Bytes extra reservados junto a `entrada` al medir el tope global. */
   margen?: number;
+  /** Reserva de disco; por defecto `RESERVA_DISCO`. */
   reservaDisco?: number;
   /** Bytes libres en el disco de la cinta. */
   libre?: (directorio: string) => number;

@@ -1,3 +1,7 @@
+/**
+ * Grabador de la cinta: abre épocas, registra cortes, siembra páginas dormidas y confirma
+ * bloques CNT2 por nivel, podando contra `topeBytes` y `RESERVA_DISCO` antes de cada append.
+ */
 import { existsSync, realpathSync, renameSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -15,12 +19,15 @@ import { cuantizadaIgual, cuantizarTeselaCinta, reducidaIgual, reducir, reducirT
 import type { CorteConBajas } from './vista.js';
 
 const FOTOGRAMAS_BLOQUE = 32;
-// Un salto L0 reconstruye como máximo una delta desde la clave del bloque: es el contrato de V23 (las pruebas
-// v23-cinta-* fijan las claves cada 2 fotogramas). V33: el hilo de la cinta puede pedir bloques más largos
-// (`fotogramasBloqueL0`), porque con las teselas cuantizadas una delta cuesta lo que cambió y la clave se amortiza.
+/**
+ * Un salto L0 reconstruye como máximo una delta desde la clave del bloque: es el contrato de V23 (las pruebas
+ * v23-cinta-* fijan las claves cada 2 fotogramas). El hilo puede pedir bloques más largos (`fotogramasBloqueL0`),
+ * porque con las teselas cuantizadas una delta cuesta lo que cambió y la clave se amortiza.
+ */
 export const FOTOGRAMAS_BLOQUE_L0 = 2;
 /** Tope de `fotogramasBloqueL0`: un salto L0 nunca reconstruye más de 31 deltas. */
 export const MAX_FOTOGRAMAS_BLOQUE_L0 = 32;
+/** Fotogramas L0 por bloque en el perfil del hilo (`CARTA_CINTA_BLOQUE_L0`). */
 export const BLOQUE_L0_HILO = 16;
 
 /** Perfil del grabador del servidor. El escritor directo conserva los valores por defecto de V23. */
@@ -34,7 +41,12 @@ export function perfilEscritorHilo() {
 const LADO_PAGINA = 16;
 const paginaDe = (t: Pick<Tile, 'x' | 'y'>): string => `${Math.floor(t.x / LADO_PAGINA)},${Math.floor(t.y / LADO_PAGINA)}`;
 const PRESUPUESTO_CUERPO_BLOQUE = 16 * 1024 ** 2;
+/** Salto de ticks que, sin hito de laguna, cierra bloques y declara laguna. */
 export const PASO_MAXIMO = 32;
+/**
+ * Directorio de la cinta del mundo: `cinta/` junto al sqlite, o `CARTA_CINTA_DIR` absoluto,
+ * ya creado y fuera del directorio que contiene el mundo.
+ */
 export function cintaDeMundo(worldPath: string, directorio?: string): string {
   if (!directorio) return join(dirname(worldPath), 'cinta');
   if (!isAbsolute(directorio)) throw new Error('CARTA_CINTA_DIR debe ser una ruta absoluta.');
@@ -59,6 +71,7 @@ interface BloquePendiente {
   fotogramas: number;
   cabe: ReturnType<typeof cotaIndiceBloque>;
 }
+/** Opciones del grabador: directorio, presupuesto, ganchos de prueba y perfil L0. */
 export interface OpcionesEscritor {
   directorio: string;
   topeBytes?: number;
@@ -72,6 +85,7 @@ export interface OpcionesEscritor {
   cuantizarTeselas?: boolean;
 }
 
+/** Escribe una instancia: cortes, flujos, siembra de dormidas y bloques por nivel. Tras un fallo deja de aceptar cortes. */
 export class EscritorCinta {
   private catalogo: CatalogoCinta;
   private readonly tope: number;
@@ -84,7 +98,7 @@ export class EscritorCinta {
   // Las teselas se siguen por coordenada para que un fotograma cueste lo que cambió y no lo que el mundo mide:
   // el espejo de L0, lo último grabado en L1 y L2, y lo tocado desde el último fotograma de L0, L1 y L2.
   private readonly espejo = new EspejoTeselas();
-  // Inspección de las pruebas de V23 (B1), que miran el espejo por su texto `"x,y"`: solo lectura.
+  /** Inspección de las pruebas de V23 (B1), que miran el espejo por su texto `"x,y"`: solo lectura. */
   get teselas() { return this.espejo.inspeccion(0); }
   get grabadas() { return [this.espejo.inspeccion(1), this.espejo.inspeccion(2)]; }
   get sucias() { return [0, 1, 2].map(n => this.espejo.inspeccion(n as 0 | 1 | 2, true)); }
@@ -125,6 +139,7 @@ export class EscritorCinta {
     this.catalogo = new CatalogoCinta(opciones.directorio, opciones.puntoEscritura);
   }
 
+  /** Abre época (renombra cinta huérfana si cambia la instancia), poda y vacía el espejo. */
   abrir(a: Apertura, hitosPrevios: readonly Hito[] = []): number {
     if (!a.instanciaId || !Number.isSafeInteger(a.epoca) || a.epoca < 0 || !Number.isSafeInteger(a.tMundo) || a.tMundo < 0) {
       throw new Error('Apertura de cinta inválida.');
@@ -177,6 +192,7 @@ export class EscritorCinta {
     return { teselas: nivel > 2 ? [] : this.espejo.valores(nivel as 1 | 2) };
   }
 
+  /** Incorpora un corte en secuencia; las teselas retiradas duermen su página y las deltas van al bloque del nivel. */
   registrar(corte: CorteConBajas, serieAutomatica = true): void {
     this.comprobarActivo();
     const completo = corte.tilesCambiadas === 'todas';
@@ -267,6 +283,7 @@ export class EscritorCinta {
     }
   }
 
+  /** Encola un punto de serie; se publica con los flujos, no en el bloque. */
   registrarSerie(epoca: number, punto: SeriePunto): void {
     this.comprobarActivo();
     if (epoca !== this.entradaEpoca || !Number.isSafeInteger(punto.t) || punto.t < this.tMundo || punto.t < this.proximaSerie) {
@@ -292,6 +309,7 @@ export class EscritorCinta {
     cuerpo.cerrar();
   }
 
+  /** Publica serie, hitos, catálogo y páginas dormidas pendientes (podando antes el disco que ocupan). */
   confirmarFlujos(): void {
     this.comprobarActivo();
     try { this.escribirFlujos(); } catch (error) { this.abortar(error); }
@@ -350,6 +368,7 @@ export class EscritorCinta {
     }
   }
 
+  /** Confirma flujos y cierra los bloques abiertos de todos los niveles. */
   flush(): void {
     this.comprobarActivo();
     try {
@@ -377,12 +396,14 @@ export class EscritorCinta {
     throw error;
   }
 
+  /** Fotogramas L0 confirmados de la época y último tick registrado. */
   estado(): { frames: number; latestTick: number } {
     const fila = this.catalogo.db.prepare('SELECT coalesce(sum(fotogramas),0) AS frames FROM bloques WHERE epoca=? AND nivel=0')
       .get(this.epoca)!;
     return { frames: Number(fila.frames), latestTick: this.ultimoTick };
   }
 
+  /** Cierra el catálogo; con `confirmar` hace `flush` antes. */
   close(confirmar = true): void {
     try {
       if (confirmar) this.flush();

@@ -1,3 +1,4 @@
+/** La instantánea conserva el cero con signo y los bytes históricos solo omiten params cuando son los de entonces. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

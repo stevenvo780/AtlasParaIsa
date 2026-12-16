@@ -1,3 +1,4 @@
+/** Senescencia: la edad máxima es riesgo, el veredicto de un tick es puro y la ley de longevidad se rechaza al fijar los params. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { DemographicActor, DemographicTraits, DemographicTransition, LongevityLaw, SenescenceLaw } from '../src/shared/demography.js';

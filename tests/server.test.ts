@@ -1,3 +1,4 @@
+/** Servidor: sesión, línea de tiempo, gestos, pausa por disco, planificador y la confianza del proxy en el login. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';

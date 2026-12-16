@@ -1,3 +1,4 @@
+/** El archivo durable de chunks e identidades conserva el cero con signo y no reescribe una identidad por ese bit. */
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { mkdtempSync, rmSync } from 'node:fs';

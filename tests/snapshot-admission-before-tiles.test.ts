@@ -1,3 +1,4 @@
+/** El codificador en línea rechaza el cupo de una colección antes de leer ni una tesela. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld } from '../src/world/index.js';

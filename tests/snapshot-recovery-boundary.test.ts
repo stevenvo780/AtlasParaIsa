@@ -1,3 +1,4 @@
+/** La recuperación explícita no salta un fallo inesperado y revierte la copia entera si el mundo recuperado cambia. */
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';

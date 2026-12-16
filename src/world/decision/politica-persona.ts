@@ -25,7 +25,8 @@ export function creditCausalOutcome(world: World, person: Person, action: Action
 }
 
 
-/** Genoma de política y plasticidad de la persona; los crea si todavía no había decidido. */
+/** Genoma de política y plasticidad de la persona; los crea si todavía no había decidido.
+ * El genoma es el heredado; la plasticidad de lo vivido arranca vacía y no se copia a la descendencia. */
 export function ensurePersonPolicy(world: World, person: Person): { genome: PolicyGenome; plasticity: PolicyPlasticity } {
   if (!person.policy) person.policy = founderPolicy(world.seed, person.id);
   if (!person.policyPlasticity) person.policyPlasticity = initialPolicyPlasticity();

@@ -89,7 +89,7 @@ function shelterTerrain(tile: Tile | undefined, cell: number, fast?: ResidentFas
   return tile?.terrain === 'shelter';
 }
 
-/** Igual que el getter (`NaN` = ausente → `undefined`) y que `?? 0` cuando el original lo usa. */
+/** Reserva de comida de la tesela. Con celda SoA válida lee `foodArr`; NaN o tesela ausente valen 0. */
 export function foodStock(tile: Tile | undefined, cell: number, fast?: ResidentFastAccess): number {
   const raw = fast && cell >= 0 ? readResidentNumber(fast.foodArr, cell) : tile?.food;
   return raw ?? 0;

@@ -32,13 +32,15 @@ const texto = (a: string, b: string): number => a < b ? -1 : Number(a > b);
 const comparar = (a: EventoTerritorial, b: EventoTerritorial): number => a.tick - b.tick || texto(a.region, b.region) || texto(a.evento, b.evento);
 
 /** Agenda de un solo escritor. Un par región/evento puede tener un solo vencimiento pendiente.
- * El índice permite retirar o sustituir una entrada sin acumular versiones obsoletas. */
+ * El índice permite retirar o sustituir una entrada sin acumular versiones obsoletas.
+ * Los pendientes se ordenan en montículo por tick, región y evento. */
 export class AgendaTerritorial {
   #tick: number;
   #ultimaGeneracion = 0;
   readonly #nodos: Nodo[] = [];
   readonly #porClave = new Map<string, Nodo>();
 
+  /** Agenda vacía cuyo tick actual es `tick` (entero ≥ 0). */
   constructor(tick = 0) {
     if (!entero(tick)) throw new RangeError('Tick inicial inválido');
     this.#tick = tick;

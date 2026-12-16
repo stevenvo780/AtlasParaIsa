@@ -10,7 +10,7 @@ import { ley } from '../params.js';
 import { ctxMateriaDe } from '../motor/acceso.js';
 import { celdaDeMuerte, morir, soltar } from '../materia/cuerpo.js';
 
-/** V23 (`v23.cuerpos`): la muerte deja el cuerpo como un lote Cadaver en la celda donde cayó (lo descompone la κ del
+/** Con `v23.cuerpos`, la muerte deja el cuerpo como un lote Cadaver en la celda donde cayó (lo descompone la κ del
  * suelo) y lo que la persona llevaba a cuestas queda en el suelo como objetos, con su forma. Nada sale del mundo. */
 export function dejarCadaver(world: World, person: Person): void {
   const cuerpo = person.cuerpo;

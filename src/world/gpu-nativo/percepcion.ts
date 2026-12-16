@@ -420,6 +420,7 @@ export class PercepcionGpu {
     this.medidas.rechazadas += filas;
     this.coste[lado].observarErrorGpu(this.ultimoError);
     this.#retirarSesion();
+    // lint-permitir sin-console-en-mundo: diagnóstico de respaldo al fallar el addon GPU nativo
     console.warn(`V32 GPU 0 (${lado}, época ${this.epoca}): ${this.ultimoError}`);
   }
   #retirarSesion(): void {

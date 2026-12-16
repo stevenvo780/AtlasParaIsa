@@ -180,7 +180,7 @@ function createShmFile(): { fd: number; path: string } | null {
       shmPaths.add(path);
       if (!shmExitHook) {
         shmExitHook = true;
-        process.on('exit', () => { for (const p of shmPaths) { try { unlinkSync(p); } catch {} } });
+        process.on('exit', () => { for (const p of shmPaths) { try { unlinkSync(p); } catch { /* el archivo shm ya fue eliminado al salir */ } } });
       }
       return { fd, path };
     } catch { /* collide: try next monotonic seq */ }
@@ -188,7 +188,7 @@ function createShmFile(): { fd: number; path: string } | null {
   return null;
 }
 function unlinkShm(path: string | null): void {
-  if (path !== null && shmPaths.delete(path)) { try { unlinkSync(path); } catch {} }
+  if (path !== null && shmPaths.delete(path)) { try { unlinkSync(path); } catch { /* el archivo shm ya estaba desvinculado */ } }
 }
 function bytesOf(view: ArrayBufferView): Uint8Array {
   return new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
@@ -328,7 +328,7 @@ export class PolicyGpuBatcher {
     }
   }
   private closeShm(): void {
-    if (this.shmFd !== null) { try { closeSync(this.shmFd); } catch {} }
+    if (this.shmFd !== null) { try { closeSync(this.shmFd); } catch { /* el descriptor shm ya estaba cerrado */ } }
     this.shmFd = null;
     unlinkShm(this.shmPath);
   }
@@ -337,7 +337,7 @@ export class PolicyGpuBatcher {
     // terminate() alone does not terminate a worker's subprocess on timeout.
     const pid = Atomics.load(this.control, 1);
     if (pid > 0) {
-      try { process.kill(pid, 'SIGKILL'); } catch {}
+      try { process.kill(pid, 'SIGKILL'); } catch { /* el subproceso ya terminó antes del SIGKILL */ }
       // Reap the child before terminating its owner worker, including timeout.
       Atomics.wait(this.control, 2, 0, 5000);
     }
@@ -523,7 +523,7 @@ export class PolicyGpuBatcher {
 
   close(): void {
     if (this.closed) return;
-    try { this.drain(); } catch {}
+    try { this.drain(); } catch { /* la evaluación en vuelo ya falló al cerrar */ }
     this.closed = true;
     if (this.worker === null) { this.closeShm(); return; }
     try {

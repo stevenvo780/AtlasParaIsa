@@ -170,7 +170,7 @@ test('deploy-check kills a TERM-resistant descendant even after npm and timeout 
   t.after(() => {
     if (leafPid === undefined) return;
     const command = spawnSync('ps', ['-o', 'args=', '-p', String(leafPid)], { encoding: 'utf8' }).stdout;
-    if (command.includes('atlas-deploy-test-leaf')) { try { process.kill(leafPid, 'SIGKILL'); } catch {} }
+    if (command.includes('atlas-deploy-test-leaf')) { try { process.kill(leafPid, 'SIGKILL'); } catch { /* el proceso descendiente ya terminó antes del SIGKILL */ } }
   });
   const result = f.run('tested-revision', join(f.root, 'report'), { DEPLOY_CHECK_TIMEOUT_SECONDS: '2' });
   if (existsSync(pidFile)) leafPid = Number(readFileSync(pidFile, 'utf8'));

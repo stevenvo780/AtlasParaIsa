@@ -1,3 +1,4 @@
+/** Sanidad de datos: la columna de cuerpo, el emisor de fotograma, la fuente de cinta y el corte transferible conservan V23 sin inventar campos. */
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { deserialize } from 'node:v8';

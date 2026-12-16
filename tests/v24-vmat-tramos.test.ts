@@ -1,3 +1,4 @@
+/** VMAT por tramos: bytes canónicos, vistas prestadas de las páginas y rechazo de CRC, truncado o estructura dañada. */
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';

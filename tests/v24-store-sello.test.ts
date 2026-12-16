@@ -1,3 +1,4 @@
+/** Sello del corte en Store: la confirmación sobrevive al observador, y una escritura o un WAL ajenos invalidan la cabeza. */
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';

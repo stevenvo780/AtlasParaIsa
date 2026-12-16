@@ -1,3 +1,4 @@
+/** Vista de lote con desborde: una consulta anidada no altera la lectura ni el orden de la mezcla. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ArenaLotes } from '../src/world/materia/arena.js';

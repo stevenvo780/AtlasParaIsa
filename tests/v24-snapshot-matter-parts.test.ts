@@ -1,3 +1,4 @@
+/** Partes de materia del snapshot (VMPT y VMPT2): retención, SHA, CRC del VMAT y rechazo de tramas Zstd alteradas. */
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';

@@ -1,3 +1,4 @@
+/** Personas empaquetadas (WPF1, WZP1, WPD1): orden, pesos F64LE, máscara y rechazo de JSON, UTF-8 o Zstd incoherentes. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { constants as zstd, zstdCompressSync } from 'node:zlib';

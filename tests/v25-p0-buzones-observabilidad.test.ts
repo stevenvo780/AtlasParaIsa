@@ -1,3 +1,4 @@
+/** V25 P0 buzones: conservación y terreno con varios dueños, garantías al recargar, reenvío cruzado y la presa abatida contada una vez. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { escalon } from '../src/shared/interruptores.js';

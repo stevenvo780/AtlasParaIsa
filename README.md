@@ -264,6 +264,7 @@ Con `persistencia.cadaTicks=1` (el default de `src/world/params.ts`), guardar ca
 - `src/server/`: HTTP/WebSocket, sesión privada, transacciones y continuidad.
 - `src/client/`: paisaje con cachés y WebGL2/Canvas 2D, carta, fichas, estadísticas, crónica y controles accesibles en DOM.
 - `src/shared/`: contrato de datos visible; el navegador no recibe el estado interno completo.
-- `tests/` y `scripts/`: comprobaciones y operaciones locales.
+- `tests/` y `scripts/`: comprobaciones y operaciones locales. Cómo lanzarlas: [tests/README.md](tests/README.md).
+- `native/atlas-gpu/`: addon N-API y kernels CUDA. Diseño y contrato de error: [native/atlas-gpu/README.md](native/atlas-gpu/README.md).
 
 El [mapa del código](docs/MAPA-CODIGO.md) recorre los módulos de esas capas y el [catálogo de scripts](scripts/README.md) lista las operaciones de `scripts/`. El [plan](PLAN.md), la [experiencia](docs/EXPERIENCIA.md), la [construcción](docs/CONSTRUCCION.md) y las [reglas implementadas](docs/REGLAS.md) explican el alcance y sus límites. La simulación no depende de un LLM en ejecución.

@@ -1,6 +1,6 @@
 # Mapa del código
 
-Catálogo de los módulos que cruzan cliente, servidor y GPU. Las leyes y sus números viven en [REGLAS.md](REGLAS.md). Cómo se construye el servicio único, el orden del paso y el archivo está en [CONSTRUCCION.md](CONSTRUCCION.md). El commit servido, el mundo, la cinta y la vuelta atrás están solo en [ESTADO.md](ESTADO.md): este mapa no copia esas cifras.
+Catálogo de los módulos que cruzan cliente, servidor y GPU. Las leyes y sus números viven en [REGLAS.md](REGLAS.md). Cómo se construye el servicio único, el orden del paso y el archivo está en [CONSTRUCCION.md](CONSTRUCCION.md). Cómo se lanzan las pruebas está en [tests/README.md](../tests/README.md). El commit servido, el mundo, la cinta y la vuelta atrás están solo en [ESTADO.md](ESTADO.md): este mapa no copia esas cifras.
 
 Los comentarios de `src/shared/` nombran el diseño de la oleada V23: [ARQ-motor](v23/ARQ-motor.md), [ARQ-materia](v23/ARQ-materia.md), [PLAN-V23](v23/PLAN-V23.md), [cinta-sonnet](v23/cinta-sonnet.md) y [leyes-opus](v23/leyes-opus.md).
 
@@ -69,7 +69,7 @@ Cada enlace sale de este documento. `types.ts` reexporta vistas de `life.ts`, `t
 
 ## `native/atlas-gpu/` (12 archivos)
 
-El addon es el cimiento GPU V32. `cuda_api.h` declara la CUDA Driver API mínima y carga `libcuda.so.1` en ejecución: sin cudart, sin NVRTC y sin dependencia de compilación de CUDA. Los `.cu` son la fuente de referencia; el proceso carga el PTX embebido en los `*_ptx.h`. `ptxPercepcion(kernel)` devuelve el texto de índice 0 `aplicar_parches`, 1 `percibir_fauna`, 2 `percibir_personas`. `autoprueba` carga aparte `kAutopruebaPtx`.
+El addon es el cimiento GPU V32. El diseño, el staging y los códigos de error están en [native/atlas-gpu/README.md](../native/atlas-gpu/README.md). `cuda_api.h` declara la CUDA Driver API mínima y carga `libcuda.so.1` en ejecución: sin cudart, sin NVRTC y sin dependencia de compilación de CUDA. Los `.cu` son la fuente de referencia; el proceso carga el PTX embebido en los `*_ptx.h`. `ptxPercepcion(kernel)` devuelve el texto de índice 0 `aplicar_parches`, 1 `percibir_fauna`, 2 `percibir_personas`. `autoprueba` carga aparte `kAutopruebaPtx`.
 
 | Archivo | Papel | Símbolos que el fichero declara |
 |---|---|---|

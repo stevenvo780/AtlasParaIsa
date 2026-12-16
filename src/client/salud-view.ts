@@ -1,3 +1,7 @@
+/**
+ * Panel «Salud del servidor» a partir de `/health`.
+ * Lo obligatorio se exige entero; cada campo opcional se acepta o se descarta solo, sin inventar fechas ni ceros.
+ */
 import type { Salud } from '../shared/salud.js';
 import type { SaludServidor } from '../shared/types.js';
 import { leerGpuPercepcion } from './panel-motor.js';
@@ -44,6 +48,7 @@ function conOpcionalesValidos(data: SaludVisible): SaludVisible {
   return salida as unknown as SaludVisible;
 }
 
+/** Lee `/health`. Un 503 con `estado: 'parado'` es un dato; otro 503 o una forma inesperada es falta de datos. */
 export async function pedirSalud(session: AbortSignal): Promise<SaludVisible> {
   const response = await fetch('/health', { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([session, AbortSignal.timeout(8000)]) });
   if (!response.ok && response.status !== 503) throw new Error('Salud no disponible.');
@@ -53,16 +58,17 @@ export async function pedirSalud(session: AbortSignal): Promise<SaludVisible> {
   return conOpcionalesValidos(data);
 }
 
+/** Texto corto del indicador: «Servidor · …», o «sin datos» si aún no hay medición. */
 export function etiquetaSalud(salud: SaludVisible | null): string {
   return `Servidor · ${salud ? estados[salud.estado].toLocaleLowerCase('es') : 'sin datos'}`;
 }
 
-/** «Cómputo» con la verdad de la percepción nativa V32: `/health` solo cuenta las tarjetas del corredor (`MotorConfig.gpu`), y con
- * el perfil v32 esa lista es vacía aunque la percepción corra en la GPU 0. */
-/** ¿El «Cómputo» sale de la percepción nativa (`health.gpuPercepcion`) y no de las tarjetas del corredor (`health.gpu`)? */
+/** ¿El «Cómputo» sale de la percepción nativa (`health.gpuPercepcion`) y no de las tarjetas del corredor (`health.gpu`)?
+ * `/health` solo cuenta `MotorConfig.gpu`; con el perfil v32 esa lista llega vacía aunque la percepción corra en la GPU 0. */
 export const computoUsaPercepcion = (salud: SaludVisible): boolean =>
   !salud.gpu.some(({ estado }) => estado === 'ok' || estado === 'cpu') && !!salud.gpuPercepcion?.habilitada;
 
+/** Lista en claro las tarjetas del corredor y, si ninguna está en marcha, la percepción nativa o el respaldo en CPU. */
 export function textoComputo(salud: SaludVisible): string {
   const partes = salud.gpu.map(({ dispositivo, estado }) => `GPU ${number(dispositivo)}${estadosGpu[estado]}`);
   if (!salud.gpu.some(({ estado }) => estado === 'ok' || estado === 'cpu')) {
@@ -89,6 +95,7 @@ export interface OpcionesSalud {
   ahora?: number;
 }
 
+/** HTML del panel. Cada cifra sale de un campo de `/health`; un guardado ausente, nulo o no positivo no se presenta como fecha. */
 export function renderPanelSalud(salud: SaludVisible | null, opciones: OpcionesSalud = {}): string {
   if (!salud) return '<section class="stats-section" data-panel-salud data-estado="sin-datos"><div class="stats-section-heading"><h3>Salud del servidor</h3><span>Sin datos</span></div><p class="stats-empty">No hay una medición disponible.</p></section>';
   const ahora = opciones.ahora ?? Date.now();

@@ -1,8 +1,13 @@
+/**
+ * Desglose de «Mundo › Rendimiento»: fases medidas del paso y ritmo real frente al pedido.
+ * Una fase ausente no se dibuja como cero; con el motor de dueños el bloque legado no se pinta.
+ */
 import type { FaseNombre, RuntimeStats } from '../shared/types.js';
 import { esc, number } from './ui-catalog.js';
 
 const ms = (value: number): string => `${number(value, 1)} ms`;
 
+/** Una fase válida del paso: clave de protocolo, nombre en claro, milisegundos y parte del total medido (`null` si el total es 0). */
 export interface FaseMedida { clave: FaseNombre; etiqueta: string; ms: number; parte: number | null }
 
 /** Orden de ejecución de `FaseNombre` con su nombre en claro. */
@@ -15,16 +20,16 @@ const FASES_EN_CLARO: ReadonlyArray<[FaseNombre, string]> = [
 /** Las cuatro fases que el panel técnico garantiza siempre legibles, aunque no sean las más caras. */
 const FASES_PRINCIPALES: ReadonlyArray<FaseNombre> = ['ecologia', 'fauna', 'personas', 'save'];
 
-/** Desglose medido del paso (`performance.fases`): fases válidas de la más cara a la más barata y su
- * parte sobre la suma de las fases medidas. `null` si el servidor no envió ninguna fase utilizable;
- * una fase ausente o no finita se omite, nunca se dibuja como cero inventado. */
-/** V34: las 13 fases legadas describen un paso instrumentado de `stepWorld`. Con el motor de dueños (`motorActivo`) o con
+/** Las 13 fases legadas describen un paso instrumentado de `stepWorld`. Con el motor de dueños (`motorActivo`) o con
  * `fasesMedidas === false` el servidor las rellena con ceros: no son una medida y no se dibujan. Las fases reales del
  * motor llegan por `/api/motor` (`faseMs`). Un servidor anterior que no dice nada sigue contando como «clásico». */
 export function fasesLegadasAplican(runtime: RuntimeStats | null | undefined): boolean {
   return !!runtime && runtime.motorActivo !== true && runtime.fasesMedidas !== false;
 }
 
+/** Desglose medido del paso (`performance.fases`): fases válidas de la más cara a la más barata y su
+ * parte sobre la suma de las fases medidas. `null` si el servidor no envió ninguna fase utilizable;
+ * una fase ausente o no finita se omite, nunca se dibuja como cero inventado. */
 export function fasesMedidas(runtime: RuntimeStats | null | undefined): { totalMs: number; fases: FaseMedida[] } | null {
   if (!fasesLegadasAplican(runtime)) return null;
   const bruto = (runtime as RuntimeStats | undefined)?.fases as Partial<Record<FaseNombre, unknown>> | undefined;

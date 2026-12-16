@@ -591,6 +591,99 @@ describe('ciclos de importación', () => {
       assert.ok(informe.ciclos.valor.length > 0);
     });
   });
+
+  it('type T = [string, (typeof import())] es ciclo de tipo y --estricto sale 0', () => {
+    conFixture({
+      'src/world/a.ts': "type T = [string, (typeof import('./b.js'))];\nexport const ancla = 1;\n",
+      'src/world/b.ts': "import { ancla } from './a.js';\nexport const usado = ancla;\n",
+    }, (dir) => {
+      const informe = auditarCalidad(dir);
+      assert.equal(informe.ciclos.valor.length, 0);
+      assert.deepEqual(informe.ciclos.tipo, [
+        {
+          miembros: ['src/world/a.ts', 'src/world/b.ts'],
+          camino: ['src/world/a.ts', 'src/world/b.ts', 'src/world/a.ts'],
+        },
+      ]);
+      assert.equal(informe.exportsMuertos.items.length, 0);
+      assert.equal(correr(['--raiz', dir, '--estricto']).codigo, 0);
+      assert.equal(auditarCalidad(dir, { estricto: true }).ok, true);
+    });
+  });
+
+  it('type T = Promise<(string | typeof import())> es ciclo de tipo y --estricto sale 0', () => {
+    conFixture({
+      'src/world/a.ts': "type T = Promise<(string | typeof import('./b.js'))>;\nexport const ancla = 1;\n",
+      'src/world/b.ts': "import { ancla } from './a.js';\nexport const usado = ancla;\n",
+    }, (dir) => {
+      const informe = auditarCalidad(dir);
+      assert.equal(informe.ciclos.valor.length, 0);
+      assert.deepEqual(informe.ciclos.tipo, [
+        {
+          miembros: ['src/world/a.ts', 'src/world/b.ts'],
+          camino: ['src/world/a.ts', 'src/world/b.ts', 'src/world/a.ts'],
+        },
+      ]);
+      assert.equal(informe.exportsMuertos.items.length, 0);
+      assert.equal(correr(['--raiz', dir, '--estricto']).codigo, 0);
+      assert.equal(auditarCalidad(dir, { estricto: true }).ok, true);
+    });
+  });
+
+  it('typeof import() en arreglo de valor y en const cierra ciclo y --estricto sale 1', () => {
+    conFixture({
+      'src/world/a.ts': [
+        "export const arr = [1, (typeof import('./b.js'))];",
+        "export const kind = typeof import('./b.js');",
+        '',
+      ].join('\n'),
+      'src/world/b.ts': "import { arr, kind } from './a.js';\nexport const b = arr.length + kind.length;\n",
+    }, (dir) => {
+      const informe = auditarCalidad(dir);
+      assert.deepEqual(informe.ciclos.valor, [
+        {
+          miembros: ['src/world/a.ts', 'src/world/b.ts'],
+          camino: ['src/world/a.ts', 'src/world/b.ts', 'src/world/a.ts'],
+        },
+      ]);
+      assert.equal(informe.ciclos.tipo.length, 0);
+      assert.equal(informe.exportsMuertos.items.length, 0);
+      assert.equal(correr(['--raiz', dir, '--estricto']).codigo, 1);
+      assert.equal(auditarCalidad(dir, { estricto: true }).ok, false);
+    });
+  });
+
+  it('el mismo import() en tipo y en valor cierra ciclo de valor y conserva la arista de tipo', () => {
+    const variantes = [
+      "type T = typeof import('./b.js');\nexport const v = import('./b.js');\n",
+      "type T = [string, (typeof import('./b.js'))];\nexport const v = import('./b.js');\n",
+    ];
+    for (const cuerpo of variantes) {
+      conFixture({
+        'src/world/a.ts': cuerpo,
+        'src/world/b.ts': "import { v } from './a.js';\nexport const b = v;\n",
+      }, (dir) => {
+        const informe = auditarCalidad(dir);
+        assert.ok(informe.ciclos.valor.length > 0);
+        assert.equal(informe.exportsMuertos.items.length, 0);
+        assert.equal(correr(['--raiz', dir, '--estricto']).codigo, 1);
+        assert.equal(auditarCalidad(dir, { estricto: true }).ok, false);
+      });
+      const cruzado = cuerpo.replaceAll("import('./b.js')", "import('../world/b.js')");
+      conFixture({
+        'src/shared/a.ts': cruzado,
+        'src/world/b.ts': "import { v } from '../shared/a.js';\nexport const b = v;\n",
+      }, (dir) => {
+        const informe = auditarCalidad(dir);
+        assert.ok(informe.ciclos.valor.length > 0);
+        const aristas = informe.capas.violaciones.filter((v) => v.origen === 'src/shared/a.ts');
+        assert.ok(aristas.some((v) => v.esTipo), 'falta la arista de tipo');
+        assert.ok(aristas.some((v) => !v.esTipo), 'falta la arista de valor');
+        assert.equal(correr(['--raiz', dir, '--estricto']).codigo, 1);
+        assert.equal(auditarCalidad(dir, { estricto: true }).ok, false);
+      });
+    }
+  });
 });
 
 describe('exportaciones muertas', () => {

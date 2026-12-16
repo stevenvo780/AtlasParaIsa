@@ -25,7 +25,8 @@ export function dejarCadaver(world: World, person: Person): void {
 }
 
 /** Entrega alimento, materias y patrimonio técnico a vecinos a distancia ≤ 2, con capacidad limitada.
- * El remanente sale de las reservas utilizables y se asienta en la dinámica; el conocimiento no se copia. */
+ * El remanente sale de las reservas utilizables y se asienta en la dinámica; el conocimiento no se copia.
+ * Con `v23.cuerpos`, el cadáver y la carga quedan en la celda (`dejarCadaver`) antes de la entrega. */
 export function transferEstate(world: World, person: Person,
   emitir: (e: Omit<ChronicleEvent, 'id' | 'tick'>) => void = e => { addEvent(world, e); }): void {
   const cuerpos = ley(world, 'cuerpos');

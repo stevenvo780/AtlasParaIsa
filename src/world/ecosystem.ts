@@ -1,3 +1,7 @@
+/**
+ * Ecosistema de teselas: siembra, paso de vida y fauna, extracción, cultivo y pisoteo.
+ * Con puente material mueve átomos; sin él siguen los escalares de la tesela.
+ */
 import type { Feature, Tile, Species } from '../shared/types.js';
 import { EcosystemKernel, type EcosystemOptions } from './ecosystem-kernel.js';
 import { initialWood } from './forest.js';
@@ -8,6 +12,7 @@ import { marcarTesela } from './soa/barrera-percepcion.js';
 const clamp = (n: number, maximum = 1): number => Math.max(0, Math.min(maximum, n));
 const key = (x: number, y: number): string => `${x},${y}`;
 const TREE_FEATURES = new Set<Feature>(['tree', 'pine', 'palm', 'cactus', 'reeds', 'stump']);
+/** Comida escalar que rinde una presa de esa especie. La química emergente usa la biomasa. */
 export const FOOD_PER_ANIMAL: Record<Species, number> = { hare: 0.12, deer: 0.25, boar: 0.22, fish: 0.1, wolf: 0.2, fox: 0.12 };
 
 /**
@@ -25,6 +30,7 @@ export interface PuenteMaterial {
   cultivar(tile: Tile, fertilidad: number, vegetacion: number): boolean;
 }
 let puente: PuenteMaterial | undefined;
+/** Liga o suelta el puente material en el hilo del dueño. Sin ligar, rigen los escalares. */
 export function enlazarMateria(nuevo: PuenteMaterial | undefined): void { puente = nuevo; }
 
 /** Escalares que no son materia (la huella del paso, el firme y el cultivo) y que el paso heredado del ecosistema dejaba
@@ -48,6 +54,7 @@ export function rasgoPorMadera(tile: Tile): void {
   if (feature === 'stump') { if (wood >= 1) tile.feature = tile.biome === 'mountain' ? 'pine' : 'tree'; }
   else if (wood === 0 && TREE_FEATURES.has(feature)) tile.feature = feature === 'reeds' || feature === 'cactus' ? 'none' : 'stump';
 }
+/** Sin piedra, una roca o un barro dejan de verse. */
 export function rasgoPorPiedra(tile: Tile): void {
   if ((tile.stone ?? 0) === 0 && (tile.feature === 'rock' || tile.feature === 'clay')) tile.feature = 'none';
 }
@@ -60,12 +67,10 @@ function hash(seed: number, x: number, y: number, salt: number): number {
 }
 
 /**
- * New fields only: a saved zero means depleted, never permission to refill a patch.
- * `cuencas` (T035 ronda de arreglo, hallazgo crítico #2): el default es el valor NEUTRO literal
- * `1` (nunca gatea), no `DEFAULT_PARAMS.agua.cuencas` — así un llamador que no pasa `cuencas`
- * explícitamente conserva el comportamiento de hoy sin importar a qué se recalibre el default
- * global. El valor real de una partida viene siempre de `paramsOf(world).agua.cuencas`, cableado
- * en `spatial.ts`/`index.ts`.
+ * Solo campos nuevos: un cero guardado significa agotado, nunca permiso para rellenar el parche.
+ * `cuencas` por defecto es el neutro literal `1` (nunca gatea), no el default global del agua:
+ * quien no lo pasa conserva el comportamiento actual aunque ese default se recalibre. El valor
+ * de una partida viene de `paramsOf(world).agua.cuencas`.
  */
 export function initializeEcosystem(seed: number, tile: Tile, cuencas = 1): Tile {
   const result: Tile = { ...tile };
@@ -102,7 +107,7 @@ export function initializeEcosystem(seed: number, tile: Tile, cuencas = 1): Tile
   if (result.cultivation === undefined) result.cultivation = 0;
   if (result.traffic === undefined) result.traffic = 0;
   if (result.drinkingWater === undefined) {
-    // «Cuencas» (T035, SC-004): el agua potable de origen (manantial/charca/humedal) solo se
+    // Cuencas: el agua potable de origen (manantial, charca o humedal) solo se
     // conserva dentro de una cuenca (ruido de baja frecuencia < agua.cuencas); fuera de ella la
     // tesela queda seca de agua potable (la humedad general, `tile.moisture`, no cambia aquí). El
     // mar (`ocean`) no entra en el ruido: sigue sin agua potable, como siempre.
@@ -138,17 +143,20 @@ function state(tile: Tile): CellState {
 const ecosystemKernel = new EcosystemKernel();
 /** Liberación explícita para bancos/procesos de laboratorio; el motor mantiene los pools entre ticks. */
 export const closeEcosystemWorkers = (): Promise<void> => ecosystemKernel.closeParallelPool();
+/** Cierra los puentes GPU residentes del kernel de ecosistema. */
 export const closeGpuBridges = (): Promise<void> => ecosystemKernel.closeGpuBridges();
+/** Diagnóstico del último pool de workers del ecosistema. */
 export const ecosystemWorkerDiagnostics = () => ecosystemKernel.parallelDiagnostics;
+/** Estadísticas del último puente GPU usado por el ecosistema. */
 export const ecosystemGpuDiagnostics = () => ecosystemKernel.gpuDiagnostics;
+/** Mata el subproceso GPU activo. Solo para la prueba de aborto. */
 export const killGpuSubprocessForTest = (): void => ecosystemKernel.killGpuSubprocessForTest();
 
 /**
- * Soft neighbor rule inspired by cellular automata, not an implementation of Conway or Lenia.
- * `seed`/`cuencas` (T035 ronda de arreglo, hallazgo crítico #1): igual que `initializeEcosystem`,
- * el default `cuencas=1` nunca gatea la recarga por lluvia del kernel — bit a bit igual a hoy
- * cuando el llamador no los pasa. El llamador real (`stepWorld` en `index.ts`) pasa `world.seed` y
- * `paramsOf(world).agua.cuencas` para que la cuenca sea DURADERA (no se rellene con la lluvia).
+ * Regla suave de vecinos, inspirada en autómatas celulares; no implementa Conway ni Lenia.
+ * Igual que `initializeEcosystem`, `cuencas=1` no gatea la recarga por lluvia: bit a bit igual
+ * si el llamador no pasa semilla ni cuencas. Quien pasa `world.seed` y `agua.cuencas` hace la
+ * cuenca durable: fuera de ella el depósito no se rellena con la lluvia.
  */
 export function stepEcosystem(tiles: Tile[], tick: number, weather: 'clear' | 'rain', phase: string, updateFauna = true, options?: EcosystemOptions & { caminosFisicos?: boolean }): void {
   if (tick % 10 !== 0) return;
@@ -177,7 +185,7 @@ export function stepEcosystem(tiles: Tile[], tick: number, weather: 'clear' | 'r
   if (updateFauna && tick % 50 === 0) stepFauna(tiles, tick);
 }
 
-/** T120: misma autoridad y pool que stepEcosystem; el clima se decide antes en index.ts. */
+/** Misma autoridad y el mismo pool que `stepEcosystem`. El clima ya viene decidido. */
 export function stepLocalEcology(tiles: Tile[], tick: number, weather: 'clear' | 'rain', phase: string,
   recursos: WorldParams['recursos'], options: EcosystemOptions): void {
   ecosystemKernel.stepEcology(tiles, tick, weather, phase, recursos, options);
@@ -245,6 +253,7 @@ function stepFauna(tiles: Tile[], tick: number): void {
   }
 }
 
+/** Extrae madera o piedra. Con puente, delega en él; si no, descuenta el escalar y ajusta el rasgo. */
 export function harvestMaterial(tile: Tile, material: 'wood' | 'stone', amount: number): number {
   if (!Number.isFinite(amount) || amount < 0) throw new RangeError('La extracción requiere una cantidad finita no negativa.');
   const sacado = puente?.extraer(tile, material, amount);
@@ -265,6 +274,7 @@ export function harvestMaterial(tile: Tile, material: 'wood' | 'stone', amount: 
   return harvested;
 }
 
+/** Labra tierra firme y húmeda: sube el cultivo y, sin puente, fertilidad y vegetación. */
 export function cultivateTile(tile: Tile): boolean {
   if (tile.terrain === 'water' || tile.terrain === 'shelter' || tile.moisture <= 0.25 || (tile.cultivation ?? 0) >= 0.95) return false;
   tile.cultivation = clamp((tile.cultivation ?? 0) + 0.18);
@@ -278,6 +288,7 @@ export function cultivateTile(tile: Tile): boolean {
   return true;
 }
 
+/** Pisoteo en tierra: sube la huella y, sin puente, baja crecimiento, vegetación y vida. */
 export function trampleTile(tile: Tile): void {
   if (tile.terrain === 'water') return;
   tile.traffic = clamp((tile.traffic ?? 0) + 0.025);

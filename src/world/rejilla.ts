@@ -1,7 +1,11 @@
+/**
+ * Rejilla efímera de personas para vecinos a distancia acotada.
+ * Solo existe dentro de `conRejilla`; fuera de un paso no queda un índice que pueda estar viejo.
+ */
 import type { Person, World } from './index.js';
 
 /**
- * Rejilla efímera de personas (T141): la vía de las consultas «vecinos a ≤ r» del camino de decisión.
+ * Rejilla efímera de personas: la vía de las consultas «vecinos a ≤ r» del camino de decisión.
  * Sólo existe dentro de `conRejilla` (lo abre `stepWorld`): fuera de un paso las consultas son el
  * recorrido lineal de siempre, para que una mutación manual nunca deje un índice obsoleto.
  *   vecinos      ≡ world.people.filter(pred)   (mismos objetos, orden de slot)
@@ -25,7 +29,9 @@ const SMI_BIAS = 16_384;
 const SMI_SPAN = 32_768;
 const VACIO = -1;
 
+/** Centro de una consulta de vecinos. */
 export interface CentroRejilla { readonly x: number; readonly y: number }
+/** Predicado de persona. Para usar la rejilla debe implicar |Δx| y |Δy| ≤ alcance. */
 export type PredicadoPersona = (person: Person) => boolean;
 
 interface Indice {
@@ -187,6 +193,7 @@ function registrar(world: World, etiqueta: string | undefined): void {
   if (worldCounters) worldCounters.set(etiqueta!, (worldCounters.get(etiqueta!) ?? 0) + 1);
 }
 
+/** Abre la rejilla durante `fn` y la tira al salir, también si `fn` lanza. */
 export function conRejilla<R>(world: World, fn: () => R): R {
   let ambito = world === ultimoMundo ? ultimoAmbito : ambitos.get(world);
   if (!ambito) { ambito = { profundidad: 0 }; ambitos.set(world, ambito); }
@@ -210,6 +217,7 @@ function filtrarEn(people: Person[], pred: PredicadoPersona, out?: Person[]): Pe
   return out;
 }
 
+/** Vecinos en alcance: mismos objetos y orden de slot que `filter`. Con `out`, el llamador reutiliza el arreglo. */
 export function vecinos(world: World, centro: CentroRejilla, alcance: number, pred: PredicadoPersona, etiqueta?: string, out?: Person[]): Person[] {
   if (out) out.length = 0;
   const ambito = world === ultimoMundo ? ultimoAmbito : ambitos.get(world);
@@ -300,6 +308,7 @@ export function vecinos(world: World, centro: CentroRejilla, alcance: number, pr
   }
 }
 
+/** Menor slot que cumple alcance y predicado, el mismo que devolvería `find`. */
 export function primerVecino(world: World, centro: CentroRejilla, alcance: number, pred: PredicadoPersona, etiqueta?: string): Person | undefined {
   const ambito = world === ultimoMundo ? ultimoAmbito : ambitos.get(world);
   if (!ambito || (desactivadasActivas > 0 && (desactivadas.get(world) ?? 0) > 0)) return world.people.find(pred);
@@ -376,5 +385,7 @@ export function sinRejillaParaPruebas<R>(world: World, fn: () => R): R {
   }
 }
 
+/** Pide el recuento de consultas de este mundo. El paso no lo paga si nadie lo pidió. */
 export function reiniciarConsultasRejillaParaPruebas(world: World): void { contadoresActivos = true; contadores.set(world, new Map()); }
+/** Copia de los conteos de consulta pedidos por las pruebas. */
 export function consultasRejillaParaPruebas(world: World): ReadonlyMap<string, number> { return new Map(contadores.get(world)); }

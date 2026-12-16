@@ -1,11 +1,17 @@
+/**
+ * Memoria local de recetas: cupo por recencia y, con `v23.tecnica`, fuerza que
+ * decae como e^(−Δt/τ) hasta el olvido, sin cupo fijo.
+ */
 import { OLVIDO_RECETA, TAU_RECETA_APRENDIZAJE, TAU_RECETA_BASE } from '../shared/naturaleza.js';
 import type { RecetaRecordada, TechnologyKnowledge, TecnicaPersona } from '../shared/technology.js';
 import { TICKS_PER_DAY } from './mundo/tipos.js';
 
+/** Cupo de instrucciones y las que un proyecto en curso impide olvidar. */
 export interface RecipeMemoryOptions {
   capacity: number;
   protectedIds: readonly string[] | ReadonlySet<string>;
 }
+/** Si la receta entró en el cupo y cuáles salieron. */
 export interface RecipeMemoryResult { remembered: boolean; forgotten: string[]; }
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' &&
@@ -13,9 +19,7 @@ const record = (value: unknown): value is Record<string, unknown> => !!value && 
 const integer = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 const recipeIdText = (value: string): boolean => value.length <= 100 &&
   /^recipe-[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value.slice(7)));
-/** Sprint noche-perf 2026-09-22: `assertMemory` valida cada paso las mismas identidades de cada
- * persona (cientos de expresiones regulares por paso). La validez es función pura del texto: se
- * recuerdan los textos ya aceptados y todo lo demás se comprueba como siempre. */
+/** La validez de un id es función pura del texto: se recuerdan los ya aceptados y el resto se comprueba igual. */
 const acceptedRecipeIds = new Set<string>();
 const recipeId = (value: unknown): value is string => {
   if (typeof value !== 'string') return false;
@@ -151,6 +155,7 @@ export const fuerzaReceta = (r: Pick<RecetaRecordada, 'usada'>, tick: number, ta
 /** Ticks sin uso tras los que una receta baja de OLVIDO_RECETA: τ·ln(1/OLVIDO_RECETA). */
 export const vidaReceta = (tau: number): number => tau * Math.log(1 / OLVIDO_RECETA);
 
+/** La receta recordada con ese id, si sigue en la técnica. */
 export const recetaRecordada = (t: TecnicaPersona, id: number): RecetaRecordada | undefined => t.recetas.find(r => r.id === id);
 
 /** Recuerda (o refresca) una receta con fuerza 1: al inventarla, fabricarla, aprenderla o enseñarla. El vector y la

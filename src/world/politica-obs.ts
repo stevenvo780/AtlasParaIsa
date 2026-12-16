@@ -1,3 +1,7 @@
+/**
+ * Observación local de la política en el disco de radio 4: clave entera de celda
+ * y recorrido sin cadenas ni objetos por casilla.
+ */
 import type { Tile } from '../shared/types.js';
 import type { Person, World } from './index.js';
 import type { ResidentFastAccess } from './soa/terreno.js';
@@ -12,16 +16,19 @@ const CELL_KEY_BIAS = 33_554_432;
 const CELL_KEY_SPAN = 67_108_864;
 const SOA_SAFE_COORD = 1_073_741_800; // 2^30 - 24: x ± 4 siempre en el dominio admisible SoA
 
+/** Clave entera de `(x, y)` dentro del sesgo, o `undefined` si no cabe en un entero seguro. */
 export function cellIntKey(x: number, y: number): number | undefined {
   if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) return undefined;
   if (x < -CELL_KEY_BIAS || x >= CELL_KEY_BIAS || y < -CELL_KEY_BIAS || y >= CELL_KEY_BIAS) return undefined;
   return (y + CELL_KEY_BIAS) * CELL_KEY_SPAN + (x + CELL_KEY_BIAS);
 }
 
+/** Coordenada x de una clave de `cellIntKey`. */
 export function cellKeyX(key: number): number {
   return (key % CELL_KEY_SPAN) - CELL_KEY_BIAS;
 }
 
+/** Coordenada y de una clave de `cellIntKey`. */
 export function cellKeyY(key: number): number {
   return Math.floor(key / CELL_KEY_SPAN) - CELL_KEY_BIAS;
 }

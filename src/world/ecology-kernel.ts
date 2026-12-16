@@ -1,9 +1,15 @@
+/**
+ * Pasada ecológica en workers: humedad, vegetación y comida por celda, con el
+ * mismo orden aritmético que el bucle en serie. El clima regional escala lluvia,
+ * evaporación y crecimiento; sin ese buffer el cuerpo no cambia.
+ */
 import { CRECIMIENTO_COMIDA } from './ecologia-constantes.js';
 import type { WorldParams } from './params.js';
 import type { StaticWorkerHandlerJob } from './paralelo/piscina.js';
 
 const clamp = (n: number): number => Math.max(0, Math.min(1, n));
 
+/** Parámetros de una pasada ecológica paralela: fase, tiempo, luz y topes de `recursos`. */
 export interface ParallelEcologyParams {
   phase: 'ecologia';
   weather: 'clear' | 'rain';
@@ -13,7 +19,7 @@ export interface ParallelEcologyParams {
 }
 
 /**
- * V22: forzamiento estacional regional precalculado UNA vez por página 16×16 (`regionalClimateFactor`
+ * Forzamiento estacional regional precalculado una vez por página 16×16 (`regionalClimateFactor`
  * en el centro `(px*16+8, py*16+8)`, el mismo punto que usa el bucle serie de `ecology()`), en el
  * buffer compartido `climate` con tres dobles por ranura: `rainScale`, `evapScale`, `growthScale`.
  * Sin el buffer (amplitud 0) el cuerpo es el de siempre, literal a literal.

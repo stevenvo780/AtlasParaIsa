@@ -234,7 +234,7 @@ export function bodilyNeedRates(world: World, tile: Tile, physiology: ReturnType
 }
 
 
-/** Calidad del descanso que ofrece la instalación local. */
+/** Calidad de la instalación local para `restBody`. No descansa ni gasta reservas. */
 export function localRestQuality(world: World, person: Person): number {
   return facilityRestQuality(world, person);
 }

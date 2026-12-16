@@ -26,7 +26,7 @@ export function creditCausalOutcome(world: World, person: Person, action: Action
 
 
 /** Genoma de política y plasticidad de la persona; los crea si todavía no había decidido.
- * El genoma es el heredado; la plasticidad de lo vivido arranca vacía y no se copia a la descendencia. */
+ * El genoma es el heredado. La plasticidad de lo vivido arranca vacía y no se copia a la descendencia. */
 export function ensurePersonPolicy(world: World, person: Person): { genome: PolicyGenome; plasticity: PolicyPlasticity } {
   if (!person.policy) person.policy = founderPolicy(world.seed, person.id);
   if (!person.policyPlasticity) person.policyPlasticity = initialPolicyPlasticity();
@@ -37,7 +37,8 @@ export function ensurePersonPolicy(world: World, person: Person): { genome: Poli
 const policyNearby: Person[] = [];
 
 /** Observación local del disco de radio `RADIUS` para la red de política. El índice de teselas llega ya
- * construido desde `prepararCerebros` (una vez por paso). */
+ * construido desde `prepararCerebros` (una vez por paso). Si hay `out`, escribe desde `offset` y no reserva;
+ * no gasta reservas del mundo. */
 export function localPolicyObservation(
   world: World,
   person: Person,

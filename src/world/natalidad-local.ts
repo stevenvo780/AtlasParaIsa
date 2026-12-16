@@ -1,3 +1,7 @@
+/**
+ * Natalidad por vecindad: cada aldea gasta su cupo según el alimento medio del suelo caminable.
+ * No divide por el agua superficial; una muestra de tierra vacía vale 0, sin singularidad.
+ */
 import type { PlaceView } from '../shared/types.js';
 import type { Person, World } from './index.js';
 import { primeroCerca } from './indice-puntos.js';
@@ -36,6 +40,7 @@ const RADIO_MUESTREO_MAXIMO = 4;
 /** La misma confianza mutua que ya exige `reproduce`. No es un umbral ecológico nuevo. */
 export const CONFIANZA_MUTUA_MINIMA = 0.3;
 
+/** Radios, cupo por ventana y suelo mínimo con los que una vecindad admite concepciones. */
 export interface LocalBirthConfig {
   radioVecindad: number;
   cupoLocalPorVentana: number;
@@ -47,6 +52,7 @@ export interface LocalBirthConfig {
   maximaPoblacion: number;
 }
 
+/** Pareja, lugar y afinidad elegidos sin escribir el mundo. */
 export interface LocalBirthPair {
   a: Person;
   b: Person;

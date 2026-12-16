@@ -1,3 +1,7 @@
+/**
+ * Comprobadores del mundo: números finitos, identidades, referencias y balances.
+ * Incluye la conservación de materia, las garantías del motor y los nacimientos (I-C, I-B, I-N, I-R).
+ */
 import type { World } from './index.js';
 import { worldContext } from './spatial.js';
 import { tileLookup } from './tile-index.js';
@@ -18,8 +22,10 @@ import { registrarTerreno } from './soa/terreno.js';
 
 import { listaInvariantes, registrar, type Gravedad, type Invariante, type RegionRef, type Violacion } from './registro-invariantes.js';
 
+/** Registro vivo de invariantes (definición en `registro-invariantes.ts`). */
 export { listaInvariantes, registrar, type Gravedad, type Invariante, type RegionRef, type Violacion } from './registro-invariantes.js';
 
+/** Corre un invariante y etiqueta cada hallazgo; si el comprobador lanza, cuenta como violación dura. */
 export function comprobarInvariante(inv: Invariante, mundo: World, region?: RegionRef): Violacion[] {
   try {
     return inv.comprobar(mundo, region).map(v => ({ ...v, id: inv.id, gravedad: inv.gravedad, tick: mundo.tick }));

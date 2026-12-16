@@ -1,3 +1,4 @@
+/** Stock tecnológico ordenado por `resourceId` y alta de ejecuciones en el historial acotado. */
 import type { ResourceMass, TechnologyExecution } from '../shared/technology.js';
 import type { TechnologyActor, TechnologyHost } from './technology.js';
 import { journalTechnologyExecution } from './technology-journal.js';
@@ -17,6 +18,7 @@ const NATIVE_ORDER = (() => {
 })();
 const RESIDUES = [['wood', 'residue:wood'], ['stone', 'residue:stone'], ['water', 'residue:water']] as const;
 
+/** Una línea de masa por receta y luego los residuos, en el orden del `Map` histórico. */
 export function technologyStock(actor: TechnologyActor): ResourceMass[] {
   const items = actor.technology.items, residue = actor.technology.residue;
   // Una línea por receta distinta (en orden de aparición) y luego los residuos, como el `Map` de siempre, pero sin crear la
@@ -49,7 +51,7 @@ function legacyTechnologyStock(actor: TechnologyActor): ResourceMass[] {
   for (const m of ['wood', 'stone', 'water'] as const) if (actor.technology.residue[m]) map.set(`residue:${m}`, actor.technology.residue[m]);
   return [...map].map(([resourceId, mass]) => ({ resourceId, mass })).sort((a, b) => a.resourceId.localeCompare(b.resourceId));
 }
-/** Serial de un id `process-N`; `null` si no lo es (T146, sin asignar nada). */
+/** Serial de un id `process-N`; `null` si no lo es. No asigna estado. */
 export function technologyExecutionSerial(id: string): number | null {
   if (typeof id !== 'string' || !/^process-[1-9]\d*$/.test(id)) return null;
   const serial = Number(id.slice(8));
@@ -57,6 +59,7 @@ export function technologyExecutionSerial(id: string): number | null {
 }
 
 
+/** Anota la ejecución, avanza el serial `process-N` y recorta el historial al tope `maxHistory`. */
 export function appendTechnologyExecution(host: TechnologyHost, event: Omit<TechnologyExecution, 'id' | 'tick'>): TechnologyExecution {
   const state = host.technology, execution = { ...event, id: `process-${state.executionCounter + 1}`, tick: host.tick };
   journalTechnologyExecution(state, execution);

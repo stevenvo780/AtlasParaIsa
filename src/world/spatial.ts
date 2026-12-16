@@ -1,3 +1,7 @@
+/**
+ * Regiones vivas del mundo: activa, archiva y proyecta chunks conservando teselas,
+ * fauna y el halo de cada habitante. La cámara no avanza la ecología.
+ */
 import type { PlaceView, Tile, Viewport } from '../shared/types.js';
 import { CHUNK_SIZE, MAX_COORDINATE, chunkCoords, chunkKey, generateChunk, generateTile, legacyStructures, type Chunk } from './terrain.js';
 import type { World } from './index.js';
@@ -27,22 +31,25 @@ export function bindWorldContext(world: World, context: WorldContext): void {
   contexts.set(world, bound);
   if (world.technology && bound.catalogueReader) bindTechnologyCatalogue(world.technology, bound.catalogueReader);
 }
+/** Contexto de anfitrión ligado al mundo, o uno vacío si nadie lo enlazó. */
 export function worldContext(world: World): WorldContext { return contexts.get(world) ?? {}; }
+/** Metadatos de un chunk sin teselas, animales ni estructuras. */
 export type ChunkMeta = Omit<Chunk, 'tiles' | 'animals' | 'structures'>;
 
 /** En archivos anteriores a la fauna individual, la existencia está en la tesela. */
 export function contarFaunaChunk(chunk: Chunk): number {
   return chunk.animals?.length ?? chunk.tiles.reduce((n, tile) => n + (tile.fauna ?? 0), 0);
 }
+/** Entero seguro dentro de `[-MAX_COORDINATE, MAX_COORDINATE)`. */
 export const validCoordinate = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= -MAX_COORDINATE && n < MAX_COORDINATE;
 /** Índice compartido con la fauna (tile-index.ts): misma respuesta que el `Map` de claves
  * `"x,y"` que se construía aquí, sin crear una cadena por consulta; en un mundo real, aritmética
- * de chunk + posición dentro del chunk (T113). */
+ * de chunk + posición dentro del chunk. */
 export function tileAt(world: World, p: { x: number; y: number }): Tile | undefined {
   return lastTileAt(world.tiles, p.x, p.y);
 }
 
-/** T113 (b). `retiredChunks` por clave: primera aparición de cada clave, asociada a la identidad y la
+/** `retiredChunks` por clave: primera aparición de cada clave, asociada a la identidad y la
  * longitud del arreglo como el índice de teselas. Sólo `activate` (splice) y `maintainRegions` (push)
  * lo cambian en sitio y lo mantienen aquí; `cloneWorld` y el Store lo reemplazan entero. Indexar
  * cuesta unas diez veces un `findIndex`, así que un arreglo corto, o uno que se consulta pocas veces
@@ -95,7 +102,7 @@ function retire(chunks: Chunk[], chunk: Chunk): void {
   archive.length = chunks.length;
 }
 
-/** T113 (c). Lo que `maintainRegions` sabe de `world.chunks`, asociado a la identidad de ese objeto:
+/** Lo que `maintainRegions` sabe de `world.chunks`, asociado a la identidad de ese objeto:
  * la secuencia de inserción de cada clave viva (el orden de `Object.entries`), cuántas celdas del
  * alcance de alguien piden cada clave (`refs`), las claves que pidió cada habitante en su última
  * posición y las que `activate` añadió desde la última vez. Tras cada llamada las claves vivas son
@@ -163,6 +170,7 @@ export function tomarChunk(world: World, key: string, cx: number, cy: number, co
 /** Archiva un chunk que su dueño devolvió al retirarlo (motor de dueños): queda pendiente de guardado como los demás. */
 export function archivarChunk(world: World, chunk: Chunk): void { retire(world.retiredChunks, chunk); }
 
+/** Activa el chunk de `(x, y)` si la coordenada es válida y ese chunk aún no está vivo. */
 export function activate(world: World, x: number, y: number, context: WorldContext = worldContext(world)): void {
   if (!validCoordinate(x) || !validCoordinate(y)) return;
   activateChunk(world, chunkKey(x, y), x, y, context);
@@ -171,9 +179,7 @@ function activateChunk(world: World, key: string, x: number, y: number, context:
   if (world.chunks[key]) return;
   const pending = pendingIndex(world.retiredChunks, key);
   const { cx, cy } = chunkCoords(x, y);
-  // T035 ronda de arreglo (hallazgo crítico #2): `agua.cuencas` del MUNDO real, no el default
-  // global de `generateChunk`/`initializeEcosystem` — este es el único sitio de producción que
-  // materializa teselas nuevas en una partida.
+  // `agua.cuencas` del mundo real, no el default global de `generateChunk`/`initializeEcosystem`.
   const { agua: { cuencas }, v23 } = paramsOf(world);
   // Both pending snapshots and host readers may share immutable archived objects.
   // Clone only the chunk being reactivated, before exposing animals/places/structures to laws.
@@ -268,6 +274,7 @@ function retireActiveChunks(world: World, keys: readonly string[], context: Worl
   return done;
 }
 
+/** Tope de chunks o de teselas activas para `evictColdChunks`. */
 export interface EvictColdChunksOptions { maxActiveChunks?: number; maxActiveTiles?: number; }
 const areaBudgets = new WeakMap<World, EvictColdChunksOptions>();
 /** Presupuesto de área activo para este mundo (el último dado a `evictColdChunks`), o `undefined`. */
@@ -319,7 +326,7 @@ function evictCold(world: World, options: EvictColdChunksOptions): string[] {
   return evicted;
 }
 /**
- * T163 «Reducir área»: retira los chunks activos más fríos que no contienen habitantes ni
+ * Retira los chunks activos más fríos que no contienen habitantes ni
  * caen en el halo obligatorio de ninguna persona viva, en orden `(distancia mínima Chebyshev
  * en chunks DESC, lastTick ASC, chunkKey ASC)`, hasta cumplir el presupuesto dado. Los
  * retirados quedan en `world.retiredChunks` (el `Store` los respalda en la tabla `chunks`
@@ -371,23 +378,25 @@ export function maintainRegions(world: World, context: WorldContext = worldConte
   // Mismo orden que `Object.entries(world.chunks)`: el de inserción.
   stale.sort((a, b) => state.order.get(a)! - state.order.get(b)!);
   retireActiveChunks(world, stale, context);
-  // T163: con presupuesto de área activo se retira además la página fría que sobra;
+  // Con presupuesto de área activo se retira además la página fría que sobra;
   // sin presupuesto este camino no existe y el comportamiento es exactamente el de siempre.
   const budget = areaBudgets.get(world);
   if (budget) evictCold(world, budget);
 }
+/** Ventana de cámara válida (máximo 96 × 64) o la vista por defecto de 40 × 28. */
 export function normalizeViewport(value?: Viewport): Viewport {
   const v = value ?? { x: 0, y: 0, width: 40, height: 28 };
   if (!validCoordinate(v.x) || !validCoordinate(v.y) || !Number.isInteger(v.width) || !Number.isInteger(v.height) || v.width < 1 || v.width > 96 || v.height < 1 || v.height > 64 || !validCoordinate(v.x + v.width - 1) || !validCoordinate(v.y + v.height - 1)) throw new RangeError('Ventana de mundo inválida (máximo 96 × 64).');
   return { ...v };
 }
+/** Teselas, lugares, fauna y estructuras de la ventana. Lo no descubierto es escenografía, no un hallazgo. */
 export function projectTerrain(world: World, viewport?: Viewport, context: WorldContext = worldContext(world)): { viewport: Viewport; tiles: Tile[]; places: PlaceView[]; animals: AnimalView[]; structures: StructureView[] } {
   const v = normalizeViewport(viewport), tiles: Tile[] = [], places = new Map(world.places.map(p => [p.id, p]));
   // Fija la misma vista que tileAt al comienzo; evita crear un Point por cada celda visible.
   const activeTile = tileLookup(world.tiles);
   const archive = new Map<string, Chunk>();
-  // T035 ronda de arreglo (hallazgo crítico #2): misma cuenca que `activate()`, para que la
-  // previsualización de una zona aún no materializada coincida con lo que se generará de verdad.
+  // Misma cuenca que `activate()`, para que la previsualización de una zona aún no
+  // materializada coincida con lo que se generará de verdad.
   const { agua: { cuencas }, v23 } = paramsOf(world);
   for (let y = v.y; y < v.y + v.height; y++) for (let x = v.x; x < v.x + v.width; x++) {
     const active = activeTile(x, y);

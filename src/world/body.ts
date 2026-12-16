@@ -1,11 +1,18 @@
+/**
+ * Necesidades corporales normalizadas por tick. Con `v23.cuerpos`, hambre, sed y energía
+ * son vistas del cuerpo de átomos; la fatiga sigue siendo escalar y el esfuerzo se cobra en julios.
+ */
 import { SED_POR_UNIDAD } from './ecologia-constantes.js';
 
 /** Normalized bodily needs and readiness for activity. Energy is not a thermodynamic measurement;
  * rates are per simulation tick. Species, inherited traits, age and action feasibility belong to the caller.
  */
 export interface BodyState { hunger: number; thirst: number; fatigue: number; energy: number; }
+/** Tasas de desgaste por tick: hambre, sed, energía basal, energía extra por estrés y fatiga. */
 export interface BodyRates { hunger: number; thirst: number; energy: number; stressEnergy: number; fatigue: number; }
+/** Coste corporal de una acción que quien llama ya decidió ejecutar. */
 export interface BodyEffort { energy: number; fatigue: number; }
+/** Alivio de fatiga y recarga de energía que puede devolver un descanso. */
 export interface BodyRecovery { fatigue: number; energy: number; }
 /** The existing dietary factor scales hunger relief; readiness has its own independent yield. */
 export interface FoodAssimilation { hungerPerUnit: number; energyPerUnit: number; assimilation?: number; }
@@ -17,6 +24,7 @@ export interface CuerpoMaterial {
   esfuerzo(body: BodyState, fraccion: number): void;
 }
 let material: CuerpoMaterial | null = null;
+/** Instala el cobro en julios del cuerpo de átomos. Sin él, el esfuerzo material no tiene a quién pagarle. */
 export function instalarCuerpoMaterial(m: CuerpoMaterial): void { material = m; }
 
 /** Con `v23.cuerpos`, quien tiene un cuerpo de átomos (`Person.cuerpo`, `Animal.cuerpo`) no lleva la cuenta de su hambre,

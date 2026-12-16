@@ -93,10 +93,6 @@ test('esMarcador valida la forma que el servidor guarda', () => {
   assert.equal(esMarcador(null), false);
 });
 
-/* ------------------------------------------------------------------ */
-/* Red                                                                */
-/* ------------------------------------------------------------------ */
-
 interface Llamada { url: string; init: RequestInit }
 function redSimulada(respuesta: (url: string, init: RequestInit) => Response, opciones: { sesion?: () => void } = {}) {
   const llamadas: Llamada[] = [];

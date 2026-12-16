@@ -1,3 +1,4 @@
+/** Percepción G: ventanas de transitabilidad, parches solo de columnas cambiadas y el puente que reparte por coste entre GPU y CPU. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calcularVentana, PercibidorCpu } from '../src/world/decision/percepcion.js';

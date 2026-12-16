@@ -1,6 +1,6 @@
 # Scripts
 
-Catálogo de la raíz de `scripts/`, de [`lib/`](lib/), de [`analysis/`](analysis/), de [`gpu/`](gpu/), de [`ops/`](ops/), de `lab/`, de [`perf/`](perf/) y de [`ws-wan/`](ws-wan/). `systemd/` queda para el lote final. La guía extensa de la réplica está en [lab/README.md](lab/README.md). El estado que está publicado (commit servido, mundo, cinta, respaldos y vuelta atrás) vive solo en [docs/ESTADO.md](../docs/ESTADO.md): no se copia aquí y no se deduce del HEAD de `main`.
+Catálogo de toda la carpeta `scripts/`: la raíz, [`lib/`](lib/), [`analysis/`](analysis/), [`gpu/`](gpu/), [`ops/`](ops/), [`lab/`](lab/), [`perf/`](perf/), [`ws-wan/`](ws-wan/) y [`systemd/`](systemd/). La guía extensa de la réplica está en [lab/README.md](lab/README.md). El estado que está publicado (commit servido, mundo, cinta, respaldos y vuelta atrás) vive solo en [docs/ESTADO.md](../docs/ESTADO.md): no se copia aquí y no se deduce del HEAD de `main`.
 
 Las reglas de trabajo están en [AGENTS.md](../AGENTS.md). La aceptación de un cambio, incluida la Puerta V30, está en [docs/VALIDACION.md](../docs/VALIDACION.md). La [constitución](../.specify/memory/constitution.md) manda sobre planes y tareas.
 
@@ -1282,3 +1282,317 @@ CARTA_DATA_DIR=<copia> npx tsx scripts/ws-wan/tamanos.ts
 ```
 
 No admite flags. Abre `<CARTA_DATA_DIR>/world.sqlite`, imprime una tabla Markdown (state, deflate, teselas, personas, tecnología y resto) y cierra el `Store`. Esa variable tiene que apuntar a una copia del banco. No escribe otro fichero.
+
+## `systemd/`
+
+Unidades de usuario, fragmentos `[Service]` y lanzadores del servidor público y de sus respaldos. Lo que está publicado (commit servido, mundo, cinta y vuelta atrás) sigue solo en [docs/ESTADO.md](../docs/ESTADO.md). La unidad en marcha es la copia de `~/.config/systemd/user`, no este árbol: el fichero versionado cambia el servicio cuando el procedimiento de publicación lo copia y recarga. Un ensayo usa un `CARTA_DATA_DIR` temporal. `data/`, los mundos de `AtlasParaIsa-anexo/mundos/` y `~/.local/bin/atlas-servidor*` quedan fuera de ese ensayo. Ninguna unidad edita la carta (S e I, recuerdos).
+
+**Raíz.** Respaldo horario y servidor atados al árbol `/datos/workspaces/personal/AtlasParaIsa` y a `~/.config/atlas-para-isa/runtime.env`.
+
+### [systemd/atlas-respaldo.service](systemd/atlas-respaldo.service)
+
+Unidad de usuario de un solo disparo. Ejecuta [respaldo.sh](respaldo.sh) con directorio de trabajo `/datos/workspaces/personal/AtlasParaIsa`. Carga `EnvironmentFile=%h/.config/atlas-para-isa/runtime.env`. `Nice=10`, clase de E/S `best-effort`, prioridad 7. No trae `[Install]`: la dispara [systemd/atlas-respaldo.timer](systemd/atlas-respaldo.timer).
+
+```sh
+cp scripts/systemd/atlas-respaldo.service scripts/systemd/atlas-respaldo.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user start atlas-respaldo.service
+journalctl --user -u atlas-respaldo.service -n 20
+```
+
+Sin `runtime.env` la unidad falla. `CARTA_DATA_DIR` absoluto y `DEST` salen de ese archivo, el mismo que carga [systemd/atlas-servidor.service](systemd/atlas-servidor.service), así la copia es la del mundo servido. [respaldo.sh](respaldo.sh) abre el sqlite en solo lectura, verifica `quick_check` y comprime. Esta unidad es el respaldo horario de ese árbol. El respaldo anterior a una publicación en la torre es `atlas-respaldo-publico.service`.
+
+### [systemd/atlas-respaldo.timer](systemd/atlas-respaldo.timer)
+
+Temporizador de [systemd/atlas-respaldo.service](systemd/atlas-respaldo.service). `OnCalendar=hourly`, `Persistent=true`, `RandomizedDelaySec=120`. `WantedBy=timers.target`.
+
+```sh
+systemctl --user enable --now atlas-respaldo.timer
+systemctl --user status atlas-respaldo.timer
+```
+
+La instalación copia los dos ficheros a `~/.config/systemd/user` (el comentario del servicio lo deja por escrito). Activar el temporizador dispara el respaldo de lectura sobre el mundo de `runtime.env`. Un ensayo del script va con `DB` o `CARTA_DATA_DIR` de una copia, fuera de este temporizador.
+
+### [systemd/atlas-servidor.service](systemd/atlas-servidor.service)
+
+Unidad de usuario del servidor público. `ExecStart=%h/.local/bin/atlas-servidor`, directorio de trabajo `/datos/workspaces/personal/AtlasParaIsa`, `NODE_ENV=production` y el mismo `runtime.env` que el respaldo horario. `Restart=always`, `RestartSec=5`, parada con `SIGINT` y `TimeoutStopSec=60`. `WantedBy=default.target`.
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now atlas-servidor.service
+journalctl --user -u atlas-servidor -f
+```
+
+El binario de `~/.local/bin/atlas-servidor` no se reescribe desde el repositorio. Hace falta `loginctl enable-linger` del usuario para arrancar sin sesión. El servicio sirve `dist/client` en caliente desde ese árbol: la compilación de una candidata ocurre con la unidad detenida, en el worktree de publicación, nunca con `npm run build` sobre el árbol principal mientras esta unidad está en marcha. Una segunda copia en tmux pelea el puerto y el mismo mundo. El commit servido está en [docs/ESTADO.md](../docs/ESTADO.md).
+
+**`atlas-servidor.service.d/`.** Fragmento que systemd fusiona encima de `atlas-servidor.service`.
+
+### [systemd/atlas-servidor.service.d/crecimiento.conf](systemd/atlas-servidor.service.d/crecimiento.conf)
+
+Fragmento `[Service]` de la unidad de usuario, sin root. Fija `CPUWeight=10000` frente al laboratorio y a la terminal (`app.slice`). No define `ExecStart` ni `[Install]`.
+
+```sh
+mkdir -p ~/.config/systemd/user/atlas-servidor.service.d
+cp scripts/systemd/atlas-servidor.service.d/crecimiento.conf ~/.config/systemd/user/atlas-servidor.service.d/
+systemctl --user daemon-reload
+```
+
+El peso entra en el siguiente arranque de `atlas-servidor.service`. Reiniciar esa unidad corta el servidor público; entra en el procedimiento de publicación, con el respaldo previo ya verificado. El fichero del repositorio solo aplica cuando está copiado en el directorio `.d` de la configuración de usuario.
+
+**`portatil/`.** Servidor, puente TCP y respaldo horario para la escucha en `100.64.0.2`.
+
+### [systemd/portatil/atlas-publico.prioridad.conf](systemd/portatil/atlas-publico.prioridad.conf)
+
+Fragmento `[Service]` del servidor público del portátil. Fija `CPUWeight=10000`, `IOWeight=10000` y `CPUAffinity=0-11` (núcleos de rendimiento). El proceso que nombra [systemd/portatil/publico.sh](systemd/portatil/publico.sh) es `dist/carta-isa`. No trae receta de instalación dentro del fichero.
+
+```sh
+mkdir -p ~/.config/systemd/user/atlas-publico.service.d
+cp scripts/systemd/portatil/atlas-publico.prioridad.conf ~/.config/systemd/user/atlas-publico.service.d/
+systemctl --user daemon-reload
+```
+
+Systemd solo fusiona el fragmento si vive en `atlas-publico.service.d/` de la configuración de usuario. El peso y la afinidad los hereda el proceso `carta-isa` en el siguiente arranque de esa unidad. Un reinicio es el servidor público: va después del respaldo de ese mundo.
+
+### [systemd/portatil/atlas-publico.service](systemd/portatil/atlas-publico.service)
+
+Unidad de usuario del servidor público en el portátil. Arranca si existe `%h/atlas-lab/mundos/v10-20260922/access.scrypt`. `ExecStart=%h/atlas-lab/publico.sh`. `Restart=always`, `RestartSec=5`, `TimeoutStopSec=60`, `KillSignal=SIGINT`. `WantedBy=default.target`.
+
+```sh
+systemctl --user enable --now atlas-publico.service
+systemctl --user status atlas-publico.service
+```
+
+La unidad llama al lanzador instalado en el home (`~/atlas-lab/publico.sh`), ruta distinta del script versionado [systemd/portatil/publico.sh](systemd/portatil/publico.sh). La condición de arranque mira la credencial de `v10-20260922`. El peso de CPU y de E/S llega con [systemd/portatil/atlas-publico.prioridad.conf](systemd/portatil/atlas-publico.prioridad.conf) cuando ese fragmento está copiado en el directorio `.d` de la unidad.
+
+### [systemd/portatil/atlas-puente.service](systemd/portatil/atlas-puente.service)
+
+Unidad de usuario del puente TCP. `After=` y `Wants=network-online.target`, y también `After=tailscaled.service`. `ExecStart` corre `node` sobre `/datos/workspaces/personal/AtlasParaIsa/scripts/systemd/portatil/puente-tcp.mjs`. `Restart=always`, `RestartSec=5`. `WantedBy=default.target`.
+
+```sh
+systemctl --user enable --now atlas-puente.service
+systemctl --user status atlas-puente.service
+```
+
+El puente escucha en la torre (`100.64.0.1:3000` por defecto) y reenvía al portátil. Activarlo en una máquina que ya sirve ese puerto desplaza al servidor que lo ocupaba. No abre un mundo: el sqlite sigue en el proceso de [systemd/portatil/publico.sh](systemd/portatil/publico.sh).
+
+### [systemd/portatil/atlas-respaldo.service](systemd/portatil/atlas-respaldo.service)
+
+Unidad de un solo disparo. Fija `CARTA_DATA_DIR=%h/atlas-lab/mundos/v11-20260924`, `DEST=%h/atlas-lab/respaldos` y `RETENCION=48`. Ejecuta `bash %h/atlas-lab/servidor/scripts/respaldo.sh`. No trae `[Install]`: la dispara [systemd/portatil/atlas-respaldo.timer](systemd/portatil/atlas-respaldo.timer).
+
+```sh
+systemctl --user start atlas-respaldo.service
+```
+
+Lee el mundo de ese `CARTA_DATA_DIR` mediante la copia de [respaldo.sh](respaldo.sh) instalada en `~/atlas-lab/servidor`, en solo lectura, y escribe los `.gz` en `DEST`. El script versionado del repositorio y el de `atlas-lab/servidor` son rutas distintas. Un ensayo usa `DB` sobre una copia y otro `DEST`, fuera de esta unidad.
+
+### [systemd/portatil/atlas-respaldo.timer](systemd/portatil/atlas-respaldo.timer)
+
+Temporizador horario de [systemd/portatil/atlas-respaldo.service](systemd/portatil/atlas-respaldo.service). `OnCalendar=hourly`, `Persistent=true`. `WantedBy=timers.target`. No define `RandomizedDelaySec`.
+
+```sh
+systemctl --user enable --now atlas-respaldo.timer
+systemctl --user status atlas-respaldo.timer
+```
+
+Al disparar, respalda el directorio `v11-20260924` del home hacia `~/atlas-lab/respaldos` y conserva 48 copias. Es el mundo que el lanzador del portátil exporta, leído en solo lectura.
+
+### [systemd/portatil/publico.sh](systemd/portatil/publico.sh)
+
+Lanzador del servidor público en el portátil. Entra en `$HOME/atlas-lab/servidor`, exporta `CARTA_DATA_DIR=$HOME/atlas-lab/mundos/v11-20260924`, `HOST=100.64.0.2`, `PORT=3000`, `CARTA_ORIGIN=https://atlas.humanizar.tech`, `CARTA_PARAMS=gobernador.presupuestoMs=5000`, `NODE_ENV=production` y `TMPDIR=$HOME/atlas-lab/tmp`. Enlaza `node` como `dist/carta-isa` y hace exec de `dist/server/server/main.js`.
+
+```sh
+bash scripts/systemd/portatil/publico.sh
+```
+
+La escucha es la IP de tailnet. La credencial es el `access.scrypt` de ese mundo. El script no imprime la contraseña. Exige el binario ya compilado en `~/atlas-lab/servidor/dist`: esa compilación es la de la publicación, en un worktree, con la unidad detenida. Una segunda ejecución pide el mismo puerto y el mismo mundo.
+
+### [systemd/portatil/puente-tcp.mjs](systemd/portatil/puente-tcp.mjs)
+
+Puente TCP puro, sin dependencias. Escucha `PUENTE_ESCUCHA`:`PUENTE_PUERTO` (por defecto `100.64.0.1:3000`) y conecta a `PUENTE_DESTINO`:`PUENTE_DESTINO_PUERTO` (por defecto `100.64.0.2:3000`). Host, Origin, cookies y WebSocket pasan tal cual. Lo arranca [systemd/portatil/atlas-puente.service](systemd/portatil/atlas-puente.service). Si el `listen` falla, escribe en stderr y sale con código 1.
+
+```sh
+node scripts/systemd/portatil/puente-tcp.mjs
+PUENTE_ESCUCHA=127.0.0.1 PUENTE_PUERTO=0 PUENTE_DESTINO=127.0.0.1 PUENTE_DESTINO_PUERTO=9 node scripts/systemd/portatil/puente-tcp.mjs
+```
+
+Los valores por defecto ocupan la entrada pública de la torre. Un ensayo redirige `PUENTE_ESCUCHA` y `PUENTE_DESTINO` a direcciones locales. No abre `world.sqlite` ni escribe la carta.
+
+**`torre/`.** Servidor en `100.64.0.1`, proxy TLS, respaldos del mundo y de la cinta, vigilante y perfiles. El directorio del release sale de `CARTA_RELEASE_DIR` en `~/.config/atlas-para-isa/publicacion-v23.env`. En systemd, una clave repetida en ese `EnvironmentFile` pisa el `Environment=` de la unidad.
+
+### [systemd/torre/atlas-lan-tls.service](systemd/torre/atlas-lan-tls.service)
+
+Unidad de usuario del proxy TLS. `After=network-online.target tailscaled.service` y `Wants=network-online.target`. Escucha `LAN_TLS_HOSTS=100.64.0.1,192.168.78.211` en `LAN_TLS_PORT=3443` y reenvía a `LAN_TLS_UPSTREAM_HOST=100.64.0.1` puerto `3000`, ejecutando [systemd/torre/lan-tls.mjs](systemd/torre/lan-tls.mjs) con `node`. `Restart=always`, `RestartSec=5`, `TimeoutStopSec=15`, `KillSignal=SIGINT`. `WantedBy=default.target`.
+
+```sh
+systemctl --user enable --now atlas-lan-tls.service
+systemctl --user status atlas-lan-tls.service
+```
+
+Abre el acceso directo por LAN y VPN hacia el servidor de [systemd/torre/atlas-publico.service](systemd/torre/atlas-publico.service). El certificado autofirmado queda en el estado del usuario, fuera del repositorio. Parar esta unidad deja el `:3000` de tailnet como estaba.
+
+### [systemd/torre/atlas-publico.service](systemd/torre/atlas-publico.service)
+
+Unidad de usuario del servidor público en la torre. Tras la red y `tailscaled`. Exporta `HOST=100.64.0.1`, `PORT=3000`, `CARTA_ORIGIN=https://atlas.humanizar.tech`, orígenes extra `https://100.64.0.1:3443` y `https://192.168.78.211:3443`, y `CARTA_PROXY_IP=100.64.0.11,100.64.0.1`. Carga `publicacion-v23.env` y ejecuta `"$CARTA_RELEASE_DIR/scripts/systemd/torre/publico.sh"`. `Restart=always`, `RestartSec=5`, `TimeoutStopSec=60`, `KillSignal=SIGINT`, `CPUWeight=10000`, `IOWeight=10000`. `WantedBy=default.target`.
+
+```sh
+systemctl --user enable --now atlas-publico.service
+systemctl --user status atlas-publico.service
+```
+
+`CARTA_RELEASE_DIR` y el `CARTA_DATA_DIR` del mundo salen del env de publicación. El proceso en esa IP se llama `carta-isa` ([systemd/torre/publico.sh](systemd/torre/publico.sh)), con el peso de CPU y de E/S de esta unidad. Antes de publicar, el respaldo del mundo público es `systemctl --user start atlas-respaldo-publico.service`. La compilación del release es previa, en su worktree, con esta unidad detenida: el lanzador hace exec del `dist/` de ese release.
+
+### [systemd/torre/atlas-respaldo-cinta.service](systemd/torre/atlas-respaldo-cinta.service)
+
+Unidad de un solo disparo. Exige el punto de montaje `/mnt/Data2` y se ordena `After=atlas-respaldo-publico.service`. Carga `publicacion-v23.env` y ejecuta `"$CARTA_RELEASE_DIR/scripts/respaldo-cinta.sh"` con origen `${CARTA_CINTA_DIR:-$CARTA_DATA_DIR/cinta}` y destino `$CARTA_CINTA_RESPALDO`. E/S `idle`, `Nice=15`. No trae `[Install]`.
+
+```sh
+systemctl --user start atlas-respaldo-cinta.service
+```
+
+La dispara [systemd/torre/atlas-respaldo-cinta.timer](systemd/torre/atlas-respaldo-cinta.timer). [respaldo-cinta.sh](respaldo-cinta.sh) lee el índice en solo lectura y publica un directorio nuevo en el destino. Sin `/mnt/Data2` la unidad no arranca. El orden respecto al respaldo del mundo no espera su éxito. Origen y destino son los del env de publicación, directorios separados.
+
+### [systemd/torre/atlas-respaldo-cinta.timer](systemd/torre/atlas-respaldo-cinta.timer)
+
+Temporizador horario de [systemd/torre/atlas-respaldo-cinta.service](systemd/torre/atlas-respaldo-cinta.service). `OnCalendar=hourly`, `Persistent=true`. `WantedBy=timers.target`.
+
+```sh
+systemctl --user enable --now atlas-respaldo-cinta.timer
+systemctl --user status atlas-respaldo-cinta.timer
+```
+
+Cada disparo respalda los niveles de la cinta del release nombrado en `publicacion-v23.env`, si `/mnt/Data2` está montado. La cinta de origen se lee; el destino lo marca `CARTA_CINTA_RESPALDO`.
+
+### [systemd/torre/atlas-respaldo-publico.service](systemd/torre/atlas-respaldo-publico.service)
+
+Unidad de un solo disparo del mundo público. Exige `/mnt/Data2`. Fija `RETENCION=24` y `RESPALDO_METODO=backup`, carga `publicacion-v23.env` y ejecuta `"$CARTA_RELEASE_DIR/scripts/respaldo.sh"`. `MemoryHigh=3G`, E/S `idle`, `Nice=15`. No trae `[Install]`.
+
+```sh
+systemctl --user start atlas-respaldo-publico.service
+```
+
+Es el respaldo del mundo público anterior a una publicación ([AGENTS.md](../AGENTS.md)). [respaldo.sh](respaldo.sh) lee el sqlite del `CARTA_DATA_DIR` de ese env (o `DB`, si el env lo define) y escribe en `DEST`. Una clave del env pisa `RETENCION` y `RESPALDO_METODO`. Se conservan el release y el mundo anteriores; la vuelta atrás está en [docs/ESTADO.md](../docs/ESTADO.md). Sin el montaje la unidad no corre.
+
+### [systemd/torre/atlas-respaldo-publico.timer](systemd/torre/atlas-respaldo-publico.timer)
+
+Temporizador horario de [systemd/torre/atlas-respaldo-publico.service](systemd/torre/atlas-respaldo-publico.service). `OnCalendar=hourly`, `Persistent=true`. `WantedBy=timers.target`.
+
+```sh
+systemctl --user enable --now atlas-respaldo-publico.timer
+systemctl --user status atlas-respaldo-publico.timer
+```
+
+Mantiene la serie horaria del mundo que nombra `publicacion-v23.env`, con el método y la retención efectivos de esa unidad. El disparo manual de antes de publicar es el servicio, no hace falta esperar a la hora.
+
+### [systemd/torre/atlas-vigilante.service](systemd/torre/atlas-vigilante.service)
+
+Unidad de un solo disparo. Ejecuta [systemd/torre/vigilante.sh](systemd/torre/vigilante.sh) por la ruta del árbol `/datos/workspaces/personal/AtlasParaIsa`. No trae `[Install]`: la dispara [systemd/torre/atlas-vigilante.timer](systemd/torre/atlas-vigilante.timer).
+
+```sh
+systemctl --user start atlas-vigilante.service
+```
+
+Puede hacer `systemctl --user restart` de `atlas-publico.service` cuando el guion lo decide. Una unidad parada a propósito (publicación o mantenimiento) no se reinicia. Durante el arranque en frío el guion tampoco cuenta fallos, hasta `ATLAS_VIGILANTE_ARRANQUE` segundos (por defecto 900).
+
+### [systemd/torre/atlas-vigilante.timer](systemd/torre/atlas-vigilante.timer)
+
+Temporizador de [systemd/torre/atlas-vigilante.service](systemd/torre/atlas-vigilante.service). `OnBootSec=1min`, `OnUnitActiveSec=1min`, `Unit=atlas-vigilante.service`. `WantedBy=timers.target`.
+
+```sh
+systemctl --user enable --now atlas-vigilante.timer
+systemctl --user status atlas-vigilante.timer
+```
+
+Consulta la salud del mundo público cada minuto. El reinicio, si toca, es el de `atlas-publico.service` en la torre. Desactivar el temporizador deja la unidad pública en el estado en que esté.
+
+### [systemd/torre/lan-tls.mjs](systemd/torre/lan-tls.mjs)
+
+Proxy TLS hacia `atlas-publico` (`100.64.0.1:3000` por defecto). Lo arranca [systemd/torre/atlas-lan-tls.service](systemd/torre/atlas-lan-tls.service). Genera una sola vez un certificado autofirmado con `openssl` (EC P-256, 3650 días, `CN=atlas-lan.local` y SAN de las escuchas más `kratos` y `kratos.vpn.stev`) en `LAN_TLS_CERT_DIR` o `~/.local/state/atlas-para-isa/lan-tls/`. `umask 077`; la clave queda en `0600`. No reescribe `Host`, `Origin` ni cookies. Añade `X-Forwarded-For` y `X-Forwarded-Proto: https`. Cierre con `SIGINT` o `SIGTERM`.
+
+```sh
+node scripts/systemd/torre/lan-tls.mjs
+```
+
+Los puertos se leen de `LAN_TLS_PORT`, `LAN_TLS_UPSTREAM_PORT` y `LAN_TLS_HOSTS`. Un puerto fuera de 1..65535 o una lista de escuchas vacía abortan el proceso. El certificado vive fuera del repositorio. Un ensayo cambia `LAN_TLS_HOSTS` y `LAN_TLS_CERT_DIR` a valores locales; los de defecto abren `:3443` en la LAN y en la VPN.
+
+### [systemd/torre/perfil-presentacion-v24.sh](systemd/torre/perfil-presentacion-v24.sh)
+
+Perfil de presentación de la torre. Se carga con `source` después de [systemd/torre/perfil-v24.sh](systemd/torre/perfil-v24.sh). Exporta `CARTA_MOTOR_HILOS=32`, añade `v23.rebalanceo=true` a `CARTA_PARAMS`, `CARTA_MOTOR_GPU=0,1`, `COMPUTE_NVRTC=/opt/cuda/lib64/libnvrtc.so`, `CARTA_PERCEPCION_DUENOS=1`, `CARTA_PERCEPCION_COSTE_DUENOS=1` y `CARTA_MOTOR_GPU_GRUPOS` (24 dueños en la primera GPU y 8 en la segunda). Lo incorpora [systemd/torre/publico-v24.sh](systemd/torre/publico-v24.sh) cuando `CARTA_TORRE_PERFIL=v24`. [systemd/torre/perfil-presentacion-v28.sh](systemd/torre/perfil-presentacion-v28.sh) también lo carga y luego pisa hilos y grupos.
+
+```sh
+source scripts/systemd/torre/perfil-v24.sh
+source scripts/systemd/torre/perfil-presentacion-v24.sh
+```
+
+No abre un mundo: deja el entorno del proceso que después ejecute el servidor. Ese proceso usa las dos GPU y 32 hilos. En la escucha pública el directorio de datos es el de la publicación. Un ensayo exporta antes un `CARTA_DATA_DIR` temporal y un `HOST` de loopback.
+
+### [systemd/torre/perfil-presentacion-v28.sh](systemd/torre/perfil-presentacion-v28.sh)
+
+Perfil de la torre (Ryzen 9 9950X3D). Se carga con `source`. Primero carga [systemd/torre/perfil-presentacion-v24.sh](systemd/torre/perfil-presentacion-v24.sh). Exige que la L3 de la CPU 8 mida `32768K` y que su lista compartida sea `8-15,24-31`; si no, escribe el motivo y hace `return 1`. Deja `perfil_v28_cpus` en ese conjunto, `CARTA_MOTOR_HILOS=16` y `CARTA_MOTOR_GPU_GRUPOS` con doce dueños y cuatro. [systemd/torre/publico-v24.sh](systemd/torre/publico-v24.sh) lo usa con `CARTA_TORRE_PERFIL=v28` y aplica `taskset` a `perfil_v28_cpus`.
+
+```sh
+source scripts/systemd/torre/perfil-presentacion-v28.sh
+```
+
+`return` exige que el fichero se cargue con `source`, no como proceso. No abre un sqlite. Hereda las dos GPU del perfil v24 y reparte 16 hilos en el CCD de 32 MiB. La afinidad la aplica el lanzador, no este fichero.
+
+### [systemd/torre/perfil-presentacion-v30.sh](systemd/torre/perfil-presentacion-v30.sh)
+
+Perfil de 16 hilos en CPU. Se carga con `source`. Fija `perfil_v30_cpus=8-15,24-31`, `CARTA_MOTOR_HILOS=16` y `CARTA_MOTOR_GPU` vacío, borra `COMPUTE_NVRTC`, `CARTA_MOTOR_GPU_GRUPOS`, `CARTA_PERCEPCION_DUENOS` y `CARTA_PERCEPCION_COSTE_DUENOS`, y añade a `CARTA_PARAMS` `v23.rebalanceo=true`, `motor.gpu=[]` y `v23.materiaGpu=false`. [systemd/torre/publico-v24.sh](systemd/torre/publico-v24.sh) comprueba el CCD de 32 MiB y aplica `taskset` cuando `CARTA_TORRE_PERFIL=v30`. [systemd/torre/perfil-presentacion-v32.sh](systemd/torre/perfil-presentacion-v32.sh) lo carga primero.
+
+```sh
+source scripts/systemd/torre/perfil-presentacion-v30.sh
+```
+
+El motor de quien hereda este entorno queda en CPU, sin NVRTC. No abre un mundo. La comprobación del CCD y la afinidad viven en el lanzador v24.
+
+### [systemd/torre/perfil-presentacion-v32.sh](systemd/torre/perfil-presentacion-v32.sh)
+
+Perfil que conserva la afinidad de [systemd/torre/perfil-presentacion-v30.sh](systemd/torre/perfil-presentacion-v30.sh) y añade percepción nativa. Se carga con `source`. Copia `perfil_v30_cpus` a `perfil_v32_cpus`, añade `motor.percepcionV32=true` a `CARTA_PARAMS` y exporta `CARTA_GPU_DISPOSITIVO` (por defecto `0`; si ya estaba definido, lo conserva). [systemd/torre/publico-v24.sh](systemd/torre/publico-v24.sh) lo usa con `CARTA_TORRE_PERFIL=v32` y aplica `taskset` a `perfil_v32_cpus`. El comentario del perfil dice que un índice inválido, una GPU ausente o sin VRAM, o un solo hilo, dejan esa percepción en CPU.
+
+```sh
+source scripts/systemd/torre/perfil-presentacion-v32.sh
+```
+
+Hereda el motor en CPU del perfil v30 (`motor.gpu=[]`, sin grupos GPU) y señala el dispositivo de la percepción nativa. No abre un mundo. Quien lo cargue para un ensayo usa un `CARTA_DATA_DIR` temporal.
+
+### [systemd/torre/perfil-v24.sh](systemd/torre/perfil-v24.sh)
+
+Perfil base del candidato V24. Se carga con `source` antes de ejecutar el servidor o de congelar el perfil en el laboratorio. Exporta mundo abierto, worker de simulación, turbo, cinta y solo observador; `CARTA_MOTOR_HILOS=2` y `CARTA_MOTOR_GPU` vacío; borra `COMPUTE_NVRTC`, los grupos GPU y la percepción por dueños. Arma `CARTA_PARAMS` con persistencia cada 200 ticks, ventana de 2400, deltas de red y los interruptores `v23` de guardado, fotograma, cohesión, natalidad, comunidades, materia, cuerpos, fauna, técnica, obra, intentos y dueños. Activa guardado en hilo, guardado vivo, adelanto de 3 ticks, cortes transferibles y directos, snapshot empaquetado, fotograma de dueños, sucesos directos de cinta y `CARTA_TAPE_TOPE_BYTES=50000000000`. Borra una lista de variables de corte, fauna, materia e índices de prueba. Lo carga [systemd/torre/publico-v24.sh](systemd/torre/publico-v24.sh) siempre, antes del perfil de presentación.
+
+```sh
+source scripts/systemd/torre/perfil-v24.sh
+```
+
+El tope de cinta del proceso es 50 000 000 000 bytes, el presupuesto de poda de la cinta de producción. No abre un sqlite y no toca la carta. Congelarlo en el laboratorio es exportar estas variables en una corrida con `CARTA_DATA_DIR` temporal. El lanzador público, después, quita `CARTA_PASSWORD` para que la credencial sea `access.scrypt`.
+
+### [systemd/torre/publico-v24.sh](systemd/torre/publico-v24.sh)
+
+Lanzador del candidato V24. Exige `CARTA_DATA_DIR` y `PORT`. Se sitúa en la raíz del release (tres niveles arriba de este fichero). `HOST` por defecto es `127.0.0.1` y `CARTA_ORIGIN` es `http://127.0.0.1:$PORT`. Exporta `NODE_ENV=production` y `NODE_OPTIONS=--max-old-space-size=65536`. Carga [systemd/torre/perfil-v24.sh](systemd/torre/perfil-v24.sh), borra `CARTA_PASSWORD` y exige `access.scrypt` legible. Con `HOST=100.64.0.1` elige el perfil `CARTA_TORRE_PERFIL` (por defecto `v24`: [v24](systemd/torre/perfil-presentacion-v24.sh), `v28`, `v30` o `v32`), comprueba el CCD de 32 MiB en `v30`, aplica `taskset` en `v28`, `v30` y `v32`, enlaza `node` como `dist/carta-isa` y hace exec de `dist/server/server/main.js`. Otro `HOST` hace exec de `node dist/server/server/main.js`. Un perfil desconocido sale con código 1.
+
+```sh
+CARTA_DATA_DIR=<copia> PORT=<libre> bash scripts/systemd/torre/publico-v24.sh
+CARTA_DATA_DIR=<copia> HOST=100.64.0.1 PORT=3000 CARTA_TORRE_PERFIL=v32 bash scripts/systemd/torre/publico-v24.sh
+```
+
+La segunda forma ocupa la escucha pública de la torre y nombra el proceso `carta-isa`. Un ensayo deja `HOST` en loopback, un puerto libre y un `CARTA_DATA_DIR` temporal que ya tenga `access.scrypt`. Hace falta el `dist/` de ese árbol, compilado en un worktree. El servidor público de la torre lo arranca [systemd/torre/atlas-publico.service](systemd/torre/atlas-publico.service), que llama a [systemd/torre/publico.sh](systemd/torre/publico.sh).
+
+### [systemd/torre/publico.sh](systemd/torre/publico.sh)
+
+Lanzador V23 de la torre. Lo ejecuta [systemd/torre/atlas-publico.service](systemd/torre/atlas-publico.service) desde `$CARTA_RELEASE_DIR`. Exige `CARTA_DATA_DIR` y `PORT`, entra en la raíz de ese release, completa `HOST` (`127.0.0.1` si falta) y `CARTA_ORIGIN`, y exporta mundo abierto, worker, turbo, cinta, solo observador, `CARTA_MOTOR_HILOS=1`, `CARTA_MOTOR_GPU` vacío, `CARTA_TAPE_TOPE_BYTES=50000000000`, `NODE_ENV=production` y un heap de 65536. `CARTA_PARAMS` lleva persistencia cada 200 ticks, ventana de 2400, deltas y los `v23` de guardado, fotograma, cohesión, natalidad, comunidades, materia, cuerpos, fauna, técnica, obra e intentos. Borra `CARTA_PASSWORD` y exige `access.scrypt` legible. En `HOST=100.64.0.1` enlaza `dist/carta-isa` y hace exec de ese binario; en otro host hace exec de `node`.
+
+```sh
+CARTA_DATA_DIR=<dir-del-env> PORT=3000 HOST=100.64.0.1 bash scripts/systemd/torre/publico.sh
+```
+
+El tope de cinta es 50 000 000 000 bytes. Un hilo de motor, sin GPU. El nombre `carta-isa` es el que recibe `CPUWeight` e `IOWeight` 10000 de la unidad pública. El `dist/` tiene que existir ya en el release. Un ensayo usa otro `HOST`, otro puerto y un `CARTA_DATA_DIR` temporal. El mundo que sirve la unidad es el del env de publicación, descrito en [docs/ESTADO.md](../docs/ESTADO.md).
+
+### [systemd/torre/vigilante.sh](systemd/torre/vigilante.sh)
+
+Consulta `/health` y, si toca, reinicia la unidad pública. Lo ejecuta [systemd/torre/atlas-vigilante.service](systemd/torre/atlas-vigilante.service). Por defecto la unidad es `atlas-publico.service`, la URL es `http://100.64.0.1:3000/health` y el `Host` es `atlas.humanizar.tech`. Si la unidad no está activa, borra el contador y sale 0. Si lleva activa menos de `ATLAS_VIGILANTE_ARRANQUE` segundos (por defecto 900), tampoco cuenta. Un HTTP 200 borra el contador. Un 503 reinicia la unidad. Otro código suma una falta en `${XDG_STATE_HOME:-$HOME/.local/state}/atlas-para-isa/vigilante-sin-respuesta` y reinicia a la tercera seguida.
+
+```sh
+bash scripts/systemd/torre/vigilante.sh
+ATLAS_UNIDAD=<unidad-de-ensayo> ATLAS_HEALTH_URL=http://127.0.0.1:<puerto>/health bash scripts/systemd/torre/vigilante.sh
+```
+
+Con los valores por defecto, un 503 o tres silencios hacen `systemctl --user restart atlas-publico.service`. Un ensayo apunta `ATLAS_UNIDAD` y `ATLAS_HEALTH_URL` a una instancia de laboratorio. La unidad detenida para publicar no se vigila ni se levanta. El contador vive en el estado del usuario, fuera del repositorio.

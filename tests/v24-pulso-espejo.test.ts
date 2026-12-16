@@ -35,12 +35,12 @@ function conexionEnMemoria(server: ReturnType<typeof createWorkerGateway>['serve
   class Endpoint extends Duplex {
     peer!: Endpoint;
     remoteAddress = '127.0.0.1';
-    _read() {}
-    _write(chunk: Buffer, _encoding: BufferEncoding, done: (error?: Error | null) => void) {
+    override _read() {}
+    override _write(chunk: Buffer, _encoding: BufferEncoding, done: (error?: Error | null) => void) {
       queueMicrotask(() => { if (!this.peer.destroyed) this.peer.push(Buffer.from(chunk)); });
       done();
     }
-    _final(done: () => void) { queueMicrotask(() => this.peer.push(null)); done(); }
+    override _final(done: () => void) { queueMicrotask(() => this.peer.push(null)); done(); }
     setTimeout() { return this; }
     setNoDelay() { return this; }
     setKeepAlive() { return this; }

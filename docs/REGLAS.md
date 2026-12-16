@@ -6,7 +6,8 @@ Se retiran del código NAT-L (`poblacion.natalidadLocal`, `poblacion.radioProvis
 refutada en el cribado: [preregistro](preregistros/2026-09-23-natalidad-local.md),
 [EVIDENCIA](EVIDENCIA.md) del 24-09, revisión (`REVISION-2026-09-24.md`, retirada; en Git)) y la vocación
 de linaje (`conducta.vocacion`, `conducta.vocacionTope`; DETENER por seguridad:
-[EVIDENCIA](EVIDENCIA.md) del 24-09): parámetros, módulo `src/world/natalidad.ts`,
+[EVIDENCIA](EVIDENCIA.md) del 24-09): parámetros, el módulo NAT-L que entonces era `src/world/natalidad.ts`
+(en este árbol el fichero homónimo es la natalidad material de `v23`, no aquel parámetro),
 ramas en `reproduce()`/`choose`, campo `Person.vocacion`, entradas del halo,
 observador e instrumentos de laboratorio y pruebas propias. Con los parámetros por
 defecto la dinámica es bit a bit la misma (puerta de digestos en 8 semillas).
@@ -15,17 +16,17 @@ HOG (`social.hogarTrabajo`, decisión pendiente), `agua.memoria=1` ni las reglas
 
 ## Reglas 12 (2026-11-19 / 2026-11-21 — evolución abierta opt-in, acotada por el hardware)
 
-**`RULES_VERSION = 12`** (`src/world/index.ts`, protocolo `10`, SQLite `5`). La migración V11→V12 solo cambia `world.version`. Las leyes nuevas siguen apagadas en `DEFAULT_PARAMS` y `HISTORICAL_PARAMS`; `CARTA_OPEN_WORLD=1` las enciende con `hostOpenWorldParams()`:
+**`RULES_VERSION = 12`** (entonces en `src/world/index.ts`; protocolo `10`, SQLite `5`). La etiqueta vigente del código es `RULES_VERSION = 14` en `src/world/mundo/tipos.ts`, reexportada por `src/world/index.ts`. Lo de este apartado es el paquete de reglas 12, no esa etiqueta. La migración V11→V12 solo cambia `world.version`. Las leyes nuevas siguen apagadas en `DEFAULT_PARAMS` y `HISTORICAL_PARAMS`; `CARTA_OPEN_WORLD=1` las enciende con `hostOpenWorldParams()`:
 
 | Clave | Default / Histórico | Modo abierto (`CARTA_OPEN_WORLD=1` / `hostOpenWorldParams`) | Ley |
 | :--- | ---: | ---: | :--- |
 | `poblacion.natalidadVecindad` | `false` | `true` | D2 (`natalidad-local.ts`): el cupo planetario (2 cada 120 pasos = 40/día) pasa a un cupo local por disco de vecindad, si el alimento medio caminable cumple `meanFood ≥ 0,08`. |
 | `poblacion.radioVecindadNatalidad` | `16` | `16` | Radio del disco, en celdas (`[4, 64]`). Colonias más allá de ese radio conciben en paralelo y el suelo local limita los nacimientos. |
 | `social.maxComunidades` | `8` (hist.) / `64` (V14) | `0` | `[0, Number.MAX_SAFE_INTEGER]`. `0` = sin tope de conducta: `effectiveCommunityCap` usa solo la admisión de RAM (`limites.comunidades`). Con valor `> 0` sigue mandando la ley de fundación (T100). |
-| `conducta.politicaPeso` | `0` | `0,35` | Red local `12→8→12` (`politica.ts`, `Person.policy` / `policyPlasticity`), activación `softSign` (`x/(1+abs(x))`). Observa `R ≤ 4` teselas y `R ≤ 7` personas; el sesgo solo corre si `hunger` y `thirst ≤ 0,75`. Plasticidad Baldwin, no heredada en `reproduce()`. Lote FP64 con `Object.is` exacto entre CPU y Dual-GPU (`--fmad=false`, `politica-gpu.ts`). |
+| `conducta.politicaPeso` | `0` | `0,35` | Red local `12→8→12` (`politica.ts`, `Person.policy` / `policyPlasticity`), activación `softSign` (`x/(1+abs(x))`). Observa `R ≤ 4` teselas y `R ≤ 7` personas; el sesgo solo corre si `hunger` y `thirst ≤ 0,75`. Plasticidad Baldwin, no heredada en `reproduce()`. Lote FP64 con `Object.is` exacto entre CPU y Dual-GPU (`--fmad=false`, `src/world/gpu/politica-gpu.ts`). |
 | `conducta.aptitud` | `0` | `0,35` | Ventaja de oficios (DIV), solo con `thirst`, `hunger` y `fatigue ≤ 0,5`. |
 | `tecnologia.*` | `dosisCuanto=0`, `mejoraLocal=0`, `enfriamiento=45`, `evitarNoOp=false` | `evitarNoOp=true`, `dosisCuanto=50`, `enfriamiento=240` | Complejidad acumulativa (`tecnologia-complejidad.ts`), sin microvariantes no-op. `mejoraLocal` no cambia en el modo abierto. |
-| `motor.*` | `hilos=1`, `gpu=[]`, `particionarPersonas=false`, `clonPorPaso=true` | `hilos=28`, `gpu=[0,1]`, `soaTerreno=true`, `particionarPersonas=true`, `clonPorPaso=true` | `recommendedMotorForHost`: con ≥ 8 hilos de CPU reserva 4 (en la torre, 32 → 28) y toma todas las GPU CUDA. `ResidentTopologyOwner` en `main.ts`. `choose()` de fauna va a workers solo si `hilos > 1` y `due ≥ 384`; `move()` sigue en serie. El BFS de personas va a workers (`empaquetarSoloMovimiento`). |
+| `motor.*` | `hilos=1`, `gpu=[]`, `particionarPersonas=false`, `clonPorPaso=true` | `hilos=28`, `gpu=[0,1]`, `soaTerreno=true`, `particionarPersonas=true`, `clonPorPaso=true` | `recommendedMotorForHost` (`src/server/hardware-limits.ts`): con ≥ 8 hilos de CPU reserva 4 (en la torre, 32 → 28) y toma todas las GPU CUDA. `ResidentTopologyOwner` está en `src/world/soa/topologia.ts`; el arranque la construye en `src/server/main.ts`. `choose()` de fauna va a workers solo si `hilos > 1` y `due ≥ 384`; `move()` sigue en serie. El BFS de personas iba a workers (`empaquetarSoloMovimiento`; ese símbolo no está en este árbol). |
 
 **Compatibilidad histórica (obligatoria).** En los defaults esas claves siguen inactivas (`natalidadVecindad=false`, `politicaPeso=0`, `maxComunidades=8`). `assertWorld` rechaza `Person.policy` y `policyPlasticity` si el mundo es `< V12`. Los digestos V10/V11 coinciden byte a byte tras normalizar esas tres claves.
 
@@ -211,6 +212,16 @@ V6 incorpora una nueva distribución inicial de madera. Un candidato de raíz po
 
 Un claro nuevo con madera cero comienza como suelo, bayas, flores o roca según su estado; no se convierte en tocón. Los tocones reales conservan la posibilidad de regenerar bajo las condiciones y costes existentes. Una celda guardada con madera positiva mantiene su depósito aunque no corresponda a una raíz del generador nuevo; una existencia cero no se rellena al cargar. Alimento, vegetación, humedad, agua y los demás campos comparados conservan sus valores iniciales. La distribución es una decisión del modelo, sin calibración botánica. La captura privada y la matriz V6 incluyen estas reservas, pero no aíslan su efecto sobre supervivencia. [EVIDENCIA](EVIDENCIA.md#claros-físicos-y-lectura-del-paisaje) registra las comparaciones y sus fuentes.
 
+### Dosel, cultivo y sedimento (V36)
+
+La capa escalar de arriba sigue. En el mundo material, `crecer` (`src/world/materia/mundo.ts`) añade el dosel:
+
+- `cobertura = unidades de hoja / escalas.vegetacion`. Un dosel ralo reinvierte síntesis de fruto en hoja: `reinversión = 0,5 · max(0, 1 − cobertura / REFERENCIA.capacidad)`. `REFERENCIA.capacidad` es el default de `recursos.capacidadPastizal` (0,7). La tasa de hoja pasa a `G.hoja + reinversión · G.fruto · dHMax.fruto / dHMax.hoja` y la de fruto a `G.fruto · (1 − reinversión)`. Ese cambio de unidades conserva el presupuesto químico de ambos órganos.
+- Hoja y fruto, no el tronco, se multiplican después por `(1 + cultivo)`. `cultivo` es `Tile.cultivation`, leído por el anfitrión en `src/world/materia/ley-mundo.ts` (`cultivo: i => teselas[i]?.cultivation ?? 0`). Sin anfitrión vale 0.
+- La evaporación del suelo usa el mismo factor solo cuando el déficit evapora y no hay charca abierta: lo expuesto es `(1 − cubierta) / (1 + cultivo)`.
+
+En `pasarDespues` del mismo fichero, una charca (`agua[i] ≥ 0`) intercambia H₂O con su suelo por `fluir` (`src/world/materia/fluir.ts`) y la conductancia `gCharca`. Si no hay charca, la tesela está bajo lámina y el mar de la página tiene capacidad, el sedimento intercambia con esa lámina igual. `gCharca = 1 / (FISICA.filtracionCharca · TICKS_PER_DAY · (1/escalas.agua + 1/escalas.humedad))`, con `FISICA.filtracionCharca = 10` días. El movimiento es de cuantos enteros y arrastra su calor. El poro cubierto por la lámina no evapora al aire de la página. El intercambio no vuelve potable la lámina.
+
 ## Cuerpos, elecciones y vínculo
 
 Desde `7d8777c`, `body.ts` centraliza avance fisiológico, esfuerzo, asimilación, hidratación y descanso; `needs.ts` conserva la entrada compatible. Humanos y fauna usan esas operaciones en sus acciones reales, con sus tasas existentes. La asimilación y la hidratación reciben solo cantidades ya retiradas del recurso local. El refactor conserva las ecuaciones, el orden de cálculo y los resultados anteriores; no añade unidades físicas, capacidades sociales animales ni continuidad fuera de las regiones activas. La protección de S e I, la reproducción y las pausas sociales mantienen sus reglas específicas. [EVIDENCIA](EVIDENCIA.md#núcleo-corporal-compartido-en-el-código) conserva las pruebas de paridad y sus controles negativos; la publicación privada se acredita por separado.
@@ -234,6 +245,8 @@ El riesgo evitable añade una prioridad acotada `3.1 × D / (salud + D)`, con ce
 La protección coincide con la ley demográfica: beneficio del refugio habilitado, terreno de refugio y estructura con techo en la celda, con condición mayor que 0.1. Puede favorecer comer o trabajar a cubierto, además de descansar. Construir o reparar para obtenerla exige que exista la oportunidad local admitida; el pronóstico no regala materiales, progreso ni protección antes de completar la tarea.
 
 Comida, agua y presas se evalúan mediante caminos dentro de las siete celdas percibidas. Una fuente visible aislada por agua no satisface la necesidad; la presa debe seguir viva y su adquisición pasar el presupuesto nominal de viaje y trabajo del planificador. Ese presupuesto no introduce una prohibición física nueva: el esfuerzo real conserva su saturación de energía en cero. Una comida disponible evita premiar una caza especulativa por encima de consumirla. Sin adquisición viable, hambre y sed mantienen la búsqueda local pagada, con destinos alcanzables, aunque el cuerpo esté bajo techo. Esto corrige quedarse descansando junto a recursos inaccesibles; no garantiza hallar recursos antes de morir.
+
+**Guarda anti-sobrecaza (V30.1, vigente).** Con cuerpo, `choose` (`src/world/decision/personas.ts`) admite la celda de fauna solo si `tile.fauna ≥ 2` o el hambre real es `> 0,8`. El apetito de tejido no sustituye a ese hambre. `huntable` (`src/world/actuar/caza.ts`) exige habituación `< 0,45`, salvo hambre `> 0,78`. El cuidado no letal puede mirar una celda a ≤ 2 celdas sin convertirla en caza. Si el plan fija una presa, `cazarAnimal` paga el trabajo con la reserva y `golpearAnimal` (`src/world/ley-fauna.ts`) encola el golpe sobre el tejido del dueño de la presa. Con fauna material el bocado tiene que superar además el coste del camino y del trabajo. El descuento de cuidado del entorno sobre la última unidad, más abajo, sigue en la puntuación.
 
 Los controles incluyen comida y agua debitadas, fuentes aisladas, presa inasequible para el planificador y refugio averiado. Un contrafactual natural breve redujo exposición al llegar y reparar un techo; un laboratorio de hambre corrigió inmovilidad bajo cubierta, pero su variante más frágil murió después por exposición. [EVIDENCIA](EVIDENCIA.md#publicación-para-grabación) conserva los negativos y el alcance; esos casos no acreditan supervivencia generacional del conjunto.
 
@@ -408,9 +421,13 @@ Una oportunidad local de cooperación depende de recursos, práctica, confianza 
 
 Un producto puede intercambiarse por una unidad real de madera o piedra si resuelve una falta de capacidad para recolectar/cultivar, un insumo de un procedimiento solicitado o un catalizador obligatorio. El vendedor no entrega un objeto que su propia tarea necesita, el comprador debe tener capacidad de inventario y el pago no puede aumentar la carencia de sus materias reservadas. El lote conserva identidad, masa y propiedades; dos recibos vinculados registran salida y entrada. Comprar no enseña su receta. Una ayuda de materia prima responde a la demanda del proyecto propio del receptor y no adelanta trabajo gratis. Estos intercambios físicos continúan con aprendizaje social desactivado; `cooperationEnabled: false` los bloquea.
 
+**Trueque físico de comida (V36).** `src/world/actuar/trueque.ts` ofrece, en los dos sentidos, `food`↔`wood`, `food`↔`stone` y `food`↔`tool`, a lo sumo a `ALCANCE_TRUEQUE` = 2,5 celdas, si `cooperationEnabled` está activo. La pierna la mide `medidaPierna` (`src/world/actuar/recursos.ts`). Un lote de alimento con más de una especie solo es entregable entero, y solo si su masa es ≤ `TOPE_COMIDA_ENTERA_KG` (2,5 kg). Por encima de 2,5 kg no entra en los lotes `food` y la medida devuelve 0 kg: no se separa una especie sin coste. Un lote de una sola especie y más de `RACION_TRUEQUE_COMIDA_KG` (1 kg) puede partirse en esa ración. La materia y el calor del tramo se conservan.
+
 Cada persona tiene tres prácticas adquiridas: compartir, cuidado del entorno y apertura. La primera influye en ofrecer alimento; cuidar el entorno favorece cultivo y reduce el incentivo a cazar la última unidad cuando el hambre no es extrema. Compartir o cooperar con éxito y ciertos resultados de cultivo, recolección y caza ajustan esas prácticas. El contacto positivo aproxima las tres prácticas de ambos participantes, con efecto mayor cuanto más semejantes eran. Apertura interviene en la cooperación entre comunidades y en coordinar turnos. Las prácticas cambian fuera del genoma.
 
 Cada 120 pasos, confianza ganada con contactos a seis celdas, semejanza cultural y un lugar cercano pueden formar una comunidad de al menos tres miembros; caben hasta ocho comunidades. La identidad no se asigna a los fundadores. Un miembro puede dejarla si su cultura se distancia de la media al menos 0.3, la confianza interna media cae por debajo de 0.35 y tiene al menos dos contactos cercanos externos con confianza de 0.3 y distancia cultural menor de 0.2. La lejanía por sí sola no rompe pertenencia.
+
+**Cohesión comunitaria (V36, `v23.comunidades`).** La red vigente es `src/world/comunidades.ts`. Las constantes están en `src/shared/naturaleza.ts`: `RADIO_CONVIVENCIA_CELDAS = 3`, `TAU_VINCULO = 3` días, `THETA_VINCULO = 0,22`, `VINCULO_MINIMO = 0,01` y `MORTALES_COMUNIDAD = 3`. Cada tick, `actualizarLado` hace `v ← v · e^(−1/(τ · 2400))` y, si la otra persona está a ≤ 3 celdas, suma `1 − e^(−1/(τ · 2400))`. Por debajo de 0,01 y sin contacto, el vínculo se borra. Una comunidad es una componente de vínculos mutuos ≥ 0,22 cerrados en tríada —los dos extremos comparten un tercero con vínculo mutuo ≥ θ— con al menos 3 mortales. `src/world/society.ts` conserva aparte `RADIO_CONVIVENCIA = 2` y `TECHO_CONVIVENCIA = 0,5` para `convivir`, que solo corre si `social.vinculoConvivencia > 0`. El mismo `THETA_VINCULO` abre la ayuda a la obra material de quien no comparte comunidad. `soledad` (`src/world/cohesion.ts`) usa el mismo `TAU_VINCULO` para el tiempo sin nadie a la vista. El párrafo anterior sigue cuando el interruptor está apagado.
 
 Los hogares se eligen por calidad observada: agua, alimento, techo y confianza cercana. Esa memoria modifica oportunidades de permanencia y retorno físico. La información lejana pierde vigencia y un lugar agotado deja de justificar arraigo. No se introduce una comunidad inicial para producir un resultado social ni se impide salir por una frontera artificial. La prueba autónoma y el contraste de recursos deben acompañar las pruebas de formación de grupos en escenarios preparados.
 
@@ -473,7 +490,7 @@ claves desconocidas y elementos duplicados en las listas se rechazan.
 | `motor.particionarPersonas` | `false` | booleano; con `true`, `precomputePersonasParallel` reparte el BFS antes de la confirmación, que sigue en serie. El Bloque E.1 no está adoptado. Default apagado (`RULES_VERSION = 12`) |
 | `motor.gpu` | `[]` | índices enteros seguros no negativos, únicos, sin consultar el hardware; con `COMPUTE_NVRTC` activa `ResidentGpuBridge` FP64 `--fmad=false` (T121–T125) |
 | `motor.orden` | `natural` | `natural`, `inverso`, `adversarial`; sólo altera el orden físico del despacho de regiones para pruebas de determinismo (T117), jamás las leyes |
-| `motor.depuracion` | `false` | booleano (T148); activa la guardia de solo lectura `withReadOnlyDecisionGuard` (`src/world/paralelo/guardia.ts`); diagnóstico puro, excluido de `digestoCanonico` |
+| `motor.depuracion` | `false` | booleano (T148); entonces activaba la guardia de solo lectura `withReadOnlyDecisionGuard` (`src/world/paralelo/guardia.ts`; ese fichero no está). Sigue en `src/world/params.ts` y lo leen `src/world/motor/coordinador.ts` y `src/world/decision/percepcion.ts`. Diagnóstico puro, excluido de `digestoCanonico` |
 | `persistencia.paginasSucias`, `red.deltas` | `false` | booleanos; `red.deltas` activa `state-delta`/`ack`/`resync` (T135/T137, opt-in) |
 | `limites.teselasActivas`, `limites.chunks` | `65536`, `256` | enteros de 1 a `Number.MAX_SAFE_INTEGER` (T100: el anfitrión deriva su perfil en servidor/lab; `RAW_HISTORICAL` cubre instantáneas sin perfil) |
 | `limites.comunidades`, `limites.fauna` | `8`, `393216` | enteros de 1 a `Number.MAX_SAFE_INTEGER` (T100) |
@@ -501,12 +518,12 @@ encima del presupuesto se fija un **techo = población del frenazo** y sólo se 
 mientras la población esté **por debajo** del techo (reponer, no crecer); una muerte no baja el techo.
 Si el rojo es grave (p95 > 2× presupuesto: el servidor ya no sostiene 10 Hz) y persiste, el techo baja una
 unidad por día simulado (2 400 pasos): la población decrece por muertes no repuestas, jamás por muertes provocadas. Por debajo del
-70 % del presupuesto el techo se retira. `decidirConTecho` es una función pura (`src/server/governor.ts`);
+70 % del presupuesto el techo se retira. `decidirConTecho` era una función pura (`src/server/governor.ts`; en este árbol no están ese fichero ni la función). El gobernador legado que el digesto aún hashea vive en `src/world/digesto.ts` (`GOBERNADOR_DIGESTO_HISTORICO`) y se separa al leer en `src/server/snapshot.ts`.
 el estado del techo vive en el proceso del servidor, no en el mundo ni en su digesto. El último frenazo
 se publica en `performance.gobernador.techoObservado` (p95, población, teselas activas, teselas por
 habitante, paso y motivo legible) y no se borra al volver a verde. `gobernador.politica=apagar`
 reproduce exactamente el gobernador anterior; la orden humana (`manual`) sigue mandando sobre ambas.
-Refutación en `tests/gobernador.test.ts`: bajo carga sostenida el mundo no crece; una muerte real por
+Refutación de entonces en `tests/gobernador.test.ts` (no está en este árbol): bajo carga sostenida el mundo no crece; una muerte real por
 deshidratación se repone aunque siga en rojo; con `apagar` la misma muerte no se repone.
 
 ### Motor: reserva del paso (`motor.clonPorPaso`, 2026-09-23)
@@ -650,8 +667,8 @@ aceptada que aún no trajo su solicitud (libuv acepta en una vuelta y lee en la 
 `bufferedAmount` (que cuenta lo que `ws` aún comprime), mira otra vez cada milisegundo. Sin E/S, el paso va
 ya. Nunca hay ráfaga: un paso por callback, y a tiempo la cita compensa la deriva, como antes.
 
-Medido con `scripts/perf/es-servidor.ts` (servidor real, pasos alargados B ms, semilla 42) y las sondas en otro
-proceso, `es-sonda.ts` y `es-cliente.ts`, con los tres árboles corriendo a la vez. Las latencias son p50:
+Medido entonces con `scripts/perf/es-servidor.ts` (no está en este árbol, ni `es-sonda.ts` ni `es-cliente.ts`; servidor real, pasos alargados B ms, semilla 42) y las sondas en otro
+proceso, con los tres árboles corriendo a la vez. Las latencias son p50:
 
 | | Base `0ea1514` | PERF3 sin ceder | PERF3 |
 |---|---|---|---|
@@ -695,13 +712,13 @@ público el 23-09 no está medido con este código.
 ### Motor: halo de las particiones (`src/world/halo.ts`, T111, 2026-09-23)
 
 Cuando el motor reparta el paso por regiones, cada región tendrá que leer de sus vecinas `HALO_CELDAS = 14`
-celdas por eje. `src/world/halo.ts` es el inventario que fija ese número: cada lectura del paso alrededor de
+celdas por eje. `src/world/halo.ts` era el inventario que fijaba ese número (el fichero y `tests/halo-radios.test.ts` no están en este árbol; `mortonCode` vive en `src/world/soa/morton.ts`): cada lectura del paso alrededor de
 un punto con su **alcance compuesto** (su radio más el de lo que la función mira alrededor de lo que encontró),
 las lecturas globales que se replican con su cota, las lecturas por id, rol o comunidad, los recorridos de
 fase y las escrituras de la activación y de la obra. Es una constante y una prueba: no cambia ninguna regla ni
 el digesto.
 
-`tests/halo-radios.test.ts` analiza el fuente de `src/world`. En las fases que se repartirían (decisión de cada
+`tests/halo-radios.test.ts` (no está en este árbol) analizaba el fuente de `src/world`. En las fases que se repartirían (decisión de cada
 persona, ecología, decisión de la fauna) sigue el grafo de llamadas desde la función raíz de la fase y calcula
 sobre él la composición de radios; en cada función alcanzada exige que estén fijadas enteras, por el texto de
 una entrada del inventario, todas las lecturas del mundo (colecciones con cualquier receptor, desestructuradas
@@ -741,10 +758,10 @@ ninguna de 642 decisiones de la fauna con H ≥ 5; con reglas 10 cambian algunas
   teselas activas con halo 14 (15–27 % con halo 8), y con regiones de 512 igual o más, porque el mundo nace
   en el origen, que es esquina de cuatro regiones de cualquier tamaño. Pasar a 512 cambia la geometría de las
   regiones, no las reglas. Desde la V23 el mundo público es irrepetible; solo un mundo de un hilo, sin tarjeta y con semilla da el mismo resultado en dos corridas (es el modo de las pruebas).
-- **Cobertura viva (2026-11-19).** El inventario de `src/world/halo.ts` incorpora las primitivas de
+- **Cobertura viva (2026-11-19).** El inventario de `src/world/halo.ts` (el fichero ya no está) incorporaba las primitivas de
   E.0 (`vecinos`/`primerVecino` de `rejilla.ts`, `techoDelArchivo`/`esMiembro` de `indices.ts`),
   el despacho paralelo/GPU del `TileStore` (T112/T115/T120/T122), la máscara global de fauna (T116)
-  y el halo obligatorio `±8` del desalojo de páginas frías (T163), todos verificados por `tests/halo-radios.test.ts`.
+  y el halo obligatorio `±8` del desalojo de páginas frías (T163), verificados entonces por `tests/halo-radios.test.ts` (tampoco está).
 
 ### Motor: orden determinista de reducciones y barreras (2026-11-19)
 
@@ -766,7 +783,7 @@ el número de hilos, el tamaño de partición ni el throughput medido de una GPU
    la paridad una sola vez; cualquier error o caída de worker/subproceso GPU dispara `abortParallel()`
    antes del swap y deja intacto el frente confirmado. En GPU (`scripts/compute-ecology-resident.cu`,
    `src/world/gpu/puente.ts`), el cómputo es estrictamente FP64 sin contracción FMA (`--fmad=false`),
-   el reparto multi-GPU por orden Morton (`src/world/gpu/reparto.ts`) nunca entra en el snapshot, y la
+   el reparto multi-GPU por orden Morton (`src/world/gpu/reparto.ts`; no está en este árbol, `mortonCode` está en `src/world/soa/morton.ts`) nunca entra en el snapshot, y la
    autoprueba al arranque (`src/world/gpu/autoprueba.ts`) desactiva irreversiblemente en la sesión
    cualquier dispositivo que diverja un solo bit.
 3. **Uso estricto de `Atomics` (`src/world/paralelo/barrera.ts`, `src/world/soa/terreno.ts`).**
@@ -801,7 +818,7 @@ con sus valores históricos (`HISTORICAL_PARAMS` desde reglas 10/11) y conserva 
 Los defaults siguen sin ocupar un campo en el snapshot; los overrides antiguos incorporan las nuevas
 claves al próximo guardado. `digestoCanonico` conserva los parámetros efectivos salvo la bandera de
 diagnóstico `motor.depuracion` (T148): añadir configuración física cambia su hash aunque el estado
-físico sea igual. El control separado `scripts/verify-params-baseline.ts` compara estado completo,
+físico sea igual. El control separado `scripts/verify-params-baseline.ts` (no está en este árbol) comparaba estado completo,
 orden, aliases, `undefined` y bits numéricos frente a V7, sin debilitar ese digesto.
 
 Los defaults de esta tabla son los de un mundo NUEVO (`RULES_VERSION = 12`). Cinco claves (marcadas
@@ -1092,7 +1109,9 @@ Lo que queda: quien ve seco su recuerdo lo olvida y vuelve a la búsqueda al aza
 
 ### Leyes nuevas (calibradas 2026-09-19, fallback analítico; barrido T031 pendiente post-evento)
 
-Las cinco leyes descritas a continuación formalizan las dinámicas físicas, biológicas y de persistencia identificadas en la revisión técnica, ya desplegadas en producción con sus defaults calibrados (commit `835f3d5`, 11:19). Cada una responde a una causa confirmada, asume un coste explícito conforme al Principio I de la constitución y cuenta con pruebas automatizadas que delimitan su refutación. Los valores por defecto de la tabla anterior son el **fallback analítico** de `research.md` adoptado por el límite de tiempo del sprint (ruling R14 del ledger `.superpowers/sdd/tasks/progress.md`): el barrido empírico masivo T031 (rejilla de 16 combinaciones × 8 réplicas × 25 días sobre senescencia, más un barrido de entorno en paralelo) todavía no se ejecutó y queda pendiente post-evento junto con T032 (confirmación larga, 16 réplicas × 25 días).
+Nota V36 de rutas: `research.md`, `.superpowers/sdd/tasks/progress.md` y `.superpowers/sdd/tasks/T035-report.md` no están en este árbol. `ecology` vive en `src/world/mundo/ecologia.ts` y el barril `src/world/index.ts` la reexporta. `reproduce` está en `src/world/demografia/nacer.ts`. No hay `MAX_POPULATION`; el tope duro es `POPULATION_HARD_LIMIT` = 1 000 000 (`src/shared/life.ts`, reexportado por `src/world/index.ts`). La asignación de agua de cuenca sigue en `src/world/ecosystem.ts`, en la generación de la tesela. La merma de fertilidad sigue en `src/world/ecosystem-kernel.ts`. `assertWorld` está en `src/world/mundo/validar.ts` (reexportado por `index.ts`) y el guardado lo llama desde `src/server/store.ts`. `stepOnce` está en `src/server/app.ts`. Los números de línea de los párrafos siguientes son los del texto de 2026-09-19.
+
+Las cinco leyes descritas a continuación formalizan las dinámicas físicas, biológicas y de persistencia identificadas en la revisión técnica, ya desplegadas en producción con sus defaults calibrados (commit `835f3d5`, 11:19). Cada una responde a una causa confirmada, asume un coste explícito conforme al Principio I de la constitución y cuenta con pruebas automatizadas que delimitan su refutación. Los valores por defecto de la tabla anterior son el **fallback analítico** de `research.md` (retirado; en Git) adoptado por el límite de tiempo del sprint (ruling R14 del ledger `.superpowers/sdd/tasks/progress.md`, que no está en este árbol): el barrido empírico masivo T031 (rejilla de 16 combinaciones × 8 réplicas × 25 días sobre senescencia, más un barrido de entorno en paralelo) todavía no se ejecutó y queda pendiente post-evento junto con T032 (confirmación larga, 16 réplicas × 25 días).
 
 #### Senescencia como riesgo
 
@@ -1150,6 +1169,6 @@ Medido en copias de la copia pública de las 04:00 (tick 158 600, 75 habitantes,
 
 El fichero vivo **no encoge** (1 199 MiB en los dos casos): SQLite deja las 230 070 páginas liberadas (899 MiB) en su lista libre y las reutiliza para lo que llega, así que deja de crecer mientras la lista no se agote; un `VACUUM` con el servicio parado (al publicar) lo baja a los ~300 MiB del respaldo. Con la retención convergida la carga ya no la domina el archivo de recibos (1,8 s de 7,8) sino `summarizeDefinitions` (3,7 s: recorre las 19 830 definiciones y 53 948 filas de estadísticas, que no se podan) y la migración del mundo (1,0 s).
 
-Identidad: `digestoCanonico` idéntico en la copia pública avanzada con el régimen de `main.ts` —12 de 12 guardados en 1 200 pasos y 90 de 90 en 9 000 pasos, que incluyen la migración entera— y en las semillas de control 51926 y 7 (leyes candidatas) y 42 (históricas), 4 800 pasos con Store, sin ventana y con ventana 2 400 (la rama podó 2 414, 2 450 y 1 780 recibos respectivamente; la base, ninguno): base `715958f` frente a esta ley, `scripts/perf/identidad-retencion.ts` y `scripts/perf/retencion-publico.ts`.
+Identidad: `digestoCanonico` idéntico en la copia pública avanzada con el régimen de `main.ts` —12 de 12 guardados en 1 200 pasos y 90 de 90 en 9 000 pasos, que incluyen la migración entera— y en las semillas de control 51926 y 7 (leyes candidatas) y 42 (históricas), 4 800 pasos con Store, sin ventana y con ventana 2 400 (la rama podó 2 414, 2 450 y 1 780 recibos respectivamente; la base, ninguno): base `715958f` frente a esta ley, `scripts/perf/identidad-retencion.ts` (no está en este árbol) y `scripts/perf/retencion-publico.ts` (sí está). `scripts/perf/identidad.ts` es el control de la noche-perf2, no el de esta retención.
 
-*Los defaults de la tabla de arriba están calibrados y desplegados en producción desde el 2026-09-19 (commit `835f3d5`), pero como fallback analítico de `research.md`: el barrido empírico T031 (rejilla de calibración con réplicas del laboratorio) todavía no se ejecutó por el límite de tiempo del sprint y queda pendiente post-evento junto con T032; sus resultados, si difieren, se registrarán aquí y en EVIDENCIA.md.*
+*Los defaults de la tabla de arriba están calibrados y desplegados en producción desde el 2026-09-19 (commit `835f3d5`), pero como fallback analítico de `research.md` (retirado; en Git): el barrido empírico T031 (rejilla de calibración con réplicas del laboratorio) todavía no se ejecutó por el límite de tiempo del sprint y queda pendiente post-evento junto con T032; sus resultados, si difieren, se registrarán aquí y en EVIDENCIA.md.*

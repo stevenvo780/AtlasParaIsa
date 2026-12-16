@@ -1,3 +1,4 @@
+/** Agua contenida: llenar, beber, gotear y heredar cierran el balance cuántico, y un diario lleno es contrapresión del anfitrión, no agua corrupta. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

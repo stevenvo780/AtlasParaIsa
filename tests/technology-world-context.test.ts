@@ -1,3 +1,4 @@
+/** Contexto tecnológico del mundo: el lector del archivo vive fuera de la instantánea y la vista no confunde un objeto poseído con las instrucciones recordadas. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertWorld, bindWorldContext, cloneWorld, createWorld, migrateWorld, personDetail, projectWorld, RULES_VERSION, stepWorld, worldContext,

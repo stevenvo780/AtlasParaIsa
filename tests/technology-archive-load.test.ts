@@ -1,3 +1,4 @@
+/** Carga incremental de definiciones: el prefijo verificado crece con trabajo lineal y una cola corrupta no certifica ni oculta filas futuras. */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

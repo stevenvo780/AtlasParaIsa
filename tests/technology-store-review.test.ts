@@ -1,3 +1,4 @@
+/** Cierre del Store tecnológico: la cabeza solo se certifica si el anillo coincide con el archivo, y un refresco fallido tras el commit no borra el tick ya escrito. */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';

@@ -1,3 +1,4 @@
+/** Plan de agua contenida: la preparación autónoma tiene una meta finita, no reserva la fuente por adelantado y se cancela si faltan el origen, el mandato o el actor. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../src/server/store.js';

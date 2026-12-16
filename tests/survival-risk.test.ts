@@ -1,3 +1,4 @@
+/** Supervivencia con leyes históricas: hambre, descanso, techo bajo lluvia y caza compiten con coste físico, y ni la prioridad ni el motivo fabrican comida, agua o inmunidad. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, cloneWorld } from '../src/world/index.js';

@@ -1,3 +1,7 @@
+/**
+ * V24: la agenda territorial deduplica vencimientos, ordena por tick, región y evento, y
+ * recupera o rechaza el corte sin repetir una reactivación ya confirmada.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AgendaTerritorial, type EventoTerritorial } from '../src/world/territorio/agenda.js';

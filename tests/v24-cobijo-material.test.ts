@@ -1,3 +1,7 @@
+/**
+ * V24: las piezas de cobijo reducen el daño de lluvia, la persona las alcanza desde la celda
+ * contigua y la sonda observa el techo sin alterar el balance ni la trayectoria.
+ */
 import assert from 'node:assert/strict';
 import { channel } from 'node:diagnostics_channel';
 import test from 'node:test';

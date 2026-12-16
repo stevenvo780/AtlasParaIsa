@@ -1,3 +1,7 @@
+/**
+ * V24: la cadencia material conserva el orden del barrido al cambiar páginas o periodo, y
+ * `faseDePagina` coincide con fases literales conocidas en K = 60.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { faseDePagina } from '../src/world/materia/ley-mundo.js';

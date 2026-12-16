@@ -1,3 +1,6 @@
+/**
+ * V24: la fuente del fotograma compara textos con el último publicado y repite los vivos en un completo.
+ */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fuenteFotograma } from '../src/server/cinta/fuente.js';

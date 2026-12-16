@@ -1,3 +1,7 @@
+/**
+ * V24: el guardado solapado reconstruye el corte T con el mundo ya adelante, rechaza tickets
+ * ajenos y sobrevive a la muerte del escritor sin corromper la cabeza durable.
+ */
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';

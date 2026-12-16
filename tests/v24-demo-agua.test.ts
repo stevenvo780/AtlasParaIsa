@@ -1,3 +1,7 @@
+/**
+ * V24: la consulta de agua suma la cisterna de la vista con el inventario material, y sin agua
+ * material no hay sorbo ni alivio de sed en una charca.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { balanceConservacion, paramsDeEncender } from '../scripts/lab/encender.mjs';

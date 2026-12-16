@@ -1,3 +1,6 @@
+/** Auditoría de supervivencia sin gestos: `npx tsx scripts/survival-audit.mts FUENTE SEMILLA TICKS DIR [opciones]`.
+ * SQLite y `event-audit.jsonl` en DIR; reconcilia la crónica con el almacén. No usa CARTA_DATA_DIR ni `dist/`.
+ */
 import assert from 'node:assert/strict';
 import type { DatabaseSync } from 'node:sqlite';
 import type { World, Person, assertWorld as AssertWorld } from '../src/world/index.js';

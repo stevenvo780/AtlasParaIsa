@@ -1,3 +1,6 @@
+/** Corrida observacional (genética/tecnología, sin gestos): `npx tsx scripts/evolution.ts [--days 15..25] [--seeds …] [--output …]`.
+ * SQLite temporal cada 120 ticks; escribe JSON de evidencia. No usa CARTA_DATA_DIR ni compila.
+ */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';

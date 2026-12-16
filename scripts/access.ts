@@ -1,3 +1,6 @@
+/** Credencial privada: `npm run access -- init | revoke` sobre CARTA_DATA_DIR (por defecto `data`).
+ * `init` escribe `access.scrypt` (scrypt); `revoke` abre `world.sqlite` y anula sesiones. No compila.
+ */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { passwordRecord } from '../src/server/auth.js';

@@ -1,3 +1,6 @@
+/** Revisión local HTTPS: `npm run preview:local -- start | stop | status` (exige `dist/` compilado).
+ * Mundo en `~/.local/state/atlas-para-isa-preview/world` vía CARTA_DATA_DIR; TLS autofirmado y tmux.
+ */
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

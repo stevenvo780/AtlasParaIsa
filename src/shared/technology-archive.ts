@@ -18,7 +18,9 @@ export interface TechnologyStatsRecord extends TechnologyStats { recipeId: strin
 export interface TechnologyHistoryOrigin { version: 1; startsAfter: number; }
 /** Consulta de ejecuciones archivadas. `afterSerial` y `asOfTick` acotan qué entra en la lectura. */
 export interface TechnologyExecutionQuery {
+  /** Solo recibos con serial posterior a este. */
   afterSerial?: number;
+  /** Solo recibos con tick ≤ este. */
   asOfTick?: number;
   /** La paginación acota cada lectura, no el número de recibos archivados a lo largo de la vida. */
   limit?: number;

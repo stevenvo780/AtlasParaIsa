@@ -1,5 +1,8 @@
-/** La tecnología es un modelo físico acotado, no un catálogo de inventos con nombre.
- * Una unidad de material son 1000 cuantos de masa. La composición se conserva exactamente. */
+/**
+ * Modelo físico acotado de tecnología: lotes, programas, recetas, agua contenida y técnica viva.
+ * Una unidad de material son 1000 cuantos de masa; la composición se conserva exactamente.
+ * Los programas no viajan en la proyección pública: el cliente pide una definición para leerlos.
+ */
 /** Material del modelo. Una unidad son 1000 cuantos de masa. */
 export type Material = 'wood' | 'stone' | 'water';
 /** Masa por material, en cuantos. Se conserva exactamente. */
@@ -24,9 +27,11 @@ export interface MaterialBatch {
   /** Líquido libre de V6: nunca es `composition.water`. Una unidad de agua ambiental son
    * 50 unidades de material (50 000 cuantos); los coeficientes se simulan, no están calibrados. */
   contents?: ContainedWater;
-  /** V23: procedencia de aleación o compuesto químico emergente forjada en esta herramienta, vasija o fardo (`colorHex` y propiedades reales). */
+  /** Procedencia de aleación o compuesto químico emergente forjada en esta herramienta, vasija o fardo (`colorHex` y propiedades reales). */
   materialTint?: string;
+  /** Fórmula química emergente forjada en este lote; ausente si no hay aleación. */
   chemFormulaId?: string;
+  /** Fase térmica del compuesto emergente, si hay fórmula. */
   chemPhase?: import('./chemistry.js').ThermalPhase;
 }
 /** Agua contenida en un lote: cuantos, resto de fuga y último tick. */
@@ -41,6 +46,7 @@ export interface WaterStock { itemId: string; quanta: number; }
 export interface WaterExecution {
   version: 1; policyVersion: 1; action: 'fill' | 'drink' | 'leak' | 'spill' | 'transfer' | 'carry';
   opening: WaterStock[]; closing: WaterStock[]; filled: number; consumed: number; lost: number; received: number; sent: number;
+  /** Fuente geográfica del líquido; ausente si la acción no ancla una celda. */
   source?: { x: number; y: number; opening: number; closing: number };
 }
 /** Exigencia de masa de una entrada: materia prima, producto o residuo. */
@@ -48,14 +54,14 @@ export interface MaterialRequirement {
   source: 'raw' | 'product' | 'residue'; material?: Material;
   recipeId?: string; mass: number;
 }
-/** Un paso del programa: operación, intensidad y, si aplica, forma, material y catalizador. */
+/** Un paso del programa: operación, intensidad y, si aplica, forma, material y catalizador. `requiredCatalyst` se exige; `catalyst` es el que se usa. */
 export interface OperationInstruction {
   op: PhysicalOperation; intensity: number; shape?: MaterialShape; material?: Material;
   catalyst?: Capability; requiredCatalyst?: Capability;
 }
 /** Programa: entradas y pasos. Es lo que una definición sabe hacer. */
 export interface TechnologyProgram { inputs: MaterialRequirement[]; steps: OperationInstruction[]; }
-/** Receta descubierta: programa, firma, linaje, capacidades y contadores de uso. */
+/** Receta descubierta: programa, firma, linaje, capacidades y contadores de uso. `novelty` distingue programa nuevo, función nueva o ambos. */
 export interface TechnologyRecipe {
   id: string; name: string; program: TechnologyProgram; signature: string;
   parents: string[]; generation: number; inventorId: string; tick: number;
@@ -79,6 +85,7 @@ export interface TechnologyKnowledge {
   competence: Record<string, { attempts: number; successes: number; work: number; benefit: number }>;
   /** Como máximo una acción finita de manejo de líquido por actor y tick de simulación. */
   waterActionAt?: number;
+  /** Tick de la última acción de acarreo de líquido de este actor. */
   waterCarryAt?: number;
   /** Preparación autónoma acotada en una fuente local percibida; no se reserva líquido por adelantado. */
   waterPreparation?: { itemId: string; sourceX: number; sourceY: number; initialQuanta: number; targetQuanta: number; startedAt: number };
@@ -111,6 +118,7 @@ export interface TecnicaPersona {
   /** Último tick en que alguien avanzó su proceso: un proceso avanza a lo sumo una vez por tick. */
   avanzadoEn: number;
   intentos: number;
+  /** Tick del último intento de investigación o fabricación. */
   ultimoIntento: number;
 }
 /** Masa de un recurso citada en una ejecución. */
@@ -126,6 +134,7 @@ export interface TechnologyExecution {
   benefit: number;
   /** Recibos anidados exactos incluidos entre el stock de apertura y el de cierre de esta transacción. */
   nestedExecutionIds?: string[];
+  /** Recibo de líquido de esta ejecución, si `kind === 'water'`. */
   water?: WaterExecution;
   balance: { opening: ResourceMass[]; closing: ResourceMass[]; externalInputs: ResourceMass[]; externalLoss: ResourceMass[] };
 }
@@ -179,6 +188,7 @@ export interface TechnologyCatalogueState {
   totals: TechnologyCatalogueTotals;
   /** Mapa de bits fijo de las seis coordenadas de capacidad cuantizadas, no nombres de inventos. */
   functions: number[];
+  /** Capacidad de memoria del catálogo residente (recetas en caché). */
   memoryCapacity: number;
 }
 /** Proyección pública. Los programas no viajan aquí: el resumen dice quién es la definición y qué puede hacer. */
@@ -192,7 +202,7 @@ export interface TechnologyView {
      * En la versión 1 las constantes opcionales valen 50000 y 1000000.
      * El protocolo 9 las omite; los lectores también aceptan la representación completa anterior. */
     water?: { version: 1; quanta: number; capacityQuanta: number; quantaPerUnit?: 50000; leakageNumerator: number; leakageDenominator?: 1000000 };
-    /** V23: color y procedencia del compuesto químico emergente forjado en este artefacto. */
+    /** Color y procedencia del compuesto químico emergente forjado en este artefacto. */
     materialTint?: string;
     chemFormulaId?: string;
     chemPhase?: import('./chemistry.js').ThermalPhase;

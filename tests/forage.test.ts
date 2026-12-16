@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorld, stepWorld, tileAt, projectWorld, assertWorld, cloneWorld, type World } from '../src/world/index.js';
+import { createWorld, stepWorld, tileAt, projectWorld, assertWorld, cloneWorld } from '../src/world/index.js';
 import { parseGesture } from '../src/server/app.js';
 import { HISTORICAL_PARAMS } from '../src/world/params.js';
 

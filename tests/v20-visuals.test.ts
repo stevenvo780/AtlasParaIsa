@@ -14,7 +14,6 @@ import {
   renderTileTelemetry, roadEffortRelief, roadState, telemetryKpis,
 } from '../src/client/telemetry-hud.js';
 import { capasDeCalor, dibujarCalor, leyendaEnRango, rangoRecibido, valorCrudo, type VistaCalor } from '../src/client/calor.js';
-import { worldShell } from '../src/client/world-shell.js';
 
 /* ------------------------------------------------------------------ */
 /* Utilidades                                                           */

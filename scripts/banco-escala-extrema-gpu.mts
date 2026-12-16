@@ -17,7 +17,6 @@ import type { SharedTerrain } from '../src/world/soa/terreno.js';
 
 const VERSION = 1;
 const TICK = 100;
-const FLOAT_FIELDS = GPU_FIELDS.filter(f => f.bytes === 8).map(f => f.name);
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);

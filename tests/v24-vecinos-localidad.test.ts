@@ -18,9 +18,10 @@ function visitas(datos: ReturnType<typeof frente>, x: number, y: number, radio: 
   const salida: Visita[] = [];
   const ctx = { frente: datos } as unknown as CtxLectura;
   cercanos(ctx, x, y, radio, clase, (s, d2) => {
-    if (datos.clase[s] !== Clase.Persona) return;
+    if (datos.clase[s] !== Clase.Persona) return undefined;
     salida.push([s, d2]);
     if (salida.length >= limite) return false;
+    return undefined;
   });
   return salida;
 }

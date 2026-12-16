@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorld, stepWorld, assertWorld, type World } from '../src/world/index.js';
+import { createWorld, stepWorld, assertWorld } from '../src/world/index.js';
 import { digestoCanonico } from '../src/world/digesto.js';
 import {
   recordChronicleEvent, chronicleJournalPendingCount, chronicleJournalNearCapacity,

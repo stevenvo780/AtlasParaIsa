@@ -11,7 +11,7 @@ import { WebSocket } from 'ws';
 import { createWorkerGateway, type WorkerGatewayOptions } from '../src/server/gateway.js';
 import { Store } from '../src/server/store.js';
 import { createApp } from '../src/server/app.js';
-import { createWorld, stepWorld, projectWorld } from '../src/world/index.js';
+import { projectWorld } from '../src/world/index.js';
 import { parseParams } from '../src/world/params.js';
 import { applyStateDelta } from '../src/shared/deltas.js';
 import type { Gesture, WorldView } from '../src/shared/types.js';

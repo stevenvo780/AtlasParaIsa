@@ -19,7 +19,7 @@ import { ctxMateriaDe, type CtxLeyMateria } from '../src/world/motor/acceso.js';
 import { duenoSi } from '../src/world/motor/contexto.js';
 import { REF_NULA, TipoIntento, slotDe, unSoloDueno } from '../src/world/motor/contratos.js';
 import { crearMotor } from '../src/world/motor/coordinador.js';
-import { TICKS_PER_DAY, type Person, type World } from '../src/world/mundo/tipos.js';
+import { TICKS_PER_DAY, type Person } from '../src/world/mundo/tipos.js';
 import { parseParams, setParams } from '../src/world/params.js';
 import { cooperate, cooperationOpportunity } from '../src/world/society.js';
 import { addEvent } from '../src/world/mundo/crear.js';

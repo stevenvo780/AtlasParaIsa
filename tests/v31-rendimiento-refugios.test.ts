@@ -9,7 +9,6 @@ import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, writeFileSync } from 'node:fs';
 import { createWorkerGateway } from '../src/server/gateway.js';
 import { anotarFalloGuardado, textoDeFallo, PAUSA_GUARDADO_MAX_S, PAUSA_GUARDADO_TOPE_S, programarReinicioPorPausa, resolverPausaGuardadoMaxS } from '../src/server/fallo-guardado.js';
 import { Store } from '../src/server/store.js';

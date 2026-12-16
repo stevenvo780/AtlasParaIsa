@@ -61,7 +61,7 @@ function decodificar(bloques: readonly Uint8Array[]): SucesoEnlaceCinta[] {
   return salida;
 }
 
-function marco(tick: number, sucesos: readonly Suceso[]): Fotograma {
+function marco(tick: number, _sucesos: readonly Suceso[]): Fotograma {
   return {
     epoca: 1, completo: true, saltados: 0, n: 0, paginas: new Int32Array(),
     celdas: new Uint8Array(), sucesos: [0, 0], serie: new Float64Array(SERIE_CAMPOS.length),

@@ -78,14 +78,13 @@ try {
   const avanzar = (copia: Copia, conClon: boolean, n: number, m: Medida): void => {
     for (let k = 0; k < n; k++) {
       const w0 = performance.now(), t0 = cpuMs();
-      let reserva: ReturnType<typeof puntoDeRestauracion> | null = null;
-      const draft = conClon ? cloneWorld(copia.world, copia.store.context) : (reserva = puntoDeRestauracion(copia.world), copia.world);
+      const draft = conClon ? cloneWorld(copia.world, copia.store.context) : (puntoDeRestauracion(copia.world), copia.world);
       const t1 = cpuMs();
       stepWorld(draft, [], copia.store.context);
       const t2 = cpuMs();
       if (draft.tick % paramsOf(draft).persistencia.cadaTicks === 0) copia.store.save(draft);
       const t3 = cpuMs();
-      copia.world = draft; reserva = null;
+      copia.world = draft;
       m.reserva.push(t1 - t0); m.paso.push(t2 - t1); m.guardado.push(t3 - t2); m.total.push(t3 - t0); m.muro.push(performance.now() - w0);
     }
   };

@@ -4,7 +4,7 @@ import type { Tile } from '../src/shared/types.js';
 import { publicGeologyKey, type ChemicalFormulaView, type CompoundLot } from '../src/shared/chemistry.js';
 import {
   cloneWorld, closePolicyGpuBatchers,
-  createWorld, normalizeViewport, projectWorld, roadEffortFactor, stepWorld, tileAt, type World,
+  createWorld, normalizeViewport, projectWorld, roadEffortFactor, stepWorld, tileAt,
 } from '../src/world/index.js';
 import { DEFAULT_PARAMS, parseParams } from '../src/world/params.js';
 import { closeEcosystemWorkers, initializeEcosystem, stepEcosystem, stepLocalEcology } from '../src/world/ecosystem.js';

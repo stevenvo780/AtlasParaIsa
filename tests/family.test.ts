@@ -245,7 +245,7 @@ function colony(seed = 51926, extras = 0) {
   }
   const neighbors = world.people.filter(person => person.role === 'neighbor');
   world.communities = [{ id: 'shared', name: 'shared', x: 17, y: 13, color: '#aabbcc', members: [], culture: { ...template.culture }, formedAt: 0, cooperation: 0, disputes: 0 }];
-  for (const [index, person] of neighbors.entries()) {
+  for (const [_index, person] of neighbors.entries()) {
     person.x = 17; person.y = 13;
     person.communityId = 'shared'; person.bonds = {};
     ripePerson(world, person);

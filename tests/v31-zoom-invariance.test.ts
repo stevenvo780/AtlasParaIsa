@@ -572,7 +572,7 @@ test('Chromium (re-verificación): una copia de la caché DENTRO de la rejilla c
       const make = (id: string) => { const app = boot(id, cache, tiles, 16, 0, 16, 16); app.camera(36, 8, 32); app.settle(); return app; };
       const raster = (r: any, key: string) => { const c = r.terrainCache.peek(key)?.canvas as HTMLCanvasElement | undefined; return c && c.width ? Array.from(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data) : null; };
       const same = (a: number[] | null, b: number[] | null) => a === b || (!!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]));
-      const { r, frame, settle } = make('a');
+      const { r, settle } = make('a');
       const cell = (rr: any) => { const i = (8 - rr.originY) * rr.worldW + (40 - rr.originX); return { tile: rr.grid[i], server: rr.gridServer[i] }; };
       const before = cell(r), ref = r.gridTilesRef;
       const stamp0 = { a: r.chunkStamp.get('5:1'), b: r.chunkStamp.get('4:1') }, raster0 = raster(r, '5:1');
@@ -630,7 +630,7 @@ test('Chromium (re-verificación): con el presupuesto del fotograma en 0 no se h
       const { ClientTileCache, world, boot } = (window as any).__v31;
       const tiles = world(320, 224) as Record<string, unknown>[], cache = new ClientTileCache(4096);
       cache.ingest(tiles, 1);
-      const { r, camera, settle, frame } = boot('a', cache, tiles, 102, 72, 96, 64);
+      const { r, camera, settle } = boot('a', cache, tiles, 102, 72, 96, 64);
       const work = () => { const c = r.getPerfCounters(); return { bakes: c.terrainBakes, canopies: c.canopyChunkBuilds, maps: c.mapChunkBuilds, composes: c.windowComposes, stamps: JSON.stringify([...r.chunkStamp]) }; };
       const zero = (before: ReturnType<typeof work>) => { const a = work(); return { bakes: a.bakes - before.bakes, canopies: a.canopies - before.canopies, maps: a.maps - before.maps, composes: a.composes - before.composes, sealsChanged: a.stamps !== before.stamps }; };
       const out: Record<string, unknown> = {};

@@ -12,7 +12,7 @@ import { blueprintAffordances, blueprintCost, blueprintSignature, completeConstr
   storedMaterialsNear, takeWater } from '../src/world/inventions.js';
 import { assertBlueprint, assertChunkLife, assertStructures } from '../src/world/validation.js';
 import { cooperate } from '../src/world/society.js';
-import { assertTechnology, consumeConstructionTools, installTechnologyItem, materialCapacities, projectTechnology,
+import { assertTechnology, installTechnologyItem, materialCapacities, projectTechnology,
   researchTechnology, settleTechnologyEstate, technologyWorkCost } from '../src/world/technology.js';
 
 function scene(modular = false, properties = false, seed = 51926) {

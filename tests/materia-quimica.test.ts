@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Worker } from 'node:worker_threads';
 import { ELEMENTOS, GAMMA, KAPPA0, KAPPA_SUELO, KAPPA_SUELO_HH, NE, NU, S_GAS, TABLA } from '../src/shared/naturaleza.js';
-import { ClaseSustancia, TIPOS } from '../src/shared/materia.js';
+import { TIPOS } from '../src/shared/materia.js';
 import { createWorld } from '../src/world/index.js';
 import { comprobarInvariantes, listaInvariantes } from '../src/world/invariantes.js';
 import { NIVELES_T, nivelDeT, tDeNivel, type Reaccion, type Sustancia } from '../src/world/materia/tipos.js';

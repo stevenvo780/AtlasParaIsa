@@ -9,11 +9,10 @@
  * - A4: endurecimiento de `scripts/respaldo.sh` (`SQLITE_TMPDIR`, `RESPALDO_METODO=backup|vacuum`)
  *       y límites de la unidad `scripts/systemd/torre/atlas-respaldo-publico.service`
  */
-import test, { type TestContext } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { gunzipSync } from 'node:zlib';
@@ -287,7 +286,7 @@ test('A1: ensurePerformanceIndexes añade índices faltantes en escritura y NUNC
 });
 
 test('A2: EXPLAIN QUERY PLAN confirma 0 TEMP B-TREE en technology_definitions y carga rápida de 550 recetas con autor fallecido memoizado', t => {
-  const { path, store } = laboratorio(t, 'atlas-a2-perf-');
+  const { store } = laboratorio(t, 'atlas-a2-perf-');
   const world = createWorld(51926);
   world.reproductionEnabled = false;
   store.save(world);

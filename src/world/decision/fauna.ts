@@ -6,7 +6,11 @@ import {
   type Animal, type AnimalMemory, type AnimalWorld,
 } from '../animals.js';
 import { Clase, type Consulta, type ConsultaOrganismo, type Plan, type Ref } from '../motor/contratos.js';
-import { ALFA_HABITUACION, C_MOVER, EXPONENTE_PASTOREO, TASA_PASTOREO, VIDA_EXPONENTE, VIDA_L0 } from '../../shared/naturaleza.js';
+import {
+  ALFA_HABITUACION, C_MOVER, EXPONENTE_PASTOREO, TASA_PASTOREO, VIDA_EXPONENTE, VIDA_L0, HUELLA_FORMA, AREA_CELDA,
+  VELOCIDAD_L0, VELOCIDAD_EXPONENTE, RADIO_VISTA_MIN, RADIO_VISTA_GEN, ALARMA_CALMA, OLVIDO_HABITUACION,
+  DISTANCIA_CRUCE, CAPACIDAD_DIGESTIVO, TASA_INGESTA, TRANSITO_TICKS,
+} from '../../shared/naturaleza.js';
 import { primero, primerosDos } from '../orden.js';
 
 interface Point { x: number; y: number; }
@@ -244,7 +248,6 @@ export const GEN = {
 /** Anchura del genoma de fauna: once genes continuos, en el orden de `GEN`. */
 export const GENES_FAUNA = 11;
 
-import { HUELLA_FORMA, AREA_CELDA, VELOCIDAD_L0, VELOCIDAD_EXPONENTE, RADIO_VISTA_MIN, RADIO_VISTA_GEN, ALARMA_CALMA, OLVIDO_HABITUACION, DISTANCIA_CRUCE, CAPACIDAD_DIGESTIVO, TASA_INGESTA, TRANSITO_TICKS } from '../../shared/naturaleza.js';
 /** Constantes físicas del integrador (`shared/naturaleza.ts`): huella, área de celda, velocidad, vista, alarma y distancia de cruce. */
 export { HUELLA_FORMA, AREA_CELDA, VELOCIDAD_L0, VELOCIDAD_EXPONENTE, RADIO_VISTA_MIN, RADIO_VISTA_GEN, ALARMA_CALMA, OLVIDO_HABITUACION, DISTANCIA_CRUCE };
 

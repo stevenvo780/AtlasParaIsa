@@ -5,8 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
-import { NE } from '../src/shared/naturaleza.js';
-import { AGUA_OBJETIVO_KG_KG, CAPACIDAD_ATOMO, REPARTO_AGUA_TUBO, RESERVA_OBJETIVO_J_KG } from '../src/shared/naturaleza.js';
+import { NE, AGUA_OBJETIVO_KG_KG, CAPACIDAD_ATOMO, REPARTO_AGUA_TUBO, RESERVA_OBJETIVO_J_KG } from '../src/shared/naturaleza.js';
 import { CacheCelda } from '../src/world/ley-fauna.js';
 import { balanceDoble, balancePares } from '../src/world/materia/libro.js';
 import {

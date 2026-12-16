@@ -3,7 +3,6 @@
  * cadena y leyes de forma. El anfitrión posee las transacciones; este módulo no las abre.
  */
 import * as nodeCrypto from 'node:crypto';
-import { createHash } from 'node:crypto';
 import type { DatabaseSync, StatementSync } from 'node:sqlite';
 import { TECHNOLOGY_ARCHIVE_LAWS_VERSION, type TechnologyDefinition, type TechnologyExecutionQuery,
   type TechnologyStats, type TechnologyStatsRecord, type TechnologyHistoryOrigin } from '../shared/technology-archive.js';
@@ -19,7 +18,7 @@ const CATALYSTS: Record<string, string[]> = { combine: ['binding'], separate: ['
 // `crypto.hash` (Node ≥ 21.7) es el mismo SHA-256 hexadecimal sobre el mismo UTF-8 que
 // `createHash().update().digest()`, sin crear un objeto Hash por fila.
 const checksum: (body: string) => string = typeof nodeCrypto.hash === 'function'
-  ? body => nodeCrypto.hash('sha256', body, 'hex') : body => createHash('sha256').update(body).digest('hex');
+  ? body => nodeCrypto.hash('sha256', body, 'hex') : body => nodeCrypto.createHash('sha256').update(body).digest('hex');
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const integer = (value: unknown): value is number => finite(value) && Number.isSafeInteger(value);

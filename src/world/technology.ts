@@ -4,7 +4,7 @@
  */
 import type { ChronicleEvent } from '../shared/types.js';
 import type { StructureView } from '../shared/life.js';
-import type { Capability, Composition, Material, MaterialBatch, MaterialProperties, MaterialRequirement, OperationInstruction, PhysicalOperation, ResourceMass, TechnologyExecution, TechnologyKnowledge, TechnologyProgram, TechnologyProject, TechnologyRecipe, TechnologyState, TechnologyView } from '../shared/technology.js';
+import type { Capability, Composition, Material, MaterialBatch, MaterialProperties, MaterialRequirement, OperationInstruction, PhysicalOperation, ResourceMass, TechnologyExecution, TechnologyKnowledge, TechnologyProgram, TechnologyProject, TechnologyRecipe, TechnologyState, TechnologyView, RecetaRecordada, TecnicaPersona } from '../shared/technology.js';
 import { localRandom } from './genetics.js';
 import { culturaLotesDe } from './cultura-lotes.js';
 import { assertTechnologyCheckpoint } from './technology-checkpoint.js';
@@ -20,7 +20,6 @@ import { firstTileAt } from './tile-index.js';
 import { boundParamsOf, HISTORICAL_PARAMS, ley, paramsOf, type WorldParams } from './params.js';
 import { ACTIVE_CAPABILITY_THRESHOLD, DEFAULT_NOVELTY_TOLERANCE, distanciaEquivalente, isGenuineFunctionalNovelty, novedadFuncional, type PerfilFuncional } from './tecnologia-complejidad.js';
 import type { Person } from './mundo/tipos.js';
-import type { RecetaRecordada, TecnicaPersona } from '../shared/technology.js';
 import { formaDeCodigo } from '../shared/materia.js';
 import { ctxSi, type CtxLeyMateria } from './motor/acceso.js';
 import { REF_NULA, slotDe, TipoIntento } from './motor/contratos.js';

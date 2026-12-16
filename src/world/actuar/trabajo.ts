@@ -3,12 +3,12 @@
  * (recoger, forrajear, cultivar, cazar, construir, inventar, reparar).
  */
 import type { Person, World } from '../mundo/tipos.js';
-import { trackedPrey, huntWorkDuration, organicLot, HUNT_ORGANIC } from './caza.js';
-import { gatherResources, forageFood } from './recursos.js';
+import { trackedPrey, huntWorkDuration, organicLot, HUNT_ORGANIC, cazarAnimal, extraerDeAnimal, valorDeAnimal, animalVisto } from './caza.js';
+import { gatherResources, forageFood, TOTAL_CAZA_KG, celdaEsPropia, contar, escalaBocado, gastarMaderaEnSuelo, marcarCarne } from './recursos.js';
 import { clamp } from '../mundo/geometria.js';
 import { addEvent } from '../mundo/crear.js';
 import { outcome } from '../decision/personas.js';
-import { paramsOf } from '../params.js';
+import { paramsOf, ley } from '../params.js';
 import { constructionCost, completeConstruction, invent, repair, repararEnCelda } from '../inventions.js';
 import { constructionWorkFactor, huntingWorkFactor, useTool, recordTechnologyBenefit, consumeHuntingTools } from '../technology.js';
 import type { Tile } from '../../shared/types.js';
@@ -18,15 +18,12 @@ import { count } from '../statistics.js';
 import { harvestAt } from '../animals.js';
 import { HAMBRE_POR_UNIDAD } from '../ecologia-constantes.js';
 import { primeroCerca } from '../indice-puntos.js';
-import { ley } from '../params.js';
 import { RADIUS } from '../mundo/tipos.js';
 import { ctxMateriaDe, type CtxLeyMateria } from '../motor/acceso.js';
 import { Clase, REF_NULA, slotDe, type Ref } from '../motor/contratos.js';
 import { masCercano } from '../motor/vecinos.js';
 import { pagar, soltar, trasladarAlimento } from '../materia/cuerpo.js';
 import { Rol, type Cuerpo } from '../materia/tipos.js';
-import { cazarAnimal, extraerDeAnimal, valorDeAnimal, animalVisto } from './caza.js';
-import { TOTAL_CAZA_KG, celdaEsPropia, contar, escalaBocado, gastarMaderaEnSuelo, marcarCarne } from './recursos.js';
 import { desgastarUtil, utilPortatil } from '../materia/proceso.js';
 
 /** Coste corporal de un tick de trabajo: energía y fatiga, atenuadas por la resiliencia. */

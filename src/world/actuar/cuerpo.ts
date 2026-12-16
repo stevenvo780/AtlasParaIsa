@@ -15,7 +15,7 @@ import { share } from './interacciones.js';
 import { performWork } from './trabajo.js';
 import { type ResidentFastAccess, residentFastAccess } from '../soa/terreno.js';
 import { maintainContainedWater, advanceWaterPreparation, containedWaterQuanta, canHandleContainedWater } from '../technology-water.js';
-import { paramsOf } from '../params.js';
+import { paramsOf, ley } from '../params.js';
 import { tileLookup } from '../tile-index.js';
 import { demographicTraits } from '../demography.js';
 import { advanceNeeds } from '../needs.js';
@@ -27,7 +27,6 @@ import { performChemistryExperiment } from '../chemistry.js';
 import { updatePolicyPlasticity } from '../politica.js';
 import { researchTechnology, craftTechnology, technologyOpportunity } from '../technology.js';
 import type { Tile } from '../../shared/types.js';
-import { ley } from '../params.js';
 import { ctxDe } from '../motor/acceso.js';
 
 

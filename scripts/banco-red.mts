@@ -16,12 +16,11 @@
  *   npm run banco:red -- [--clientes 12] [--escalas 40,1000,10000]
  *                        [--pasos 5] [--salida banco-red.json]
  */
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
-import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { WebSocket } from 'ws';
 import { createApp } from '../src/server/app.js';

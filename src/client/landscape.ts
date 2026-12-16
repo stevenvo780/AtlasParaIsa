@@ -5,7 +5,7 @@
  */
 import { sanitizeGraphicsSettings, PRESET_SETTINGS, type GraphicsSettings } from './graphics-settings.js';
 import { CAPAS_V23, MAP_LAYER_CATALOG, colorDeDueno, isMapLayerId, type MapLayerId } from './layers-control.js';
-import { valorCrudo, posicionEnRampa, type Capa as LegacyCapa } from './calor.js';
+import { valorCrudo, posicionEnRampa, dibujarCalor, type Capa as LegacyCapa, type Capa, type RangoCalor } from './calor.js';
 import { CAMARA_CINTA_MAX } from '../shared/cinta.js';
 import { geologyAt } from '../shared/chemistry.js';
 import { PROTOCOL_VERSION } from '../shared/types.js';
@@ -20,7 +20,6 @@ import type { AireVisible, CuerpoVisible, LoteVisible } from '../shared/vistas-v
 import type { PasoVisible, ProcesoVisible } from '../shared/tecnica-visible.js';
 import type { Capability } from '../shared/technology.js';
 import { decidirModo, rendererProfile, type Modo } from './modo.js';
-import { dibujarCalor, type Capa, type RangoCalor } from './calor.js';
 import { claveRegion, LADO_REGION } from './regiones.js';
 import { cropSignature, cropStage, cropWorkMode, drawCropWork, paintCropField } from './crop-art.js';
 import { losasEmpedrado, paintEmpedradoIncipiente, paintGeologyVeins, paintRoadTile, paintVetasComposicion } from './road-geology-art.js';

@@ -5,7 +5,7 @@
  * fuego o el agua y los gases que suelta el lote van al aire de su página. Las recetas (listas de pasos) se registran en
  * `c.globales.registro`.
  */
-import { FRACTURA } from '../../shared/naturaleza.js';
+import { FRACTURA, POTENCIA_TRABAJO, SEGUNDOS_TICK, TRABAJO_UNIR, G_FUEGO, G_AGUA, TAU_MOJAR, J_ENCENDER } from '../../shared/naturaleza.js';
 import { codigoForma, formaDeCodigo, type Forma, type SustanciaId, type SustanciaVista } from '../../shared/materia.js';
 import type { LoteVisible } from '../../shared/vistas-v23.js';
 import type { Tile, WorldView } from '../../shared/types.js';
@@ -24,7 +24,6 @@ import { rearmarMuestraReaccion } from './reaccion-observada.js';
 import { aprenderReceta, avanzarTecnicaDelMundo, decodificarEnsenanza, iniciarTecnica, mantenerTecnica } from '../technology.js';
 
 // ── Constantes físicas: viven en shared/naturaleza.ts y se reexportan aquí ─────────────────────
-import { POTENCIA_TRABAJO, SEGUNDOS_TICK, TRABAJO_UNIR, G_FUEGO, G_AGUA, TAU_MOJAR, J_ENCENDER } from '../../shared/naturaleza.js';
 export { POTENCIA_TRABAJO, SEGUNDOS_TICK, TRABAJO_UNIR, G_FUEGO, G_AGUA, TAU_MOJAR, J_ENCENDER };
 
 /** mg/kg y L/m³. */

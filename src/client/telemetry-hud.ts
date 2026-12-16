@@ -3,10 +3,9 @@
  * No toca el DOM, ni temporizadores, ni estado de simulación; lo ausente no se disfraza de cero.
  */
 import type { Nivel } from '../shared/cinta.js';
-import type { AnimalView, CommunityView, PersonView, StructureView, WorldStats, WorldView } from '../shared/types.js';
+import type { AnimalView, CommunityView, PersonView, StructureView, WorldStats, WorldView, CausaAusencia } from '../shared/types.js';
 import type { TecnicaVisible } from '../shared/tecnica-visible.js';
 import { CERO_LEGITIMO, datoAusente, esc, NO_APLICA, number, percentage, porcentajeConResolucion, porcentajeMarcado } from './ui-catalog.js';
-import type { CausaAusencia } from '../shared/types.js';
 import { censoDe } from './censo-view.js';
 import type { WorldDirectoryResponse } from '../shared/worldmap.js';
 import type { EstadoSalud, LuzSalud } from './panel-motor.js';

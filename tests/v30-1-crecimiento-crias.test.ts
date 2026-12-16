@@ -14,12 +14,11 @@ import { choose } from '../src/world/decision/personas.js';
 import { escalon } from '../src/shared/interruptores.js';
 import { createWorld, stepWorld, TICKS_PER_DAY, type Person, type World } from '../src/world/index.js';
 import { parseParams } from '../src/world/params.js';
-import { apetitoDeTejido, fundarCuerpo, masaLote, plantillaHumana } from '../src/world/materia/cuerpo.js';
+import { apetitoDeTejido, fundarCuerpo, masaLote, plantillaHumana, aguaParaTejido } from '../src/world/materia/cuerpo.js';
 import { ctxMateriaDe } from '../src/world/motor/acceso.js';
 import { conservacion, sustanciasDe } from '../src/world/materia/ley-mundo.js';
 import { MASA_ADULTA_HUMANA, SALUD_FERTIL } from '../src/shared/naturaleza.js';
 import { porQueNoCria } from '../src/world/natalidad.js';
-import { aguaParaTejido } from '../src/world/materia/cuerpo.js';
 
 function escenario(seed = 51926): { mundo: World; persona: Person } {
   const params = parseParams({ v23: escalon('intentos'), motor: { hilos: 1, gpu: [] } });

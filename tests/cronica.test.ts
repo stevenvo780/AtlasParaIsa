@@ -1,12 +1,11 @@
 /** Crónica del navegador: el búfer acota y conserva hitos, cada episodio real tiene etiqueta propia y «cedió» nombra a quien de verdad se retira. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createWorld, stepWorld, type World } from '../src/world/index.js';
+import { createWorld, stepWorld, projectWorld, type World } from '../src/world/index.js';
 import { resourceDispute } from '../src/world/society.js';
 import type { ChronicleEvent } from '../src/shared/types.js';
 import { CronicaBuffer, clasificar, contadoresDe, filtrar, momento, quienCedio, resumenDesdeVisita } from '../src/client/cronica.js';
 import { MAX_HITOS_GUARDADOS, readHitos, readVisitCounters, readWorldVisit, saveHitos, saveVisitCounters, saveWorldVisit } from '../src/client/visit-memory.js';
-import { projectWorld } from '../src/world/index.js';
 
 const ev = (id: string, tick: number, kind: ChronicleEvent['kind'] = 'invention', text = 'Duna descubrió algo.'): ChronicleEvent =>
   ({ id, tick, kind, actors: [], text, cause: 'Prueba.', source: 'simulation' });

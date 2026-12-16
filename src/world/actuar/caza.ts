@@ -9,12 +9,12 @@ import { workEffort, performWork } from './trabajo.js';
 import { outcome } from '../decision/personas.js';
 import { type ElementVector, evaluateMaterialProperties, type CompoundLot, vectorMass } from '../../shared/chemistry.js';
 import { type Animal, isHerdAnimal, animalesVivosEnCelda } from '../animals.js';
-import { golpearAnimal } from '../ley-fauna.js';
+import { golpearAnimal, leyFauna } from '../ley-fauna.js';
 import { defaultChemistryState, formulaSignature, MAX_PERSON_COMPOUNDS, applyChemOperator } from '../chemistry.js';
 import { exertBody, assimilateFood } from '../body.js';
 import { HAMBRE_POR_UNIDAD } from '../ecologia-constantes.js';
 import { count } from '../statistics.js';
-import { C_MOVER } from '../../shared/naturaleza.js';
+import { C_MOVER, TASA_EXTRACCION } from '../../shared/naturaleza.js';
 import { formaDeCodigo } from '../../shared/materia.js';
 import { ctxSi, type CtxLeyMateria } from '../motor/acceso.js';
 import { CAMPOS_CUERPO, CUERPO_ANCHO, DATO_GOLPEAR, DATO_TOMAR, GENOMA_ANCHO, REF_NULA, TipoIntento, slotDe, type Ref } from '../motor/contratos.js';
@@ -150,8 +150,6 @@ export function pursuePrey(world: World, person: Person, tileIn: TileLookup): vo
 
 // Caza por intentos: `Golpear` el tejido de la presa y `Tomar` reserva o fibra (`leyFauna.aplicar`). El coste se paga
 // quemando la reserva propia. Nada lee especie.
-import { TASA_EXTRACCION } from '../../shared/naturaleza.js';
-import { leyFauna } from '../ley-fauna.js';
 /** kg extraídos por tick en ordeño/esquila: TASA_EXTRACCION·masa^0,75 (SI; vive en `shared/naturaleza`). */
 export { TASA_EXTRACCION };
 

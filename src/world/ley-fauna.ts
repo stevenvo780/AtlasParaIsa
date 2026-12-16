@@ -12,7 +12,11 @@
  * F5 muertes y partos; F6 publica sus filas. A los demás se les escribe por intento (`Golpear`, `Tomar`).
  */
 import type { AnimalView } from '../shared/life.js';
-import { AGUA_FORRAJE_POR_SECO, C_MOVER, FRACCION_MASA_MORDISCO, KAPPA0, KAPPA_HUMANA, M0, SALUD_FERTIL, TRANSITO_TICKS } from '../shared/naturaleza.js';
+import {
+  AGUA_FORRAJE_POR_SECO, C_MOVER, FRACCION_MASA_MORDISCO, KAPPA0, KAPPA_HUMANA, M0, SALUD_FERTIL, TRANSITO_TICKS,
+  DENSIDAD_MEDIA_PASTO, TASA_INGESTA, TASA_PASTOREO, EXPONENTE_PASTOREO, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL,
+  TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA,
+} from '../shared/naturaleza.js';
 import { ACTIONS, MAX_ANIMAL_MEMORY, MEMORY_TTL, RADIO_PAREJA, SPECIES, syncFauna, type Animal, type EstadoFauna } from './animals.js';
 import {
   AREA_CELDA, DISTANCIA_CRUCE, GEN, GENES_FAUNA, HUELLA_FORMA, decisionVacia, elegirFaunaV23, huella, prefiereCarne, radioVista, velocidadDe,
@@ -52,7 +56,6 @@ import { count } from './statistics.js';
 import { CHUNK_SIZE } from './terrain.js';
 
 // ── Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí ─────────────────────
-import { DENSIDAD_MEDIA_PASTO, TASA_INGESTA, TASA_PASTOREO, EXPONENTE_PASTOREO, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL, TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA } from '../shared/naturaleza.js';
 /** Tasas, capacidades y pasos genéticos de la fauna (SI), definidos en `shared/naturaleza.ts`. */
 export { TASA_INGESTA, TASA_BEBER, CAPACIDAD_DIGESTIVO, AGUA_CORPORAL, TRABAJO_MORDISCO, MADUREZ_MASA, MUTACION_GEN, MUTACION_LNMASA, PASO_LNMASA, PASO_CARNIVORIA };
 

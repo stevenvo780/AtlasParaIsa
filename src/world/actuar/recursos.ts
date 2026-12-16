@@ -14,7 +14,7 @@ import { guardarEnObra, takeFood, takeWater, BROKEN_CONDITION } from '../inventi
 import { assimilateFood, hydrateBody } from '../body.js';
 import { HAMBRE_POR_UNIDAD, SED_POR_UNIDAD, SED_POR_PASO } from '../ecologia-constantes.js';
 import { demographicTraits } from '../demography.js';
-import { type WorldParams, paramsOf } from '../params.js';
+import { type WorldParams, paramsOf, ley } from '../params.js';
 import { WATER_QUANTA_PER_UNIT } from '../material-affordances.js';
 import { drinkContainedWater, beginWaterPreparation } from '../technology-water.js';
 import { useTool, recordTechnologyBenefit } from '../technology.js';
@@ -22,7 +22,6 @@ import { compoundToolBonus, performChemistryExperiment } from '../chemistry.js';
 import { harvestMaterial } from '../ecosystem.js';
 import { filtrarCerca } from '../indice-puntos.js';
 import { marcarTesela } from '../soa/barrera-percepcion.js';
-import { ley } from '../params.js';
 import { ctxMateriaDe, ctxSi, refDeOrganismo, type CtxLeyMateria } from '../motor/acceso.js';
 import { REF_NULA, slotDe } from '../motor/contratos.js';
 import { extraerEscalar, hojasDeCeldaMaterial, lotesDeCelda, refrescarCeldaMaterial, rocaDe, sustanciasDe, type LotesCelda } from '../materia/ley-mundo.js';
@@ -37,7 +36,10 @@ import { desgastarUtil, especiesDe, utilPortatil, volumenLote } from '../materia
 import { formaDeCodigo } from '../../shared/materia.js';
 import { DENSIDAD_AGUA_KG_M3, KG_POR_CUANTO_AGUA } from '../materia/piezas.js';
 import { ErrorFatalMotor } from '../paralelo/barrera.js';
-import { CAPACIDAD_ATOMO, RESERVA_OBJETIVO_J_KG } from '../../shared/naturaleza.js';
+import {
+  CAPACIDAD_ATOMO, RESERVA_OBJETIVO_J_KG, BOCADO_KG, CARGA_MASA, CARGA_VOLUMEN, DENSIDAD_CUERPO,
+  EXPONENTE_BOCADO, FORRAJEO_KG, KAPPA0, KG_POR_UNIDAD_MATERIAL, SORBO_KG, TRABAJO_J_TICK, T_CUERPO,
+} from '../../shared/naturaleza.js';
 
 /** Umbral de existencias por debajo del cual forrajear se considera vacío. */
 export const MIN_FORAGE_STOCK = 0.005;
@@ -156,7 +158,6 @@ export function forageFood(world: World, person: Person, tile: Tile): boolean {
 import type { TotalV23 } from '../totales-v23.js';
 
 // Constantes físicas: viven en shared/naturaleza.ts (integrador) y se reexportan aquí.
-import { BOCADO_KG, CARGA_MASA, CARGA_VOLUMEN, DENSIDAD_CUERPO, EXPONENTE_BOCADO, FORRAJEO_KG, KAPPA0, KG_POR_UNIDAD_MATERIAL, SORBO_KG, TRABAJO_J_TICK, T_CUERPO } from '../../shared/naturaleza.js';
 export { BOCADO_KG, EXPONENTE_BOCADO, FORRAJEO_KG, KG_POR_UNIDAD_MATERIAL, SORBO_KG };
 
 /** Contadores de `world.totals` que lee el laboratorio (kg acumulados en la vida del mundo). */

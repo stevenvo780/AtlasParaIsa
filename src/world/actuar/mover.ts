@@ -8,7 +8,7 @@ import { outcome } from '../decision/personas.js';
 import { abandonarCaza } from './trabajo.js';
 import { addEvent } from '../mundo/crear.js';
 import { type ResidentTileReader, residentTileReader } from '../soa/terreno.js';
-import { paramsOf } from '../params.js';
+import { paramsOf, ley } from '../params.js';
 import type { Tile } from '../../shared/types.js';
 import { tileLookup } from '../tile-index.js';
 import { cellIntKey } from '../politica-obs.js';
@@ -17,14 +17,12 @@ import { personaMovida } from '../rejilla.js';
 import { trampleTile } from '../ecosystem.js';
 import { exertBody } from '../body.js';
 import { count } from '../statistics.js';
-import { ley } from '../params.js';
 import { C_MOVER, FORRAJEO_KG } from '../../shared/naturaleza.js';
-import { ctxMateriaDe, type CtxLeyMateria } from '../motor/acceso.js';
+import { ctxMateriaDe, ctxSi, type CtxLeyMateria } from '../motor/acceso.js';
 import { cargaKg, masaDe, pagar } from '../materia/cuerpo.js';
 import type { Cuerpo } from '../materia/tipos.js';
 import { calidadEmpedrado, desgastarEmpedrado, hayEmpedradoLocal } from '../materia/piezas.js';
 import { empedrar, guardarExcedenteDePaso, HUELLA_POR_PISADA } from '../inventions.js';
-import { ctxSi } from '../motor/acceso.js';
 import { anotarCruce, pisableAjena } from './frontera.js';
 
 

@@ -4,18 +4,17 @@
  */
 import { aplicarVistasV23, enriquecerReaccion, enriquecerReacciones, teselasV23DelCorte, progresoConstruccion, projectChemistry, projectPaving } from '../world/proyeccion.js';
 import { reaccionesObservadasDe } from '../world/materia/reaccion-observada.js';
-import { tecnicaMundoDe } from '../world/statistics.js';
+import { tecnicaMundoDe, perfilActividad, worldStatistics } from '../world/statistics.js';
 import { publicGeologyKey } from '../shared/chemistry.js';
 import { PROTOCOL_VERSION, type PersonView, type Tile, type Viewport, type WorldView } from '../shared/types.js';
 import type { TechnologyState } from '../shared/technology.js';
 import { phaseAt, TICKS_PER_DAY, type Person, type World, type WorldContext } from '../world/index.js';
 import { bindWorldContext, projectTerrain, worldContext } from '../world/spatial.js';
-import { paramsOf } from '../world/params.js';
+import { paramsOf, ley, setParams } from '../world/params.js';
 import { demographicTraits } from '../world/demography.js';
 import { escuchaDe } from '../world/genetics.js';
-import { perfilActividad, worldStatistics } from '../world/statistics.js';
-import { residentFastAccess, type ResidentFastAccess } from '../world/soa/terreno.js';
-import { projectTechnology } from '../world/technology.js';
+import { residentFastAccess, residentSnapshotGate, type ResidentFastAccess } from '../world/soa/terreno.js';
+import { projectTechnology, technologyRecipeDetail } from '../world/technology.js';
 import { analyzeTechnologyOrganization } from '../world/technology-organization.js';
 import { projectCraft } from '../world/projection.js';
 import { encodeChunkMinimapCells } from './worldmap-service.js';
@@ -243,9 +242,7 @@ import { totalmem } from 'node:os';
 import { serialize } from 'node:v8';
 import { createApp, HttpError } from './app.js';
 import { Store } from './store.js';
-import { ley, setParams } from '../world/params.js';
 import { ResidentTopologyOwner, residentBackingArray, residentTileRevision, residentTopologyToken, sameResidentTopology } from '../world/soa/topologia.js';
-import { residentSnapshotGate } from '../world/soa/terreno.js';
 import { deploymentParams, paramsNuevosDeDespliegue } from './deployment-params.js';
 import { resumenDespacho } from './resumen-vivo.js';
 import { hostMemory } from './hardware-limits.js';
@@ -1089,5 +1086,4 @@ async function runSimulation(options: SimWorkerOptions) {
     }
   }
 }
-import { technologyRecipeDetail } from '../world/technology.js';
 if (!isMainThread && workerData?.role === 'carta-sim') await runSimulation(workerData.options);

@@ -4,10 +4,9 @@
  * grabado se muestra. Ninguna cifra se deduce de otra vista.
  */
 import type { ReaccionObservada } from '../shared/reaccion-observada.js';
-import type { CausaAusencia } from '../shared/types.js';
+import type { CausaAusencia, AnimalView, BlueprintView, ChronicleEvent, PersonDetail, PersonView, StructureView, Tile, WorldView } from '../shared/types.js';
 import type { Nivel } from '../shared/cinta.js';
 import type { TecnicaVisible } from '../shared/tecnica-visible.js';
-import type { AnimalView, BlueprintView, ChronicleEvent, PersonDetail, PersonView, StructureView, Tile, WorldView } from '../shared/types.js';
 import type { CrianzaVisible, CuerpoVisible, LoteVisible, SustanciasVisibles } from '../shared/vistas-v23.js';
 import { ClaseSustancia, TIPOS, type Propiedades, type SustanciaVista } from '../shared/materia.js';
 import { ELEMENTOS } from '../shared/naturaleza.js';

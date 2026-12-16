@@ -344,3 +344,242 @@ test("cobertura-cabeceras cuenta la cabecera inicial y emite un info", () => {
     assert.equal(informe.resumen.errores, 0);
   });
 });
+
+test("lint-permitir sin-console-en-mundo exige motivo y vale en comentario de línea o de bloque", () => {
+  conDirectorio((dir) => {
+    const modulo = (titulo: string, cuerpo: string[]): string =>
+      ["/**", ` * ${titulo}`, " */", ...cuerpo, ""].join("\n");
+    escribir(dir, {
+      "src/world/con-motivo.ts": modulo("La directiva con motivo apaga el hallazgo.", [
+        "export function mismaLinea(): void {",
+        "  console.log(\"a\"); // lint-permitir sin-console-en-mundo: diagnostico de hardware",
+        "}",
+        "export function lineaAnterior(): void {",
+        "  // lint-permitir sin-console-en-mundo: respaldo que debe quedar",
+        "  console.log(\"b\");",
+        "}",
+        "export function bloqueMisma(): void {",
+        "  console.log(\"c\"); /* lint-permitir sin-console-en-mundo: sonda de disco */",
+        "}",
+        "export function bloqueAnterior(): void {",
+        "  /* lint-permitir sin-console-en-mundo: lectura de sensor */",
+        "  console.log(\"d\");",
+        "}",
+      ]),
+      "src/world/sin-motivo.ts": modulo("Sin motivo el hallazgo sigue.", [
+        "export function vacio(): void {",
+        "  // lint-permitir sin-console-en-mundo:",
+        "  console.log(\"e\");",
+        "}",
+        "export function espacios(): void {",
+        "  // lint-permitir sin-console-en-mundo:   ",
+        "  console.log(\"f\");",
+        "}",
+        "export function sinDosPuntos(): void {",
+        "  // lint-permitir sin-console-en-mundo",
+        "  console.log(\"g\");",
+        "}",
+      ]),
+    });
+    for (const estricto of [false, true]) {
+      const informe = exigirContrato(lint(dir, estricto), estricto, 2);
+      assert.equal(informe.ok, false);
+      assert.equal(
+        informe.hallazgos.filter((h) => h.regla === "sin-console-en-mundo" && h.archivo.endsWith("con-motivo.ts")).length,
+        0,
+      );
+      const sinMotivo = informe.hallazgos.filter(
+        (h) => h.regla === "sin-console-en-mundo" && h.archivo.endsWith("sin-motivo.ts"),
+      );
+      assert.equal(sinMotivo.length, 3);
+      assert.ok(sinMotivo.every((h) => h.severidad === "error"));
+    }
+  });
+});
+
+test("sin-var solo marca la declaración, no la cita, el acceso ni la clave", () => {
+  conDirectorio((dir) => {
+    escribir(dir, {
+      "declara.ts": [
+        "/**",
+        " * Declaración con var.",
+        " */",
+        "export function conVar(): number {",
+        "  var x = 1;",
+        "  return x;",
+        "}",
+        "",
+      ].join("\n"),
+      "otras.ts": [
+        "/**",
+        " * Formas que no son una declaración var.",
+        " */",
+        "export function otras(): number {",
+        "  let a = 1;",
+        "  const b = 2;",
+        "  const citado = \"var x = 1\";",
+        "  const obj = { var: 1 };",
+        "  return a + b + citado.length + obj.var;",
+        "}",
+        "",
+      ].join("\n"),
+    });
+    const informe = exigirContrato(lint(dir, false), false, 2);
+    assert.equal(informe.ok, false);
+    exigirUno(informe, "sin-var", "error", "declara.ts");
+    assert.equal(informe.hallazgos.filter((h) => h.regla === "sin-var" && h.archivo.endsWith("otras.ts")).length, 0);
+    assert.equal(informe.hallazgos.filter((h) => h.regla === "ts-estricto").length, 0);
+  });
+});
+
+test("sin-eval-o-new-function distingue la llamada del nombre citado o accedido", () => {
+  conDirectorio((dir) => {
+    escribir(dir, {
+      "peligro.ts": [
+        "/**",
+        " * eval y new Function.",
+        " */",
+        "export function peligros(): unknown {",
+        "  const porEval = eval(\"1\");",
+        "  const porNew = new Function(\"return 1\");",
+        "  return [porEval, porNew];",
+        "}",
+        "",
+      ].join("\n"),
+      "seguro.ts": [
+        "/**",
+        " * Nombre, acceso, cita y Function sin new.",
+        " */",
+        "export function eval(): void {}",
+        "export function seguro(): unknown {",
+        "  const obj = { eval: (codigo: string): number => codigo.length };",
+        "  const citado = \"eval('1')\";",
+        "  const sinNew = Function;",
+        "  return [obj.eval(\"1\"), citado, sinNew];",
+        "}",
+        "",
+      ].join("\n"),
+    });
+    const normal = exigirContrato(lint(dir, false), false, 2);
+    const avisos = normal.hallazgos.filter((h) => h.regla === "sin-eval-o-new-function" && h.archivo.endsWith("peligro.ts"));
+    assert.equal(avisos.length, 2);
+    assert.ok(avisos.every((h) => h.severidad === "aviso"));
+    assert.equal(normal.hallazgos.filter((h) => h.regla === "sin-eval-o-new-function" && h.archivo.endsWith("seguro.ts")).length, 0);
+    assert.equal(normal.hallazgos.filter((h) => h.regla === "ts-estricto").length, 0);
+    assert.equal(normal.ok, true);
+
+    const duro = exigirContrato(lint(dir, true), true, 2);
+    const errores = duro.hallazgos.filter((h) => h.regla === "sin-eval-o-new-function" && h.archivo.endsWith("peligro.ts"));
+    assert.equal(errores.length, 2);
+    assert.ok(errores.every((h) => h.severidad === "error"));
+    assert.equal(duro.hallazgos.filter((h) => h.regla === "sin-eval-o-new-function" && h.archivo.endsWith("seguro.ts")).length, 0);
+    assert.equal(duro.ok, false);
+  });
+});
+
+test("sin-bom-utf8 marca solo el archivo que empieza por BOM", () => {
+  conDirectorio((dir) => {
+    escribir(dir, {
+      "con-bom.ts": "\uFEFF/**\n * Archivo con BOM.\n */\nexport const valor = 1;\n",
+      "sin-bom.ts": "/**\n * Archivo UTF-8 sin BOM.\n */\nexport const valor = 2;\n",
+    });
+    const informe = exigirContrato(lint(dir, false), false, 2);
+    assert.equal(informe.ok, false);
+    const hallazgo = exigirUno(informe, "sin-bom-utf8", "error", "con-bom.ts");
+    assert.equal(hallazgo.linea, 1);
+    assert.equal(hallazgo.columna, 1);
+    assert.equal(informe.hallazgos.filter((h) => h.regla === "sin-bom-utf8" && h.archivo.endsWith("sin-bom.ts")).length, 0);
+    assert.equal(informe.hallazgos.filter((h) => h.regla === "ts-estricto").length, 0);
+  });
+});
+
+test("sin-import-duplicado solo repite el mismo modo del mismo módulo", () => {
+  conDirectorio((dir) => {
+    escribir(dir, {
+      "valor.ts": [
+        "/**",
+        " * Dos imports de valor del mismo módulo.",
+        " */",
+        "import { a } from \"./mod.js\";",
+        "import { b } from \"./mod.js\";",
+        "export const suma = Number(a) + Number(b);",
+        "",
+      ].join("\n"),
+      "tipo.ts": [
+        "/**",
+        " * Dos imports de tipo del mismo módulo.",
+        " */",
+        "import type { A } from \"./tipos.js\";",
+        "import type { B } from \"./tipos.js\";",
+        "export function ambos(x: A, y: B): void {",
+        "  void x;",
+        "  void y;",
+        "}",
+        "",
+      ].join("\n"),
+      "mixto.ts": [
+        "/**",
+        " * Tipo y valor, import dinámico, import.meta y default llamado type.",
+        " */",
+        "import type { A } from \"./mix.js\";",
+        "import { valor } from \"./mix.js\";",
+        "import type from \"./x.js\";",
+        "export const meta = import.meta.url;",
+        "export async function cargar(): Promise<unknown> {",
+        "  return import(\"./x.js\");",
+        "}",
+        "export function usar(dato: A): unknown {",
+        "  return [valor, dato, type, meta];",
+        "}",
+        "",
+      ].join("\n"),
+    });
+    const normal = exigirContrato(lint(dir, false), false, 3);
+    exigirUno(normal, "sin-import-duplicado", "aviso", "valor.ts");
+    exigirUno(normal, "sin-import-duplicado", "aviso", "tipo.ts");
+    assert.equal(normal.hallazgos.filter((h) => h.regla === "sin-import-duplicado" && h.archivo.endsWith("mixto.ts")).length, 0);
+    assert.equal(normal.hallazgos.filter((h) => h.regla === "ts-estricto").length, 0);
+
+    const duro = exigirContrato(lint(dir, true), true, 3);
+    exigirUno(duro, "sin-import-duplicado", "error", "valor.ts");
+    exigirUno(duro, "sin-import-duplicado", "error", "tipo.ts");
+    assert.equal(duro.hallazgos.filter((h) => h.regla === "sin-import-duplicado" && h.archivo.endsWith("mixto.ts")).length, 0);
+    assert.equal(duro.ok, false);
+  });
+});
+
+test("sin-doble-igual permite ===, !==, null y el texto de una plantilla", () => {
+  conDirectorio((dir) => {
+    escribir(dir, {
+      "laxo.ts": [
+        "/**",
+        " * Igualdad y desigualdad laxas.",
+        " */",
+        "export function igual(a: number, b: number): boolean {",
+        "  return a == b;",
+        "}",
+        "export function distinto(a: number, b: number): boolean {",
+        "  return a != b;",
+        "}",
+        "",
+      ].join("\n"),
+      "fino.ts": [
+        "/**",
+        " * Comparaciones que la regla deja pasar.",
+        " */",
+        "export function finas(a: number | null, b: number | null): boolean {",
+        "  const texto = `texto != ${a}`;",
+        "  return a === b && a !== b && a == null && a != null && null == a && null != a && texto.length >= 0;",
+        "}",
+        "",
+      ].join("\n"),
+    });
+    const informe = exigirContrato(lint(dir, false), false, 2);
+    assert.equal(informe.ok, false);
+    const laxos = informe.hallazgos.filter((h) => h.regla === "sin-doble-igual" && h.archivo.endsWith("laxo.ts"));
+    assert.equal(laxos.length, 2);
+    assert.ok(laxos.every((h) => h.severidad === "error"));
+    assert.equal(informe.hallazgos.filter((h) => h.regla === "sin-doble-igual" && h.archivo.endsWith("fino.ts")).length, 0);
+    assert.equal(informe.hallazgos.filter((h) => h.regla === "ts-estricto").length, 0);
+  });
+});

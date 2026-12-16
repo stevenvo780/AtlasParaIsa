@@ -529,6 +529,59 @@ describe('ciclos de importación', () => {
     });
   });
 
+  it('typeof import() entre paréntesis o corchetes de tipo no rompe --estricto', () => {
+    conFixture({
+      'src/world/a.ts': [
+        "import { b } from './b.js';",
+        'export const a = b;',
+        'export interface Tipo { n: number }',
+        '',
+      ].join('\n'),
+      'src/world/b.ts': [
+        'export const b = 1;',
+        "type T = (typeof import('./a.js'));",
+        "type G = Foo<(typeof import('./a.js'))>;",
+        "type H = Map<string, (typeof import('./a.js'))>;",
+        "type U = (A | typeof import('./a.js'));",
+        "type L = [(typeof import('./a.js'))];",
+        "const x: (typeof import('./a.js')) = undefined;",
+        'void x;',
+        '',
+      ].join('\n'),
+    }, (dir) => {
+      const informe = auditarCalidad(dir);
+      assert.equal(informe.ciclos.valor.length, 0);
+      assert.ok(informe.ciclos.tipo.length > 0);
+      assert.equal(informe.exportsMuertos.items.length, 0);
+      const estricto = correr(['--raiz', dir, '--estricto']);
+      assert.equal(estricto.codigo, 0);
+      assert.equal(auditarCalidad(dir, { estricto: true }).ok, true);
+    });
+  });
+
+  it('typeof import() entre paréntesis o corchetes de valor cierra ciclo y --estricto sale 1', () => {
+    const esperarValor = (b: string): void => {
+      conFixture({
+        'src/world/a.ts': [
+          "import { k } from './b.js';",
+          'export const a = k;',
+          '',
+        ].join('\n'),
+        'src/world/b.ts': b,
+      }, (dir) => {
+        const informe = auditarCalidad(dir);
+        assert.ok(informe.ciclos.valor.length > 0);
+        assert.equal(informe.exportsMuertos.items.length, 0);
+        const estricto = correr(['--raiz', dir, '--estricto']);
+        assert.equal(estricto.codigo, 1);
+        assert.equal(auditarCalidad(dir, { estricto: true }).ok, false);
+      });
+    };
+    esperarValor("export const k = (typeof import('./a.js'));\n");
+    esperarValor("export const k = [(typeof import('./a.js'))];\n");
+    esperarValor("export const k = (0 | typeof import('./a.js'));\n");
+  });
+
   it('import().then() es arista de valor', () => {
     conFixture({
       'src/world/a.ts': "import { b } from './b.js';\nexport const a = b;\n",
@@ -618,6 +671,52 @@ describe('exportaciones muertas', () => {
       const informe = auditarCalidad(dir);
       const deA = informe.exportsMuertos.items.filter((e) => e.archivo === 'src/world/a.ts').map((e) => e.nombre);
       assert.deepEqual(deA, ['Foo', 'Bar', 'Abstracta', 'Constante']);
+      assert.equal(informe.exportsMuertos.items.some((e) => e.nombre === 'Sigue'), false);
+    });
+  });
+
+  it('class y enum tras un salto de línea sombrean el import; una expresión class no', () => {
+    conFixture({
+      'src/world/a.ts': [
+        'export class Foo {}',
+        'export enum Bar { A = 1 }',
+        'export class Sigue {}',
+        'export abstract class Abstracta {}',
+        'export const enum Constante { C = 1 }',
+        'export class Declarada {}',
+        '',
+      ].join('\n'),
+      'src/world/b.ts': [
+        "import { Foo, Bar, Sigue, Abstracta, Constante, Declarada } from './a.js';",
+        'void 0',
+        'class Foo {}',
+        'const uno = new Foo();',
+        'void 0',
+        'enum Bar { A = 1 }',
+        'const dos = Bar.A;',
+        'void 0',
+        'abstract class Abstracta {}',
+        'const tres = new Abstracta();',
+        'void 0',
+        'const enum Constante { C = 1 }',
+        'const cuatro = Constante.C;',
+        'void 0',
+        'declare class Declarada {}',
+        'void Declarada;',
+        'const x =',
+        'class Sigue {}',
+        'void x;',
+        'void new Sigue();',
+        'void uno;',
+        'void dos;',
+        'void tres;',
+        'void cuatro;',
+        '',
+      ].join('\n'),
+    }, (dir) => {
+      const informe = auditarCalidad(dir);
+      const deA = informe.exportsMuertos.items.filter((e) => e.archivo === 'src/world/a.ts').map((e) => e.nombre);
+      assert.deepEqual(deA, ['Foo', 'Bar', 'Abstracta', 'Constante', 'Declarada']);
       assert.equal(informe.exportsMuertos.items.some((e) => e.nombre === 'Sigue'), false);
     });
   });

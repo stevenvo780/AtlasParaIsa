@@ -1775,21 +1775,50 @@ function operadorDeTipo(kind: SyntaxKind | undefined): boolean {
 }
 
 /**
+ * `(` y `[` pegados delante de `typeof` (`type T = (typeof import(…))`,
+ * `Foo<(typeof import(…))>`, `type L = [(typeof import(…))]`).
+ * `idx` queda en el operador o la declaración que envuelve; `pa` y `co`
+ * cuentan los grupos que hay que cerrar antes del `>` de un genérico.
+ */
+function gruposAntesDeTypeof(toks: readonly Tok[], desde: number): { idx: number; pa: number; co: number } {
+  let idx = desde;
+  let pa = 0;
+  let co = 0;
+  while (idx >= 0) {
+    const k = toks[idx]?.kind;
+    if (k === SyntaxKind.OpenParenToken) {
+      pa += 1;
+      idx -= 1;
+      continue;
+    }
+    if (k === SyntaxKind.OpenBracketToken) {
+      co += 1;
+      idx -= 1;
+      continue;
+    }
+    break;
+  }
+  return { idx, pa, co };
+}
+
+/**
  * `typeof import('…')` solo es tipo si el `typeof` está en posición de tipo
- * (`type T =`, anotación, genérico, `as`, `keyof`, unión). En valor
- * (`const k = typeof import(…)`, `{ k: typeof import(…) }`, `.then`) el
- * `import()` se ejecuta. `i` sigue siendo el `import`: `i + 4` es el token
- * que sigue a `import('…')`, también cuando `typeof` ocupa `i - 1`.
+ * (`type T =`, anotación, genérico, `as`, `keyof`, unión, `?` tras `extends`).
+ * Los `(` y `[` de apertura pegados al `typeof` no cambian esa posición.
+ * En valor (`const k = (typeof import(…))`, `const arr = [(typeof import(…))]`,
+ * `{ k: typeof import(…) }`, `.then`) el `import()` se ejecuta.
+ * `i` sigue siendo el `import`: `i + 4` es el token que sigue a `import('…')`.
  */
 function typeofImportEnTipo(toks: readonly Tok[], i: number): boolean {
-  const ante = toks[i - 2]?.kind;
+  const salto = gruposAntesDeTypeof(toks, i - 2);
+  const ante = toks[salto.idx]?.kind;
   if (operadorDeTipo(ante)) return true;
   if (accesoEsLlamada(toks, i + 3)) return false;
-  if (ante === SyntaxKind.EqualsToken && igualDeAliasDeTipo(toks, i - 2)) return true;
-  if (ante === SyntaxKind.ColonToken && colonEsAnotacion(toks, i - 2)) return true;
-  if ((ante === SyntaxKind.LessThanToken || ante === SyntaxKind.CommaToken) && importEnGenerico(toks, i)) return true;
-  if ((ante === SyntaxKind.BarToken || ante === SyntaxKind.AmpersandToken) && unionEnTipo(toks, i - 2)) return true;
-  if (ante === SyntaxKind.QuestionToken) return extendsAntesDePregunta(toks, i - 2);
+  if (ante === SyntaxKind.EqualsToken && igualDeAliasDeTipo(toks, salto.idx)) return true;
+  if (ante === SyntaxKind.ColonToken && colonEsAnotacion(toks, salto.idx)) return true;
+  if ((ante === SyntaxKind.LessThanToken || ante === SyntaxKind.CommaToken) && importEnGenerico(toks, i, salto)) return true;
+  if ((ante === SyntaxKind.BarToken || ante === SyntaxKind.AmpersandToken) && unionEnTipo(toks, salto.idx)) return true;
+  if (ante === SyntaxKind.QuestionToken) return extendsAntesDePregunta(toks, salto.idx);
   return false;
 }
 
@@ -1814,10 +1843,19 @@ function importEnTipo(toks: readonly Tok[], i: number): boolean {
   return false;
 }
 
-/** El `import()` cae dentro de `Nombre<…>` y el `>` cierra ese genérico. */
-function importEnGenerico(toks: readonly Tok[], i: number): boolean {
-  if (!menorDeNombreHaciaAtras(toks, i - 1)) return false;
-  return cierraGenerico(toks, i + 4);
+/**
+ * El `import()` cae dentro de `Nombre<…>` y el `>` cierra ese genérico.
+ * `salto` trae los `(` / `[` que `typeofImportEnTipo` ya cruzó: su cierre
+ * (`Foo<(typeof import(…))>`) no puede abortar la búsqueda del `>`.
+ */
+function importEnGenerico(
+  toks: readonly Tok[],
+  i: number,
+  salto?: { idx: number; pa: number; co: number },
+): boolean {
+  const desde = salto === undefined ? i - 1 : salto.idx;
+  if (!menorDeNombreHaciaAtras(toks, desde)) return false;
+  return cierraGenerico(toks, i + 4, salto?.pa ?? 0, salto?.co ?? 0);
 }
 
 function menorDeNombreHaciaAtras(toks: readonly Tok[], desde: number): boolean {
@@ -1859,7 +1897,7 @@ function menorDeNombreHaciaAtras(toks: readonly Tok[], desde: number): boolean {
   return false;
 }
 
-function cierraGenerico(toks: readonly Tok[], desde: number): boolean {
+function cierraGenerico(toks: readonly Tok[], desde: number, saltarPa = 0, saltarCo = 0): boolean {
   let an = 0;
   let pa = 0;
   let ll = 0;
@@ -1868,10 +1906,22 @@ function cierraGenerico(toks: readonly Tok[], desde: number): boolean {
   for (let j = desde; j < limite; j += 1) {
     const k = toks[j]?.kind;
     if (pa === 0 && ll === 0 && co === 0 && an === 0) {
+      if (k === SyntaxKind.CloseParenToken && saltarPa > 0) {
+        saltarPa -= 1;
+        continue;
+      }
+      if (k === SyntaxKind.CloseBracketToken && saltarCo > 0) {
+        saltarCo -= 1;
+        continue;
+      }
       if (
-        k === SyntaxKind.GreaterThanToken
-        || k === SyntaxKind.GreaterThanGreaterThanToken
-        || k === SyntaxKind.GreaterThanGreaterThanGreaterThanToken
+        saltarPa === 0
+        && saltarCo === 0
+        && (
+          k === SyntaxKind.GreaterThanToken
+          || k === SyntaxKind.GreaterThanGreaterThanToken
+          || k === SyntaxKind.GreaterThanGreaterThanGreaterThanToken
+        )
       ) return true;
       if (
         k === SyntaxKind.SemicolonToken
@@ -1905,7 +1955,11 @@ function cierraGenerico(toks: readonly Tok[], desde: number): boolean {
   return false;
 }
 
-/** `Foo | import(…)` dentro de un tipo. `a | import(…)` como bitwise sigue siendo valor. */
+/**
+ * `Foo | import(…)` dentro de un tipo. `a | import(…)` como bitwise sigue siendo valor.
+ * Un `(` o `[` envolvente (`type U = (A | typeof import(…))`) no corta la búsqueda:
+ * se mira lo que hay fuera. `const k = (a | typeof import(…))` sigue en valor.
+ */
 function unionEnTipo(toks: readonly Tok[], op: number): boolean {
   let pa = 0;
   let ll = 0;
@@ -1934,7 +1988,7 @@ function unionEnTipo(toks: readonly Tok[], op: number): boolean {
     if (k === SyntaxKind.CloseParenToken) pa += 1;
     else if (k === SyntaxKind.OpenParenToken) {
       pa -= 1;
-      if (pa < 0) return false;
+      if (pa < 0) pa = 0;
     } else if (k === SyntaxKind.CloseBraceToken) ll += 1;
     else if (k === SyntaxKind.OpenBraceToken) {
       ll -= 1;
@@ -1942,7 +1996,7 @@ function unionEnTipo(toks: readonly Tok[], op: number): boolean {
     } else if (k === SyntaxKind.CloseBracketToken) co += 1;
     else if (k === SyntaxKind.OpenBracketToken) {
       co -= 1;
-      if (co < 0) return false;
+      if (co < 0) co = 0;
     } else if (k === SyntaxKind.GreaterThanToken) an += 1;
     else if (k === SyntaxKind.GreaterThanGreaterThanToken) an += 2;
     else if (k === SyntaxKind.GreaterThanGreaterThanGreaterThanToken) an += 3;
@@ -2529,17 +2583,104 @@ function esModificadorDeClaseOEnum(kind: SyntaxKind | undefined): boolean {
 }
 
 /**
+ * El token anterior obliga a que `class` / `enum` sigan siendo expresión
+ * (`const x =\nclass`, `return class`, `foo(\nclass`). No inserta ASI.
+ */
+const FUERZA_EXPRESION = new Set<SyntaxKind>([
+  SyntaxKind.EqualsToken,
+  SyntaxKind.OpenParenToken,
+  SyntaxKind.OpenBracketToken,
+  SyntaxKind.CommaToken,
+  SyntaxKind.ColonToken,
+  SyntaxKind.QuestionToken,
+  SyntaxKind.EqualsGreaterThanToken,
+  SyntaxKind.ReturnKeyword,
+  SyntaxKind.ThrowKeyword,
+  SyntaxKind.YieldKeyword,
+  SyntaxKind.AwaitKeyword,
+  SyntaxKind.PlusToken,
+  SyntaxKind.MinusToken,
+  SyntaxKind.AsteriskToken,
+  SyntaxKind.SlashToken,
+  SyntaxKind.PercentToken,
+  SyntaxKind.AsteriskAsteriskToken,
+  SyntaxKind.AmpersandAmpersandToken,
+  SyntaxKind.BarBarToken,
+  SyntaxKind.QuestionQuestionToken,
+  SyntaxKind.AmpersandToken,
+  SyntaxKind.BarToken,
+  SyntaxKind.CaretToken,
+  SyntaxKind.LessThanLessThanToken,
+  SyntaxKind.GreaterThanGreaterThanToken,
+  SyntaxKind.GreaterThanGreaterThanGreaterThanToken,
+  SyntaxKind.EqualsEqualsToken,
+  SyntaxKind.ExclamationEqualsToken,
+  SyntaxKind.EqualsEqualsEqualsToken,
+  SyntaxKind.ExclamationEqualsEqualsToken,
+  SyntaxKind.LessThanToken,
+  SyntaxKind.LessThanEqualsToken,
+  SyntaxKind.GreaterThanToken,
+  SyntaxKind.GreaterThanEqualsToken,
+  SyntaxKind.PlusEqualsToken,
+  SyntaxKind.MinusEqualsToken,
+  SyntaxKind.AsteriskEqualsToken,
+  SyntaxKind.SlashEqualsToken,
+  SyntaxKind.PercentEqualsToken,
+  SyntaxKind.AsteriskAsteriskEqualsToken,
+  SyntaxKind.AmpersandEqualsToken,
+  SyntaxKind.BarEqualsToken,
+  SyntaxKind.CaretEqualsToken,
+  SyntaxKind.LessThanLessThanEqualsToken,
+  SyntaxKind.GreaterThanGreaterThanEqualsToken,
+  SyntaxKind.GreaterThanGreaterThanGreaterThanEqualsToken,
+  SyntaxKind.AmpersandAmpersandEqualsToken,
+  SyntaxKind.BarBarEqualsToken,
+  SyntaxKind.QuestionQuestionEqualsToken,
+  SyntaxKind.InKeyword,
+  SyntaxKind.InstanceOfKeyword,
+  SyntaxKind.TypeOfKeyword,
+  SyntaxKind.VoidKeyword,
+  SyntaxKind.DeleteKeyword,
+  SyntaxKind.NewKeyword,
+  SyntaxKind.ExtendsKeyword,
+  SyntaxKind.ImplementsKeyword,
+  SyntaxKind.AsKeyword,
+  SyntaxKind.SatisfiesKeyword,
+  SyntaxKind.ExclamationToken,
+  SyntaxKind.TildeToken,
+  SyntaxKind.DotDotDotToken,
+]);
+
+function esPunto(kind: SyntaxKind | undefined): boolean {
+  return kind === SyntaxKind.DotToken || kind === SyntaxKind.QuestionDotToken;
+}
+
+/**
+ * ASI: `void 0\nclass Foo` (también `abstract class`, `const enum`, `export`,
+ * `declare`) empieza declaración si el token previo cambió de línea y no
+ * arrastra una expresión. `const x =\nclass` sigue siendo expresión.
+ */
+function nuevaLineaPermiteClaseOEnum(toks: readonly Tok[], i: number, p: number): boolean {
+  const anterior = toks[p];
+  const inicio = toks[p + 1];
+  if (!anterior || !inicio) return false;
+  if (anterior.linea >= inicio.linea) return false;
+  if (esPunto(toks[i - 1]?.kind) || esPunto(anterior.kind)) return false;
+  return !FUERZA_EXPRESION.has(anterior.kind);
+}
+
+/**
  * Nombre de un `class` / `enum` de declaración (`abstract class`, `const enum`).
  * Un acceso `.class` / `.enum` o una expresión `= class` no sombrean el bloque.
+ * Un salto de línea hace de borde (ASI) cuando el token previo no exige expresión.
  */
 function indiceNombreClaseOEnum(toks: readonly Tok[], i: number): number | undefined {
   const k = toks[i]?.kind;
   if (k !== SyntaxKind.ClassKeyword && k !== SyntaxKind.EnumKeyword) return undefined;
-  const previo = toks[i - 1]?.kind;
-  if (previo === SyntaxKind.DotToken || previo === SyntaxKind.QuestionDotToken) return undefined;
+  if (esPunto(toks[i - 1]?.kind)) return undefined;
   let p = i - 1;
   while (esModificadorDeClaseOEnum(toks[p]?.kind)) p -= 1;
-  if (!esBordeDeSentencia(toks[p])) return undefined;
+  if (!esBordeDeSentencia(toks[p]) && !nuevaLineaPermiteClaseOEnum(toks, i, p)) return undefined;
   const nom = i + 1;
   if (!toks[nom] || !esNombre(toks[nom].kind)) return undefined;
   return nom;

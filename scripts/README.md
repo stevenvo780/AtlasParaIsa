@@ -1,6 +1,6 @@
 # Scripts
 
-Catálogo de la raíz de `scripts/`, de [`lib/`](lib/), de [`analysis/`](analysis/), de [`gpu/`](gpu/), de [`ops/`](ops/) y de `lab/`. `perf/`, `ws-wan/` y `systemd/` siguen pendientes en el siguiente lote. La guía extensa de la réplica está en [lab/README.md](lab/README.md). El estado que está publicado (commit servido, mundo, cinta, respaldos y vuelta atrás) vive solo en [docs/ESTADO.md](../docs/ESTADO.md): no se copia aquí y no se deduce del HEAD de `main`.
+Catálogo de la raíz de `scripts/`, de [`lib/`](lib/), de [`analysis/`](analysis/), de [`gpu/`](gpu/), de [`ops/`](ops/), de `lab/`, de [`perf/`](perf/) y de [`ws-wan/`](ws-wan/). `systemd/` queda para el lote final. La guía extensa de la réplica está en [lab/README.md](lab/README.md). El estado que está publicado (commit servido, mundo, cinta, respaldos y vuelta atrás) vive solo en [docs/ESTADO.md](../docs/ESTADO.md): no se copia aquí y no se deduce del HEAD de `main`.
 
 Las reglas de trabajo están en [AGENTS.md](../AGENTS.md). La aceptación de un cambio, incluida la Puerta V30, está en [docs/VALIDACION.md](../docs/VALIDACION.md). La [constitución](../.specify/memory/constitution.md) manda sobre planes y tareas.
 
@@ -922,3 +922,363 @@ npx tsx scripts/lab/v19-panel.mts --arm CTRL|V19 --seed N --days D --out f.json 
 ```
 
 `--arm`, `--seed`, `--days` y `--out` son obligatorios. Los días van de 1 a 365. Los hilos, de 1 a 512 (por defecto 1). Sin `--open-world` el brazo V19 aplica los campos de conducta, social, construcción, fauna y estación; CTRL usa los defaults. Con `--open-world` parte de los límites del anfitrión y CTRL apaga esos campos. Guarda una vez por día. Escribe el JSON en `--out` y lo imprime. El digesto del resultado es un prefijo de 16 hex. No toca el mundo público.
+
+## `perf/`
+
+Bancos de CPU, cinta y motor. La medida corre sobre una copia, un temporal bajo `TMPDIR` (fuera de `/tmp`) o un mundo sintético en memoria. El mundo público y `data/` quedan fuera de estas fichas.
+
+### [perf/alterna.ts](perf/alterna.ts)
+
+Base contra rama en el mismo proceso, por bloques alternados. Importa el árbol `--base` (un `git archive` del commit base, con `node_modules` enlazado y `src/world/index.ts`) y el árbol de esta corrida. Cada uno carga su copia de `--db` y avanza con el régimen de [lab/replica.ts](lab/replica.ts): `stepWorld` y `store.save` cada `persistencia.cadaTicks`. La CPU propia de cada bloque se atribuye a su árbol. Al final exige el mismo `digestoCanonico`.
+
+```sh
+TMPDIR=/datos/tmp-atlas-lab npx tsx scripts/perf/alterna.ts --base <árbol base> --db <world.sqlite> [--pasos 600] [--bloque 10] [--rama-primero] [--salida j.json]
+```
+
+`--base` y `--db` son obligatorios. `TMPDIR` tiene que existir y quedar fuera de `/tmp`. El original solo se lee: la copia (y `-wal`/`-shm`, si están) vive en un temporal que se borra al salir. Imprime el JSON. Con `--salida` lo escribe también. Código 1 si los digestos finales difieren. `--rama-primero` invierte el orden de carga.
+
+### [perf/banco-arena-fauna.mts](perf/banco-arena-fauna.mts)
+
+Paso en un hilo, sin motor de dueños, para el camino caliente de materia y fauna. Crea el mundo como [lab/encender.mts](lab/encender.mts) (mismos params, archivo de chunks y drenaje de diarios), avanza `--calentar` ticks sin medir y mide los `--medir` siguientes: CPU (user+system) y pared, con mediana y p90. Con `--perfil` graba un perfil V8 solo de la ventana medida. Al final imprime el digesto completo.
+
+```sh
+node --import tsx scripts/perf/banco-arena-fauna.mts --semilla 51926 --calentar 24000 --medir 2400 [--hasta intentos] [--n N] [--perfil salida.cpuprofile] [--salida resultado.json]
+```
+
+Por defecto: semilla 51926, calentar 0, medir 600, `--hasta intentos`. `--n` siembra con [lab/poblacion.mts](lab/poblacion.mts) en la zona `0,0,48,32`. El mundo nace en memoria. `--perfil` y `--salida` escriben esos ficheros. El perfil se lee con [perf/cpuprof.ts](perf/cpuprof.ts) `resumen`. No usa `CARTA_DATA_DIR`.
+
+### [perf/banco-cinta-v36.mts](perf/banco-cinta-v36.mts)
+
+Banco del hilo escritor de cinta a la escala del día 89 (922 chunks, 2190 mortales, 7310 animales, 1455 obras). Alimenta `EscritorCinta.registrar` con cortes de la forma de `vista.ts` y cierra L0 por inactividad como el hilo. Mide pared y CPU de `registrar`, heap, RSS, bytes CNT2 por nivel y una huella SHA-256 de los segmentos `.cnt`.
+
+```sh
+npx tsx scripts/perf/banco-cinta-v36.mts [--chunks 922] [--personas 2190] [--animales 7310] [--obras 1455] [--fotogramas 240] [--cambio 0.5] [--calentar 20] [--dir /tmp] [--salida informe.json] [--conservar]
+```
+
+El JSON va a stdout. Con `--salida`, también a ese fichero. La cinta nace en un temporal `banco-cinta-v36-*` bajo `--dir` (por defecto `/tmp`) y se borra al salir, salvo `--conservar`. Los cortes son sintéticos. El desglose por función se saca con `node --cpu-prof --import tsx` y [perf/cpuprof.ts](perf/cpuprof.ts) `resumen <perfil> --raiz registrar`. No abre el mundo público.
+
+### [perf/banco-motor-servicio.mjs](perf/banco-motor-servicio.mjs)
+
+Banco de torre sobre un release ya compilado y un respaldo sellado de laboratorio. Arranca `dist/server/server/main.js` de ese release en `127.0.0.1`, con el perfil de [systemd/torre/perfil-v24.sh](systemd/torre/perfil-v24.sh) y el de presentación (`v28`, o `v30` si `BANCO_PERFIL_PRESENTACION=v30`). Alterna los brazos `cpu16` y `dual16`. Mide salud, pasos, cinta y GPU de la ventana.
+
+```sh
+node scripts/perf/banco-motor-servicio.mjs RELEASE COPIA.sqlite SHA256 SALIDA [PASOS=200] [BLOQUES=2]
+```
+
+`SALIDA` es un directorio nuevo (modo `0700`). Pasos ≥ 20 y bloques ≥ 1. La copia tiene que estar sellada (sin permiso de escritura y sin `-wal`, `-shm` ni `-journal`) y su SHA-256 tiene que coincidir. Cada bloque copia ese fichero a un `CARTA_DATA_DIR` bajo `SALIDA`, con contraseña aleatoria, y borra el directorio de la corrida al cerrar el hijo. Escribe `<bloque>-<perfil>.json`, el log (modo `0600`) y `resumen.json`. `BANCO_CPU_SOLO=1` mide solo el brazo CPU hasta un guardado durable. `BANCO_CPU_PROF=1` guarda perfiles V8 en `SALIDA`. `BANCO_COMMIT` nombra un release exportado desde Git. El hijo va con `taskset` en las CPU 8–15 y 24–31, `ionice -c3` y `nice -n 16`. La copia original no se escribe.
+
+### [perf/banco-motor-v23.mts](perf/banco-motor-v23.mts)
+
+Banco del motor V23 con F2 repartida, por la entrada `stepWorld`, o modo de dueños con `crearMotor`. Cada combinación corre en un proceso hijo. Intercala las combinaciones y cierra con una tabla de medianas (`TABLA` o `TABLA_DUENOS`).
+
+```sh
+node --import tsx scripts/perf/banco-motor-v23.mts [--personas 40,400,4000] [--hilos 1,8,28] [--gpu no,si] [--adaptativo no,si] [--binarios <ruta>,<ruta>] [--repeticiones 1] [--pasos 120] [--calentar 30] [--semilla 51926] [--salida <json>]
+node --import tsx scripts/perf/banco-motor-v23.mts --modo duenos --personas 400,4000 --hilos 8,28 --ajena 0,16 [--binario-ajeno <ruta>] [--hasta duenos|rebalanceo]
+```
+
+`--gpu si` exige `COMPUTE_NVRTC`. `--binarios` por defecto es este `node`; un enlace con otro nombre sirve para salir de la regla de ananicy. En modo dueños, `--ajena` lanza esa cuenta de procesos que queman CPU. `--uno` es el hijo interno. El mundo sale de `createWorld` en memoria. Una línea JSON por combinación en stdout, más la tabla. Con `--salida`, el arreglo de resultados. No abre `CARTA_DATA_DIR` ni el mundo público.
+
+### [perf/banco-motor-v24.mts](perf/banco-motor-v24.mts)
+
+Banco corto con el coordinador real. Lee un JSON de escenas y corre cada brazo en un proceso hijo, alternando el orden. El primer brazo es la referencia. `resumen.json` separa arranque, actividad y degradación CUDA. Cada JSONL guarda los tiempos brutos.
+
+```sh
+node --import tsx scripts/perf/banco-motor-v24.mts ESCENAS.json DIRECTORIO_NUEVO
+```
+
+`DIRECTORIO_NUEVO` se crea con modo `0700`. El JSON trae `hilos` o `brazos`, `repeticiones`, `escenas` (`semilla`, `siembra`, `n`, `zona`, `calentar`, `medir`) y, si se compara CUDA, `COMPUTE_NVRTC` en el entorno. Un `fixture` sustituye la siembra: `sqlite` (ruta relativa al JSON) y `sha256` de 64 hex; cada brazo carga una copia desechable (modo `0600`) y conserva los params salvo hilos y GPU. `perfilPaso`, `rebalanceo`, `repartoInicial`, `afinidad`, `rutaGpu`, `duenosPercepcionGpu` y `gruposPercepcionGpu` están en la cabecera del script. `CARTA_INDICE_UID=1`, `CARTA_CORTE_TRANSFERIBLE=1` y `CARTA_MATERIA_FISICA_SEPARADA=1` cambian el camino de varios dueños. Escribe `<id>.rN.<brazo>.jsonl` (modo `0600`, sin pisar) y `resumen.json` (`wx`, `0600`). `--medir` es el hijo interno. El fixture original no se escribe.
+
+### [perf/banco-percepcion-v32-lotes.mts](perf/banco-percepcion-v32-lotes.mts)
+
+Percepción por lotes V32, CPU contra GPU CUDA, en dos escalas sintéticas (1382 fauna / 313 personas y 6000 / 1500). Tras 5 pasos de mundo y 5 iteraciones de calentamiento, mide 30 repeticiones. Guarda mediana, media, KiB de PCIe y MiB de VRAM.
+
+```sh
+npx tsx scripts/perf/banco-percepcion-v32-lotes.mts <salida.json>
+```
+
+El argumento posicional es obligatorio. El mundo es `createWorld(51926)` con los params de [lab/encender.mts](lab/encender.mts) hasta `duenos`. Exige que `PercepcionGpu` abra el dispositivo. Imprime cada fila y escribe el JSON completo en `<salida.json>`. No usa `CARTA_DATA_DIR`.
+
+### [perf/cinta-banco.mts](perf/cinta-banco.mts)
+
+Rendimiento de la cinta en cuatro escenarios: `volumen`, `rafaga`, `entidades` y `vaciados`. Escribe cortes sintéticos de [perf/cinta-sintetica.mts](perf/cinta-sintetica.mts) y resume p50, p95, bytes y cadencia.
+
+```sh
+npx tsx scripts/perf/cinta-banco.mts <volumen|rafaga|entidades|vaciados> <directorio> [--bytes N] [--hz N] [--segundos N] [--muestras N]
+```
+
+`--bytes` no puede pasar de `CINTA.topeBytes` (en `volumen` ese es el defecto; en el resto, 2e9). `--hz` por defecto 300, `--segundos` 60, `--muestras` 30 en `entidades` y 1000 en el resto. El temporal `banco-cinta-*` se crea bajo `<directorio>` si hay espacio libre (más `RESERVA_DISCO`) y se borra al salir. El JSON de cada escenario va a stdout; el arranque, a stderr. No abre una cinta de producción.
+
+### [perf/cinta-durabilidad.mts](perf/cinta-durabilidad.mts)
+
+Durabilidad de la cinta: restauración con [respaldo-cinta.sh](respaldo-cinta.sh) (enlaces duros, 200 fotogramas de L1) y recuperación tras `SIGKILL`. Comprueba cuarentena vacía en «mitad de bloque», «bloque sincronizado» y «catálogo podado».
+
+```sh
+npx tsx scripts/perf/cinta-durabilidad.mts probar <directorio temporal>
+```
+
+`probar` y el directorio son obligatorios. `--hijo` es el proceso interno que muere en el punto de escritura. Imprime un JSON con `restauracion` y `caidas`. La cinta de la prueba sale de [perf/cinta-sintetica.mts](perf/cinta-sintetica.mts) bajo ese directorio y se borra al salir. La verificación llama a `bash scripts/respaldo-cinta.sh --verificar`. No toca la cinta pública.
+
+### [perf/cinta-sintetica.mts](perf/cinta-sintetica.mts)
+
+Utilidades del banco de cinta. No tiene CLI. Lo importan [perf/cinta-banco.mts](perf/cinta-banco.mts) y [perf/cinta-durabilidad.mts](perf/cinta-durabilidad.mts).
+
+Exporta `azarCinta(semilla=7)`, `natural`, `directorioBanco(base, bytes, prefijo)` y `escenaCinta(personas, fauna, lado)`. `directorioBanco` crea el directorio base, exige espacio libre y devuelve un `mkdtemp`. `escenaCinta` arma cortes deterministas de personas, fauna y teselas. No abre un mundo guardado.
+
+### [perf/cinta-verificar.mts](perf/cinta-verificar.mts)
+
+Abre un catálogo de cinta fuera de servicio, en solo lectura, y vuelca su cuarentena en JSON.
+
+```sh
+npx tsx scripts/perf/cinta-verificar.mts --verificar <directorio>
+```
+
+Hacen falta exactamente esos dos argumentos, y el directorio tiene que contener el índice de cinta. Imprime `{ cuarentena }`. Código 2 si la cuarentena no está vacía. Cierra la base al salir. No escribe en la cinta.
+
+### [perf/cpuprof.ts](perf/cpuprof.ts)
+
+Resumen de un perfil V8 (`node --cpu-prof`) por función, en ms de CPU por paso simulado. `resumen` cuenta solo las muestras dentro de `--raiz` (por defecto `stepWorld`; `save` para el guardado) y da CPU inclusiva, propia y las tres llamadoras que más aportan. `comparar` estima el exponente de escala entre dos resúmenes de distinta población.
+
+```sh
+npx tsx scripts/perf/cpuprof.ts resumen <perfil.cpuprofile> --pasos N [--raiz stepWorld] [--poblacion N] [--mapas dir] [--top 60] [--salida json]
+npx tsx scripts/perf/cpuprof.ts comparar <chico.json> <grande.json> [--top 60]
+```
+
+`--pasos` es obligatorio en `resumen` y tiene que ser un entero positivo. `--top` por defecto es 60. Los mapas de fuente salen de la caché de tsx (`--mapas`, o `$TMPDIR/tsx-<uid>/`). La tabla va a stdout. Con `--salida`, el JSON del resumen. `comparar` exige el campo `poblacion` en los dos JSON. No escribe en un mundo.
+
+### [perf/escalado.sh](perf/escalado.sh)
+
+Cómo escala el paso con la población. Para el mundo chico y el grande, a la vez, corre [perf/fases.ts](perf/fases.ts) sin perfilador y otra vez bajo `node --cpu-prof`. Luego resume cada perfil con [perf/cpuprof.ts](perf/cpuprof.ts) y compara los dos.
+
+```sh
+TMPDIR=/datos/tmp-atlas-lab bash scripts/perf/escalado.sh <salida> <chico.sqlite> <grande.sqlite> [pasosFases=600] [pasosPerfil=300]
+```
+
+Los tres primeros argumentos son obligatorios. `TMPDIR` tiene que quedar fuera de `/tmp` (código 2 si no). Si junto a la base hay un `meta.json` con `digesto`, se lo pasa a `fases.ts --digesto`. Escribe, por mundo, `fases.json`, `fases.log`, el perfil, `resumen.json`, `resumen.txt` y `resumen-save.txt`, más `comparacion.txt`. Imprime el resumen de fases y las tres primeras líneas de la comparación. Las bases solo se leen, a través de `fases.ts`.
+
+### [perf/fases.ts](perf/fases.ts)
+
+CPU propia por fase de `stepWorld` sobre un mundo guardado. Copia la base a un temporal bajo `$TMPDIR`, la carga con el `Store` del proyecto y avanza con el régimen de [lab/replica.ts](lab/replica.ts): `stepWorld` y `store.save` cada `persistencia.cadaTicks`. El reloj es `process.cpuUsage`. Cada bloque de 100 pasos incluye una carga fija de referencia; `pasoNormalizado` es la CPU del paso partida por la de esa referencia.
+
+```sh
+TMPDIR=/datos/tmp-atlas-lab npx tsx scripts/perf/fases.ts --db <world.sqlite> [--pasos 600] [--salida <json>] [--digesto <hex>] [--sin-digesto]
+```
+
+`--db` es obligatorio y tiene que existir. `TMPDIR` queda fuera de `/tmp`. Copia también `-wal` y `-shm` si están. El original no se escribe. El temporal se borra al salir. Imprime el JSON (población, CPU por paso, guardado, fases, bloques y digestos). Con `--digesto`, el digesto inicial tiene que coincidir. Con `--salida`, escribe el mismo JSON. Para el perfil por función: `node --cpu-prof --cpu-prof-dir D --import tsx` y luego [perf/cpuprof.ts](perf/cpuprof.ts).
+
+### [perf/generar-escenas.ts](perf/generar-escenas.ts)
+
+Escenas naturales de laboratorio con el mismo bucle que [lab/replica.ts](lab/replica.ts), en modo de leyes y sin instrumentos. Lee solo los params de un SQLite de laboratorio (la semilla tiene que coincidir), crea un mundo nuevo y, al cruzar cada umbral de población en un guardado regular, publica una copia con `VACUUM INTO`.
+
+```sh
+npx tsx scripts/perf/generar-escenas.ts [--seed 8101] --params-db <laboratorio.sqlite> [--umbrales 700,2000] --salida <dir-propio> [--max-dias 60]
+```
+
+`--params-db` y `--salida` son obligatorios. Los umbrales son enteros crecientes. Semilla de 0 a 2³²−1. La fuente y la salida tienen que caer dentro de la raíz de laboratorio (`ATLAS_LAB_ROOT`, o `/datos/tmp-atlas-lab` si existe, o un `atlas-lab` bajo el temporal) y la salida no puede ser el directorio de la fuente. La fuente se abre en solo lectura. Escribe `ejecucion.json`, `manifiesto.json` y, por umbral, `n<N>.sqlite` más `n<N>.json` (modo `0600`, sin pisar). El directorio de salida queda en `0700`. El SQLite de trabajo queda conservado bajo la raíz de laboratorio. Código 1 si no se alcanzan todos los umbrales o el uso es incorrecto. También exporta `generateNaturalScenes`, `parseGenerationArgs`, `readLabParams` y `labRoot`.
+
+### [perf/identidad.ts](perf/identidad.ts)
+
+Control de identidad del sprint noche-perf2. Cada caso corre dos veces, con la misma semilla, un hilo y sin tarjeta, en el régimen de [lab/replica.ts](lab/replica.ts) (`digestosControl`: `Store` temporal guardado antes del primer paso). Compara los dos `digestoCanonico`.
+
+```sh
+TMPDIR=/datos/tmp-atlas-lab npx tsx scripts/perf/identidad.ts <d51926|s7|s42> [--salida j.json]
+```
+
+`d51926` usa params históricos y cortes 1200 y 2400. `s7` y `s42` usan las leyes de la etapa 1 y cortes 1200…4800. `TMPDIR` queda fuera de `/tmp`. Imprime el JSON con `identico`. Con `--salida`, lo escribe. Código 1 si las dos corridas difieren. El mundo de población alta se controla con [perf/fases.ts](perf/fases.ts).
+
+### [perf/instantaneas.ts](perf/instantaneas.ts)
+
+Mundos de prueba para medir cómo escala el paso con la población. Una corrida con el régimen de [lab/replica.ts](lab/replica.ts). Al llegar a cada día pedido deja una copia consistente (`VACUUM INTO`) y su `meta.json`.
+
+```sh
+TMPDIR=/datos/tmp-atlas-lab npx tsx scripts/perf/instantaneas.ts --seed S --dias 6,9,12 --salida DIR [--params P]
+```
+
+`--seed` es un entero y `--salida` es obligatorio. `--dias` admite fracciones si el tick resultante es entero (12.25 = tick 29400). Si se omite `--dias`, el corte es el día 6. Si se omite `--params`, usa las leyes candidatas del paquete de natalidad. `TMPDIR` queda fuera de `/tmp`. El `Store` de la corrida es temporal y se borra. En `DIR/dNN/` escribe `world.sqlite` y `meta.json` (semilla, params, tick, población, digesto). El progreso va a stderr. [perf/fases.ts](perf/fases.ts) puede exigir ese digesto con `--digesto`.
+
+### [perf/paso-servidor.ts](perf/paso-servidor.ts)
+
+Paso del servidor (`createApp`, el mismo `stepOnce` que producción) con reloj real: duración y mundo que deja. `--db` trabaja sobre una copia y aplica `deploymentParams` encima de la instantánea. `--seed` crea un mundo nuevo con la receta de producción. `--gestos K` manda un `plant` HTTP cada K pasos. `--planificado` usa el planificador real (`tickMs` 100). `--cada` toma `digestoCanonico` fuera de la medida; al final también el de `store.load()`.
+
+```sh
+TMPDIR=/datos/tmp-atlas-lab npx tsx scripts/perf/paso-servidor.ts (--db <world.sqlite> | --seed S) [--pasos 600] [--gestos K] [--cada 100] [--planificado] [--salida j.json]
+```
+
+Hace falta exactamente uno de `--db` o `--seed`. `--planificado` y `--gestos` no van juntos. `TMPDIR` queda fuera de `/tmp`. La copia (modo `0600`) y el `Store` nuevo viven en un temporal que se borra al salir. El servidor, si hay gestos, escucha en `127.0.0.1` con la contraseña fija del banco. Durante `createApp` el generador de `randomBytes` queda fijado para que dos procesos partan del mismo suceso de pausa. Imprime el JSON. Con `--salida`, lo escribe. El original de `--db` solo se lee.
+
+### [perf/reserva-paso.ts](perf/reserva-paso.ts)
+
+Coste de reservar la vuelta atrás de un paso: `cloneWorld` (`motor.clonPorPaso=true`) frente a `puntoDeRestauracion` (`motor.clonPorPaso=false`). Dos copias del mismo mundo avanzan a la par, por bloques alternados, con la receta de `stepOnce` y `deploymentParams`. Al final exige el mismo digesto. Después, el microbench mide clonar, tomar el punto, restaurarlo y copiar teselas, con CPU propia. Con `--expose-gc` cada operación empieza con el montón recogido.
+
+```sh
+TMPDIR=/datos/tmp-atlas-lab NODE_OPTIONS=--expose-gc npx tsx scripts/perf/reserva-paso.ts --db <world.sqlite> [--micro 30] [--pasos 200] [--bloque 10] [--salida j.json]
+```
+
+`--db` es obligatorio. `TMPDIR` queda fuera de `/tmp`. Cada mundo se carga de su copia; el original no se escribe. Los temporales se borran al salir. Imprime el JSON. Con `--salida`, lo escribe. Código 1 si los digestos difieren.
+
+### [perf/retencion-publico.ts](perf/retencion-publico.ts)
+
+Retención del archivo de recibos sobre una copia: coste de carga y de guardados, poda, tamaño y digestos. Régimen de `main.ts`: `load`, primer `save`, `deploymentParams` encima de la instantánea, y `stepWorld` más `save` cada `persistencia.cadaTicks`. `--sesion-antes K` llama a `addSession` antes del guardado K del bucle.
+
+```sh
+TMPDIR=/datos/tmp-atlas-lab nice -n 10 npx tsx scripts/perf/retencion-publico.ts --db <copia.sqlite> [--pasos 1200] [--sesion-antes K]… [--conservar <ruta>] [--salida json]
+```
+
+`--db` es obligatorio. `TMPDIR` queda fuera de `/tmp`. Copia la base (y `-wal`/`-shm`) a un temporal. El original no se escribe. Una fila JSON por guardado en stdout, más el resumen final. Con `--salida`, el informe completo. `--conservar` mueve el `world.sqlite` de trabajo a esa ruta antes de borrar el temporal; si no se pide, el temporal desaparece.
+
+### [perf/sello-sqlite.ts](perf/sello-sqlite.ts)
+
+Qué operaciones mueven el sello con el que el `Store` decide si reverifica todo el archivo: `PRAGMA data_version` y `total_changes()`. Prueba, sobre una base de juguete, una lectura propia, un `addSession`, un `ROLLBACK`, un `VACUUM INTO` de solo lectura, un `quick_check`, checkpoints propios y ajenos, y un `DELETE` de sesión desde otro proceso.
+
+```sh
+TMPDIR=/datos/tmp-atlas-lab npx tsx scripts/perf/sello-sqlite.ts
+```
+
+No admite argumentos. `TMPDIR` queda fuera de `/tmp`. Exige el binario `sqlite3`, el mismo de [respaldo.sh](respaldo.sh). Imprime una tabla. El temporal se borra al salir. No abre un mundo de la carta.
+
+### [perf/terrain-field.ts](perf/terrain-field.ts)
+
+Horneado de 2000 celdas sintéticas de 16×16: el camino legado frente a `classifyTerrainPixel` de `src/client/terrain-field.ts`. Calienta los dos caminos y alterna el orden en 9 pasadas. El mínimo de cada serie estima el coste propio. Falla si el camino nuevo supera 1,5× el legado.
+
+```sh
+npx tsx scripts/perf/terrain-field.ts
+```
+
+No tiene flags. Una línea en stdout (`legacy`, `field`, `ratio`). No lee ni escribe ficheros.
+
+### [perf/trayectoria-punto.ts](perf/trayectoria-punto.ts)
+
+Dos servidores reales (`createApp`, `stepOnce` manual, `Store` en disco temporal) generan el mismo mundo nuevo con la receta de producción y avanzan a la par. Solo cambia `motor.clonPorPaso`. Compara `digestoCanonico` con esa clave igualada y, al final, lo durable de `store.load()`. La CPU de cada `stepOnce` se atribuye a su servidor.
+
+```sh
+TMPDIR=/datos/tmp-atlas-lab npx tsx scripts/perf/trayectoria-punto.ts --seed S [--cortes 2400,4800] [--cada 600] [--salida j.json]
+```
+
+`--seed` es obligatorio. Cortes por defecto `2400,4800` y `--cada` 600. `TMPDIR` queda fuera de `/tmp`. El temporal se borra al salir. El progreso va a stderr. Imprime el JSON. Con `--salida`, lo escribe. Código 1 si el mundo o lo durable divergen. No abre una base previa.
+
+### [perf/verificar.sh](perf/verificar.sh)
+
+Verificación de una optimización: reproducibilidad en un hilo y CPU propia base/rama, en paralelo. Lanza [perf/identidad.ts](perf/identidad.ts) (`d51926`, `s7`, `s42`) y [perf/alterna.ts](perf/alterna.ts) sobre el mundo alto y el bajo.
+
+```sh
+BASE=/datos/tmp-atlas-lab/perf2-base TMPDIR=/datos/tmp-atlas-lab bash scripts/perf/verificar.sh <salida> [mundo-alto.sqlite] [mundo-bajo.sqlite] [pasos]
+```
+
+`<salida>` y la variable `BASE` son obligatorios. Pasos por defecto, 600. `TMPDIR` por defecto es `/datos/tmp-atlas-lab` y no puede ser `/tmp` (código 2). Los mundos por defecto son copias de laboratorio: `/datos/tmp-atlas-lab/perfil/psinagua3-d12.sqlite` y `/datos/tmp-atlas-lab/perfil-perf2/s51926-d6/world.sqlite`. Escribe `id-*.json`, `id-*.log`, `alterna-alto.json`, `alterna-bajo.json` y sus logs. Imprime el veredicto. El código de salida cuenta los fallos. `alterna.ts` no escribe las bases de origen.
+
+## `ws-wan/`
+
+Banco del WebSocket a través de un enlace limitado (ancho de banda y retardo). Cada instancia es propia, en `127.0.0.1`, con mundo y contraseña de esa corrida. El servidor público, su mundo y su contraseña quedan fuera.
+
+### [ws-wan/antes-despues.sh](ws-wan/antes-despues.sh)
+
+Antes y después a la vez, con la misma carga de la torre. Cada lado es un `git archive` del commit: el cliente real de ese commit vía [ws-wan/cliente-real.ts](ws-wan/cliente-real.ts), y Chromium con el `dist/client` de ese commit vía [ws-wan/navegador.ts](ws-wan/navegador.ts). El arnés de medición (banco, escenario, clientes, enlace y navegador) se toma del commit `--despues`.
+
+```sh
+bash scripts/ws-wan/antes-despues.sh [--antes d88699d] [--despues HEAD] [--salida DIR] [--mundo world.sqlite] [--duracion 90] [--sin-navegador]
+```
+
+Por defecto, `--salida` es `/datos/tmp-atlas-lab/wsfix-ad` y `--mundo` es `/datos/tmp-atlas-lab/wsfix/mundo/world.sqlite`. Esas rutas, y la salida, no pueden caer en el árbol ni en los mundos del servidor público (código 2). Copia el SQLite, construye el cliente en el archivo (`npx vite build`, log en la salida) y levanta [ws-wan/servidor.ts](ws-wan/servidor.ts) con `CARTA_DATA_DIR` de ese lado y una contraseña desechable común. Corre los lotes `ancho`, `bajo`, `observador` y `estancamiento` con `--cliente real`. Sin `--sin-navegador`, añade seis pantallas de Playwright. Escribe `tabla-antes-despues.md` con [ws-wan/comparar.py](ws-wan/comparar.py) y, si hubo navegador, `tabla-navegador.md` con [ws-wan/comparar-navegador.py](ws-wan/comparar-navegador.py). Al salir mata las dos instancias. `TMPDIR` por defecto es `/datos/tmp-atlas-lab`.
+
+### [ws-wan/banco.ts](ws-wan/banco.ts)
+
+Corre escenarios (ancho de banda × retardo × cámara × modo) de un cliente a través de un `Enlace`, contra la instancia que ya levantó [ws-wan/servidor.ts](ws-wan/servidor.ts). Une la mirada del cliente, la telemetría JSONL del servidor y el Send-Q del kernel (`ss`). Un proceso hijo por escenario ([ws-wan/escenario.ts](ws-wan/escenario.ts)).
+
+```sh
+npx tsx scripts/ws-wan/banco.ts --servidor <json de servidor.ts> [--servidor-deflate <json>] --escenarios <lotes> [--duracion 120] [--paralelo 3] [--salida <dir>] [--cliente real|emulado] [--estancar 30@12]
+```
+
+`--servidor` es obligatorio: el fichero con la línea JSON de `servidor.ts`. Lotes: `humo` (defecto), `humo2`, `ancho`, `camaras`, `observador`, `bajo`, `estancamiento`, `deflate` y `latencia`, separados por comas. `deflate` exige `--servidor-deflate`. `--cliente real` (defecto) usa [ws-wan/cliente-real.ts](ws-wan/cliente-real.ts); `emulado`, [ws-wan/cliente.ts](ws-wan/cliente.ts). `--estancar 30@12` manda `SIGSTOP` al servidor a los 30 s y `SIGCONT` a los 12 s. `--salida` por defecto es `/datos/tmp-atlas-lab/wsfix/banco`. Escribe ahí `<etiqueta>.json` (vía el escenario) y `tabla-<lotes>.md`, e imprime la tabla. No levanta el mundo: habla con el servidor que ya corre.
+
+### [ws-wan/cliente-real.ts](ws-wan/cliente-real.ts)
+
+Cliente real de `src/client/connection.ts`, sin modificarlo, sobre el navegador mínimo de [ws-wan/navegador-node.ts](ws-wan/navegador-node.ts). No tiene CLI. [ws-wan/escenario.ts](ws-wan/escenario.ts) importa `ClienteReal` cuando el banco pide `--cliente real`.
+
+Tras el primer mundo informa una cámara del tamaño de la pantalla centrada en S (`setViewport`, debounce de 150 ms). `suscribirMs` es el modo observador. Las reconexiones se cuentan como GET `/api/world` menos uno. Un silencio de 8 s es el paso a `offline` sin cierre de socket ni GET fallido justo antes. Un proceso es una página. No abre un `Store`.
+
+### [ws-wan/cliente.ts](ws-wan/cliente.ts)
+
+Cliente sin navegador que repite la máquina de estados y los temporizadores de `src/client/connection.ts`: GET `/api/world` (aborta a los 10 s), `/ws`, silencio de 8 s y reintentos de 1 s a 30 s. El viewport se envía 150 ms después del primer mundo. No tiene CLI. [ws-wan/escenario.ts](ws-wan/escenario.ts) importa `Cliente` para `--cliente emulado`.
+
+Registra transiciones, mensajes, GET y puertos locales. `resumen()` devuelve las cifras del escenario. Habla con el servidor a través de [ws-wan/enlace.ts](ws-wan/enlace.ts). No escribe ficheros.
+
+### [ws-wan/comparar-navegador.py](ws-wan/comparar-navegador.py)
+
+Tabla de lo que muestra el navegador real. Lee los `nav-*.json` de dos directorios de [ws-wan/navegador.ts](ws-wan/navegador.ts) y empareja por etiqueta.
+
+```sh
+python3 scripts/ws-wan/comparar-navegador.py <dir antes> <dir después>
+```
+
+Los dos directorios son obligatorios. Imprime una tabla Markdown (live, «Sin conexión», «Conectando», WS abiertos, states/s, state KiB p50, enlace y GET `/api/world`). No escribe ficheros.
+
+### [ws-wan/comparar.py](ws-wan/comparar.py)
+
+Tabla antes/después del banco. Lee los `*.json` de dos directorios de [ws-wan/banco.ts](ws-wan/banco.ts). La misma etiqueta es el mismo ancho, retardo, cámara y modo.
+
+```sh
+python3 scripts/ws-wan/comparar.py <dir antes> <dir después> [etiquetas en orden...]
+```
+
+Sin etiquetas, ordena la unión de los dos directorios. Imprime live, silencios/reconexiones, states/s, edad del `state`, descartados, cortes, Send-Q, Mbit/s del enlace y GET `/api/world`. No escribe ficheros. Lo llama [ws-wan/antes-despues.sh](ws-wan/antes-despues.sh).
+
+### [ws-wan/coste-deflate.ts](ws-wan/coste-deflate.ts)
+
+CPU de comprimir un `state` con deflate crudo (como permessage-deflate), por nivel, sobre el mundo de `CARTA_DATA_DIR`. Cámaras móvil 23×38, escritorio 66×37 y máximo 96×64, centradas en S. Niveles 1, 3 y el de defecto de zlib. Veinte repeticiones por nivel.
+
+```sh
+CARTA_DATA_DIR=<copia> npx tsx scripts/ws-wan/coste-deflate.ts
+```
+
+No admite flags. Abre `<CARTA_DATA_DIR>/world.sqlite`, proyecta y cierra el `Store`. Esa variable tiene que apuntar a una copia del banco. Imprime KiB, razón, pared y CPU. No escribe otro fichero.
+
+### [ws-wan/enlace.ts](ws-wan/enlace.ts)
+
+Proxy TCP que emula un enlace WAN: un cuello de botella FIFO compartido por todas las conexiones del mismo `Enlace`, más un retardo de propagación en cada sentido. Cuando la cola supera `colaBytes`, deja de leer del servidor: la contrapresión llega al búfer del kernel y luego a `bufferedAmount`. No tiene CLI. Lo importan [ws-wan/escenario.ts](ws-wan/escenario.ts) y [ws-wan/navegador.ts](ws-wan/navegador.ts).
+
+`Enlace.abrir()` escucha en `127.0.0.1` con puerto efímero y conecta al destino. `cerrar()` cierra ese servidor. `bajadaBps` y `subidaBps` se pueden cambiar en marcha para lo que se encole después. No abre un mundo.
+
+### [ws-wan/escenario.ts](ws-wan/escenario.ts)
+
+Un escenario del banco en su propio proceso. Lo lanza [ws-wan/banco.ts](ws-wan/banco.ts). Une el cliente (real o emulado), la telemetría JSONL de [ws-wan/servidor.ts](ws-wan/servidor.ts) y el Send-Q (`ss`).
+
+```sh
+npx tsx scripts/ws-wan/escenario.ts '<json: {servidor, escenario, duracionS, salida, cliente}>'
+```
+
+El único argumento es ese JSON. `cliente` es `real` o `emulado`. El enlace queda en `127.0.0.1`; sin `mbps` usa 10 000 Mbit/s de bajada, y la subida es un cuarto. La cola del cuello es 256 KiB. Cámaras exportadas en `CAMARAS`: `sin-camara`, `movil` 23×38, `portatil` 49×27, `escritorio` 66×37, `maximo` 96×64. Escribe `<salida>/<etiqueta>.json` e imprime el mismo objeto. Código 0 al terminar. No crea el mundo.
+
+### [ws-wan/navegador-node.ts](ws-wan/navegador-node.ts)
+
+Lo mínimo del navegador que usa `src/client/connection.ts` (`location`, `window`, `WebSocket`, `fetch`) sobre Node. No tiene CLI. [ws-wan/cliente-real.ts](ws-wan/cliente-real.ts) importa `instalarNavegador`.
+
+El `WebSocket` ofrece permessage-deflate, manda Host, Origin y Cookie de la página y entrega texto marco a marco. `fetch` resuelve rutas relativas, pide `gzip` y `deflate`, descomprime, pone Origin fuera del GET y aborta de verdad con `signal`. Un proceso es una página. Para varias a la vez, [ws-wan/banco.ts](ws-wan/banco.ts) lanza un proceso por escenario. No escribe ficheros.
+
+### [ws-wan/navegador.ts](ws-wan/navegador.ts)
+
+Cliente real ya compilado (`dist/client`, Chromium de Playwright) contra la instancia propia, a través de un [ws-wan/enlace.ts](ws-wan/enlace.ts). Chromium resuelve `atlas-wan.test` al puerto del enlace. Mide cuánto tiempo el aviso de conexión dice «Sin conexión».
+
+```sh
+npx tsx scripts/ws-wan/navegador.ts --servidor <json> [--mbps lan] [--retardo 90] [--pantalla 1920x969] [--movil] [--duracion 90] [--salida <dir>]
+```
+
+`--servidor` es la línea JSON de [ws-wan/servidor.ts](ws-wan/servidor.ts). `lan` no limita el ancho y usa 1 ms de retardo; un número en Mbit/s usa 90 ms si no se pasa `--retardo`. `--salida` por defecto es `/datos/tmp-atlas-lab/wsfix/navegador`. Escribe `nav-<mbps>M-<ancho>x<alto>[-movil].json` e imprime un resumen. La cookie de sesión se inyecta en esa página. No modifica el mundo del servidor.
+
+### [ws-wan/servidor.ts](ws-wan/servidor.ts)
+
+Una instancia propia del servidor (`createApp`, reloj real, `tickMs` 100, `deploymentParams(hostParams())`) sobre un mundo en `CARTA_DATA_DIR`. Envuelve `bufferedAmount`, `send` y `terminate` del prototipo de `ws` para registrar, sin editar `src/server/app.ts`, cada `send`, cada descarte por `bufferedAmount` > 256 KiB, cada `terminate` y, cada segundo, el flujo de contrapresión. El `peer` es el puerto remoto del socket.
+
+```sh
+CARTA_DATA_DIR=/datos/tmp-atlas-lab/wsfix/mundo CARTA_PASSWORD=<desechable> npx tsx scripts/ws-wan/servidor.ts [--poblacion 30..60] [--deflate|--sin-deflate] [--port N]
+```
+
+`CARTA_DATA_DIR` y `CARTA_PASSWORD` son obligatorios. El directorio no puede ser el del servidor público ni el árbol del repositorio. Crea ese directorio y crece el mundo hasta el rango de habitantes (por defecto 30..60). Sin flag de compresión, negocia la de producción. `--deflate` comprime todo. `--sin-deflate` no negocia. `--port` por defecto es 0. Cuando está listo imprime una línea JSON (`port`, `origin`, `host`, `cookie`, `people`, `tick`, ruta de telemetría). La telemetría es un JSONL `telemetria-<modo>-<pid>.jsonl` dentro de `CARTA_DATA_DIR`. El proceso sigue en marcha hasta que lo cierran. La contraseña es la de esa corrida.
+
+### [ws-wan/tamanos.ts](ws-wan/tamanos.ts)
+
+Tamaño de un `state` por cámara, en UTF-8 y comprimido con deflate crudo, sobre el mundo de `CARTA_DATA_DIR`. Cámaras: sin cámara (40×28 en 0,0), móvil 23×38, portátil 49×27, escritorio 66×37, 2K 86×51 y máximo 96×64, centradas en S salvo la primera.
+
+```sh
+CARTA_DATA_DIR=<copia> npx tsx scripts/ws-wan/tamanos.ts
+```
+
+No admite flags. Abre `<CARTA_DATA_DIR>/world.sqlite`, imprime una tabla Markdown (state, deflate, teselas, personas, tecnología y resto) y cierra el `Store`. Esa variable tiene que apuntar a una copia del banco. No escribe otro fichero.

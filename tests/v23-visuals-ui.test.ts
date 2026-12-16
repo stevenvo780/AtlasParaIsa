@@ -1,3 +1,7 @@
+/**
+ * V23: el raster final y las fichas del inspector conservan fenotipo, química, herramientas forjadas
+ * y fauna habituada; lo oculto o reescrito no pasa, y el texto se escapa.
+ */
 import test from 'node:test';
 import { BoundedCache } from '../src/client/gpu-terrain.js';
 import assert from 'node:assert/strict';

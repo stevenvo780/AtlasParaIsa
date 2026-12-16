@@ -1,3 +1,7 @@
+/**
+ * V23: con sus leyes activas, el guardado admite comunidades, lugares, fauna y censo por encima
+ * de los cupos escalares heredados y el perfil del host deja de atarlos a las teselas.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Store } from '../src/server/store.js';

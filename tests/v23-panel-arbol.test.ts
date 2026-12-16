@@ -1,3 +1,7 @@
+/**
+ * V23: la caché del panel no archiva una corrida del árbol nuevo bajo la clave del viejo
+ * (commit en cola, skip-worktree o assume-unchanged con git status limpio).
+ */
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, rmSync, writeFileSync } from 'node:fs';

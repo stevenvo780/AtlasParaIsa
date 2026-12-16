@@ -1,3 +1,7 @@
+/**
+ * V23: el paisaje sonoro analiza la escena, calibra las camas contra un render offline y el motor
+ * espacial respeta mute, gesto, densidades de cinta y topes de mezcla.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Tile, WorldView } from '../src/shared/types.js';

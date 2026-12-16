@@ -1,3 +1,7 @@
+/**
+ * V23: la clave de caché del panel cambia con otra versión de `panel.ts` o si `--params` cambia
+ * mientras una corrida espera en la cola.
+ */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';

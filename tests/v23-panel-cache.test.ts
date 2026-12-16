@@ -1,3 +1,7 @@
+/**
+ * V23: la caché del panel acierta solo con la misma clave, sirve prefijos y paradas, y no guarda
+ * corridas con error, interrumpidas ni árboles sin commitear.
+ */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';

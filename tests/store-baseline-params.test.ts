@@ -1,3 +1,4 @@
+/** Parámetros de la línea base: un guardado no repara leyes inválidas y la recuperación pre-diario las valida sin modificar el origen. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

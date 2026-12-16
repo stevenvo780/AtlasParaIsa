@@ -1,3 +1,4 @@
+/** Replay de instantáneas: paridad canónica con el guardado completo, profundidad acotada y fallo cerrado si el padre del delta no verifica. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { statSync } from 'node:fs';

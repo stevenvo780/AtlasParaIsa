@@ -1,3 +1,4 @@
+/** Instantánea compacta: ida y vuelta exacta, rechazo cerrado de tuplas, genealogías y valores no finitos, y la proyección no filtra estado interno. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, assertWorld, stepWorld, projectWorld } from '../src/world/index.js';

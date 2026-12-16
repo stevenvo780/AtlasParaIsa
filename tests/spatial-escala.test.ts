@@ -1,3 +1,5 @@
+/** `tileAt` aritmético, `retiredChunks` por clave y `maintainRegions` incremental, contra la
+ * implementación anterior (copiada aquí tal cual estaba en 200d284) como oráculo. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
@@ -10,9 +12,6 @@ import { paramsOf } from '../src/world/params.js';
 import { digestoCanonico } from '../src/world/digesto.js';
 import { firstTileAt, lastTileAt, splitTileBlocks, tileIndexAppended, tileIndexBuilds, tileIndexCopied, tileLookup } from '../src/world/tile-index.js';
 import type { Tile } from '../src/shared/types.js';
-
-/** T113: tileAt aritmético, `retiredChunks` por clave y `maintainRegions` incremental, contra la
- * implementación anterior (copiada aquí tal cual estaba en 200d284) como oráculo. */
 
 function aleatorio(seed: number): () => number {
   let n = seed >>> 0 || 1;

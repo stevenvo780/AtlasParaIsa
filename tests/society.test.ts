@@ -1,3 +1,4 @@
+/** Sociedad: sed, caza, cooperación y enseñanza con efecto físico; comunidades, disputas, herencia y nacimiento no salen de una etiqueta. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertWorld, cloneWorld, createWorld, migrateWorld, RULES_VERSION, stepWorld, tileAt, type Person, type World } from '../src/world/index.js';

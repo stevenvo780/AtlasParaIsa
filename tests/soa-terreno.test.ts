@@ -1,3 +1,6 @@
+/** `TileStore` SoA con máscara de presencia y doble buffer, y la topología del kernel de ecología
+ * sobre él (`motor.soaTerreno`). La comparación es siempre contra el camino de objetos de hoy, con
+ * `Object.is` (vía `deepStrictEqual`) y además el JSON de las teselas, que fija el orden de claves. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Tile } from '../src/shared/types.js';
@@ -10,11 +13,6 @@ import { HISTORICAL_PARAMS, paramsOf, parseParams, setParams } from '../src/worl
 import { TileStore } from '../src/world/soa/terreno.js';
 import { igualesSinUndefined } from './lib/comparar.js';
 
-/**
- * T112: `TileStore` SoA con máscara de presencia y doble buffer, y la topología del kernel de ecología
- * sobre él (`motor.soaTerreno`). La comparación es siempre contra el camino de objetos de hoy, con
- * `Object.is` (vía `deepStrictEqual`) y además el JSON de las teselas, que fija el orden de claves.
- */
 const cloneTiles = (tiles: Tile[]): Tile[] => tiles.map(tile => ({ ...tile }));
 const chunk = (seed: number, cx: number, cy: number, keep: (i: number) => boolean = () => true): Tile[] =>
   generateChunk(seed, cx, cy).tiles.filter((_, i) => keep(i)).map(tile => initializeEcosystem(seed, tile, 0.4));
@@ -121,7 +119,6 @@ test('la máscara de presencia existe por esto: sin ella una celda ausente apare
   const living = (cells: number[]) => cells.filter(c => c >= 0 && store.lifeFront[c]! >= 0.45).length;
   assert.equal(living(masked), 7); assert.equal(store.livingNeighborCounts(0.45)[probe], 7);
   assert.equal(living(unmasked), 8, 'sin máscara livingNeighbors cambia de 7 a 8');
-  // Y el kernel con SoA reproduce el de objetos sobre el conjunto parcial.
   const soa = cloneTiles(partial), objects = cloneTiles(partial);
   new EcosystemKernel().step(soa, 10, 'clear', 'day', { soaTerreno: true });
   new EcosystemKernel().step(objects, 10, 'clear', 'day');

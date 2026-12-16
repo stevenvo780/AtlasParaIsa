@@ -1,3 +1,4 @@
+/** Persistencia del Store: la poda conserva la ventana y el último terreno, y un slot ilegible no pisa el respaldo que lo rescató. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';

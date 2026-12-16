@@ -1,3 +1,6 @@
+/**
+ * V23: caza pagada, morfología heredada, selección climática y cuidado de fauna conservan biomasa, trayectoria y campos materiales con semilla fija.
+ */
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AnimalMorphology, AnimalSpecies } from '../src/shared/life.js';

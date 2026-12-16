@@ -1,3 +1,7 @@
+/**
+ * Bajas del guardado solapado: el acuse tardío aplica solo las del corte;
+ * un rechazo posterior conserva el archivo anterior y pausa el mundo.
+ */
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';

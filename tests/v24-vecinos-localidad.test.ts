@@ -1,3 +1,4 @@
+/** Vecinos de localidad: el radio corto conserva el orden entre páginas y ranuras, y un tick o frente nuevo descarta subceldas viejas. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Clase, refDe, type CtxLectura } from '../src/world/motor/contratos.js';

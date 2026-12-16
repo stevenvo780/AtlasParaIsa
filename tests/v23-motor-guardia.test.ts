@@ -1,9 +1,11 @@
-// Garantías del motor viejo que V23 conserva en piezas nuevas (pedidos de m2b.cierre2 al integrador):
-// - el orden Morton de páginas y su dominio int32 (c73221b:tests/gpu-reparto.test.ts), ahora en `soa/morton.ts`;
-// - la guarda de escritura por fase (c73221b:tests/guardia-fase-b.test.ts e intencion-confirmacion.test.ts:207, :225),
-//   que en V23 es la tabla de organismos con `motor.depuracion`: cada fila la escribe solo su dueño, el dueño sella
-//   todas las suyas antes de publicar y el frente publicado no cambia durante el tick.
-// La aplicación única y la reemisión de intentos (intencion-confirmacion.test.ts:73, :98) son de M5/M8.
+/**
+ * Garantías del motor viejo que V23 conserva en piezas nuevas (pedidos de m2b.cierre2 al integrador):
+ * - el orden Morton de páginas y su dominio int32 (c73221b:tests/gpu-reparto.test.ts), ahora en `soa/morton.ts`;
+ * - la guarda de escritura por fase (c73221b:tests/guardia-fase-b.test.ts e intencion-confirmacion.test.ts:207, :225),
+ *   que en V23 es la tabla de organismos con `motor.depuracion`: cada fila la escribe solo su dueño, el dueño sella
+ *   todas las suyas antes de publicar y el frente publicado no cambia durante el tick.
+ * La aplicación única y la reemisión de intentos (intencion-confirmacion.test.ts:73, :98) son de M5/M8.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld } from '../src/world/index.js';

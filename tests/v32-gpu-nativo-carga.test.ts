@@ -1,3 +1,7 @@
+/**
+ * V32: el addon CUDA nativo carga, lista dispositivos y rechaza ABI, rangos y buffers que no son un SAB.
+ * Con un driver simulado, un cierre fallido conserva handles y módulos y el reintento los suelta.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

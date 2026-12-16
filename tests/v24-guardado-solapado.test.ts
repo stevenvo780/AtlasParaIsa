@@ -1,3 +1,7 @@
+/**
+ * Guardado solapado: reutiliza la base F64 por REF hasta el COMMIT y, si el
+ * persistidor rechaza el corte, pausa sin adelantar la cabeza durable.
+ */
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import test, { type TestContext } from 'node:test';

@@ -1,3 +1,6 @@
+/**
+ * V23: la cría recibe la ración por el intento Dar y bebe de la celda el agua que puede convertir en tejido, con el balance cerrado.
+ */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { balanceConservacion, paramsDeEncender } from '../scripts/lab/encender.mjs';

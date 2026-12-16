@@ -1,3 +1,7 @@
+/**
+ * Guardado rutinario en hilo: cede el event loop antes del COMMIT
+ * y conserva dueños, pesos y materia.
+ */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';

@@ -1,3 +1,6 @@
+/**
+ * V24: el reparto lineal de apertura conserva mensajes, orden por colección y fronteras de chunk.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { duenoDe, type Migrante } from '../src/world/motor/contexto.js';

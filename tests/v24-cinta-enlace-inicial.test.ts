@@ -1,3 +1,6 @@
+/**
+ * V24: `createApp` enlaza la cinta al arrancar los dueños y la cierra si falla el primer guardado.
+ */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

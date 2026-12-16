@@ -1,3 +1,7 @@
+/**
+ * V18: arte del paisaje en el cliente — charcos conectados, muros por generación y comunidad,
+ * semillas FNV-1a de personas y sprites por etapa de vida.
+ */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';

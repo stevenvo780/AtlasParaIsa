@@ -1,3 +1,7 @@
+/**
+ * V24: el guardado real publica la base F64 tras el COMMIT, reabre −0 bit a bit y cae a FULL
+ * si la REF caduca o un peso muta entre dueños.
+ */
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';

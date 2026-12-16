@@ -1,3 +1,4 @@
+/** Pulso ligero y espejo: sin demanda no llama a vista; con visor, cinta o fallback recupera la cadencia. */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';

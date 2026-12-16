@@ -1,3 +1,7 @@
+/**
+ * V12: paridad exacta de los atajos residentes (`residentFaunaCapacity`, `PolicyGpuBatcher`
+ * y un paso con `ResidentTopologyOwner`) frente al oráculo plano.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

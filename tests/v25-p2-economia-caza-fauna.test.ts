@@ -1,3 +1,7 @@
+/**
+ * V25 P2: caza con rastro y carne real, ayuda de obra que solo cuenta si avanza, y trueque atómico del mismo dueño.
+ * La fauna saciada descansa, el balance de materia cierra exacto y el motor con verificar no acusa violaciones.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { codigoForma } from '../src/shared/materia.js';

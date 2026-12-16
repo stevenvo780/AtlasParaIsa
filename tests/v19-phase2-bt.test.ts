@@ -1,3 +1,7 @@
+/**
+ * V19 fase 2 (B/T): la construcción modular y las obras por propiedades conservan masa,
+ * trabajo pagado y la trayectoria local mientras los interruptores siguen apagados.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { BlueprintView, StructureComponent, StructureView } from '../src/shared/life.js';

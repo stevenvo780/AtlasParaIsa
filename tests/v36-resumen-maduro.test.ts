@@ -1,3 +1,7 @@
+/**
+ * V36: `resumen-mundo-maduro` conserva los campos de la Puerta V30(c), rellena las secciones
+ * nuevas sin NaN y el CLI escribe JSON válido; un mundo V23 anula el almacén escalar.
+ */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

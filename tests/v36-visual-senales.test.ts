@@ -1,3 +1,7 @@
+/**
+ * V36: las señales de obra, carga, proceso, caza, vínculo y empedrado salen de datos físicos;
+ * sin dato, sin masa o con proceso nulo no se inventa adorno.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

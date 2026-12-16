@@ -1,3 +1,4 @@
+/** V25 P0 organismos: el alta cedida se sella y publica en F6, sobrevive al crecimiento, y encender valida materiaGpu. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { paramsDeEncender } from '../scripts/lab/encender.mjs';

@@ -1,3 +1,4 @@
+/** Teselas del corte sellado: páginas WPG3 exactas con huecos y filas sucias, y reversión si una página se altera al guardar. */
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import test from 'node:test';

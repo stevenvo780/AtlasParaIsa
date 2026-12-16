@@ -1,3 +1,7 @@
+/**
+ * V24: la evidencia de la cinta muestra solo episodios hasta el corte y reutiliza esa vista
+ * hasta que cambian el reloj o el búfer.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CronicaBuffer } from '../src/client/cronica.js';

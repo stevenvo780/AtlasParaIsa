@@ -1,6 +1,8 @@
-// La escucha en un mundo entero: genoma de ocho genes, carga de un mundo viejo, proyección al cliente y oír un mensaje de verdad.
-// Estas pruebas crean mundos, así que necesitan los cambios de la V23 fuera del carril E (docs de integración): `demography.ts`
-// espera 16 alelos y `proyeccion.ts` lleva `escucha` al cliente.
+/**
+ * La escucha en un mundo entero: genoma de ocho genes, carga de un mundo viejo, proyección al cliente y oír un mensaje de verdad.
+ * Estas pruebas crean mundos, así que necesitan los cambios de la V23 fuera del carril E (docs de integración): `demography.ts`
+ * espera 16 alelos y `proyeccion.ts` lleva `escucha` al cliente.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertWorld, createWorld, projectWorld, stepWorld, submitWhisper, TICKS_PER_DAY, type World } from '../src/world/index.js';

@@ -1,3 +1,4 @@
+/** Corte sellado de personas en Store: bytes WPF1 al repaginar tramos sucios y al cambiar de catálogo. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { preparePackedPerson } from '../src/server/snapshot-packed-people.js';

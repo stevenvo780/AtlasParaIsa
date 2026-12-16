@@ -1,3 +1,7 @@
+/**
+ * V24: el shell, Susurros, el cuaderno y el paisaje conservan controles, capas y refrescos
+ * cancelables, y no inventan geología, población ni contadores que V23 ya no publica.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';

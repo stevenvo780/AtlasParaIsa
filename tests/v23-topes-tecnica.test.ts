@@ -1,3 +1,7 @@
+/**
+ * V23: con la técnica activa, el guardado conserva cientos de recetas, recuerdos y fórmulas
+ * y el registro material recarga pasos sin el presupuesto del catálogo anterior.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Store } from '../src/server/store.js';

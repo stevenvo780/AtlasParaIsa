@@ -1,3 +1,8 @@
+/**
+ * v18: memorización incremental fail-closed de páginas limpias de `snapshot_parts`. El control de cada
+ * prueba es el camino histórico (teselas planas sin `ResidentTopologyOwner`, que jamás reutiliza): los
+ * bytes durables deben coincidir byte a byte y solo cambian los contadores `snapshotPageStats`.
+ */
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -16,11 +21,6 @@ import { ResidentTopologyOwner } from '../src/world/soa/topologia.js';
 import { TileStore } from '../src/world/soa/terreno.js';
 import { sha256, todasLasTablas } from './lib/store.js';
 
-/**
- * v18: memorización incremental fail-closed de páginas limpias de `snapshot_parts`. El control de cada
- * prueba es el camino histórico (teselas planas sin `ResidentTopologyOwner`, que jamás reutiliza): los
- * bytes durables deben coincidir byte a byte y solo cambian los contadores `snapshotPageStats`.
- */
 interface PageDesc { index: number; digest: string; count: number; bytes: number; }
 
 function laboratory(t: TestContext) {

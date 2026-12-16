@@ -1,3 +1,6 @@
+/**
+ * V23: el fotograma de dos dueños deja fuera una página y su fauna cuando se archivan.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONTROL_ENLACE_BYTES, enlaceCinta, fotogramaDe } from '../src/shared/fotograma.js';

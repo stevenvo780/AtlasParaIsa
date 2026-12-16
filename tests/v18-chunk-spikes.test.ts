@@ -1,3 +1,7 @@
+/**
+ * V18: picos de chunks — paridad 0 ULP del mundo residente frente al plano en altas, retiros
+ * y reanimaciones, y fail-closed de los índices de teselas y de fauna.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Tile } from '../src/shared/types.js';

@@ -1,3 +1,7 @@
+/**
+ * Recepción directa de fauna en el corte: rechaza claves repetidas y sella fauna o teselas
+ * de dos dueños, incluida una cesión en vuelo, byte a byte.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deserialize } from 'node:v8';

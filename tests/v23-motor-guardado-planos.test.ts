@@ -1,3 +1,6 @@
+/**
+ * V23: dos dueños que ensayan la misma planta solo publican el primer plano.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { codigoForma } from '../src/shared/materia.js';

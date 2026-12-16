@@ -1,3 +1,7 @@
+/**
+ * V18 ola 2 (carril D): `tileLookup`, `filtrarCerca` y `choose` conservan el resultado
+ * a 0 ULP, con reproducibilidad de un hilo y sin digestos dorados.
+ */
 // V18 ola 2 (carril D) — acelerar blocksGet/tileLookup, filtrarCerca, perceivedRoutes y choose con 0 ULP.
 //
 // Paridad por tres vías:

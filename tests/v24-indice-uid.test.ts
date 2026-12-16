@@ -1,3 +1,7 @@
+/**
+ * Índice UID: coincide con Map en colisiones y claves límite, ve el crecimiento
+ * de la tabla compartida y comprueba alta y reserva antes de escribir.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { IndiceUid, MAX_FILAS_INDICE_UID } from '../src/world/soa/indice-uid.js';

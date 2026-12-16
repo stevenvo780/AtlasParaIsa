@@ -1,3 +1,6 @@
+/**
+ * V22: un hilo y semilla fija reproducen el mundo, y se diagnostican los costes de invención y censo en una escena grande.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';

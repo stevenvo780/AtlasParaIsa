@@ -1,3 +1,6 @@
+/**
+ * V24: el corte retirado transfiere sus buffers y conserva las filas verificadas en el orden de los dueños.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { encodeDetachedPackedPeoplePage, encodePackedPeoplePage, preparePackedPerson } from '../src/server/snapshot-packed-people.js';

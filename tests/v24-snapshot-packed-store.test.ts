@@ -1,3 +1,4 @@
+/** Store con páginas empaquetadas (WPG3, WPF1, WPG5): bytes, slots y reversión si un trigger o una clave alteran una página. */
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';

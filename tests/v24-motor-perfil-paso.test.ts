@@ -1,3 +1,4 @@
+/** Perfil de paso y banco de GPU: época, fases por dueño y desvíos esperados frente a GPU degradada. */
 import assert from 'node:assert/strict';
 import { availableParallelism } from 'node:os';
 import test from 'node:test';

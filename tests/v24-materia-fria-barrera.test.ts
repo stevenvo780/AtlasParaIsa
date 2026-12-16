@@ -1,3 +1,7 @@
+/**
+ * Barrera de materia fría en F0: calienta el suelo de caída y el lote de Tomar
+ * antes de aplicar, y el vapor vuelve a dejar frío el suelo.
+ */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

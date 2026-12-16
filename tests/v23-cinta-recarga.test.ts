@@ -1,3 +1,6 @@
+/**
+ * V23: recargar el guardado bifurca la cinta, y el motor sigue si `carta-tape` se detiene o deja de devolver crédito.
+ */
 import assert from 'node:assert/strict';
 import { on, once } from 'node:events';
 import { setTimeout } from 'node:timers/promises';

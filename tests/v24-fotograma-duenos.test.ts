@@ -1,3 +1,7 @@
+/**
+ * Emisión de fotograma por dueños: paridad de Corte con el camino reunido, cesión, aborto,
+ * fallback y cruces F6 de fauna sin bajas espurias.
+ */
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { deserialize, serialize } from 'node:v8';

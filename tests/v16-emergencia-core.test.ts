@@ -1,3 +1,7 @@
+/**
+ * V16 núcleo: paridad bit a bit con las leyes en 0 y los desbloqueos de subsistencia,
+ * reencuentro S/I, política autónoma y conservación del agua acarreada.
+ */
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import {

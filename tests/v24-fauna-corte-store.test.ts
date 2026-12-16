@@ -1,3 +1,7 @@
+/**
+ * Store del corte de fauna: manifiesto y bytes de snapshot-parts, recurso a filas canónicas,
+ * consumo único del sello y rollback si una página cambia antes del commit.
+ */
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';

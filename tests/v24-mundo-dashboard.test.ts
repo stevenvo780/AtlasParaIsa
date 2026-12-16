@@ -1,3 +1,4 @@
+/** Panel Mundo: censo, paisaje, comunidades y oficios, con ceros honestos y sin bloques de hardware duplicados. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AnimalView, PersonView, StructureView, WorldStats, WorldView } from '../src/shared/types.js';

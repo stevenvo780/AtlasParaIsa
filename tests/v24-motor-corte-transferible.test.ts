@@ -1,3 +1,4 @@
+/** Corte transferible: mensajes por dueño, fauna exacta, bytes VMAT y reapertura desde el último corte durable. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deserialize, serialize } from 'node:v8';

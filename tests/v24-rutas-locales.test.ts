@@ -1,3 +1,4 @@
+/** Rutas locales: orden, empates, límite y teselas de frontera, también con terreno reentrante. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Terrain, Tile } from '../src/shared/types.js';

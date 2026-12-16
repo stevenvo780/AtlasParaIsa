@@ -1,3 +1,4 @@
+/** Paneles flotantes, ajustes gráficos y capas del mapa: recorte al viewport, perfiles y catálogo. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clampPanelRect, makeFloatingPanel, parseStoredRect, type PanelRect } from '../src/client/panel-manager.js';

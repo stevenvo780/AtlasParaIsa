@@ -1,3 +1,7 @@
+/**
+ * V32: paridad GPU 0 / CPU de la percepción (Philox, fauna, personas, R_CER, R_DER y CamposDerivados).
+ * Misma decisión y cero divergencias; el host rechaza parches fuera de capacidad.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { paramsDeEncender, balanceConservacion } from '../scripts/lab/encender.mjs';

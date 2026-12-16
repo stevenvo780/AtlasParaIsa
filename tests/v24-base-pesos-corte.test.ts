@@ -1,3 +1,7 @@
+/**
+ * V24: la base de pesos WGP1 publica tras el acuse, acepta REF bit a bit (incluido −0) sin
+ * vistas mutables del SAB, y rechaza cruces, corrupción y referencias viejas.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MessageChannel, receiveMessageOnPort, Worker } from 'node:worker_threads';

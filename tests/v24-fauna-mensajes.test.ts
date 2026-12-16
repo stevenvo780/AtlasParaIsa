@@ -1,3 +1,7 @@
+/**
+ * Mensajes de fauna del corte: filas UTF-8 con signo exacto, guardia V8 sin pérdida
+ * y rechazo de sobres o filas incoherentes.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deserialize, serialize } from 'node:v8';

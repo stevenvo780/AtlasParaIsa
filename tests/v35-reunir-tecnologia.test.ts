@@ -1,3 +1,8 @@
+/**
+ * V35 (producción): `reunir` fundía `technology.catalogue` con la regla genérica de `fundir`. El mapa de bits de funciones
+ * es una lista de longitud fija sin ids y perdía las palabras que cambiaba un dueño; la diversidad funcional y la
+ * generación máxima sumaban diferencias. La instantánea quedaba incoherente y `Store.flushTechnology` la rechazaba.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deserialize, serialize } from 'node:v8';
@@ -20,11 +25,6 @@ import { defaultTechnologyState, initialTechnologyKnowledge, researchTechnology,
   type TechnologyProgram } from '../src/world/technology.js';
 import { PROGRAMA_FILO, proyectoInvestigacion } from './lib/escenas.js';
 
-/**
- * V35 (producción): `reunir` fundía `technology.catalogue` con la regla genérica de `fundir`. El mapa de bits de funciones
- * es una lista de longitud fija sin ids y perdía las palabras que cambiaba un dueño; la diversidad funcional y la
- * generación máxima sumaban diferencias. La instantánea quedaba incoherente y `Store.flushTechnology` la rechazaba.
- */
 const SEMILLA = 7;
 const programas: TechnologyProgram[] = [
   structuredClone(PROGRAMA_FILO),

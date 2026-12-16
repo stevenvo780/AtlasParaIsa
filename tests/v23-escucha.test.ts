@@ -1,3 +1,7 @@
+/**
+ * V23: el octavo gen es la escucha (herencia y mutación acotadas) y la ley de oír escala con escucha², calma y audibilidad,
+ * sin umbrales; el laboratorio reproduce latencias, Spearman y regresión.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ALLELE_COUNT, assertGenome, ESCUCHA_LOCUS, escuchaDe, expressGenome, founderGenome, GENE_COUNT, inheritGenome, localRandom, type Genome } from '../src/world/genetics.js';

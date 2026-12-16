@@ -1,3 +1,6 @@
+/**
+ * V21: la barra DVR, el shell en observación pura y el modo cinta de `Connection` (el reproductor vive en otra suite).
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

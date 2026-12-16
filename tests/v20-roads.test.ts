@@ -1,3 +1,7 @@
+/**
+ * V20: los caminos físicos reducen el esfuerzo real de caminar y de consolidar
+ * empedrado, con paridad a 0 ULP frente al mundo de control.
+ */
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Tile } from '../src/shared/types.js';

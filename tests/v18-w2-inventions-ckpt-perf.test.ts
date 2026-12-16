@@ -1,3 +1,7 @@
+/**
+ * V18 ola 2 (carril F): paridad bit a bit de invenciones, el punto de apertura tecnológico
+ * y el stock de ejecución, incluidos los rechazos fail-closed.
+ */
 // V18 ola 2, carril F — paridad exacta de `inventions.ts`, `technology-checkpoint.ts` y `technology-execution.ts`.
 //
 // Cada optimización conserva el resultado bit a bit y todos los rechazos. Se fija por cuatro vías:

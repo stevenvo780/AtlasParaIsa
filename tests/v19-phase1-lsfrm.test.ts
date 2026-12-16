@@ -1,3 +1,7 @@
+/**
+ * V19 fase 1: con L, S y F+R+M apagados el mundo sigue siendo reproducible, y cada
+ * factor se comprueba en un escenario mínimo.
+ */
 // V19 fase 1 — factores L (aprendizaje causal), S (acuerdos materiales) y F+R+M (fauna depredadora).
 // Diseño: `docs/DISENO-V19.md`. Cada prueba es rápida (< 15 s en total) y no usa el laboratorio.
 //

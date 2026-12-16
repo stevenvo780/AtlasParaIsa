@@ -1,3 +1,6 @@
+/**
+ * V23: la cinta binaria y el guardado completo siguen los ticks sin mover el digesto; con cuerpos se conserva el trabajo parcial y la serie cuenta las sustancias internadas.
+ */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

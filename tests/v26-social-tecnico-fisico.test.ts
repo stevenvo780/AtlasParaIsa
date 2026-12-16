@@ -1,3 +1,7 @@
+/**
+ * V26 T04A: la especialización se publica, la obra se desgasta y se repara, y la receta se olvida con el último recuerdo.
+ * El trueque entre dos dueños liquida materia y calor una sola vez, también al recargar el corte.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { tecnicaGrabada } from '../src/client/tecnica-grabada.js';

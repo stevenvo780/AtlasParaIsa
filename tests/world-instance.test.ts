@@ -1,3 +1,7 @@
+/**
+ * La identidad durable del mundo sobrevive al cierre, al respaldo y a la recuperación anterior;
+ * una identidad malformada se rechaza sin tocar instantáneas, y la visita no mezcla mundos.
+ */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

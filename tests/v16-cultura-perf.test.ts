@@ -1,3 +1,10 @@
+/**
+ * V16 carril 2 — especiación cultural bidireccional (`social.derivaCultural`) y coste de la
+ * cooperación en pueblos densos. Con la ley a 0 todo es el histórico bit a bit: el digesto
+ * dorado de la semilla 7 y los resultados dorados del cluster denso se midieron ANTES de
+ * tocar `society.ts`. Con la ley a 1, agrarios cooperativos, extractivos hambrientos y
+ * exploradores divergen de verdad en las tres dimensiones.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
@@ -11,13 +18,6 @@ import type { ChronicleEvent } from '../src/shared/types.js';
 import { aula, PROGRAMA_FILO, proyectoInvestigacion } from './lib/escenas.js';
 import { clonarPlantillaSintetica } from '../scripts/lib/curva-techo-fixture.js';
 
-/**
- * V16 carril 2 — especiación cultural bidireccional (`social.derivaCultural`) y coste de la
- * cooperación en pueblos densos. Con la ley a 0 todo es el histórico bit a bit: el digesto
- * dorado de la semilla 7 y los resultados dorados del cluster denso se midieron ANTES de
- * tocar `society.ts`. Con la ley a 1, agrarios cooperativos, extractivos hambrientos y
- * exploradores divergen de verdad en las tres dimensiones.
- */
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 const derivados = (deriva: number, extra = '') => parseParams(`social.derivaCultural=${deriva}${extra}`, HISTORICAL_PARAMS);
 function emit(w: World) {

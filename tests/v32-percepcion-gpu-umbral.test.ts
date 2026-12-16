@@ -1,3 +1,7 @@
+/**
+ * V32: bajo 256 filas no hay contexto CUDA ni VRAM; el lote maduro abre GPU 0 y cede si la pared supera a la CPU.
+ * Apagada por defecto, el digesto de h=1 coincide con CPU y un rechazo de asa suelta el precalentamiento.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as pausa } from 'node:timers/promises';

@@ -1,3 +1,6 @@
+/**
+ * V23: una página que vuelve a su dueño conserva la roca que queda y el fuego sigue consumiendo madera tras la cesión.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { balanceConservacion } from '../scripts/lab/encender.mjs';

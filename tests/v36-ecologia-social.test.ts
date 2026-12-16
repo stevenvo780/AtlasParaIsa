@@ -1,3 +1,7 @@
+/**
+ * V36: ecología de la lámina y sociedad local. Forraje, saciedad, caza, convivencia y ayuda en obra
+ * conservan átomos y calor; un vínculo unilateral no cuenta como apoyo.
+ */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Tile } from '../src/shared/types.js';

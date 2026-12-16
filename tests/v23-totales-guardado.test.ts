@@ -1,9 +1,11 @@
+/**
+ * Un mundo con cuerpos que come y bebe suma los contadores V23 a los 13 heredados; su guardado debe poder leerse.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { assertWorld, createWorld } from '../src/world/index.js';
 import { TOTALES_V23 } from '../src/world/totales-v23.js';
 
-// Un mundo con cuerpos que come y bebe suma los contadores V23 a los 13 heredados; su guardado debe poder leerse.
 test('totals: los contadores V23 se admiten junto a los heredados y no cuentan en su tope', () => {
   const world = createWorld(7);
   world.totals.roadsPaved = 0;

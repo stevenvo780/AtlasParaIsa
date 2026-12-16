@@ -1,3 +1,13 @@
+/**
+ * V18 (carril sociedad): la fisión Dunbar de V17 se deshacía en la misma revisión. En V17 vivo
+ * (día 36,83, 661 hab.) «Círculo de Piedra del Oeste» retenía 233 personas y cuatro comunidades
+ * nacidas en el paso 88 560 quedaron con UN mortal: los fundadores, aún pegados a la madre,
+ * votaban volver a ella en el voto de mayoría que corre justo después de la fisión. Arreglo
+ * (sólo con `social.derivaCultural > 0`): gracia de fundación en el voto de mayoría y una
+ * segunda pasada de fisión para núcleos densos de más de 96. Con deriva 0 nada se mueve: V23, sin
+ * digestos dorados con valor fijo; el control se corre en la propia prueba y se compara con la deriva
+ * apagada explícita y con una segunda corrida.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, type Person, type World } from '../src/world/index.js';
@@ -11,16 +21,6 @@ import { hostOpenWorldParams } from '../src/server/hardware-limits.js';
 import type { ChronicleEvent } from '../src/shared/types.js';
 import { clonarPlantillaSintetica } from '../scripts/lib/curva-techo-fixture.js';
 
-/**
- * V18 (carril sociedad): la fisión Dunbar de V17 se deshacía en la misma revisión. En V17 vivo
- * (día 36,83, 661 hab.) «Círculo de Piedra del Oeste» retenía 233 personas y cuatro comunidades
- * nacidas en el paso 88 560 quedaron con UN mortal: los fundadores, aún pegados a la madre,
- * votaban volver a ella en el voto de mayoría que corre justo después de la fisión. Arreglo
- * (sólo con `social.derivaCultural > 0`): gracia de fundación en el voto de mayoría y una
- * segunda pasada de fisión para núcleos densos de más de 96. Con deriva 0 nada se mueve: V23, sin
- * digestos dorados con valor fijo; el control se corre en la propia prueba y se compara con la deriva
- * apagada explícita y con una segunda corrida.
- */
 const COM_D = 'social.radioConvivencia=12,social.disolucion=1,social.maxComunidades=64';
 
 function emit(w: World) {

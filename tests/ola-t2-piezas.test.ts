@@ -1,3 +1,4 @@
+/** Piezas y obra: la forma decide cobijo, volumen y calor; colocar conserva átomos, y el lugar durable se publica una sola vez en F0. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { serialize } from 'node:v8';

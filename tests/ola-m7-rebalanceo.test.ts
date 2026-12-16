@@ -1,3 +1,4 @@
+/** Rebalanceo de dueños: tramos contiguos en Morton, coste parejo, reparto estable bajo el umbral y cuándo conviene cambiar de hilos. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -86,7 +87,6 @@ test('repartir: estable, no cambia el reparto si el desequilibrio ya es ≤ umbr
   const m = malla(8, hilos, () => 1, vigente, hiloMs);
   assert.ok(desequilibrio(m) <= UMBRAL_DESEQUILIBRIO);
   assert.deepEqual([...repartir(m, hilos)], [...vigente]);
-  // Y por encima del umbral sí se rehace.
   const peor = malla(8, hilos, () => 1, vigente, [30, 4, 3, 3]);
   assert.ok(desequilibrio(peor) > UMBRAL_DESEQUILIBRIO);
   assert.notDeepEqual([...repartir(peor, hilos)], [...vigente]);

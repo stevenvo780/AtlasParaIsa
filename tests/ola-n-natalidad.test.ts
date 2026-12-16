@@ -1,3 +1,4 @@
+/** Natalidad: el orden de causas y el balance de la gestación, el parto que conserva linaje durable, y el frente que no vuelve a vincular a quien acaba de morir. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../src/server/store.js';
@@ -13,8 +14,6 @@ import {
 import { crearCria } from '../src/world/demografia/nacer.js';
 import { familyOpportunity, availableToShare } from '../src/world/family.js';
 import { advancePopulation, referencedLegacy } from '../src/world/lineage.js';
-
-// Pruebas de funciones puras de la ley: no avanzan el mundo ni miden nada.
 
 const fertilDeLibro: EstadoCria = { mortal: true, edad: 6000, madurez: 4800, vejez: 20000, salud: 0.9, gestando: false,
   desdeParto: 5000, enfriamiento: 2400, reserva: 1, coste: 0.5 };
@@ -53,7 +52,6 @@ test('n: el balance escalar paga la cría entera, a su ritmo, y lo abortado vuel
   b.concebir(madre, { otro: 9, genoma: [], inicio: 0 });
   let masa = 0, ticks = 0;
   while (masa < m0 * (1 - 1e-9) && ticks < 10 * minimo) { masa = b.gestar(madre, 1, ticks); ticks++; }
-  // Ni más deprisa que el periodo mínimo ni más masa que m0.
   assert.ok(ticks >= minimo - 1 && ticks <= minimo + 1, `gestó en ${ticks} ticks`);
   assert.ok(Math.abs(masa - m0) < 1e-9);
   // De lo pagado, η quedó en el embrión: la reserva bajó m0/η.

@@ -1,3 +1,7 @@
+/**
+ * V16: el abrigo portátil con `tecnologia.efectosHerramientas` reduce el daño de la lluvia
+ * con desgaste material real y utilidad medida.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertWorld, cloneWorld, createWorld, tileAt } from '../src/world/index.js';

@@ -1,3 +1,7 @@
+/**
+ * V17: `extraOrigins` empareja Host y Origin (público, VPN y LAN), rechaza HTTP inseguro
+ * y cualquier cruce entre orígenes autorizados.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

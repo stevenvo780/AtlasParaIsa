@@ -1,3 +1,7 @@
+/**
+ * V18: latencia de red — deltas de estado equivalentes a la vista completa, estáticos con gzip
+ * y la gracia de arranque mientras el cliente abre la página y el WebSocket.
+ */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, utimesSync } from 'node:fs';
@@ -64,7 +68,7 @@ test('computeStateDelta + applyStateDelta: equivalencia exacta con campos que ap
 test('teselas añadidas, quitadas y actualizadas: el orden (y, x) se conserva', () => {
   const prev = baseView();
   const next = wire(prev); next.sequence = 11;
-  // Quita (2,1) y (0,3); añade (9,0) [al final de la fila 0], (3,-1) [antes de todo] y (2,2) tras quitar (2,2)... no: añade (6,2) en medio.
+  // Quita (2,1) y (0,3); añade (9,0) al final de la fila 0, (3,-1) antes de todo y (6,2) en medio.
   next.tiles = next.tiles.filter(t => !((t.x === 2 && t.y === 1) || (t.x === 0 && t.y === 3)));
   next.tiles.push(tile(9, 0), tile(3, -1), tile(6, 2));
   next.tiles.sort((a, b) => a.y - b.y || a.x - b.x);

@@ -1,3 +1,7 @@
+/**
+ * V18-r3: el retiro certificado de bloques SoA conserva lecturas, capacidad de fauna y paridad
+ * plana, y falla cerrado si hubo mutación externa.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Tile } from '../src/shared/types.js';

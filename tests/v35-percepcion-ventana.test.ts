@@ -1,3 +1,6 @@
+/**
+ * V35: la ventana de percepción de fauna coincide con el terreno en bordes, huecos y radios grandes.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TerrenoPercepcion } from '../src/world/decision/terreno-percepcion.js';

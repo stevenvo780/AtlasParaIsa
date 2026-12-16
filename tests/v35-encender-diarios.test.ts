@@ -1,3 +1,8 @@
+/**
+ * V35: la corrida larga v35-51926 (h = 4) murió el día 56 con «Chronicle journal is full»: `encender.mts` corre sin
+ * Store y nunca confirmaba sus diarios. `drenarDiarios` los confirma en memoria: con un hilo en el sitio, con dueños por
+ * `motor.confirmarCronicaEnMemoria()` sin recargar la época.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createWorld, stepWorld, type World } from '../src/world/index.js';
@@ -25,11 +30,6 @@ import {
 } from '../scripts/lab/encender.mjs';
 import { PROGRAMA_FILO, proyectoInvestigacion } from './lib/escenas.js';
 
-/**
- * V35: la corrida larga v35-51926 (h = 4) murió el día 56 con «Chronicle journal is full»: `encender.mts` corre sin
- * Store y nunca confirmaba sus diarios. `drenarDiarios` los confirma en memoria: con un hilo en el sitio, con dueños por
- * `motor.confirmarCronicaEnMemoria()` sin recargar la época.
- */
 const SEMILLA = 51926;
 
 const programas: TechnologyProgram[] = [

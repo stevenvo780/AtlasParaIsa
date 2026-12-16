@@ -1,3 +1,8 @@
+/**
+ * V35 (producción): `presionDiarios` (app.ts) solo miraba el mundo del coordinador. Con dueños, `technology` se reparte
+ * como acumulado: el corte reunido lleva los pendientes técnicos de todos. Cada dueño publica al cerrar el paso cuántos
+ * añadió desde la cabecera y `motor.presionDiarios()` compara la suma con el umbral, como la verá el Store.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { diariosPidenGuardar } from '../src/server/app.js';
@@ -9,11 +14,6 @@ import { unSoloDueno } from '../src/world/motor/contratos.js';
 import { agregarRecibosDePrueba } from '../src/world/motor/dueno-worker.js';
 import { enableTechnologyJournal, technologyJournalNearCapacity, TECHNOLOGY_JOURNAL_COMMIT_THRESHOLD } from '../src/world/technology-journal.js';
 
-/**
- * V35 (producción): `presionDiarios` (app.ts) solo miraba el mundo del coordinador. Con dueños, `technology` se reparte
- * como acumulado: el corte reunido lleva los pendientes técnicos de todos. Cada dueño publica al cerrar el paso cuántos
- * añadió desde la cabecera y `motor.presionDiarios()` compara la suma con el umbral, como la verá el Store.
- */
 const UMBRAL = TECHNOLOGY_JOURNAL_COMMIT_THRESHOLD;
 const CASI_LA_MITAD = Math.ceil(UMBRAL * 0.6); // 45 % del tope de 1e6 = 60 % del umbral del 75 %
 

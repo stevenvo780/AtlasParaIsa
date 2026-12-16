@@ -1,3 +1,6 @@
+/**
+ * V32: ante CUDA, OOM, eco inválido o candidata corrupta, la percepción cae a CPU en el mismo tick y conserva el libro.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { paramsDeEncender, balanceConservacion } from '../scripts/lab/encender.mjs';

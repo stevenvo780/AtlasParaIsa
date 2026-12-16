@@ -11,7 +11,9 @@ import type { TechnologyView } from './technology.js';
 import type { AnimalView, ChronicleEvent, CommunityView, MemoryView, PersonView, PlaceView, Tile, WorldView } from './types.js';
 import type { DivineWhisper } from './worldmap.js';
 
+/** Tipo numérico de una columna del fotograma binario. */
 export type TipoCampo = 'u8' | 'u16' | 'i16' | 'u32' | 'i32' | 'f32' | 'f64';
+/** Ancho en bytes de cada `TipoCampo`. */
 export const BYTES_CAMPO: Readonly<Record<TipoCampo, number>> = { u8: 1, u16: 2, i16: 2, u32: 4, i32: 4, f32: 4, f64: 8 };
 
 /** Columna de una fila visible. Con `escala`, se guarda round(valor·escala) y se lee guardado/escala. */
@@ -111,6 +113,7 @@ export interface VistasLentas {
   animal: VistaAnimalFotograma;
   pagina: VistaPaginaFotograma;
 }
+/** Un cambio de vista lenta: clase, id y la vista nueva (`null` = baja). */
 export type SucesoVista = { [K in keyof VistasLentas]: { tipo: K; id: string; vista: VistasLentas[K] | null } }[keyof VistasLentas];
 /** Texto visible de un organismo (nombre, razón, necesidad, color, recentMemory…), solo al cambiar (null = borrado). */
 export interface SucesoTexto { tipo: 'texto'; uid: number; campo: string; valor: string | null }
@@ -174,6 +177,7 @@ export interface EnlaceCinta {
   readonly entregados: BigInt64Array; readonly sucesosEscritos: BigInt64Array; readonly sucesosLeidos: BigInt64Array;
 }
 
+/** Arma las vistas tipadas del control y las ranuras a partir del descriptor (solo SABs). */
 export function enlaceCinta(d: DescriptorEnlace): EnlaceCinta {
   const i32 = (i: number) => new Int32Array(d.control, 4 * i, 1);
   const i64 = (i: number) => new BigInt64Array(d.control, 16 + 8 * i, 1);

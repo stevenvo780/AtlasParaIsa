@@ -1,14 +1,7 @@
 /**
- * Una carta para Isa — renderizador del paisaje.
- *
- * Contrato: el mundo es autoritativo en el servidor. Este cliente NO simula.
- * `performance.now()` sólo alimenta (a) el vaivén decorativo y (b) la
- * interpolación entre el snapshot anterior y el actual. Ningún dato que se
- * presente como estado del mundo (tick, day, phase, weather, events) se deriva
- * del reloj local.
- *
- * Ajusta esta ruta a donde viva el contrato compartido; conserva la extensión
- * `.js` (resolución ESM / NodeNext).
+ * Renderizador del paisaje. El mundo es autoritativo en el servidor: este cliente no simula.
+ * `performance.now()` solo alimenta el vaivén decorativo y la interpolación entre snapshots.
+ * Tick, día, fase, clima y eventos no se derivan del reloj local.
  */
 import { sanitizeGraphicsSettings, PRESET_SETTINGS, type GraphicsSettings } from './graphics-settings.js';
 import { CAPAS_V23, MAP_LAYER_CATALOG, colorDeDueno, isMapLayerId, type MapLayerId } from './layers-control.js';
@@ -16,7 +9,7 @@ import { valorCrudo, posicionEnRampa, type Capa as LegacyCapa } from './calor.js
 import { CAMARA_CINTA_MAX } from '../shared/cinta.js';
 import { geologyAt } from '../shared/chemistry.js';
 import { PROTOCOL_VERSION } from '../shared/types.js';
-import type { AnimalView, ChronicleEvent, PersonView, PlaceView, StructureView, Terrain, Tile, Viewport, WorldView } from '../shared/types.js';
+import type { AnimalView, ChronicleEvent, PersonView, PlaceView, StructureView, Tile, Viewport, WorldView } from '../shared/types.js';
 import { BoundedCache, GpuTerrain, buildMipChain, mipBytes, mipLevel, type GpuStatus, type TerrainRaster } from './gpu-terrain.js';
 import { animalActions, paintAnimal, paintStructure, paintTree, treeForm, type TreeForm, type AnimalVisualTraits,
   escalaDeCuerpo, escalaDeFauna, extraccionVisible, fraccionGestacion, madurezDeFauna, nombreDeFauna, paintEmbarazo, paintMarcaExtraccion,
@@ -37,7 +30,7 @@ import { footprintBox, footprintCells, isModular, paintCompactAccessories, paint
 import { brilloTermico, classifyTerrainPixel, colorCuerpoNegro, escarcha, hash3, materialNoise, newFieldPixel, prepareTerrainStencil, rnd,
   sustanciaDelPixel, umbralBayer as umbralTrama, waterDepthTone, type FieldSample, type Rgb } from './terrain-field.js';
 
-/** Only discrete phenotype buckets enter the sprite key; continuous genetic noise never does. */
+/** Solo entran en la clave del sprite cubos discretos de fenotipo; el ruido genético continuo no. */
 export function animalVisualTraits(v: AnimalView): AnimalVisualTraits {
   const bucket = (n: number | undefined): 0 | 1 | 2 => n === undefined || !Number.isFinite(n) ? 1 : n < .35 ? 0 : n >= .65 ? 2 : 1;
   const base = animalVisualTraitsBase(v, bucket);
@@ -54,15 +47,16 @@ function animalVisualTraitsBase(v: AnimalView, bucket: (n: number | undefined) =
     tame: (v.habituation ?? 0) >= .75 ? 2 : (v.habituation ?? 0) >= .45 ? 1 : 0,
   };
 }
+/** Clave de sprite. Beber/pastar y vagar/huir/cazar comparten silueta en una pose dada. */
 export function animalSpriteKey(v: AnimalView, pose: number, traits = animalVisualTraits(v), plan: AnimalView['species'] = v.species): string {
-  // Drink/graze and roam/flee/hunt use identical silhouettes at a given pose.
   const action = v.action === 'rest' ? 'rest' : v.action === 'drink' || v.action === 'graze' ? 'graze' : 'roam';
   return `animal:${plan}:${action}:${pose}:${Object.values(traits).join(':')}`;
 }
 const chemicalColor = (v: string | undefined): string | undefined => v && /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(v) ? v : undefined;
 type ForgedItem = NonNullable<WorldView['technology']>['items'][number];
+/** Tinte y brillo de lo que lleva una persona: oficio, herramienta o química a cuestas. */
 export interface CraftVisual { tint?: string; glint: boolean; packTint?: string; lightPack: boolean }
-/** Snapshot-time selection, shared with tests: personal craft > best forged tool > carried chemistry. */
+/** Elección en el snapshot, compartida con las pruebas: oficio propio, luego la mejor herramienta forjada, luego la química que carga. */
 export function personCraftVisual(person: PersonView, items: readonly ForgedItem[] = []): CraftVisual {
   let best: ForgedItem | undefined, score = -Infinity;
   for (const item of items) {
@@ -93,7 +87,9 @@ export function muestraHerramientaEnMano(args: { hayVistaInventario: boolean; pr
 
 /** V36: kilos a cuestas (`cuerpoVisto.carga`) en tres tallas de sprite: 0 sin carga, 1 fardo ligero, 2 pesado (desde 3 kg). */
 export const FARDO_PESADO_KG = 3;
+/** Tinte del fardo a cuestas. */
 export const FARDO = '#9a7146';
+/** 0 sin carga, 1 fardo ligero, 2 desde `FARDO_PESADO_KG`. */
 export function nivelCarga(kg: number | undefined): 0 | 1 | 2 {
   if (!(typeof kg === 'number' && kg > 0 && Number.isFinite(kg))) return 0;
   return kg >= FARDO_PESADO_KG ? 2 : 1;
@@ -101,6 +97,7 @@ export function nivelCarga(kg: number | undefined): 0 | 1 | 2 {
 
 /** Colores de las señales de paso técnico, exportados para distinguirlos en las pruebas. */
 export const BRASA = '#ffe3a1', GOTA_REMOJO = '#4f8fb8', CHISPA_ROMPER = '#efe4c8', VIRUTA_UNIR = '#c9a06a';
+/** Paso técnico pintable: operación, celda y avance `paso` de `total`. */
 export interface SenalProceso { op: PasoVisible['op']; x: number; y: number; paso: number; total: number }
 /** V36: el paso técnico en curso en su celda, si quien lo hace está a ≤ 1,5 celdas. Calentar solo con un fuego ardiendo en la
  * celda y mojar solo con agua en un vaso de tierra: el motor deja esos pasos en espera sin su fuente, y no se pintan. */
@@ -121,6 +118,7 @@ export function lineaDeCaza(view: Pick<PersonView, 'action' | 'x' | 'y' | 'targe
   return d > .6 && d <= 10 ? view.target : null;
 }
 
+/** Clase de vínculo entre personas que un evento de la crónica puede enseñar en el mapa. */
 export type ClaseVinculo = 'conflict' | 'learning' | 'trade' | 'site' | 'agreement' | 'cooperate' | 'bond';
 /** Causas exactas que emite el motor: el trueque de lotes (`actuar/trueque.ts`: «Trueque físico entre dueños: …» desde
  * V36 F7, «Cada lote salió de una carga…» en grabaciones anteriores) y el turno acordado (`society.ts`). */
@@ -146,15 +144,19 @@ const tintBucket = (tint: string | undefined): string => chemicalColor(tint)?.re
 /* Tipos públicos                                                      */
 /* ------------------------------------------------------------------ */
 
+/** Capa de humedad o de alimento sobre el terreno; `none` no superpone nada. */
 export type OverlayLayer = 'none' | 'moisture' | 'food';
 
+/** Qué señaló el puntero: una persona, un animal o una tesela. */
 export type Selection =
   | { kind: 'person'; id: string }
   | { kind: 'animal'; id: string }
   | { kind: 'tile'; x: number; y: number };
 
+/** Selección que el paisaje comunica al resto del cliente. */
 export type LandscapeSelection = Selection;
 
+/** Aviso al elegir algo en el mapa. */
 export type SelectHandler = (selection: LandscapeSelection) => void;
 /** Un vínculo de confianza de la persona seleccionada: con quién, cuánto (0–1) y el color de la comunidad de ese otro. */
 export interface VinculoMapa { id: string; peso: number; color: string }
@@ -165,16 +167,18 @@ export interface VinculoMapa { id: string; peso: number; color: string }
 
 /** Píxeles de arte por tile: la resolución nativa del pixel-art. */
 const ART = 16;
-/** V30: zoom (px CSS por casilla) a partir del cual se pintan también los restos fríos menores de un kilo. */
-/** V30: lo que aún no llegó es niebla cálida y oscura, no un mar verde azulado. */
+/** Lo que aún no llegó es niebla cálida y oscura, no un mar verde azulado. */
 export const NIEBLA = '#3b4233';
+/** Zoom (px CSS por casilla) desde el cual también se pintan los restos fríos de menos de `LOTE_MASA_RESUMEN_KG`. */
 export const LOTE_DETALLE_ZOOM = 36;
+/** Por debajo de este kilo, y con menos zoom que `LOTE_DETALLE_ZOOM`, el resto frío no se pinta (salvo la casilla elegida o Geología). */
 export const LOTE_MASA_RESUMEN_KG = 1;
 const CHUNK_ART_TILES = 8;
 /** V24: rasters de 128×128 (64 KiB). Debe superar a los trozos visibles del nivel lejano (`FAR_CHUNK_CAP`): con menos, la LRU
  * expulsaba trozos aún visibles (lienzos de 0×0) y el bucle de dibujo moría al alejar. */
 const TERRAIN_CACHE_LIMIT = 1100;
 const SPRITE_CACHE_LIMIT = 320; // At most 1.875 MiB of 32 × 48 RGBA sprites.
+/** Acercamiento máximo, en px CSS por tesela. */
 export const MAX_ZOOM = 84;
 /** Radio de acierto al tocar una persona, en tiles. */
 const PERSON_HIT = 0.65;
@@ -194,8 +198,9 @@ const DETAIL_ZOOM = 48;
 /** V36: como mucho tantos pasos técnicos con brasa, gota o chispas por fotograma, y sus puntos de progreso desde este zoom. */
 const PRESUPUESTO_OFICIOS = 48;
 const ZOOM_PROGRESO_OFICIO = 24;
-/** V36: líneas de caza humana por fotograma (multitudes) y colores de acecho y de ayuda en obra. */
+/** Como mucho tantas líneas de caza humana por fotograma (multitudes). */
 const PRESUPUESTO_CAZA = 24;
+/** Color de la línea de acecho y de la ayuda en obra. */
 export const ACECHO = '#c9783c', AYUDA_OBRA = 'rgba(169,196,106,.9)';
 /**
  * V24 — nivel «mapa»: por debajo de estos px/tesela, o si el nivel lejano necesitaría más de `FAR_CHUNK_CAP` trozos de suelo
@@ -257,8 +262,6 @@ const MIGRACION_DESTELLO_MS = 1500;
 const PERSON_SPRITE = { w: 32, h: 32, ox: 16, oy: 22 } as const;
 /** V33: ventana pedida en vivo por WS (la mayor que acepta `spatial.ts:normalizeViewport`): solo en modo vivo. */
 export const LIVE_REQUEST_WINDOW = { w: 96, h: 64 } as const;
-/** V24: alias histórico del tamaño vivo. */
-const REQUEST_WINDOW = LIVE_REQUEST_WINDOW;
 /** V33: límites de la ventana pedida a la cinta (modo DVR): cubre la vista real más un trozo de margen. La cota es
  * `CAMARA_CINTA_MAX`, la misma que validan el servidor y el lector. */
 export const TAPE_REQUEST_LIMITS = { maxW: CAMARA_CINTA_MAX.ancho, maxH: CAMARA_CINTA_MAX.alto, maxArea: CAMARA_CINTA_MAX.area, marginTiles: 16, snap: 16 } as const;
@@ -309,7 +312,7 @@ interface GroundMaterial extends FieldSample {
   paleta: number;
 }
 
-/** The raster and its cache key must observe the same received-state buckets. */
+/** El raster y su clave de caché observan los mismos cubos del estado recibido. */
 const TERRAIN_SIG: Record<string, number> = { water: 1, soil: 2, meadow: 3, shelter: 4 };
 const BIOME_SIG: Record<string, number> = { grassland: 1, forest: 2, desert: 3, mountain: 4, wetland: 5, ocean: 6 };
 const FEATURE_SIG: Record<string, number> = { tree: 1, pine: 2, palm: 3, cactus: 4, reeds: 5, berries: 6, flowers: 7, rock: 8, clay: 9, stump: 10, spring: 11, pool: 12, none: 13 };
@@ -457,7 +460,6 @@ function mergeBySortY<T extends { sortY: number }>(first: readonly T[], second: 
   return out;
 }
 
-/** Clave numérica de una celda (|coordenada| < 2^24): evita construir cadenas `x,y` en el camino caliente. */
 /** V23: uid del frente con que `FaunaVisible.persigue`/`huyeDe` nombran a alguien. Viaja en `CuerpoVisible.uid` (pedido
  * al integrador); sin él la línea de persecución o huida no se dibuja (no se adivina a quién). */
 function uidVisible(v: { cuerpoVisto?: CuerpoVisible }): number | undefined {
@@ -465,6 +467,7 @@ function uidVisible(v: { cuerpoVisto?: CuerpoVisible }): number | undefined {
   return typeof uid === 'number' && Number.isFinite(uid) ? uid : undefined;
 }
 
+/** Clave numérica de una celda (|coordenada| < 2^24): evita construir cadenas `x,y` en el camino caliente. */
 function cellKey(x: number, y: number): number { return (x + 16777216) * 33554432 + (y + 16777216); }
 
 /** V24: misma tesela por valor (un fotograma completo de la cinta trae objetos nuevos aunque nada haya cambiado). */
@@ -575,6 +578,7 @@ interface SceneProps {
   fauna: Sprite[];
 }
 interface HallSlot { canvas: HTMLCanvasElement; sig: string; pose: number; left: number; top: number; }
+/** Contadores de reconstrucción de cachés y de trabajo que el nivel de detalle evitó. */
 export interface PerfCounters {
   dvrMode: boolean; farLod: boolean; lod: LodTier;
   personSpriteBuilds: number; personSprites: number; terrainBakes: number; canopyChunkBuilds: number; mapChunkBuilds: number;
@@ -615,6 +619,7 @@ interface Sprite {
   figuraLote?: FiguraLote;
 }
 
+/** Fotogramas, backend detectado y volumen visible. El tiempo es de envío a CPU, no un temporizador de GPU. */
 export interface RenderDiagnostics {
   fps: number; frameMs: number; backend: 'webgl2' | 'canvas2d-cached'; gpuStatus: GpuStatus; gpuLabel?: string;
   visibleTiles: number; drawCalls: number; cacheBuilds: number; cacheEntries: number; cacheBytes: number;
@@ -637,6 +642,7 @@ interface MapChunk { signature: string; canvas: HTMLCanvasElement; mips: HTMLCan
 interface BakeBudget { left: number }
 /** V31: nivel 1 del suelo (64×64) y de las copas (80×88) de un trozo, con los sellos con que se copiaron. */
 interface MapPiece { groundStamp: number; paletteVersion: number; canopyStamp: number; structureRevision: number; ground: HTMLCanvasElement | null; canopy: HTMLCanvasElement | null; }
+/** Nivel de detalle: escena cercana, pixel-art lejano o bloques de mapa. */
 export type LodTier = 'near' | 'far' | 'map';
 interface LayerImage { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; data: ImageData; key: string; x: number; y: number; w: number; h: number; }
 /** V24: con más teselas parcheadas que esto entre dos fotogramas, la imagen de capas se rehace entera. */
@@ -667,6 +673,10 @@ export function pintarCalor(g: CanvasRenderingContext2D, tiles: readonly Tile[],
   g.fillStyle = previo;
 }
 
+/**
+ * Lienzo del mundo: terreno cacheado, cuerpos interpolados y capas.
+ * Pinta snapshots del servidor; no avanza la simulación.
+ */
 export class Landscape {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
@@ -693,7 +703,7 @@ export class Landscape {
   private readonly spriteCache = new BoundedCache<HTMLCanvasElement>(SPRITE_CACHE_LIMIT, canvas => { this.spriteBytes -= canvas.width * canvas.height * 4; canvas.width = canvas.height = 0; });
   private chunks: GroundChunk[] = [];
   private cacheBuilds = 0;
-  // Independent bounded phenotype bank prevents trees/buildings from evicting evolving herds.
+  // Banco de fenotipos acotado e independiente: árboles y edificios no expulsan a las manadas.
   private readonly animalCache = new BoundedCache<HTMLCanvasElement>(2048, canvas => { this.spriteBytes -= canvas.width * canvas.height * 4; canvas.width = canvas.height = 0; });
   private spriteBuilds = 0;
   private frameMs = 0;
@@ -706,7 +716,6 @@ export class Landscape {
   private bodyCutaways = 0;
   private drawCalls = 0;
   private sceneRevision = 0;
-  /* V22 — rendimiento a 60 fps con zoom lejano */
   private dvrMode = false;
   /** V33: época/generación DVR vigente (0 por defecto; sube en cortes). Solo teselas con este sello y el tick actual son vigentes en cinta. */
   private dvrEpoch = 0;
@@ -739,7 +748,6 @@ export class Landscape {
   private readonly hallSigs = new WeakMap<object, string>();
   private bodyHead = new Int32Array(0);
   private bodyNext = new Int32Array(0);
-  /* V24 — coste por fotograma acotado al alejar */
   /** Sello de contenido por trozo de 8×8 (`cx:cy`): sube cuando cambia una de sus teselas o de su borde de 1 tesela. */
   private readonly chunkStamp = new Map<string, number>();
   private fogMask: HTMLCanvasElement | null = null;
@@ -786,8 +794,6 @@ export class Landscape {
   private unsubscribeCache: (() => void) | null = null;
   /** V31: sube cuando cambia lo que se conoce de la caché (la niebla se rehace con él, igual que firmas y rasters). */
   private knowledgeRevision = 0;
-  /** V31: nivel de mip (en unidades del raster de 16 px/tesela) con el que se dibujó el suelo en el último fotograma. */
-  private terrainLevelDrawn = 0;
   private personSprites: BoundedCache<HTMLCanvasElement> | null = null;
   private spriteHits = 0; private spriteDirect = 0; private spriteFresh = 0;
   private communityColors = new Map<string, string>();
@@ -905,11 +911,8 @@ export class Landscape {
   private dpr = 1;
   private cssW = 0;
   private cssH = 0;
-  // Ligero móvil (P1): decidido una vez por instancia; `resize`/`frame` lo usan. Wiring mínimo
-  // fuera de esos dos métodos (una constante calculada, no una regla) — ver informe de T024.
-  // R5: manda `options.modo` (así lo decidió quien instancia); solo se recae en la heurística
-  // de `decidirModo()` cuando no se pasa ninguno explícito. Se asigna en el constructor (no aquí,
-  // en el inicializador de campo) porque ahí ya existe `options`.
+  // Se decide una vez por instancia. Manda `options.modo`; si no viene, `decidirModo()`.
+  // Se asigna en el constructor: el inicializador de campo aún no ve `options`.
   private readonly modo: Modo;
   private readonly cutArchive: boolean;
   private lastFrameAt = 0;
@@ -936,6 +939,7 @@ export class Landscape {
     this.reduceMotion = this.cutArchive || e.matches;
   };
 
+  /** Prepara el lienzo 2D, el terreno WebGL salvo en modo observador, y el bucle de pintado. */
   constructor(canvas: HTMLCanvasElement, onSelect: SelectHandler, private readonly onViewport?: (viewport: Viewport) => void, private readonly onManualCamera?: () => void, options: { allowSoftwareWebGL?: boolean; modo?: 'completo' | 'observador'; cutArchive?: boolean } = {}) {
     this.canvas = canvas;
     this.onSelect = onSelect;
@@ -947,8 +951,8 @@ export class Landscape {
     this.ctx = ctx;
 
     this.gpu = this.modo === 'observador' ? null : new GpuTerrain(canvas, options.allowSoftwareWebGL);
-    // Multiplication must happen after browser composition: tinting a transparent 2D
-    // overlay alone would brighten the WebGL terrain at night. Labels remain above it.
+    // La multiplicación ocurre después de componer el navegador: teñir solo una capa 2D
+    // transparente aclararía el terreno WebGL de noche. Las etiquetas quedan encima.
     for (const layer of [this.phaseLayer, this.rainLayer]) {
       layer.dataset.landscapeLayer = 'atmosphere'; layer.setAttribute('aria-hidden', 'true');
       layer.style.cssText = 'position:absolute;inset:0;pointer-events:none;mix-blend-mode:multiply;opacity:0;z-index:1';
@@ -1180,10 +1184,6 @@ export class Landscape {
   /** Una orden directa se presenta sobre el estado más reciente. */
   flushPlayback(): void { this.playback.flushToLatest(); }
 
-  /**
-   * V22: `true` cuando `DvrPlayer` conduce la reproducción. El colchón V18 (`PlaybackBuffer`, 3–6 s de retraso) se
-   * puentea —el DVR ya da un ritmo regular— pero `MotionTracker` sigue interpolando A→B entre ticks consecutivos.
-   */
   /** El reproductor avisa cuánto falta para el fotograma siguiente. Más de 8 s no se estira: el terreno espera. */
   setDvrHold(ms: number): void { this.dvrHoldMs = Number.isFinite(ms) && ms > 0 && ms <= 8_000 ? ms : 0; }
 
@@ -1224,6 +1224,10 @@ export class Landscape {
     return stamp && stamp.tick === curr.tick && stamp.epoca === this.dvrEpoch ? stamp.tile : undefined;
   }
 
+  /**
+   * `true` cuando el reproductor de cinta conduce la reproducción. El colchón de fotogramas se puentea
+   * (el ritmo ya es regular), pero el movimiento sigue interpolando entre ticks consecutivos.
+   */
   setDvrMode(active: boolean): void {
     if (this.dvrMode === active) { if (active) this.ensureDvrCacheCapacity(); return; }
     this.dvrMode = active; this.perf.dvrMode = active;
@@ -1478,7 +1482,7 @@ export class Landscape {
     this.setZoom(this.cam.zoom * Math.pow(1.18, delta), this.cssW / 2, this.cssH / 2);
   }
 
-  /** Rendering preferences only; no world mutation. Invalidate caches so every flag applies now. */
+  /** Preferencias de dibujo. No muta el mundo; invalida cachés para que cada ajuste valga ya. */
   setGraphicsSettings(settings: GraphicsSettings): void {
     this.graphicsSettings = sanitizeGraphicsSettings(settings);
     this.sceneKey = ''; this.ambientKey = ''; this.staticPropsOwner = null;
@@ -1487,22 +1491,28 @@ export class Landscape {
     this.resize();
   }
 
+  /** Capas del catálogo de mapa activas. Apaga la superposición y el calor, e invalida la escena. */
   setActiveLayers(layers: ReadonlySet<MapLayerId>): void {
     this.activeLayers = new Set([...layers].filter(isMapLayerId));
     this.layer = 'none'; this.capaCalor = null; this.sceneKey = '';
   }
 
+  /** Superpone humedad o alimento; `none` la quita. */
   setOverlay(layer: OverlayLayer): void { this.setLayer(layer); }
+  /** Enciende el mapa de calor de recursos, o lo apaga con `null`. */
   setHeatMode(capa: Capa | null): void { this.setCapaCalor(capa); }
+  /** Deja de seguir a un cuerpo y centra esa tesela. */
   focusTile(x: number, y: number, offsetX = 0): void {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     this.follow(null); this.focus(x, y, offsetX);
   }
+  /** Rectángulo del mundo visible ahora, en teselas. */
   getViewportBounds(): { minX: number; minY: number; maxX: number; maxY: number } {
     const halfW = this.cssW / this.cam.zoom / 2, halfH = this.cssH / this.cam.zoom / 2;
     return { minX: this.cam.x - halfW, minY: this.cam.y - halfH, maxX: this.cam.x + halfW, maxY: this.cam.y + halfH };
   }
 
+  /** Capa de datos superpuesta (`moisture`, `food` o `none`). */
   setLayer(layer: OverlayLayer): void {
     this.layer = layer;
   }
@@ -1516,20 +1526,23 @@ export class Landscape {
     this.sceneKey = '';
   }
 
+  /** Capa de calor activa, o `null` si está apagada. */
   capaDeCalor(): Capa | null { return this.capaCalor; }
 
+  /** La cámara sigue a esa persona o animal; `null` suelta el seguimiento. */
   follow(id: string | null, kind: 'person' | 'animal' = 'person'): void { this.followedId = id; this.followedKind = kind; }
 
+  /** Marca geográfica de una orden aún no aplicada por el servidor. */
   setPendingTarget(position: { x: number; y: number } | null): void { this.pendingTarget = position; }
   /** Aristas de confianza de `origen` que se dibujan mientras siga seleccionado; sin aristas no se dibuja nada. */
   setVinculos(origen: string | null, aristas: readonly VinculoMapa[] = []): void { this.vinculos = origen && aristas.length ? { origen, aristas } : null; }
 
+  /** Copia del encuadre actual: centro en teselas y zoom. */
   camera(): { x: number; y: number; zoom: number } { return { ...this.cam }; }
 
-  /** Orders retain geographic targets. Only explicit inspection follows a canopy to its root. */
+  /** Las órdenes conservan el blanco geográfico. Solo la inspección explícita sigue una copa hasta su raíz. */
   setPickMode(mode: 'ground' | 'inspect'): void { this.pickMode = mode; }
 
-  /** CPU submission time, actual RAF rate, and detected backend; not a GPU timer. */
   /** V31: bytes de los lienzos de las cuatro cachés del terreno (nivel 0 + mips), medidos sobre los lienzos vivos. */
   private terrainCanvasBytes(): number {
     let bytes = 0;
@@ -1576,6 +1589,7 @@ export class Landscape {
     this.trimMark = signature();
   }
 
+  /** Tiempo de envío a CPU, cadencia real del RAF y backend detectado; no es un temporizador de GPU. */
   getDiagnostics(): RenderDiagnostics {
     return { fps: this.fps, frameMs: this.frameMs, backend: this.gpu?.active ? 'webgl2' : 'canvas2d-cached', gpuStatus: this.gpu?.status ?? 'unavailable', gpuLabel: this.gpu?.label || undefined,
       visibleTiles: this.visibleTiles, drawCalls: this.drawCalls + (this.gpu?.drawCalls ?? 0), cacheBuilds: this.cacheBuilds + this.spriteBuilds,
@@ -1607,20 +1621,23 @@ export class Landscape {
     this.home = position && Number.isFinite(position.x) && Number.isFinite(position.y) ? { x: position.x, y: position.y } : null;
   }
 
+  /** Selecciona persona, animal o tesela. Con cubierta revelada se abre el recorte de inspección. */
   select(selection: Selection, revelarCubierta = true): void { this.setSelection(selection, revelarCubierta); }
 
+  /** Igual que `select`; `null` quita la selección. */
   setSelection(selection: LandscapeSelection | null, revelarCubierta = true): void {
     this.selection = selection;
     this.revelarCubiertaSeleccion = revelarCubierta;
   }
 
+  /** Ajusta el lienzo al tamaño CSS y al tope de DPR del modo. */
   resize(): void {
     if (this.destroyed) return;
     const rect = this.canvas.getBoundingClientRect();
     const w = Math.max(1, Math.round(rect.width));
     const h = Math.max(1, Math.round(rect.height));
-    // R5: techo de dpr por `this.modo` (ver `rendererProfile`, sin DOM) — completo hasta 3×,
-    // observador ≤ 1,5× (P1: sin techo, un móvil de dpr 3 redibujaba > 3 MPx por frame).
+    // Techo de DPR según `rendererProfile(this.modo)`, sin mirar el DOM: completo hasta 3×,
+    // observador ≤ 1,5× (sin techo, un móvil de DPR 3 redibujaba más de 3 MPx por fotograma).
     this.dpr = clamp(window.devicePixelRatio || 1, 1, Math.min(this.graphicsSettings.maxDpr, rendererProfile(this.modo).dprCeiling));
     this.cssW = w;
     this.cssH = h;
@@ -1637,6 +1654,7 @@ export class Landscape {
     this.clampCamera();
   }
 
+  /** Detiene el bucle, suelta oyentes y vacía los lienzos cacheados. */
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
@@ -2631,13 +2649,14 @@ export class Landscape {
   /* ---------------------------------------------------------------- */
 
   private recomputeMinZoom(): void {
-    // User camera preference; the subscription window cap still bounds server projection work.
+    // Preferencia de cámara del usuario; el tope de la ventana pedida sigue acotando el trabajo del servidor.
     this.minZoom = this.graphicsSettings.minZoom;
   }
 
   /** V33: cámara con la que arranca el paisaje en cinta (la última del perfil): `fitWorld` la usa una vez, en vez de centrar
    * en la persona `S` del primer fotograma, que en un marcador histórico puede estar lejos y pediría otra cámara. */
   private initialCamera: Camera | null = null;
+  /** Cámara de arranque en cinta. `null` vuelve al encuadre por defecto del primer fotograma. */
   setInitialCamera(camera: Camera | null): void {
     this.initialCamera = camera && Number.isFinite(camera.x) && Number.isFinite(camera.y) && Number.isFinite(camera.zoom) && camera.zoom > 0
       ? { x: camera.x, y: camera.y, zoom: camera.zoom } : null;
@@ -2879,7 +2898,6 @@ export class Landscape {
     // `mipLevel`; Canvas2D vuelca el mismo nivel de la cadena horneada. Ni raster reducido por escala ni espera a que el zoom
     // se asiente. En el mapa, los bloques (mips del mismo raster) van por Canvas2D en ambos caminos.
     const rasters = tier === 'map' ? [] : this.chunks;
-    this.terrainLevelDrawn = this.terrainLevel();
     // Fuera del mapa sus bloques dejan de estar a la vista: la caché vuelve a su tope nominal.
     if (tier !== 'map') { this.mapCache.protect(null); this.shielded.map = null; }
     if (tier !== 'far') { this.canopyCache.protect(null); this.shielded.canopy = null; }
@@ -3223,7 +3241,7 @@ export class Landscape {
     g.restore();
   }
 
-  /* ------------------ V23: lotes con forma ------------------ */
+  /* ------------------ lotes con forma ------------------ */
 
   /** Tres píxeles CSS de lado para que el lote se distinga de una mota del suelo. */
   private minVisibleLot(): number { return Math.max(1, Math.ceil(3 * ART / this.cam.zoom)); }
@@ -3332,7 +3350,7 @@ export class Landscape {
     for (const structure of world.structures ?? []) for (const pieza of structure.piezas ?? []) pinta(pieza);
   }
 
-  /* ------------------ V23: aire, lluvia y reparto por página ------------------ */
+  /* ------------------ aire, lluvia y reparto por página ------------------ */
 
   private paginaDe(x: number, y: number): number { return cellKey(Math.floor(x / PAGINA), Math.floor(y / PAGINA)); }
 
@@ -3404,7 +3422,7 @@ export class Landscape {
     g.restore();
   }
 
-  /* ----------------- V22: cachés de escena (60 fps lejos) ---------------- */
+  /* ----------------- cachés de escena (lejos) ---------------- */
 
   private bodyGridInfo = { gx0: 0, gy0: 0, gw: 0, gh: 0, outside: [] as number[] };
 
@@ -3910,7 +3928,7 @@ export class Landscape {
     return 0;
   }
 
-  /* ------------------ V24: niveles lejano y mapa ------------------ */
+  /* ------------------ niveles lejano y mapa ------------------ */
 
   /**
    * Nivel lejano y mapa: todo se dibuja directo en el panel con la transformación arte→pantalla (sin lienzo de escena).

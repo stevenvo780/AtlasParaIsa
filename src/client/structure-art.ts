@@ -1,10 +1,7 @@
 /**
- * V19 — arquitectura modular visual: obras en construcción, salones de varias casillas, bodega de materiales y
- * piezas técnicas instaladas.
- *
- * Presentación pura sobre campos opcionales de `StructureView` que el servidor v19 añade (`footprint`, `site`,
- * `installed`, `storedWood`, `storedStone`). Se leen con un tipo estructural LOCAL: este módulo no depende de que
- * `shared/life.ts` ya los declare y, si lo hace con la misma forma, sigue compilando sin cambios.
+ * Dibujo en píxeles de arte de estructuras, obras y lotes: planta, materiales, cubierta y fuego.
+ * Los campos opcionales se leen con un tipo local: no hace falta que `shared/life.ts` los declare,
+ * y si los declara con la misma forma el módulo sigue compilando igual.
  */
 import type { Tile } from '../shared/types.js';
 import type { StructureView } from '../shared/life.js';
@@ -13,10 +10,15 @@ import { formaDeCodigo, type Forma } from '../shared/materia.js';
 import { AREA_OBRA_M2, areaPortantePorForma } from '../shared/obra-material.js';
 import type { LoteVisible } from '../shared/vistas-v23.js';
 
+/** Casilla de planta, en coordenadas de mundo. */
 export interface FootprintCell { x: number; y: number }
+/** Planta rectangular cuando el servidor manda ancho y alto en vez de celdas. */
 export interface FootprintSize { width: number; height: number }
+/** Materiales y trabajo pedidos y ya aportados en una obra abierta. */
 export interface ConstructionSite { requiredWood: number; requiredStone: number; depositedWood: number; depositedStone: number; requiredWork: number; completedWork: number }
+/** Pieza técnica instalada: masa, contención, aislamiento, cohesión, atado y estado. */
 export interface InstalledPart { id: string; recipeId: string | null; mass: number; containment: number; insulation: number; cohesion: number; binding: number; condition: number }
+/** Vista de estructura más planta, obra, piezas instaladas y bodega. `footprint` admite caja o lista de celdas. */
 export type ExtendedStructure = Omit<StructureView, 'footprint'> & {
   footprint?: FootprintSize | readonly FootprintCell[]; site?: ConstructionSite; installed?: readonly InstalledPart[]; storedWood?: number; storedStone?: number;
 };
@@ -25,7 +27,7 @@ const ART = 16;
 const clamp01 = (v: number): number => Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
 const ratio = (done: number, required: number): number => required > 0 ? clamp01(done / required) : 1;
 
-/** V20: la planta real es `cells` (poliominó contiguo); sin ella manda `footprint`, y sin ninguno, la casilla ancla. */
+/** La planta real es `cells` (poliominó contiguo); sin ella manda `footprint`, y sin ninguno, la casilla ancla. */
 function polyominoCells(s: ExtendedStructure): FootprintCell[] | null {
   let raw = s.cells;
   if (!raw?.length && !s.footprint && (s.faseObra || s.piezas?.length)) {
@@ -41,7 +43,7 @@ function polyominoCells(s: ExtendedStructure): FootprintCell[] | null {
   }
   return out.length ? out : null;
 }
-/** ¿Trae la estructura una planta V20 (`cells`)? */
+/** ¿Trae la estructura una planta por celdas (`cells`)? */
 export const isPolyomino = (s: ExtendedStructure): boolean => polyominoCells(s) !== null;
 
 /** Caja de teselas que ocupa la estructura (1×1 si el servidor no manda planta). */
@@ -123,6 +125,7 @@ export function footprintLabel(s: ExtendedStructure): string {
   return `${box.w}×${box.h}`;
 }
 
+/** Tamaño visual: choza, salón mediano o recinto grande. */
 export type StructureTier = 'hut' | 'hall' | 'grand';
 /** Salón mediano (2×1 o 3–4 marcos) y recinto grande (2×2 o ≥ 5 marcos); la planta real manda sobre los marcos. */
 export function structureTier(s: ExtendedStructure): StructureTier {
@@ -136,7 +139,9 @@ export function structureTier(s: ExtendedStructure): StructureTier {
 /** ¿Se dibuja como un solo edificio unificado de varias casillas (en vez del sprite de 1×1)? */
 export const isModular = (s: ExtendedStructure): boolean => !s.site && (isPolyomino(s) ? footprintCells(s).length > 1 : footprintBox(s).w * footprintBox(s).h > 1);
 
+/** Fracciones 0–1 de madera depositada, piedra depositada y trabajo hecho. */
 export interface SiteFractions { wood: number; stone: number; work: number }
+/** Pasa el sitio a fracciones. Sin requisito, esa fracción vale 1 (nada pendiente). */
 export function siteFractions(site: ConstructionSite): SiteFractions {
   return { wood: ratio(site.depositedWood, site.requiredWood), stone: ratio(site.depositedStone, site.requiredStone), work: ratio(site.completedWork, site.requiredWork) };
 }
@@ -146,6 +151,7 @@ export function stockLevel(value: number | undefined): number {
   return value !== undefined && value > 0 ? Math.max(1, Math.min(6, Math.round(Math.log2(1 + value)))) : 0;
 }
 
+/** Piezas técnicas instaladas; 0 si el campo no llegó. */
 export const installedCount = (s: ExtendedStructure): number => s.installed?.length ?? 0;
 
 interface StructureExtent { left: number; right: number; top: number; bottom: number; foot: number }
@@ -155,14 +161,10 @@ export function structureExtent(s: ExtendedStructure): StructureExtent {
   if (!s.site && (s.faseObra || s.piezas?.length)) return materialStructureGeometry(s).extent;
   const box = footprintBox(s), tier = structureTier(s);
   const foot = (box.y0 + box.h - 1) * ART + 13;
-  // Planta V20: placa de tejado de 16 filas por casilla de alto, muro y cimiento, más chimenea y humo.
+  // Planta por celdas: placa de tejado de 16 filas por casilla de alto, muro y cimiento, más chimenea y humo.
   const height = s.site ? 24 : isModular(s) && isPolyomino(s) ? 37 + (box.h - 1) * 16 : tier === 'grand' ? 36 : tier === 'hall' ? 28 : 29;
   return { left: box.x0 * ART - 2, right: (box.x0 + box.w) * ART + 2, top: foot - height, bottom: foot + 3, foot };
 }
-
-/* ------------------------------------------------------------------ */
-/* Pintura                                                             */
-/* ------------------------------------------------------------------ */
 
 const K = {
   wall: '#c4a87c', wallShade: '#a0855e', wallLight: '#d8c093', timber: '#5a4330', timberLight: '#7a5d41',
@@ -238,7 +240,6 @@ export function paintConstructionSite(g: CanvasRenderingContext2D, s: ExtendedSt
   const woodUnits = Math.round(f.wood * 6), stoneUnits = Math.round(f.stone * 6);
   if (woodUnits) paintCordwood(g, left - 8, ground + 2, woodUnits, true);
   if (stoneUnits) paintStonePallet(g, right + 2, ground + 2, stoneUnits, true);
-  // barra de avance de obra (fina)
   const bw = Math.max(10, W - 2), bx = left + (W - bw) / 2, by = ground + 4;
   px(g, bx - 1, by - 1, bw + 2, 4, K.bar); px(g, bx, by, bw, 2, '#5a5648'); px(g, bx, by, Math.round(bw * f.work), 2, K.barFill);
   if (animate && f.work > 0 && f.work < 1 && Math.floor(t * 4) % 2) px(g, left + Math.round(W * f.work) - 1, top - 3, 2, 2, K.glow); // golpe de martillo
@@ -247,16 +248,14 @@ export function paintConstructionSite(g: CanvasRenderingContext2D, s: ExtendedSt
 /** Salón unificado: cimiento de mampostería, muros con marcos de madera, tejado a dos aguas y detalles por tier y componentes. */
 export function paintModularHall(g: CanvasRenderingContext2D, s: ExtendedStructure, t: number, animate: boolean): void {
   if (isPolyomino(s)) { paintPolyominoStructure(g, s, t, animate); return; }
-  const C = { ...K, ...structurePalette(s) }; // paleta teñida por el material (V20); sin perfil es la base
+  const C = { ...K, ...structurePalette(s) }; // paleta teñida por el material; sin perfil, la base
   const box = footprintBox(s), tier = structureTier(s), grand = tier === 'grand';
   const left = box.x0 * ART, W = box.w * ART, right = left + W, ground = (box.y0 + box.h - 1) * ART + 13;
   const worn = s.condition < .3, foundation = grand ? 4 : 3, wallH = grand ? 13 : 11, roofH = 8 + (box.h - 1) * 8;
   const wallTop = ground - foundation - wallH;
   px(g, left - 2, ground - 1, W + 4, 3, C.shadow);
-  // cimiento de mampostería con juntas
   px(g, left - 1, ground - foundation, W + 2, foundation, C.stone); px(g, left - 1, ground - foundation, W + 2, 1, '#e6e0cf');
   for (let i = 0; i < Math.ceil(W / 5); i++) px(g, left + i * 5 + (i % 2 ? 2 : 0), ground - foundation + 1, 1, foundation - 1, C.stoneShade);
-  // muros: entramado de madera
   px(g, left, wallTop, W, wallH, C.wall); px(g, right - 4, wallTop, 4, wallH, C.wallShade);
   px(g, left, wallTop, W, 1, C.timber); px(g, left, wallTop + Math.round(wallH / 2), W, 1, C.timberLight);
   const bay = 8, bays = Math.max(2, Math.round(W / bay));
@@ -269,14 +268,12 @@ export function paintModularHall(g: CanvasRenderingContext2D, s: ExtendedStructu
   }
   const ridgeY = wallTop - roofH;
   px(g, left + Math.round(W / 2) - 6, ridgeY, 12, 1, C.timber); px(g, left + Math.round(W / 2) - 6, ridgeY - 1, 12, 1, C.timberLight);
-  // contrafuertes laterales y de centro (salón grande)
+  // Contrafuertes laterales; el del centro solo en el salón grande.
   for (const bx of grand ? [left - 3, Math.round((left + right) / 2) - 1, right + 1] : [left - 3, right + 1]) { px(g, bx, wallTop + 2, 2, wallH + foundation - 2, C.stone); px(g, bx, wallTop + 2, 1, wallH + foundation - 2, '#e6e0cf'); px(g, bx - 1, ground - 2, 4, 2, C.stoneShade); }
-  // puerta, ventanas y umbral del patio
   const mid = Math.round((left + right) / 2);
   px(g, mid - 3, ground - foundation - 8, 6, 8, C.door); px(g, mid - 4, ground - foundation - 9, 8, 1, C.timber); px(g, mid - 3, ground - foundation - 8, 6, 1, '#231710');
   px(g, mid - 5, ground, 10, 2, C.soil); px(g, mid - 4, ground + 2, 8, 1, C.soil);
   for (let i = 0; i < bays; i++) { const wx = left + 2 + i * (W / bays); if (Math.abs(wx + 1 - mid) > 5) { px(g, wx, wallTop + 3, 3, 3, C.glow); px(g, wx, wallTop + 3, 3, 1, C.timber); } }
-  // componentes visibles
   const comps = s.components;
   if (comps.includes('hearth')) {
     const cx = left + Math.round(W * .22);
@@ -300,17 +297,12 @@ export function paintModularHall(g: CanvasRenderingContext2D, s: ExtendedStructu
     }
   }
   if (worn) for (let i = 0; i < 4; i++) px(g, left + 3 + (hash3(s.x, s.y, 50 + i) % Math.max(1, W - 6)), wallTop + 1 + (i * 3) % wallH, 1, 2, C.stoneDark);
-  // bodega de materiales, junto a la puerta de carga
   const wood = stockLevel(s.storedWood), stone = stockLevel(s.storedStone);
   if (wood) paintCordwood(g, left + 2, ground + 3, wood, false);
   if (stone) paintStonePallet(g, left + Math.round(W * .52), ground + 3, stone, false);
   paintInstalled(g, s, left, right, wallTop, ground, basin);
   paintRectAccents(g, s, t, animate);
 }
-
-/* ------------------------------------------------------------------ */
-/* V20 — material, poliominós y sinergias                              */
-/* ------------------------------------------------------------------ */
 
 const WARM = { stone: '#d9b987', light: '#f1d9ac', dark: '#a8875a' } as const;
 const KILN = { ember: '#ff7a2a', emberDim: '#c4562a', core: '#ffd27a', halo: 'rgba(255,170,70,.35)', bezel: '#3a3430' } as const;
@@ -332,6 +324,7 @@ export function mixHex(a: string, b: string, t: number): string {
   return `#${ch(0)}${ch(1)}${ch(2)}`;
 }
 
+/** Colores de muro, piedra y tejado ya resueltos para pintar. */
 export interface StructurePalette { stone: string; stoneShade: string; timberLight: string; wall: string; wallShade: string; wallLight: string; roof: string; roofLight: string; roofDark: string; thatchWeathered: string }
 /** Paleta de muros y tejado mezclada con el tinte del perfil material (arcilla, caliza, hierro…); sin perfil, la base. */
 export function structurePalette(s: ExtendedStructure): StructurePalette {
@@ -352,7 +345,7 @@ const compoundHex = (lot: { properties?: { colorHex?: string } }): string => par
 const isAmphora = (phase: string): boolean => phase === 'fired' || phase === 'vitrified' || phase === 'smelted';
 
 /**
- * Detalles V20 que dependen de la sinergia local y de la bodega química: contrafuertes de muro compartido, ranura de horno y
+ * Detalles de la sinergia local y de la bodega química: contrafuertes de muro compartido, ranura de horno y
  * humo, banco y yunque del taller, canal de riego de la cisterna y ánforas/cajas con el color de cada compuesto almacenado.
  */
 function paintV20Accents(g: CanvasRenderingContext2D, s: ExtendedStructure, L: AccentLayout, t: number, animate: boolean, kilnDecorated = false): void {
@@ -496,7 +489,7 @@ export function paintPolyominoStructure(g: CanvasRenderingContext2D, s: Extended
   paintV20Accents(g, s, layout, t, animate);
 }
 
-/** Sinergia y bodega de un edificio de planta rectangular sin `cells` (V19 con datos V20): mismos detalles sobre su frente único. */
+/** Sinergia y bodega de una planta rectangular sin `cells`: los mismos detalles sobre su frente único. */
 function paintRectAccents(g: CanvasRenderingContext2D, s: ExtendedStructure, t: number, animate: boolean): void {
   if (!s.synergy && !s.storedCompounds?.length && !s.materialProfile) return;
   const box = footprintBox(s), ground = (box.y0 + box.h - 1) * ART + 13, tier = structureTier(s), wallTop = ground - (tier === 'grand' ? 17 : 14);
@@ -523,6 +516,7 @@ export function paintCompactAccessories(g: CanvasRenderingContext2D, s: Extended
   }
 }
 
+/** Materiales del lugar, suelo, generación y cultura: afinan el sprite compacto sin inventar datos. */
 export interface StructureSurface {
   materials?: { wood: number; stone: number };
   ground?: Pick<Tile, 'growth' | 'vegetation' | 'cultivation' | 'moisture'>;
@@ -546,6 +540,7 @@ interface TramoCubierta {
   desgaste: number;
   pie: number;
 }
+/** Una profundidad de la obra: tramos de cubierta, piezas a ras de suelo y su caja en píxeles de arte. */
 export interface StructureLayer {
   tramos: TramoCubierta[];
   piezasBajas: PiezaBaja[];
@@ -774,15 +769,18 @@ const VELO_TEXTURA: Record<TexturaCubierta, string> = {
 };
 /** Andamio de una obra en montaje (madera cálida); exportado para distinguirlo en las pruebas. */
 export const ANDAMIO = 'rgba(176,122,66,.88)';
-/** Caballete de una reparación en curso, el agua guardada y la despensa: colores propios para distinguirlos en las pruebas. */
+/** Caballete de una reparación en curso; color propio para distinguirlo en las pruebas. */
 export const REPARACION = '#d8964a';
+/** Agua guardada en la tinaja; color propio para distinguirla en las pruebas. */
 export const AGUA_GUARDADA = '#4f8fb8';
+/** Comida guardada en la despensa; color propio para distinguirla en las pruebas. */
 export const COMIDA_GUARDADA = '#e0a640';
 /** Kilos de una existencia en 0 (nada) y 1–5 niveles: crece con la masa y satura, sin inventar una capacidad. */
 export function nivelExistencias(kg: number | undefined): number {
   if (!(typeof kg === 'number' && kg > 0 && Number.isFinite(kg))) return 0;
   return Math.max(1, Math.min(5, Math.ceil(5 * kg / (kg + 20))));
 }
+/** Átomos de la sustancia `principal`, para elegir la textura de la cubierta. */
 export type AtomosDe = (principal: number) => readonly number[];
 
 function paintMaterialStructure(g: CanvasRenderingContext2D, s: ExtendedStructure, colorDe: (principal: number) => string,
@@ -919,7 +917,7 @@ export function paintCaballete(g: CanvasRenderingContext2D, celda: FootprintCell
   px(g, x + 5, pie - 9, 6, 2, borde); px(g, x + 6, pie - 9, 4, 1, '#f0c478');
 }
 
-/** Parts change layout and capacity; material tones describe the blueprint cost, never an invented alloy. */
+/** Las piezas cambian la planta y la capacidad; el tinte describe el coste del plano, sin inventar una aleación. */
 export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, surface: StructureSurface = {}): void {
   const tint = s.materialProfile?.tint;
   const surfaceColors = new Set(['#e4c797','#a39074','#cfc9ba','#8f8a7e','#ded8c8','#9c9689','#6e3222','#5c3822','#6e5522','#7d6e52','#9e4933','#8c5634','#b89240','#a69676','#d1785e','#c78c58','#ebd07a']);
@@ -938,7 +936,7 @@ export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, su
   const outline = '#2b1d14';
   const communityHex = surface.communityColor && /^#[0-9a-fA-F]{6}$/.test(surface.communityColor) ? surface.communityColor : null;
 
-  // Layout geometry: never erase the main room when a garden or annex is attached.
+  // La geometría no borra la sala principal cuando hay huerto o anexo.
   const hasRightAnnex = cisterns > 0;
   const hasLeftGarden = gardens > 0;
   const left = frames > 1 ? (hasLeftGarden ? 6 : 3) : hasLeftGarden ? 9 : hasRightAnnex ? 4 : 6;
@@ -947,13 +945,13 @@ export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, su
   const wallH = gen === 0 && frames <= 1 && roofs <= 1 && cisterns + stores + gardens + hearths === 0 ? 11 : gen >= 2 || frames > 1 ? 15 : 13;
   const eave = floor - wallH;
 
-  // Ground shadow & stone foundation plinth (high value contrast against #a8825c soil)
+  // Sombra de suelo y zócalo de piedra: contraste alto contra el suelo #a8825c.
   block(2, 29, 28, 2, '#14201948');
   block(left - 1, floor, width + 2, 2, outline);
   block(left, floor, width, 1, '#cfc9ba');
 
   if (frames) {
-    // Raised granary stilts
+    // Granero elevado sobre pilotes.
     if (stores) {
       for (let x = left + 2; x < left + width - 1; x += 6) {
         block(x, floor + 1, 2, 3, outline);
@@ -962,21 +960,19 @@ export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, su
       }
     }
 
-    // Main wall body: light dressed timber (#e4c797) + real stone masonry courses up to stoneH
+    // Muro: madera clara arriba y hiladas de piedra hasta `stoneH`.
     const innerX = left + 1, innerW = Math.max(4, width - 2), innerH = Math.max(4, floor - eave);
     const stoneH = Math.min(innerH, Math.max(1, Math.round(innerH * Math.min(1, stoneRatio * 1.15))));
     const wallTopColor = degraded ? '#a39074' : '#e4c797';
     const plankJoint = degraded ? '#6e5c44' : '#b38b59';
 
-    // Outer dark outline of the building box
     block(left, eave, width, innerH + 1, outline);
-    // Upper timber wall
     block(innerX, eave + 1, innerW, innerH - 1, wallTopColor);
     for (let y = eave + 3; y < floor - stoneH; y += 3) {
       block(innerX, y, innerW, 1, plankJoint);
     }
 
-    // Lower (or full) coursed stone masonry wall
+    // Hiladas de sillería, parciales o en todo el muro.
     if (stoneH > 0) {
       const sy0 = floor - stoneH;
       block(innerX, sy0, innerW, stoneH, degraded ? '#8f8a7e' : '#cfc9ba');
@@ -988,7 +984,7 @@ export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, su
           if (x + 1 < innerX + innerW) block(x + 1, y + 1, 2, 1, (x + y) % 3 === 0 ? '#9c9689' : '#ded8c8');
         }
       }
-      // Corner stone quoins when stone ratio is high
+      // Sillares de esquina cuando abunda la piedra.
       if (masonry >= 3) {
         for (let y = eave + 2; y < floor; y += 3) {
           block(innerX, y, 2, 2, '#ded8c8');
@@ -997,20 +993,18 @@ export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, su
       }
     }
 
-    // Structural frame posts & bays (1 frame vs 2+ frames)
     const bays = Math.max(1, frames);
     for (let bay = 0; bay <= bays; bay++) {
       const x = left + Math.round(bay / bays * (width - 2));
       block(x, eave, 2, innerH + 1, '#4a3321');
       block(x, eave + 1, 1, innerH - 1, '#d4ad73');
     }
-    // Reinforced buttresses for 2+ frames
     if (frames > 1) {
       block(left - 1, floor - 5, 2, 6, '#7a756c');
       block(left + width - 1, floor - 5, 2, 6, '#7a756c');
     }
 
-    // Doorway with warm interior depth & optional community lintel
+    // Puerta con fondo cálido y, si llegó, dintel del color de la comunidad.
     const doorX = left + Math.max(2, width - 6);
     const doorH = Math.min(7, innerH - 2);
     block(doorX - 1, floor - doorH - 1, 5, doorH + 1, outline);
@@ -1020,7 +1014,6 @@ export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, su
       block(doorX - 1, floor - doorH - 1, 5, 1, communityHex);
     }
 
-    // Windows for multi-bay or higher-generation structures
     if ((gen >= 2 || frames > 1 || stores > 0) && width >= 15) {
       const winCount = frames > 1 ? 2 : 1;
       for (let w = 0; w < winCount; w++) {
@@ -1031,12 +1024,11 @@ export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, su
         }
       }
     }
-    // Cross-beam at eave
     block(left - 1, eave, width + 2, 2, outline);
     block(left, eave, width, 1, communityHex ?? '#6b4c32');
   }
 
-  // Hearth chimney stack (drawn behind/through roof ridge, no fake smoke or fire from historical `uses`)
+  // Chimenea atravesando la cumbrera. Sin humo ni fuego inventados a partir de usos históricos.
   if (hearths) {
     const hx = left + 2;
     block(hx - 1, 3, 6, floor - 3, outline);
@@ -1045,13 +1037,12 @@ export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, su
     block(hx - 1, 3, 6, 2, '#ded8c8');
     block(hx, 7, 4, 1, '#6e6a61');
     block(hx, 11, 4, 1, '#6e6a61');
-    // Hearth firebox arch at base
     block(hx - 1, floor - 5, 6, 5, '#5e5a52');
     block(hx, floor - 4, 4, 4, '#24221e');
     block(hx + 1, floor - 2, 2, 1, '#7a5238');
   }
 
-  // Roofs: distinct silhouettes by roof count (1 vs 2 stepped gables) and palette by generation/stone
+  // Cubiertas: silueta distinta según cuántas hay (un agua o dos escalonados) y paleta según generación y piedra.
   if (roofs) {
     const spans = Math.max(1, roofs);
     const roofDark = gen >= 3 || masonry >= 4 ? '#6e3222' : gen >= 1 ? '#5c3822' : '#6e5522';
@@ -1061,7 +1052,7 @@ export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, su
     for (let bay = 0; bay < spans; bay++) {
       const spanW = Math.ceil((width + 4) / spans);
       const l = left - 2 + Math.floor(bay * (width + 2) / spans);
-      // Second roof gable is taller/stepped so "Casa de dos cubiertas" has an unmistakable twin silhouette
+      // El segundo agua es más alto: dos cubiertas no se confunden.
       const roofH = (spans > 1 ? (bay === 0 ? 6 : 8) : gen === 0 ? 5 : gen >= 2 ? 8 : 7);
       const ridge = Math.max(2, eave - roofH);
       for (let row = 0; row < eave - ridge; row++) {
@@ -1076,7 +1067,7 @@ export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, su
       block(l - 1, eave - 1, spanW + 2, 2, outline);
       block(l, eave - 1, spanW, 1, roofLight);
 
-      // Community pennant on main roof peak (extended streamer when cultural openness is high)
+      // Gallardete de la comunidad en la cumbrera principal; la cinta se alarga si la apertura cultural es alta.
       if (communityHex && bay === spans - 1) {
         const px0 = l + Math.floor(spanW / 2);
         const openCulture = (surface.culture?.openness ?? 0) > 0.52;
@@ -1093,10 +1084,10 @@ export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, su
     }
   }
 
-  // Cultural architectural motifs (when community culture is known):
-  // - stewardship (>0.52): living green vine/moss garland along the eave
-  // - sharing (>0.52): communal welcome bench/table beside the doorway
-  // - openness (>0.52): painted sky-blue window shutters/trim
+  // Motivos de la cultura del grupo, cuando se conoce:
+  // - cuidado (>0.52): guirnalda verde viva a lo largo del alero
+  // - compartir (>0.52): banco de bienvenida junto a la puerta
+  // - apertura (>0.52): contraventanas o ribete azul cielo
   if (surface.culture && frames) {
     if (surface.culture.stewardship > 0.52) {
       for (let vx = left + 1; vx < left + width - 1; vx += 3) {
@@ -1115,7 +1106,7 @@ export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, su
     }
   }
 
-  // Granary modules: raised storage chests with visible golden grain level
+  // Graneros: arcas en alto con el nivel de grano visible.
   for (let i = 0; i < stores; i++) {
     const x = left + 2 + i * 7, y = floor - 7;
     block(x - 1, y - 1, 7, 7, outline);
@@ -1128,7 +1119,7 @@ export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, su
     }
   }
 
-  // Cistern modules: stone water tower / well on the right with bright turquoise water gauge
+  // Cisternas: pozo de piedra a la derecha con el nivel de agua.
   for (let i = 0; i < cisterns; i++) {
     const x = 23 - i * 6, y = 18 - i * 2;
     block(x - 1, y - 1, 8, 11, outline);
@@ -1147,22 +1138,19 @@ export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, su
     }
   }
 
-  // Garden modules: fenced courtyard beds in front/left (never deleting the house walls!)
+  // Huerto: arriates vallados delante o a la izquierda, sin borrar los muros de la casa.
   for (let i = 0; i < gardens; i++) {
     const x = 1 + i * 10, y = 21;
-    // Fenced enclosure with dark irrigated soil contrast
     block(x, y, 9, 8, outline);
     block(x + 1, y + 1, 7, 6, '#423122');
-    // Fence posts & top rail
     block(x, y - 2, 1, 3, '#d4ad73');
     block(x + 4, y - 2, 1, 3, '#d4ad73');
     block(x + 8, y - 2, 1, 3, '#d4ad73');
     block(x, y - 1, 9, 1, '#8c6742');
-    // Furrows
     for (let row = 0; row < 3; row++) {
       block(x + 1, y + 1 + row * 2, 7, 1, '#2b1e14');
     }
-    // Live crops require received cultivated living ground
+    // Los cultivos vivos exigen suelo cultivado y vivo ya recibido.
     const ground = surface.ground;
     if (ground && (ground.cultivation ?? 0) > .08 && ground.vegetation > .1 && (ground.growth ?? ground.vegetation) > .15) {
       const lush = ground.moisture > .3;
@@ -1197,7 +1185,7 @@ export function paintStructure(g: CanvasRenderingContext2D, s: StructureView, su
   });
 }
 
-/** Property-driven corner reinforcement and glazed eaves, shared by all building sizes. */
+/** Refuerzo de esquina y alero vidriado según las propiedades del material, en cualquier tamaño. */
 function paintMaterialFinish(g: CanvasRenderingContext2D, s: ExtendedStructure, fronts: Front[]): void {
   const mat = s.materialProfile;
   if (!mat) return;
@@ -1216,16 +1204,13 @@ function paintMaterialFinish(g: CanvasRenderingContext2D, s: ExtendedStructure, 
   }
 }
 
-/* ------------------------------------------------------------------ */
-/* V23: lotes con forma (objetos, montones, cadáveres, piezas, fuego)  */
-/* ------------------------------------------------------------------ */
-
 /** Píxeles de arte por metro: un adulto de ~1,7 m ocupa ~14 px del sprite de 32. */
 export const PIXELES_POR_METRO = 8;
 /** kg/L con que se estima el volumen de un lote cuya sustancia aún no tiene ficha (la del agua). */
 export const DENSIDAD_SUPUESTA_KG_L = 1;
-// PENDIENTE_MONTON vive en shared/naturaleza.ts (integrador) y se reexporta aquí.
+// Definida en `shared/naturaleza.ts` (integrador): se importa aquí para no duplicar la pendiente.
 import { PENDIENTE_MONTON } from '../shared/naturaleza.js';
+/** Pendiente del cono de un montón, reexportada desde `shared/naturaleza.ts`. */
 export { PENDIENTE_MONTON };
 /** Fracción de `Forma.filo` a partir de la cual el filo brilla en el dibujo. */
 export const FILO_VISIBLE = 0.5;
@@ -1350,8 +1335,8 @@ export function paintLote(g: CanvasRenderingContext2D, lote: LoteVisible, figura
     return;
   }
   if (figura.monton) {
-    // V30: un montón de piezas sueltas con volumen: sombra al pie, cara iluminada a la izquierda, piedras de dos píxeles
-    // y silueta suave (la tinta solo en el contorno superior), en vez de hileras grises con puntas negras.
+    // Montón de piezas sueltas con volumen: sombra al pie, cara iluminada a la izquierda, piedras de dos píxeles
+    // y silueta suave (la tinta solo en el contorno superior).
     px(g, Math.round(ax - largo / 2), base, largo, 1, 'rgba(20,34,26,.22)');
     for (let r = 0; r < alto; r++) {
       const ancho = Math.max(1, Math.round(largo * (1 - r / (alto + 1)))), x = Math.round(ax - ancho / 2), y = base - 1 - r;

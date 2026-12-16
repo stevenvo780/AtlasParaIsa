@@ -1,8 +1,13 @@
+/**
+ * Demografía compartida entre el motor y `parseParams`: estado, rasgos, leyes de
+ * longevidad/senescencia (T010) y archivo de identidades. No es biología humana.
+ */
 import type { GenomeView } from './types.js';
 
 /** Causal labels for an artificial life model; these parameters are not human biology. */
 export type DemographicDeathCause = 'starvation' | 'dehydration' | 'exposure' | 'senescence';
 
+/** Reloj, salud y causa de muerte de un cuerpo; `age` solo avanza en `updateDemography`. */
 export interface DemographicState {
   /** Elapsed simulation ticks, advanced only by updateDemography. */
   age: number;
@@ -11,6 +16,7 @@ export interface DemographicState {
   deathCause: DemographicDeathCause | null;
 }
 
+/** Rasgos demográficos derivados del genoma y de la ley de longevidad. */
 export interface DemographicTraits {
   resilience: number;
   foodDemand: number;
@@ -57,6 +63,7 @@ export interface SenescenceLaw {
   cuidadoReduceRiesgo: number;
 }
 
+/** Actor que `updateDemography` avanza un intervalo `dt`. */
 export interface DemographicActor {
   /** Identidad estable del cuerpo. Obligatoria en toda llamada con `dt > 0`: la tirada de
    * senescencia es pura en `(seed, id, tick)` y no existe ningún valor por defecto. */
@@ -69,6 +76,7 @@ export interface DemographicActor {
   fatigue: number;
 }
 
+/** Entorno del intervalo: exposición, abrigo, semilla/tick y política de identidades protegidas. */
 export interface DemographicEnvironment {
   exposure: number;
   shelter: number;
@@ -83,6 +91,7 @@ export interface DemographicEnvironment {
   protected: boolean;
 }
 
+/** Resultado de un intervalo demográfico: estado, muerte, veto, fertilidad y daños. */
 export interface DemographicTransition {
   state: DemographicState;
   death: DemographicDeathCause | null;

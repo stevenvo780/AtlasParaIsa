@@ -1,14 +1,15 @@
-/** A bounded texture compositor. CPU art is uploaded only when a chunk changes. */
+/**
+ * Compositor WebGL2 del terreno. El arte de CPU se sube solo cuando cambia la revisión de un trozo,
+ * con una cadena de mips elegida en CPU para que el zoom coincida con Canvas2D.
+ */
+
+/** `hardware` o `software` si el renderer se reconoce; `unverified` si no; `unavailable` sin contexto; `context-lost` tras perderlo. */
 export type GpuStatus = 'hardware' | 'software' | 'unverified' | 'unavailable' | 'context-lost';
-/** `tiles`: casillas por lado que cubre el raster (por defecto `canvas.width / 16`). */
+/** Raster horneado de un trozo. `tiles` son las casillas por lado (por defecto `canvas.width / 16`). */
 export interface TerrainRaster { key: string; revision: number; canvas: HTMLCanvasElement; x: number; y: number; tiles?: number }
 
-/* ------------------------------------------------------------------ */
-/* V31: una sola cadena de mips por raster canónico                    */
-/* ------------------------------------------------------------------ */
-
 /**
- * V31 — nivel de mip para dibujar `texturePx` píxeles de arte en `screenPx` píxeles de pantalla (por lado, sin redondear:
+ * Nivel de mip para dibujar `texturePx` píxeles de arte en `screenPx` píxeles de pantalla (por lado, sin redondear:
  * todos los trozos de un fotograma eligen el mismo nivel). Es la regla de `textureLod` con `LINEAR_MIPMAP_NEAREST` y
  * ampliación `NEAREST` que usa WebGL2, y la misma que sigue Canvas2D: nivel 0 (vecino más cercano, pixel-art) mientras se
  * reduce menos de √2; después, el nivel más cercano en escala logarítmica, muestreado bilineal. Nunca depende del tiempo
@@ -29,7 +30,7 @@ export function mipCount(width: number, height: number): number {
 }
 
 /**
- * V31 — reduce RGBA (sin premultiplicar, como `getImageData`) a la mitad promediando 2×2 con peso alfa: equivale a promediar
+ * Reduce RGBA (sin premultiplicar, como `getImageData`) a la mitad promediando 2×2 con peso alfa: equivale a promediar
  * en premultiplicado (lo que hacen `generateMipmap` con `UNPACK_PREMULTIPLY_ALPHA_WEBGL` y el lienzo 2D), así un borde
  * transparente (casilla sin conocer) no oscurece el color de su vecina. Un lado impar repite su última fila/columna.
  */
@@ -54,7 +55,7 @@ export function downsampleHalf(src: ArrayLike<number>, width: number, height: nu
 }
 
 /**
- * V31 — cadena de mips de un lienzo (niveles 1…`levels`), promediada desde el nivel 0 de una vez al hornearlo. `reuse`
+ * Cadena de mips de un lienzo (niveles 1…`levels`), promediada desde el nivel 0 de una vez al hornearlo. `reuse`
  * aporta los lienzos de una cadena anterior del mismo raster (no se crean lienzos nuevos al rehornear). Sin DOM, `[]`.
  */
 export function buildMipChain(canvas: HTMLCanvasElement, levels = mipCount(canvas.width, canvas.height), reuse: readonly HTMLCanvasElement[] = []): HTMLCanvasElement[] {
@@ -78,10 +79,11 @@ export function mipBytes(width: number, height: number): number {
   let bytes = 0, w = width, h = height;
   for (;;) { bytes += w * h * 4; if (w <= 1 && h <= 1) return bytes; w = Math.max(1, Math.ceil(w / 2)); h = Math.max(1, Math.ceil(h / 2)); }
 }
+/** Cámara del fotograma: origen y zoom en mundo, tamaño en CSS px y `dpr` del lienzo WebGL. */
 export interface TerrainCamera { x: number; y: number; zoom: number; width: number; height: number; dpr: number; }
 
 /**
- * LRU acotada por número de entradas. V31: `protect` marca las claves que el fotograma actual necesita en pantalla; esas no
+ * LRU acotada por número de entradas. `protect` marca las claves que el fotograma actual necesita en pantalla; esas no
  * se expulsan aunque sean las más antiguas. Si lo protegido supera la capacidad, la caché crece temporalmente (solo con
  * entradas protegidas) y vuelve a su tope en cuanto la protección se retira: así un viewport más grande que el tope nominal
  * no expulsa lo que sigue a la vista para reconstruirlo en el fotograma siguiente.
@@ -138,12 +140,17 @@ export class BoundedCache<T> {
   }
 }
 
+/** Clasifica el renderer WebGL desenmascarado: software conocido, GPU conocida, o aún sin verificar. */
 export function classifyRenderer(label: string): GpuStatus {
   if (/swiftshader|llvmpipe|softpipe|software|microsoft basic render/i.test(label)) return 'software';
   if (/nvidia|radeon|amd|intel|apple|adreno|mali|powervr|vivante|videocore|tegra/i.test(label)) return 'hardware';
   return 'unverified';
 }
 
+/**
+ * Lienzo WebGL2 detrás del overlay. Si el contexto es software (y no se permite) o se pierde,
+ * `render` no pinta y queda la ruta 2D en caché.
+ */
 export class GpuTerrain {
   readonly canvas = document.createElement('canvas');
   status: GpuStatus = 'unavailable';
@@ -187,13 +194,13 @@ export class GpuTerrain {
     const extension = gl.getExtension('WEBGL_debug_renderer_info');
     this.label = extension ? String(gl.getParameter(extension.UNMASKED_RENDERER_WEBGL)) : '';
     this.status = classifyRenderer(this.label);
-    // Software WebGL adds a compositor with no physical GPU benefit. Keep the cached 2D route.
+    // WebGL por software añade un compositor sin GPU física: se queda la ruta 2D en caché.
     if (this.status === 'software' && !this.allowSoftware) return;
     const program = gl.createProgram();
     if (!program) { this.status = 'unavailable'; return; }
     const sources = [
       [gl.VERTEX_SHADER, '#version 300 es\nin vec2 position; uniform vec4 rect; uniform vec2 viewport; out vec2 uv; void main(){uv=position;vec2 p=rect.xy+position*rect.zw;gl_Position=vec4(p.x/viewport.x*2.-1.,1.-p.y/viewport.y*2.,0.,1.);}'],
-      // V31: el nivel de mip lo elige la CPU con `mipLevel` (la misma regla que Canvas2D), no las derivadas de pantalla.
+      // El nivel de mip lo elige la CPU con `mipLevel` (la misma regla que Canvas2D), no las derivadas de pantalla.
       [gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float; in vec2 uv; uniform sampler2D terrain; uniform float lod; out vec4 color; void main(){color=textureLod(terrain,uv,lod);}'],
     ] as const;
     for (const [kind, source] of sources) {
@@ -223,7 +230,7 @@ export class GpuTerrain {
   }
 
   /**
-   * V31 — sube el raster (nivel 0) y genera su cadena de mips en la textura ya enlazada. Solo si ambas llamadas terminan sin
+   * Sube el raster (nivel 0) y genera su cadena de mips en la textura ya enlazada. Solo si ambas llamadas terminan sin
    * error se registran la revisión y los bytes; un lienzo 0×0 (liberado por la caché o sin dimensiones aún) devuelve `false`
    * sin tocar la textura, de modo que se reintenta cuando el lienzo recupera tamaño. Un solo `getError` (llamada síncrona
    * al proceso de GPU) cubre las dos: si `texImage2D` falla, `generateMipmap` sobre un nivel 0 incompleto también falla.
@@ -239,6 +246,7 @@ export class GpuTerrain {
     return true;
   }
 
+  /** Dibuja los trozos visibles. `false` si WebGL no está activo o no se puede crear una textura. */
   render(chunks: readonly TerrainRaster[], camera: TerrainCamera): boolean {
     this.drawCalls = 0;
     if (!this.active || !this.gl) return false;
@@ -254,7 +262,7 @@ export class GpuTerrain {
       const y = Math.round((camera.height/2 + (chunk.y-camera.y)*camera.zoom)*camera.dpr);
       const endX = Math.round((camera.width/2 + (chunk.x+spanX-camera.x)*camera.zoom)*camera.dpr);
       const endY = Math.round((camera.height/2 + (chunk.y+spanY-camera.y)*camera.zoom)*camera.dpr);
-      // V31: un rectángulo degenerado (trozo de menos de un píxel, o lienzo liberado) no se sube ni se dibuja.
+      // Un rectángulo degenerado (trozo de menos de un píxel, o lienzo liberado) no se sube ni se dibuja.
       if (endX < 0 || endY < 0 || x > width || y > height || endX <= x || endY <= y) continue;
       if (!(chunk.canvas.width > 0 && chunk.canvas.height > 0)) continue;
       let item = this.textures.get(chunk.key);
@@ -263,7 +271,7 @@ export class GpuTerrain {
         if (!texture) { this.status = 'unavailable'; this.program = null; this.canvas.style.visibility = 'hidden'; return false; }
         item = { texture, revision: -1, bytes: 0 }; this.textures.set(chunk.key, item);
         gl.bindTexture(gl.TEXTURE_2D, texture);
-        // V31: mipmaps reales. Al reducir, bilineal dentro del nivel que fija `lod`; al ampliar, vecino más cercano (pixel-art).
+        // Mipmaps reales. Al reducir, bilineal dentro del nivel que fija `lod`; al ampliar, vecino más cercano (pixel-art).
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       } else gl.bindTexture(gl.TEXTURE_2D, item.texture);
@@ -278,6 +286,7 @@ export class GpuTerrain {
     return true;
   }
 
+  /** Suelta texturas, programa y contexto, y quita el lienzo. */
   destroy(): void {
     this.destroyed = true;
     this.canvas.removeEventListener('webglcontextlost', this.lost); this.canvas.removeEventListener('webglcontextrestored', this.restored);

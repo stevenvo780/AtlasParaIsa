@@ -1,15 +1,14 @@
 /**
- * V23 — 100% Client-Side Procedural Spatial Ambient Soundscape (Web Audio API).
- * Follows the camera viewport & zoom to synthesize live environmental beds
- * (wind/forest, water/shore, rain, day/night chorus, hearth/kiln crackle) and
- * stereo-panned activity/wildlife foley with ZERO server load and ZERO audio asset downloads.
- *
- * V35 — the beds are calibrated to be clearly audible at the default volume (≈ −20…−14 dBFS RMS for a typical
- * view at 0,5–0,6), go through a soft limiter, breathe (slow LFOs on wind and water), and the fixed 3,4 kHz night
- * tone became pulsed cricket voices; day adds sparse bird trills, water adds droplets and hearths crackle.
+ * Paisaje sonoro espacial y procedural en el cliente (Web Audio API).
+ * Sigue el encuadre y el zoom: camas de viento, agua, lluvia, coro de día y noche y crepitar de hogar,
+ * más foley paneado de actividad y fauna. No pide audio al servidor ni descarga muestras.
+ * Las camas se oyen al volumen por defecto (≈ −20…−14 dBFS RMS en una vista típica a 0,5–0,6), pasan por un
+ * limitador suave y respiran con LFO lentos en el viento y el agua; la noche son grillos pulsados, el día añade
+ * trinos sueltos, el agua gotas y el hogar crepitar.
  */
 import type { WorldView } from '../shared/types.js';
 
+/** Encuadre de la cámara en teselas. Sin cámara válida se usa el origen y el tamaño del mundo. */
 export interface SoundCamera {
   x: number;
   y: number;
@@ -18,18 +17,21 @@ export interface SoundCamera {
   zoom?: number;
 }
 
+/** Familia de foley: golpe de obra, fragua, agua de labranza, fauna o campanilla social. */
 export type AcousticEventKind = 'wood_stone' | 'forge' | 'farm_water' | 'wildlife' | 'social_chime';
 
+/** Un golpe de foley ya situado respecto al centro de la cámara. */
 export interface AcousticEvent {
   kind: AcousticEventKind;
-  /** Stereo pan in [-0.85, 0.85] (- = left of camera center, + = right). */
+  /** Paneo estéreo en [−0,85, 0,85] (− = a la izquierda del centro, + = a la derecha). */
   pan: number;
-  /** Normalized proximity/zoom loudness in [0, 1]. */
+  /** Sonoridad de proximidad y zoom, normalizada en [0, 1]. */
   gain: number;
-  /** Optional normalized pitch/timbre hint in [0, 1] (e.g. high Fe hardness or species pitch). */
+  /** Pista opcional de tono o timbre en [0, 1] (p. ej. dureza alta de Fe o el tono de la especie). */
   pitchHint: number;
 }
 
+/** Intensidades de cama en [0, 1] y los eventos de foley ya elegidos para este encuadre. */
 export interface AcousticScene {
   wind: number;
   water: number;
@@ -37,7 +39,7 @@ export interface AcousticScene {
   night: number;
   hearth: number;
   settlement: number;
-  /** V35: daytime bird activity over green land in view (dawn chorus strongest), in [0, 1]. */
+  /** Actividad de aves de día sobre tierra verde a la vista (el coro del alba es el más fuerte), en [0, 1]. */
   birds: number;
   zoomFactor: number;
   events: AcousticEvent[];
@@ -46,7 +48,7 @@ export interface AcousticScene {
 const clamp = (v: number, lo: number, hi: number): number => (v < lo ? lo : v > hi ? hi : v);
 const clamp01 = (v: number): number => (Number.isFinite(v) ? clamp(v, 0, 1) : 0);
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
-/** A magnitude read from the wire: non-finite (NaN, ±Infinity) counts as absent, never as «a lot» (Principle VI). */
+/** Magnitud leída del cable: un no finito (NaN, ±Infinity) cuenta como ausente, nunca como «mucho» (Principio VI). */
 const magnitude = (v: unknown): number => (finite(v) ? v : 0);
 
 function resolveCamera(world: WorldView, camera?: SoundCamera): { cx: number; cy: number; halfW: number; halfH: number; zoom: number } {
@@ -59,12 +61,12 @@ function resolveCamera(world: WorldView, camera?: SoundCamera): { cx: number; cy
   return { cx: x + w * 0.5, cy: y + h * 0.5, halfW: Math.max(1, w * 0.5), halfH: Math.max(1, h * 0.5), zoom };
 }
 
-/** Pure deterministic acoustic analyzer over the visible camera frame (safe in Node & Browser).
- * Tolerates live views, tape (DVR) frames and summarized tape levels: every list may be missing, and a
- * summarized level hears its settlements through `densidades`, weighted by how much of each chunk is in view. */
+/** Analizador acústico determinista del encuadre visible (válido en Node y en el navegador).
+ * Tolera la vista en vivo, fotogramas de cinta y niveles resumidos: cualquier lista puede faltar, y un
+ * nivel resumido oye sus asentamientos por `densidades`, pesadas por cuánto de cada trozo cae en la vista. */
 export function analyzeSoundscape(world: WorldView, camera?: SoundCamera): AcousticScene {
   const cam = resolveCamera(world, camera);
-  const zoomFactor = clamp01((cam.zoom - 6) / 30); // 0 = far high-altitude, 1 = close ground level
+  const zoomFactor = clamp01((cam.zoom - 6) / 30); // 0 = lejos, en altura; 1 = cerca, a ras de suelo
   const altitudeWind = (1 - zoomFactor) * 0.45;
 
   let tileWeightSum = 0;
@@ -97,11 +99,11 @@ export function analyzeSoundscape(world: WorldView, camera?: SoundCamera): Acous
   const rain = world.weather === 'rain' ? clamp01(0.55 + 0.45 * zoomFactor) : 0;
   const night = world.phase === 'night' ? 1 : world.phase === 'dusk' ? 0.55 : world.phase === 'dawn' ? 0.25 : 0;
   const dayness = world.phase === 'dawn' ? 1.15 : world.phase === 'day' ? 1 : world.phase === 'dusk' ? 0.45 : 0;
-  // Without tiles (a summarized tape level) the land is unknown: a faint generic chorus instead of silence.
+  // Sin teselas (un nivel de cinta resumido) el suelo es desconocido: un coro genérico tenue, no silencio.
   const greenShare = tileWeightSum > 0 ? greenScore * invTiles : 0.2;
   const birds = clamp01(dayness * greenShare * 1.4 * (0.3 + 0.7 * zoomFactor) * (world.weather === 'rain' ? 0.35 : 1));
 
-  // Hearths, kilns & structures near camera center
+  // Hogares, hornos y estructuras cerca del centro de la cámara.
   let hearthScore = 0;
   for (const s of world.structures ?? []) {
     if (!s || !finite(s.x) || !finite(s.y)) continue;
@@ -116,7 +118,7 @@ export function analyzeSoundscape(world: WorldView, camera?: SoundCamera): Acous
   }
   const hearth = clamp01(hearthScore * (0.25 + 0.75 * zoomFactor));
 
-  // Visible people & spatialized activity foley
+  // Gente visible y foley de actividad ya situado en el estéreo.
   const events: AcousticEvent[] = [];
   let visiblePeople = 0;
   const pushEvent = (kind: AcousticEventKind, x: number, y: number, baseGain: number, pitchHint: number) => {
@@ -146,9 +148,9 @@ export function analyzeSoundscape(world: WorldView, camera?: SoundCamera): Acous
       pushEvent('farm_water', p.x, p.y, 0.48, p.action === 'drink' ? 0.82 : 0.35);
     }
   }
-  // Summarized tape levels (L3/L4) carry people per 16×16 chunk and, at most, a few notable bodies: when valid densities
-  // exist they ARE the census (the notables are already inside them), so L3 and L4 sound the same. Each chunk counts by
-  // the share of its area inside the camera view; bodies count only when there are no densities.
+  // Los niveles de cinta resumidos (L3/L4) traen gente por trozo de 16×16 y, como mucho, unos pocos cuerpos notables:
+  // si hay densidades válidas, ELLAS son el censo (los notables ya van dentro), así que L3 y L4 suenan igual. Cada trozo
+  // cuenta por la fracción de su área dentro de la vista; los cuerpos solo cuentan cuando no hay densidades.
   let densityPeople = 0;
   let hasDensity = false;
   if (Array.isArray(world.densidades)) {
@@ -164,7 +166,7 @@ export function analyzeSoundscape(world: WorldView, camera?: SoundCamera): Acous
   const heardPeople = hasDensity ? densityPeople : visiblePeople;
   const settlement = clamp01((heardPeople / 14) * (0.3 + 0.7 * zoomFactor));
 
-  // Wildlife cues (wolves at night/dusk, grazing herds & tame animals)
+  // Fauna: lobos de noche o atardecer, rebaños que pastan y animales habituados.
   for (const a of world.animals ?? []) {
     if (!a || !finite(a.x) || !finite(a.y)) continue;
     const dx = (a.x + 0.5 - cam.cx) / cam.halfW;
@@ -177,7 +179,7 @@ export function analyzeSoundscape(world: WorldView, camera?: SoundCamera): Acous
     }
   }
 
-  // Recent poetic milestones (births, meetings, cooperation, inventions) within camera view
+  // Hitos recientes (nacimientos, encuentros, cooperación, invenciones) dentro de la vista.
   const recent = (Array.isArray(world.events) ? world.events : []).slice(-6);
   for (const ev of recent) {
     if (!ev || !finite(ev.tick) || !finite(world.tick) || ev.tick < world.tick - 6) continue;
@@ -188,7 +190,7 @@ export function analyzeSoundscape(world: WorldView, camera?: SoundCamera): Acous
     }
   }
 
-  // Keep at most 4 highest-priority diverse events
+  // Como mucho 4 eventos, los de más ganancia y de familias distintas.
   events.sort((a, b) => b.gain - a.gain);
   const picked: AcousticEvent[] = [];
   const seenKinds = new Set<AcousticEventKind>();
@@ -202,11 +204,12 @@ export function analyzeSoundscape(world: WorldView, camera?: SoundCamera): Acous
   return { wind, water, rain, night, hearth, settlement, birds, zoomFactor, events: picked };
 }
 
-// ───────────────────────────── Mix calibration (pure, shared with the offline test) ─────────────────────────────
+// Calibración de la mezcla: pura y compartida con el test offline.
 
+/** Color del ruido de una cama: marrón (viento, hogar, murmullo) o rosa (agua, lluvia). */
 export type NoiseColor = 'brown' | 'pink';
 
-/** Filter and source of each continuous bed; the engine builds exactly these and the test renders them offline. */
+/** Filtro y fuente de cada cama continua; el motor construye exactamente esto y el test lo renderiza offline. */
 export const BED_PROFILE = {
   wind: { noise: 'brown', type: 'bandpass', frequency: 330, q: 0.5 },
   water: { noise: 'pink', type: 'bandpass', frequency: 820, q: 0.75 },
@@ -216,8 +219,8 @@ export const BED_PROFILE = {
 } as const satisfies Record<string, { noise: NoiseColor; type: BiquadFilterType; frequency: number; q: number }>;
 export type BedName = keyof typeof BED_PROFILE;
 
-/** RMS of each bed's filtered noise at unit gain (wind includes its 0,78 gust level; night = both cricket voices),
- * measured offline at 48 kHz; tests/v23-soundscape.test.ts re-renders the beds and checks these within 1 dB. */
+/** RMS del ruido filtrado de cada cama a ganancia unidad (el viento incluye su nivel de ráfaga 0,78; la noche son las dos voces de grillo),
+ * medido offline a 48 kHz; tests/v23-soundscape.test.ts vuelve a renderizar las camas y los comprueba a 1 dB. */
 export const BED_UNIT_RMS: Record<BedName | 'night', number> = {
   wind: 0.120,
   water: 0.174,
@@ -227,10 +230,10 @@ export const BED_UNIT_RMS: Record<BedName | 'night', number> = {
   night: 0.427,
 };
 
-/** Linear bed gain at scene value 1 (before the master). With the master at volume 0,55 a full bed sits around
- * wind −15, water −14, rain −15, hearth −18, murmur −24 and night −24 dBFS RMS. Rendered in Chromium
- * (OfflineAudioContext, limiter included) at volume 0,5 a whole view measures: meadow −19,7, forest −16,2, shore −16,4,
- * clear night −19,5, rainy night in a forest −16 dBFS RMS, peaks ≤ −4,4 dBFS; the wind swings ≈ 8 dB over 40 s. */
+/** Ganancia lineal de la cama con valor de escena 1 (antes del master). Con el master a volumen 0,55 una cama llena queda
+ * cerca de viento −15, agua −14, lluvia −15, hogar −18, murmullo −24 y noche −24 dBFS RMS. Renderizado en Chromium
+ * (OfflineAudioContext, con limitador) a volumen 0,5 una vista entera mide: pradera −19,7, bosque −16,2, orilla −16,4,
+ * noche despejada −19,5, noche de lluvia en un bosque −16 dBFS RMS, picos ≤ −4,4 dBFS; el viento oscila ≈ 8 dB en 40 s. */
 export const BED_LEVEL: Record<BedName | 'night', number> = {
   wind: 3.1,
   water: 2.35,
@@ -240,28 +243,29 @@ export const BED_LEVEL: Record<BedName | 'night', number> = {
   night: 0.3,
 };
 
-/** Master gain at volume 1 (the limiter after it catches the transients). */
+/** Ganancia del master a volumen 1 (el limitador que va detrás atrapa los transitorios). */
 export const MASTER_CEILING = 1;
-/** Estimated RMS ceiling of all the beds together (−14 dBFS): a storm over a river at full volume is scaled down to it,
- * which keeps the rendered peaks under 0 dBFS (noise crest ≈ 12 dB) even before the limiter. */
+/** Techo de RMS estimado de todas las camas juntas (−14 dBFS): una tormenta sobre un río a volumen lleno se escala hasta ahí,
+ * y así los picos renderizados se quedan bajo 0 dBFS (cresta del ruido ≈ 12 dB) incluso antes del limitador. */
 export const MIX_CEILING_RMS = 0.2;
 
-/** Peak limiter after the master (hard knee: below the threshold it does nothing). */
+/** Limitador de picos después del master (codo duro: por debajo del umbral no hace nada). */
 export const LIMITER = { threshold: -6, knee: 0, ratio: 20, attack: 0.003, release: 0.25 } as const;
-/** Automatic make-up gain the Web Audio compressor applies (spec: (1 / fullRangeGain)^0,6, with fullRangeGain the
- * curve's output for a 0 dBFS input); the engine trims it back out. With a hard knee: −0,6 · threshold · (1 − 1/ratio). */
+/** Ganancia de compensación que el compresor de Web Audio aplica sola (spec: (1 / fullRangeGain)^0,6, con fullRangeGain la
+ * salida de la curva para una entrada de 0 dBFS); el motor la recorta de vuelta. Con codo duro: −0,6 · threshold · (1 − 1/ratio). */
 export const LIMITER_MAKEUP_DB = -0.6 * LIMITER.threshold * (1 - 1 / LIMITER.ratio);
 
-/** Perceptual master curve: 0,3 → −12,5 dB, 0,55 → −6 dB, 1 → 0 dB; 0 is silence, never negative or NaN. */
+/** Curva perceptual del master: 0,3 → −12,5 dB, 0,55 → −6 dB, 1 → 0 dB; 0 es silencio, nunca negativo ni NaN. */
 export function masterGainFor(volume: number): number {
   const v = clamp01(volume);
   return v <= 0 ? 0 : MASTER_CEILING * Math.pow(v, 1.2);
 }
 
+/** Ganancias objetivo de cada cama y del master, ya finitas, antes de la rampa de `update()`. */
 export interface MixTargets {
   master: number;
   wind: number;
-  /** Base centre frequency of the wind band (the 0,12 Hz LFO moves around it). */
+  /** Frecuencia central de base de la banda de viento (el LFO de 0,12 Hz se mueve alrededor). */
   windFrequency: number;
   water: number;
   rain: number;
@@ -271,10 +275,10 @@ export interface MixTargets {
 }
 
 const BED_KEYS = ['wind', 'water', 'rain', 'hearth', 'murmur', 'night'] as const;
-/** Scene values are amplitudes in [0, 1]; a gentle power law keeps weak cues (a meadow breeze, a far spring) audible. */
+/** Los valores de escena son amplitudes en [0, 1]; una ley de potencia suave deja audibles las pistas débiles (brisa de pradera, manantial lejano). */
 const perceptual = (v: number): number => Math.pow(clamp01(v), 0.6);
 
-/** Estimated RMS (linear, per channel) of the continuous beds for some gain targets. */
+/** RMS estimado (lineal, por canal) de las camas continuas para unas ganancias objetivo. */
 export function estimateMixRms(mix: MixTargets): number {
   let power = 0;
   for (const key of BED_KEYS) power += (mix[key] * BED_UNIT_RMS[key]) ** 2;
@@ -282,8 +286,8 @@ export function estimateMixRms(mix: MixTargets): number {
   return Number.isFinite(rms) ? rms : 0;
 }
 
-/** Pure gain targets of every bed for a scene and a volume (what `update()` ramps towards). Always finite, and the
- * beds are scaled down together whenever the estimate would pass `MIX_CEILING_RMS`. */
+/** Ganancias objetivo de cada cama para una escena y un volumen (hacia donde rampa `update()`). Siempre finitas, y las
+ * camas se bajan juntas cuando la estimación pasaría de `MIX_CEILING_RMS`. */
 export function mixTargets(scene: AcousticScene, volume: number, silent = false): MixTargets {
   const zoom = clamp01(scene.zoomFactor);
   const mix: MixTargets = {
@@ -305,8 +309,8 @@ export function mixTargets(scene: AcousticScene, volume: number, silent = false)
 }
 
 /**
- * Deterministic noise (LCG, no Math.random) whose loop is seamless: the tail is cross-faded (equal power) into the
- * head, so a looping buffer never clicks at its seam. Brown ≈ −13 dBFS RMS, pink ≈ −10 dBFS RMS, both zero-mean.
+ * Ruido determinista (LCG, sin Math.random) cuyo bucle no tiene costura: la cola se funde (potencia igual) con la
+ * cabeza, así que un búfer en loop no hace clic en la junta. Marrón ≈ −13 dBFS RMS, rosa ≈ −10 dBFS RMS, ambos de media cero.
  */
 export function noiseSamples(length: number, color: NoiseColor, seed = color === 'brown' ? 0x12345678 : 0x87654321): Float32Array {
   const n = Math.max(1, Math.floor(length));
@@ -333,21 +337,20 @@ export function noiseSamples(length: number, color: NoiseColor, seed = color ===
   return out;
 }
 
-// ───────────────────────────── Engine ─────────────────────────────
-
+/** Opciones del motor en tiempo real. El volumen por defecto es 0,55, ya pasado por `masterGainFor`. */
 export interface SpatialSoundscapeOptions {
   createContext?: () => AudioContext;
-  /** Master volume scalar in [0, 1] (default 0.55, mapped through `masterGainFor`). */
+  /** Volumen del master en [0, 1] (defecto 0,55, mapeado con `masterGainFor`). */
   volume?: number;
-  /** How long `start()`/`resume()` wait for a resume the browser may hold until a user gesture (default 350 ms). */
+  /** Cuánto esperan `start()` y `resume()` un resume que el navegador puede retener hasta un gesto (defecto 350 ms). */
   resumeWaitMs?: number;
-  /** Called when the audio context starts or stops running (autoplay unlock, tab hidden, mute). */
+  /** Cuando el contexto empieza o deja de sonar (desbloqueo de autoplay, pestaña oculta, silencio). */
   onStateChange?: (sound: SpatialSoundscape) => void;
 }
 
 const PENTATONIC_HZ = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25];
 
-/** A one-shot source and the nodes behind it, released (stopped + disconnected) when it ends or on `stop()`. */
+/** Una fuente de un solo golpe y los nodos que la siguen, liberados (parados y desconectados) al terminar o en `stop()`. */
 interface OneShot { src: AudioScheduledSourceNode; nodes: AudioNode[] }
 
 interface Beds {
@@ -360,16 +363,16 @@ interface Beds {
   night: GainNode;
 }
 
-/** Real-time procedural Web Audio spatial soundscape engine. */
+/** Motor en tiempo real del paisaje sonoro espacial (Web Audio). */
 export class SpatialSoundscape {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private beds: Beds | null = null;
   private pinkBuffer: AudioBuffer | null = null;
   private sources: AudioScheduledSourceNode[] = [];
-  /** One-shots still scheduled or sounding. */
+  /** Golpes aún programados o sonando. */
   private oneShots = new Set<OneShot>();
-  /** Pending waits for a resume() (each clears its own timer); `stop()` settles them at once. */
+  /** Esperas pendientes de un resume() (cada una limpia su temporizador); `stop()` las resuelve de golpe. */
   private waiters = new Set<() => void>();
   private starting: Promise<boolean> | null = null;
   private _active = false;
@@ -395,25 +398,25 @@ export class SpatialSoundscape {
   get muted(): boolean { return this._muted; }
   get volume(): number { return this._volume; }
   get scene(): AcousticScene | null { return this.lastScene; }
-  /** True while the context actually renders audio (a context held by the autoplay policy stays `suspended`). */
+  /** Cierto mientras el contexto realmente suena (uno retenido por la política de autoplay sigue en `suspended`). */
   get running(): boolean {
     if (!this._active || !this.ctx) return false;
     const state = (this.ctx as { state?: AudioContextState }).state;
     return state === undefined || state === 'running';
   }
-  /** Activity foley played so far (people, animals, milestones). */
+  /** Foley de actividad ya reproducido (gente, animales, hitos). */
   get foleyCount(): number { return this._foleyCount; }
-  /** Ambient one-shots played so far (birds, droplets, crackles). */
+  /** Golpes de ambiente ya reproducidos (aves, gotas, crepitar). */
   get ambientCount(): number { return this._ambientCount; }
-  /** One-shots scheduled or still sounding (they release themselves on `ended`). */
+  /** Golpes programados o aún sonando (se liberan solos en `ended`). */
   get pendingOneShots(): number { return this.oneShots.size; }
-  /** Current master gain target (0 when muted/hidden). */
+  /** Ganancia objetivo del master ahora (0 si está silenciado o la pestaña oculta). */
   get masterTarget(): number { return this._muted || this._hidden ? 0 : masterGainFor(this._volume); }
 
   /**
-   * Builds the graph and asks the context to run. The context is created and `resume()` is called synchronously,
-   * so calling `start()` inside a user gesture satisfies Safari/iOS; a resume the browser holds until a gesture does
-   * not block: `start()` returns `true` once the graph exists and `running` tells whether it is audible yet.
+   * Construye el grafo y pide al contexto que arranque. El contexto se crea y `resume()` se llama en el mismo turno,
+   * así que `start()` dentro de un gesto de usuario cumple Safari/iOS; un resume que el navegador retiene hasta un gesto
+   * no bloquea: `start()` devuelve `true` en cuanto existe el grafo, y `running` dice si ya se oye.
    */
   start(): Promise<boolean> {
     if (this.starting) return this.starting;
@@ -424,21 +427,21 @@ export class SpatialSoundscape {
     if (!factory) return Promise.resolve(false);
     let ctx: AudioContext;
     try { ctx = factory(); } catch { return Promise.resolve(false); }
-    // callResume() never rejects, so an aborted build() cannot leave an unhandled rejection behind.
+    // callResume() nunca rechaza, así que un build() abortado no deja una promesa sin manejar.
     const resumed = this._muted || this._hidden ? Promise.resolve() : this.callResume(ctx);
     try {
       this.build(ctx);
     } catch {
       const committed = this.ctx === ctx;
-      this.stop(); // closes it when build() got as far as committing it
-      if (!committed) { try { void ctx.close?.()?.catch?.(() => undefined); } catch { /* ignore */ } }
+      this.stop(); // lo cierra si build() llegó a dejar el contexto comprometido
+      if (!committed) { try { void ctx.close?.()?.catch?.(() => undefined); } catch { /* se ignora */ } }
       return Promise.resolve(false);
     }
-    // Started muted or in a hidden tab: keep the hardware idle until it is wanted.
-    if (this._muted || this._hidden) { try { void this.ctx?.suspend?.()?.catch?.(() => undefined); } catch { /* ignore */ } }
+    // Arrancó silenciado o en una pestaña oculta: el hardware sigue en reposo hasta que haga falta.
+    if (this._muted || this._hidden) { try { void this.ctx?.suspend?.()?.catch?.(() => undefined); } catch { /* se ignora */ } }
     const run: Promise<boolean> = this.settleWithin(resumed, this.options.resumeWaitMs ?? 350).then(() => {
       if (this.starting === run) this.starting = null;
-      if (this.ctx !== ctx || !this._active) return false; // stopped or replaced meanwhile
+      if (this.ctx !== ctx || !this._active) return false; // se paró o se reemplazó mientras tanto
       this.holdIfUnwanted(ctx);
       return true;
     });
@@ -446,7 +449,7 @@ export class SpatialSoundscape {
     return run;
   }
 
-  /** Resumes a suspended context (call it inside a user gesture). Resolves with `running`. */
+  /** Reanuda un contexto suspendido (hay que llamarlo dentro de un gesto de usuario). Resuelve con `running`. */
   resume(): Promise<boolean> {
     if (!this._active || !this.ctx) return this.start().then(() => this.running);
     if (this._muted || this._hidden) return Promise.resolve(false);
@@ -459,23 +462,23 @@ export class SpatialSoundscape {
   }
 
   /**
-   * ctx.resume() as a promise that never rejects (a refusal just leaves the context suspended). Whenever the native
-   * resume settles — even after the public wait expired, or after a quick mute/unmute or hide/show — the context is
-   * reconciled: if this engine is muted or hidden by then, it is suspended again. A replaced context is left alone
-   * (`stop()` already closed it).
+   * `ctx.resume()` como promesa que nunca rechaza (un rechazo deja el contexto suspendido). Cuando el resume nativo
+   * termina —aunque la espera pública ya venció, o tras un silencio o un ocultar rápidos— el contexto se reconcilia:
+   * si para entonces el motor está silenciado u oculto, se vuelve a suspender. Un contexto reemplazado se deja en paz
+   * (`stop()` ya lo cerró).
    */
   private callResume(ctx: AudioContext): Promise<void> {
     const reconcile = (): void => { if (this.ctx === ctx) this.holdIfUnwanted(ctx); };
     try { return Promise.resolve(ctx.resume?.()).then(reconcile, () => undefined); } catch { return Promise.resolve(); }
   }
 
-  /** Muted or hidden while a resume() was resolving: suspend again right away. */
+  /** Silenciado u oculto mientras un resume() resolvía: se suspende otra vez enseguida. */
   private holdIfUnwanted(ctx: AudioContext): void {
     if (!this._muted && !this._hidden) return;
-    try { void ctx.suspend?.()?.catch?.(() => undefined); } catch { /* ignore */ }
+    try { void ctx.suspend?.()?.catch?.(() => undefined); } catch { /* se ignora */ }
   }
 
-  /** Resolves when `promise` settles or after `ms`, whichever comes first (a held resume() must not block the UI). */
+  /** Resuelve cuando `promise` termina o al cabo de `ms`, lo que ocurra antes (un resume() retenido no puede bloquear la UI). */
   private settleWithin(promise: Promise<unknown>, ms: number): Promise<void> {
     return new Promise<void>(resolve => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -495,9 +498,9 @@ export class SpatialSoundscape {
     const now = ctx.currentTime;
     const master = ctx.createGain();
     master.gain.setValueAtTime(this.masterTarget, now);
-    // Peak limiter: nothing reaches the speakers hot, whatever the volume or the scene. Web Audio adds an automatic
-    // make-up gain to every DynamicsCompressorNode; the trim after it undoes it, so below −6 dBFS the mix passes at
-    // unity and the volume slider keeps its full range. Mocks and engines without it go direct.
+    // Limitador de picos: nada llega caliente a los altavoces, sea cual sea el volumen o la escena. Web Audio suma una
+    // compensación automática a cada DynamicsCompressorNode; el recorte de después la deshace, así que bajo −6 dBFS la
+    // mezcla pasa a ganancia unidad y el control de volumen conserva todo su recorrido. Sin limitador, se va directo.
     let out: AudioNode = master;
     if (typeof ctx.createDynamicsCompressor === 'function') {
       try {
@@ -517,7 +520,7 @@ export class SpatialSoundscape {
       }
     }
     out.connect(ctx.destination);
-    // Commit early: a failure below goes through stop(), which closes this context.
+    // Se compromete pronto: un fallo más abajo pasa por stop(), que cierra este contexto.
     this.ctx = ctx;
     this.masterGain = master;
 
@@ -529,7 +532,7 @@ export class SpatialSoundscape {
       if (typeof data.set === 'function') data.set(samples.subarray(0, data.length));
       return buffer;
     };
-    // Different lengths per colour so repetitions never line up.
+    // Longitudes distintas por color para que las repeticiones no coincidan.
     const brownBuf = makeBuffer(6.1, 'brown');
     const pinkBuf = makeBuffer(4.3, 'pink');
     this.pinkBuffer = pinkBuf;
@@ -550,14 +553,14 @@ export class SpatialSoundscape {
       node.connect(panner);
       return panner;
     };
-    /** Bed: one or two decorrelated loops (wide stereo) → filter → [shaper] → gain (starts at 0) → master. */
+    /** Cama: uno o dos bucles sin correlacionar (estéreo ancho) → filtro → [shaper] → ganancia (arranca en 0) → master. */
     const bed = (name: BedName, offsets: number[], shaper?: GainNode): { gain: GainNode; filter: BiquadFilterNode } => {
       const profile = BED_PROFILE[name];
       const filter = ctx.createBiquadFilter();
       filter.type = profile.type;
       filter.frequency.setValueAtTime(profile.frequency, now);
       filter.Q.setValueAtTime(profile.q, now);
-      // Two loops panned ±0,7 keep each channel at the level of one mono loop (equal-power panning, uncorrelated).
+      // Dos bucles a ±0,7 dejan cada canal al nivel de un bucle mono (paneo de potencia igual, sin correlacionar).
       offsets.forEach((offset, i) => {
         const src = loop(buffers[profile.noise], offset);
         if (offsets.length > 1) pan(src, i === 0 ? -0.7 : 0.7).connect(filter);
@@ -569,7 +572,7 @@ export class SpatialSoundscape {
       gain.connect(master);
       return { gain, filter };
     };
-    /** Slow modulator added to an AudioParam (a missing node in a mock just skips the motion). */
+    /** Modulador lento sumado a un AudioParam (si a un mock le falta el nodo, la cama se queda quieta). */
     const lfo = (frequency: number, depth: number, target: AudioParam, type: OscillatorType = 'sine', smoothHz = 0): void => {
       try {
         const osc = ctx.createOscillator();
@@ -587,17 +590,17 @@ export class SpatialSoundscape {
         amount.connect(target);
         osc.start(now);
         this.sources.push(osc);
-      } catch { /* static bed instead of a breathing one */ }
+      } catch { /* cama quieta en vez de una que respira */ }
     };
 
-    // Wind that breathes: 0,12 Hz on the band, two incommensurate gust LFOs on the level.
+    // Viento que respira: 0,12 Hz en la banda y dos LFO de ráfaga inconmensurables en el nivel.
     const gust = ctx.createGain();
     gust.gain.setValueAtTime(0.78, now);
     const wind = bed('wind', [0, 2.9], gust);
     lfo(0.12, 140, wind.filter.frequency);
     lfo(0.047, 0.22, gust.gain);
     lfo(0.19, 0.1, gust.gain);
-    // Brook: the band wanders a little so it burbles instead of hissing.
+    // Arroyo: la banda se pasea un poco para que borbotee en vez de silbar.
     const water = bed('water', [0.7, 2.6]);
     lfo(0.27, 90, water.filter.frequency);
     const rain = bed('rain', [1.9, 3.7]);
@@ -605,7 +608,7 @@ export class SpatialSoundscape {
     const murmur = bed('murmur', [1.3]);
     lfo(0.09, 120, murmur.filter.frequency);
 
-    // Night chorus: two cricket voices (≈4,3 and 4,75 kHz carriers, ~30 Hz pulses grouped in ~2 chirps/s), left & right.
+    // Coro nocturno: dos voces de grillo (portadoras ≈ 4,3 y 4,75 kHz, pulsos ~30 Hz agrupados en ~2 cantos/s), izquierda y derecha.
     const night = ctx.createGain();
     night.gain.setValueAtTime(0, now);
     night.connect(master);
@@ -629,11 +632,11 @@ export class SpatialSoundscape {
     this.beds = { wind: wind.gain, windFilter: wind.filter, water: water.gain, rain: rain.gain, hearth: hearth.gain, murmur: murmur.gain, night };
     try {
       (ctx as { onstatechange: unknown }).onstatechange = () => { if (this.ctx === ctx) this.options.onStateChange?.(this); };
-    } catch { /* read-only in some mocks */ }
+    } catch { /* solo lectura en algunos mocks */ }
     this._active = true;
   }
 
-  /** Engines (or mocks) without oscillators keep the noise beds and noise foley; tonal voices are skipped. */
+  /** Sin osciladores (motor o mock) se quedan las camas de ruido y el foley de ruido; las voces tonales se omiten. */
   private canTone(ctx: AudioContext | null = this.ctx): boolean {
     return !!ctx && typeof ctx.createOscillator === 'function';
   }
@@ -678,9 +681,9 @@ export class SpatialSoundscape {
   }
 
   /**
-   * Follows the visible scene. `force` skips the 200 ms throttle (call it right after the audio starts or the tab
-   * returns, so the beds fade in at once); `foley: false` keeps the beds alive on a paused world or a stopped tape
-   * without repeating one-shots over a frozen frame.
+   * Sigue la escena visible. `force` salta la espera de 200 ms (justo al arrancar el audio o al volver la pestaña,
+   * para que las camas entren de una vez); `foley: false` mantiene las camas en un mundo en pausa o una cinta parada
+   * sin repetir golpes sobre un fotograma congelado.
    */
   update(world: WorldView, camera?: SoundCamera, nowMs = performance.now(), opts: { foley?: boolean; force?: boolean } = {}): void {
     if (!this._active || !this.ctx || !this.beds || this._muted || this._hidden) return;
@@ -706,17 +709,17 @@ export class SpatialSoundscape {
     ramp(this.beds.night.gain, mix.night, 0.9);
 
     if (opts.foley === false) return;
-    // A suspended context has a frozen clock: anything scheduled now would pile up and fire all at once on resume.
+    // Un contexto suspendido tiene el reloj congelado: lo programado ahora se amontonaría y sonaría todo junto al reanudar.
     if (!this.running || this._volume <= 0) return;
 
-    // Rate-limited spatialized foley (at most 1 gentle sound every ~700 ms)
+    // Foley situado, a lo sumo un sonido suave cada ~700 ms.
     if (scene.events.length > 0 && nowMs - this.lastFoleyAt >= 700) {
       this.lastFoleyAt = nowMs;
       const ev = scene.events[this.foleyCounter % scene.events.length]!;
       this.foleyCounter++;
       this.triggerFoley(ev);
     }
-    // Sparse ambient life: bird trills by day, droplets near water, crackles at hearths.
+    // Vida ambiente suelta: trinos de día, gotas cerca del agua, crepitar en los hogares.
     if (scene.birds > 0.08 && nowMs >= this.nextBirdAt) {
       if (Number.isFinite(this.nextBirdAt)) this.birdCall(scene.birds);
       this.nextBirdAt = nowMs + 1400 + (1 - scene.birds) * 5200 + this.rand() * 2600;
@@ -731,7 +734,7 @@ export class SpatialSoundscape {
     }
   }
 
-  /** Envelope → [panner] → master; returns the envelope gain and every node of the chain (to release later). */
+  /** Envolvente → [paneo] → master; devuelve la ganancia de la envolvente y cada nodo de la cadena (para liberarlos). */
   private voice(pan: number): { env: GainNode; chain: AudioNode[] } {
     const ctx = this.ctx!;
     const env = ctx.createGain();
@@ -748,17 +751,17 @@ export class SpatialSoundscape {
     return { env, chain };
   }
 
-  /** Keeps a one-shot until it ends (then it disconnects itself) so `stop()` can silence it too. */
+  /** Retiene un golpe hasta que termina (entonces se desconecta solo), para que `stop()` también pueda callarlo. */
   private track(src: AudioScheduledSourceNode, nodes: AudioNode[]): void {
     const shot: OneShot = { src, nodes };
     this.oneShots.add(shot);
-    try { src.onended = () => this.release(shot, false); } catch { /* read-only in some mocks */ }
+    try { src.onended = () => this.release(shot, false); } catch { /* solo lectura en algunos mocks */ }
   }
 
   private release(shot: OneShot, stopNow: boolean): void {
     if (!this.oneShots.delete(shot)) return;
-    if (stopNow) { try { shot.src.stop(); } catch { /* not started or already stopped */ } }
-    for (const node of [shot.src, ...shot.nodes]) { try { node.disconnect(); } catch { /* ignore */ } }
+    if (stopNow) { try { shot.src.stop(); } catch { /* no había arrancado o ya estaba parado */ } }
+    for (const node of [shot.src, ...shot.nodes]) { try { node.disconnect(); } catch { /* se ignora */ } }
   }
 
   private envelope(env: GainNode, at: number, peak: number, attack: number, duration: number): void {
@@ -767,7 +770,7 @@ export class SpatialSoundscape {
     env.gain.exponentialRampToValueAtTime?.(0.0001, at + duration);
   }
 
-  /** Short filtered noise burst (wood/stone knock, crackle, swish). */
+  /** Ráfaga corta de ruido filtrado (golpe de madera o piedra, crepitar, roce). */
   private noiseBurst(at: number, duration: number, type: BiquadFilterType, frequency: number, q: number, peak: number, pan: number): void {
     const ctx = this.ctx;
     if (!ctx || !this.pinkBuffer) return;
@@ -806,23 +809,23 @@ export class SpatialSoundscape {
     const g = clamp01(ev.gain);
     this._foleyCount++;
     if (ev.kind === 'wood_stone') {
-      // Soft knock: a low body thump plus a short woody/stony click (harder = brighter).
+      // Golpe suave: un cuerpo grave y un clic corto de madera o piedra (más duro = más brillante).
       const base = 110 + ev.pitchHint * 150;
       this.tone('triangle', now, base, g * 0.55, 0.004, 0.14, ev.pan, base * 0.6);
       this.noiseBurst(now, 0.05, 'bandpass', 1300 + ev.pitchHint * 1700, 1.6, g * 0.6, ev.pan);
     } else if (ev.kind === 'forge') {
-      // Small metallic ping with a tap.
+      // Ping metálico corto con un toque.
       const base = 620 + ev.pitchHint * 680;
       this.tone('sine', now, base, g * 0.22, 0.003, 0.5, ev.pan);
       this.noiseBurst(now, 0.03, 'highpass', 2500, 0.7, g * 0.35, ev.pan);
     } else if (ev.kind === 'farm_water') {
-      // Hoe/scoop swish and, when drinking, a bright water blip.
+      // Roce de azada o cazo y, al beber, un blip de agua brillante.
       this.noiseBurst(now, 0.16, 'bandpass', 900 + ev.pitchHint * 600, 0.9, g * 0.4, ev.pan);
       const base = 360 + ev.pitchHint * 420;
       this.tone('sine', now + 0.03, base, g * 0.16, 0.008, 0.14, ev.pan, base * 1.6);
     } else if (ev.kind === 'wildlife') {
       if (ev.pitchHint >= 0.8 && this.canTone()) {
-        // Distant soft wolf howl: slow swell and a rising-falling glide.
+        // Aullido de lobo, lejano y suave: crece despacio y el tono sube y baja.
         const osc = this.ctx.createOscillator();
         osc.type = 'sine';
         osc.frequency.setValueAtTime(300, now);
@@ -835,11 +838,11 @@ export class SpatialSoundscape {
         osc.stop(now + 1.55);
         this.track(osc, chain);
       } else if (ev.pitchHint < 0.8) {
-        // Calm herd/fauna low murmur.
+        // Murmullo grave de rebaño o de fauna en calma.
         this.tone('triangle', now, 140 + ev.pitchHint * 120, g * 0.2, 0.05, 0.35, ev.pan, 120 + ev.pitchHint * 100);
       }
     } else {
-      // social_chime: two warm pentatonic notes, the second a step above.
+      // Campanilla social: dos notas pentatónicas cálidas; la segunda, un grado más arriba.
       const i = this.foleyCounter % PENTATONIC_HZ.length;
       const octave = ev.pitchHint > 0.65 ? 1.5 : 1;
       this.tone('triangle', now, PENTATONIC_HZ[i]! * octave, g * 0.2, 0.02, 1.2, ev.pan);
@@ -891,15 +894,15 @@ export class SpatialSoundscape {
 
   stop(): void {
     for (const shot of [...this.oneShots]) this.release(shot, true);
-    for (const settle of [...this.waiters]) settle(); // clears its timer; a pending start() then reports false
+    for (const settle of [...this.waiters]) settle(); // limpia su temporizador; un start() pendiente informa false
     for (const src of this.sources) {
-      try { src.stop(); } catch { /* already stopped */ }
-      try { src.disconnect(); } catch { /* ignore */ }
+      try { src.stop(); } catch { /* ya estaba parado */ }
+      try { src.disconnect(); } catch { /* se ignora */ }
     }
     this.sources = [];
     if (this.ctx) {
-      try { (this.ctx as { onstatechange: unknown }).onstatechange = null; } catch { /* ignore */ }
-      try { void this.ctx.close?.()?.catch?.(() => undefined); } catch { /* ignore */ }
+      try { (this.ctx as { onstatechange: unknown }).onstatechange = null; } catch { /* se ignora */ }
+      try { void this.ctx.close?.()?.catch?.(() => undefined); } catch { /* se ignora */ }
     }
     this.ctx = null;
     this.masterGain = null;

@@ -1,16 +1,15 @@
 /**
- * Una carta para Isa — capas de mapa de selección múltiple (V24).
+ * Capas de mapa de selección múltiple.
  *
- * Unifica en un solo control las capas que antes vivían duplicadas en «Explorar» (selector de una capa) y
- * «Calor» (ciclo con la tecla H). Módulo puro: el catálogo ordenado, las operaciones sobre el conjunto
- * activo (siempre devuelven un conjunto nuevo, nunca mutan) y el HTML del popover, con todo texto escapado.
- * `legacyCapa` enlaza cada capa con el identificador de `calor.ts` / `game.ts` (`Capa | 'humedad'`).
+ * Un solo control para lo que «Explorar» y «Calor» ofrecían por separado. Módulo puro:
+ * catálogo ordenado, operaciones que devuelven un conjunto nuevo (nunca mutan) y el HTML
+ * del popover, con todo texto escapado. `legacyCapa` enlaza cada capa con `calor.ts` / `game.ts`.
  */
 import { esc } from './ui-catalog.js';
 import type { WorldView } from '../shared/types.js';
 
 export type BaseLayerId = 'food' | 'vegetation' | 'water' | 'fertility' | 'wood' | 'moisture' | 'geology' | 'roads' | 'activeRegions' | 'oficios' | 'densidad-fauna' | 'agotamiento' | 'reacciones';
-/** V23: capas que solo existen si el mundo servido trae su dato (`reparto`, `aire`). */
+/** Capas que solo existen si el mundo servido trae su dato (`reparto`, `aire`). */
 export type CapaV23Id = 'hilos' | 'aire';
 export type MapLayerId = BaseLayerId | CapaV23Id;
 
@@ -42,7 +41,7 @@ export const MAP_LAYER_CATALOG: readonly MapLayerMeta[] = [
   { id: 'reacciones', label: 'Reacciones', short: 'Reacciones', color: '#e0cf5a', description: 'Muestras de reacciones químicas aplicadas, en su celda o región durante 40 pasos.' },
 ];
 
-/** V23: se ofrecen solo cuando la vista trae el dato (ver `capasV23Disponibles`); ausente, el control queda como hoy. */
+/** Se ofrecen solo si la vista trae el dato (`capasV23Disponibles`); si no, el popover no las incluye. */
 export const CAPAS_V23: readonly MapLayerMeta[] = [
   { id: 'hilos', label: 'Hilos', short: 'Hilos', color: '#9b7fd1', description: 'Qué hilo del servidor simula cada página de 16×16 casillas: un color por hilo.' },
   { id: 'aire', label: 'Humedad del aire', short: 'Aire', color: '#7fb3d9', description: 'Humedad relativa del aire de cada página; donde llueve, más intensa.' },
@@ -59,7 +58,7 @@ export function capasV23Disponibles(world: Pick<WorldView, 'reparto' | 'aire'> |
   return out;
 }
 
-/** Catálogo que se ofrece: el de siempre y, detrás, las capas V23 disponibles. */
+/** Catálogo que se ofrece: el base y, detrás, las capas V23 que la vista trae. */
 export function capasDelMapa(disponibles?: ReadonlySet<CapaV23Id>): MapLayerMeta[] {
   return disponibles?.size ? [...MAP_LAYER_CATALOG, ...CAPAS_V23.filter(c => disponibles.has(c.id as CapaV23Id))] : [...MAP_LAYER_CATALOG];
 }
@@ -76,6 +75,7 @@ export function colorDeDueno(dueno: number): [number, number, number] {
   const q = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255 / 8) * 8));
   return [q(f(0)), q(f(8)), q(f(4))];
 }
+/** `true` si el valor es un id del catálogo de capas. */
 export const isMapLayerId = (value: unknown): value is MapLayerId => typeof value === 'string' && IDS.has(value);
 
 /** Enciende la capa si estaba apagada y la apaga si estaba encendida. Un id desconocido no cambia nada. */
@@ -86,6 +86,7 @@ export function toggleLayer(active: ReadonlySet<MapLayerId>, id: MapLayerId): Se
   return next;
 }
 
+/** Conjunto vacío: ninguna capa encendida. */
 export function clearLayers(): Set<MapLayerId> { return new Set(); }
 
 /** Texto del botón: «Capas», «Agua» o «Agua + Comida», y «Agua + 2 más» a partir de tres. En orden del catálogo. */
@@ -97,7 +98,7 @@ export function activeLayersSummary(active: ReadonlySet<MapLayerId>): string {
 }
 
 /** Popover con una casilla por capa (muestra de color + descripción) y el botón «Limpiar capas».
- * `disponibles`: capas V23 que trae la vista (sin ellas, el popover de siempre). */
+ * `disponibles`: capas V23 que trae la vista (sin ellas, solo el catálogo base). */
 export function renderLayersPopoverHtml(active: ReadonlySet<MapLayerId>, disponibles?: ReadonlySet<CapaV23Id>): string {
   const catalogo = capasDelMapa(disponibles);
   const items = catalogo.map(layer => {

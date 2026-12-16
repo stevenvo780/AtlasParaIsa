@@ -1,11 +1,12 @@
 /**
- * V34: telemetría de la cinta V33 tal como la publica `/api/cinta/meta` (`CintaMeta`): tamaño en disco frente al tope, niveles
- * n0–n4 y los datos del grabador (páginas dormidas, formato columnar, bloque L0, cuantización). Módulo puro: sin DOM ni red.
+ * Telemetría de la cinta tal como la publica `/api/cinta/meta` (`CintaMeta`): tamaño en disco frente al tope, niveles
+ * n0–n4 y los datos del grabador (páginas dormidas, formato columnar, bloque L0, cuantización). Módulo puro, sin DOM ni red.
  * Un campo que el servidor no envió no se dibuja (ni como 0 ni como «—»): se omite o se dice «sin dato».
  */
 import type { CintaMeta, Nivel } from '../shared/cinta.js';
 import { cifraConResolucion, esc, number } from './ui-catalog.js';
 
+/** Bytes y fotogramas de un nivel de la cinta (n0–n4). */
 export interface NivelAlmacen { nivel: Nivel; bytes: number; fotogramas: number }
 /** Lo que el cliente conserva de la meta: nada más que lo que se pinta. */
 export interface AlmacenCinta {

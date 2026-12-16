@@ -1,3 +1,7 @@
+/**
+ * Panel Oficios: HTML de contadores del mundo, técnica global, fichas de esta cámara,
+ * actividad practicada y reacciones. Cada bloque declara su alcance y la fuente del dato.
+ */
 import type { Nivel } from '../shared/cinta.js';
 import type { RecetaVisible } from '../shared/tecnica-visible.js';
 import type { WorldView } from '../shared/types.js';

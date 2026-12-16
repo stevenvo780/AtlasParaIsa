@@ -5,36 +5,45 @@
  */
 import type { PasoTecnico, TecnicaPersona } from './technology.js';
 
+/** Paso tal como se muestra: la operación y el texto de lo que sí quedó grabado. */
 export interface PasoVisible { op: PasoTecnico['op']; texto: string }
+/** Receta citada en el resumen: linaje y último uso. Los pasos solo si el registro del mismo tick los devolvió. */
 export interface RecetaVisible {
   id: number;
   generacion: number;
   /** Paso en que se usó, aprendió o enseñó por última vez. */
   usada: number;
+  /** Ids de recetas progenitoras en el registro. */
   padres: number[];
   /** Definida solo si el registro del mismo tick devolvió la receta. */
   pasos?: PasoVisible[];
 }
+/** Investigación o fabricación en curso, con los pasos que el registro guardó en ese tick. */
 export interface ProcesoVisible {
   tipo: 'research' | 'craft';
   receta: number;
   /** Índice del paso en curso. */
   paso: number;
+  /** Número de pasos del proceso. */
   total: number;
+  /** Tick en que arrancó el proceso. */
   desde: number;
   pasos: PasoVisible[];
   /** Celda donde ocurre el proceso (de `ProcesoTecnicoDatos`). Ausente en resúmenes de cinta que no la conservan. */
   x?: number;
   y?: number;
 }
+/** Resumen público que viaja en `PersonView.tecnicaVista`: recetas recientes, proceso e intentos. */
 export interface TecnicaVisible {
   recetas: RecetaVisible[];
   /** Recordadas y no listadas (el resumen cabe las más recientes). */
   omitidas: number;
   proceso: ProcesoVisible | null;
+  /** Intentos de investigación o fabricación acumulados. */
   intentos: number;
 }
 
+/** Tope del resumen público: las más recientes por `usada`; el resto va en `omitidas`. */
 const MAX_RECETAS = 8;
 const n = (value: number, digits = 1): string => value.toLocaleString('es-CO', { maximumFractionDigits: digits });
 

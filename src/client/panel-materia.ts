@@ -44,14 +44,18 @@ export function proporcion(a: bigint, total: bigint): number {
   return Math.min(1, Number(a * 10_000n / total) / 10_000);
 }
 
+/** Átomos de un compartimento (mmol por elemento, orden `ELEMENTOS`) y su energía, o null si el servidor no la mandó. */
 export interface FilaCompartimento {
   nombre: string;
   atomos: bigint[];
   total: bigint;
   energia: bigint | null;
 }
+/** Acumulado de una fuente o un sumidero con nombre. */
 export interface CuentaMateria { nombre: string; valor: bigint }
+/** Sustancia presente: id, masa (kg) y paso en que apareció. */
 export interface SustanciaAparecida { id: number; masa: number; desde: number }
+/** Libro ya leído. `conserva` solo es verdadero si el servidor afirma que cuadra. */
 export interface VistaMateria {
   tick: number;
   filas: FilaCompartimento[];
@@ -108,6 +112,7 @@ export function luzMateria(v: VistaMateria | null): LuzSalud {
 
 /** Historia del reparto que guarda el navegador: una muestra por tick distinto de la vista, como máximo `MUESTRAS_CICLO`. */
 export interface CicloMateria { ticks: number[]; reparto: number[][][] /* muestra → elemento → compartimento */; compartimentos: string[] }
+/** Ciclo vacío: este navegador aún no acumuló lecturas del reparto. */
 export const cicloVacio = (): CicloMateria => ({ ticks: [], reparto: [], compartimentos: [] });
 
 /** Añade la muestra de `v`; si cambian los compartimentos, la historia empieza de nuevo (las columnas ya no casan). Devuelve el mismo objeto. */
@@ -196,6 +201,7 @@ function cicloMarkup(c: CicloMateria): string {
   return `<div class="materia-bloque" data-materia-ciclo="${series.length}"><h4 class="detail-subtitle">El ciclo</h4><div class="materia-ciclo">${dibujo}</div><p class="stats-note">De cada elemento, el compartimento cuya parte más cambió en las lecturas de este navegador.</p></div>`;
 }
 
+/** Panel «Materia». Sin libro dice «sin dato» (o el catálogo y las reacciones recibidas); nunca pinta un cero inventado. */
 export function renderPanelMateria(v: VistaMateria | null, ciclo: CicloMateria = cicloVacio(), catalogo?: SustanciasVisibles, tickActual: number = v?.tick ?? 0, observada?: ReaccionObservada, grabacion = false, reacciones?: readonly ReaccionObservada[]): string {
   const luz = luzMateria(v);
   if (!v) {

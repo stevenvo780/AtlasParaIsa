@@ -1,3 +1,7 @@
+/**
+ * Tarjetas de tecnología: agua transportada, procedimientos y la nota de diversidad de oficios.
+ * La geometría y la fuga las calcula el servidor; aquí solo se muestran si llegaron bien formadas.
+ */
 import type { TechnologyView, TechnologyRecipe, TechnologyRecipeSummary } from '../shared/technology.js';
 import type { RuntimeStats, WorldStats } from '../shared/types.js';
 import { nombreProcedimiento } from './textos.js';
@@ -10,8 +14,8 @@ const capacities: Record<string,string> = {cutting:'Cortar',storage:'Contener',i
 const sourceName: Record<string,string> = {wood:'madera',stone:'piedra',water:'agua',raw:'materia prima',product:'producto anterior',residue:'residuo'};
 const shapes: Record<string,string> = {edge:'filo',hollow:'hueco',sheet:'lámina',rod:'vara',granular:'granos'};
 
-/** Optional authoritative projection. Older views omit it; absence is not zero.
- * Geometry and leakage are calculated by the server, never by this renderer. */
+/** Proyección de agua con autoridad del servidor. Las vistas viejas la omiten; la ausencia no es cero.
+ * Geometría y fuga las calcula el servidor, nunca este render. */
 interface ProjectedWater {
   version: 1; quanta: number; capacityQuanta: number; quantaPerUnit: 50000;
   leakageNumerator: number; leakageDenominator: 1000000;
@@ -19,8 +23,8 @@ interface ProjectedWater {
 function projectedWater(value: unknown): ProjectedWater | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return;
   const water = value as Partial<ProjectedWater>;
-  // Only version 1 supplies these fixed format constants. Explicit null, wrong
-  // units, unknown versions or missing quantities never become plausible zeros.
+  // Solo la versión 1 trae estas constantes de formato. Un null explícito, unidades distintas,
+  // una versión desconocida o cantidades ausentes no se vuelven ceros verosímiles.
   const quantaPerUnit = water.quantaPerUnit === undefined ? 50000 : water.quantaPerUnit;
   const leakageDenominator = water.leakageDenominator === undefined ? 1000000 : water.leakageDenominator;
   if (water.version === 1 && quantaPerUnit === 50000 && leakageDenominator === 1000000
@@ -32,6 +36,7 @@ function projectedWater(value: unknown): ProjectedWater | undefined {
       leakageNumerator: water.leakageNumerator!, leakageDenominator };
   return;
 }
+/** Ficha de agua transportada. Sin proyección, o con una forma que no es la versión 1, dice que el dato no llegó. */
 export function carriedWaterCard(item: TechnologyView['items'][number]): string {
   const payload: unknown = (item as { water?: unknown }).water;
   if (payload === undefined) return '<p class="drawer-note" data-water-state="unavailable">Contenido de agua no recibido en esta vista.</p>';
@@ -50,7 +55,7 @@ export function carriedWaterCard(item: TechnologyView['items'][number]): string 
     <p${water.leakageNumerator === 0 ? ' data-cero-legitimo="true"' : ''}>Fuga prevista: ${rate} % por paso.</p>
   </section>`;
 }
-/** The server names an unnamed procedure after its operations; only that pattern is translated. */
+/** El servidor nombra un procedimiento sin nombre por sus operaciones; solo ese patrón se traduce. */
 export function recipeLabel(recipe: TechnologyRecipeSummary): string {
   const serial=recipe.id.replace('recipe-',''), suffix=` ${serial}`;
   if(!recipe.name.endsWith(suffix)) return recipe.name;
@@ -59,7 +64,7 @@ export function recipeLabel(recipe: TechnologyRecipeSummary): string {
     ? `${program.split('·').map(op=>operations[op] ?? op).join(' · ')} ${serial}` : recipe.name;
 }
 
-/** M9: «Inventada por Duna el día 2»: autor y momento de la definición pedida (nunca se inventan). */
+/** «Inventada por Duna el día 2»: autor y momento de la definición pedida. No se inventan si faltan. */
 export function origenReceta(detail: Partial<Pick<TechnologyRecipe, 'inventorId' | 'tick'>>): string {
   // Una definición sin autor o sin paso (proyecciones antiguas) no se completa con suposiciones.
   if (typeof detail.inventorId !== 'string') return '';
@@ -68,17 +73,17 @@ export function origenReceta(detail: Partial<Pick<TechnologyRecipe, 'inventorId'
   return `Inventada ${autor ? `por ${autor}` : 'por un habitante que este navegador no ha visto'}${dia}.`;
 }
 
-/** A summary card states that the steps are absent from this snapshot; it never draws an empty program.
- * Only what cannot change is drawn from a requested detail: steps, inputs and lineage. `manufactured`,
- * `uses` and `utility` move every step and are frozen at the moment of the query, so a card asked for an
- * hour ago would present them as this tick's under a header that says «paso N». They are not drawn. */
-/** Si «Pedir los pasos» puede hacer algo ahora: `historia` (el fotograma no trae los pasos), `pendiente` (ya se pidieron) o `no-disponible` (el servidor respondió que no existen). */
+/** Si se pueden pedir los pasos ahora: `disponible` (hay botón), `pendiente` (ya se pidieron), `historia` (el fotograma no los trae) o `no-disponible` (el servidor respondió que no existen). */
 export type ConsultaPasos = 'disponible' | 'pendiente' | 'historia' | 'no-disponible';
 const SIN_PASOS: Record<Exclude<ConsultaPasos, 'disponible'>, string> = {
   historia: 'Este fotograma histórico no trae los pasos del procedimiento.',
   pendiente: 'Pidiendo los pasos al servidor…',
   'no-disponible': 'Pasos no disponibles: el servidor no los tiene ahora.',
 };
+/** Tarjeta de un procedimiento. Sin el detalle pedido no dibuja un programa vacío: ofrece pedirlo, o dice por qué no puede.
+ * Del detalle solo pinta lo que no cambia de paso en paso: pasos, entradas y linaje. `manufactured`, `uses` y `utility`
+ * se mueven cada paso y quedan congelados en el instante de la consulta, así que una ficha pedida hace una hora los
+ * presentaría como el paso actual bajo un encabezado que dice «paso N». No se dibujan. */
 export function recipeCard(recipe: TechnologyRecipe | TechnologyRecipeSummary, technology?: TechnologyView, consulta: ConsultaPasos = 'disponible'): string {
   const strongest = Object.entries(recipe.capacities).sort((a,b)=>b[1]-a[1]).slice(0,3);
   const detail = 'program' in recipe ? recipe : null;
@@ -92,9 +97,9 @@ export function recipeCard(recipe: TechnologyRecipe | TechnologyRecipeSummary, t
     ${detail ? `<small data-recipe-origin>${esc(origenReceta(detail))} ${detail.parents.length ? `Procede de ${detail.parents.map(id => esc(nombreProcedimiento(id, { technology }))).join(', ')}.` : 'Primer procedimiento de esta línea.'}</small>` : ''}</details>`;
 }
 
-/** M9: la etiqueta de un nodo en dos líneas de hasta `max` caracteres, cortando SOLO entre operaciones
+/** Etiqueta de un nodo en dos líneas de hasta `max` caracteres, cortando solo entre operaciones
  * («·») y nunca a media palabra. Si no cabe, la segunda línea termina en «… N» con el número del
- * procedimiento, que lo identifica (el nombre entero va en el <title> del nodo). */
+ * procedimiento, que lo identifica (el nombre entero va en el `title` del nodo). */
 export function etiquetaEnDosLineas(texto: string, max = 24): string[] {
   // Se corta entre operaciones («·»); un nombre sin operaciones se corta entre palabras.
   const sep = texto.includes(' · ') ? ' · ' : ' ', partes = texto.split(sep);

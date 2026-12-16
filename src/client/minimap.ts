@@ -1,11 +1,12 @@
 /**
- * V24 — Interactive Real Discovered-Terrain Minimap Canvas.
- * Renders all discovered chunks (4×4 palette blocks = true coastlines, forests, roads, settlements),
- * live S/I & community markers, active camera viewport box, and click/drag teleportation!
+ * Minimapa del terreno descubierto.
+ * Pinta los chunks ya vistos (bloques de 4×4: costas, bosque, caminos y asentamientos),
+ * los marcadores vivos y el recuadro de la cámara. Un clic o un arrastre teletransporta.
  */
 import { MINIMAP_PALETTE, type WorldMapResponse } from '../shared/worldmap.js';
 import type { Viewport } from '../shared/types.js';
 
+/** Transformación mundo→lienzo que conserva la proporción del terreno descubierto. */
 export interface MinimapProjection {
   minX: number;
   minY: number;
@@ -18,7 +19,7 @@ export interface MinimapProjection {
 
 const CHUNK_TILES = 16;
 
-/** Compute aspect-preserving world-to-canvas transform for the discovered world bounds. */
+/** Proyección mundo→lienzo del terreno descubierto, conservando la proporción. */
 export function minimapProjection(
   map: Pick<WorldMapResponse, 'bounds'>,
   canvasWidth: number,
@@ -47,7 +48,7 @@ export function minimapProjection(
   };
 }
 
-/** Convert a canvas CSS pixel click/drag position into exact integer world tile coordinates. */
+/** Un píxel del lienzo (clic o arrastre) pasa a casilla entera del mundo. */
 export function minimapPixelToWorld(
   px: number,
   py: number,
@@ -61,7 +62,7 @@ export function minimapPixelToWorld(
   };
 }
 
-/** Render the discovered-terrain minimap, markers, and live viewport rectangle onto a 2D canvas. */
+/** Dibuja terreno descubierto, marcadores y el recuadro de la cámara en el lienzo. */
 export function renderMinimap(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -73,7 +74,7 @@ export function renderMinimap(
   ctx.fillStyle = '#0f1b19';
   ctx.fillRect(0, 0, width, height);
 
-  const cellWorld = CHUNK_TILES / 4; // 4 tiles per nibble
+  const cellWorld = CHUNK_TILES / 4; // 4 casillas por nibble
   const screenX = (x: number): number => Math.round(proj.offsetX + (x - proj.minX) * proj.scale);
   const screenY = (y: number): number => Math.round(proj.offsetY + (y - proj.minY) * proj.scale);
 
@@ -89,7 +90,7 @@ export function renderMinimap(
       const ly = idx >> 2;
       const x = baseWx + lx * cellWorld, y = baseWy + ly * cellWorld;
       const sx = screenX(x), sy = screenY(y);
-      // Quantize shared edges so adjacent samples never paint over one another.
+      // Bordes compartidos cuantizados: dos muestras vecinas no se pisan.
       ctx.fillStyle = color;
       ctx.fillRect(sx, sy, screenX(x + cellWorld) - sx, screenY(y + cellWorld) - sy);
     }
@@ -103,7 +104,6 @@ export function renderMinimap(
     }
   }
 
-  // Draw markers: communities, herds, whispers, and S/I on top
   for (const marker of map.markers) {
     const mx = proj.offsetX + (marker.x - proj.minX) * proj.scale;
     const my = proj.offsetY + (marker.y - proj.minY) * proj.scale;
@@ -132,7 +132,6 @@ export function renderMinimap(
     }
   }
 
-  // Live camera viewport rectangle
   if (viewport) {
     const vx = proj.offsetX + (viewport.x - proj.minX) * proj.scale;
     const vy = proj.offsetY + (viewport.y - proj.minY) * proj.scale;
@@ -148,13 +147,14 @@ export function renderMinimap(
   return proj;
 }
 
+/** Minimapa ya montado: actualiza el mapa o la cámara y suelta los oyentes. */
 export interface MinimapController {
   updateMap(map: WorldMapResponse): void;
   updateViewport(viewport: Viewport): void;
   destroy(): void;
 }
 
-/** Mount interactive click/drag-to-teleport terrain minimap onto an existing canvas element. */
+/** Monta el minimapa en un lienzo ya existente: clic o arrastre teletransportan. */
 export function mountMinimap(
   canvas: HTMLCanvasElement,
   onTeleport: (x: number, y: number) => void,

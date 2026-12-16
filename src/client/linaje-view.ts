@@ -1,8 +1,8 @@
 /**
- * M8: linaje, generaciones y muertes. Módulo puro sobre el estado real: `demography` (difuntos recientes
+ * Linaje, generaciones y muertes. Módulo puro sobre el estado real: `demography` (difuntos recientes
  * con causa, generación, nacimiento y muerte), `stats.generations`, `stats.census`,
- * `communities[].memberCount` y, en la ficha, `familia` y `edades` de la ficha a demanda. Las edades se
- * dicen en días del mundo (2400 pasos por día, el mismo reloj que el día del HUD).
+ * `communities[].memberCount` y, en la ficha, `familia` y `edades`. Las edades se dicen en días
+ * del mundo (2400 pasos por día, el mismo reloj que el día del HUD).
  */
 import type { PersonDetail, PersonView, WorldView } from '../shared/types.js';
 import { deathCauses, esc, icon, number } from './ui-catalog.js';
@@ -11,6 +11,7 @@ import { distribution } from './charts.js';
 import { causasMuerte } from './textos.js';
 
 const DIA = 2400;
+/** Pasos del mundo como días (2400 pasos = 1 día), con un decimal. */
 export const enDias = (pasos: number): string => `${number(pasos / DIA, 1)} ${Math.abs(pasos / DIA - 1) < 0.05 ? 'día' : 'días'}`;
 const diaDelMundo = (tick: number): string => `día ${number(Math.floor(tick / DIA) + 1)}`;
 
@@ -47,7 +48,7 @@ export function vidasQueTerminaron(view: WorldView): string {
 type Extra = Pick<PersonDetail, 'familia' | 'edades'> | null | undefined;
 
 /** Ficha › Historia › «Herencia y genealogía»: progenitores y descendencia en todo el mundo, con enlaces. */
-export function genealogiaFicha(p: PersonView, view: WorldView, extra: Extra): { progenitores: string; descendencia: string } {
+export function genealogiaFicha(_p: PersonView, view: WorldView, extra: Extra): { progenitores: string; descendencia: string } {
   const pariente = (h: { id: string; nombre: string | null; vivo: boolean | null; generacion: number | null }): string =>
     h.nombre ? `<button class="lineage-person${h.vivo ? '' : ' is-absent'}" data-parent="${esc(h.id)}">${esc(h.nombre)}${h.generacion !== null ? ` · G${esc(h.generacion)}` : ''}${h.vivo === false ? ' · murió' : view.people.some(x => x.id === h.id) ? '' : ' · fuera de esta vista'} ${icon.arrow}</button>`
       : '<span class="lineage-absent">Un registro que el mundo ya no conserva</span>';

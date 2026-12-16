@@ -1,13 +1,19 @@
+/**
+ * Arte de árboles, animales y cuerpos.
+ * Una casilla leñosa es un rodal, no un censo de árboles. Con cuerpo de átomos,
+ * la talla, el plan y el pelaje salen de la masa y los genes, no del nombre de especie.
+ */
 import type { AnimalView } from '../shared/life.js';
 import type { Tile } from '../shared/types.js';
 import type { CuerpoVisible } from '../shared/vistas-v23.js';
 import { DEMOGRAPHY_TICKS_PER_DAY } from '../shared/demography.js';
 
+/** Silueta de un rodal leñoso: glifo, talla y variante. */
 export interface TreeForm {
   kind: 'tree' | 'pine' | 'palm'; height: number; width: number; foliage: number; variant: number;
 }
 
-/** A cell is a resource patch, not a census of trees. One glyph retains every woody patch. */
+/** Una casilla es un rodal de recurso, no un censo de árboles. Un glifo conserva cada mancha leñosa. */
 export function treeForm(tile: Tile, edgeFraction = 1): TreeForm | null {
   if (tile.terrain === 'water' || tile.terrain === 'shelter' || !(tile.wood !== undefined && tile.wood > .05)) return null;
   if (tile.feature && tile.feature !== 'tree' && tile.feature !== 'pine' && tile.feature !== 'palm') return null;
@@ -19,17 +25,17 @@ export function treeForm(tile: Tile, edgeFraction = 1): TreeForm | null {
   const edge = Math.max(.4, bounded(edgeFraction));
   return {
     kind,
-    // Root spacing comes from real stock distribution, not omitted trees.
-    // Mature forms retain roughly 2–3 standing human heights (14 art pixels).
+    // El espaciado sale del stock real, no de árboles omitidos.
+    // Una forma madura conserva unas 2–3 alturas humanas (14 px de arte).
     height: Math.round(Math.min(44, 12 + Math.round(stock * (15 + growth * 14 + (kind === 'pine' ? 3 : variant)) / 2) * 2) * edge),
     width: Math.round((6 + Math.round(stock * (5 + vegetation * 7) / 3) * 3) * edge),
-    // V30: la copa es biomasa del propio árbol (su crecimiento), no la hierba que queda a sus pies.
+    // La copa es biomasa del propio árbol (su crecimiento), no la hierba que queda a sus pies.
     foliage: growth < .05 ? 0 : Math.max(1, Math.round((growth * .7 + stock * .3) * 3)),
     variant,
   };
 }
 
-/** 32×48 art, rooted at (16,44); a mature tree is roughly three standing human bodies tall. */
+/** Arte de 32×48, anclado en (16, 44); un árbol maduro mide unas tres alturas humanas. */
 export function paintTree(g: CanvasRenderingContext2D, form: TreeForm, pose = 1): void {
   const block = (x: number, y: number, w: number, h: number, color: string) => { g.fillStyle = color; g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); };
   const oval = (x: number, y: number, rx: number, ry: number, color: string) => {
@@ -45,9 +51,9 @@ export function paintTree(g: CanvasRenderingContext2D, form: TreeForm, pose = 1)
   block(16, top + crown * .5, 1, form.height - crown * .5, '#aa875f');
   block(13, 43, 4, 1, '#69533e'); block(17, 42, 3, 2, '#69533e');
   if (form.foliage === 0) {
-    // Low received ground cover is not evidence of felling or tree death.
-    // Keep standing wood and its height; weathered silver-bark forks avoid clashing with warm timber houses.
-    // Note: keep R >= G >= B on all pixels so leafless wood never registers as green foliage.
+    // Poca cubierta en el suelo no prueba tala ni muerte del árbol.
+    // Se conserva la madera en pie y su altura; la corteza plateada no choca con las casas de madera cálida.
+    // R ≥ G ≥ B en cada píxel: la madera sin hoja no se registra como follaje verde.
     const barkDark = '#57524b', barkMid = '#736d64', barkLight = '#918a7e';
     block(16 - Math.floor(trunk / 2), top + crown * .5, trunk, form.height - crown * .5, barkDark);
     block(16, top + crown * .5, 1, form.height - crown * .5, barkLight);
@@ -104,31 +110,38 @@ export function paintTree(g: CanvasRenderingContext2D, form: TreeForm, pose = 1)
   }
 }
 
+/** Nombre en singular de cada silueta de fauna. */
 export const speciesNames: Record<AnimalView['species'], string> = { hare: 'Liebre', deer: 'Venado', boar: 'Jabalí', fish: 'Pez', wolf: 'Lobo', fox: 'Zorro' };
+/** Nombre en plural de cada silueta de fauna. */
 export const speciesPlural: Record<AnimalView['species'], string> = { hare: 'Liebres', deer: 'Venados', boar: 'Jabalíes', fish: 'Peces', wolf: 'Lobos', fox: 'Zorros' };
+/** Acción del animal, en claro. */
 export const animalActions: Record<AnimalView['action'], string> = { roam: 'Recorriendo', graze: 'Alimentándose', drink: 'Bebiendo', rest: 'Descansando', hunt: 'Cazando', flee: 'Huyendo' };
+/** Nombre de cada pieza de obra del catálogo legado. */
 export const componentNames = { frame: 'Armazón', roof: 'Cubierta', cistern: 'Cisterna', granary: 'Granero', garden: 'Huerta', hearth: 'Hogar' };
+/** Para qué sirve cada pieza, en una frase. */
 export const componentPurpose = { frame: 'sostiene la construcción', roof: 'protege al descansar', cistern: 'recoge agua de lluvia', granary: 'guarda alimento', garden: 'cultiva usando agua', hearth: 'ayuda al descanso con combustible' };
+/** Color base del pelaje de cada silueta. */
 export const animalColors: Record<AnimalView['species'], string> = { hare: '#c8b29a', deer: '#b78450', boar: '#705c49', fish: '#9bd5ce', wolf: '#858c91', fox: '#d08746' };
 
+/** Rasgos que deforman la silueta: camuflaje, talla, madurez y pelaje de linaje. */
 export interface AnimalVisualTraits {
-  /** 0 = bold/dark coat, 1 = base coat, 2 = high-camouflage dappled/striped coat */
+  /** 0 pelaje oscuro, 1 base, 2 moteado o rayado. */
   camouflage?: 0 | 1 | 2;
   size?: 0 | 1 | 2;
   coat?: 0 | 1 | 2;
   defense?: 0 | 1 | 2;
   tame?: 0 | 1 | 2;
-  /** 0 = standard, 1 = high speed or perception (taller ears, longer antlers/fins) */
+  /** 0 normal, 1 mucha velocidad o percepción (orejas, astas o aletas más largas). */
   agile?: 0 | 1;
-  /** 0 = standard, 1 = high carnivory/defense (prominent fangs/tusks & dorsal crest) */
+  /** 0 normal, 1 mucha carnivoría o defensa (colmillos y cresta dorsal). */
   fierce?: 0 | 1;
-  /** 0 = juvenile, 1 = adult, 2 = evolved veteran (generation >= 3) */
+  /** 0 cría, 1 adulto, 2 veterano (generación ≥ 3). */
   maturity?: 0 | 1 | 2;
-  /** V23: pelaje del linaje fundador (`pelajeDeLinaje`); manda sobre el color del cuerpo salvo la lana. */
+  /** Pelaje del linaje fundador (`pelajeDeLinaje`); manda sobre el color del cuerpo salvo la lana. */
   pelaje?: string;
 }
 
-/** A reusable 32px sprite with 2-pass #231710 outline and evolved genetic/maturity traits. */
+/** Sprite de 32 px con contorno en dos pasadas (`#231710`) y rasgos de genética y madurez. */
 export function paintAnimal(
   g: CanvasRenderingContext2D,
   species: AnimalView['species'],
@@ -158,7 +171,7 @@ export function paintAnimal(
     }
   };
   const flush = () => {
-    // Wool and neck marks are part of the same two-pass silhouette, never blurry overlays.
+    // La lana y las marcas del cuello entran en la misma silueta de dos pasadas, no como velos.
     if (species !== 'fish') {
       const y = action === 'rest' ? 22 : species === 'hare' ? 19 : species === 'deer' ? 18 : species === 'boar' ? 19 : 20;
       if (wool) {
@@ -173,7 +186,7 @@ export function paintAnimal(
         block(22, y + 1, 1, 3, '#f4d49a', false); block(23, y + 3, 2, 1, '#bb704e', false);
       }
     }
-    // Size changes the entire body silhouette, including leaner legs and broader heads.
+    // La talla cambia toda la silueta, incluidas patas más flacas y cabezas más anchas.
     if (bulk) for (const r of rects) {
       const scaleX = bulk > 0 ? 1.1 : .9, scaleY = bulk > 0 ? 1.08 : .9;
       const right = Math.round(17 + (r.x + r.w - 17) * scaleX);
@@ -199,7 +212,7 @@ export function paintAnimal(
   const stride = feeding || sleep ? 0 : [0, 1, 0, -1][pose % 4]!;
   const dip = feeding ? pose % 2 : 0;
 
-  // Soft ground shadow (outside 2-pass outline)
+  // Sombra suave en el suelo, fuera del contorno de dos pasadas.
   rawBlock(juvenile ? 11 : 9, 27, juvenile ? 11 : 15, 2, '#14221a38');
 
   if (species === 'fish') {
@@ -250,7 +263,7 @@ export function paintAnimal(
   const bodyW = juvenile ? 11 : 13;
   const bodyH = sleep ? 4 : juvenile ? 5 : 6;
 
-  // Legs (drawn before torso so outline wraps cleanly)
+  // Patas antes del torso, para que el contorno cierre limpio.
   if (!sleep) {
     const legH = deer ? (agile ? 7 : 6) : (agile ? 4 : 3);
     block(11 + stride, backY + bodyH - 1, deer ? 1 : 2, legH, '#4f3f2f');
@@ -259,12 +272,11 @@ export function paintAnimal(
     block(21 + stride, backY + bodyH, 1, Math.max(2, legH - 1), '#7a6750');
   }
 
-  // Main body & dorsal/belly shading
   block(10, backY, bodyW, bodyH, coat);
   block(11, backY, bodyW - 4, 2, boar ? '#967f66' : deer ? '#d9aa72' : fox ? '#f0ad68' : '#b4bcba', false);
   block(12, backY + bodyH - 2, bodyW - 4, 2, deer || fox ? '#eee0c4' : boar ? '#4a3e30' : '#d2d6ce', false);
 
-  // Evolved camouflage coat patterns (fawn spots, boar brindle stripes, wolf/fox mottling)
+  // Camuflaje: motas de cervato, rayas de jabalí, moteado de lobo o zorro.
   if (cam === 2) {
     if (deer) {
       block(12, backY + 2, 1, 1, '#fff3db', false);
@@ -288,7 +300,7 @@ export function paintAnimal(
 
   if (deer) {
     if (!juvenile) {
-      // Antlers scale with maturity (veteran G3+) and agile (perception/speed)
+      // Las astas crecen con la madurez (veterano, generación ≥ 3) y con la agilidad.
       const antlerH = defense ? 9 : veteran || agile ? 7 : 5;
       const antlerColor = veteran ? '#c9a96e' : '#7d674a';
       block(22, headY - antlerH, 1, antlerH, antlerColor);
@@ -303,7 +315,7 @@ export function paintAnimal(
     block(20, headY - 2, 3, 1, '#e0bc84');
     block(8, backY + 1, 2, 3, '#f5e4c6');
   } else if (boar) {
-    // Tusks & dorsal bristle crest scale with fierce (carnivory) and veteran maturity
+    // Colmillos y cresta dorsal crecen con la fiereza y con la madurez de veterano.
     const tuskH = defense ? 4 : fierce || veteran ? 3 : juvenile ? 1 : 2;
     block(26, headY + 4 - tuskH, 1, tuskH, '#fff8e6');
     if (fierce || veteran || defense) block(28, headY + 3 - tuskH, 1, tuskH, '#fff8e6');
@@ -312,7 +324,7 @@ export function paintAnimal(
     block(21, headY - 2, 2, 2, '#a3896a');
     block(8, backY + 2, 2, 1, coat);
   } else {
-    // Wolf & Fox: ears, bushy tail, and predator fangs when fierce
+    // Lobo y zorro: orejas, cola y colmillos si es fiero.
     const earH = agile ? 4 : 3;
     block(21, headY - earH, 2, earH, coat);
     block(24, headY - earH + 1, 2, earH - 1, coat);
@@ -327,12 +339,8 @@ export function paintAnimal(
   flush();
 }
 
-// Preserve the public V18 entry point while sharing material rendering with modular halls.
+/** Reexporta el dibujo de obras y comparte el material con los salones modulares. */
 export { paintStructure, type StructureSurface } from './structure-art.js';
-
-/* ------------------------------------------------------------------ */
-/* V23: cuerpos de átomos, crianza y fauna sin especie                 */
-/* ------------------------------------------------------------------ */
 
 /** Masa (sobre la adulta) que representa el sprite juvenil tal como se pinta: un juvenil de esa masa no se reescala. */
 export const MASA_SPRITE_JUVENIL = 0.35;
@@ -343,8 +351,9 @@ export const ESCALA_CUERPO_MAX = 1.625; // 26/16
 export const PASOS_ESCALA = 16;
 /** Masa adulta (kg) hasta la que un animal se dibuja con cuerpo pequeño (liebre, zorro). */
 export const MASA_CUERPO_PEQUENO_KG = 8;
-/** Carnivoría (gen, [0, 1]) desde la que se dibuja cuerpo de cazador y desde la que se dibuja hocico de omnívoro. */
+/** Carnivoría (gen, [0, 1]) desde la que el cuerpo dibujado es de cazador. */
 export const CARNIVORIA_CAZADOR = 0.54;
+/** Carnivoría desde la que el hocico dibujado es de omnívoro. */
 export const CARNIVORIA_OMNIVORO = 0.3;
 /** Masa (kg) que representa cada cuerpo dibujado tal como se pinta, para reescalarlo según la masa real. */
 export const MASA_NOMINAL_CUERPO_KG: Readonly<Record<AnimalView['species'], number>> = { hare: 3, fox: 6, wolf: 35, deer: 60, boar: 80, fish: 2 };
@@ -382,8 +391,8 @@ export function paintEmbarazo(g: CanvasRenderingContext2D, ax: number, ay: numbe
   g.fillStyle = '#c9b48f'; g.fillRect(x, y + h - 1, w, 1);
 }
 
-/** Cuerpo con que se dibuja un animal con `v23`: sale de su masa adulta, su carnivoría y de si está en el agua, nunca de
- * una especie. Sin `v23` se dibuja como hoy (`species`). */
+/** Cuerpo con que se dibuja un animal con `v23`: masa adulta, carnivoría y agua, nunca el nombre de especie.
+ * Sin `v23` se usa `species`. */
 export function planDeFauna(v: AnimalView, enAgua = false): AnimalView['species'] {
   if (!v.v23) return v.species;
   if (enAgua) return 'fish';
@@ -410,7 +419,7 @@ export function pelajeDeLinaje(linaje: number): string {
   return PELAJES[h % PELAJES.length]!;
 }
 
-/** Madurez visible del animal (para el sprite juvenil): por masa sobre masa adulta si hay cuerpo; si no, como hoy. */
+/** Madurez visible del sprite: masa sobre masa adulta si hay cuerpo; sin cuerpo, `undefined`. */
 export function madurezDeFauna(v: AnimalView): 0 | 1 | 2 | undefined {
   const c = v.cuerpoVisto;
   if (!c || !(c.masaAdulta > 0)) return undefined;

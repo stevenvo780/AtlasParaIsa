@@ -1,5 +1,5 @@
 /**
- * V24 — validación de lo que el cliente recibe de /api/worldmap, /api/directory y /api/whispers, y perfil de dibujo.
+ * Validación de lo que el cliente recibe de /api/worldmap, /api/directory y /api/whispers, y perfil de dibujo.
  * Puro y sin DOM: una respuesta con forma inesperada (elementos nulos, coordenadas ausentes) se trata como un fallo y
  * nunca llega a las listas, al minimapa ni al bucle de dibujo.
  */
@@ -13,6 +13,7 @@ const text = (value: unknown): value is string => typeof value === 'string';
 const everyRecord = (list: unknown, ok: (row: Record<string, unknown>) => boolean): boolean => Array.isArray(list) && list.every(row => record(row) && ok(row));
 const place = (row: Record<string, unknown>): boolean => finite(row.x) && finite(row.y);
 
+/** Límites finitos, chunks con celdas en texto y marcadores con posición y `kind`. */
 export function validMap(data: unknown): data is WorldMapResponse {
   if (!record(data) || !record(data.bounds)) return false;
   const b = data.bounds;
@@ -21,6 +22,7 @@ export function validMap(data: unknown): data is WorldMapResponse {
     && everyRecord(data.markers, m => place(m) && text(m.kind));
 }
 
+/** Personas, comunidades y estructuras con nombre y lugar; manadas con especie y cuenta finita. */
 export function validDirectory(data: unknown): data is WorldDirectoryResponse {
   return record(data)
     && everyRecord(data.people, p => text(p.id) && text(p.name) && place(p))
@@ -29,13 +31,16 @@ export function validDirectory(data: unknown): data is WorldDirectoryResponse {
     && everyRecord(data.herds, h => text(h.species) && place(h) && finite(h.count));
 }
 
+/** Susurro con id, posición, tick, nota, estado e intención en texto. */
 export function validWhisper(value: unknown): value is DivineWhisper {
   return record(value) && text(value.id) && place(value) && finite(value.createdTick) && text(value.note) && text(value.status) && text(value.intent);
 }
 
+/** Lista de susurros del tick consultado; cada elemento pasa `validWhisper`. */
 export const validWhispers = (data: unknown): data is { tick: number; whispers: DivineWhisper[] } =>
   record(data) && Array.isArray(data.whispers) && data.whispers.every(validWhisper);
 
+/** Alta aceptada: `{ ok: true, whisper }` con un susurro de la misma forma. */
 export const validWhisperResult = (data: unknown): data is { ok: true; whisper: DivineWhisper } => record(data) && validWhisper(data.whisper);
 
 /**

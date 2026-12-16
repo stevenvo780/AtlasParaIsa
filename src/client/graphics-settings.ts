@@ -1,14 +1,16 @@
 /**
- * Una carta para Isa — ajustes de gráficos, cámara y sonido (V24).
+ * Ajustes de gráficos, cámara y sonido.
  *
- * Sustituye al interruptor rígido «Modo ligero» por tres perfiles (`ultra`, `equilibrado`, `ligero`) y
- * controles sueltos. Módulo puro: sin estado global ni DOM; el HTML se devuelve como cadena con todo
- * valor escapado y los datos guardados se sanean siempre (un `localStorage` manipulado no rompe nada).
+ * Tres perfiles (`ultra`, `equilibrado`, `ligero`) y controles sueltos. Módulo puro: sin estado
+ * global ni DOM; el HTML se devuelve como cadena con todo valor escapado y los datos guardados
+ * se sanean siempre (un `localStorage` manipulado no rompe nada).
  */
 import { esc } from './ui-catalog.js';
 
+/** Perfil que rellena cámara, resolución y efectos. Aplicarlo no cambia el volumen. */
 export type GraphicsPreset = 'ultra' | 'equilibrado' | 'ligero';
 
+/** Ajustes saneados que pinta el panel y que se guardan bajo `GRAPHICS_STORAGE_KEY`. */
 export interface GraphicsSettings {
   preset: GraphicsPreset;
   /** Zoom mínimo de cámara, 4..16: cuanto menor, más lejos se puede alejar. */

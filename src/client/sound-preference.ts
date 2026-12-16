@@ -1,34 +1,34 @@
 /**
- * V35 — the ambient sound is on by default. The only thing remembered is an explicit silence chosen with the
- * «Sonido» button, in its own key (not inside `GraphicsSettings`, whose shape the settings panel and its tests fix).
+ * El sonido ambiente está encendido por defecto. Solo se recuerda un silencio explícito del botón «Sonido»,
+ * en su propia clave (no dentro de `GraphicsSettings`, cuya forma fijan el panel de ajustes y sus pruebas).
  */
 export const SOUND_MUTED_KEY = 'carta.soundMuted';
 
 type Lectura = Pick<Storage, 'getItem'>;
 type Escritura = Pick<Storage, 'setItem' | 'removeItem'>;
 
-/** `true` only when the visitor silenced the sound on purpose; missing, unreadable or unknown values mean «suena». */
+/** `true` solo si el visitante silenció el sonido a propósito; un valor ausente, ilegible o desconocido significa «suena». */
 export function loadSoundMuted(storage: Lectura | null | undefined): boolean {
   try { return storage?.getItem(SOUND_MUTED_KEY) === '1'; } catch { return false; }
 }
 
-/** Remembers an explicit silence; turning the sound back on forgets the key (the default is to sound). */
+/** Recuerda un silencio explícito; volver a encender olvida la clave (el defecto es que suene). */
 export function saveSoundMuted(storage: Escritura | null | undefined, muted: boolean): void {
   try {
     if (muted) storage?.setItem(SOUND_MUTED_KEY, '1');
     else storage?.removeItem(SOUND_MUTED_KEY);
-  } catch { /* Private browsing: the choice lasts this visit. */ }
+  } catch { /* Navegación privada: la elección dura solo esta visita. */ }
 }
 
-/** Events that count as a user activation for the browsers' autoplay policies (touchstart and a lone pointerdown
- * from touch do not in Chrome, hence pointerup/touchend/click as well). */
+/** Eventos que cuentan como activación del usuario para la política de autoplay (en Chrome, touchstart y un
+ * pointerdown suelto de un toque no bastan; por eso también pointerup, touchend y click). */
 export const UNLOCK_EVENTS = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const;
 
 /**
- * Listens (capture, passive: it never blocks or alters the gesture) for the first real gestures on `target` and
- * calls `attempt` on each one until it returns `true` (audio running, or nothing left to unlock). Gestures for which
- * `skip` answers `true` are left alone (e.g. the sound button, whose own click decides). Returns the function that
- * stops listening; it is idempotent.
+ * Escucha en captura y pasivo (no bloquea ni altera el gesto) los primeros gestos reales en `target` y llama a
+ * `attempt` en cada uno hasta que devuelve `true` (audio en marcha, o ya no queda nada que desbloquear). Los gestos
+ * en los que `skip` responde `true` se dejan pasar (p. ej. el botón de sonido, cuyo clic decide solo). Devuelve la
+ * función que deja de escuchar; es idempotente.
  */
 export function armFirstGesture(
   target: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>,
@@ -43,9 +43,9 @@ export function armFirstGesture(
   };
   function onGesture(event: Event): void {
     if (!armed) return;
-    // Escape and lone modifiers do not activate the page: keep listening for a real key.
+    // Escape y los modificadores sueltos no activan la página: se sigue escuchando una tecla real.
     if (event.type === 'keydown' && /^(Escape|Shift|Control|Alt|Meta|CapsLock|Tab)$/.test((event as KeyboardEvent).key ?? '')) return;
-    try { if (options.skip?.(event)) return; } catch { /* a failing filter does not block the unlock */ }
+    try { if (options.skip?.(event)) return; } catch { /* un filtro que falla no bloquea el desbloqueo */ }
     let done = false;
     try { done = attempt(event); } catch { done = false; }
     if (done) disarm();

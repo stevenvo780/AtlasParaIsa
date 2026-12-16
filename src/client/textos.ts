@@ -1,5 +1,5 @@
 /**
- * M6: textos en claro. Los textos del servidor (crónica, causas, intenciones, experiencias) llevan claves
+ * Textos en claro. Los textos del servidor (crónica, causas, intenciones, experiencias) llevan claves
  * internas en inglés e identificadores (`combine·abrade 456`, `wolf animal-51926--12--6-2`, `Estrategia
  * teach`, `descendant-4`, `e768`, `0.025`…). Este módulo puro los traduce AL MOSTRARLOS, solo con
  * diccionarios de claves conocidas y nombres que llegaron en el estado; lo desconocido pasa tal cual.
@@ -8,11 +8,16 @@
 import type { TechnologyRecipeSummary, WorldView } from '../shared/types.js';
 import { nombreConocido } from './vistos.js';
 
+/** Clave de operación de la ley → nombre en claro. */
 export const operaciones: Record<string, string> = { combine: 'Unir', separate: 'Separar', form: 'Dar forma', abrade: 'Desgastar', heat: 'Calentar', cool: 'Enfriar', compress: 'Comprimir', weave: 'Entrelazar' };
+/** Especie → sintagma con artículo, para el arranque de una frase de la crónica. */
 export const especiesConArticulo: Record<string, string> = { hare: 'una liebre', deer: 'un venado', boar: 'un jabalí', fish: 'un pez', wolf: 'un lobo', fox: 'un zorro' };
+/** Clave de estrategia de la ley → verbo en claro. */
 export const estrategias: Record<string, string> = { supply: 'aportar material', assist: 'ayudar en un trabajo', teach: 'enseñar', trade: 'trocar', tools: 'intercambiar objetos' };
+/** Clave de contexto de una decisión → cómo se lee. */
 export const contextos: Record<string, string> = { ready: 'disponible', hungry: 'con hambre', thirsty: 'con sed', tired: 'con cansancio',
   'partner-tired': 'acompañar en el cansancio', 'shelter-tired': 'refugiarse al estar cansado', 'food-hungry': 'comida con hambre', 'rain-shelter': 'refugio bajo la lluvia', irrelevant: 'sin relación con la decisión' };
+/** Clave de causa de muerte del modelo → frase en claro. */
 export const causasMuerte: Record<string, string> = { starvation: 'falta prolongada de alimento', dehydration: 'falta prolongada de agua', exposure: 'desgaste por exposición', senescence: 'vejez' };
 /** `specialty()` (world/index.ts) nombra algunas acciones y deja otras como clave; aquí se completan. */
 export const especialidades: Record<string, string> = { research: 'investigación', craft: 'fabricación', invent: 'invención', repair: 'reparación', approach: 'acercarse a otros', accompany: 'compañía', retreat: 'buscar espacio', eat: 'alimentarse' };
@@ -28,6 +33,7 @@ const reOpsNombre = new RegExp(`\\b((?:${OPS})(?:·(?:${OPS}))*)·?(?= \\d|\\b)`
 const ID_RECUERDO = '(sample-[a-z-]+|approved-[A-Za-z0-9-]+)';
 const reRecuerdo = new RegExp(`\\brecuerdo ${ID_RECUERDO}`, 'g'), reRecordatorio = new RegExp(`\\bRecordatorio ${ID_RECUERDO}`, 'g');
 
+/** Personas, técnica, planos y recuerdos ya llegados. De ahí salen los nombres; lo que no llegó no se inventa. */
 export interface ContextoTexto { world?: Partial<Pick<WorldView, 'people' | 'demography' | 'technology' | 'blueprints' | 'memories'>> | null }
 
 /** Nombre legible de una persona por id; «alguien» si no llegó con ningún estado. */
@@ -42,6 +48,7 @@ export function nombreProcedimiento(id: string, world?: ContextoTexto['world']):
   const serial = /^recipe-(\d+)$/.exec(id)?.[1];
   return serial ? `procedimiento ${serial}` : id;
 }
+/** Nombre visible de una receta. Si el servidor la llamó por sus operaciones, esas operaciones pasan a claro. */
 export function etiquetaReceta(recipe: Pick<TechnologyRecipeSummary, 'id' | 'name'>): string {
   const serial = recipe.id.replace('recipe-', ''), suffix = ` ${serial}`;
   if (!recipe.name.endsWith(suffix)) return recipe.name;

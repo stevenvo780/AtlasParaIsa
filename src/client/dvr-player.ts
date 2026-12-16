@@ -1,5 +1,5 @@
 /**
- * V23 — Reproductor de la cinta de toda la vida del mundo. Presentación pura: sin DOM, sin red propia.
+ * Reproductor de la cinta de toda la vida del mundo. Presentación pura: sin DOM, sin red propia.
  *
  * Quien lo usa le inyecta `fetchMeta`/`fetchChunk` (HTTP en el navegador con `crearRedCinta`, simulados en las pruebas)
  * y recibe los fotogramas por `onFrame`. `advance(nowMs)` se llama en cada `requestAnimationFrame`.
@@ -30,11 +30,14 @@ import type { Tile, Viewport, WorldView } from '../shared/types.js';
 export const TICKS_POR_DIA = DEMOGRAPHY_TICKS_PER_DAY;
 /** Segundos de reloj de mundo por tick: un día son 86 400 s repartidos en `TICKS_POR_DIA` ticks (36 s). */
 export const SEGUNDOS_POR_TICK = 86_400 / TICKS_POR_DIA;
+/** Ritmos que admite el contrato de la cinta (`CINTA.velocidades`). */
 export const VELOCIDADES = CINTA.velocidades;
+/** Un ritmo de esa lista. Cualquier otro valor se ignora. */
 export type Velocidad = (typeof CINTA.velocidades)[number];
 /** «Paseo» es el arranque (un tick de mundo por segundo): «tiempo-real» (144 s por foto en L0) dejaba la escena inmóvil. «Borde vivo» sigue la cinta. «Ritmo» es un múltiplo de `CINTA.fpsNormal`. */
 export type ModoReloj = 'tiempo-real' | 'paseo' | 'borde-vivo' | 'ritmo';
 
+/** Cola, tamaño de trozo, cámara y cadencia de sondeo del reproductor. */
 export const DVR_LIMITS = {
   /** Tamaño de la cola de fotogramas por delante del cabezal (fotogramas). */
   maxFrames: 360,
@@ -63,7 +66,7 @@ export const DVR_LIMITS = {
   ventanaAnchaAncho: 128, ventanaAnchaAlto: 96,
   /** Fotogramas por trozo con una ventana ancha: 48 hasta `anchaMinArea`, 32 desde `anchaMaxArea`, lineal entre medias. */
   anchaChunkMax: 48, anchaChunkMin: 32, anchaMinArea: 24_576, anchaMaxArea: 49_152,
-  /** V33: `n` cuenta desde la clave del bloque L0 (16 fotogramas); un trozo de reproducción nunca pide menos de 2 bloques,
+  /** `n` cuenta desde la clave del bloque L0 (16 fotogramas); un trozo de reproducción nunca pide menos de 2 bloques,
    * así un salto a mitad de bloque (hasta 15 fotogramas antes de `t`) siempre deja fotogramas útiles tras `t`. */
   bloqueL0: 16, minChunkCount: 32,
   /** Teselas del trozo en columnas (`fmt=col`): el mismo contenido en ≈ la mitad de bytes gzip. */
@@ -81,7 +84,9 @@ export function tickDeHistoria(minTick: number, maxTick: number, margen = DVR_LI
   return fuera > min ? fuera : min;
 }
 
+/** Por qué se emitió el fotograma: arranque, reproducción, salto, paso o cámara nueva. */
 export type DvrFrameReason = 'start' | 'play' | 'seek' | 'step' | 'refresh';
+/** Lo que acompaña a cada fotograma en `onFrame`: ritmo visual, saltos y teselas que cambiaron. */
 export interface DvrFrameInfo {
   reason: DvrFrameReason;
   /** El fotograma pertenece a la época vigente y está junto al borde de la cinta viva. */
@@ -98,7 +103,7 @@ export interface DvrFrameInfo {
   cambioDeNivel: boolean;
   /** Teselas que cambiaron respecto al fotograma emitido antes; ausente = fotograma completo (`frame.tiles`). */
   changedTiles?: Tile[];
-  /** V33: época de la cinta de este fotograma: sella `(epoca, tick)` en la caché de teselas y en el paisaje. */
+  /** Época de la cinta de este fotograma: sella `(epoca, tick)` en la caché de teselas y en el paisaje. */
   epoca: number;
 }
 
@@ -114,8 +119,10 @@ interface QueuedFrame { tick: number; nivel: Nivel; paso: number; epoca: number;
 type FramePosition = Pick<QueuedFrame, 'tick' | 'nivel' | 'paso' | 'epoca' | 'viewport'>;
 const MAX_CAMERA_VIEWS = 4;
 
+/** Petición de trozo con la señal que aborta solo esa consulta. */
 export interface DvrChunkRequest extends ChunkReq { signal: AbortSignal; }
 
+/** Instantánea de solo lectura para la barra y `onStateChange`. */
 export interface DvrState {
   enabled: boolean;
   /** `'error'`: la cinta dejó de grabar (el motor sigue); se muestra en la barra. */
@@ -133,7 +140,7 @@ export interface DvrState {
   /** Distancia al próximo fotograma conocido del mismo nivel y época. */
   pasoSiguiente: number | null;
   niveles: CintaMeta['niveles'];
-  /** V34: tamaño en disco frente al tope y datos del grabador, tal como los dio la última meta. null = la meta no los trajo. */
+  /** Tamaño en disco frente al tope y datos del grabador, tal como los dio la última meta. null = la meta no los trajo. */
   almacen?: AlmacenCinta | null;
   serie: SeriePunto[]; bifurcaciones: Bifurcacion[]; lagunas: Laguna[];
   bufferedAhead: number; aheadOfPlayhead: number; atLiveEdge: boolean; loading: boolean;
@@ -142,6 +149,7 @@ export interface DvrState {
   tramo: { desde: number; hasta: number } | null;
 }
 
+/** Red, avisos y cámara que el reproductor no posee: se los inyecta quien lo crea. */
 export interface DvrPlayerOptions {
   /** `signal` se aborta en `stop()`: una meta en vuelo no sobrevive al reproductor. */
   fetchMeta: (signal?: AbortSignal) => Promise<CintaMeta>;
@@ -160,12 +168,13 @@ export interface DvrPlayerOptions {
   abrirEnInicio?: boolean;
   escenaArchivo?: EscenaArchivo;
   viewportCoalesceMs?: number;
-  /** V33: meta ya conocida (sin serie) que viaja en el HTML: el arranque no la pide por HTTP. La meta completa llega después de pintar. */
+  /** Meta ya conocida (sin serie) que viaja en el HTML: el arranque no la pide por HTTP. La meta completa llega después de pintar. */
   metaInicial?: CintaMeta;
-  /** V33: cámara con la que se pide el primer trozo, antes de que el paisaje exista. Sin ella, una ventana de respaldo (nunca el mundo entero). */
+  /** Cámara con la que se pide el primer trozo, antes de que el paisaje exista. Sin ella, una ventana de respaldo (nunca el mundo entero). */
   viewportInicial?: Viewport;
 }
 
+/** Encuadre de un enlace del archivo: tick, tesela y, si viene, el tramo que debe contener ese tick. */
 export interface EscenaArchivo {
   tick: number;
   x: number;
@@ -232,7 +241,7 @@ export function ventanaInicialCinta(pantalla: { ancho: number; alto: number }, f
 }
 
 /**
- * V33: cámara de arranque que ya cubre la primera ventana que pedirá el paisaje (`computeTapeRequestWindow` al zoom
+ * Cámara de arranque que ya cubre la primera ventana que pedirá el paisaje (`computeTapeRequestWindow` al zoom
  * inicial y centrada en el foco), para que ese primer informe caiga dentro (`setViewport` no repide) y no cueste otro
  * viaje. Si `inicial` ya la contiene, queda igual; si no, la envolvente alineada a 16 cuando cabe en `CAMARA_CINTA_MAX`;
  * si tampoco cabe, exactamente la del paisaje (misma ventana = ningún refresco).
@@ -257,6 +266,7 @@ export function diasDeTicks(ticks: number): string {
   return (Math.round(dias * 10) / 10).toString().replace('.', ',');
 }
 
+/** Línea de la crónica al cruzar una bifurcación (restauración o reinicio). */
 export function textoBifurcacion(b: Bifurcacion): string {
   const perdidos = diasDeTicks(b.hasta - b.desde);
   return b.motivo === 'restauracion'
@@ -264,10 +274,15 @@ export function textoBifurcacion(b: Bifurcacion): string {
     : `El mundo se reinició: se perdieron ${perdidos} días no guardados.`;
 }
 
+/** Línea de la crónica al cruzar una laguna (el mundo estuvo apagado). */
 export function textoLaguna(l: Laguna): string {
   return `La cinta no grabó ${diasDeTicks(l.t1 - l.t0)} días (el mundo estuvo apagado).`;
 }
 
+/**
+ * Cabezal de la cinta: pide trozos, expande los deltas y entrega cada fotograma por `onFrame`.
+ * No pinta ni abre la red; quien lo crea inyecta `fetchMeta`, `fetchChunk` y la cámara.
+ */
 export class DvrPlayer {
   enabled = false;
   estado: CintaMeta['estado'] = 'ok';
@@ -335,7 +350,7 @@ export class DvrPlayer {
   private paginaVisible = true;
   /** Una meta que hubo que pedir (cabeza nueva) mientras la pestaña estaba oculta: se pide al volver. */
   private metaPendiente = false;
-  /** Aborta la meta en vuelo al parar (V34). */
+  /** Aborta la meta en vuelo al parar. */
   private metaAborter: AbortController | null = null;
   private cargando: Promise<void> | null = null;
   private polling: Promise<void> | null = null;
@@ -359,10 +374,15 @@ export class DvrPlayer {
   /* Estado derivado                                                  */
   /* ---------------------------------------------------------------- */
 
+  /** Fotogramas ya descargados que el cabezal todavía no ha emitido. */
   get bufferedAhead(): number { return this.frames.length; }
+  /** Ventana de cámara con la que se sirvió el fotograma que está en pantalla. */
   get camaraFotograma(): Readonly<Viewport> | null { return this.viewportFotograma; }
+  /** Ticks que faltan desde el cabezal hasta el último grabado. */
   get aheadOfPlayhead(): number { return Math.max(0, this.maxTick - this.currentTick); }
+  /** El cabezal está en el presente: a lo sumo `liveEdgeTicks` por detrás, o en el último tick si es un archivo. */
   get atLiveEdge(): boolean { return this.aheadOfPlayhead <= (this.options.abrirEnInicio ? 0 : DVR_LIMITS.liveEdgeTicks); }
+  /** Borde vivo de verdad: época vigente, sin salto pendiente y cabezal en el borde. */
   get presenteConfirmado(): boolean {
     return this.modoReloj === 'borde-vivo' && !this.jumping && this.epocaVista === null
       && this.epocaFotograma === this.epoca && this.atLiveEdge;
@@ -383,6 +403,7 @@ export class DvrPlayer {
     return 1000 / (CINTA.fpsNormal * this.speed);
   }
 
+  /** Copia del estado que ve la barra. No incluye la cola de fotogramas. */
   snapshot(): DvrState {
     return {
       enabled: this.enabled, estado: this.estado, playing: this.playing, speed: this.speed, modoReloj: this.modoReloj,
@@ -426,6 +447,7 @@ export class DvrPlayer {
     return true;
   }
 
+  /** Guarda el marcador, aborta la meta y el trozo en vuelo, y suelta la cola. */
   stop(): void {
     this.guardarMarcador(true);
     this.stopTimers();
@@ -466,7 +488,7 @@ export class DvrPlayer {
     this.maxTick = mismaEpoca ? Math.max(this.maxTick, cabeza.t1) : cabeza.t1;
     this.latestDay = Math.floor(this.maxTick / TICKS_POR_DIA) + 1;
     if (cambioDeCinta) {
-      // V34: con la pestaña oculta no se pide nada; la cabeza del socket ya movió el borde y la meta entera se pide al volver.
+      // Con la pestaña oculta no se pide nada; la cabeza del socket ya movió el borde y la meta entera se pide al volver.
       this.pedirMeta();
       return;
     }
@@ -475,7 +497,7 @@ export class DvrPlayer {
   }
 
   /**
-   * Pide una lectura de la meta respetando la visibilidad (V34). `metaPendiente` solo se consume cuando arranca una lectura nueva:
+   * Pide una lectura de la meta respetando la visibilidad de la pestaña. `metaPendiente` solo se consume cuando arranca una lectura nueva:
    * con la página oculta, o con un GET de una época anterior todavía en vuelo (cuya respuesta ya no describe la cabeza actual),
    * queda marcada y `pollMeta` la dispara al terminar esa consulta, en vez de perderla.
    */
@@ -511,7 +533,7 @@ export class DvrPlayer {
   }
 
   /* ---------------------------------------------------------------- */
-  /* Reproducción a 60 fps                                            */
+  /* Reproducción                                                     */
   /* ---------------------------------------------------------------- */
 
   /**
@@ -653,6 +675,7 @@ export class DvrPlayer {
   /* Controles                                                        */
   /* ---------------------------------------------------------------- */
 
+  /** Pausa o reanuda. Al reanudar, el hueco de la pausa no se reproduce. */
   setPlaying(playing: boolean): void {
     if (this.playing === playing) return;
     this.playing = playing;
@@ -661,6 +684,7 @@ export class DvrPlayer {
     this.notify();
   }
 
+  /** Pausa si estaba en marcha y reanuda si estaba en pausa. */
   togglePlaying(): void { this.setPlaying(!this.playing); }
 
   /**
@@ -803,7 +827,7 @@ export class DvrPlayer {
     const next = normalizeViewport(viewport);
     if (!next) return;
     if (mismaVentana(next, this.pendingViewport ?? this.viewport)) return;
-    // V33: lo que el paisaje pide por primera vez ya está dentro de la ventana de arranque (más ancha): no cuesta otro viaje.
+    // Lo que el paisaje pide por primera vez ya está dentro de la ventana de arranque (más ancha): no cuesta otro viaje.
     if (this.viewportInicial && !this.pendingViewport && mismaVentana(this.viewport, this.viewportInicial)
       && contiene(this.viewportInicial, next)) return;
     this.viewportInicial = null;
@@ -1110,7 +1134,7 @@ export class DvrPlayer {
       for (const b of this.bifurcaciones) if (previo < b.desde && frame.tick >= b.desde) this.options.onMarca?.({ tipo: 'bifurcacion', bifurcacion: b, texto: textoBifurcacion(b) });
     }
     this.actualizarCabezal();
-    // A paused observer may return to a previously decoded camera at this exact recorded instant.
+    // En pausa se puede volver a una cámara ya decodificada en este mismo instante grabado.
     if (discontinuity || frame.tick !== previo) this.cameraViews = [];
     const { tick, nivel, paso, epoca, viewport } = entry;
     this.cameraViews = [{ frame, position: { tick, nivel, paso, epoca, viewport } },
@@ -1187,7 +1211,7 @@ export class DvrPlayer {
     const chain: DeltaChain = { frame: null, tileIndex: null };
     const meta = { nivel: chunk.nivel, paso: chunk.paso, epoca: chunk.epoca, viewport };
     const entries: QueuedFrame[] = [];
-    // V33: con `fmt=col` la base trae `tilesCol`; se decodifica aquí, una vez (las deltas `tilesPatchCol` las decodifica `applyClientTapeDelta`).
+    // Con `fmt=col` la base trae `tilesCol`; se decodifica aquí, una vez (las deltas `tilesPatchCol` las decodifica `applyClientTapeDelta`).
     if (chunk.baseFrame) {
       const full = decodificarTeselasBase(chunk.baseFrame as WorldView & { tilesCol?: TilesColumnar });
       entries.push({ tick: full.tick, full, chain, ...meta });
@@ -1254,7 +1278,7 @@ export class DvrPlayer {
       ({ chunk, viewport } = await this.fetchSalto(this.maxTick, 1, gen, ventanaEscena));
       if (gen !== this.generacion) return false;
     }
-    // V33: con `fmt=col` y n > 1 el tramo arranca en el primer fotograma ≥ t (sin reenviar los anteriores). Si t cae entre dos
+    // Con `fmt=col` y n > 1 el tramo arranca en el primer fotograma ≥ t (sin reenviar los anteriores). Si t cae entre dos
     // fotogramas, el aterrizaje ≤ t se pide aparte (n = 1: el último fotograma ≤ t) y el tramo queda como cola.
     let previo: QueuedFrame | undefined;
     let colaVieja = false; // la cámara cambió durante el respaldo n = 1: el tramo `list` sigue recortado para la cámara anterior
@@ -1274,7 +1298,7 @@ export class DvrPlayer {
     }
     this.terminarSalto();
     if (!chunk) { this.notify(); return false; }
-    // V33: sin respaldo y con la cámara movida no se emite el fotograma ≥ t del tramo viejo (x anterior): se conserva el
+    // Sin respaldo y con la cámara movida no se emite el fotograma ≥ t del tramo viejo (x anterior): se conserva el
     // cabezal y la cámara vigente (pendiente o ya aplicada) lo repone después con `refresh()`/`prefetch()`.
     if (respaldoSinCamara) { this.frames = []; this.notify(); this.programarRecuperacion(gen); return false; }
     this.applyChunkBounds(chunk); this.error = null;
@@ -1433,6 +1457,7 @@ const CLAVE_MODO = 'carta.cinta.modo';
 /** Se guardan los 5 últimos por perfil, igual que el servidor (marcadores). */
 const MARCADORES_POR_PERFIL = 5;
 
+/** El valor tiene la forma de un marcador de la cinta (perfil, época, tick, nivel 0–4 y velocidad finitos). */
 export function esMarcador(valor: unknown): valor is Marcador {
   const m = valor as Partial<Marcador> | null;
   return !!m && typeof m === 'object' && typeof m.perfil === 'string' && [m.epoca, m.t, m.velocidad, m.en].every(n => typeof n === 'number' && Number.isFinite(n))
@@ -1451,13 +1476,14 @@ function almacenDelNavegador(): AlmacenLocal | null {
 }
 
 /**
- * V33 · Última cámara del paisaje en modo cinta, por perfil: `{ x, y, zoom }` (centro en teselas, px/tesela) y, si se
+ * Última cámara del paisaje en modo cinta, por perfil: `{ x, y, zoom }` (centro en teselas, px/tesela) y, si se
  * conoce, la instancia del mundo. Al reanudar un marcador el paisaje arranca ahí en vez de centrarse en la persona `S`
  * del fotograma histórico (que puede estar lejos del foco del presente y costaría una segunda descarga de cámara).
  */
 export interface CamaraGuardada { x: number; y: number; zoom: number; instanceId?: string }
 const CLAVE_CAMARA = 'carta.cinta.camara';
 
+/** Última cámara guardada de este perfil, o `null` si no hay una válida. */
 export function leerCamaraGuardada(perfil: string, almacen: AlmacenLocal | null = almacenDelNavegador()): CamaraGuardada | null {
   try {
     const crudo = almacen?.getItem(`${CLAVE_CAMARA}.${perfil}`);
@@ -1467,6 +1493,7 @@ export function leerCamaraGuardada(perfil: string, almacen: AlmacenLocal | null 
   } catch { return null; }
 }
 
+/** Recuerda el centro y el zoom del paisaje para este perfil. */
 export function guardarCamara(perfil: string, camara: CamaraGuardada, almacen: AlmacenLocal | null = almacenDelNavegador()): void {
   if (![camara.x, camara.y, camara.zoom].every(Number.isFinite) || camara.zoom <= 0) return;
   try {
@@ -1497,6 +1524,7 @@ export class PerfilCinta {
     this.ahora = opciones.ahora ?? Date.now;
   }
 
+  /** UUID de este navegador. Si no existía, lo crea y lo deja en el almacén local. */
   get perfil(): string {
     if (this.id) return this.id;
     let id: string | null = null;
@@ -1522,7 +1550,7 @@ export class PerfilCinta {
     } catch { return []; }
   }
 
-  /** Modo de reloj de este perfil. `null` si no hay uno guardado: el arranque usa tiempo real. */
+  /** Modo de reloj de este perfil. `null` si no hay uno guardado: el arranque usa paseo. */
   leerModo(): { modo: ModoReloj; velocidad: Velocidad } | null {
     try {
       const crudo = this.almacen?.getItem(`${CLAVE_MODO}.${this.perfil}`);
@@ -1571,6 +1599,7 @@ export class PerfilCinta {
 /* Red: /api/cinta/*                                                   */
 /* ------------------------------------------------------------------ */
 
+/** `fetch` de la página, aviso de sesión caducada y tope de espera de las rutas de la cinta. */
 export interface OpcionesRedCinta {
   fetch?: typeof fetch;
   /** 401/403: la sesión terminó (el cliente muestra el acceso). */
@@ -1578,6 +1607,7 @@ export interface OpcionesRedCinta {
   timeoutMs?: number;
 }
 
+/** Meta, trozos y marcadores: lo que `DvrPlayer` y `PerfilCinta` piden a `/api/cinta/*`. */
 export interface RedCinta {
   fetchMeta: DvrPlayerOptions['fetchMeta'];
   fetchChunk: DvrPlayerOptions['fetchChunk'];

@@ -1,3 +1,7 @@
+/**
+ * Huellas que este navegador recibió, cortadas al tick del fotograma que se está viendo.
+ * Los enlaces muestran el nombre de la persona; nunca un id interno.
+ */
 import type { ChronicleEvent, WorldView } from '../shared/types.js';
 import { momento } from './cronica.js';
 import { enClaro } from './textos.js';
@@ -20,6 +24,7 @@ export class EvidenceTimeline<T extends { tick: number }> {
     this.revision++;
     this.count = -1;
   }
+  /** Corte visible hasta `tick` y una clave `revisión:cantidad` que solo cambia si el corte cambia. */
   at(tick: number): { events: readonly T[]; key: string } {
     let lo = 0, hi = this.ordered.length;
     while (lo < hi) {
@@ -32,7 +37,7 @@ export class EvidenceTimeline<T extends { tick: number }> {
   }
 }
 
-/** Enlace a una persona. En cuadro: su nombre. Fuera de la cámara (M3): «Olmo · fuera de esta vista · Ir»,
+/** Enlace a una persona. En cuadro: su nombre. Fuera de la cámara: «Olmo · fuera de esta vista · Ir»,
  * que busca su posición; si murió hace poco, «Olmo · murió», que abre su despedida. Nunca un id interno. */
 export function personLink(world: WorldView, id: string): string {
   const person = world.people.find(person => person.id === id);
@@ -43,7 +48,7 @@ export function personLink(world: WorldView, id: string): string {
   return `<button class="entity-link is-absent" data-person-link="${esc(id)}" aria-label="Ir a ${esc(name ?? 'una persona')} (fuera de esta vista)">${esc(name ?? 'Alguien')} · fuera de esta vista · Ir</button>`;
 }
 
-/** «Qué está ocurriendo» y «Huellas de esta vida». M5: lee el búfer de esta visita (`received`), no solo
+/** «Qué está ocurriendo» y «Huellas de esta vida». Lee el búfer de esta visita (`received`), no solo
  * los 40 episodios del último estado. */
 export function recentEvidence(world: WorldView, personId?: string, received: readonly ChronicleEvent[] = world.events): string {
   const events = evidenceAtTick(received, world.tick).filter(event => !personId || event.actors.includes(personId)).sort((a, b) => a.tick - b.tick).slice(-4).reverse();

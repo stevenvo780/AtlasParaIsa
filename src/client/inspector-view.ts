@@ -1,3 +1,8 @@
+/**
+ * HTML de las fichas del inspector: personas, obras, fauna, sustancias y lotes.
+ * Solo pinta lo que vino en el estado. Un campo ausente no es un cero, y un cero
+ * grabado se muestra. Ninguna cifra se deduce de otra vista.
+ */
 import type { ReaccionObservada } from '../shared/reaccion-observada.js';
 import type { CausaAusencia } from '../shared/types.js';
 import type { Nivel } from '../shared/cinta.js';
@@ -22,23 +27,23 @@ import { ejeDominante, ejesCultura } from './censo-view.js';
 import { footprintCells, footprintLabel, installedCount, siteFractions, type ExtendedStructure } from './structure-art.js';
 import { compoundLotsMarkup, swatch, phaseLabels, materialPropertiesMarkup } from './telemetry-hud.js';
 
-/** FR-006: the legible context (place, tick, up to 3 prior episodes) of a `death` chronicle event,
- * for a «Historia» detail on an identity that no longer appears in `world.people`. The caller
- * resolves which event corresponds to the inspected legacy id (`world.events.find(...)`); an
- * event without a `death` field (older archive) renders nothing rather than a false blank. */
+/** Contexto legible (lugar, paso y hasta 3 episodios previos) de un `death` de la crónica,
+ * para la «Historia» de una identidad que ya no está en `world.people`. El llamador elige el
+ * evento del id inspeccionado; sin campo `death` no se pinta nada, para no inventar un hueco. */
 export function deathHistory(event: ChronicleEvent): string {
   if (!event.death) return '';
   const { x, y, tick, previous } = event.death;
   return `<details class="person-detail" data-detail="death" open><summary>Cómo y dónde terminó <span class="detail-badge">paso ${esc(tick)}</span></summary><p>Lugar: (${esc(x)}, ${esc(y)}).</p>${previous.length ? `<h4 class="detail-subtitle">Episodios previos</h4><ol class="experience-list">${previous.map(text => `<li><p>${esc(enClaro(text))}</p></li>`).join('')}</ol>` : '<p>Sin episodios previos en la ventana reciente de la crónica.</p>'}</details>`;
 }
 
-/** A received snapshot describes current intent; it is not a new command acknowledgement. */
+/** El fotograma recibido describe la intención actual; no acusa recibo de una orden nueva. */
 export function destinationLink(person: PersonView): string {
   if (!person.target) return '';
   const label = person.controlMode === 'directed' ? 'Destino de la tarea' : 'Destino actual';
   return `<button class="entity-link" title="Centrar la cámara en este destino" data-place-x="${esc(person.target.x)}" data-place-y="${esc(person.target.y)}">${label}: ${number(person.target.x, 1)}, ${number(person.target.y, 1)} ${icon.arrow}</button>`;
 }
 
+/** Barra 0–100. Un valor no finito es ausencia, no un cero. */
 export function meter(label: string, value: number, ausencia: CausaAusencia = 'no-grabado'): string {
   if (!numeroFinito(value)) return `<div class="game-need" data-meter="no-grabado"><span>${esc(label)}</span>${datoAusente(ausencia, label)}</div>`;
   const fraccion = Math.max(0, Math.min(1, value));
@@ -85,13 +90,13 @@ export function necesidadesPersona(p: Pick<PersonView, 'need' | 'energy' | 'hung
     ? `<h3>Ahora necesita ${esc(p.need.toLocaleLowerCase('es'))}</h3>` : '';
   return titulo || metros ? `<div class="game-needs">${titulo}${metros}</div>` : '';
 }
-/** Un resumen de fauna puede conservar la actividad sin incluir su estado corporal. */
-/** V34: con la ley de fauna V23 (`v23`/`cuerpoVisto`) el cuerpo del animal ya no acumula cansancio: `reflejar()` (ley-fauna.ts) escribe
+/** Con la ley de fauna (`v23`/`cuerpoVisto`) el cuerpo ya no acumula cansancio: `reflejar()` (ley-fauna.ts) escribe
  * `fatigue = 0` en cada decisión y nada más lo toca, así que una barra en 0 no es una medida. Solo se oculta ahí; en un animal heredado
  * (`advanceBody`/`exertBody` de animals.ts sí lo suben) y en las personas el cansancio sigue siendo real. */
 export function animalConCansancio(a: Partial<Pick<AnimalView, 'v23' | 'cuerpoVisto'>>): boolean {
   return a.v23 === undefined && a.cuerpoVisto === undefined;
 }
+/** Necesidades del individuo. Sin ninguna medida, dice que faltan; el cansancio solo si el cuerpo aún lo acumula. */
 export function necesidadesAnimal(a: Partial<Pick<AnimalView, 'energy' | 'hunger' | 'thirst' | 'fatigue' | 'health' | 'v23' | 'cuerpoVisto'>>, causa: CausaAusencia = 'no-grabado'): string {
   const metros = ([['Energía', a.energy], ['Hambre', a.hunger], ['Sed', a.thirst], ...(animalConCansancio(a) ? [['Cansancio', a.fatigue] as const] : []), ['Salud', a.health]] as const)
     .map(([etiqueta, valor]) => numeroFinito(valor) ? meter(etiqueta, valor) : '')
@@ -99,15 +104,18 @@ export function necesidadesAnimal(a: Partial<Pick<AnimalView, 'energy' | 'hunger
   if (metros) return `<div class="game-needs"><h3>Necesidades de este individuo</h3>${metros}</div>`;
   return `<div class="game-needs"><h3>Necesidades de este individuo</h3><p class="drawer-note">${datoAusente(causa, 'Las necesidades de este individuo')}</p></div>`;
 }
+/** Icono SVG de la silueta de esa especie. */
 export function animalSilhouette(species: AnimalView['species']): string {
   const paths = { hare: 'M5 17h12v-7h4v7h-4v4H3v-4h2ZM16 10V2h2v8m2 0V3h2v7', deer: 'M3 13h13V8h6v7h-4v7h-2v-7H6v7H4V13Zm15-5V1m4 7V1m-6 2h7', boar: 'M3 12h16v-2h3v8h-3v4h-2v-4H6v4H4v-4H1v-6h2Zm17 6h4v-3', fish: 'm2 6 6 6L2 18V6Zm6 6 6-5h6l4 5-4 5h-6l-6-5Z', wolf: 'M4 14h11V7l3-5 2 5h3v8h-3v7h-2v-6H7v6H5v-6l-5-4v-3l4 5Z', fox: 'M7 14h8V8l2-6 3 5h3v7h-3v7h-2v-5H9v5H7v-4l-6-2V8l6 6Z' };
   return svg(`<path d="${paths[species]}"/>`);
 }
+/** Tarjeta de un proyecto: piezas, coste, autor y utilidad aprendida del uso. */
 export function blueprintCard(blueprint: BlueprintView, world: WorldView | null): string {
   const parts = [...new Set(blueprint.components)].map(part => ({ part, count: blueprint.components.filter(c => c === part).length }));
   const author = blueprint.inventorId ? nombreConocido(blueprint.inventorId, world) ?? 'Habitante fuera de esta vista' : 'Proyecto inicial';
   return `<article class="blueprint-card" data-blueprint="${esc(blueprint.id)}"><p class="eyebrow">PROYECTO · GENERACIÓN ${esc(blueprint.generation)}</p><h4>${esc(blueprint.name)}</h4><ul class="component-list">${parts.map(({ part, count }) => `<li><strong>${componentNames[part]}${count > 1 ? ` ×${count}` : ''}</strong><span>${componentPurpose[part]}</span></li>`).join('')}</ul><div class="blueprint-cost"><span><strong>${number(blueprint.cost.wood)}</strong> madera</span><span><strong>${number(blueprint.cost.stone)}</strong> piedra</span><span><strong>${number(blueprint.cost.work)}</strong> trabajo</span></div><p>Autor: ${esc(author)} · paso ${esc(blueprint.tick)}</p><p>Antecesores: ${blueprint.parents.length ? blueprint.parents.map(id => esc(world?.blueprints?.find(b => b.id === id)?.name ?? id)).join(' · ') : 'Primer diseño de su línea'}</p><div class="tile-facts"><span>Usos observados<strong>${number(blueprint.uses)}</strong></span><span>Utilidad aprendida<strong>${porcentajeMarcado(blueprint.usefulness)}</strong></span></div><small>La utilidad procede del uso; un proyecto nuevo todavía debe probarse.</small></article>`;
 }
+/** Proyecto asociado a la persona, si este mundo lo trajo. */
 export function personBlueprint(person: PersonView, world: WorldView | null): BlueprintView | undefined {
   return world?.blueprints?.find(blueprint => blueprint.id === person.blueprintId);
 }
@@ -137,7 +145,7 @@ export function structureName(structure: StructureView): string {
   return estadoObraVisible(structure)?.titulo ?? (structure.name?.trim() || 'Obra');
 }
 
-/** V19: obra, planta, bodega y piezas instaladas; cada línea solo aparece si el servidor mandó ese dato. */
+/** Obra, planta, bodega y piezas instaladas; cada línea solo si el servidor mandó ese dato. */
 function structureV19Facts(structure: ExtendedStructure): string {
   const lines: string[] = [];
   const site = structure.site;
@@ -159,7 +167,7 @@ function structureV19Facts(structure: ExtendedStructure): string {
   if (structure.installed) lines.push(`<div data-structure-installed><span>Piezas técnicas instaladas</span><strong>${number(installedCount(structure))}</strong></div>`);
   return lines.length ? `<div class="structure-reserves structure-v19">${lines.join('')}</div>` : '';
 }
-/** V20: sinergias vivas, perfil material y compuestos almacenados; cada bloque solo aparece si el servidor mandó ese dato. */
+/** Sinergias vivas, perfil material y compuestos almacenados; cada bloque solo si el servidor mandó ese dato. */
 export function structureV20Facts(structure: StructureView): string {
   const blocks: string[] = [];
   const syn = structure.synergy;
@@ -178,6 +186,7 @@ export function structureV20Facts(structure: StructureView): string {
   if (lots.length) blocks.push(`<div data-structure-compounds-block><span>Compuestos almacenados</span>${compoundLotsMarkup(lots, 'data-structure-compounds')}</div>`);
   return blocks.length ? `<div class="structure-reserves structure-v20">${blocks.join('')}</div>` : '';
 }
+/** Ficha de la obra en este fotograma. Cada bloque solo aparece si el dato llegó. */
 export function structureCard(structure: StructureView, world: WorldView | null): string {
   const blueprint = world?.blueprints?.find(b => b.id === structure.blueprintId);
   const nombrePieza = (part: string): string => (componentNames as Record<string, string>)[part] ?? `componente «${part}» (sin nombre en el catálogo legado)`;
@@ -208,7 +217,7 @@ export function structureCard(structure: StructureView, world: WorldView | null)
   return `<section class="structure-card" data-structure="${esc(structure.id)}">${estado}<div class="structure-reserves">${cisterns ? `<div data-structure-water><span>Agua en la cisterna</span><strong>${agua} <small>/ ${number(cisterns * .6, 2)} u.</small></strong></div>` : ''}${granaries ? `<div data-structure-food><span>Alimento en el granero</span><strong>${comida} <small>/ ${number(granaries * .7, 2)} u.</small></strong></div>` : ''}</div>${structureV19Facts(structure as ExtendedStructure)}${structureV20Facts(structure)}${diseno ? `<p class="structure-components" data-structure-design>Diseño: ${esc(diseno)}</p>` : ''}${piezasObra(structure, world)}${fichaReaccion(reaccionDeObra(structure, world), 'obra')}${fecha}<div class="structure-benefit"><span>Usos con beneficio</span><strong>${usos}</strong></div><p class="drawer-note structure-history-note">Acumulados desde su construcción; no indican ocupación actual.</p>${blueprint ? `<details class="person-detail" data-detail="structure-blueprint-${esc(structure.id)}"><summary>Proyecto y materiales</summary>${blueprintCard(blueprint, world)}</details>` : ''}</section>`;
 }
 
-/** A positive reserve smaller than the display precision must never read as zero. */
+/** Una reserva positiva menor que la precisión de pantalla no puede leerse como cero. */
 export function resourceQuantity(value: number): string {
   return value > 0 && value < .01 ? `&lt;${number(.01, 2)}` : number(value, 2);
 }
@@ -258,14 +267,14 @@ function procedureReference(recipeId: string, technology: WorldView['technology'
     : `<span>Procedimiento ${esc(recipeId)}<br><small>Detalles fuera de esta vista.</small></span>`;
 }
 
-/** Material provenance remains visible even when its formula details are outside the sample. */
+/** La procedencia del material sigue visible aunque el detalle de la fórmula quede fuera de la muestra. */
 export function forgedToolMarkup(item: NonNullable<WorldView['technology']>['items'][number], world: WorldView): string {
   const formula = item.chemFormulaId ? world.chemistry?.formulas.find(f => f.id === item.chemFormulaId) : undefined;
   const chemical = item.materialTint || item.chemFormulaId || item.chemPhase;
   return `<div data-held-item="${esc(item.id)}"><div class="skill-row"><span>${item.recipeId ? procedureReference(item.recipeId, world.technology) : 'Material sin procedimiento asociado'}</span></div><div class="skill-row"><span>Material del objeto</span><strong>${number(item.mass / 1000, 3)} u. de material</strong></div>${chemical ? `<div data-forged-material>${swatch(item.materialTint)}<span>Procedencia química: ${esc(item.chemFormulaId ?? 'Sin fórmula recibida')}</span>${item.chemPhase ? `<span class="detail-badge">${esc(item.chemPhase === 'vitrified' ? 'vitrificado' : phaseLabels[item.chemPhase] ?? item.chemPhase)}</span>` : ''}${materialPropertiesMarkup(formula?.properties)}${formula ? '' : '<small>Propiedades de la fórmula fuera de esta vista.</small>'}</div>` : ''}${carriedWaterCard(item)}</div>`;
 }
 
-/** M9: de dónde viene un procedimiento que recuerda: lo inventó, de quién lo aprendió y cuándo, o que no consta. */
+/** De dónde viene un procedimiento que recuerda: lo inventó, de quién lo aprendió y cuándo, o que no consta. */
 function origenProcedimiento(id: string, procedimientos: PersonDetail['procedimientos'], world: WorldView): string {
   const origen = procedimientos?.find(entry => entry.id === id);
   if (!origen) return '';
@@ -284,12 +293,13 @@ export function textoDeExperiencia(text: string, cause: ChronicleEvent | undefin
   return cause?.kind === 'memory' && cause.source !== 'simulation' ? text : enClaro(text, { world });
 }
 
-/** V18: la ÚNICA señal de la política neuronal que cruza el cable. `projectWorld` no envía
+/** La única señal de la política neuronal que cruza el cable. `projectWorld` no envía
  * `policy` ni `policyPlasticity` (pesos y sesgos quedan en el servidor); la ley deja constancia
- * en `reason` solo cuando ese empuje SUPERÓ a la opción que iba primera por cuerpo y cercanía
+ * en `reason` solo cuando ese empuje superó a la opción que iba primera por cuerpo y cercanía
  * (`choose` en world/index.ts: delta > 0,12 y acción distinta de la ganadora heurística). */
 export const MARCA_POLITICA = 'Su política neuronal aprendida inclinó esta estrategia.';
 
+/** Lectura de una elección ya recibida: cuerpo, marca de política y si iba dirigida. */
 export interface LecturaDecision {
   inclinadaPorPolitica: boolean;
   dirigida: boolean;
@@ -349,6 +359,7 @@ export function decisionFicha(p: PersonView, world: WorldView): string {
   return `<details class="person-detail" data-detail="decision"><summary>Por qué hace esto <span class="detail-badge">${esc(d.distintivo)}</span></summary>${presion}${base}${estrategia}${urgencia}${ritmoHeredado}</details>`;
 }
 
+/** Distancia entre S e I y el último encuentro presente en los episodios recibidos. */
 export interface VinculoSI {
   distanciaCasillas: number;
   /** A 1,5 casillas o menos: el mismo umbral al que la ley deja que compartan una pausa. */
@@ -390,6 +401,7 @@ export function vinculoSIFicha(p: PersonView, world: WorldView, eventos: readonl
 
 /** Rasgos con la escucha de la ley E (`traits.escucha` ∈ [0,1], locus 8 del genoma); ausente en mundos sin esa ley. */
 type ConEscucha = { escucha?: number; traits?: PersonView['traits'] & { escucha?: number } };
+/** Escucha heredable en [0, 1], o `null` si este mundo no la trae o no es finita. */
 export function escuchaDe(p: ConEscucha | undefined): number | null {
   const e = p?.escucha ?? p?.traits?.escucha;
   return typeof e === 'number' && Number.isFinite(e) ? Math.max(0, Math.min(1, e)) : null;
@@ -424,12 +436,12 @@ export function escuchaFicha(p: PersonView, world: Pick<WorldView, 'people' | 'd
 export function inheritedAndLearned(p: PersonView, world: WorldView, recipeIds?: string[], extra?: Pick<PersonDetail, 'fertil' | 'busca' | 'familia' | 'edades' | 'procedimientos' | 'inventadas'> | null, buscarEpisodio: (id: string) => ChronicleEvent | undefined = id => world.events.find(event => event.id === id), eventosRecibidos: readonly ChronicleEvent[] = world.events, opciones?: { repertorio?: 'cargando' | 'no-grabado'; ausencia?: CausaAusencia }): { now: string; kit: string; story: string } {
   const enCinta = opciones?.repertorio === 'no-grabado';
   const skillNames: Record<string, string> = { gather: 'Recolección', gathering: 'Recolección', forage: 'Cosecha', farm: 'Cultivo', farming: 'Cultivo', build: 'Construcción', building: 'Construcción', explore: 'Exploración', exploration: 'Exploración', care: 'Cuidado', cooperate: 'Cooperación', hunt: 'Caza', drink: 'Búsqueda de agua',
-    // M6: el resto de las prácticas que registra `outcome()` (world/index.ts), en claro.
+    // El resto de las prácticas que registra `outcome()` (world/index.ts), en claro.
     research: 'Investigación', share: 'Compartir', craft: 'Fabricación', technology: 'Técnica', invent: 'Invención', repair: 'Reparación', eat: 'Alimentarse', rest: 'Descanso', approach: 'Acercarse a otros', accompany: 'Compañía', retreat: 'Buscar espacio' };
   const skills = Object.entries(p.skills ?? {}).filter((entry): entry is [string, number] => numeroFinito(entry[1])).sort((a, b) => b[1] - a[1]);
   const traitNames: Record<string, string> = { curiosity: 'Curiosidad', sociability: 'Sociabilidad', industriousness: 'Constancia', care: 'Cuidado', resilience: 'Resiliencia', escucha: 'Escucha' };
   const genome = p.genome;
-  // M3: un progenitor fuera de la cámara se nombra y se puede ir a él; uno difunto abre su despedida.
+  // Un progenitor fuera de la cámara se nombra y se puede ir a él; uno difunto abre su despedida.
   const parentMarkup = genome?.parents.length ? genome.parents.map(id => {
     const parent = world.people.find(item => item.id === id);
     if (parent) return `<button class="lineage-person" data-parent="${esc(id)}">${esc(parent.name)} ${icon.arrow}</button>`;
@@ -439,7 +451,7 @@ export function inheritedAndLearned(p: PersonView, world: WorldView, recipeIds?:
     return `<button class="lineage-person is-absent" data-parent="${esc(id)}">${esc(name ?? 'Progenitor')} · ${dead ? 'murió' : 'fuera de esta vista · Ir'} ${icon.arrow}</button>`;
   }).join('') : '<span class="lineage-absent">Población inicial · sin progenitores registrados</span>';
   const descendants = world.people.filter(other=>other.genome?.parents.includes(p.id));
-  // M8: con la ficha a demanda, la familia se nombra en todo el mundo (vivos y difuntos registrados).
+  // Con la ficha a demanda, la familia se nombra en todo el mundo (vivos y difuntos registrados).
   const familia = genealogiaFicha(p, world, extra);
   const genetics = genome ? `<details class="person-detail" data-detail="genome"><summary>Herencia y genealogía <span class="detail-badge">G${esc(genome.generation)}</span></summary><p>Parámetros heredados y fijados al nacer. No cambian durante esta vida; no describen una biografía real.</p><div class="gene-chips"><span>Generación <strong>${esc(genome.generation)}</strong></span><span>Mutaciones <strong>${esc(genome.mutations)}</strong></span></div>${familia.progenitores ? `<div class="lineage"><h4>Progenitores</h4>${familia.progenitores}</div><div class="lineage"><h4>Descendencia</h4>${familia.descendencia}</div>` : `<div class="lineage"><h4>Progenitores</h4>${parentMarkup}</div><div class="lineage"><h4>Descendencia en esta vista</h4>${descendants.length ? descendants.map(child=>`<button class="lineage-person" data-parent="${esc(child.id)}">${esc(child.name)} · G${esc(child.genome?.generation ?? 'desconocida')} ${icon.arrow}</button>`).join('') : '<span class="lineage-absent">No hay descendientes en esta vista.</span>'}${!enCinta && extra === null ? '<p class="drawer-note" data-loading="family">Cargando su familia en todo el mundo…</p>' : ''}</div>`}<div class="skill-row"><span>Ritmo de aprendizaje</span><strong>${number(genome.learningRate, 2)}</strong></div>${meter('Cooperación heredada', genome.cooperation)}${edadFicha(p, extra)}<p>El ritmo heredado regula cuánto aprende de sus experiencias; no garantiza una conducta.</p></details>` : '';
   const learned = skills.length || p.traits ? `<details class="person-detail" data-detail="skills"><summary>Habilidades y carácter</summary>${skills.map(([name, value]) => `<div class="skill-row"><span>${esc(skillNames[name] ?? name)}</span><strong>${porcentajeMarcado(value)}</strong></div>`).join('')}${p.traits ? `<div class="trait-list">${Object.entries(p.traits).map(([name, value]) => `<span>${esc(traitNames[name] ?? name)} <strong>${numeroFinito(value) ? porcentajeMarcado(value) : datoAusente('no-grabado', traitNames[name] ?? name)}</strong></span>`).join('')}</div>` : ''}<p>Las habilidades cambian con la práctica y la experiencia. Los rasgos heredados orientan sus preferencias.</p></details>` : '';
@@ -466,10 +478,6 @@ export function inheritedAndLearned(p: PersonView, world: WorldView, recipeIds?:
   const body = `<details class="person-detail" data-detail="vitality"><summary>Salud y ciclo de vida</summary><div class="skill-row" data-person-life-stage><span>Etapa del modelo</span><strong>${lifeStage}</strong></div>${fertilidadFicha(enCinta ? extra ?? undefined : extra, world)}${numeroFinito(p.health)?meter('Salud',p.health):''}${numeroFinito(p.vitality)?meter('Vitalidad',p.vitality):''}<p>La etapa describe la edad del modelo; no garantiza una crianza. El alimento, el agua, el descanso y la exposición dejan consecuencias en el cuerpo.</p>${p.continuityProtected?'<p class="drawer-note">La continuidad de esta identidad está protegida por la configuración del mundo.</p>':''}</details>`;
   return { now: notaGrabacionResumida(p) + decisionFicha(p, world) + escuchaFicha(p, world) + cuerpoPersonaFicha(p, world) + vinculoSIFicha(p, world, eventosRecibidos) + reserve + progress + body, kit: toolkit + fichaTecnica(p.tecnicaVista, opciones?.ausencia) + remembered + learned, story: genetics + social + experiences };
 }
-
-/* ------------------------------------------------------------------ */
-/* V23 — cuerpo de átomos, crianza, fauna y sustancias                 */
-/* ------------------------------------------------------------------ */
 
 const finitoV23 = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const fraccion = (v: number): number => Math.max(0, Math.min(1, v));
@@ -531,12 +539,14 @@ export function nombreDerivado(s: SustanciaVista): string {
   return [forma, principales.join(' · '), rasgo].filter(Boolean).join(' ');
 }
 
+/** Fase de una sustancia a una temperatura: sólido, líquido o gas. */
 export type FaseSustancia = 'sólido' | 'líquido' | 'gas';
 /** Fase a la temperatura T según sus puntos de fusión y ebullición. */
 export function faseA(prop: Pick<Propiedades, 'tFusion' | 'tEbullicion'>, T: number): FaseSustancia {
   return T < prop.tFusion ? 'sólido' : T < prop.tEbullicion ? 'líquido' : 'gas';
 }
 
+/** Sustancia del catálogo recibido con ese id, o `undefined` si no vino. */
 export function sustanciaPorId(lista: SustanciasVisibles | undefined, id: number): SustanciaVista | undefined {
   return lista?.find(s => s.id === id);
 }
@@ -548,7 +558,7 @@ export function barraAtomos(atomos: readonly number[]): string {
   const cuotas = ELEMENTOS.map((_, i) => Math.max(0, atomos[i] ?? 0) / total * 16);
   const pixeles = cuotas.map(Math.floor);
   let resto = 16 - pixeles.reduce((a, b) => a + b, 0);
-  for (const i of cuotas.map((c, k) => k).sort((a, b) => (cuotas[b]! - pixeles[b]!) - (cuotas[a]! - pixeles[a]!))) { if (resto <= 0) break; pixeles[i]!++; resto--; }
+  for (const i of cuotas.map((_, k) => k).sort((a, b) => (cuotas[b]! - pixeles[b]!) - (cuotas[a]! - pixeles[a]!))) { if (resto <= 0) break; pixeles[i]!++; resto--; }
   const trozos = pixeles.map((n, i) => n > 0 ? `<i style="flex:${n} 1 0;background:${COLOR_ELEMENTO[i]}" title="${esc(`${NOMBRE_ELEMENTO[i]} · ${number(atomos[i] ?? 0)} átomos`)}"></i>` : '').join('');
   return `<span class="atomos-barra" role="img" aria-label="${esc(ELEMENTOS.map((s, i) => `${s} ${number(atomos[i] ?? 0)}`).join(' · '))}">${trozos}</span>`;
 }

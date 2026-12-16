@@ -1,6 +1,11 @@
+/**
+ * Conserva el lugar del lector al sustituir el HTML de un panel por un fotograma nuevo:
+ * scroll, `<details>` abiertos y el foco. Los datos del panel se reemplazan enteros.
+ */
+/** Atributos con los que se vuelve a encontrar el control que tenía el foco. */
 const identityAttributes = ['data-parent', 'data-person-link', 'data-recipe', 'data-community', 'data-place-x', 'data-place-y', 'data-community-card'];
 
-/** Preserve the reader, not the old HTML: all data is still replaced from the snapshot. */
+/** Conserva al lector, no el HTML viejo: al volver, reabre, enfoca y restaura el scroll sobre el markup nuevo. */
 export function retainViewState(container: HTMLElement): () => void {
   const scroll = container.scrollTop;
   const open = new Set([...container.querySelectorAll<HTMLDetailsElement>('details[open]')].map(detail=>detail.dataset.detail));

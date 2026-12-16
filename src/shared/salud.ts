@@ -1,3 +1,9 @@
+/**
+ * Contrato de `/health`: estado operacional del servidor, diagnóstico de bitácora
+ * y operación en curso.
+ */
+
+/** Lectura de la bitácora dura/blanda y última violación. */
 export interface DiagnosticoSalud {
   historialBitacora?: 'cargando' | 'completo' | 'parcial';
   errorLecturaBitacora?: string;
@@ -8,13 +14,14 @@ export interface DiagnosticoSalud {
   registrosSinBitacora: number;
 }
 
+/** Operación larga en curso (arranque, guardado, recarga), con instantes en ms. */
 export interface OperacionSalud {
   tipo: 'arrancando' | 'guardando' | 'recargando';
   inicio: number;
   progresoEn: number;
 }
 
-/** Salud operacional que sirve /health, con fechas en ms desde el epoch. */
+/** Salud operacional que sirve `/health`, con fechas en ms desde el epoch. */
 export interface Salud {
   estado: 'ok' | 'degradado' | 'parado';
   tick: number;

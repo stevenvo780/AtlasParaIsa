@@ -1,3 +1,7 @@
+/**
+ * Iconos SVG de línea para la interfaz: hoja, libro, estrella, sonido, flecha y enfoque.
+ * Se insertan como HTML; el trazo sigue `currentColor`.
+ */
 export const icons = {
   leaf: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M19 4C9 2 3 7 5 14c2 7 13 7 14-10Z" stroke="currentColor" stroke-width="1.5"/><path d="m4 21 11-12M8 16l-1-5m4 2 5 1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
   book: '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 6C9 4 5 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',

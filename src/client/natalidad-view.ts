@@ -101,15 +101,14 @@ export function fertilidadFicha(detail: Pick<PersonDetail, 'fertil' | 'busca'> |
   return `<div class="skill-row" data-person-fertility="${f.ahora ? 'si' : esc(f.bloqueo ?? '')}"><span>Puede criar ahora</span><strong>${f.ahora ? 'Sí' : 'No'}</strong></div><p class="drawer-note">${esc(texto)}</p>${busca}`;
 }
 
-/* ------------------------------------------------------------------ */
-/* V23 — natalidad pagada con reserva, sin cupo ni ventana              */
-/* ------------------------------------------------------------------ */
+/* V23: natalidad pagada con reserva, sin cupo ni ventana. */
 
 /** El mundo mostrado trae cuerpos de átomos o el libro de la materia: solo entonces se afirma la natalidad pagada. */
 export function esMundoV23(view: Pick<WorldView, 'people' | 'materia'>): boolean {
   return view.materia !== undefined || view.people.some(p => p.cuerpoVisto !== undefined);
 }
 
+/** Lo que los cuerpos de esta vista dicen sobre quién puede pagar una gestación. */
 export interface CuerposDeCriar {
   /** Personas de la vista con cuerpo de átomos (el resto no cuenta: sin dato no es cero). */
   conCuerpo: number;

@@ -3,7 +3,7 @@ import type { MatTesela, SustanciaId, SustanciaVista } from '../shared/materia.j
 import { aPaleta, brilloTermico, escarcha, rgbDeEntero, type Rgb } from './terrain-field.js';
 
 /**
- * Caché espacial LRU de teselas del cliente (V18, capa 2). Sin DOM.
+ * Caché espacial LRU de teselas del cliente. Sin DOM.
  *
  * El servidor sigue siendo la única verdad: cada `state`/`delta` que llega SOBRESCRIBE lo guardado.
  * La caché sólo evita que el mapa quede en blanco mientras el servidor termina un paso (a 8 000+
@@ -14,8 +14,12 @@ import { aPaleta, brilloTermico, escarcha, rgbDeEntero, type Rgb } from './terra
  * conserva el orden de inserción, de modo que «promover a más reciente» (borrar + insertar) y
  * «expulsar el menos reciente» (`keys().next()`) cuestan O(1).
  */
+
+/** Desplazamiento de trozo: el índice es `x >> CHUNK_SHIFT` y cada trozo mide 16 casillas. */
 export const CHUNK_SHIFT = 4;
+/** Casillas de lado de un trozo de la caché. */
 export const CHUNK_SIZE = 1 << CHUNK_SHIFT;
+/** Tope de trozos vivos por defecto. */
 export const DEFAULT_MAX_CHUNKS = 256; // 256 × 256 = 65 536 teselas
 
 interface CacheChunk {
@@ -23,20 +27,21 @@ interface CacheChunk {
   cy: number;
   /** Último `tick` del servidor que tocó este trozo (diagnóstico; el último que llega manda). */
   tick: number;
-  /** V33: última época que tocó este trozo. */
+  /** Última época que tocó este trozo. */
   epoca: number;
   tiles: (Tile | undefined)[];
-  /** V33: tick en que se ingirió cada casilla (`-1` = nunca). */
+  /** Tick en que se ingirió cada casilla (`-1` = nunca). */
   tileTicks: Int32Array;
-  /** V33: época en que se ingirió cada casilla (`-1` = nunca). */
+  /** Época en que se ingirió cada casilla (`-1` = nunca). */
   tileEpocas: Int32Array;
   count: number;
 }
 
+/** Teselas de una ventana y fracción de celdas conocidas (0..1). */
 export interface ComposedViewport { tiles: Tile[]; coverage: number; }
 
 /**
- * V31: aviso de que cambió lo guardado en un trozo de la caché (`cx`, `cy` en unidades de `CHUNK_SIZE`): teselas nuevas,
+ * Aviso de que cambió lo guardado en un trozo de la caché (`cx`, `cy` en unidades de `CHUNK_SIZE`): teselas nuevas,
  * teselas reemplazadas o el trozo expulsado. `null` = se vació todo. Quien hornea arte que lee la caché (bordes de trozo,
  * niebla) invalida con esto lo que dependía de esas teselas.
  */
@@ -45,12 +50,16 @@ export type TileCacheListener = (change: { cx: number; cy: number } | null) => v
 /** Clave numérica única para (cx, cy); |cx|,|cy| < 2^20 cubre ±16 M de teselas. */
 function chunkKey(cx: number, cy: number): number { return (cx + 1_048_576) * 2_097_152 + (cy + 1_048_576); }
 
+/**
+ * LRU de teselas por trozos de 16×16. La verdad del servidor pisa lo guardado.
+ * `knowledgeRevision` sube solo cuando cambia qué casillas se conocen.
+ */
 export class ClientTileCache {
   private readonly chunks = new Map<number, CacheChunk>();
   /** Teselas guardadas ahora (suma de los trozos vivos). */
   private stored = 0;
   /**
-   * V31: sube cada vez que cambia QUÉ se conoce (una casilla vacía recibe tesela, se expulsa un trozo o se vacía todo), no
+   * Sube cada vez que cambia QUÉ se conoce (una casilla vacía recibe tesela, se expulsa un trozo o se vacía todo), no
    * cuando solo cambia el valor de una casilla ya conocida. La máscara de niebla del paisaje se rehace con él.
    */
   knowledgeRevision = 0;
@@ -65,7 +74,7 @@ export class ClientTileCache {
 
   get maxChunks(): number { return this._maxChunks; }
 
-  /** V33: sube la capacidad si hace falta (p. ej. ventanas de cinta de 320×240); nunca la baja. */
+  /** Sube la capacidad si hace falta (p. ej. ventanas de cinta de 320×240); nunca la baja. */
   ensureCapacity(minChunks: number): void {
     if (!Number.isFinite(minChunks)) return;
     const target = Math.floor(minChunks);
@@ -81,7 +90,7 @@ export class ClientTileCache {
 
   has(cx: number, cy: number): boolean { return this.chunks.has(chunkKey(cx, cy)); }
 
-  /** V31: se suscribe a altas, cambios y expulsiones por trozo. Devuelve la baja. */
+  /** Se suscribe a altas, cambios y expulsiones por trozo. Devuelve la baja. */
   subscribe(listener: TileCacheListener): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
 
   private notify(change: { cx: number; cy: number } | null): void { for (const listener of this.listeners) listener(change); }
@@ -92,7 +101,7 @@ export class ClientTileCache {
     return this.chunks.get(chunkKey(fx >> CHUNK_SHIFT, fy >> CHUNK_SHIFT))?.tiles[(fy & (CHUNK_SIZE - 1)) * CHUNK_SIZE + (fx & (CHUNK_SIZE - 1))];
   }
 
-  /** V33: tesela conocida en (x, y) con su sello temporal, sin alterar el orden LRU. */
+  /** Tesela conocida en (x, y) con su sello temporal, sin alterar el orden LRU. */
   peekStamp(x: number, y: number): { tile: Tile; tick: number; epoca: number } | undefined {
     const fx = Math.floor(x), fy = Math.floor(y);
     const chunk = this.chunks.get(chunkKey(fx >> CHUNK_SHIFT, fy >> CHUNK_SHIFT));
@@ -192,7 +201,7 @@ export class ClientTileCache {
   }
 
   /**
-   * V33: como `composeViewport`, pero solo incluye teselas vigentes en `(tick, epoca)`: las de `liveTiles` y las
+   * Como `composeViewport`, pero solo incluye teselas vigentes en `(tick, epoca)`: las de `liveTiles` y las
    * cacheadas con ese sello exacto. Las cacheadas de otro tick u otra época nunca se componen como actuales:
    * se cuentan en `staleCount`. Solo se promueven en LRU los trozos leídos con teselas vigentes.
    */
@@ -257,9 +266,7 @@ export class ClientTileCache {
   }
 }
 
-/* ------------------------------------------------------------------ */
-/* V23: composición de la tesela y paleta de sustancias               */
-/* ------------------------------------------------------------------ */
+/* Composición de la tesela y paleta de sustancias. */
 
 /** Pasos de fracción que el ojo distingue en una tesela de 16×16 (256 píxeles: 1/16 ≈ 16 píxeles de tramado). */
 export const PASOS_FRACCION = 16;
@@ -318,9 +325,11 @@ export class PaletaSustancias {
     return cambio;
   }
 
+  /** Si esta visita ya aprendió el id. */
   conoce(id: SustanciaId): boolean { return this.fichas.has(id); }
   /** Átomos por unidad en el orden de `ELEMENTOS`; vacío si no se conoce. */
   atomos(id: SustanciaId): readonly number[] { return this.fichas.get(id)?.atomos ?? []; }
+  /** Color en paleta, o `undefined` si el id no llegó. */
   color(id: SustanciaId): Rgb | undefined { return this.fichas.get(id)?.rgb; }
   /** kg/L en fase condensada; `undefined` si no se conoce. */
   densidad(id: SustanciaId): number | undefined { const d = this.fichas.get(id)?.densidad; return d ? d : undefined; }

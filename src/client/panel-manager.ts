@@ -9,9 +9,12 @@
  * En pantallas estrechas (< 760 px) los paneles son hojas inferiores del CSS existente: no se tocan.
  */
 
+/** Origen y tamaño en px, relativos al bloque contenedor. */
 export interface PanelRect { x: number; y: number; width: number; height: number }
+/** Viewport útil. `top` y `bottom` reservan la cabecera y la navegación, en px. */
 export interface PanelViewport { width: number; height: number; top?: number; bottom?: number }
 
+/** Identidad, asa de arrastre, almacenamiento y tamaño mínimo de un panel flotante. */
 export interface FloatingPanelOptions {
   id: string;
   /** Selector de la zona de arrastre dentro del panel. Por defecto `.drawer-head, header, h2`. */
@@ -22,6 +25,7 @@ export interface FloatingPanelOptions {
   minHeight?: number;
 }
 
+/** Ventana ya enganchada: sitio recordado, frente y el paso a consola maximizada. */
 export interface FloatingPanel {
   /** Olvida la posición guardada y devuelve el panel a su sitio de CSS. */
   reset(): void;
@@ -102,6 +106,7 @@ function injectStyle(doc: Document | undefined): void {
 type Gesture = { kind: 'move' | 'resize'; pointerId: number; startX: number; startY: number; origin: PanelRect };
 const STYLE_KEYS = ['position', 'left', 'top', 'width', 'height', 'maxHeight', 'right', 'bottom', 'transform'] as const;
 
+/** Engancha un panel ya existente como ventana flotante. Por debajo de `PANEL_MOBILE_MAX_WIDTH` no lo toca; nunca lanza. */
 export function makeFloatingPanel(panel: HTMLElement, options: FloatingPanelOptions): FloatingPanel {
   const minW = options.minWidth ?? PANEL_MIN_WIDTH, minH = options.minHeight ?? PANEL_MIN_HEIGHT;
   const storage = options.storage ?? defaultStorage();

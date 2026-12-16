@@ -6,6 +6,7 @@ import type { WorldView } from '../shared/types.js';
 
 /** Lado de una región en casillas (`CHUNK_SIZE` de world/terrain.ts; fijado por prueba). */
 export const LADO_REGION = 16;
+/** Clave `"cx,cy"` de la región de `LADO_REGION` casillas que contiene la casilla. */
 export const claveRegion = (x: number, y: number): string => `${Math.floor(x / LADO_REGION)},${Math.floor(y / LADO_REGION)}`;
 
 /** true = la casilla está en una región en reposo; false = viva; null = el servidor no lo dijo. */

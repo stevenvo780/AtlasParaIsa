@@ -11,6 +11,7 @@
  *  - Las constantes físicas de cada ley no van aquí: cada carril las declara con nombre y unidad en su fichero y el
  *    integrador las reúne en `shared/naturaleza.ts`.
  */
+/** Estado de las leyes V23 de un mundo (booleanos + `cadenciaMateria`). */
 export interface InterruptoresV23 {
   // ── Leyes que valen también sobre el mundo escalar de hoy ──
   /** n: cohesión que emerge (memoria del agua, hogar, buscar compañía). */
@@ -50,8 +51,10 @@ export interface InterruptoresV23 {
   cadenciaMateria: number;
 }
 
+/** Claves booleanas de `InterruptoresV23` (excluye `cadenciaMateria`). */
 export type Interruptor = { [K in keyof InterruptoresV23]: InterruptoresV23[K] extends boolean ? K : never }[keyof InterruptoresV23];
 
+/** Mundo previo a la oleada: todas las leyes apagadas y cadencia 60. */
 export const INTERRUPTORES_APAGADOS: Readonly<InterruptoresV23> = Object.freeze({
   cohesion: false, natalidad: false, comunidades: false,
   materia: false, cuerpos: false, fauna: false, tecnica: false, obra: false,
@@ -60,6 +63,7 @@ export const INTERRUPTORES_APAGADOS: Readonly<InterruptoresV23> = Object.freeze(
   cadenciaMateria: 60,
 });
 
+/** Interruptores booleanos, en el orden de las claves de `INTERRUPTORES_APAGADOS`. */
 export const INTERRUPTORES: readonly Interruptor[] = (Object.keys(INTERRUPTORES_APAGADOS) as (keyof InterruptoresV23)[])
   .filter((k): k is Interruptor => typeof INTERRUPTORES_APAGADOS[k] === 'boolean');
 
@@ -87,6 +91,7 @@ export function exigirCoherentes(v: Readonly<InterruptoresV23>): void {
   }
 }
 
+/** True si ninguna ley booleana está encendida y `cadenciaMateria` es la de apagados. */
 export const todosApagados = (v: Readonly<InterruptoresV23>): boolean =>
   INTERRUPTORES.every(k => !v[k]) && v.cadenciaMateria === INTERRUPTORES_APAGADOS.cadenciaMateria;
 

@@ -1,3 +1,8 @@
+/**
+ * Banco de rendimiento de la cinta: `volumen`, `rafaga`, `entidades` y `vaciados`.
+ * Uso: `tsx scripts/perf/cinta-banco.mts <escenario> <directorio> [--bytes N] [--hz N] [--segundos N] [--muestras N]`.
+ * Escribe cortes sintéticos, imprime JSON (p50/p95, bytes, cadencia) y borra el temporal al salir. El tope de `--bytes` es `CINTA.topeBytes`.
+ */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';

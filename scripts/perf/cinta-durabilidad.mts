@@ -1,3 +1,7 @@
+/**
+ * Durabilidad de la cinta: restauración con `scripts/respaldo-cinta.sh` (enlaces duros, 200 fotogramas de L1) y recuperación tras SIGKILL.
+ * Uso: `tsx scripts/perf/cinta-durabilidad.mts probar <directorio temporal>`. El modo `--hijo` es interno. Comprueba cuarentena vacía en «mitad de bloque», «bloque sincronizado» y «catálogo podado», e imprime JSON.
+ */
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';

@@ -1,3 +1,8 @@
+/**
+ * Oráculo de la puerta V34: lee en paralelo `/health`, `/api/motor`, `/api/cinta/meta`, `/api/world` y `/api/whispers`.
+ * `auditarFuentes` contrasta las marcas `data-fuente` del DOM con esas respuestas y con el fotograma de `/api/cinta/chunk`.
+ * No escribe ficheros ni tiene CLI; lo importa `puerta-verdad-ui-v34.mts`.
+ */
 import type { APIRequestContext } from '@playwright/test';
 import type { ChunkResp, CintaMeta, Nivel } from '../../src/shared/cinta.js';
 import type { SaludServidor, Viewport, WorldView } from '../../src/shared/types.js';

@@ -1,3 +1,7 @@
+/**
+ * Abre un catálogo de cinta fuera de servicio, en solo lectura, y vuelca su cuarentena en JSON.
+ * Uso: `tsx scripts/perf/cinta-verificar.mts --verificar <directorio>`. Sale con código 2 si la cuarentena no está vacía.
+ */
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { CatalogoCinta, INDICE_CINTA } from '../../src/server/cinta/catalogo.js';

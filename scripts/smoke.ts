@@ -1,3 +1,6 @@
+/** Humo del binario compilado: `npm run test:smoke` con CARTA_DATA_DIR temporal y `dist/server`.
+ * Login, gesto durable tras SIGKILL, reintento idempotente y `revoke`; no toca `data/` de producción.
+ */
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';

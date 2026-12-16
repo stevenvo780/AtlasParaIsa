@@ -1,3 +1,6 @@
+/** Instrumentos de censo de fauna para el laboratorio: `registrarFaunaRetirada` + `faunaTotal`
+ * (vivos activos más el último censo de chunks inactivos) y `censoFaunaV23` (biomasa, ocupación, H1).
+ */
 import type { World } from '../../src/world/index.js';
 import { AREA_CELDA, GEN, huella } from '../../src/world/decision/fauna.js';
 

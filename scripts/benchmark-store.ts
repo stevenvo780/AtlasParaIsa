@@ -1,3 +1,6 @@
+/** Perfil de `Store.save`/`stepWorld`: `tsx scripts/benchmark-store.ts FUENTE.sqlite DIR [baseline|statements|memo|current] [rondas]`.
+ * Copia el SQLite con VACUUM INTO; escribe `profile.json`. No usa CARTA_DATA_DIR ni compila.
+ */
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';

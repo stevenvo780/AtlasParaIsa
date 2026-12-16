@@ -1,3 +1,6 @@
+/** Barrido masivo del laboratorio: producto cartesiano de `--param` × `--replicas` con cola acotada.
+ * Uso: `npm run lab -- --replicas N --dias D [--param clave=v1,v2 …]`; al final invoca `resumen.ts`.
+ */
 import { execFileSync, spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';

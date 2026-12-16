@@ -263,4 +263,4 @@ Con `persistencia.cadaTicks=1` (el default de `params.ts`), guardar cada tick cu
 - `src/shared/`: contrato de datos visible; el navegador no recibe el estado interno completo.
 - `tests/` y `scripts/`: comprobaciones y operaciones locales.
 
-El [plan](PLAN.md), la [experiencia](docs/EXPERIENCIA.md), la [construcción](docs/CONSTRUCCION.md) y las [reglas implementadas](docs/REGLAS.md) explican el alcance y sus límites. La simulación no depende de un LLM en ejecución.
+El [mapa del código](docs/MAPA-CODIGO.md) recorre los módulos de esas capas y el [catálogo de scripts](scripts/README.md) lista las operaciones de `scripts/`. El [plan](PLAN.md), la [experiencia](docs/EXPERIENCIA.md), la [construcción](docs/CONSTRUCCION.md) y las [reglas implementadas](docs/REGLAS.md) explican el alcance y sus límites. La simulación no depende de un LLM en ejecución.

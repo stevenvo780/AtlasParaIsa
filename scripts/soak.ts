@@ -1,3 +1,6 @@
+/** Soak acelerado (paso + commit SQLite cada tick): `npm run test:soak` (`SOAK_DAYS` 3–60, por defecto 5).
+ * Mundo temporal; escribe `artifacts/soak.json`. Sin HTTP, sin CARTA_DATA_DIR, sin compilar.
+ */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, statSync, readdirSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';

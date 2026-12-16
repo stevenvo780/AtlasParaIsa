@@ -6,7 +6,52 @@ Estado publicado: [ESTADO.md](ESTADO.md). Antecedente de esta guía: `03470e3`, 
 
 La integración inicial de agua **`95ff0d2`** mantuvo SQLite 4. Sus 120 fuentes, pruebas y archivos de compilación comparados coincidieron con `eefbbe2`, validado con 496/496 Node y 17/17 E2E. La fuente conjunta para grabación pasó 567/567 Node, 18/18 E2E compilados y smoke completo. [EVIDENCIA](EVIDENCIA.md#transporte-de-agua-v6-integrado) conserva el antecedente sin atribuirle los cambios ni la observación demográfica de la versión posterior.
 
-## Arquitectura implementada
+## Obra material vigente (V36)
+
+Con la ley `obra` (`leyObra` en [`src/world/materia/piezas.ts`](../src/world/materia/piezas.ts), interruptor `obra`, sustituye `estructuras`) la construcción deja de ser un plano de componentes escalares. Las piezas, los depósitos y el empedrado viven en lotes. [`src/world/inventions.ts`](../src/world/inventions.ts) deriva y coloca; [`src/world/actuar/mover.ts`](../src/world/actuar/mover.ts) es el paso que puede empedrar. El Principio V de la [constitución](../.specify/memory/constitution.md) quita el tope de software. Con la ley encendida, `blueprintCap` y `structureCap` devuelven `Infinity`, y `inventarObra` no consulta el primero. Sin la ley, `blueprintCap` es `MAX_BLUEPRINTS` (64), `OPEN_WORLD_MAX_BLUEPRINTS` (4096) en mundo abierto, o `Number.MAX_SAFE_INTEGER` si la construcción es modular; `structureCap` es el tope de teselas activas en mundo abierto, o `MAX_STRUCTURES` (512).
+
+### Derivación de planos por demanda colectiva local
+
+`candidatosObra` arma las variaciones que puede ensayar quien tiene cuerpo y una muestra portante a la vista (en su `carga` o en una pieza de obra a `CONSTRUCTION_RADIUS`, 7 celdas): área portante al menos `AREA_OBRA_M2 * COBERTURA_COBIJO` (`1 × 0,5`) y hueco de forma menor que 1.
+
+Los padres conocidos son `blueprint-base` y cada plano con `uses > 0` que la persona inventó, que lleva como `blueprintId` o que referencia una obra dentro de ese radio. Un plano recién ensayado nace con `uses: 0` y no engendra otra variación hasta que un uso real lo cuente. `observeUse` incrementa `structure.uses` y `blueprint.uses` solo si el beneficio es mayor que 0, y deja el desgaste en `obra.usosPendientes`.
+
+La demanda es la de los vecinos con `cuerpo` a distancia ≤ 7 del ancla (la obra bajo los pies, o la persona). El peso de cada uno es la masa de su tejido dividida por `MASA_ADULTA_HUMANA` (60 kg) y por `1 + (d / 7)²`. Esa suma pondera fatiga (`descanso`), sed y hambre. Si el peso total es 0, no hay candidatos.
+
+Cada variación de área (±1), compacidad, hueco, grueso o forma de la muestra se valora contra el padre. El abrigo sale de la fatiga y de la cobertura; el almacén, de `volumen` con `DENSIDAD_AGUA_KG_M3` (1000) y `SORBO_KG` (0,05) para la sed, y de `volumenSeco` con `DENSIDAD_GRANO_KG_M3` (750) y `BOCADO_KG` (0,01) para el hambre, repartidos entre los cuerpos y `TRANSITO_TICKS` (600). Entra en la lista solo si ese servicio, descontado el perímetro expuesto y el coste de colocación (`COLOCACION_J_POR_KG` = 20 J/kg), supera el del padre. `paretoCandidates` deja la frontera y ordena por eficiencia, valor y novedad.
+
+`inventarObra` paga el ensayo en julios (`costeEnsayoObraJ`, un metro cuadrado a `MASA_PIEZA_KG_M2`) a través de `registro.insertarNuevo` y publica `Obra de N celdas` con `planoMaterial` (`area`, `compacto`, `forma`), coste escalar en cero y `uses: 0`. `inventionOpportunity`, con la ley activa, ofrece la acción `invent` cuando la reserva alcanza el ensayo más el trabajo pendiente y el mejor candidato tiene ganancia.
+
+### Despensas de agua y de comida
+
+`EstadoObra` guarda dos lotes distintos: `agua` y `comida` (`DepositoObra`). `prestacionesDePiezas` calcula el servicio de las piezas portantes. Con cobertura por debajo de `COBERTURA_COBIJO` (0,5) el cobijo y ambos volúmenes quedan en 0. Por encima, `cobijo = cobertura × sellado`, `volumen` es la suma del hueco sellado (`soporte × grueso × hueco × sellado`) y `volumenSeco = cobijo × celdas × AREA_OBRA_M2 × ALTURA_ACOPIO_M`, con `ALTURA_ACOPIO_M = √AREA_OBRA_M2` (1 m). En ruinas, `prestacionesObra` anula cobijo, `volumen`, `volumenSeco` y calor.
+
+`depositarEnObra` llena cada depósito hasta su propio hueco:
+
+| Depósito | Volumen | Densidad | Qué entra |
+|---|---|---|---|
+| `agua` | `volumen` | 1000 kg/m³ | solo `Parte.Agua` (`Parte` en [`src/world/materia/tipos.ts`](../src/world/materia/tipos.ts): `Agua` = 2), en cuantos de H₂O (`KG_POR_CUANTO_AGUA`) |
+| `comida` | `volumenSeco` | 750 kg/m³ | especies con `provecho` > 0 para la plantilla humana y distintas de la madera; el lote con `forma` se rechaza; cada especie viaja con `Parte.Exacta` |
+
+`masaComestibleObra` mide esos kilogramos y devuelve 0 si el lote ya tiene forma. `guardarEnObra` solo acepta un lote que esté en `quien.carga`. `guardarExcedenteDePaso` (`FORRAJEO_KG` = 0,5 kg) descarga el excedente comestible cuando el hambre es menor que 0,5. `consumirDepositoObra` bebe del lote de agua (`beber`) o ingiere del de comida (`ingerirSelecto`) y no cruza los huecos: sin `volumen` no hay agua, sin `volumenSeco` no hay comida. La lluvia captada (`FLUJO_CAPTACION_KG_M2_TICK` = 0,001 kg/(m²·tick), por la exposición climática y el cobijo) entra solo al depósito de agua.
+
+Al derramar, el agua que no cabe en `volumen` vuelve al suelo. El grano ya depositado conserva el mayor de `volumenSeco` y `volumen`, para que una despensa heredada no pierda lo que ya ocupaba el hueco de la pieza al reabrir el guardado. Un depósito vacío se libera.
+
+### Empedrado de paso
+
+`empedrar` (en `inventions.ts`) tiene dos entradas. La de paso es `empedrar(c, quien, tile, true)`, llamada desde `darPaso` en `actuar/mover.ts` cuando la ley `obra` está activa, los caminos físicos también, la tesela tiene `stone` > 0 y `traffic` > `HUELLA_POR_PISADA` (0,025). Esa entrada toma la roca latente de la propia celda con `rocaDe` ([`src/world/materia/ley-mundo.ts`](../src/world/materia/ley-mundo.ts)) hasta `min(tile.stone, MASA_PIEZA_KG_M2 × AREA_OBRA_M2)` y la asienta como pieza con `FORMA_GRAVA_ASENTADA`. El índice de la carga queda en −1: la losa que la persona lleva en `carga` permanece, con los mismos cuantos. El trabajo se paga del cuerpo (`COLOCACION_J_POR_KG + C_MOVER`, `C_MOVER` = 50 J/(kg·celda) en [`src/shared/naturaleza.ts`](../src/shared/naturaleza.ts)). Si el pago no alcanza, la grava extraída queda suelta y no hay firme. El margen de calidad que aún compensa es `(0,55 − traffic × 0,45) / 0,15`; por debajo de ese ahorro, o sin roca latente real, el paso no empedra y tampoco cobra.
+
+La otra entrada, `empedrar` sin `dePaso`, busca en `carga` un lote propio que `esPiedraDeObra` acepte y, si lo asienta, lo retira de la carga. Es la colocación deliberada de una losa llevada, distinta del firme que deja la pisada.
+
+`calidadEmpedrado` es la fracción de la tesela cubierta por piedra de obra, en [0, 1]. Vale 0 en agua, en cobijo (`terrain === 'shelter'`) y sobre la planta de una obra. `esPiedraDeObra` exige área portante, dureza mayor que 0, clase `Unidad` y `qOxidacion` ≤ 0. Cada pieza suma `areaPortante × dureza / AREA_OBRA_M2`. `registrarEmpedrado` anota la celda; `hayEmpedradoLocal` la reconoce al pisar. `desgastarEmpedrado` fractura con el trabajo de contacto ya pagado por el paso y suelta esa materia al suelo: el firme baja, no desaparece de un golpe. `alivioCamino` suma tráfico × 0,45 y, si hay empedrado local, `calidadEmpedrado` × 0,15, con tope de alivio 0,55.
+
+`leyObra.proyectar.tesela` publica `vista.paved` con esa calidad cuando es mayor que 0. `projectPaving` ([`src/world/proyeccion.ts`](../src/world/proyeccion.ts)) la redondea a tres cifras y no sube un valor menor que 0,5 hasta 0,5. El fotograma binario ([`src/world/motor/fotograma.ts`](../src/world/motor/fotograma.ts)) escribe la misma `calidadEmpedrado` en el campo `paved`. En el cliente, `roadKind` ([`src/client/road-geology-art.ts`](../src/client/road-geology-art.ts)) pinta calzada desde `PAVED_LEVEL` (0,5) y senda desde `DIRT_TRAFFIC` (0,25); `losasEmpedrado` cuenta de 1 a 4 losas mientras `0 < paved < 0,5`, y `paintEmpedradoIncipiente` las dibuja. El detalle visual está en [EXPERIENCIA](EXPERIENCIA.md#señales-del-lienzo).
+
+Sin la ley `obra`, el paso escalar de `mover.ts` sigue pudiendo gastar 1 de `materials.stone` cuando el tráfico es ≥ 0,72, `paved` < 0,9, hay al menos 4 de piedra y energía > 0,35, y deja `paved = 1`. Ese débito no es el empedrado de paso de la ley `obra`.
+
+## Arquitectura de la publicación V6
+
+Lo que sigue, hasta el contrato de agua contenida, describe la guía de `03470e3`. El motor publicado ya no está fijado a 10 Hz ni a un solo hilo de CPU: el ritmo lo pone el hardware y la percepción puede residir en GPU. Los símbolos de planos, despensas y empedrado vigentes son los de la sección anterior.
 
 Una aplicación web en TypeScript, una simulación en CPU y una base de datos local al servidor. Un mismo servicio sirve el frontend compilado, gestiona el acceso y ejecuta **un único mundo persistente compartido por todos sus clientes**. `createApp` conserva un estado del mundo y un temporizador de simulación, independientemente del número de navegadores. Un lease SQLite excluye otras instancias del servidor; no cubre CLI independientes ni escrituras SQL directas. La aplicación admite una sola instancia activa y [README](../README.md#nuevas-versiones-de-pruebas) conserva la política de publicación durante el desarrollo y sus límites operativos.
 
@@ -37,17 +82,17 @@ tests/         escenarios y comprobaciones de continuidad
 
 Estos módulos no son paquetes publicables ni microservicios. La simulación debe poder ejecutarse sin navegador para probarla. La primera escena puede correr localmente durante el desarrollo; la entrega necesita el servidor para continuar durante la ausencia.
 
-El motor actual corre a 10 Hz y las intenciones ordinarias duran treinta pasos; el servidor confirma transacciones por paso y publica vistas normalmente cada cinco pasos. Las [reglas implementadas](REGLAS.md) detallan unidades, fuentes, límites y comparaciones causales. Ni el dibujo ni un LLM gobiernan la simulación.
+En `03470e3` el motor corría a 10 Hz y las intenciones ordinarias duraban treinta pasos; el servidor confirmaba transacciones por paso y publicaba vistas normalmente cada cinco pasos. Las [reglas implementadas](REGLAS.md) detallan unidades, fuentes, límites y comparaciones causales. Ni el dibujo ni un LLM gobiernan la simulación.
 
 ### Índice ecológico
 
 `ecosystem-kernel.ts` conserva hasta cuatro topologías de coordenadas mediante reemplazo por uso reciente. Compara la secuencia exacta de coordenadas antes de reutilizar los ocho vecinos de cada celda; funciona aunque el servidor haya clonado el mundo y rechaza coordenadas duplicadas. Recarga crecimiento, humedad, fertilidad, biomasa, agua, cultivo y tránsito desde el estado recibido en cada paso ecológico. Los valores y temporales usan `Float64Array`, con índices enteros para vecinos: no hay cuantización ni valores ecológicos reutilizados de un borrador anterior.
 
-Esta implementación mantiene fórmulas, orden y frecuencia del motor de referencia. Los perfiles de clonación, motor y guardado comprobaron paridad exacta y menor tiempo medio en los pasos ecológicos de tres cargas. La variación de SQLite impide atribuir al kernel la mejora del tiempo total; reconstruir siempre una topología tampoco garantiza ahorro. [EVIDENCIA](EVIDENCIA.md#perfiles-cpu-y-límites-de-aceleración) separa esas mediciones del prototipo numérico inicial. La simulación sigue en el hilo del servidor, sin trabajadores paralelos ni cálculo ecológico en GPU; tampoco activa regiones lejanas.
+Esta implementación del kernel mantiene fórmulas, orden y frecuencia del motor de referencia de aquella publicación. Los perfiles de clonación, motor y guardado comprobaron paridad exacta y menor tiempo medio en los pasos ecológicos de tres cargas. La variación de SQLite impide atribuir al kernel la mejora del tiempo total; reconstruir siempre una topología tampoco garantiza ahorro. [EVIDENCIA](EVIDENCIA.md#perfiles-cpu-y-límites-de-aceleración) separa esas mediciones del prototipo numérico inicial. En esa medición el paso ecológico corría en el hilo del servidor, sin trabajadores paralelos ni cálculo ecológico en GPU, y tampoco activaba regiones lejanas. El motor publicado posterior puede percibir en GPU; el índice de este párrafo es el del kernel de `03470e3` (`src/world/ecosystem-kernel.ts`).
 
 Un prototipo temporal de escritura en worker conservó estado y recarga y atendió mejor un temporizador de diagnóstico, pero redujo el avance por segundo; no está integrado. Antes de adoptarlo faltan protocolo de confirmación, reconciliación de commits inciertos, escritor único para acceso y mundo, cierre y controles de fallo. La continuidad territorial exige además un calendario persistido por región y fronteras de época coherentes; cambiar el lugar donde corre el cálculo no modifica por sí solo la congelación actual.
 
-La comparación posterior de `EcosystemKernel` ejecutó CUDA real en ambas GPU, en un harness separado del servidor. Las conversiones y transferencias no demostraron una mejora robusta del tiempo completo; el runtime conserva CPU. [EVIDENCIA](EVIDENCIA.md#comparación-física-de-cpu-y-ambas-gpu) registra tamaños, fases y límites. Los scripts `compute-*` quedan como instrumentos reproducibles; no instalan NVRTC ni el puente Python como dependencias de la aplicación. Una representación por región con arrays residentes y borradores separados es una posibilidad posterior, aún sin implementar; necesita vecinos del mismo paso y confirmación transaccional antes de publicar resultados.
+La comparación posterior de `EcosystemKernel` ejecutó CUDA real en ambas GPU, en un harness separado del servidor. Las conversiones y transferencias no demostraron una mejora robusta del tiempo completo; ese harness dejó el runtime del kernel en CPU. [EVIDENCIA](EVIDENCIA.md#comparación-física-de-cpu-y-ambas-gpu) registra tamaños, fases y límites. Los scripts `compute-*` quedan como instrumentos reproducibles; no instalan NVRTC ni el puente Python como dependencias de la aplicación. Una representación por región con arrays residentes y borradores separados es una posibilidad posterior, aún sin implementar; necesita vecinos del mismo paso y confirmación transaccional antes de publicar resultados.
 
 ## Territorio procedural y archivo
 
@@ -105,9 +150,9 @@ Los datos de la simulación y sus textos visibles son distintos del archivo orig
 
 ## Afinación de decisiones sin modificar las leyes corporales
 
-`world/index.ts` compara acciones usando las operaciones existentes de `body.ts` y `demography.ts` sobre copias, sin consumir recursos durante el pronóstico. Descanso se pondera por recuperación efectiva; exposición usa el mismo predicado de techo que la demografía. El incentivo acotado por daño evitable conserva motivos de protección para S e I y excluye senescencia inevitable. Los coeficientes y límites del pronóstico están en [REGLAS](REGLAS.md#elección-según-recuperación-y-riesgo-físico).
+La elección vive en [`src/world/decision/personas.ts`](../src/world/decision/personas.ts) (`choose`). [`src/world/index.ts`](../src/world/index.ts) es la fachada y ya no puntúa acciones. El cuerpo escalar sigue en [`src/world/body.ts`](../src/world/body.ts); con la ley `cuerpos`, hambre, sed y energía salen del cuerpo de átomos en [`src/world/materia/cuerpo.ts`](../src/world/materia/cuerpo.ts) y [`src/world/actuar/cuerpo.ts`](../src/world/actuar/cuerpo.ts). [`src/world/demography.ts`](../src/world/demography.ts) conserva la demografía y el predicado de techo. El pronóstico de aquella afinación comparaba acciones sobre copias, sin consumir recursos: el descanso se ponderaba por recuperación efectiva y la exposición usaba el mismo predicado de techo. El incentivo acotado por daño evitable conserva motivos de protección para S e I y excluye senescencia inevitable. Los coeficientes y límites del pronóstico están en [REGLAS](REGLAS.md#elección-según-recuperación-y-riesgo-físico). `constructionOpportunity` y `repairOpportunity` siguen exportados desde [`src/world/inventions.ts`](../src/world/inventions.ts).
 
-La admisión de comida, agua y presa comparte rutas percibidas y presupuesto nominal con la evaluación de su beneficio. Una fuente inaccesible o una caza que el planificador descarta no apaga la búsqueda vital. Explorar sigue pagando movimiento; consumir exige débito real. `constructionOpportunity` y `repairOpportunity`, en `inventions.ts`, comparan servicio marginal local y costes, conservando ejecución y órdenes explícitas. Sus controles causales cortos se complementan con la matriz V6: el caso sin recambio no registró hambre ≥0,8 ni energía ≤0,2 entre vecinos después de los pasos. Eso orienta investigar condiciones familiares, sin demostrar todavía una causa única ni aceptar una modificación comunitaria.
+La admisión de comida, agua y presa comparte rutas percibidas y presupuesto nominal con la evaluación de su beneficio. Una fuente inaccesible o una caza que el planificador descarta no apaga la búsqueda vital. Explorar sigue pagando movimiento; consumir exige débito real. `constructionOpportunity` y `repairOpportunity` comparan servicio marginal local y costes, conservando ejecución y órdenes explícitas. Sus controles causales cortos se complementan con la matriz V6: el caso sin recambio no registró hambre ≥0,8 ni energía ≤0,2 entre vecinos después de los pasos. Eso orienta investigar condiciones familiares, sin demostrar todavía una causa única ni aceptar una modificación comunitaria.
 
 ## Memoria y agencia sin dependencia de un LLM
 
@@ -210,7 +255,7 @@ Una vista pública de solo lectura puede añadirse después con su contenido rev
 
 ## Comprobaciones que demuestran el producto
 
-Los controles causales de cuerpos, ecología, aprendizaje, genética, cooperación, invención y organización están en [CIENCIA](CIENCIA.md#controles-que-pueden-contradecir-el-diseño). Los criterios de aceptación del producto pertenecen a [PLAN](../PLAN.md#orden-de-construcción). La integración debe cubrir además:
+Los controles causales de cuerpos, ecología, aprendizaje, genética, cooperación, invención y organización están en [CIENCIA](CIENCIA.md#controles-que-pueden-contradecir-el-diseño). Los criterios de aceptación del producto pertenecen a [PLAN](../PLAN.md#hoja-de-ruta-vigente-v30). La integración debe cubrir además:
 
 | Propiedad | Evidencia de ingeniería necesaria |
 |---|---|

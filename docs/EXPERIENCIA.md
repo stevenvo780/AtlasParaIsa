@@ -32,7 +32,7 @@ La luz favorece crecimiento, la lluvia cambia humedad, desplazarse cuesta activi
 
 En el paisaje V6, un árbol maduro alcanza aproximadamente dos a tres cuerpos humanos. Altura, follaje y silueta dependen de madera presente, crecimiento, vegetación, bioma y variación determinista del lugar. Un símbolo representa una mancha leñosa de la celda, no un individuo botánico; no se dibuja otro árbol sin existencia declarada. Humedad, fertilidad, biomasa, cultivo y tránsito cambian la superficie completa del suelo. Las copas dejan legibles los cuerpos que ocultan y se apartan visualmente de la instalación seleccionada. Los restos de madera conservan señal material sin tapar la función del lugar; su lectura sigue sujeta a revisión visual.
 
-Las estructuras diferencian repetición de componentes, condición, reservas y proporción de madera y piedra del plano. Esa forma ilustra prestaciones conocidas; el servidor todavía no ofrece geometría constructiva libre ni composición por lote del edificio. Una huerta visible requiere cultivo y vegetación reales. El agua puede mostrar una captación recién recibida durante lluvia; un contador histórico de usos no dibuja fuego ni humo. El hogar carece de una señal pública de combustión presente que permita esa animación.
+Las estructuras de componentes diferencian repetición, condición, reservas y proporción de madera y piedra del plano. Con la ley `obra`, la planta sale de las piezas y la vista publica `faseObra`, `piezas`, `water` y `food` en kilogramos de depósito. Una huerta visible requiere cultivo y vegetación reales. El agua puede mostrar una captación recién recibida durante lluvia. Un contador histórico de usos del componente `hearth` no enciende fuego ni humo: la brasa y la gota del lienzo salen del paso técnico en curso, con las condiciones de [Señales del lienzo](#señales-del-lienzo).
 
 Liebres, ciervos, jabalíes, peces, lobos y zorros tienen identidad, necesidades, salud, memoria local y parámetros heredables. Se desplazan físicamente, comen, beben y descansan; las presas pueden percibir depredadores y huir. La reproducción consume recursos y transmite parámetros con variación. La caza humana y la depredación retiran individuos concretos. Agotar recursos puede cambiar rutas y actividades de habitantes y fauna; ninguna emoción fabrica alimento o agua para rescatar una escena.
 
@@ -110,7 +110,7 @@ Los tres gestos ambientales disponibles son:
 | Invitar | Deja una señal que puede percibirse como invitación. | Los habitantes deciden si responder según su situación; no los teletransporta. |
 | Recordar | Refuerza temporalmente un recuerdo disponible relacionado con la escena; los actuales son sintéticos identificados. | El contexto determina si influye y cómo; no impone diálogo ni reconciliación. |
 
-La intención de diseño es que los habitantes resuelvan el cuidado cotidiano por sus procesos. El cierre biológico anterior conservó generaciones nuevas en dos ventanas de veinticinco días; revisiones posteriores también registraron extinciones. La observación privada de 113,35 días acredita recambio en una semilla, mientras la matriz V6 termina con 30, 18 y 1 vecinos: el último de la tercera ya no puede reproducirse y no quedan inmaduros. Ver habitantes vivos no basta para prometer otra generación. La continuidad permanece en afinación; esta evidencia no exige que Isa rescate el mundo. La continuación del catálogo sobre una copia superó el antiguo tope de recetas, pero no acredita nuevas funciones ni mantenimiento indefinido; [PLAN](../PLAN.md#siguiente-avance-de-autonomía) resume ese alcance. Su intervención aporta posibilidades y permite investigar, sin convertir la visita en una obligación de cuidado.
+La intención de diseño es que los habitantes resuelvan el cuidado cotidiano por sus procesos. El cierre biológico anterior conservó generaciones nuevas en dos ventanas de veinticinco días; revisiones posteriores también registraron extinciones. La observación privada de 113,35 días acredita recambio en una semilla, mientras la matriz V6 termina con 30, 18 y 1 vecinos: el último de la tercera ya no puede reproducirse y no quedan inmaduros. Ver habitantes vivos no basta para prometer otra generación. La continuidad permanece en afinación; esta evidencia no exige que Isa rescate el mundo. La continuación del catálogo sobre una copia superó el antiguo tope de recetas, pero no acredita nuevas funciones ni mantenimiento indefinido; [PLAN](../PLAN.md#hoja-de-ruta-vigente-v30) resume la hoja vigente. Su intervención aporta posibilidades y permite investigar, sin convertir la visita en una obligación de cuidado.
 
 Crear paisajes alternativos o comparar reglas puede explorarse después en mundos de prueba separados. Esos experimentos no reinician ni sobrescriben la carta persistente.
 
@@ -142,6 +142,50 @@ Un recuerdo puede estar asociado a un lugar, un hábito, una forma de acompañar
 
 Los chats completos, terceros y detalles íntimos no entran por defecto. Las pruebas usan material sintético identificado. No se anuncian cifras históricas de mensajes ni se atribuyen a Isa confesiones que el sistema haya inventado.
 
+## Señales del lienzo
+
+El servidor simula; cada navegador dibuja. Estas marcas salen de campos que la vista ya trae. Canvas 2D las pinta encima del terreno; WebGL2, cuando está, compone el suelo y no inventa estas figuras. «Reducir movimiento» deja quietas las que animan y conserva el hecho.
+
+### Obras: tinaja, cesta y caballete
+
+[`src/client/structure-art.ts`](../src/client/structure-art.ts) lee los kilogramos `water` y `food` que `vistaEstructuraLenta` ([`src/world/materia/piezas.ts`](../src/world/materia/piezas.ts)) copia de los depósitos. `nivelExistencias` vale 0 si el dato falta, no es finito o es ≤ 0; si no, `ceil(5 × kg / (kg + 20))` entre 1 y 5. Sin nivel no se pinta nada: `extentExistencias` devuelve null y el descarte de cámara no reserva caja.
+
+`paintExistenciasObra` apoya las dos figuras en la fila delantera de la planta (la de mayor `y`). El agua va a la derecha, tinaja de barro con el nivel en `AGUA_GUARDADA` (`#4f8fb8`) y un brillo en la superficie. La comida va a la izquierda, cesta de mimbre con el montón en `COMIDA_GUARDADA` (`#e0a640`); la altura del montón es `ceil(nivel × 3 / 5)`. Una obra sin terminar y aún no en ruinas lleva además el andamio `ANDAMIO`, una sola vez, en la capa delantera.
+
+El caballete es otra figura. `faseObra.reparando` marca la celda que el motor está reponiendo en una obra ya terminada (también al reconstruir una ruina). `paintCaballete` la dibuja con `REPARACION` (`#d8964a`), como sprite propio, y [`src/client/landscape.ts`](../src/client/landscape.ts) lo ordena a la profundidad de esa celda (`pieReparacion`). No es el andamio del montaje ni el desgaste de la cubierta.
+
+### Fardos a cuestas
+
+`cuerpoVisto.carga` son los kilos físicos a la espalda. `nivelCarga` y `FARDO_PESADO_KG` (3) en `landscape.ts` dan tres tallas: 0 si no hay kilos finitos mayores que 0, 1 fardo ligero y 2 desde 3 kg. `paintPerson` lo pinta en `FARDO` (`#9a7146`) a la espalda; el pesado es más alto y lleva correa. Si el lote químico ya trae `packTint`, esa carga química ocupa el sitio y el fardo físico no se duplica. La ficha («Cuerpo») muestra los mismos kilos en el campo carga.
+
+### Brasas y gotas del paso técnico
+
+`senalProceso` toma `tecnicaVista.proceso` y el paso en curso (`proceso.pasos[proceso.paso].op`). La persona tiene que estar a ≤ 1,5 celdas de la celda del proceso (`proceso.x/y`, o su posición redondeada). `calentar` solo se dibuja si en esa celda hay un lote con `rol === 'fuego'` (lo que busca `fuegoEn`): un objeto caliente no basta. `mojar` solo se dibuja si la tesela no es mar y `drinkingWater` > 0. `romper` y `unir` no piden esa fuente.
+
+`drawProcesoTecnico` pinta sobre la celda, como mucho `PRESUPUESTO_OFICIOS` (48) señales por fotograma. Calentar: halo y el píxel `BRASA` (`#ffe3a1`), con una chispa que sube. Mojar: el charco y la gota `GOTA_REMOJO` (`#4f8fb8`) que cae. Romper: `CHISPA_ROMPER` (`#efe4c8`). Unir: `VIRUTA_UNIR` (`#c9a06a`) y una junta. Con movimiento reducido la fase queda quieta. Desde `ZOOM_PROGRESO_OFICIO` (24 px por tesela), `drawMarcadoresV26` añade bajo la celda los puntos de progreso: hechos, el paso actual en el color de la operación y los pendientes. Esos puntos también respetan el presupuesto de 48. La capa «Oficios» marca además un punto ámbar en cualquier proceso con coordenadas, sin exigir fuego ni agua.
+
+### Rastro de caza
+
+`lineaDeCaza` exige `action === 'hunt'` y un `target` finito, a más de 0,6 celdas y a lo sumo a 10. `drawCazaHumana` la dibuja fuera del nivel mapa: línea discontinua `ACECHO` (`#c9783c`) desde el cuerpo hasta el objetivo, con punta, y sombra oscura. Como mucho `PRESUPUESTO_CAZA` (24) líneas por fotograma. La persecución de la fauna sigue en `drawCuerposV23` (`persigue`); no se mezcla con este rastro humano.
+
+### Calzadas parciales
+
+`bakeV20Ground` hornea el camino dentro del trozo de terreno, una vez por caché. `paintRoadTile` (`road-geology-art.ts`) decide con `roadKind`: agua nunca es camino; `paved` ≥ `PAVED_LEVEL` (0,5) es calzada de adoquín con bordillo y sombra; `traffic` ≥ `DIRT_TRAFFIC` (0,25) es senda de tierra, y la calzada manda sobre la senda. Por debajo de 0,5, `losasEmpedrado` cuenta de 1 a 4 losas (`ceil(paved / 0,5 × 4)`) y `paintEmpedradoIncipiente` las pinta en `LOSA` (`#aaa293`), cada una en su cuadrante, sin juntas de calzada. `paved` es `calidadEmpedrado` cuando la ley `obra` está activa; el contrato de ese firme está en [CONSTRUCCION](CONSTRUCCION.md#empedrado-de-paso).
+
+### Glifos de trueque, enseñanza y ayuda
+
+`claseVinculo` clasifica el evento de la crónica. `kind === 'learning'` es enseñanza. En `cooperation`, el prefijo `Estrategia <tipo>;` separa el hecho: `teach` es enseñanza, `trade` o `tools` es trueque, `site` es ayuda en obra. El trueque de lotes también se reconoce por la causa, desde «Trueque físico entre dueños:» (V36) o «Cada lote salió de una carga» en grabaciones anteriores. El turno acordado empieza por «Confianza o apertura aprendida permiten coordinar el acceso».
+
+`drawSocialLinks` une a los dos actores si el evento cae en los últimos 30 pasos y ambos están en la vista, a lo sumo a 5,5 celdas. Entre eventos del mismo par se conserva el último; si uno es trueque, el trueque manda. El glifo va en el medio del arco, sobre un recuadro oscuro: trueque, dos piezas ámbar (`#d9a441`); enseñanza, una cruz (`#8ce0e6`); ayuda clasificada como `site` se dibuja en ese arco como cooperación (cuadrado verde). La ayuda con celda acreditada va además en `drawMarcadoresV26`: solo si la causa empieza por `Estrategia site; celda de obra registrada;`, dentro de 30 pasos, una línea discontinua `AYUDA_OBRA` desde quien ayuda (`actors[0]`) hasta la celda del evento, y un cuadrado en esa celda. Una cinta anterior sin esa causa no inventa la celda.
+
+### Sonido ambiental
+
+El paisaje sonoro arranca al entrar al mundo. `prepararSonido` en [`src/client/game.ts`](../src/client/game.ts) llama a `loadSoundMuted`. [`src/client/sound-preference.ts`](../src/client/sound-preference.ts) guarda solo el silencio explícito: la clave `carta.soundMuted` vale `'1'` cuando el botón «Sonido» silenció; un valor ausente, ilegible o distinto significa que suena. `quiereSonido` exige además `graphicsSettings.soundVolume` > 0. El perfil por defecto es `equilibrado`, con volumen 0,5 ([`src/client/graphics-settings.ts`](../src/client/graphics-settings.ts), control «Volumen ambiental»). Subir ese control por encima de 0 levanta el silencio y arranca o reanuda (`ajustarSonidoAlVolumen`).
+
+Si el navegador ya tuvo un gesto (`navigator.userActivation.hasBeenActive` distinto de `false`), `encenderSonido` crea el `AudioContext` en ese turno: el clic de «Entrar» cuenta. Si la página se recargó con la sesión abierta y aún no hubo gesto, no se abre un contexto que nacería retenido. `armFirstGesture` escucha en captura `pointerdown`, `pointerup`, `touchend`, `click` y `keydown` (`UNLOCK_EVENTS`) y llama a `start` o a `resume`. Escape y los modificadores sueltos no cuentan. Un gesto sobre `#sound-toggle` lo decide el propio botón. `running` es cierto solo cuando el contexto está en `running`; un contexto suspendido deja el botón en «toca el mundo para empezar a oírlo».
+
+La ganancia la calcula [`src/client/soundscape.ts`](../src/client/soundscape.ts) (`SpatialSoundscape`). `masterGainFor` es 0 en silencio y, si no, `volumen^1,2` (`MASTER_CEILING` = 1): a 0,55 cae unos 6 dB y a 0,3 unos 12,5 dB. El cliente pasa el volumen de ajustes; el 0,55 es solo el defecto del constructor si nadie lo fija. Cada cama (viento, agua, lluvia, hogar, murmullo, noche) multiplica su amplitud de escena, suavizada con exponente 0,6, por `BED_LEVEL` (viento 3,1, agua 2,35, lluvia 1,2, hogar 1,3, murmullo 1,15, noche 0,3). Si el RMS estimado de la mezcla pasa de `MIX_CEILING_RMS` (0,2, unos −14 dBFS), todas las camas bajan juntas. Detrás del master, el limitador `LIMITER` (umbral −6 dBFS, codo 0, razón 20) recorta picos, y una ganancia deshace la compensación automática del compresor para que el volumen conserve su recorrido. A volumen 0,5, una vista entera renderizada en Chromium queda entre unos −20 y −16 dBFS RMS (pradera −19,7, bosque −16,2, orilla −16,4), con picos ≤ −4,4 dBFS. El foley (obra, fragua, agua de labranza, fauna, campanilla social) elige como mucho 4 eventos, los de más ganancia y de familias distintas. Ocultar la pestaña o silenciar pone la ganancia objetivo del master en 0.
+
 ## Voz, imagen y sonido
 
 El mundo ocupa toda la pantalla de juego. El censo, la ficha y las herramientas se despliegan sobre el paisaje según necesidad; se puede cerrar cada panel y regresar a los habitantes. La pantalla completa del navegador es opcional cuando el dispositivo la permite.
@@ -154,7 +198,7 @@ La dirección visual es 2D con estética pixel art, paisaje legible y animación
 
 La luz cambia de forma continua con el día del servidor. Sombras, agua, vegetación y lluvia aportan movimiento con presupuestos acotados. Las siluetas y poses distinguen animales y acciones. Trabajar requiere estar realizando trabajo en el destino; beber exige un débito corporal observado. Las animaciones de actividad se detienen cuando el estado queda caduco y respetan movimiento reducido. El paisaje puede seguir siendo legible sin llenar cada celda de partículas.
 
-La cámara y las fichas funcionan con tacto. Texto legible, contraste, controles amplios, alternativas al color y movimiento reducido forman parte del primer diseño. Sonido y música son opcionales, se activan voluntariamente y no transportan información imprescindible.
+La cámara y las fichas funcionan con tacto. Texto legible, contraste, controles amplios, alternativas al color y movimiento reducido forman parte del primer diseño. El paisaje sonoro arranca solo al entrar, con la ganancia descrita en [Sonido ambiental](#sonido-ambiental). No transporta información imprescindible: el mundo sigue siendo legible en silencio.
 
 Un cambio de pose puede contar más que una frase. Se muestra un momento destacado a la vez y se evita repetirlo. La crónica selecciona hechos relevantes; no necesita llenar todos los días con acontecimientos extraordinarios.
 

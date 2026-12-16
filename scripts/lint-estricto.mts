@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { LanguageVariant, SyntaxKind } from "typescript/unstable/ast";
-import { createScanner } from "typescript/unstable/ast/scanner";
+import { createScanner, type Scanner } from "typescript/unstable/ast/scanner";
 
 type Severidad = "error" | "aviso" | "info";
 
@@ -22,6 +22,27 @@ const IGNORAR_DIRS = new Set(["node_modules", "dist"]);
 const CODIGOS_TS = new Set(["TS6133", "TS6192", "TS6196", "TS7030", "TS4114", "TS7029"]);
 const CONSOLE_ERROR = new Set(["log", "debug", "info"]);
 const CONSOLE_AVISO = new Set(["warn", "error"]);
+
+/**
+ * Directiva `// lint-permitir sin-console-en-mundo: <motivo>` (también vale dentro de un
+ * comentario de bloque). Un `console.*` en `src/world/` no genera el hallazgo
+ * `sin-console-en-mundo` si esa directiva está en la misma línea o en la línea
+ * inmediatamente anterior y `<motivo>` tiene al menos un carácter que no sea espacio
+ * después de `:`. Si falta `:` o el motivo está vacío, el hallazgo se reporta igual.
+ * Sirve para diagnósticos de hardware o de respaldo que deben permanecer en el mundo.
+ */
+function lineaPermiteConsoleMundo(ln: string): boolean {
+  const re = /(?:\/\/|\/\*)[^\n]*lint-permitir\s+sin-console-en-mundo:[ \t]*([^\s*][^\n]*?)(?:\*\/|$)/;
+  const m = re.exec(ln);
+  return m !== null && m[1].trim().length > 0;
+}
+
+function permiteConsoleEnMundo(lineas: readonly string[], linea: number): boolean {
+  const propia = lineas[linea - 1] ?? "";
+  if (lineaPermiteConsoleMundo(propia)) return true;
+  if (linea < 2) return false;
+  return lineaPermiteConsoleMundo(lineas[linea - 2] ?? "");
+}
 
 const scriptDir = path.dirname(new URL(import.meta.url).pathname);
 const raizRepo = path.resolve(scriptDir, "..");
@@ -129,6 +150,173 @@ function esComentario(kind: number): boolean {
   return kind === SyntaxKind.SingleLineCommentTrivia || kind === SyntaxKind.MultiLineCommentTrivia;
 }
 
+/** Tokens tras los cuales `/` abre una expresión regular (no una división). */
+const PREVIO_DE_REGEX = new Set<number>([
+  SyntaxKind.Unknown,
+  SyntaxKind.OpenParenToken,
+  SyntaxKind.OpenBracketToken,
+  SyntaxKind.OpenBraceToken,
+  SyntaxKind.SemicolonToken,
+  SyntaxKind.CommaToken,
+  SyntaxKind.ColonToken,
+  SyntaxKind.QuestionToken,
+  SyntaxKind.QuestionQuestionToken,
+  SyntaxKind.TildeToken,
+  SyntaxKind.ExclamationToken,
+  SyntaxKind.PlusToken,
+  SyntaxKind.MinusToken,
+  SyntaxKind.AsteriskToken,
+  SyntaxKind.AsteriskAsteriskToken,
+  SyntaxKind.PercentToken,
+  SyntaxKind.AmpersandToken,
+  SyntaxKind.BarToken,
+  SyntaxKind.CaretToken,
+  SyntaxKind.AmpersandAmpersandToken,
+  SyntaxKind.BarBarToken,
+  SyntaxKind.EqualsToken,
+  SyntaxKind.EqualsGreaterThanToken,
+  SyntaxKind.PlusEqualsToken,
+  SyntaxKind.MinusEqualsToken,
+  SyntaxKind.AsteriskEqualsToken,
+  SyntaxKind.AsteriskAsteriskEqualsToken,
+  SyntaxKind.PercentEqualsToken,
+  SyntaxKind.AmpersandEqualsToken,
+  SyntaxKind.BarEqualsToken,
+  SyntaxKind.BarBarEqualsToken,
+  SyntaxKind.AmpersandAmpersandEqualsToken,
+  SyntaxKind.QuestionQuestionEqualsToken,
+  SyntaxKind.CaretEqualsToken,
+  SyntaxKind.LessThanLessThanEqualsToken,
+  SyntaxKind.GreaterThanGreaterThanEqualsToken,
+  SyntaxKind.GreaterThanGreaterThanGreaterThanEqualsToken,
+  SyntaxKind.LessThanToken,
+  SyntaxKind.GreaterThanToken,
+  SyntaxKind.LessThanEqualsToken,
+  SyntaxKind.GreaterThanEqualsToken,
+  SyntaxKind.EqualsEqualsToken,
+  SyntaxKind.ExclamationEqualsToken,
+  SyntaxKind.EqualsEqualsEqualsToken,
+  SyntaxKind.ExclamationEqualsEqualsToken,
+  SyntaxKind.LessThanLessThanToken,
+  SyntaxKind.GreaterThanGreaterThanToken,
+  SyntaxKind.GreaterThanGreaterThanGreaterThanToken,
+  SyntaxKind.DotDotDotToken,
+  SyntaxKind.AtToken,
+  SyntaxKind.ReturnKeyword,
+  SyntaxKind.ThrowKeyword,
+  SyntaxKind.CaseKeyword,
+  SyntaxKind.ElseKeyword,
+  SyntaxKind.VoidKeyword,
+  SyntaxKind.TypeOfKeyword,
+  SyntaxKind.DeleteKeyword,
+  SyntaxKind.AwaitKeyword,
+  SyntaxKind.YieldKeyword,
+  SyntaxKind.NewKeyword,
+  SyntaxKind.InKeyword,
+  SyntaxKind.InstanceOfKeyword,
+  SyntaxKind.OfKeyword,
+  SyntaxKind.ExtendsKeyword,
+  SyntaxKind.DefaultKeyword,
+  SyntaxKind.TemplateHead,
+  SyntaxKind.TemplateMiddle,
+]);
+
+function tokenEsNombre(kind: SyntaxKind): boolean {
+  return kind === SyntaxKind.Identifier || (kind >= SyntaxKind.BreakKeyword && kind <= SyntaxKind.DeferKeyword);
+}
+
+function siguienteSignificativo(scanner: Scanner): SyntaxKind {
+  let k = scanner.scan();
+  while (k !== SyntaxKind.EndOfFile && (esTriviaWs(k) || esComentario(k))) {
+    k = scanner.scan();
+  }
+  return k;
+}
+
+/**
+ * `import type` es un import de tipos solo si lo que sigue puede ser una cláusula.
+ * `import type from "./x"` es un import de valor cuyo nombre por defecto es `type`.
+ */
+function esModificadorImportType(scanner: Scanner): boolean {
+  return scanner.lookAhead(() => {
+    const n = siguienteSignificativo(scanner);
+    if (n === SyntaxKind.AsteriskToken || n === SyntaxKind.OpenBraceToken) return true;
+    if (!tokenEsNombre(n)) return false;
+    const n2 = siguienteSignificativo(scanner);
+    return n2 === SyntaxKind.FromKeyword || n2 === SyntaxKind.EqualsToken || n2 === SyntaxKind.CommaToken;
+  });
+}
+
+function saltarListaDeLlaves(scanner: Scanner): boolean {
+  let depth = 1;
+  while (depth > 0) {
+    const k = siguienteSignificativo(scanner);
+    if (k === SyntaxKind.EndOfFile) return false;
+    if (k === SyntaxKind.OpenBraceToken) depth += 1;
+    else if (k === SyntaxKind.CloseBraceToken) depth -= 1;
+  }
+  return true;
+}
+
+function cadenaTrasFrom(scanner: Scanner, k: SyntaxKind): string | undefined {
+  if (k !== SyntaxKind.FromKeyword) return undefined;
+  const s = siguienteSignificativo(scanner);
+  if (s !== SyntaxKind.StringLiteral) return undefined;
+  return scanner.getTokenValue();
+}
+
+function especificadorTrasClausula(scanner: Scanner, k: SyntaxKind): string | undefined {
+  if (k === SyntaxKind.AsteriskToken) {
+    siguienteSignificativo(scanner);
+    siguienteSignificativo(scanner);
+    return cadenaTrasFrom(scanner, siguienteSignificativo(scanner));
+  }
+  if (k === SyntaxKind.OpenBraceToken) {
+    if (!saltarListaDeLlaves(scanner)) return undefined;
+    return cadenaTrasFrom(scanner, siguienteSignificativo(scanner));
+  }
+  if (!tokenEsNombre(k)) return undefined;
+  const despues = siguienteSignificativo(scanner);
+  if (despues === SyntaxKind.EqualsToken) {
+    if (siguienteSignificativo(scanner) !== SyntaxKind.RequireKeyword) return undefined;
+    if (siguienteSignificativo(scanner) !== SyntaxKind.OpenParenToken) return undefined;
+    if (siguienteSignificativo(scanner) !== SyntaxKind.StringLiteral) return undefined;
+    return scanner.getTokenValue();
+  }
+  if (despues === SyntaxKind.FromKeyword) {
+    if (siguienteSignificativo(scanner) !== SyntaxKind.StringLiteral) return undefined;
+    return scanner.getTokenValue();
+  }
+  if (despues !== SyntaxKind.CommaToken) return undefined;
+  const cont = siguienteSignificativo(scanner);
+  if (cont === SyntaxKind.AsteriskToken) {
+    siguienteSignificativo(scanner);
+    siguienteSignificativo(scanner);
+    return cadenaTrasFrom(scanner, siguienteSignificativo(scanner));
+  }
+  if (cont === SyntaxKind.OpenBraceToken) {
+    if (!saltarListaDeLlaves(scanner)) return undefined;
+    return cadenaTrasFrom(scanner, siguienteSignificativo(scanner));
+  }
+  return undefined;
+}
+
+/** Import estático de nivel de sentencia. `import()` e `import.meta` no cuentan. */
+function clasificarImportEstatico(scanner: Scanner): { esTipo: boolean; especificador: string } | undefined {
+  const k = siguienteSignificativo(scanner);
+  if (k === SyntaxKind.DotToken || k === SyntaxKind.OpenParenToken) return undefined;
+  if (k === SyntaxKind.StringLiteral) return { esTipo: false, especificador: scanner.getTokenValue() };
+  let esTipo = false;
+  let clausula: SyntaxKind = k;
+  if (k === SyntaxKind.TypeKeyword && esModificadorImportType(scanner)) {
+    esTipo = true;
+    clausula = siguienteSignificativo(scanner);
+  }
+  const especificador = especificadorTrasClausula(scanner, clausula);
+  if (especificador === undefined) return undefined;
+  return { esTipo, especificador };
+}
+
 function extraerDirectivaTs(texto: string): { dir: string; resto: string } | undefined {
   const m = texto.match(/@ts-(ignore|nocheck|expect-error)(\s+.*)?/);
   if (!m) return undefined;
@@ -139,6 +327,19 @@ function extraerDirectivaTs(texto: string): { dir: string; resto: string } | und
 
 function analizarTexto(archivoAbs: string, texto: string, estricto: boolean, hallazgos: Hallazgo[]): void {
   const rel = relArchivo(archivoAbs);
+
+  // El BOM se reporta y se deja en el texto: trimStart lo ignora en la cabecera y el
+  // escáner lo trata como trivia, así las columnas siguen el índice original.
+  if (texto.charCodeAt(0) === 0xfeff) {
+    hallazgos.push({
+      regla: "sin-bom-utf8",
+      severidad: "error",
+      archivo: rel,
+      linea: 1,
+      columna: 1,
+      mensaje: "El archivo empieza con BOM UTF-8",
+    });
+  }
 
   if (texto.includes("\r\n")) {
     const idx = texto.indexOf("\r\n");
@@ -173,12 +374,45 @@ function analizarTexto(archivoAbs: string, texto: string, estricto: boolean, hal
   let prevEnd = 0;
   let prev1 = { kind: SyntaxKind.Unknown, text: "", pos: 0 };
   let prev2 = { kind: SyntaxKind.Unknown, text: "", pos: 0 };
+  // Profundidad de `{` dentro de cada `${ ... }` abierto. Al volver a 0, el `}` cierra
+  // la interpolación y hay que reescanearlo como TemplateMiddle o TemplateTail.
+  const interpolaciones: number[] = [];
+  let profundidadLlave = 0;
+  let profundidadParen = 0;
+  let profundidadCorchete = 0;
+  const importsVistos = new Map<string, { valor: boolean; tipo: boolean }>();
 
   while (true) {
-    const kind = scanner.scan();
+    let kind = scanner.scan();
     if (kind === SyntaxKind.EndOfFile) break;
+
+    if (
+      (kind === SyntaxKind.SlashToken || kind === SyntaxKind.SlashEqualsToken) &&
+      PREVIO_DE_REGEX.has(prev1.kind)
+    ) {
+      kind = scanner.reScanSlashToken();
+    }
+
+    const copiaInterp = interpolaciones.slice();
+    if (kind === SyntaxKind.CloseBraceToken && interpolaciones.length > 0) {
+      const cima = interpolaciones.length - 1;
+      if (interpolaciones[cima] === 0) {
+        interpolaciones.pop();
+        kind = scanner.reScanTemplateToken(false);
+      } else {
+        interpolaciones[cima] -= 1;
+      }
+    }
+    if (kind === SyntaxKind.TemplateHead || kind === SyntaxKind.TemplateMiddle) {
+      interpolaciones.push(0);
+    } else if (kind === SyntaxKind.OpenBraceToken && interpolaciones.length > 0) {
+      interpolaciones[interpolaciones.length - 1] += 1;
+    }
+
     const end = scanner.getTokenEnd();
     if (end <= prevEnd) {
+      interpolaciones.length = 0;
+      interpolaciones.push(...copiaInterp);
       if (prevEnd + 1 >= texto.length) break;
       scanner.resetTokenState(prevEnd + 1);
       prevEnd += 1;
@@ -187,6 +421,13 @@ function analizarTexto(archivoAbs: string, texto: string, estricto: boolean, hal
     prevEnd = end;
     const text = scanner.getTokenText();
     const pos = scanner.getTokenStart();
+
+    if (kind === SyntaxKind.OpenBraceToken) profundidadLlave += 1;
+    else if (kind === SyntaxKind.CloseBraceToken) profundidadLlave -= 1;
+    else if (kind === SyntaxKind.OpenParenToken) profundidadParen += 1;
+    else if (kind === SyntaxKind.CloseParenToken) profundidadParen -= 1;
+    else if (kind === SyntaxKind.OpenBracketToken) profundidadCorchete += 1;
+    else if (kind === SyntaxKind.CloseBracketToken) profundidadCorchete -= 1;
 
     if (kind === SyntaxKind.DebuggerKeyword) {
       const { linea, columna } = posALineaCol(texto, pos);
@@ -235,15 +476,120 @@ function analizarTexto(archivoAbs: string, texto: string, estricto: boolean, hal
         (CONSOLE_ERROR.has(text) || CONSOLE_AVISO.has(text))
       ) {
         const { linea, columna } = posALineaCol(texto, prev2.pos);
-        const sev: Severidad = CONSOLE_ERROR.has(text) ? "error" : promover("aviso", estricto);
+        if (!permiteConsoleEnMundo(lineas, linea)) {
+          const sev: Severidad = CONSOLE_ERROR.has(text) ? "error" : promover("aviso", estricto);
+          hallazgos.push({
+            regla: "sin-console-en-mundo",
+            severidad: sev,
+            archivo: rel,
+            linea,
+            columna,
+            mensaje: `console.${text} no está permitido en src/world`,
+          });
+        }
+      }
+    }
+
+    if (kind === SyntaxKind.VarKeyword) {
+      const acceso = prev1.kind === SyntaxKind.DotToken || prev1.kind === SyntaxKind.QuestionDotToken;
+      const siguiente = scanner.lookAhead(() => siguienteSignificativo(scanner));
+      const clave = siguiente === SyntaxKind.ColonToken;
+      if (!acceso && !clave) {
+        const { linea, columna } = posALineaCol(texto, pos);
         hallazgos.push({
-          regla: "sin-console-en-mundo",
-          severidad: sev,
+          regla: "sin-var",
+          severidad: "error",
           archivo: rel,
           linea,
           columna,
-          mensaje: `console.${text} no está permitido en src/world`,
+          mensaje: "No se permite var; usar let o const",
         });
+      }
+    }
+
+    if (kind === SyntaxKind.Identifier && scanner.getTokenValue() === "eval") {
+      const funcionDelante =
+        prev1.kind === SyntaxKind.FunctionKeyword ||
+        (prev1.kind === SyntaxKind.AsteriskToken && prev2.kind === SyntaxKind.FunctionKeyword);
+      const acceso = prev1.kind === SyntaxKind.DotToken || prev1.kind === SyntaxKind.QuestionDotToken;
+      const llama = scanner.lookAhead(() => siguienteSignificativo(scanner) === SyntaxKind.OpenParenToken);
+      if (!funcionDelante && !acceso && llama) {
+        const { linea, columna } = posALineaCol(texto, pos);
+        hallazgos.push({
+          regla: "sin-eval-o-new-function",
+          severidad: promover("aviso", estricto),
+          archivo: rel,
+          linea,
+          columna,
+          mensaje: "No se permite eval(...)",
+        });
+      }
+    }
+
+    if (kind === SyntaxKind.NewKeyword) {
+      const esNewFunction = scanner.lookAhead(() => {
+        const nombre = siguienteSignificativo(scanner);
+        if (nombre !== SyntaxKind.Identifier || scanner.getTokenValue() !== "Function") return false;
+        return siguienteSignificativo(scanner) === SyntaxKind.OpenParenToken;
+      });
+      if (esNewFunction) {
+        const { linea, columna } = posALineaCol(texto, pos);
+        hallazgos.push({
+          regla: "sin-eval-o-new-function",
+          severidad: promover("aviso", estricto),
+          archivo: rel,
+          linea,
+          columna,
+          mensaje: "No se permite new Function(...)",
+        });
+      }
+    }
+
+    if (kind === SyntaxKind.EqualsEqualsToken || kind === SyntaxKind.ExclamationEqualsToken) {
+      const derechaNull = scanner.lookAhead(() => siguienteSignificativo(scanner) === SyntaxKind.NullKeyword);
+      const conNull = prev1.kind === SyntaxKind.NullKeyword || derechaNull;
+      if (!conNull) {
+        const { linea, columna } = posALineaCol(texto, pos);
+        hallazgos.push({
+          regla: "sin-doble-igual",
+          severidad: "error",
+          archivo: rel,
+          linea,
+          columna,
+          mensaje:
+            kind === SyntaxKind.EqualsEqualsToken
+              ? "No se permite ==; usar ==="
+              : "No se permite !=; usar !==",
+        });
+      }
+    }
+
+    if (
+      kind === SyntaxKind.ImportKeyword &&
+      profundidadLlave === 0 &&
+      profundidadParen === 0 &&
+      profundidadCorchete === 0 &&
+      interpolaciones.length === 0
+    ) {
+      const clasificado = scanner.lookAhead(() => clasificarImportEstatico(scanner));
+      if (clasificado) {
+        const previo = importsVistos.get(clasificado.especificador) ?? { valor: false, tipo: false };
+        const repetido = clasificado.esTipo ? previo.tipo : previo.valor;
+        if (clasificado.esTipo) previo.tipo = true;
+        else previo.valor = true;
+        importsVistos.set(clasificado.especificador, previo);
+        if (repetido) {
+          const { linea, columna } = posALineaCol(texto, pos);
+          const modo = clasificado.esTipo ? "import type" : "import de valor";
+          hallazgos.push({
+            regla: "sin-import-duplicado",
+            severidad: promover("aviso", estricto),
+            archivo: rel,
+            linea,
+            columna,
+            mensaje: `Se repite un ${modo} del módulo "${clasificado.especificador}"`,
+          });
+        }
       }
     }
 

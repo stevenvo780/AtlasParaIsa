@@ -14,7 +14,7 @@ import { anotarFalloGuardado, textoDeFallo, PAUSA_GUARDADO_MAX_S, PAUSA_GUARDADO
 import { Store } from '../src/server/store.js';
 import { Rol, lotesDeRoles, type ArenaMateria } from '../src/world/materia/tipos.js';
 import { materiaReal } from './lib/materia-real.js';
-import { DEFAULT_PARAMS } from '../src/world/params.js';
+import { DEFAULT_PARAMS, parseParams } from '../src/world/params.js';
 import { escalon } from '../src/shared/interruptores.js';
 import type { StructureView } from '../src/shared/life.js';
 import { completeConstruction } from '../src/world/inventions.js';
@@ -22,7 +22,6 @@ import { loteDepositoObra, obraSinPieza, type EstadoObra } from '../src/world/ma
 import { ctxMateriaDe } from '../src/world/motor/acceso.js';
 import { crearMotor } from '../src/world/motor/coordinador.js';
 import { createWorld } from '../src/world/index.js';
-import { parseParams } from '../src/world/params.js';
 import { tileAt } from '../src/world/spatial.js';
 
 function mundoConObra() {
@@ -220,7 +219,7 @@ test('createWorkerGateway emite «pausada» con tick y motivo cuando el guardado
   finally { otra.close(); }
   const pausada = once(pasarela.events, 'pausada');
   const mudo = console.error; console.error = () => {};
-  try { pasarela.start(); const [aviso] = await pausada as [{ tick?: number; motivo?: string }]; 
+  try { pasarela.start(); const [aviso] = await pausada as [{ tick?: number; motivo?: string }];
     assert.equal(typeof aviso.tick, 'number');
     assert.match(aviso.motivo ?? '', /rechazo V31 inyectado/);
   } finally { console.error = mudo; }

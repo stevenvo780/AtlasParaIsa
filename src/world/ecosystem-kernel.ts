@@ -150,6 +150,7 @@ export class EcosystemKernel {
     if (bridge) this.dropGpuBridge(bridge);
     this.soa = null; this.climate = null;
     for (const dispositivo of gpu) dispositivosGpuApagados.add(dispositivo);
+    // lint-permitir sin-console-en-mundo: fallo de hardware GPU; el operador debe ver por qué esas tarjetas quedan apagadas y el paso sigue por CPU
     console.warn(`La GPU [${gpu.join(', ')}] falló y queda apagada hasta el próximo arranque; el cálculo sigue por CPU. Motivo: ${error instanceof Error ? error.message : String(error)}`);
   }
   private prepararGpu(store: TileStore, gpu: readonly number[], ejecutar: (bridge: ResidentGpuBridge) => GpuRunResult): GpuRunResult | undefined {

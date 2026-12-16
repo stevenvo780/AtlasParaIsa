@@ -59,6 +59,7 @@ export interface Laguna { t0: number; t1: number; nivel?: Nivel }
 /** Nacimientos y muertes van acumulados por época: entre dos puntos de una época, Δpoblación = Δnacimientos − Δmuertes (I9). */
 export type SeriePunto = { t: number } & Record<CampoSerie, number>;
 
+/** Estado publicado de la cinta. Nunca frena al motor: un fallo queda en `estado`. */
 export interface CintaMeta {
   version: 3;
   estado: 'ok' | 'error';                // la cinta nunca frena al motor: si falla, lo dice aquí
@@ -114,6 +115,7 @@ export interface ChunkReq {
   t: number; n: number; nivel?: Nivel | 'auto'; epoca?: number; x?: number; y?: number; w?: number; h?: number;
   formato?: 'json' | 'col';
 }
+/** Respuesta de `GET /api/cinta/chunk`: tramo de fotogramas del nivel servido. */
 export interface ChunkResp {
   nivel: Nivel; paso: number; epoca: number; t0: number; t1: number; hayMas: boolean;
   cambioDeNivelEn?: number;              // t donde termina el nivel servido

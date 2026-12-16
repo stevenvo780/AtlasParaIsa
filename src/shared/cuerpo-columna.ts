@@ -6,6 +6,7 @@
  */
 import type { CuerpoVisible } from './vistas-v23.js';
 
+/** Masa, sustancia principal, carga y temperatura de la columna binaria del fotograma. */
 export interface ColumnaCuerpo {
   masa: number;
   principal: number;
@@ -16,6 +17,7 @@ export interface ColumnaCuerpo {
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+/** Actualiza un cuerpo ya proyectado con la columna; sin base completa deja el cuerpo ausente. */
 export function cuerpoDeColumna(base: CuerpoVisible | undefined, col: ColumnaCuerpo): CuerpoVisible | undefined {
   // Las cintas viejas pudieron persistir cuerpos parciales con un cast; el tipo no valida bytes históricos.
   if (base && ['masa', 'masaAdulta', 'reserva', 'agua', 'digestivo', 'carga', 'T', 'principal']

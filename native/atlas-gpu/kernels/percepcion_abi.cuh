@@ -1,3 +1,6 @@
+// ABI compartida de los kernels de percepcion: Cabecera de 32 bytes
+// (tick, despacho, epoca, filas), indice de hilo y lectura de celdas
+// en paginas de 16x16 sobre tablas en estructura de arreglos.
 #pragma once
 #include <stdint.h>
 #include <math.h>

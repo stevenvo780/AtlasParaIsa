@@ -1,3 +1,7 @@
+/**
+ * Compañía y cuidado: compartir alimento (escalar, mismo dueño o intento `Dar`) y encuentros de S e I.
+ * Una pausa juntos reduce cansancio; no crea alimento ni borra hambre.
+ */
 import { type World, type Person, MAX_HABITS, RADIUS, TICKS_PER_DAY } from '../mundo/tipos.js';
 import { distance, clamp } from '../mundo/geometria.js';
 import { outcome } from '../decision/personas.js';
@@ -24,6 +28,7 @@ const PORCION_COMPARTIDA_KG = 0.025;
 const PORCION_AL_DIGESTIVO = new Float64Array([Rol.Digestivo, 0]);
 const COLUMNA_COMPANIA = 'interacciones.compania';
 
+/** Ley m5: encuentros por el frente (F4), publica compañía (F6) y aplica `Vincular`. */
 export const leyInteracciones: Ley = {
   id: 'm5', interruptor: 'intentos', sustituye: ['encuentros'],
   columnas: [[COLUMNA_COMPANIA, 'u8', 1]],
@@ -32,6 +37,7 @@ export const leyInteracciones: Ley = {
   aplicar: { Vincular: aplicarVinculo },
 };
 
+/** Ofrece una porción de alimento a quien más hambre tiene cerca, si el donante puede. */
 export function share(world: World, donor: Person): void {
   if (ley(world, 'intentos')) {
     compartirPorIntento(ctxMateriaDe(world), donor);
@@ -110,6 +116,7 @@ function compartirEnElMismoDueno(c: CtxLeyMateria, donante: Person): void {
 }
 
 
+/** Encuentro de S e I en el mundo de un solo dueño: memoria de pareja, pausa y vínculo. */
 export function encounters(world: World): void {
   if (ley(world, 'intentos')) return;
   const s = world.people.find(p => p.role === 'S');
@@ -136,7 +143,7 @@ export function encounters(world: World): void {
   if (distance(s, i) > 1.5 || s.action === 'retreat' || i.action === 'retreat' || s.socialLoad > 0.8 || i.socialLoad > 0.8) return;
   if (!(s.action === 'approach' || s.action === 'accompany' || s.action === 'rest' || s.action === 'share') || !(i.action === 'approach' || i.action === 'accompany' || i.action === 'rest' || i.action === 'share')) return;
   for (const person of [s, i]) {
-    // Shared pauses reduce exertion; they do not create food or erase hunger.
+    // Una pausa compartida reduce el esfuerzo; no crea alimento ni borra el hambre.
     person.fatigue = clamp(person.fatigue - 0.0006);
     person.energy = clamp(person.energy + 0.00025 * clamp((1 - person.hunger) / 0.5));
     person.socialLoad = clamp(person.socialLoad + 0.002);

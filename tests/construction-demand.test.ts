@@ -1,3 +1,4 @@
+/** Oportunidad de construir y reparar: techo, cisterna, granero y hogar solo se justifican por una función física que falta y se pagan con materia real. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { BlueprintView, StructureComponent } from '../src/shared/life.js';

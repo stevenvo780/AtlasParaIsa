@@ -1,8 +1,7 @@
-// Caja cerrada de materia (enmiendas 1 y 2, «ciclos cerrados»): solo piezas reales (arena de A, química de Q, pasoLote
-// y fluir de P, copiar, desprender y quemar de L); ver tests/lib/caja-cerrada.ts. En ≥ 40 recambios de biomasa, con y sin
-// fuego: el agua no se agota, el H₂ no se acumula (se estabiliza) y átomos y energía cuadran al entero en cada recambio.
-// La enmienda 2 añade lo que encontró la validación de los ciclos: geometrías que se secaban (hallazgo 1), el suelo frío
-// que hacía HCN (hallazgo 3) y el fuego a 400 recambios con plantillas que aceptan N₂ y el P₂O₅ gaseoso (hallazgo 2).
+/**
+ * Caja cerrada con piezas reales: en ≥ 40 recambios, con y sin fuego, el agua no se agota, el H₂ se estabiliza y átomos y energía cuadran al entero.
+ * Cubre las geometrías que se secaban, el suelo frío que hacía HCN y el fuego largo con plantillas que aceptan N₂ y P₂O₅ gas.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cajaCerrada, mesetaH2, type FotoCaja, type ResultadoCaja } from './lib/caja-cerrada.js';

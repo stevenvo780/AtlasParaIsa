@@ -1,3 +1,4 @@
+/** Fotograma del motor: créditos, cadencia, páginas sucias y sucesos sobreviven a los saltos; una cesión se graba una vez y el anillo lleno no adelanta el cursor. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { serialize } from 'node:v8';

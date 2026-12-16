@@ -1,3 +1,4 @@
+/** Marcadores de la cinta en el servidor: la espera de SQLite queda fuera del hilo HTTP, se validan, se retienen cinco por perfil y fijan solo el L0 vigente. */
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';

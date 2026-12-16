@@ -1,3 +1,7 @@
+/**
+ * Ley H-B (`social.hogarTrabajo`): apagada no cambia el mundo; encendida muda
+ * un hogar agotado hacia trabajo visible y se satura si el trabajo en casa abunda.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, tileAt, type World } from '../src/world/index.js';
@@ -5,7 +9,7 @@ import { digestoSin } from '../scripts/lab/rendimiento.js';
 import { DEFAULT_PARAMS, HISTORICAL_PARAMS, parseParams } from '../src/world/params.js';
 import { settlementOpportunity } from '../src/world/society.js';
 
-// V23: sin digestos dorados con valor fijo. «H-B apagada no cambia el mundo» se comprueba corriendo dos
+// Sin digestos dorados con valor fijo. «H-B apagada no cambia el mundo» se comprueba corriendo dos
 // veces lo mismo en la propia prueba (misma semilla, un hilo, sin tarjeta): el mundo por defecto y el
 // mismo mundo con la clave apagada de forma explícita deben dar el mismo digesto.
 const OLVIDADAS = ['social.hogarTrabajo', 'social.disolucion', 'tecnologia', 'poblacion.natalidadVecindad', 'poblacion.radioVecindadNatalidad', 'conducta.politicaPeso'];

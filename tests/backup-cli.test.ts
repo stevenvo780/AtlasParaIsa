@@ -1,3 +1,6 @@
+/**
+ * El CLI de respaldo copia un esquema de servicio anterior y deja intactos los bytes de la fuente.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';

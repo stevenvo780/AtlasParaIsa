@@ -1,3 +1,4 @@
+/** Bosque en el paisaje: la copa sigue los sitios leñosos reales y la madera que no es copa sigue visible junto al agua, la roca y el claro. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';

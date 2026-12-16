@@ -1,3 +1,4 @@
+/** Leyes físicas de la tecnología: masa, genealogía, enseñanza y búsqueda; el craft de `stepWorld` fabrica la receta que decidió la oportunidad (C2). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyPhysicalOperation, assertTechnology, craftTechnology, defaultTechnologyState, initialTechnologyKnowledge, materialCapacities, PHYSICAL_OPERATIONS, programSignature, projectTechnology, proposeTechnologyProgram, rawMaterial, recordTechnologyBenefit, researchTechnology, settleTechnologyEstate, shareTechnology, splitComposition, technologyOpportunity, technologyWorkCost, toolCapacities, useTool, validTechnologyProgram, type TechnologyActor, type TechnologyHost, type TechnologyProgram } from '../src/world/technology.js';

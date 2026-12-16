@@ -1,3 +1,4 @@
+/** Piezas puras de la cohesión sobre un mundo recién creado, sin motor y sin avanzar un tick: tirón, soledad, hogar, compañía y la cría que vuelve con quien la cuida. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, TICKS_PER_DAY, type Person } from '../src/world/index.js';
@@ -6,8 +7,6 @@ import {
   ALCANCE_SENAL, RADIO_QUERENCIA, SED_QUE_BUSCA, anclaExploracion, candidatosCohesion, costeCamino, cuidadoresDe, madurezDe,
   soledad, tiron, umbralMemoriaAgua,
 } from '../src/world/cohesion.js';
-
-// Pruebas de las piezas puras de la cohesión sobre un mundo recién creado, sin motor y sin avanzar un tick.
 
 const mortal = (world: ReturnType<typeof createWorld>): Person => world.people.find(p => p.role === 'neighbor')!;
 

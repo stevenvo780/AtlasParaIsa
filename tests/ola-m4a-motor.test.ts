@@ -1,5 +1,4 @@
-// Carril m4a: piezas puras del motor de dueños (reparto, fusión de partes, celdas del punto de control, tabla de varios
-// dueños) y un humo del conductor del tick con un dueño. No mide ni simula: pocos ticks, para ver que el camino corre.
+/** Carril m4a: piezas puras del motor de dueños (reparto, fusión, celdas del punto de control, tabla de varios dueños) y un humo del conductor del tick. No mide ni simula. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { escalon } from '../src/shared/interruptores.js';

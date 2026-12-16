@@ -1,3 +1,7 @@
+/**
+ * Genomas de fundadores: varianza cero reproduce la base, la heterocigosis abre
+ * diversidad dentro de rango y las mutaciones escalan con la tasa.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { founderGenome, assertGenome, inheritGenome, DEFAULT_MUTATION_RATE, GENE_COUNT, ALLELE_COUNT, localRandom } from '../src/world/genetics.js';
@@ -10,7 +14,6 @@ test('control bit a bit: varianza 0 produce exactamente el mismo genoma que la v
   const seed = 12345;
   const traits = mockTraits();
 
-  // Test with 's'
   const g1 = founderGenome(seed, 's', traits, 0);
   // Manual equivalent of what it should produce without variance
   const random1 = localRandom(seed, `genome:s`);
@@ -23,7 +26,6 @@ test('control bit a bit: varianza 0 produce exactamente el mismo genoma que la v
   assert.equal(g1.learningRate, 0.12);
   assert.equal(g1.cooperation, phenotype1[6]);
 
-  // Test with 'i'
   const g2 = founderGenome(seed, 'i', traits, 0);
   const random2 = localRandom(seed, `genome:i`);
   const phenotype2 = [traits.curiosity, traits.sociability, traits.industriousness, traits.care, traits.resilience, 0.5, 0.2 + random2() * 0.65];
@@ -90,7 +92,6 @@ test('determinismo: misma semilla, id y varianza producen mismo genoma', () => {
 
 test('rango: varianza alta mantiene todo dentro de rangos válidos', () => {
   const traits = mockTraits();
-  // Call 100 times with high variance to ensure no throw
   for (let i = 0; i < 100; i++) {
     const g = founderGenome(i, `test-${i}`, traits, 1.0);
     assert.doesNotThrow(() => assertGenome(g));
@@ -103,11 +104,9 @@ test('escalado de DEFAULT_MUTATION_RATE', () => {
   const parent2 = { id: 'p2', genome: founderGenome(2, 'p2', mockTraits(), 0.1) };
   const parents = [parent1, parent2];
 
-  // mutationRate 0 -> 0 mutations
   const childZero = inheritGenome(seedBase, 'c0', parents, DEFAULT_MUTATION_RATE * 0);
   assert.equal(childZero.mutations, 0);
 
-  // Check average mutations scale up
   let mutBase = 0;
   let mutHigh = 0;
   const iterations = 50;

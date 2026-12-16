@@ -1,3 +1,4 @@
+/** Complejidad tecnológica: perfil canónico, composición real, novedad funcional sin inflación por microvariantes y compactación solo de recibos rutinarios de agua. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

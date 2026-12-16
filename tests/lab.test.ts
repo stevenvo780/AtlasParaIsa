@@ -1,3 +1,7 @@
+/**
+ * Réplica de un día: claves de `dia-001.json` y `replica.json`, métricas idénticas
+ * salvo tiempos, y el modo `--servidor` que añade las del paso.
+ */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -39,7 +43,6 @@ test('réplica de 1 día produce dia-001.json y replica.json con las claves espe
   // nunca corre y este assert falla — a diferencia de `recetasDistintasEnUso > 0`, que
   // (medido con seed 51926, mismos params, sin Store) da el mismo valor >0 igual.
   assert.equal(dia.catalogoActivo, true, 'con Store el catálogo de producción debe estar activo (P3)');
-  // P3: con Store adjunto la catalogación de producción rige y el mundo fabrica tecnología medible.
   assert.ok((dia.recetasDistintasEnUso as number) > 0, 'con Store el mundo debe fabricar tecnología en 1 día');
   assert.ok((dia.diversidadFuncional as number) > 0, 'con Store debe haber al menos una función tecnológica distinta descubierta');
 

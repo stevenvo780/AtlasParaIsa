@@ -1,13 +1,13 @@
+/**
+ * La cinta vive en la columna central de la rejilla del HUD. Ningún control se sale de la barra ni pisa a otro
+ * (1101–1280 px pasaba de largo 78 px), y en móvil ritmo y borde vivo se despliegan con un botón nativo.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { chromium, expect } from '@playwright/test';
 import { createBrowserTestServer as createServer } from './lib/vite.js';
 
-/**
- * V30: la cinta vive en la columna central de la rejilla del HUD. Ningún control se sale de la barra ni pisa a otro
- * (1101–1280 px pasaba de largo 78 px), y en móvil ritmo y borde vivo se despliegan con un botón nativo.
- */
 test('cinta: controles dentro de la barra en cada ancho y plegado accesible en móvil', { timeout: 120_000 }, async t => {
   if (!existsSync(chromium.executablePath())) { t.skip('Chromium absent: DVR geometry not checked.'); return; }
   const server = await createServer(); await server.listen(); const browser = await chromium.launch({ headless: true });

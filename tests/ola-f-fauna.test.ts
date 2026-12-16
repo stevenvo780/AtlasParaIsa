@@ -1,3 +1,4 @@
+/** Fauna: alometría, miedo y elección (huir, cazar, pastar, beber), alarma, golpes y gestación que conservan la materia, y la ley no lee especie ni linaje. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

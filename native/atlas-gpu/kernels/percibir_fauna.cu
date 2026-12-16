@@ -1,3 +1,6 @@
+// Un hilo por animal. Con el paquete, el derivado del terreno y el frente
+// de vecinos elige reposo, huida, beber, pastar, cazar o explorar.
+// Los empates salen de philox.cuh, con semilla, tick y uid del actor.
 #include <initializer_list>
 #include "percepcion_abi.cuh"
 #include "philox.cuh"

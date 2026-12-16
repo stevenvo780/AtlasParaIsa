@@ -1,3 +1,4 @@
+/** Las piezas de personas y animales respetan el cupo, el orden y el -0, y el Store retiene sus páginas. */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

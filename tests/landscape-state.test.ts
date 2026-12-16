@@ -1,3 +1,7 @@
+/**
+ * Paisaje del cliente: el arte leñoso sigue el stock, el corte de cinta no interpola
+ * y el ráster conserva borde, niebla y andamio sin inventar suelo.
+ */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';

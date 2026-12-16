@@ -1,3 +1,4 @@
+/** Inspector: repertorio, objetos y destino salen de lo recibido; pedir los pasos no manda un gesto y el modo local no reetiqueta un fotograma autónomo. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -149,7 +150,7 @@ test('catalogue metadata and personal learning refresh independently without com
     current.technology!.knowledge = [{ actorId: 's', recipeIds: ['recipe-cold'] }];
     current.technology!.recipes = []; publish(); // el catálogo deja de traer los nombres: la ficha vuelve a decir «Procedimiento recipe-cold»
     mkdirSync('artifacts', { recursive: true }); await page.screenshot({ path: 'artifacts/catalog-ui-partial.png' });
-    if (!await page.locator('#population-drawer').isVisible()) await page.locator('#population-toggle').click(); await page.locator('#focus-s').click(); await page.locator('#inspector-tab-kit').click(); // V24: S e I viven en Vidas
+    if (!await page.locator('#population-drawer').isVisible()) await page.locator('#population-toggle').click(); await page.locator('#focus-s').click(); await page.locator('#inspector-tab-kit').click(); // S e I viven en Vidas
     if (await procedures.getAttribute('open') === null) await summary.click();
     await expect(procedures).toContainText('Procedimiento recipe-cold'); await expect(recipeLink).toHaveCount(0);
     await expect(procedures).not.toContainText('No recuerda ningún procedimiento ahora');
@@ -204,7 +205,7 @@ test('inspector destination changes with received intent; viewing, focusing and 
     await auto.focus(); await page.keyboard.press('Enter');
     await expect(page.locator('.tile-biome')).toContainText('25, 8');
     await expect(page.locator('#person-controls')).toBeHidden();
-    if (!await page.locator('#population-drawer').isVisible()) await page.locator('#population-toggle').click(); await page.locator('#focus-s').click(); // V24: S e I viven en Vidas
+    if (!await page.locator('#population-drawer').isVisible()) await page.locator('#population-toggle').click(); await page.locator('#focus-s').click(); // S e I viven en Vidas
     const directed = structuredClone(received); directed.sequence++;
     directed.people.find(person => person.id === 's')!.controlMode = 'directed';
     socket!.send(JSON.stringify({ type: 'state', world: directed }));

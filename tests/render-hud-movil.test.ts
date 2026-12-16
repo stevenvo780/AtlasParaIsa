@@ -1,3 +1,4 @@
+/** HUD en móvil, tableta y escritorio: acciones, minimapa y salud caben sin desborde, y cerrar sesión retira las escuchas al cruzar el corte de ancho. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -36,7 +37,6 @@ test('Móvil, tablet y escritorio: HUD, Vidas, minimapa y salud', { timeout: 120
       const rhythm = page.locator('#world-rhythm');
       if (width === 390) await expect(rhythm).toContainText('cada 5 s'); else await expect(rhythm).toContainText('6,1 pasos/s · más lento');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'sin desborde horizontal');
-      // V30: en móvil las acciones viven tras el menú ≡ de la barra de una fila.
       if (width === 390) { await expect(page.locator('.game-actions')).toBeHidden(); await page.locator('#hud-menu-toggle').click(); }
       const actions = await page.locator('.game-actions').boundingBox();
       assert.ok(actions && actions.x >= 0 && actions.x + actions.width <= width, `barra de acciones dentro de ${width}px: ${JSON.stringify(actions)}`);
@@ -49,11 +49,9 @@ test('Móvil, tablet y escritorio: HUD, Vidas, minimapa y salud', { timeout: 120
       if (width === 390) {
         assert.deepEqual(small, [], `objetivos menores de 44 px: ${JSON.stringify(small)}`);
         await page.locator('#hud-menu-toggle').click(); await expect(page.locator('.game-actions')).toBeHidden();
-        // V30: zoom, luces de salud, Vivos y el menú son objetivos táctiles de 44 × 44 px.
         const tactiles = await page.locator('#zoom-in, #zoom-out, #map-reset, #salud-mundo, #salud-motor, #salud-chip, .hud-kpi-primary, #hud-menu-toggle').evaluateAll(nodes => nodes
           .map(n => { const r = n.getBoundingClientRect(); return { id: n.id || n.className, w: r.width, h: r.height }; }).filter(r => r.w < 44 || r.h < 44));
         assert.deepEqual(tactiles, [], `objetivos táctiles menores de 44 px: ${JSON.stringify(tactiles)}`);
-        // Teclado: el menú se abre con Enter, Escape lo cierra y devuelve el foco a su botón.
         const menu = page.locator('#hud-menu-toggle');
         await menu.focus(); await page.keyboard.press('Enter');
         await expect(menu).toHaveAttribute('aria-expanded', 'true'); await expect(page.locator('#chronicle-button')).toBeVisible();
@@ -65,7 +63,6 @@ test('Móvil, tablet y escritorio: HUD, Vidas, minimapa y salud', { timeout: 120
       const minimap = page.locator('#world-minimap');
       const expand = page.locator('#minimap-expand');
       const population = page.locator('#population-drawer');
-      // V30: el móvil abre con el lienzo limpio; «Mapa» muestra el minimapa con un toque.
       if (width === 390) {
         const mapa = page.locator('#observe-tool');
         await expect(minimap).toBeHidden(); await expect(mapa).toHaveAttribute('aria-expanded', 'false');

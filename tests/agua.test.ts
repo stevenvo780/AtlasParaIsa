@@ -1,3 +1,7 @@
+/**
+ * Contrato de `agua.cuencas`: reproducibilidad, gateo monótono, lluvia que no rellena
+ * fuera de cuenca, y regiones secas que no cuentan el océano puro.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

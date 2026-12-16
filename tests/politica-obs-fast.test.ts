@@ -1,3 +1,4 @@
+/** Observación local de política: la clave entera es biyectiva y el vector coincide bit a bit con el bucle de teselas, también si la tesela no es entera. */
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { digestoCanonico } from '../src/world/digesto.js';

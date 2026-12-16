@@ -1,3 +1,4 @@
+/** Transporte del servidor: crédito del enlace de cinta, puerto que no devuelve cortes, ocupación copiada a JSON y guardado confirmado sin esperar la vista siguiente. */
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

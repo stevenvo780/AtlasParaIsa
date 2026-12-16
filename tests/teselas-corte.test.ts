@@ -1,3 +1,4 @@
+/** Corte de teselas: ida y vuelta WPG3 en orden, formas opacas o con pérdida salen por V8, y el receptor rechaza bytes, recuentos y tuplas inválidos. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deserialize, serialize } from 'node:v8';

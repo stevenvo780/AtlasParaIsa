@@ -1,3 +1,4 @@
+/** Transmisión de recetas: no se demuestra una variante redundante, enseñar exige insumo observable y localidad, y reproducir lo enseñado paga trabajo y stock. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cloneWorld, stepWorld, tileAt, type Person, type World } from '../src/world/index.js';

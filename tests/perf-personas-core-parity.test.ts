@@ -1,3 +1,4 @@
+/** Núcleo de personas: paridad de digesto en cuarentena, sesiones de recetas, memoria de práctica y forraje sobre terreno residente. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { StructureComponent } from '../src/shared/life.js';

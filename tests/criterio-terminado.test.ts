@@ -1,3 +1,4 @@
+/** Criterio de terminado del laboratorio: los ocho criterios, la serie C8 preregistrada y el rechazo de huecos, pendientes maquilladas y días duplicados. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

@@ -1,3 +1,4 @@
+/** Frente de organismos: cada dueño escribe t+1 sin pisar la lectura, el slot espera la cuarentena y el uid viaja con el animal. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertWorld, cloneWorld, createWorld, stepWorld } from '../src/world/index.js';

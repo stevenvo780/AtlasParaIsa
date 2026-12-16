@@ -320,7 +320,6 @@ export function cajaCerrada(op: OpcionesCaja = {}): ResultadoCaja {
       arena.moverCalor(fuego, suelo, arena.calor(fuego));
     }
     arena.barrera(); // F0: devuelve el desborde que soltaron las composiciones
-    // Recambio: lo arrancado alcanza la biomasa en pie.
     if (arrancado >= biomasa()) {
       arrancado -= biomasa();
       recambio++;

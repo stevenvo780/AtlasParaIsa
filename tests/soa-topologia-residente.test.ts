@@ -1,3 +1,4 @@
+/** Topología residente: el certificado fija orden, -0 y la forma del array; un raw o un getter lo revoca, y bajo la autoridad del worker nada puede mutar. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Tile } from '../src/shared/types.js';

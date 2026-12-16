@@ -1,3 +1,7 @@
+/**
+ * Rejilla de fauna viva: `animalesVivosEnCelda` equivale al filtro lineal en orden
+ * de slot, solo durante F3, y gana al recorrido en consultas locales.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Tile } from '../src/shared/types.js';

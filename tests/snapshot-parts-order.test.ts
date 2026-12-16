@@ -1,3 +1,4 @@
+/** Las piezas conservan el orden de las claves de la raíz y los bits numéricos del mundo codificado. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';

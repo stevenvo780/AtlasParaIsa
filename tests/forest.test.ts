@@ -1,3 +1,7 @@
+/**
+ * Bosque físico: claros y raíces agrupadas, un cero guardado no se rellena,
+ * y un claro no regenera madera.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../src/server/store.js';

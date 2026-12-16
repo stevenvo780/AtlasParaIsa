@@ -1,3 +1,7 @@
+/**
+ * Mapa de calor: capas, pintura por tesela, luminancia monótona y totales regionales
+ * que respetan la magnitud cruda de cada capa.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { capasDeCalor, colorCalor, dibujarCalor, leyendaCalor, totalesPorRegion, type VistaCalor } from '../src/client/calor.js';

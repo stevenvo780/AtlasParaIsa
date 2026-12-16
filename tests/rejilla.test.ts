@@ -1,3 +1,4 @@
+/** Rejilla espacial: vecinos y primer vecino coinciden con filter/find, y el paso con 2 000 personas no cambia un bit frente al recorrido lineal. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cloneWorld, createWorld, stepWorld, tileAt, type Person, type World } from '../src/world/index.js';

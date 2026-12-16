@@ -1,5 +1,5 @@
 /**
- * Memoria de recetas archivadas del Store (sprint noche-perf 2026-09-22, `archivedRecipeMemo`). La
+ * Memoria de recetas archivadas del Store (`archivedRecipeMemo`). La
  * resolución de recetas fuera de la ventana residente del mundo leía y verificaba SQLite en cada
  * consulta; ahora recuerda cada lectura mientras la base no cambie. Estas pruebas fijan lo que la
  * memoria NO puede cambiar: cada consulta devuelve una copia nueva (el mundo la muta después), una

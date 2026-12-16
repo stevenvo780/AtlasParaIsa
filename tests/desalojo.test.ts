@@ -1,3 +1,4 @@
+/** Desalojo en frío (T163): sin presupuesto no hay efecto; con presupuesto se respetan el halo, el orden de expulsión, la LRU y el digesto al reanimar lo guardado. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

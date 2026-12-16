@@ -13,10 +13,6 @@ import { desfaseLabel, horaVisible } from '../src/client/dvr-bar.js';
 
 const flush = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 
-/* ------------------------------------------------------------------ */
-/* Cinta sintética                                                    */
-/* ------------------------------------------------------------------ */
-
 const TESELAS = 60;
 /** Mundo determinista por tick: 3 personas se mueven y solo la comida de una tesela cambia cada 4 ticks. */
 function fullFrame(tick: number): WorldView {
@@ -129,10 +125,6 @@ function harness(config: OpcionesHarness = { coberturas: MULTINIVEL }) {
     },
   };
 }
-
-/* ------------------------------------------------------------------ */
-/* Arranque, nivel y escala                                           */
-/* ------------------------------------------------------------------ */
 
 test('la cinta avisa del presente con el fotograma de la época vigente', async () => {
   const cinta = cintaSintetica({ coberturas: MULTINIVEL, epoca: 2 });
@@ -391,10 +383,6 @@ test('setNivel fija el nivel pedido: los trozos lo llevan y la cinta solo sirve 
   h.player.stop();
 });
 
-/* ------------------------------------------------------------------ */
-/* Paso atrás exacto                                                  */
-/* ------------------------------------------------------------------ */
-
 test('paso atrás: pide el fotograma anterior exacto (n = 1, t = tick − 1) y no reconstruye hacia atrás', async () => {
   const h = harness();
   await h.player.start(); await h.player.seek(200_000);
@@ -453,10 +441,6 @@ test('el paso atrás invalida un salto en vuelo: solo cuenta la última orden', 
   assert.deepEqual(h.emitted.map(e => e.tick), [96_000]);
   h.player.stop();
 });
-
-/* ------------------------------------------------------------------ */
-/* Bifurcaciones, lagunas y huecos                                    */
-/* ------------------------------------------------------------------ */
 
 test('laguna: el reproductor la salta, lo avisa y el fotograma que la cruza es discontinuo', async () => {
   const laguna: Laguna = { t0: 117_600, t1: 132_000 };
@@ -524,10 +508,6 @@ test('pollMeta con el cabezal en lo olvidado por una bifurcación: vuelve al pun
   assert.ok(h.player.currentTick <= 50_000, `volvió a ${h.player.currentTick}`);
   h.player.stop();
 });
-
-/* ------------------------------------------------------------------ */
-/* Salto, cola y red                                                  */
-/* ------------------------------------------------------------------ */
 
 test('seek: acota a la cinta, aterriza en el último fotograma ≤ t y una respuesta vieja se descarta', async () => {
   const h = harness();
@@ -644,10 +624,6 @@ test('estado error de la cinta se expone y la serie/bifurcaciones/lagunas de la 
   assert.equal(s.epoca, 1); assert.equal(s.nivel, 0);
   h.player.stop();
 });
-
-/* ------------------------------------------------------------------ */
-/* Controles, cámara y presente                                       */
-/* ------------------------------------------------------------------ */
 
 test('pausa: el cabezal no se mueve pero el prefetch sigue; step(+1) usa la cola y pausa', async () => {
   const h = harness();
@@ -1014,10 +990,6 @@ test('normalizeViewport: enteros, tamaño acotado y rechazo de NaN', () => {
   assert.deepEqual(normalizeViewport({ x: 0, y: 0, width: 256, height: 240 }), { x: 0, y: 0, width: 256, height: 240 });
   assert.equal(normalizeViewport({ x: NaN, y: 0, width: 1, height: 1 }), null);
 });
-
-/* ------------------------------------------------------------------ */
-/* Marcadores                                                         */
-/* ------------------------------------------------------------------ */
 
 function almacenEnMemoria() {
   const datos = new Map<string, string>();

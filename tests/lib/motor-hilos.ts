@@ -1,5 +1,4 @@
-// Cuerpo de cálculo de las pruebas del núcleo del motor (M1): cada hilo de la `Piscina` recibe los mismos
-// datos y hace el papel de su prueba. El coordinador (hilo 0) verifica y deja los fallos en `errores`.
+/** Cuerpo de cálculo de las pruebas del núcleo del motor: cada hilo de la piscina recibe los mismos datos y hace el papel de su prueba. El coordinador (hilo 0) verifica y deja los fallos en `errores`. */
 import { threadId } from 'node:worker_threads';
 import { conectarBuzon, type MemoriaBuzones } from '../../src/world/motor/buzon.js';
 import { Contadores } from '../../src/world/motor/contadores.js';
@@ -13,8 +12,6 @@ export type Fase = (fase: number) => void;
 
 /** Índices de `errores`: el coordinador los lee al final de cada prueba. */
 export const ERR = { perdidos: 0, duplicados: 1, alterados: 2, desordenados: 3, lecturas: 4, vistas: 5, ajenos: 6, recibidos: 7 } as const;
-
-// ── Buzones ──────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Una cola por fase de envío: Global en F0 (cola F0), Migrante en F1 (M), Dar en F2 (A), Concedido en F6 (B). */
 export const ENVIOS = [
@@ -122,8 +119,6 @@ function buzones(hilo: number, d: DatosBuzones): Fase {
   };
 }
 
-// ── Fallos ───────────────────────────────────────────────────────────────────────────────────────────────
-
 export interface DatosFallos {
   prueba: 'fallos';
   modo: 'muere' | 'lanza' | 'cuelga' | 'coordinador';
@@ -147,8 +142,6 @@ function fallos(hilo: number, d: DatosFallos): Fase {
     while (performance.now() < hasta) Atomics.add(d.contador, 0, 1);
   };
 }
-
-// ── Memoria crecible ─────────────────────────────────────────────────────────────────────────────────────
 
 export const BLOQUE = 256;
 export const BYTES_LOTE = 120;
@@ -217,8 +210,6 @@ function crecimiento(hilo: number, d: DatosCrecimiento): Fase {
     }
   };
 }
-
-// ── Registro, contadores y libros ────────────────────────────────────────────────────────────────────────
 
 export interface DatosGlobales {
   prueba: 'globales';

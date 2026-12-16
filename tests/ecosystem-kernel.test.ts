@@ -1,3 +1,4 @@
+/** Kernel Float64 del ecosistema: coincide bit a bit con el oráculo de objetos anterior a la optimización y rehace la topología si cambian coordenadas u orden. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Feature, Species, Tile } from '../src/shared/types.js';

@@ -1,3 +1,7 @@
+/**
+ * Leyes compartidas del cuerpo: la aritmética humana, herbívora y depredadora, el estrés
+ * al cruzar umbrales y que el descanso no borra hambre ni sed.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { advanceBody, assimilateFood, exertBody, hydrateBody, restBody, type BodyState, type BodyRates } from '../src/world/body.js';

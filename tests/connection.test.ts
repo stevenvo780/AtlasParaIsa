@@ -1,3 +1,4 @@
+/** Cliente de conexión: cinta, reconexión, cámara y gestos, y el tope de `intervaloMs` que el servidor aplica a cada suscriptor. */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

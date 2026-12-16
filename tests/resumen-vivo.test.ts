@@ -1,3 +1,4 @@
+/** Resumen vivo: natalidad, fichas y a quién busca coinciden con la ley, y consultarlos no desvía la trayectoria. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

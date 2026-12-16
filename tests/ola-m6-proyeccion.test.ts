@@ -1,3 +1,4 @@
+/** Proyección: los ganchos de la ley solo corren con la ley activa y el contexto enlazado, y escriben sobre vistas que la proyección ya rellenó. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { projectWorld, createWorld } from '../src/world/index.js';

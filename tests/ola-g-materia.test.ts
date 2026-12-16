@@ -1,3 +1,4 @@
+/** Paso de materia en GPU: composición encadenada, ecos del canal, tripletas en el nivel del dueño y el mismo resultado en CUDA real. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ClaseSustancia } from '../src/shared/materia.js';

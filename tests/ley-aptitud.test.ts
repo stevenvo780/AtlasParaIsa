@@ -1,3 +1,14 @@
+/**
+ * Ley candidata DIV (2026-09-22): ventaja comparativa heredable, `conducta.aptitud`.
+ * Síntoma: el índice SC-003 se queda en 0,3–0,5 y el oficio dominante converge a cooperar/
+ * investigar; la habituación sube la riqueza de oficios pero hace generalistas a todos (la
+ * distancia media entre repertorios BAJA, test (ii) de `leyes-candidatas.test.ts`). La ley suma a
+ * cada OFICIO `aptitud · (rasgo del oficio − media de los cinco rasgos de la persona)`.
+ *
+ * Réplica como la de `scripts/lab/replica.ts`: Store temporal guardado ANTES del primer paso. Parte de
+ * `HISTORICAL_PARAMS` explícitos (reglas 10, etapa 1): la ley se midió sobre el mundo de antes, y con
+ * los defaults nuevos `CARRIL` heredaría además `poblacion.radioCortejo=128`.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -11,17 +22,6 @@ import { indiceDiversidad } from '../src/world/diversidad.js';
 import { DEFAULT_PARAMS, HISTORICAL_PARAMS, PARAM_RANGES, paramsOf, parseParams, setParams, type WorldParams } from '../src/world/params.js';
 import type { Action } from '../src/shared/types.js';
 
-/**
- * Ley candidata DIV (2026-09-22): ventaja comparativa heredable, `conducta.aptitud`.
- * Síntoma: el índice SC-003 se queda en 0,3–0,5 y el oficio dominante converge a cooperar/
- * investigar; la habituación sube la riqueza de oficios pero hace generalistas a todos (la
- * distancia media entre repertorios BAJA, test (ii) de `leyes-candidatas.test.ts`). La ley suma a
- * cada OFICIO `aptitud · (rasgo del oficio − media de los cinco rasgos de la persona)`.
- *
- * Réplica como la de `scripts/lab/replica.ts`: Store temporal guardado ANTES del primer paso. Parte de
- * `HISTORICAL_PARAMS` explícitos (reglas 10, etapa 1): la ley se midió sobre el mundo de antes, y con
- * los defaults nuevos `CARRIL` heredaría además `poblacion.radioCortejo=128`.
- */
 function replica(t: { after(callback: () => void): void }, pasos: number, params?: string, seed = 51926): World {
   const directory = mkdtempSync(join(tmpdir(), 'atlas-aptitud-'));
   const store = new Store(join(directory, 'world.sqlite'));

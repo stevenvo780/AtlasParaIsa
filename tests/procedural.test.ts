@@ -1,3 +1,4 @@
+/** Mundo procedural: la cámara lejana es pura, las órdenes gastan trabajo y recursos reales, y el aprendizaje no altera los costes. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, projectWorld, assertWorld, tileAt, type World } from '../src/world/index.js';

@@ -1,3 +1,4 @@
+/** Vista de cooperación: el desglose coincide con los episodios del mundo, una resta negativa no se dibuja y el desacuerdo nombra a quien cedió. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, projectWorld } from '../src/world/index.js';

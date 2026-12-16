@@ -1,3 +1,4 @@
+/** Ayudantes del Store en pruebas: directorio temporal, laboratorio SQLite, sello sha256 de instantáneas y volcado estable de todas las tablas. */
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

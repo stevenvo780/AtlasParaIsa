@@ -1,3 +1,4 @@
+/** Propiedades del mundo a un hilo y sin GPU: las invariantes aguantan cada paso y la ida y vuelta del guardado, y la semilla repite el digesto. */
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';

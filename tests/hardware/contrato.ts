@@ -1,3 +1,4 @@
+/** Contrato de la matriz de hardware: copia canónica, instantánea de barreras y comprobación del despacho físico de workers. */
 import assert from 'node:assert/strict';
 import { diferenciaCanonica, digestoCanonico, IncrementalRegionHasher,
   type RegionHashTopologyCertificate } from '../../src/world/digesto.js';

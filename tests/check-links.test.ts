@@ -1,3 +1,7 @@
+/**
+ * `check-links`: resuelve enlaces relativos del documento, ignora externos y código, y
+ * limita destinos válidos a archivos versionados más la lista blanca histórica.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { enListaBlanca, enlacesRelativos, rutasVersionadas } from '../scripts/check-links.js';

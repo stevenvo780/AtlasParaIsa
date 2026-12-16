@@ -1,3 +1,4 @@
+/** Percibidor de referencia en CPU: repite la lectura del contrato de percepción aunque el despacho cambie de dispositivo. */
 import {
   CEREBRO, COLUMNAS_CEREBRO, COLUMNAS_FIJAS, RASGOS_ANCHO, REF_NULA, refDe,
   type Col, type ConsultaOrganismo, type FrentePublico, type LotePercepcion, type Percepcion, type Percibidor,

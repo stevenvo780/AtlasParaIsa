@@ -213,7 +213,6 @@ export async function cajaParam(op: OpcionesCaja = {}): Promise<ResultadoCajaPar
     const cohesion = (l: LoteRef) => especies(l).reduce((s, id) => s + real.cuantos(l, id) * Q.sustancia(id).prop.dMedia, 0);
     const fraccion = (de: LoteRef, a: LoteRef, f: number) => (f > 0 ? desprender(A, Q, de, a, f * FRACTURA * cohesion(de), c.azar) : 0);
 
-    // ── Lotes ──
     let aire: LoteRef, agua: LoteRef, suelo: LoteRef;
     if (cfg.mezclado) {
       const todo: Contenido = {};
@@ -263,7 +262,6 @@ export async function cajaParam(op: OpcionesCaja = {}): Promise<ResultadoCajaPar
     for (const f of cfg.fosfatos) for (const n of cfg.nitrogenos) anadirPlantilla(idDe(n), idDe(f));
     if (!plantas.length) throw new Error('Ninguna plantilla balancea.');
 
-    // ── Bucle ──
     const respirar = (l: LoteRef, capL: number, g: number, ids?: SustanciaId[]) => {
       if (l === aire) return;
       for (const id of ids ?? [...new Set([...especies(l), ...especies(aire)])].filter(gas)) fluir(c, l, aire, id, g, capL, cfg.capAire, 0, 1);

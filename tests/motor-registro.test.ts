@@ -1,3 +1,4 @@
+/** Registro de contenido y contadores compartidos: el mismo contenido da el mismo id, los ids son densos y superar el tope o 2^53 es fatal. */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Contadores, crearLibros } from '../src/world/motor/contadores.js';

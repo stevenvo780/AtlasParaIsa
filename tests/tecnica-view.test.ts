@@ -1,3 +1,4 @@
+/** Panel Oficios: distingue ausencia de ceros grabados, no corta palabras en las etiquetas y no afirma habituación ni diversidad sin el dato. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, projectWorld, stepWorld } from '../src/world/index.js';
@@ -12,7 +13,7 @@ test('Oficios distingue datos ausentes de ceros grabados y muestra los tres bloq
   const vacia = { ...view, people: [], structures: [], technology: undefined, organization: undefined, chemistry: undefined,
     materia: undefined, sustancias: undefined, reaccionObservada: undefined, tecnicaMundo: undefined, reacciones: undefined };
 
-  // V26: el panel ya no desaparece (tres bloques siempre visibles); la ausencia se dice por bloque y con causa.
+  // El panel no desaparece (tres bloques siempre visibles); la ausencia se dice por bloque y con causa.
   for (const nivel of [null, 0, 1] as const) {
     const html = tecnicaGrabada(vacia, nivel, true);
     assert.match(html, /data-oficios-alcance="mundo"/);
@@ -44,8 +45,8 @@ test('M9: Oficios muestra la diversidad con su paso y nunca «Proceso N»', () =
   const world = createWorld(51926);
   for (let i = 0; i < 400; i++) stepWorld(world);
   const view = projectWorld(world);
-  // V34: Oficios ya no dibuja `technologyPane` (catálogo `technology.dynamics`, «Recetas enseñadas», «Productos reutilizados»):
-  // la diversidad de oficios sale ahora de `tecnicaGrabada`, sobre `stats.diversidad`.
+  // Oficios ya no dibuja `technologyPane` (catálogo `technology.dynamics`, «Recetas enseñadas», «Productos reutilizados»):
+  // la diversidad de oficios sale de `tecnicaGrabada`, sobre `stats.diversidad`.
   const html = tecnicaGrabada(view, null);
   assert.doesNotMatch(html, /Recetas enseñadas|Productos reutilizados/);
   const paso = view.stats!.statsTick!.toLocaleString('es-CO');

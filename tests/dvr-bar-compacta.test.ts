@@ -1,3 +1,9 @@
+/**
+ * Fallos que la fila compacta tenía que dejar de hacer:
+ * el cabezal vuelve al tick viejo mientras se arrastra, `input` y `change` piden el salto dos veces,
+ * la vista previa usa el punto de la serie en vez del tick elegido, reescribir min/max suelta la pausa,
+ * y Archivo no pasa a «Último fotograma» si el HTML ya estaba pintado.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { SeriePunto } from '../src/shared/cinta.js';
@@ -5,13 +11,6 @@ import {
   dvrHoverLabel, dvrPercent, mountDvrBar, renderDvrBar, tickDesdePuntero,
   type DvrBarController, type DvrBarHandlers, type DvrBarState,
 } from '../src/client/dvr-bar.js';
-
-/**
- * Fallos que la fila compacta tenía que dejar de hacer:
- * el cabezal vuelve al tick viejo mientras se arrastra, `input` y `change` piden el salto dos veces,
- * la vista previa usa el punto de la serie en vez del tick elegido, reescribir min/max suelta la pausa,
- * y Archivo no pasa a «Último fotograma» si el HTML ya estaba pintado.
- */
 
 const serie = (): SeriePunto[] => [0, 4800, 9600, 14400].map((t, i) => ({
   t, poblacion: 10 + i * 5, nacimientos: i, muertes: 0, fauna: 3 + i, estructuras: i, sustancias: i * 2, hz: 100,

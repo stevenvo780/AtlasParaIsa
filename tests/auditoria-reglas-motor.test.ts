@@ -1,3 +1,7 @@
+/**
+ * Guarda T171: las leyes no leen hardware, reloj ni azar; el reparto por regiones es
+ * estático y sin robo; el mundo de un hilo no cambia al declarar el SoA de terreno.
+ */
 // T171 — Invariantes permanentes de la revisión adversarial en tres lentes.
 //
 // Lente 1 (hardware en la regla): ninguna ley de `src/world` puede leer el número de
@@ -6,7 +10,7 @@
 // diagnóstico o reparto de trabajo: nunca deciden qué sale del mundo.
 // Lente 2 (reparto): el reparto por regiones es estático, completo y sin robo. Desde V23
 // no hay paridad entre hilos que defender, así que las colas siguen el orden de entrada.
-// Lente 3 (cambio de mundo no declarado): los defaults siguen siendo las reglas 11 con
+// Lente 3 (cambio de mundo no declarado): los defaults siguen siendo las reglas vigentes, con
 // la Fase B en valores históricos, y el mundo por defecto de un hilo con semilla es bit a
 // bit el mismo con o sin el SoA de terreno. Desde V23 el mundo con varios hilos o con GPU
 // es irrepetible (AJUSTES-ORQUESTADOR §1): no se prueba su paridad, ni se exige FP64 sin FMA

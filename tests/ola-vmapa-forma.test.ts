@@ -1,3 +1,4 @@
+/** Forma en el mapa: figura del lote según masa, densidad y filo; fuego y cadáver; la talla de persona y fauna sale del cuerpo, no de la especie. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { codigoForma } from '../src/shared/materia.js';

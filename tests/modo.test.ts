@@ -1,3 +1,4 @@
+/** Modo del cliente: la heurística cede ante `?modo=` y ante la elección guardada, y `rendererProfile` depende solo del modo. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decidirModo, setModo, rendererProfile, type Modo } from '../src/client/modo.js';

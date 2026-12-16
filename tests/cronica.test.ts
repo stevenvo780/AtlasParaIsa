@@ -1,3 +1,4 @@
+/** Crónica del navegador: el búfer acota y conserva hitos, cada episodio real tiene etiqueta propia y «cedió» nombra a quien de verdad se retira. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, type World } from '../src/world/index.js';

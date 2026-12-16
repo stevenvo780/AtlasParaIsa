@@ -1,3 +1,4 @@
+/** `observarPublico` lee la instantánea sin alterar SQLite y coteja el último día completo contra el gemelo. */
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

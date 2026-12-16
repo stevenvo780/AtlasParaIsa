@@ -1,16 +1,3 @@
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { Store } from '../src/server/store.js';
-import { assertWorld, cloneWorld, createWorld, stepWorld, type Person, type World } from '../src/world/index.js';
-import { updateCommunities } from '../src/world/society.js';
-import { recordChronicleEvent } from '../src/world/chronicle-journal.js';
-import { digestoCanonico } from '../src/world/digesto.js';
-import { DEFAULT_PARAMS, HISTORICAL_PARAMS, PARAM_RANGES, paramsOf, parseParams, setParams, type WorldParams } from '../src/world/params.js';
-import type { ChronicleEvent } from '../src/shared/types.js';
-
 /**
  * COM-D′ (crítica adversarial de COM-D, `datos-lab/critica-com-d-20260928.md`; el diseño original,
  * `datos-lab/DISENO-COM-D-20260928.md`, NO se implementa tal cual). `social.disolucion` ∈ {0,1},
@@ -28,6 +15,18 @@ import type { ChronicleEvent } from '../src/shared/types.js';
  * · R4. Orden fisión → mayoría → disolución → reagrupar → fundación; una comunidad no se disuelve
  *   en la revisión en que nace (`formedAt === tick`).
  */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Store } from '../src/server/store.js';
+import { assertWorld, cloneWorld, createWorld, stepWorld, type Person, type World } from '../src/world/index.js';
+import { updateCommunities } from '../src/world/society.js';
+import { recordChronicleEvent } from '../src/world/chronicle-journal.js';
+import { digestoCanonico } from '../src/world/digesto.js';
+import { DEFAULT_PARAMS, HISTORICAL_PARAMS, PARAM_RANGES, paramsOf, parseParams, setParams, type WorldParams } from '../src/world/params.js';
+import type { ChronicleEvent } from '../src/shared/types.js';
 
 const COM_D = 'social.radioConvivencia=12,social.disolucion=1';
 
@@ -54,7 +53,6 @@ function comunidad(w: World, miembros: readonly Person[], id: string, formedAt =
 }
 const con = (w: World, clave: string) => setParams(w, parseParams(clave));
 
-// ── (0) Puerta de identidad ────────────────────────────────────────────────────────────────────
 /**
  * Digesto del mundo medido con la FORMA de params de ANTES de esta ley (sin `social.disolucion`):
  * `digestoCanonico` hashea también los params, así que declarar la clave mueve el hash completo
@@ -138,8 +136,6 @@ test('(0b) parseParams acota social.disolucion a {0, 1}', () => {
   assert.throws(() => parseParams('social.disolucion=si'), /num[ée]ric/i);
 });
 
-// ── R0 + R2: disolución ─────────────────────────────────────────────────────────────────────────
-
 test('(i) R0+R2: una comunidad con ≤ 1 mortal se disuelve aunque tenga a S y a I; ninguno la sostiene solo', () => {
   const w = escena();
   const s = w.people.find(p => p.role === 'S')!, i = w.people.find(p => p.role === 'I')!, m = w.people.slice(2, 3)[0]!;
@@ -190,12 +186,10 @@ test('(iv) R3: al disolverse, sus miembros se unen a la mayoría de vecinos de c
   assert.ok(w.events.some(e => e.text.includes('dejó A, disuelta, y se unió a B')));
 });
 
-// ── R1: la fisión cuenta MORTALES, no a todos ──────────────────────────────────────────────────
-
 test('(v) R1: sin 3 mortales reales no hay fisión aunque S complete el grupo (hoy, sin R1, sí fisionaría)', () => {
   const w = escena(), s = w.people.find(p => p.role === 'S')!;
-  const gente = w.people.slice(2, 9) as Person[]; // 7 mortales
-  const cerca = gente.slice(0, 5), lejosMortales = gente.slice(5); // 2 mortales lejos
+  const gente = w.people.slice(2, 9) as Person[];
+  const cerca = gente.slice(0, 5), lejosMortales = gente.slice(5);
   const todos = [...gente, s];
   en(cerca, 8, 14); en([...lejosMortales, s], 34, 14); confian(todos); comunidad(w, todos, 'origen');
   w.places.push({ id: 'lugar-lejano', x: 34, y: 14, name: 'Lugar lejano', description: 'Sintético', gatherings: 0 });
@@ -211,7 +205,7 @@ test('(v) R1: sin 3 mortales reales no hay fisión aunque S complete el grupo (h
 
 test('(vi) R1: la fisión SÍ ocurre con 3 mortales reales; S puede sumarse sin ser necesario ni contar', () => {
   const w = escena(), s = w.people.find(p => p.role === 'S')!;
-  const gente = w.people.slice(2, 10) as Person[], cerca = gente.slice(0, 5), lejosMortales = gente.slice(5); // 3 mortales lejos
+  const gente = w.people.slice(2, 10) as Person[], cerca = gente.slice(0, 5), lejosMortales = gente.slice(5);
   const todos = [...gente, s];
   en(cerca, 8, 14); en([...lejosMortales, s], 34, 14); confian(todos); comunidad(w, todos, 'origen');
   w.places.push({ id: 'lugar-lejano', x: 34, y: 14, name: 'Lugar lejano', description: 'Sintético', gatherings: 0 });
@@ -239,15 +233,13 @@ test('(vii-a) R1: la fisión SÍ ocurre si el origen retiene exactamente 3 morta
 
 test('(vii-b) R1: la fisión NO ocurre si el origen quedaría con menos de 3 mortales', () => {
   const w = escena();
-  const cinco = w.people.slice(2, 7) as Person[], cerca2 = cinco.slice(0, 2), lejos3 = cinco.slice(2); // origen: 2 cerca + 3 lejos
+  const cinco = w.people.slice(2, 7) as Person[], cerca2 = cinco.slice(0, 2), lejos3 = cinco.slice(2);
   en(cerca2, 8, 14); en(lejos3, 34, 14); confian(cinco); comunidad(w, cinco, 'origen');
   w.places.push({ id: 'lugar-lejano', x: 34, y: 14, name: 'Lugar lejano', description: 'Sintético', gatherings: 0 });
   con(w, COM_D);
   updateCommunities(w, emit(w));
   assert.equal(w.communities.length, 1, 'fisionar dejaría sólo 2 mortales en el origen (< 3): R1 lo bloquea');
 });
-
-// ── Determinismo y validez tras una simulación real ────────────────────────────────────────────
 
 function replicaCorta(seed: number, params: string, pasos: number): World {
   const directory = mkdtempSync(join(tmpdir(), 'atlas-com-d-corta-'));
@@ -266,8 +258,6 @@ test('(viii) determinismo: la misma semilla con COM-D′ produce el mismo mundo 
   assert.equal(digestoCanonico(a), digestoCanonico(b), 'misma semilla y params: mismo mundo');
   assertWorld(a);
 });
-
-// ── T100: la admisión no rompe con más de 8 comunidades ────────────────────────────────────────
 
 test('(ix) T100: limites.comunidades admite > 8 comunidades cuando se declara igual o mayor que social.maxComunidades', () => {
   // Mundo recién creado (válido de por sí, sin las mutaciones sintéticas de `escena()`, que sólo

@@ -1,3 +1,4 @@
+/** Ley demográfica: daño por hambre, sed y exposición, senescencia finita, protección explícita y el cable de `cuerpo.longevidad*` hasta el mundo vivo. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -271,7 +272,6 @@ test('affinity with replacement spreads paternity among 32 inhabitants (Gini < 0
   context.diagnostic(JSON.stringify({ experiment: 'paternity-gini', inhabitants: 32, checks: 200, births, gini: coefficient, parents: values.filter(n => n > 0).length, max: Math.max(...values), min: Math.min(...values) }));
 });
 
-// ── R3: control reproducible y cable de `cuerpo.longevidad*` hasta el mundo vivo ──────────────────
 /** Huella del mundo completo en lo que la ley de longevidad puede tocar: cuerpos vivos (edad, salud,
  * vitalidad, genoma) y el archivo de identidades con la edad máxima y el inicio de senescencia que
  * cada difunto declaró. No entra nada de tiempo real: el digest es puro en (semilla, params). */

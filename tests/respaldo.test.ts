@@ -1,3 +1,4 @@
+/** respaldo.sh copia el mundo sin escribir el origen, abre en Store, retiene copias y rechaza parámetros fuera de rango. */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, utimesSync, readdirSync, readFileSync, existsSync, statSync } from 'node:fs';
@@ -106,7 +107,6 @@ test('respaldo.sh aplica la retención: conserva solo las últimas RETENCION cop
 
   const restantes = readdirSync(dest).filter(name => name.endsWith('.sqlite.gz'));
   assert.equal(restantes.length, 5, `esperaba 5 copias tras la retención, quedaron: ${restantes.join(', ')}`);
-  // La copia recién creada y las 4 más nuevas de las antiguas deben sobrevivir.
   assert.ok(restantes.some(name => /^world-\d{8}-\d{4}\.sqlite\.gz$/.test(name)));
   for (let i = 0; i < 4; i++) assert.ok(restantes.includes(`world-dummy-${String(i).padStart(2, '0')}.sqlite.gz`));
   for (let i = 4; i < antiguas; i++) assert.ok(!restantes.includes(`world-dummy-${String(i).padStart(2, '0')}.sqlite.gz`));

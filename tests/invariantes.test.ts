@@ -1,3 +1,7 @@
+/**
+ * Registro de invariantes del mundo: un mundo nuevo las cumple, cada una detecta
+ * su corrupción, y el muestreador respeta cadencia, muestra y bitácora.
+ */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';

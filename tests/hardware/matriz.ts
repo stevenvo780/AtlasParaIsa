@@ -1,3 +1,4 @@
+/** Matriz de hardware: una trayectoria serial de referencia y candidatos CPU o GPU que deben repetir cada barrera y el digesto. */
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { assertWorld, stepWorld, type World, type WorldContext } from '../../src/world/index.js';

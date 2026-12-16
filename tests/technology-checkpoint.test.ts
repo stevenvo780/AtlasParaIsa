@@ -1,3 +1,4 @@
+/** Checkpoint tecnológico: la época abre con el stock físico real y el padrón rota solo si cambia el conjunto de identidades, igual que el oráculo legado. */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

@@ -1,3 +1,4 @@
+/** Catálogo sobre el archivo: la novedad y el resumen certificado se invalidan ante escrituras, esquema o digestos, sin reescribir un prefijo histórico válido. */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';

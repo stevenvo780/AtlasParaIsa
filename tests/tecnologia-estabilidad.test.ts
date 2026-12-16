@@ -1,3 +1,4 @@
+/** Estabilidad de `tecnologia.*`: digesto reproducible en histórico, masa exacta, cuantización, redescubrimiento pagado y carga de instantáneas antiguas. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../src/server/store.js';
@@ -64,8 +65,7 @@ function runProgram(host: TechnologyHost, actor: TechnologyActor, program: Techn
   return result;
 }
 
-// ── (1) Q5: reproducibilidad de digestoCanonico con defaults históricos ──────────────────────────
-// V23: sin digestos dorados con valor fijo. Misma semilla, un hilo, sin tarjeta, con Store temporal
+// Sin digestos dorados con valor fijo. Misma semilla, un hilo, sin tarjeta, con Store temporal
 // guardado antes del tick 1 y 1.200 ticks: dos corridas de lo mismo dan el mismo digesto físico (se quitan
 // de la forma hasheada las claves que con su valor histórico no actúan).
 test('Q5: reproducibilidad de digestoCanonico en 2 semillas (7, 42) × 1200 pasos con valores históricos', { timeout: 600_000 }, t => {
@@ -85,7 +85,6 @@ test('Q5: reproducibilidad de digestoCanonico en 2 semillas (7, 42) × 1200 paso
   }
 });
 
-// ── (2) Conservación exacta de masa ───────────────────────────────────────────────────────────
 test('conservación exacta de masa (massError === 0) en intentos aceptados, rechazados por mejoraLocal y fallidos físicamente', t => {
   const { host, a } = scene(51926, CANDIDATO);
 
@@ -128,7 +127,6 @@ test('conservación exacta de masa (massError === 0) en intentos aceptados, rech
   assertWorld(world);
 });
 
-// ── (3) B1: cuantización dosisCuanto=250 ──────────────────────────────────────────────────────
 test('B1: dosisCuanto=250 cuantiza masas desgastadas 347 vs 348 a la misma propuesta y programSignature', () => {
   const setup = (dosisCuanto: number, wornMass: number, kind: 'residue' | 'product') => {
     const { host, a } = scene(9001, `tecnologia.dosisCuanto=${dosisCuanto}`);
@@ -178,7 +176,6 @@ test('B1: dosisCuanto=250 cuantiza masas desgastadas 347 vs 348 a la misma propu
   assert.notEqual(programSignature(ph347.program), programSignature(ph348.program));
 });
 
-// ── (4) B2: redescubrimiento pagado conservado ────────────────────────────────────────────────
 test('B2: redescubrimiento pagado con mejoraLocal=0.05 conserva id, inventorId, tick, parents y generation (incluido desde archivo SQLite)', t => {
   const { store } = lab(t);
   const world = createWorld(51926, parseParams('tecnologia.mejoraLocal=0.05'));
@@ -190,7 +187,6 @@ test('B2: redescubrimiento pagado con mejoraLocal=0.05 conserva id, inventorId, 
     person.energy = 1; person.fatigue = 0; person.hunger = 0.1; person.thirst = 0.1;
   }
 
-  // Gen 1 inventada por `inventor`
   assert.equal(runProgram(world, inventor, edge), true);
   const gen1 = resolveTechnologyRecipe(world, 'recipe-1')!;
   assert.equal(gen1.inventorId, inventor.id);
@@ -242,7 +238,6 @@ test('B2: redescubrimiento pagado con mejoraLocal=0.05 conserva id, inventorId, 
   assertWorld(world);
 });
 
-// ── (5) B2 puerta local, Pareto por trabajo y refuerzo negativo en stepWorld ──────────────────
 test('B2: mutación no-op/dominada no registra receta, devuelve masa a residuo y aplica refuerzo negativo; dominancia Pareto por trabajo sí se acepta', () => {
   // (a) Rechazo local + dominancia Pareto por trabajo en escena unitaria
   const { host, a } = scene(777, 'tecnologia.mejoraLocal=0.05');
@@ -315,7 +310,6 @@ test('B2: mutación no-op/dominada no registra receta, devuelve masa a residuo y
   assert.ok(gated.valueAfter < 0, 'con mejoraLocal > 0, el ensayo estéril recibe refuerzo negativo (-0.12)');
 });
 
-// ── (5b) B3 y B4: enfriamiento, craft prioritario, atenuación y evitarNoOp ────────────────────
 test('B3 y B4: enfriamiento=300, no saltar craft por attempts%3, atenuación de research con inventario lleno y filtro evitarNoOp', () => {
   // B3: enfriamiento y craft en attempts % 3 === 0
   const { host: hHist, a: aHist } = scene(101);
@@ -374,7 +368,6 @@ test('B3 y B4: enfriamiento=300, no saltar craft por attempts%3, atenuación de 
   assert.ok(noOpsOn < noOpsOff * 0.1, `con evitarNoOp=true deben caer drásticamente (${noOpsOn} vs ${noOpsOff})`);
 });
 
-// ── (6) Espacio abierto: generaciones > 3 y nuevas clases funcionales sin tope fijo ───────────
 test('espacio abierto: mejoras sucesivas reales crean generaciones > 3 y múltiples clases funcionales con el paquete candidato', t => {
   const { store } = lab(t);
   const world = createWorld(51926, parseParams(CANDIDATO));
@@ -439,7 +432,6 @@ test('espacio abierto: mejoras sucesivas reales crean generaciones > 3 y múltip
   assertWorld(world);
 });
 
-// ── (7) Persistencia de parámetros y compatibilidad con instantáneas antiguas ─────────────────
 test('persistencia: parseParams valida tecnologia.*, Store.save/load los conserva y snapshots sin la clave cargan históricos', t => {
   assert.deepEqual(PARAM_RANGES['tecnologia.dosisCuanto'], [0, 1000]);
   assert.deepEqual(PARAM_RANGES['tecnologia.mejoraLocal'], [0, 1]);

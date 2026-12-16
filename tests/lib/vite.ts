@@ -1,8 +1,6 @@
+/** Servidor de fixtures de navegador: carga los módulos fuente sin editarlos ni ejercer el HMR, y sin vigilar el repositorio, porque los eventos de SQLite/WAL del laboratorio pueden agotar los temporizadores antes de que arranque el navegador. */
 import { createServer } from 'vite';
 
-/** Browser fixtures load source modules but never edit them or exercise HMR.
- * Watching the repository also watches active laboratory SQLite/WAL files;
- * their events can starve test timers before a browser even starts. */
 export function createBrowserTestServer() {
   return createServer({
     configFile: false,

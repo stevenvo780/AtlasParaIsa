@@ -1,3 +1,4 @@
+/** Archivo de tecnología: el diario se confirma en orden, la migración cubre solo la historia que sobrevive y la corrupción no se repara sola. */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';

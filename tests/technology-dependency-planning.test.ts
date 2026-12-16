@@ -1,3 +1,4 @@
+/** Plan de dependencias: la cadena reserva combustible y material reales, no gasta dos veces el mismo residuo y prevé el desgaste del catalizador entre operaciones. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindTechnologyCatalogue, enableTechnologyCatalogue } from '../src/world/technology-catalogue.js';

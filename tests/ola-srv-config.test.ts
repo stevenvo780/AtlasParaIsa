@@ -1,3 +1,4 @@
+/** motorConfig al arrancar: hilos, GPU y grupos, y los interruptores de corte, fotograma y guardado binario que solo se encienden con un despacho válido. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { motorConfig } from '../src/server/hardware-limits.js';

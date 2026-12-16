@@ -1,3 +1,4 @@
+/** Fallo de archivo o de proyección: un paso confirmado sigue, y un paso a medias no se sirve ni se guarda; sin visores queda la vista de reserva. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';

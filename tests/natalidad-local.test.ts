@@ -1,3 +1,4 @@
+/** Natalidad local: el cupo es por aldea y ventana, la tierra agotada frena solo a esa aldea y el agua en cero no singulariza la media. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, tileAt, type Person, type World } from '../src/world/index.js';

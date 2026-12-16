@@ -1,3 +1,7 @@
+/**
+ * Barrido (`scripts/lab/barrido.ts`): producto de parámetros, plazo que mata el
+ * grupo y resumen por `--entrada`. Los stubs van por entorno y el seam falla de verdad.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { spawn, spawnSync } from 'node:child_process';
@@ -6,12 +10,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// T017 (scripts/lab/barrido.ts) depende de scripts/lab/replica.ts (T016) y scripts/lab/resumen.ts
-// (T018): workstreams paralelos ajenos a esta tarea (regla 1 de tasks.md: "toca SOLO los ficheros
-// listados en tu tarea"). Ronda de arreglo (revisión T017, hallazgo 3): las pruebas ya NO tocan
-// (ni se saltan por la existencia de) los ficheros reales de T016/T018 — inyectan stubs propios
-// vía CARTA_REPLICA_SCRIPT/CARTA_RESUMEN_SCRIPT (env, soportadas por barrido.ts para esto mismo),
-// así que corren SIEMPRE, integrado o no, y pueden fallar de verdad si el seam se rompe.
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BARRIDO = join(ROOT, 'scripts/lab/barrido.ts');
 
@@ -378,7 +376,6 @@ test('barrido: una réplica que supera --timeout mata TODO el árbol de procesos
     const log = readFileSync(join(salida, 'progreso.log'), 'utf8');
     assert.match(log, /estado=abortada/);
 
-    // Hallazgo 5 (revisión T017): réplica abortada deja un replica.json legible por T018.
     const marcadorPath = join(salida, 'base', 'seed-900', 'replica.json');
     assert.ok(existsSync(marcadorPath), 'la réplica abortada debe dejar un replica.json marcador');
     const marcador = JSON.parse(readFileSync(marcadorPath, 'utf8')) as Record<string, unknown>;

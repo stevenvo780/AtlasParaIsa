@@ -1,3 +1,4 @@
+/** Organización material: un ciclo RAF equilibrado no certifica autopoiesis, y el adaptador de tecnología mide la manufactura real sin inventar inventarios. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeOrganization } from '../src/world/organization.js';

@@ -1,3 +1,4 @@
+/** Comunidades por tríadas recíprocas de mortales: se parten, se funden y se disuelven conservando identidad, y cada lado decae como e^(−t/τ). */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { actualizarLado, armarComunidades, codificarRegistros, componentes, decodificarRegistros, ladoDeRecienNacido, RETENCION_TICK,

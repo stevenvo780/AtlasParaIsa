@@ -1,12 +1,12 @@
-import assert from 'node:assert/strict';
-import type { TestContext } from 'node:test';
-import type { Tile } from '../../src/shared/types.js';
-
 /**
  * Comparación estadística entre la ecología de la CPU y la de la GPU. Desde V23 la GPU compila con FMA y no repite a la
  * CPU bit a bit (AJUSTES-ORQUESTADOR §1): casi todas las celdas coinciden hasta el redondeo acumulado, y las pocas que se
  * apartan (un umbral cruzado por un ULP, o la conducta que diverge después) son una fracción mínima.
  */
+import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
+import type { Tile } from '../../src/shared/types.js';
+
 export const TOLERANCIA_ECOLOGIA = 1e-9;
 export const FRACCION_MAXIMA = 0.01;
 

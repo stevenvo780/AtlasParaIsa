@@ -1,3 +1,7 @@
+/**
+ * Puente GPU de la ecología: paridad estadística con la CPU, subida dispersa
+ * acotada, caída limpia del subproceso y reparto Dual-GPU en la costura.
+ */
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorld, stepWorld, phaseAt } from '../src/world/index.js';

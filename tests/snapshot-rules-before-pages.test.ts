@@ -1,3 +1,4 @@
+/** Una versión de reglas desconocida se rechaza antes de echar en falta las páginas, y el archivo no se reescribe. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

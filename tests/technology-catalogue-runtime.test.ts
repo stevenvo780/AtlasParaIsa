@@ -1,3 +1,4 @@
+/** Catálogo en ejecución: la memoria de trabajo resuelve programas fríos sin enseñarlos, y el redescubrimiento pagado conserva identidad, autor, linaje y fecha. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bindTechnologyCatalogue, enableTechnologyCatalogue, resolveTechnologyRecipe } from '../src/world/technology-catalogue.js';

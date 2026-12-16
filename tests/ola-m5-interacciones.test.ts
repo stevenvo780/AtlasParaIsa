@@ -1,3 +1,4 @@
+/** Ley de interacciones: S e I leen la misma compañía publicada y Vincular aplica en el receptor vínculo, cultura o disputa por el buzón de su dueño. */
 import { escalon } from '../src/shared/interruptores.js';
 import { createWorld } from '../src/world/index.js';
 import { efectoADato, type EfectoSocial } from '../src/world/society.js';

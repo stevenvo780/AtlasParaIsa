@@ -1,3 +1,4 @@
+/** Piezas de instantánea: páginas, recolección, tope de metadata y recuperación sin perder el mundo confirmado. */
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';

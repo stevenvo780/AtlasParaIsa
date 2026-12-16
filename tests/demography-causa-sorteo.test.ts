@@ -1,3 +1,4 @@
+/** Causa de la muerte demográfica: la tirada de senescencia no cambia quién muere, y con privación sostenida la causa rotulada es hambre, sed o exposición. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { DemographicActor, DemographicDeathCause, DemographicEnvironment } from '../src/shared/demography.js';

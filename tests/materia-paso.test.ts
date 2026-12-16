@@ -377,7 +377,6 @@ test('extremo: barrera enorme, frío, sin calor, endotérmica recortada, lote va
     const dosH2 = m.lote({ H2: 2, O2: 1 }, 295);
     assert.equal(pasoLote(m.ctx(12), dosH2, 1, [0, 0, 0, 200]), 1);
     assert.equal(m.arena.cuantos(dosH2, m.S.H2O), 2);
-    // Lote vacío.
     assert.equal(pasoLote(m.ctx(13), m.lote({}, 300), 1, SIN), 0);
     // Química encolada (servicio diferido con las mismas sustancias): nada este paso; tras la barrera, sí.
     registrarSustanciasBase(diferida);

@@ -1,3 +1,4 @@
+/** Terreno SoA en paralelo: el fondo no se publica hasta el commit, abortar devuelve la autoridad intacta y un valor inválido no enlaza ningún Tile. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Tile } from '../src/shared/types.js';

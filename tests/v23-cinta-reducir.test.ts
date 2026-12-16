@@ -1,3 +1,6 @@
+/**
+ * V23 I3: L0 conserva la vista, L1 los individuos y L2–L4 las densidades; el delta decodificado coincide con esa reducción.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { clientDelta, codificarBloque, decodificarBloque } from '../src/server/cinta/formato.js';

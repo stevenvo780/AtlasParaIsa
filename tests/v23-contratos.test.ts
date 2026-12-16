@@ -1,3 +1,6 @@
+/**
+ * V23: los contratos de motor, materia, naturaleza, cinta y fotograma no se solapan y conservan la física y el frente publicados.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

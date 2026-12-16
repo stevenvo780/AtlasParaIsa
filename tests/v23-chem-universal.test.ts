@@ -1,3 +1,6 @@
+/**
+ * V23: propiedades de material por vector y fase, conservación elemental, poda del catálogo y bonos de forja, fertilidad y carga.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -340,7 +343,6 @@ test('pruning leaves a carried lot and a forged tool intact, and the same mix ke
   assert.equal(repeat.isNew, false);
 });
 
-// se borra en la ola 3 (carril T1)
 test.skip('a formula cited by a carried lot or a forged tool is never evicted by the trigger prune', () => {
   const head = PROJECTED_FORMULAS;
   const state = groundCatalog();

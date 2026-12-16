@@ -1,3 +1,6 @@
+/**
+ * V23: KS, χ², t, signos y el emparejado de réplicas dan los valores tabulados y cuántas semillas harían falta.
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chi2, emparejar, gammaQ, ks, permutacion, qKolmogorov, signos, tCuantil } from './v23-decision-equivalencia.js';

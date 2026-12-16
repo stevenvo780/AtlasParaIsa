@@ -1,3 +1,6 @@
+/**
+ * V23: la poda intermedia confirma la laguna al borrar y, en disco real, cabe lo escrito (10 GB) bajo un tope de 2 GB.
+ */
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readSync, rmSync, statSync } from 'node:fs';

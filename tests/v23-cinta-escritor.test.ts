@@ -1,3 +1,6 @@
+/**
+ * V23: el escritor sella bloques por nivel, mantiene ticks y cadencia, y reconstruye el orden de teselas al cruzar sectores.
+ */
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,11 +1,11 @@
-import type { Action } from '../shared/types.js';
-import type { Person, World } from './index.js';
-
 /**
  * Índice de diversidad de conducta. `vectorConducta` usa solo datos ya registrados
  * (`activity`, `skills`, `technology`, `experiences`): no añade campos ni altera el snapshot.
  * Determinista: el mismo estado de mundo produce siempre el mismo vector.
  */
+
+import type { Action } from '../shared/types.js';
+import type { Person, World } from './index.js';
 
 /** Mismo orden que el tipo `Action` en `shared/types.ts`; fija la dimensión del vector. */
 const ACTIONS: readonly Action[] = ['explore', 'eat', 'forage', 'drink', 'hunt', 'rest', 'approach', 'accompany', 'retreat', 'share', 'gather', 'farm', 'build', 'cooperate', 'invent', 'repair', 'research', 'craft'];

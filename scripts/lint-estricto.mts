@@ -23,6 +23,27 @@ const CODIGOS_TS = new Set(["TS6133", "TS6192", "TS6196", "TS7030", "TS4114", "T
 const CONSOLE_ERROR = new Set(["log", "debug", "info"]);
 const CONSOLE_AVISO = new Set(["warn", "error"]);
 
+/**
+ * Directiva `// lint-permitir sin-console-en-mundo: <motivo>` (también vale dentro de un
+ * comentario de bloque). Un `console.*` en `src/world/` no genera el hallazgo
+ * `sin-console-en-mundo` si esa directiva está en la misma línea o en la línea
+ * inmediatamente anterior y `<motivo>` tiene al menos un carácter que no sea espacio
+ * después de `:`. Si falta `:` o el motivo está vacío, el hallazgo se reporta igual.
+ * Sirve para diagnósticos de hardware o de respaldo que deben permanecer en el mundo.
+ */
+function lineaPermiteConsoleMundo(ln: string): boolean {
+  const re = /(?:\/\/|\/\*)[^\n]*lint-permitir\s+sin-console-en-mundo:[ \t]*([^\s*][^\n]*?)(?:\*\/|$)/;
+  const m = re.exec(ln);
+  return m !== null && m[1].trim().length > 0;
+}
+
+function permiteConsoleEnMundo(lineas: readonly string[], linea: number): boolean {
+  const propia = lineas[linea - 1] ?? "";
+  if (lineaPermiteConsoleMundo(propia)) return true;
+  if (linea < 2) return false;
+  return lineaPermiteConsoleMundo(lineas[linea - 2] ?? "");
+}
+
 const scriptDir = path.dirname(new URL(import.meta.url).pathname);
 const raizRepo = path.resolve(scriptDir, "..");
 
@@ -235,15 +256,17 @@ function analizarTexto(archivoAbs: string, texto: string, estricto: boolean, hal
         (CONSOLE_ERROR.has(text) || CONSOLE_AVISO.has(text))
       ) {
         const { linea, columna } = posALineaCol(texto, prev2.pos);
-        const sev: Severidad = CONSOLE_ERROR.has(text) ? "error" : promover("aviso", estricto);
-        hallazgos.push({
-          regla: "sin-console-en-mundo",
-          severidad: sev,
-          archivo: rel,
-          linea,
-          columna,
-          mensaje: `console.${text} no está permitido en src/world`,
-        });
+        if (!permiteConsoleEnMundo(lineas, linea)) {
+          const sev: Severidad = CONSOLE_ERROR.has(text) ? "error" : promover("aviso", estricto);
+          hallazgos.push({
+            regla: "sin-console-en-mundo",
+            severidad: sev,
+            archivo: rel,
+            linea,
+            columna,
+            mensaje: `console.${text} no está permitido en src/world`,
+          });
+        }
       }
     }
 

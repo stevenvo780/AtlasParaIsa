@@ -10,9 +10,9 @@ import { parseParams, paramsOf, HISTORICAL_PARAMS } from '../src/world/params.js
 import { generateChunk } from '../src/world/terrain.js';
 import { ruidoCuenca } from '../src/world/agua.js';
 // Isolated .mjs benchmark helpers intentionally have no application wiring.
-// @ts-ignore benchmark-only JavaScript module
+// @ts-expect-error módulo .mjs aislado del banco de ecología sin declaraciones .d.ts
 import { topology, pack, unpack, stepArrays, stepEcologyArrays, compare, basinNoise, validateLiveKernel } from '../scripts/compute-ecology-core.mjs';
-// @ts-ignore benchmark-only JavaScript module
+// @ts-expect-error módulo .mjs aislado del banco de ecología sin declaraciones .d.ts
 import { CPUWorkers, GPUWorker } from '../scripts/compute-ecology-clients.mjs';
 import type { Tile } from '../src/shared/types.js';
 

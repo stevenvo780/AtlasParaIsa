@@ -220,7 +220,7 @@ test('createWorkerGateway emite «pausada» con tick y motivo cuando el guardado
   finally { otra.close(); }
   const pausada = once(pasarela.events, 'pausada');
   const mudo = console.error; console.error = () => {};
-  try { pasarela.start(); const [aviso] = await pausada as [{ tick?: number; motivo?: string }]; 
+  try { pasarela.start(); const [aviso] = await pausada as [{ tick?: number; motivo?: string }];
     assert.equal(typeof aviso.tick, 'number');
     assert.match(aviso.motivo ?? '', /rechazo V31 inyectado/);
   } finally { console.error = mudo; }

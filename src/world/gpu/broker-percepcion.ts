@@ -31,6 +31,7 @@ const PLAZO_TRANSITO_NANOS = BigInt(LIMITE_MICROS) * 1000n;
 const restante = (fin: bigint): number => Number(fin - process.hrtime.bigint()) / 1e6;
 const TRAZAR = process.env.CARTA_PERCEPCION_TRAZA === '1';
 const trazar = (fase: string, gpu: number, datos: object) => {
+  // lint-permitir sin-console-en-mundo: traza de hardware del corredor de percepción; solo sale con CARTA_PERCEPCION_TRAZA=1
   if (TRAZAR) console.error('[percepcion-gpu]', JSON.stringify({ fase, gpu, ...datos }));
 };
 const celda = (ranura: number, campo: number) => CONTROL.ranuras + ranura * RANURA.celdas + campo;

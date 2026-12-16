@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-// @ts-ignore benchmark-only JavaScript module
+// @ts-expect-error módulo .mjs aislado del banco de ecología sin declaraciones .d.ts
 import { validateKernelSpecification, ECOLOGY_KERNEL_SPEC } from '../scripts/compute-ecology-core.mjs';
 
 const KERNEL_PATH = resolve(import.meta.dirname, '../src/world/ecosystem-kernel.ts');

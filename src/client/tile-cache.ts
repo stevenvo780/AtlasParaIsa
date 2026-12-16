@@ -1,7 +1,3 @@
-import type { Tile } from '../shared/types.js';
-import type { MatTesela, SustanciaId, SustanciaVista } from '../shared/materia.js';
-import { aPaleta, brilloTermico, escarcha, rgbDeEntero, type Rgb } from './terrain-field.js';
-
 /**
  * Caché espacial LRU de teselas del cliente. Sin DOM.
  *
@@ -14,6 +10,10 @@ import { aPaleta, brilloTermico, escarcha, rgbDeEntero, type Rgb } from './terra
  * conserva el orden de inserción, de modo que «promover a más reciente» (borrar + insertar) y
  * «expulsar el menos reciente» (`keys().next()`) cuestan O(1).
  */
+
+import type { Tile } from '../shared/types.js';
+import type { MatTesela, SustanciaId, SustanciaVista } from '../shared/materia.js';
+import { aPaleta, brilloTermico, escarcha, rgbDeEntero, type Rgb } from './terrain-field.js';
 
 /** Desplazamiento de trozo: el índice es `x >> CHUNK_SHIFT` y cada trozo mide 16 casillas. */
 export const CHUNK_SHIFT = 4;

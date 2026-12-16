@@ -10,9 +10,9 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { parityFixture } from '../src/world/gpu/autoprueba.js';
 import { HISTORICAL_PARAMS } from '../src/world/params.js';
-// @ts-ignore utilidades aisladas del banco de ecología
+// @ts-expect-error módulo .mjs aislado del banco de ecología sin declaraciones .d.ts
 import { pack, topology, localEcologyArrays, stepArrays, stepEcologyArrays, compare } from '../scripts/compute-ecology-core.mjs';
-// @ts-ignore utilidades aisladas del banco de ecología
+// @ts-expect-error módulo .mjs aislado del banco de ecología sin declaraciones .d.ts
 import { GPUWorker } from '../scripts/compute-ecology-clients.mjs';
 
 const PROPORCIONES = [[79, 21], [50, 50], [100, 0]] as const;

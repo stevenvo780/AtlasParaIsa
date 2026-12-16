@@ -1,9 +1,8 @@
-/// <reference lib="es2024.sharedmemory" />
-
 /**
  * Arena de ranuras SoA: un `SharedArrayBuffer` crecible por columna y un asignador con cerrojo.
  * La capacidad se publica después de crecer; una vez compartida, solo el coordinador la crece en F0.
  */
+/// <reference lib="es2024.sharedmemory" />
 
 import { conCerrojo, ErrorFatalMotor } from '../paralelo/barrera.js';
 

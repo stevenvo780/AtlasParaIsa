@@ -1824,8 +1824,7 @@ function typeofImportEnTipo(toks: readonly Tok[], i: number): boolean {
 }
 
 /**
- * Respaldo si esbuild no puede transformar el archivo, y clasificación por
- * ocurrencia cuando el mismo `'spec'` está en tipo y en valor.
+ * Respaldo si esbuild no puede transformar el archivo.
  * `import('…')` en posición de tipo no carga el módulo.
  * `import().Tipo`, `as` / `satisfies` / `extends` / `implements`,
  * anotaciones, alias `type X =` y genéricos. Una llamada (`.then(`) o un `await` es valor.
@@ -2052,16 +2051,13 @@ function leerCadena(toks: readonly Tok[], i: number): string[] | 'total' {
 }
 
 /**
- * Conteos de `import('spec')` en el TS original y en el JS que deja esbuild.
- * `js === null` significa que la transformación falló: se usa la heurística.
+ * Índices de token del TS original cuyo `import('…')` sobrevive en el JS
+ * de esbuild. `valores === null` significa que la transformación falló:
+ * se usa la heurística {@link importEnTipo}.
  */
 interface RuntimeDinamico {
-  js: Map<string, number> | null;
-  ts: Map<string, number>;
-  toksJs: readonly Tok[] | null;
+  valores: Set<number> | null;
 }
-
-type VeredictoDyn = 'tipo' | 'valor' | 'mixto' | 'heuristica';
 
 /** `import('literal')` que no es `obj.import` ni `obj?.import`. */
 function specDinamico(toks: readonly Tok[], i: number): string | undefined {
@@ -2074,43 +2070,51 @@ function specDinamico(toks: readonly Tok[], i: number): string | undefined {
   return toks[i + 2]?.valor ?? '';
 }
 
-function contarDinamicos(toks: readonly Tok[]): Map<string, number> {
-  const conteo = new Map<string, number>();
-  for (let i = 0; i < toks.length; i += 1) {
-    const spec = specDinamico(toks, i);
-    if (spec === undefined) continue;
-    conteo.set(spec, (conteo.get(spec) ?? 0) + 1);
-  }
-  return conteo;
-}
-
 /**
- * Transforma solo si hay al menos un `import('spec')`. El resto del árbol
- * no paga esbuild. Una sintaxis rota deja `js` en null.
+ * Etiqueta cada `import('…')` antes de esbuild. El JS solo conserva las
+ * llamadas de valor; el índice guardado sigue siendo el del TS original.
+ * Sin ningún literal dinámico no se llama a esbuild.
  */
 function runtimeDinamico(texto: string, rel: string, toks: readonly Tok[]): RuntimeDinamico {
-  const ts = contarDinamicos(toks);
-  if (ts.size === 0) return { js: new Map(), ts, toksJs: null };
+  const ocurrencias: number[] = [];
+  for (let i = 0; i < toks.length; i += 1) {
+    if (specDinamico(toks, i) !== undefined) ocurrencias.push(i);
+  }
+  if (ocurrencias.length === 0) return { valores: new Set<number>() };
+  let prefijo = '__atlas_dyn_';
+  while (texto.includes(prefijo)) prefijo += 'x';
+  const porTag = new Map<string, number>();
+  const partes: string[] = [];
+  let cursor = 0;
+  for (let k = 0; k < ocurrencias.length; k += 1) {
+    const i = ocurrencias[k] ?? 0;
+    const literal = toks[i + 2];
+    if (!literal) continue;
+    const tag = `${prefijo}${k}__`;
+    porTag.set(tag, i);
+    partes.push(texto.slice(cursor, literal.pos), JSON.stringify(tag));
+    cursor = literal.end;
+  }
+  partes.push(texto.slice(cursor));
+  const textoEtiquetado = partes.join('');
   try {
     const loader = extname(rel) === '.tsx' ? 'tsx' : 'ts';
-    const codigo = transformSync(texto, { loader }).code;
+    const codigo = transformSync(textoEtiquetado, { loader }).code;
     const toksJs = tokenizar(codigo).toks;
-    return { js: contarDinamicos(toksJs), ts, toksJs };
+    const tagsJs = new Set<string>();
+    for (let j = 0; j < toksJs.length; j += 1) {
+      const spec = specDinamico(toksJs, j);
+      if (spec !== undefined) tagsJs.add(spec);
+    }
+    const valores = new Set<number>();
+    for (const [tag, i] of porTag) {
+      if (tagsJs.has(tag)) valores.add(i);
+    }
+    return { valores };
   } catch {
     // Fixture parcial con sintaxis rota: la heurística sigue siendo el respaldo.
-    return { js: null, ts, toksJs: null };
+    return { valores: null };
   }
-}
-
-function veredictoDinamico(spec: string, rt: RuntimeDinamico): VeredictoDyn {
-  if (rt.js === null) return 'heuristica';
-  const nJs = rt.js.get(spec) ?? 0;
-  const nTs = rt.ts.get(spec) ?? 0;
-  if (nJs === 0) return 'tipo';
-  if (nJs === nTs) return 'valor';
-  if (nJs < nTs) return 'mixto';
-  // esbuild dejó más llamadas que el TS: todas las del fuente sobreviven.
-  return 'valor';
 }
 
 interface DatosDinamico {
@@ -2130,11 +2134,26 @@ function datosDinamico(toks: readonly Tok[], i: number): DatosDinamico {
   };
 }
 
+/**
+ * Quita los `(` … `)` que envuelven solo `[typeof] import('…')`.
+ * Después, `.A` y `['A']` nombran un export; sin cadena, el módulo entero entra en totales.
+ */
 function anotarImportTipo(toks: readonly Tok[], i: number, ctx: Acumulado): void {
   const dato = datosDinamico(toks, i);
   ctx.clausulas.push({ linea: dato.linea, spec: dato.spec, esValor: false, esTipo: true });
-  if (Array.isArray(dato.cadena) && dato.cadena.length > 0 && toks[dato.cierre + 1]?.kind === SyntaxKind.DotToken) {
-    ctx.extras.push({ spec: dato.spec, nombre: dato.cadena[0] ?? '' });
+  let izq = i;
+  let der = i + 3;
+  if (toks[izq - 1]?.kind === SyntaxKind.TypeOfKeyword) izq -= 1;
+  while (
+    toks[izq - 1]?.kind === SyntaxKind.OpenParenToken
+    && toks[der + 1]?.kind === SyntaxKind.CloseParenToken
+  ) {
+    izq -= 1;
+    der += 1;
+  }
+  const cadena = leerCadena(toks, der);
+  if (Array.isArray(cadena) && cadena.length > 0) {
+    ctx.extras.push({ spec: dato.spec, nombre: cadena[0] ?? '' });
   } else ctx.totales.push(dato.spec);
 }
 
@@ -2156,73 +2175,10 @@ function anotarImportValor(toks: readonly Tok[], i: number, ctx: Acumulado): voi
 }
 
 function mirarDinamico(toks: readonly Tok[], i: number, ctx: Acumulado, rt: RuntimeDinamico): void {
-  const spec = specDinamico(toks, i);
-  if (spec === undefined) return;
-  const veredicto = veredictoDinamico(spec, rt);
-  if (veredicto === 'tipo') {
-    anotarImportTipo(toks, i, ctx);
-    return;
-  }
-  if (veredicto === 'valor') {
-    anotarImportValor(toks, i, ctx);
-    return;
-  }
-  if (veredicto === 'mixto') return;
-  if (importEnTipo(toks, i)) anotarImportTipo(toks, i, ctx);
-  else anotarImportValor(toks, i, ctx);
-}
-
-function emitirValoresJs(toksJs: readonly Tok[], spec: string, ctx: Acumulado): void {
-  for (let i = 0; i < toksJs.length; i += 1) {
-    if (specDinamico(toksJs, i) !== spec) continue;
-    anotarImportValor(toksJs, i, ctx);
-  }
-}
-
-function lineaDeSpec(toks: readonly Tok[], spec: string): number {
-  for (let i = 0; i < toks.length; i += 1) {
-    if (specDinamico(toks, i) === spec) return toks[i]?.linea ?? 1;
-  }
-  return 1;
-}
-
-function hayClausula(ctx: Acumulado, spec: string, valor: boolean): boolean {
-  for (const clausula of ctx.clausulas) {
-    if (clausula.spec !== spec) continue;
-    if (valor ? clausula.esValor : clausula.esTipo) return true;
-  }
-  return false;
-}
-
-/**
- * Mismo `'spec'` en tipo y en valor. Las llamadas que sobreviven salen del JS
- * (forma de valor exacta). Las de tipo salen de la heurística por ocurrencia.
- * Si esa heurística no vio ninguna, igual se emite la arista que falta.
- */
-function cerrarMixto(toks: readonly Tok[], ctx: Acumulado, rt: RuntimeDinamico, spec: string): void {
-  if (rt.toksJs) emitirValoresJs(rt.toksJs, spec, ctx);
-  for (let i = 0; i < toks.length; i += 1) {
-    if (specDinamico(toks, i) !== spec) continue;
-    if (!importEnTipo(toks, i)) continue;
-    anotarImportTipo(toks, i, ctx);
-  }
-  const linea = lineaDeSpec(toks, spec);
-  if (!hayClausula(ctx, spec, true)) {
-    ctx.clausulas.push({ linea, spec, esValor: true, esTipo: false });
-    ctx.totales.push(spec);
-  }
-  if (!hayClausula(ctx, spec, false)) {
-    ctx.clausulas.push({ linea, spec, esValor: false, esTipo: true });
-    ctx.totales.push(spec);
-  }
-}
-
-function reconciliarDinamicos(toks: readonly Tok[], ctx: Acumulado, rt: RuntimeDinamico): void {
-  if (rt.js === null) return;
-  for (const [spec, nTs] of rt.ts) {
-    const nJs = rt.js.get(spec) ?? 0;
-    if (nJs > 0 && nJs < nTs) cerrarMixto(toks, ctx, rt, spec);
-  }
+  if (specDinamico(toks, i) === undefined) return;
+  const esValor = rt.valores !== null ? rt.valores.has(i) : !importEnTipo(toks, i);
+  if (esValor) anotarImportValor(toks, i, ctx);
+  else anotarImportTipo(toks, i, ctx);
 }
 
 interface RangoNombre { desde: number; hasta: number }
@@ -2911,7 +2867,6 @@ function analizarSintaxis(toks: readonly Tok[], conApi: boolean, rt: RuntimeDina
     const clase = ctx.localesDecl.get(propio.local);
     if (clase && clase !== 'alias') propio.clase = clase;
   }
-  reconciliarDinamicos(toks, ctx, rt);
   return ctx;
 }
 

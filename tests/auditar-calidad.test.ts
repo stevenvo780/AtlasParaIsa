@@ -686,6 +686,132 @@ describe('ciclos de importación', () => {
   });
 });
 
+describe('import dinámico mixto', () => {
+  const mundo = [
+    'export const A: number = 1;',
+    'export const B: number = 2;',
+    'export const Unused: number = 3;',
+    '',
+  ].join('\n');
+
+  function sharedCon(tipo: string): string {
+    return [
+      '/**',
+      ' * relleno',
+      ' * de',
+      ' * lineas',
+      ' * exactas',
+      ' */',
+      tipo,
+      '',
+      'export async function tomar(): Promise<number> {',
+      '  const marca = 0;',
+      "  const { B } = await import('../world/b.js');",
+      '  return B + marca;',
+      '}',
+      '',
+    ].join('\n');
+  }
+
+  it('cruza de capa en la línea 7 de tipo y la 11 de valor, nunca en la 1', () => {
+    const tipos = [
+      "export type T = Promise<(string | typeof import('../world/b.js').A)>;",
+      "export type T = (typeof import('../world/b.js'))['A'];",
+    ];
+    for (const tipo of tipos) {
+      const src = sharedCon(tipo);
+      assert.equal(lineaDe(src, tipo), 7);
+      assert.equal(lineaDe(src, 'await import'), 11);
+      conFixture({
+        'src/shared/a.ts': src,
+        'src/world/b.ts': mundo,
+      }, (dir) => {
+        const informe = auditarCalidad(dir);
+        assert.equal(informe.capas.violaciones.some((v) => v.linea === 1), false);
+        assert.deepEqual(informe.capas.violaciones, [
+          {
+            origen: 'src/shared/a.ts',
+            destino: 'src/world/b.ts',
+            capaOrigen: 'shared',
+            capaDestino: 'world',
+            linea: 7,
+            esTipo: true,
+            especificador: '../world/b.js',
+          },
+          {
+            origen: 'src/shared/a.ts',
+            destino: 'src/world/b.ts',
+            capaOrigen: 'shared',
+            capaDestino: 'world',
+            linea: 11,
+            esTipo: false,
+            especificador: '../world/b.js',
+          },
+        ]);
+      });
+    }
+  });
+
+  it('deja muerto solo Unused cuando el tipo usa A y el valor desestructura B', () => {
+    conFixture({
+      'src/world/a.ts': [
+        "type T1 = typeof import('./b.js').A;",
+        "type T2 = Promise<(string | typeof import('./b.js').A)>;",
+        "type T3 = (typeof import('./b.js'))['A'];",
+        '',
+        'async function tomar(): Promise<number> {',
+        "  const { B } = await import('./b.js');",
+        '  const n: T1 = B;',
+        '  const q: T3 = n;',
+        '  const p: T2 = Promise.resolve<string | number>(q);',
+        '  void p;',
+        '  return B;',
+        '}',
+        'void tomar();',
+        '',
+      ].join('\n'),
+      'src/world/b.ts': mundo,
+    }, (dir) => {
+      const informe = auditarCalidad(dir);
+      assert.deepEqual(
+        informe.exportsMuertos.items.map((e) => `${e.archivo} ${e.nombre}`),
+        ['src/world/b.ts Unused'],
+      );
+    });
+  });
+
+  it('no colisiona si el fuente ya contiene el prefijo __atlas_dyn_', () => {
+    conFixture({
+      'src/world/a.ts': [
+        "/** Ya está escrito '__atlas_dyn_', '__atlas_dyn_x' y '__atlas_dyn_0__'. */",
+        "const marca = '__atlas_dyn_';",
+        'void marca;',
+        "type T = typeof import('./b.js').A;",
+        "type U = Promise<(string | typeof import('./b.js').A)>;",
+        "type V = (typeof import('./b.js'))['A'];",
+        'async function tomar(): Promise<number> {',
+        "  const { B } = await import('./b.js');",
+        '  const n: T = B;',
+        '  const m: V = n;',
+        '  const p: U = Promise.resolve<string | number>(m);',
+        '  void p;',
+        '  return B;',
+        '}',
+        'void tomar();',
+        '',
+      ].join('\n'),
+      'src/world/b.ts': mundo,
+    }, (dir) => {
+      const informe = auditarCalidad(dir);
+      assert.equal(informe.capas.violaciones.some((v) => v.linea === 1), false);
+      assert.deepEqual(
+        informe.exportsMuertos.items.map((e) => `${e.archivo} ${e.nombre}`),
+        ['src/world/b.ts Unused'],
+      );
+    });
+  });
+});
+
 describe('exportaciones muertas', () => {
   it('conserva usos directos y transitivos, y marca el resto', () => {
     conFixture(EXPORTS, (dir) => {

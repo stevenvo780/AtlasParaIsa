@@ -1,6 +1,6 @@
-# Diseño V37 — borrador (Lote 3)
+# Diseño V37 — borrador
 
-> **Estado:** borrador de arquitectura. Este archivo no cambia reglas, interruptores ni código. Los frentes V37-3, V37-4 y el plan de pruebas quedan como anclaje para el Lote 4.
+> **Estado:** borrador de arquitectura. Este archivo no cambia reglas, interruptores ni código.
 >
 > **Alcance de este lote:** inventario fiel de la decisión y del cómputo actuales, y una propuesta incremental encima de ese inventario. Cada ruta, constante y campo citados abajo está en el código de este worktree. Donde el texto propone algo que el código todavía no hace, lo dice con la palabra «propuesta».
 
@@ -15,7 +15,7 @@ La [constitución](../.specify/memory/constitution.md) (v2.1.0) manda sobre este
 | Principio | Qué obliga a V37-1 y V37-2 |
 |---|---|
 | I. Mundo autónomo | `TICKS_PER_DAY = 2400` es tiempo del mundo. El modo reproducible es un hilo (`h = 1`), sin GPU y con semilla explícita. Las leyes no leen el reloj de pared. |
-| II. Evidencia | Una política o un kernel se aceptan con semillas, control y umbrales fijados antes. El preregistro de esas puertas es el anclaje del Lote 4. |
+| II. Evidencia | Una política o un kernel se aceptan con semillas, control y umbrales fijados antes. El preregistro de esas puertas está en el [plan de pruebas](#plan-de-pruebas-y-preregistro-de-puertas). |
 | III. Reglas que se componen | La propuesta alarga la red y el integrador que ya existen. No abre un segundo cerebro ni un segundo libro de materia. |
 | IV. Diversidad y muerte | Genes, historia y aprendizaje siguen siendo estados distintos. S e I quedan fuera del éxito demográfico. |
 | V. Límite del hardware | Ningún tope nuevo de natalidad, fauna o técnica. Una GPU entra si acelera el mundo real; si no, el camino CPU sigue siendo la ley. |
@@ -469,16 +469,209 @@ flowchart TD
 
 ## Frente V37-3 — Bug multi-dueño de `blueprints.uses`
 
-Esta sección se escribe en el Lote 4.
+`blueprints` viaja en la lista `UNIDAS` de [reunir.ts](../src/world/motor/reunir.ts). Al cerrar una época, `reunir` conserva el objeto de la cabecera y solo añade planos cuyo `id` no estaba en esa cabecera. Un incremento de `uses` o un cambio de `usefulness` sobre un plano que ya estaba en la base no entra en el mundo que se guarda. La época siguiente, abierta desde ese guardado, hereda el contador viejo.
+
+### Qué hace hoy la reunión
+
+Al abrir la época, el coordinador guarda `serialize(cabeceraDe(mundo))` y deserializa esa copia en `#cabecera` ([coordinador.ts](../src/world/motor/coordinador.ts)). Cada dueño remoto arranca con `deserialize(datos.cabecera)` ([dueno-worker.ts](../src/world/motor/dueno-worker.ts), `crearDueno`). El dueño 0 sigue sobre el mundo vivo. La cabecera y ese mundo vivo son dos copias.
+
+`UNIDAS` es `memories`, `blueprints`, `places`, `whispers`, `invitations`, `reminders`. El comentario del módulo lo resume: las listas con identidad se reúnen como «base más lo nuevo de cada dueño». `fundir`, cuando el campo es un array, copia la base y luego recorre `nuevosDe(base, lista)`:
+
+- si el primer elemento tiene `id`, se queda con los elementos cuyo `id` no está en la base;
+- si no, se queda con el tramo `lista.slice(base.length)`.
+
+Un `id` repetido entre dueños se descarta: el conjunto `vistos` empieza con los ids de la base y crece en el orden de `todos`. Ese orden es el coordinador y después las partes, de hilo 1 en adelante (`reunir`, `todos = [coordinador, ...partes]`).
+
+`reunir` escribe cada campo de `CAMPOS_FUNDIDOS` con `fundir`, salvo `technology`, que usa `fundirTecnologia`. `blueprintCounter` no se suma: es el máximo entre la cabecera y los dueños, porque el serial material sale del registro compartido.
+
+`observeUse` ([inventions.ts](../src/world/inventions.ts)) es quien mueve los dos campos, y solo si el beneficio es mayor que 0:
+
+```text
+blueprint.uses++
+blueprint.usefulness = clamp(blueprint.usefulness + (clamp(benefit) - blueprint.usefulness) * 0.04)
+```
+
+`clamp` recorta a `[0, 1]`. Con la ley `obra`, ese incremento ocurre al consumir un depósito (`consumirDepositoObra`). Sin la ley, ocurre al comer de un granero, beber de una cisterna, descansar bajo techo o regar desde una cisterna vecina. La estructura vive en el arreglo `structures` del dueño de su chunk: `reunir` concatena esas estructuras y su `structure.uses` sí viaja. El plano es global y pasa por `UNIDAS`.
+
+El mundo vivo del coordinador no se sustituye por el resultado de `reunir`. El guardado sí: `#tomarInstantanea` persiste el `World` reunido. `confirmarGuardado` copia crónica, historia y técnica al mundo vivo; no reescribe `blueprints`. Al reiniciar, `cargar` abre la época desde ese guardado y la cabecera nueva se toma de él. A partir de ahí, cada dueño parte del `uses` que `nuevosDe` dejó.
+
+Con `h = 1` no hay partes remotas, y la misma regla aplica: `fundir(cabecera.blueprints, [blueprints del coordinador])` deja el objeto de la cabecera. Con `h > 1`, cada dueño puede haber incrementado el mismo `id` en su copia. Ninguno de esos deltas sustituye al objeto de la base. El síntoma después del guardado es un `structure.uses` que siguió creciendo y un `blueprints[*].uses` clavado en el valor de la cabecera de la época en que ese `id` ya existía.
+
+Un plano creado durante la época no está en la base. `nuevosDe` mete el objeto del dueño, con los `uses` que ese dueño acumuló después de inventarlo (`inventarObra` y `invent` nacen con `uses: 0` y `usefulness: 0`). El primer guardado que lo incluye puede llevar ese contador. El guardado de la época siguiente ya lo trata como id presente y vuelve a ignorar los incrementos. Dos dueños que ensayan la misma planta no publican dos planos: el registro compartido se queda con el primero ([v23-motor-guardado-planos.test.ts](../tests/v23-motor-guardado-planos.test.ts)). Eso fija la identidad. No funde `uses`.
+
+El fotograma lento repite el corte por id. `EmisorFotoDueno` clona `cabecera.blueprints` al abrir la época y publica `nuevos.blueprints = nuevosDe(base, blueprints del dueño)` ([fotograma-dueno.ts](../src/world/motor/fotograma-dueno.ts)). Un cambio in situ de `uses` no va en ese delta. El `uses` de la estructura sí entra en la caché de obras, porque se compara `s.uses`.
+
+`invitations` y `reminders` se podan cada tick en el mundo vivo y en `#cabecera` a la vez. `blueprints` no tiene esa poda paralela: la cabecera conserva el arreglo del arranque de la época.
+
+### Qué dice la Puerta V30(c) sobre `uses`
+
+[resumen-mundo-maduro.mts](../scripts/ops/resumen-mundo-maduro.mts) calcula `obras.planos` con `total`, `areaMaxima`, `usosMaximo` y `generacionMaxima`. `usosMaximo` es el máximo de `blueprints[*].uses`.
+
+El informe versionado [v30-puerta-c-mundo-maduro-d20.json](evidencia-2026-12-07/v30-puerta-c-mundo-maduro-d20.json) trae obras, demografía y `formaCruz: false`, y no trae el objeto `planos`. El párrafo de Puerta V30(c) en [EVIDENCIA.md](EVIDENCIA.md) (`341a8539`, `T48564`, día 20,24) registra habitantes, obras, reparaciones, enseñanzas y `formaCruz: false` con sensibilidad `consistente`. No registra `blueprints[*].uses` ni `usosMaximo`. Este borrador no inventa ese número. La comprobación de `uses` queda preregistrada abajo, aparte del censo ya publicado.
+
+### Propuesta: `fundirPlanos`
+
+`fundirPlanos` sustituye a `fundir` solo para el campo `blueprints`. El resto de `UNIDAS` sigue en `fundir`. `blueprintCounter` sigue siendo el máximo ya escrito en `reunir`. La propuesta no suma contadores ni vuelve a numerar ids.
+
+Para cada plano cuyo `id` está en la base, el objeto de salida es el de la base. Los campos de identidad quedan los de esa copia: `id`, `name`, `components`, `generation`, `parents`, `inventorId`, `tick`, `cost` y, si existe, `planoMaterial`. Solo se reescriben `uses` y `usefulness`.
+
+`uses`, con la misma forma que `fundir` usa para un número:
+
+```text
+uses(id) = base.uses + Σ (dueño.uses − base.uses)
+```
+
+La suma recorre los dueños en orden de hilo. Si un dueño no trae ese `id`, su delta es 0. Cada `uses` tiene que ser un entero ≥ 0, como ya exige [validation.ts](../src/world/validation.ts). Un delta negativo rechaza el corte. No se recorta a cero.
+
+`usefulness` no se puede sumar como un contador. Cada paso de `observeUse` es una media móvil:
+
+```text
+u ← 0.96 * u + 0.04 * clamp(benefit)
+```
+
+El corte solo ve el `u` final y el delta de `uses`, no la serie de beneficios. La fusión propuesta invierte esa media, pondera por la evidencia nueva y no depende del orden entre dueños. Con un solo dueño que haya movido el plano, el resultado es exactamente el `usefulness` de ese dueño: la base no se cuenta otra vez.
+
+Sea `α = 0.04`, `u0` el `usefulness` de la base y `Δ_h = dueño_h.uses − base.uses`.
+
+- Si `Δ_h = 0`, ese dueño no aporta peso. Un cambio de `usefulness` sin incremento de `uses` no entra.
+- Si `Δ_h > 0`, `residuo_h` es `0.96` multiplicado por sí mismo `Δ_h` veces, en f64 y de izquierda a derecha. `w_h = 1 − residuo_h`. La media local implícita es `media_h = (u_h − residuo_h * u0) / w_h`.
+- Si todo `w_h` es 0, `usefulness = u0`.
+- Si no, `media = Σ (w_h * media_h) / Σ w_h`, `residual = Π (1 − w_h)` y `usefulness = clamp(residual * u0 + (1 − residual) * media)`, con el mismo `clamp` a `[0, 1]`.
+
+El producto y la suma ponderada son conmutativos: intercambiar dueños no cambia el resultado. Un valor no finito rechaza el corte.
+
+Un `id` que no está en la base sigue entrando por `nuevosDe`. Se conserva el objeto del primer dueño, en el orden de `reunir`, con los `uses` y `usefulness` que ese dueño ya trae. No se le aplica la fórmula de arriba, porque no hay base contra la que restar. El caso de obra ya evita el duplicado: el segundo `insertarNuevo` de la misma planta no publica otro plano.
+
+La función es pura: cabecera, arreglos de dueños en orden de hilo, enteros y la cadena de multiplicar `0.96`. No lee el reloj ni el azar del mundo.
+
+```mermaid
+flowchart TD
+  abrir["Abrir epoca: copia serializada de cabeceraDe"] --> base["base.blueprints queda congelada"]
+  base --> duenos["Cada dueno parte de esa copia"]
+  duenos --> uso["observeUse incrementa uses y mueve usefulness"]
+  uso --> corte["reunir en la barrera de instantanea"]
+  corte --> unidas["UNIDAS hoy: fundir llama a nuevosDe"]
+  corte --> fusion["propuesta: fundirPlanos"]
+  unidas --> quieto["Un id ya presente sale como el objeto de la base"]
+  unidas --> alta["Un id nuevo entra una vez, el del primer dueno"]
+  fusion --> suma["uses = base.uses + suma de deltas por dueno"]
+  fusion --> peso["usefulness ponderada; un solo escritor se conserva"]
+  fusion --> altaNueva["Un id nuevo entra por nuevosDe, sin reaplicar la formula"]
+```
+
+### Difusión de planos en modo `obra`
+
+La ley `obra` no usa el canal de `knownBlueprints`. `inventionCandidates` llama a `candidatosObra`. `stepStructures` vuelve de inmediato, así que el bucle que, sin la ley y con `learningEnabled`, adopta un plano cada 60 ticks no corre. Ese bucle llama a `knownBlueprints`: con cooperación, incluye el plano de otra persona a ≤ 3 celdas si el vínculo es ≥ 0,2 y la apertura es ≥ 0,15. Sin construcción modular, la comparación suma `usefulness * 0,12`.
+
+Con la ley, un plano distinto de `blueprint-base` es padre de una variación solo si `uses > 0` y además se cumple una de estas tres localidades:
+
+- es el `blueprintId` de la persona;
+- `inventorId` es esa persona;
+- una obra a ≤ `CONSTRUCTION_RADIUS` (7 celdas) cita ese `blueprintId`.
+
+`obraCercana` mide la distancia mínima a una celda ya pagada de la planta y ordena por esa distancia y por `id`. La demanda que valora la variación suma, por cada vecino con cuerpo a ≤ 7 celdas del ancla, la masa de su tejido dividida por la masa adulta y por `1 + (d / 7)²`. Si esa suma no es mayor que 0, no hay candidatos. El detalle de la valoración está en [CONSTRUCCION.md](CONSTRUCCION.md).
+
+El plano se desplaza con la obra, no con un catálogo global. `inventarObra` deja `persona.blueprintId` en el plano nuevo. `construirObraMaterial` copia ese id a `structure.blueprintId`. Quien después está a ≤ 7 celdas de esa obra lo ve como padre, siempre que `uses > 0`. Ayudar en la obra (`contribuirAyudaObraMaterial`, oportunidad `site` en [society.ts](../src/world/society.ts)) coloca piezas en la estructura que ya existe. No copia el `blueprintId` al ayudante. La enseñanza local transmite un oficio o una receta, no un plano. Al nacer, `blueprintId` queda en `null` ([nacer.ts](../src/world/demografia/nacer.ts)). `puedeTrabajarEn` exige que la celda sea del chunk de este dueño: el débito y `observeUse` ocurren donde la persona y la obra comparten dueño.
+
+La propuesta no abre un segundo canal. Cuando `fundirPlanos` conserve `uses`, el filtro que ya está en `candidatosObra` es la difusión: un plano útil se hereda como padre desde una obra cercana, desde el inventor o desde el `blueprintId` que la persona ya lleva. Dos dueños que sirvieron el mismo plano en sus propios chunks suman usos en el corte. Ninguno de los dos ve, por eso, una obra fuera de su radio de 7 celdas. El texto del plano, la firma del registro y el coste escalar en cero no cambian.
 
 <a id="frente-v37-4-agencia-narrativa-de-la-carta"></a>
 
 ## Frente V37-4 — Agencia narrativa de la carta
 
-Esta sección se escribe en el Lote 4.
+No hay un `src/world/narrative.ts`. El texto de la carta y los recuerdos de S e I los cambia solo Steven ([AGENTS.md](../AGENTS.md)). Este frente no reescribe ese texto, no quita la protección inmortal y no mete un LLM en el tick. La agencia que ya existe, y la que la propuesta puede sumar, es estado físico y local: percepción, atención y memoria de situación.
+
+### Dónde vive cada gancho
+
+| Pieza | Archivo real | Qué guarda |
+|---|---|---|
+| Texto de apertura de la carta | [world-shell.ts](../src/client/world-shell.ts), diálogo `#letter-dialog` | Borrador de apertura. El propio rótulo dice que está pendiente de Steven. S e I se nombran como representaciones provisionales. |
+| Páginas del cuaderno | [notebook.ts](../src/client/notebook.ts) | `population`, `inspector`, `settings`, `whisper`, `stats`, `chronicle`. La página `whisper` es el cajón de susurros. El cuaderno no contiene el texto de la carta; el comentario de la clase solo cita el diálogo modal. |
+| Panel Mundo | [mundo-dashboard.ts](../src/client/mundo-dashboard.ts) | Cuenta susurros latentes, oídos, cumplidos y desvanecidos. La fuente es `/api/whispers` fusionada con el estado. `/api/world` no proyecta ese registro. |
+| S e I al nacer el mundo | [crear.ts](../src/world/mundo/crear.ts) | `people[0]` es `id: 's'`, `role: 'S'`. `people[1]` es `id: 'i'`, `role: 'I'`. El resto son `neighbor`. Hay tres lugares de prueba (`claro`, `refugio`, `huerta`) y cinco recuerdos `source: 'sample'` con `roles: ['S', 'I']`. El suceso inicial dice que son ejemplos, pendientes de la historia de Steven e Isa. |
+| Forma del recuerdo y del lugar | [tipos.ts](../src/world/mundo/tipos.ts) y [types.ts](../src/shared/types.ts) | `Memory` extiende `MemoryView` con `context`, `action`, `weight` y `roles`. `MemoryView` es `id`, `title`, `text`, `source` (`sample` o `approved`) y `placeId`. `PlaceView` es `id`, `name`, `x`, `y`, `description`, `gatherings`. |
+| Susurro | [worldmap.ts](../src/shared/worldmap.ts) y [whispers.ts](../src/world/whispers.ts) | `DivineWhisper` vive en `worldmap.ts`, no en `types.ts`. Intenciones: `travel`, `explore`, `gather`, `build`, `craft`, `tend`. Estados: `latent`, `heard`, `fulfilled`, `faded`. |
+| Gestos del anfitrión | [gestos.ts](../src/world/actuar/gestos.ts) | `applyGesture` aplica orden, planta, invitación o recuerdo. `submitWhisper` encola un mensaje entre pasos. |
+| Decisión | [personas.ts](../src/world/decision/personas.ts) | `choose` puntúa pareja, invitación, recuerdo, hábito y susurro ya oído. |
+| Vínculo y comunidades | [society.ts](../src/world/society.ts), [params.ts](../src/world/params.ts) | `inheritCulture` promedia cultura. `isMortalMember` es `role === 'neighbor'`. `social.vinculoEncuentro` (default 0) enciende `partnerMemory`. `social.disolucion` documenta que, en 1, S e I no fundan, no fisionan y no disuelven. |
+| Protección | [lineage.ts](../src/world/lineage.ts), [demography.ts](../src/world/demography.ts) | `protected` es verdadero si el rol es `S` o `I`. Una muerte ya decidida se anula y la salud baja hasta `PROTECTED_HEALTH_FLOOR` (0,05). El censo cuenta esas identidades en `protectedCount`. |
+
+`validar.ts` exige exactamente una persona `S` y una `I`, y que cada recuerdo apunte a un lugar y limite `roles` a esos dos.
+
+### Circuito que ya corre
+
+Los lugares de muestra se siembran en `createWorld` y la tesela bajo cada uno queda en `shelter`. Un asentamiento nuevo empuja un `PlaceView` al completar la obra. `choose` toma el primer lugar a ≤ 3 celdas (`primeroCerca` con cota 4).
+
+Un recuerdo pesa solo para S o I, y solo si `memory.roles` incluye su rol. El lugar del recuerdo tiene que existir y estar a ≤ 4 celdas. El contexto tiene que coincidir: pareja cansada, techo con fatiga, hambre, o lluvia con fatiga. `irrelevant` no suma. Si coincide, cada candidato cuya acción es la del recuerdo gana `memory.weight`, y 0,1 más si hay un `reminder` de ese `memoryId`. El gesto `remember` exige estar a ≤ 4 celdas del lugar, sustituye el recordatorio anterior y lo deja 600 ticks (60 segundos de mundo a 10 Hz, o 600 ticks del mundo). El gesto `invite` deja una invitación 300 ticks, con tope de 8. `choose` la ofrece si cae dentro de `RADIUS` (7) y hambre, fatiga y carga social están por debajo de 0,65, 0,7 y 0,7.
+
+El susurro no se oye al dejarlo. `enqueueWhisper` lo crea `latent`. Cada 10 ticks, `stepWhispers` tira un hash de semilla, tick y mensaje: la probabilidad por paso es `OIDO_POR_TICK * escucha² * calma * audibilidad`, con `OIDO_POR_TICK = 0.02` y la audibilidad a la mitad en `RADIUS`. Una vez oído, `choose` añade un candidato `explore` hacia `(whisper.x, whisper.y)` con puntuación `4 * escucha * (1 − presión)`, y la presión es el máximo de hambre, sed, fatiga y `1 − energía`. Se cumple caminando. No hay teletransporte. Una orden directa sigue por encima. El plazo sin oírse, y el plazo para llegar, son 7200 ticks (3 días). El cupo activo es 16 y el retenido es 32.
+
+S e I se buscan entre sí. Si el otro está en el disco de radio 7, `choose` puede acercarse o acompañar, o retirarse si la carga social es alta. Si está justo al otro lado de la frontera de dueños, `parejaAjena` ofrece el acercamiento. Con `social.vinculoEncuentro > 0`, ver a la pareja escribe `partnerMemory` (`x`, `y`, `tick` en la persona). Si ya no se ven y la distancia a ese punto es ≥ 2, el regreso es un candidato más, con techos de hambre, sed, fatiga y cercanía. El default de `vinculoEncuentro` es 0: ese regreso no corre hasta que el parámetro esté encendido. Encenderlo es una decisión de reglas, no de este borrador.
+
+La persona, no el catálogo global, guarda la memoria de situación que sobrevive al corte: `experiences` y `recentMemory` (`remember` en `crear.ts`), `habits`, `visited`, `bonds` y `partnerMemory`. `reunir` concatena `people`. Esos campos viajan con quien los escribió. `places`, `memories` y `whispers` están en `UNIDAS`: un elemento nuevo entra; un cambio in situ de un `id` ya presente queda en el valor de la cabecera, igual que `blueprints.uses`. `share` incrementa `place.gatherings` en el lugar existente. Ese entero cae en la misma regla. El nombre y la descripción del lugar no se tocan para compensarlo.
+
+S e I no entran en el éxito demográfico. No son `neighbor`: no gestan, y `isMortalMember` los deja fuera de fundar. La proyección marca `continuityProtected` cuando el rol no es `neighbor`.
+
+```mermaid
+flowchart LR
+  lugares["places"] --> elegir["choose"]
+  recuerdos["memories con roles S e I"] --> elegir
+  avisos["reminders del gesto remember"] --> elegir
+  invitaciones["invitations del gesto invite"] --> elegir
+  susurros["whispers latentes"] --> pasoSusurro["stepWhispers"]
+  pasoSusurro --> elegir
+  anfitrion["applyGesture y submitWhisper"] --> invitaciones
+  anfitrion --> avisos
+  anfitrion --> susurros
+  elegir --> persona["experiences, habits, visited y partnerMemory"]
+  susurros --> panel["mundo-dashboard y pagina whisper del cuaderno"]
+  recuerdos --> vista["WorldView.memories"]
+  lugares --> vista
+```
+
+### Qué puede ganar V37, y qué queda quieto
+
+La propuesta suma atención y memoria de situación con los radios que `choose` ya usa. No añade un narrador.
+
+Puede quedar registrado, como estado de la persona y solo tras un hecho que el mundo ya emite:
+
+- la última celda en que S vio a I, o al revés, que es `partnerMemory` cuando `vinculoEncuentro > 0`;
+- el lugar a ≤ 3 celdas donde ya se comparte o se acompaña, como hábito o como `remember` de ese suceso;
+- las celdas ya pisadas, que `visited` ya guarda para la novedad del bioma.
+
+Ese estado puede sesgar `choose` solo dentro de los radios vigentes: lugar del recuerdo a ≤ 4, invitación y susurro dentro de la percepción, pareja a ≤ 7 o en el frente del otro dueño. Con los parámetros por defecto (`vinculoEncuentro` en 0 y el peso de la red en 0), el orden de `choose` sigue siendo el histórico. Encender un sesgo nuevo exige el preregistro de abajo y deja el digesto de `h = 1` intacto mientras el parámetro siga en su default.
+
+Queda quieto, y este borrador no lo propone:
+
+- `Memory.text`, `Memory.title`, `Memory.weight`, `Place.name`, `Place.description` y el HTML de `#letter-dialog`;
+- el rol `S` o `I`, el suelo de salud protegida, la prohibición de gestar y la exclusión de fundar, fisionar o disolver;
+- un LLM, un susurro escrito por S o por I, o una obediencia que no camine.
+
+Un susurro sigue siendo un pedido del anfitrión (`DivineWhisperRequest`, `POST /api/whisper`). S e I pueden oírlo con la misma `escucha` heredada que cualquier persona, y pueden no cumplirlo si el cuerpo aprieta o si el hash no cae. El cuaderno lo muestra. No lo redacta.
 
 <a id="plan-de-pruebas-y-preregistro-de-puertas"></a>
 
 ## Plan de pruebas y preregistro de puertas
 
-Esta sección se escribe en el Lote 4.
+Los umbrales de abajo quedan fijados antes de implementar `fundirPlanos`, la red con peso distinto de 0 o un kernel nuevo. Cada fila cierra en cumple, falla o desconocido. Desconocido no aprueba. Este borrador no ejecuta las puertas: hasta que la corrida de la candidata exista, el veredicto de este documento es desconocido.
+
+La fuente de M1–M6 y de la Puerta V30 es [VALIDACION.md](VALIDACION.md). El digesto de laboratorio es `digestoCompleto` en [encender.mts](../scripts/lab/encender.mts). El panel corto lo arma [panel-corto.sh](../scripts/lab/panel-corto.sh) y lo sentencia [evaluar.mts](../scripts/lab/panel-corto/evaluar.mts). El criterio de 60 días, que el panel corto no sustituye, es [criterio-terminado.mts](../scripts/lab/criterio-terminado.mts).
+
+### Matriz
+
+| Puerta | Instrumento que ya existe | Umbral preregistrado | Cumple | Falla | Desconocido |
+|---|---|---|---|---|---|
+| A9, `h = 1` | Dos corridas con la misma semilla, `motor.hilos = 1`, `motor.gpu` vacío, sin addon. `npx tsx scripts/lab/encender.mts --semilla 51926 --hilos 1 --ticks 7200 --digesto`. La segunda corrida repite el mismo argv. Procedimiento ya usado en [EVIDENCIA.md](EVIDENCIA.md): `51926`, `2 × 7200` ticks, y el par corto `51926 × 2400` con `4200673908 × 720`. | Los dos `digestoCompleto` son iguales bit a bit. Código 0. 0 violaciones duras. | Los dos digestos coinciden y el informe de invariantes está en cero duras. | Digestos distintos, código distinto de 0, o una violación dura. | Falta una de las dos corridas, falta el digesto, o el proceso no llegó al tick pedido. |
+| Paridad CPU y GPU, solo si el peldaño la pide | La misma semilla de laboratorio en `h = 1` (tarjeta apagada) y una corrida con la tarjeta del peldaño de [V37-2](#frente-v37-2-aceleracion-cuda-mas-alla-de-percepcion). La percepción ya tiene oráculo en [v32-percepcion-gpu-paridad.test.ts](../tests/v32-percepcion-gpu-paridad.test.ts): la decisión de GPU y la de CPU coinciden. `h = 1` sigue prohibiendo el addon. | Para promover un kernel a ley del mundo público, el `digestoCompleto` de la corrida con tarjeta es el de `h = 1`. Conservar átomos no basta. | Digestos iguales en la semilla preregistrada del peldaño. | Digestos distintos. El camino CPU sigue siendo la ley. El kernel no se publica. | La corrida con tarjeta no se hizo, o el peldaño todavía no tiene semilla fijada. La percepción V32 no cubre `pasoLote` ni `crecer`. |
+| `fundirPlanos` | Prueba de reunión junto a [v35-reunir-tecnologia.test.ts](../tests/v35-reunir-tecnologia.test.ts). Esa prueba funde técnica. No cubre `blueprints[*].uses`. La prueba nueva todavía no está en el árbol. | Fijación: un plano ya en la base, dos dueños, deltas enteros. `uses` igual a `base.uses + Σ (dueño.uses − base.uses)`. Un solo escritor deja su `usefulness` intacto. Dos escritores dan el mismo `usefulness` si se intercambia el orden. Un id nuevo entra por `nuevosDe` una sola vez, con el objeto del primer hilo. `blueprintCounter` queda en el máximo. Un delta negativo o un no finito rechaza el corte. | Todas esas igualdades, en el orden de hilo. | El objeto de la base se conserva con el `uses` viejo, la suma cuenta la base una vez por dueño, el orden de dueños cambia `usefulness`, o el contador se suma. | La prueba no está escrita o no se ejecutó. |
+| Conservación y topes | Suite de invariantes ([invariantes.test.ts](../tests/invariantes.test.ts)) y el muestreo de [VALIDACION.md](VALIDACION.md). `npm test` es la suite larga. | 0 violaciones duras. Blandas ≤ 1e-6 por comprobación de región. Con `conducta.politicaPeso = 0` (el default de [params.ts](../src/world/params.ts)), el orden de `choose` es el histórico. Un peso > 0, si algún día corre, no crea ni destruye átomos fuera del libro y no añade un tope de natalidad, fauna o técnica. | La suite y el muestreo cierran así, y el caso de peso 0 no mueve el digesto de A9. | Una dura, una blanda por encima del umbral, un tope nuevo, o un peso 0 que cambia el digesto de `h = 1`. | El peso > 0 no está implementado: esa fila queda desconocida y no aprueba el encendido. El peso 0 se juzga por la suite que sí corre. |
+| Panel corto `12 × 30 d` | `bash scripts/lab/panel-corto.sh SHA40 DIRECTORIO_NUEVO`. Doce réplicas: semillas 51926, 19104, 19101 y 19103, tres arranques cada una, 30 días. Un día son 2400 ticks. `evaluar.mts` lee `manifest.json` y `corrida.jsonl`. | M1: 0 de 12 extinciones de mortales antes del día 30. M2: población mortal ≥ 16 el día 30 en ≥ 10 de 12, y el mínimo de los días 20 a 30 ≥ 8. M3: recambio C2 y causas legibles con balance exacto C6. M4: log₂(población día 30 / día 15) dentro de [−1, +4] en ≥ 11 de 12. M5: 0 duras y blandas ≤ 1e-6 por región. M6: 0 pasos de más de 30 s y RSS ≤ 70 % de la RAM. | `resumen.json` trae M1–M6 en cumple, con la salvedad de M1 de la fila siguiente. | Una métrica en falla, faltan las doce réplicas, o el evaluador sale en 1. | Falta un día, falta el campo que la métrica lee, o el panel no se corrió. M1 informa y no cierra la puerta mientras la cohorte fundadora sea una sola generación de la misma edad. |
+| V30(a) rendimiento con visor | Banco sobre una copia sellada de un respaldo maduro, con un visor WebSocket. Lo describe [VALIDACION.md](VALIDACION.md). | Pasos/s, p95 de paso, p95 del visor y guardado durable confirmado, comparados con el perfil anterior. 0 recargas. | Cada cifra está y ninguna empeora sin una causa escrita antes de aceptar. | Una regresión sin esa causa, una recarga, o un guardado que no confirma. | No hay banco de la candidata, o falta el perfil anterior contra el que se compara. |
+| V30(b) visual | `npx tsx scripts/ops/puerta-visual-v30.mts --url <http://…> --password <pass> --salida <dir> --libre-movil 75` | Escritorio 1440×900 (inicial, primer plano, zoom-out, ficha), tableta 768×1024, móvil 390×844. 0 solapes de cajas HUD con área > 4 px². 0 cajas cortadas. 0 recortes internos. Ventana central del lienzo (30 %–70 %) cubierta por HUD ≤ 5 %. Lienzo `#landscape` en móvil ≥ 75 % libre. 0 errores de consola y de página. S e I se dibujan en el lienzo, no en el DOM. | Código 0 e `informe-visual.json` con esos ceros. | Cualquier solape, recorte, invasión de la ventana o error, o el móvil por debajo del 75 %. | Falta la URL, falta el informe, o la instancia no es la candidata. |
+| V30(c) mundo maduro | `npx tsx scripts/ops/resumen-mundo-maduro.mts --base COPIA.sqlite --salida out.json` sobre una copia de solo lectura. | Demografía y causas con balance. Fauna con `fauna.razonNacimientosMuertes`. Obras en `vacia`, `parcial`, `terminada`, `terminadaConCobijo`, `ruina`, `ruinaConPiezas`: una mayoría de vacías o de ruinas sin reparación falla. Territorio sin forma `+`: `formaCruz` es falso y `sensibilidad` es `consistente` (centro fijo 0,0, banda 2, avance ≥ 20, brazo ≥ 10; la banda 4 solo informa). Acciones: un mundo que solo subsiste, sin obra ni oficio ni cooperación ni exploración, falla. Cultura: recetas perdidas frente a redescubiertas, leídas, sin un umbral nuevo en este borrador. `obras.planos` trae `total`, `areaMaxima`, `usosMaximo` y `generacionMaxima`. `usosMaximo` es un entero ≥ 0. No se exige `usosMaximo > 0`: un mundo puede ser válido con planos sin uso. | El JSON trae esos campos, `formaCruz` es falso, la sensibilidad es `consistente`, y el resto de cláusulas de [VALIDACION.md](VALIDACION.md) cierra en cumple. | `formaCruz` verdadero, mayoría de obras vacías o en ruina sin reparación, balance demográfico abierto, o `usosMaximo` ausente cuando el script de esta candidata sí lo emite. | `sensibilidad` es `desconocido` (la banda 4 no coincide): esa cláusula no aprueba. El informe versionado de diciembre de 2026 no trae `planos`: para ese fichero la cláusula de `uses` es desconocida. El censo de un solo respaldo no demuestra `fundirPlanos`; eso lo decide la fila de la prueba de reunión. |
+| `uses` a través de un guardado, `h > 1` | Laboratorio con `CARTA_DATA_DIR` temporal, al menos dos dueños, un plano ya presente en la cabecera, `observeUse` en dos dueños, guardado, `cargar` y época nueva. No es el censo V30(c). | Tras la época nueva, `uses` de ese id es la fórmula de `fundirPlanos` y `usefulness` es el de la fusión ponderada. `structure.uses` de las obras que sí consumieron sigue en el valor de cada dueño. | Esas dos igualdades. | `uses` del plano vuelve al valor de la cabecera, o `usefulness` depende del orden de los dueños. | No hubo segunda época, o el plano medido era un id nuevo de la misma época: ese caso lo cubre `nuevosDe` y no esta fila. |
+| Verdad UI V34 | `npx tsx scripts/ops/puerta-verdad-ui-v34.mts [--puerto N] [--salida informe.json]` | `VISTAS_ESPERADAS = 60`. `hallazgosListaNegra = 0`. `fallos` vacío. El proceso sale en 0. Recorre 1440×900 y 390×844, Historia y borde vivo, y contrasta el DOM con `/health`, `/api/motor`, `/api/cinta/meta`, `/api/world` y `/api/whispers`. | 60 de 60 vistas y 0 hallazgos. | Menos de 60 vistas, un hallazgo, o un fallo de la lista. | El servidor temporal no arrancó, o el informe no trae el recuento de vistas. |
+
+El panel largo (8 semillas × 60 días, C1–C8 de `criterio-terminado.mts`) sigue siendo posterior a la publicación. No reemplaza al panel corto ni a A9. C1 exige población ≥ 16 durante la ventana y cuenta a S e I dentro de esos 16. C3 cuenta generaciones mortales, no la generación 0 de S e I. Este preregistro no les cambia los umbrales.
+
+La fila de `uses` a través del guardado es la que sentencia el bug de `UNIDAS`. La fila V30(c) sentencia la forma `+` y obliga a que el informe traiga `usosMaximo`. Un `usosMaximo` alto en un mundo maduro no prueba que los incrementos de la última época se hayan fundido: pueden ser los del primer guardado que incluyó el id. Por eso las dos filas están separadas.

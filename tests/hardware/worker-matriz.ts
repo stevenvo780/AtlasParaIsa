@@ -1,3 +1,4 @@
+/** Worker de la matriz: corre una escena en los backends CPU y responde con los subtests o con el fallo. */
 import { parentPort } from 'node:worker_threads';
 import { performance } from 'node:perf_hooks';
 import { closeEcosystemWorkers } from '../../src/world/ecosystem.js';

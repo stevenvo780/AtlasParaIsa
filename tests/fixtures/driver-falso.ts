@@ -1,7 +1,5 @@
-// Ayudas de prueba para el addon atlas-gpu con un libcuda.so.1 SIMULADO
-// (tests/fixtures/fake-libcuda.cc): permite inyectar fallos del driver
-// (cuMemHostUnregister, cuDevicePrimaryCtxRelease, cuModuleGetFunction,
-// metadatos de parametros) sin tocar la GPU real ni asignar VRAM.
+/** Ayudas de prueba del addon atlas-gpu con un `libcuda.so.1` simulado (`fake-libcuda.cc`).
+ * Inyecta fallos de `cuMemHostUnregister`, `cuDevicePrimaryCtxRelease`, `cuModuleGetFunction` y metadatos de parámetros, sin tocar la GPU real ni asignar VRAM. */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

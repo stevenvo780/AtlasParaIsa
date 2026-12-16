@@ -1,3 +1,4 @@
+/** Escenas de la matriz de hardware: instantáneas sintéticas válidas que conservan S, I y la carta, cada una con una transición real. */
 import assert from 'node:assert/strict';
 import type { Tile } from '../../src/shared/types.js';
 import { assertWorld, createWorld, type Person, type World } from '../../src/world/index.js';

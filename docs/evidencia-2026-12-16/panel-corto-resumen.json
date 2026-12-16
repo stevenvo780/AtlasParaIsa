@@ -1,0 +1,1025 @@
+{
+  "commit": "e19bfbed7b7af4c463470fd2870360c4d0988255",
+  "modo": "panel",
+  "objetivoDias": 30,
+  "ticksObjetivo": 72000,
+  "ramFisicaBytes": 41719287808,
+  "perfil": {
+    "hilos": 2,
+    "gpu": [],
+    "cada": 120
+  },
+  "replicas": [
+    {
+      "semilla": 51926,
+      "replica": 1,
+      "ruta": "51926-1",
+      "errores": [],
+      "inicio": {
+        "cohorteFundadoraHomogenea": true,
+        "demografia": {
+          "poblacion": 14,
+          "nacimientos": 0,
+          "muertes": 0,
+          "causas": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 0,
+            "senescence": 0
+          }
+        }
+      },
+      "cierre": {
+        "codigo": 0,
+        "estado": "completo",
+        "tick": 72000
+      },
+      "diasLeidos": 30,
+      "M1": {
+        "estado": "cumple",
+        "informativo": true,
+        "diaExtincion": null
+      },
+      "M2": {
+        "estado": "cumple",
+        "mortalD30": 265,
+        "minimoD20aD30": 121
+      },
+      "M3": {
+        "estado": "cumple",
+        "C2": {
+          "estado": "cumple",
+          "nacimientosD21aD30": 217,
+          "fundadoresMortalesD30": 0
+        },
+        "C6": {
+          "estado": "cumple",
+          "balanceExacto": true,
+          "residuos": [],
+          "causasVentana": {
+            "starvation": 1,
+            "dehydration": 0,
+            "exposure": 25,
+            "senescence": 109
+          },
+          "causasDistintas": 3,
+          "causasDesconocidas": []
+        }
+      },
+      "M4": {
+        "estado": "cumple",
+        "mortalD15": 89,
+        "mortalD30": 265,
+        "log2": 1.5741151184841637
+      },
+      "M5": {
+        "duras": 0,
+        "blandas": 0,
+        "durasAnotadas": 0,
+        "comprobacionesRegiones": 40325,
+        "tasaBlandas": 0,
+        "balanceMaterial": "cumple",
+        "balancesMateriales": 30,
+        "fallosMateriales": []
+      },
+      "M6": {
+        "estado": "cumple",
+        "pasosMedidos": 72000,
+        "pasoMaximoMs": 3204.986518,
+        "pasosSobre30s": 0,
+        "rssPicoKiB": 1206180,
+        "rssPorcentaje": 2.960569043470475
+      }
+    },
+    {
+      "semilla": 19104,
+      "replica": 1,
+      "ruta": "19104-1",
+      "errores": [],
+      "inicio": {
+        "cohorteFundadoraHomogenea": true,
+        "demografia": {
+          "poblacion": 14,
+          "nacimientos": 0,
+          "muertes": 0,
+          "causas": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 0,
+            "senescence": 0
+          }
+        }
+      },
+      "cierre": {
+        "codigo": 0,
+        "estado": "completo",
+        "tick": 72000
+      },
+      "diasLeidos": 30,
+      "M1": {
+        "estado": "cumple",
+        "informativo": true,
+        "diaExtincion": null
+      },
+      "M2": {
+        "estado": "cumple",
+        "mortalD30": 418,
+        "minimoD20aD30": 187
+      },
+      "M3": {
+        "estado": "cumple",
+        "C2": {
+          "estado": "cumple",
+          "nacimientosD21aD30": 327,
+          "fundadoresMortalesD30": 0
+        },
+        "C6": {
+          "estado": "cumple",
+          "balanceExacto": true,
+          "residuos": [],
+          "causasVentana": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 20,
+            "senescence": 135
+          },
+          "causasDistintas": 2,
+          "causasDesconocidas": []
+        }
+      },
+      "M4": {
+        "estado": "cumple",
+        "mortalD15": 125,
+        "mortalD30": 418,
+        "log2": 1.7415748474187958
+      },
+      "M5": {
+        "duras": 0,
+        "blandas": 0,
+        "durasAnotadas": 0,
+        "comprobacionesRegiones": 64647,
+        "tasaBlandas": 0,
+        "balanceMaterial": "cumple",
+        "balancesMateriales": 30,
+        "fallosMateriales": []
+      },
+      "M6": {
+        "estado": "cumple",
+        "pasosMedidos": 72000,
+        "pasoMaximoMs": 3440.2945299999997,
+        "pasosSobre30s": 0,
+        "rssPicoKiB": 1412888,
+        "rssPorcentaje": 3.467933869481265
+      }
+    },
+    {
+      "semilla": 19101,
+      "replica": 1,
+      "ruta": "19101-1",
+      "errores": [],
+      "inicio": {
+        "cohorteFundadoraHomogenea": true,
+        "demografia": {
+          "poblacion": 14,
+          "nacimientos": 0,
+          "muertes": 0,
+          "causas": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 0,
+            "senescence": 0
+          }
+        }
+      },
+      "cierre": {
+        "codigo": 0,
+        "estado": "completo",
+        "tick": 72000
+      },
+      "diasLeidos": 30,
+      "M1": {
+        "estado": "cumple",
+        "informativo": true,
+        "diaExtincion": null
+      },
+      "M2": {
+        "estado": "cumple",
+        "mortalD30": 415,
+        "minimoD20aD30": 179
+      },
+      "M3": {
+        "estado": "cumple",
+        "C2": {
+          "estado": "cumple",
+          "nacimientosD21aD30": 327,
+          "fundadoresMortalesD30": 0
+        },
+        "C6": {
+          "estado": "cumple",
+          "balanceExacto": true,
+          "residuos": [],
+          "causasVentana": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 23,
+            "senescence": 130
+          },
+          "causasDistintas": 2,
+          "causasDesconocidas": []
+        }
+      },
+      "M4": {
+        "estado": "cumple",
+        "mortalD15": 124,
+        "mortalD30": 415,
+        "log2": 1.7427712158474118
+      },
+      "M5": {
+        "duras": 0,
+        "blandas": 0,
+        "durasAnotadas": 0,
+        "comprobacionesRegiones": 75580,
+        "tasaBlandas": 0,
+        "balanceMaterial": "cumple",
+        "balancesMateriales": 30,
+        "fallosMateriales": []
+      },
+      "M6": {
+        "estado": "cumple",
+        "pasosMedidos": 72000,
+        "pasoMaximoMs": 3536.524204,
+        "pasosSobre30s": 0,
+        "rssPicoKiB": 1399332,
+        "rssPorcentaje": 3.43466066485734
+      }
+    },
+    {
+      "semilla": 19103,
+      "replica": 1,
+      "ruta": "19103-1",
+      "errores": [],
+      "inicio": {
+        "cohorteFundadoraHomogenea": true,
+        "demografia": {
+          "poblacion": 14,
+          "nacimientos": 0,
+          "muertes": 0,
+          "causas": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 0,
+            "senescence": 0
+          }
+        }
+      },
+      "cierre": {
+        "codigo": 0,
+        "estado": "completo",
+        "tick": 72000
+      },
+      "diasLeidos": 30,
+      "M1": {
+        "estado": "cumple",
+        "informativo": true,
+        "diaExtincion": null
+      },
+      "M2": {
+        "estado": "cumple",
+        "mortalD30": 291,
+        "minimoD20aD30": 153
+      },
+      "M3": {
+        "estado": "cumple",
+        "C2": {
+          "estado": "cumple",
+          "nacimientosD21aD30": 236,
+          "fundadoresMortalesD30": 0
+        },
+        "C6": {
+          "estado": "cumple",
+          "balanceExacto": true,
+          "residuos": [],
+          "causasVentana": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 18,
+            "senescence": 146
+          },
+          "causasDistintas": 2,
+          "causasDesconocidas": []
+        }
+      },
+      "M4": {
+        "estado": "cumple",
+        "mortalD15": 113,
+        "mortalD30": 291,
+        "log2": 1.364696380493096
+      },
+      "M5": {
+        "duras": 0,
+        "blandas": 0,
+        "durasAnotadas": 0,
+        "comprobacionesRegiones": 81083,
+        "tasaBlandas": 0,
+        "balanceMaterial": "cumple",
+        "balancesMateriales": 30,
+        "fallosMateriales": []
+      },
+      "M6": {
+        "estado": "cumple",
+        "pasosMedidos": 72000,
+        "pasoMaximoMs": 3512.507555,
+        "pasosSobre30s": 0,
+        "rssPicoKiB": 1324072,
+        "rssPorcentaje": 3.2499349802898725
+      }
+    },
+    {
+      "semilla": 19104,
+      "replica": 2,
+      "ruta": "19104-2",
+      "errores": [],
+      "inicio": {
+        "cohorteFundadoraHomogenea": true,
+        "demografia": {
+          "poblacion": 14,
+          "nacimientos": 0,
+          "muertes": 0,
+          "causas": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 0,
+            "senescence": 0
+          }
+        }
+      },
+      "cierre": {
+        "codigo": 0,
+        "estado": "completo",
+        "tick": 72000
+      },
+      "diasLeidos": 30,
+      "M1": {
+        "estado": "cumple",
+        "informativo": true,
+        "diaExtincion": null
+      },
+      "M2": {
+        "estado": "cumple",
+        "mortalD30": 459,
+        "minimoD20aD30": 197
+      },
+      "M3": {
+        "estado": "cumple",
+        "C2": {
+          "estado": "cumple",
+          "nacimientosD21aD30": 371,
+          "fundadoresMortalesD30": 0
+        },
+        "C6": {
+          "estado": "cumple",
+          "balanceExacto": true,
+          "residuos": [],
+          "causasVentana": {
+            "starvation": 1,
+            "dehydration": 0,
+            "exposure": 34,
+            "senescence": 130
+          },
+          "causasDistintas": 3,
+          "causasDesconocidas": []
+        }
+      },
+      "M4": {
+        "estado": "cumple",
+        "mortalD15": 142,
+        "mortalD30": 459,
+        "log2": 1.6926032239091258
+      },
+      "M5": {
+        "duras": 0,
+        "blandas": 0,
+        "durasAnotadas": 0,
+        "comprobacionesRegiones": 66756,
+        "tasaBlandas": 0,
+        "balanceMaterial": "cumple",
+        "balancesMateriales": 30,
+        "fallosMateriales": []
+      },
+      "M6": {
+        "estado": "cumple",
+        "pasosMedidos": 72000,
+        "pasoMaximoMs": 3218.282351,
+        "pasosSobre30s": 0,
+        "rssPicoKiB": 1302976,
+        "rssPorcentaje": 3.198154844206491
+      }
+    },
+    {
+      "semilla": 19101,
+      "replica": 2,
+      "ruta": "19101-2",
+      "errores": [],
+      "inicio": {
+        "cohorteFundadoraHomogenea": true,
+        "demografia": {
+          "poblacion": 14,
+          "nacimientos": 0,
+          "muertes": 0,
+          "causas": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 0,
+            "senescence": 0
+          }
+        }
+      },
+      "cierre": {
+        "codigo": 0,
+        "estado": "completo",
+        "tick": 72000
+      },
+      "diasLeidos": 30,
+      "M1": {
+        "estado": "cumple",
+        "informativo": true,
+        "diaExtincion": null
+      },
+      "M2": {
+        "estado": "cumple",
+        "mortalD30": 383,
+        "minimoD20aD30": 157
+      },
+      "M3": {
+        "estado": "cumple",
+        "C2": {
+          "estado": "cumple",
+          "nacimientosD21aD30": 309,
+          "fundadoresMortalesD30": 0
+        },
+        "C6": {
+          "estado": "cumple",
+          "balanceExacto": true,
+          "residuos": [],
+          "causasVentana": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 16,
+            "senescence": 127
+          },
+          "causasDistintas": 2,
+          "causasDesconocidas": []
+        }
+      },
+      "M4": {
+        "estado": "cumple",
+        "mortalD15": 118,
+        "mortalD30": 383,
+        "log2": 1.6985575325631157
+      },
+      "M5": {
+        "duras": 0,
+        "blandas": 0,
+        "durasAnotadas": 0,
+        "comprobacionesRegiones": 75147,
+        "tasaBlandas": 0,
+        "balanceMaterial": "cumple",
+        "balancesMateriales": 30,
+        "fallosMateriales": []
+      },
+      "M6": {
+        "estado": "cumple",
+        "pasosMedidos": 72000,
+        "pasoMaximoMs": 3609.3701120000005,
+        "pasosSobre30s": 0,
+        "rssPicoKiB": 1382672,
+        "rssPorcentaje": 3.393768691632599
+      }
+    },
+    {
+      "semilla": 19103,
+      "replica": 2,
+      "ruta": "19103-2",
+      "errores": [],
+      "inicio": {
+        "cohorteFundadoraHomogenea": true,
+        "demografia": {
+          "poblacion": 14,
+          "nacimientos": 0,
+          "muertes": 0,
+          "causas": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 0,
+            "senescence": 0
+          }
+        }
+      },
+      "cierre": {
+        "codigo": 0,
+        "estado": "completo",
+        "tick": 72000
+      },
+      "diasLeidos": 30,
+      "M1": {
+        "estado": "cumple",
+        "informativo": true,
+        "diaExtincion": null
+      },
+      "M2": {
+        "estado": "cumple",
+        "mortalD30": 223,
+        "minimoD20aD30": 129
+      },
+      "M3": {
+        "estado": "cumple",
+        "C2": {
+          "estado": "cumple",
+          "nacimientosD21aD30": 177,
+          "fundadoresMortalesD30": 0
+        },
+        "C6": {
+          "estado": "cumple",
+          "balanceExacto": true,
+          "residuos": [],
+          "causasVentana": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 24,
+            "senescence": 125
+          },
+          "causasDistintas": 2,
+          "causasDesconocidas": []
+        }
+      },
+      "M4": {
+        "estado": "cumple",
+        "mortalD15": 99,
+        "mortalD30": 223,
+        "log2": 1.171543279840695
+      },
+      "M5": {
+        "duras": 0,
+        "blandas": 0,
+        "durasAnotadas": 0,
+        "comprobacionesRegiones": 66451,
+        "tasaBlandas": 0,
+        "balanceMaterial": "cumple",
+        "balancesMateriales": 30,
+        "fallosMateriales": []
+      },
+      "M6": {
+        "estado": "cumple",
+        "pasosMedidos": 72000,
+        "pasoMaximoMs": 3555.7522599999998,
+        "pasosSobre30s": 0,
+        "rssPicoKiB": 983044,
+        "rssPorcentaje": 2.41288168827985
+      }
+    },
+    {
+      "semilla": 51926,
+      "replica": 2,
+      "ruta": "51926-2",
+      "errores": [],
+      "inicio": {
+        "cohorteFundadoraHomogenea": true,
+        "demografia": {
+          "poblacion": 14,
+          "nacimientos": 0,
+          "muertes": 0,
+          "causas": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 0,
+            "senescence": 0
+          }
+        }
+      },
+      "cierre": {
+        "codigo": 0,
+        "estado": "completo",
+        "tick": 72000
+      },
+      "diasLeidos": 30,
+      "M1": {
+        "estado": "cumple",
+        "informativo": true,
+        "diaExtincion": null
+      },
+      "M2": {
+        "estado": "cumple",
+        "mortalD30": 318,
+        "minimoD20aD30": 136
+      },
+      "M3": {
+        "estado": "cumple",
+        "C2": {
+          "estado": "cumple",
+          "nacimientosD21aD30": 261,
+          "fundadoresMortalesD30": 0
+        },
+        "C6": {
+          "estado": "cumple",
+          "balanceExacto": true,
+          "residuos": [],
+          "causasVentana": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 36,
+            "senescence": 108
+          },
+          "causasDistintas": 2,
+          "causasDesconocidas": []
+        }
+      },
+      "M4": {
+        "estado": "cumple",
+        "mortalD15": 102,
+        "mortalD30": 318,
+        "log2": 1.6404576133128599
+      },
+      "M5": {
+        "duras": 0,
+        "blandas": 0,
+        "durasAnotadas": 0,
+        "comprobacionesRegiones": 39039,
+        "tasaBlandas": 0,
+        "balanceMaterial": "cumple",
+        "balancesMateriales": 30,
+        "fallosMateriales": []
+      },
+      "M6": {
+        "estado": "cumple",
+        "pasosMedidos": 72000,
+        "pasoMaximoMs": 3107.850301,
+        "pasosSobre30s": 0,
+        "rssPicoKiB": 930544,
+        "rssPorcentaje": 2.284020428117851
+      }
+    },
+    {
+      "semilla": 19101,
+      "replica": 3,
+      "ruta": "19101-3",
+      "errores": [],
+      "inicio": {
+        "cohorteFundadoraHomogenea": true,
+        "demografia": {
+          "poblacion": 14,
+          "nacimientos": 0,
+          "muertes": 0,
+          "causas": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 0,
+            "senescence": 0
+          }
+        }
+      },
+      "cierre": {
+        "codigo": 0,
+        "estado": "completo",
+        "tick": 72000
+      },
+      "diasLeidos": 30,
+      "M1": {
+        "estado": "cumple",
+        "informativo": true,
+        "diaExtincion": null
+      },
+      "M2": {
+        "estado": "cumple",
+        "mortalD30": 334,
+        "minimoD20aD30": 156
+      },
+      "M3": {
+        "estado": "cumple",
+        "C2": {
+          "estado": "cumple",
+          "nacimientosD21aD30": 274,
+          "fundadoresMortalesD30": 0
+        },
+        "C6": {
+          "estado": "cumple",
+          "balanceExacto": true,
+          "residuos": [],
+          "causasVentana": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 22,
+            "senescence": 137
+          },
+          "causasDistintas": 2,
+          "causasDesconocidas": []
+        }
+      },
+      "M4": {
+        "estado": "cumple",
+        "mortalD15": 122,
+        "mortalD30": 334,
+        "log2": 1.4529669549111661
+      },
+      "M5": {
+        "duras": 0,
+        "blandas": 0,
+        "durasAnotadas": 0,
+        "comprobacionesRegiones": 81761,
+        "tasaBlandas": 0,
+        "balanceMaterial": "cumple",
+        "balancesMateriales": 30,
+        "fallosMateriales": []
+      },
+      "M6": {
+        "estado": "cumple",
+        "pasosMedidos": 72000,
+        "pasoMaximoMs": 3210.4277540000003,
+        "pasosSobre30s": 0,
+        "rssPicoKiB": 1337436,
+        "rssPorcentaje": 3.2827369208766335
+      }
+    },
+    {
+      "semilla": 19103,
+      "replica": 3,
+      "ruta": "19103-3",
+      "errores": [],
+      "inicio": {
+        "cohorteFundadoraHomogenea": true,
+        "demografia": {
+          "poblacion": 14,
+          "nacimientos": 0,
+          "muertes": 0,
+          "causas": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 0,
+            "senescence": 0
+          }
+        }
+      },
+      "cierre": {
+        "codigo": 0,
+        "estado": "completo",
+        "tick": 72000
+      },
+      "diasLeidos": 30,
+      "M1": {
+        "estado": "cumple",
+        "informativo": true,
+        "diaExtincion": null
+      },
+      "M2": {
+        "estado": "cumple",
+        "mortalD30": 237,
+        "minimoD20aD30": 129
+      },
+      "M3": {
+        "estado": "cumple",
+        "C2": {
+          "estado": "cumple",
+          "nacimientosD21aD30": 188,
+          "fundadoresMortalesD30": 0
+        },
+        "C6": {
+          "estado": "cumple",
+          "balanceExacto": true,
+          "residuos": [],
+          "causasVentana": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 26,
+            "senescence": 120
+          },
+          "causasDistintas": 2,
+          "causasDesconocidas": []
+        }
+      },
+      "M4": {
+        "estado": "cumple",
+        "mortalD15": 99,
+        "mortalD30": 237,
+        "log2": 1.2593866288186495
+      },
+      "M5": {
+        "duras": 0,
+        "blandas": 0,
+        "durasAnotadas": 0,
+        "comprobacionesRegiones": 67126,
+        "tasaBlandas": 0,
+        "balanceMaterial": "cumple",
+        "balancesMateriales": 30,
+        "fallosMateriales": []
+      },
+      "M6": {
+        "estado": "cumple",
+        "pasosMedidos": 72000,
+        "pasoMaximoMs": 3038.5498079999998,
+        "pasosSobre30s": 0,
+        "rssPicoKiB": 975488,
+        "rssPorcentaje": 2.3943354848172964
+      }
+    },
+    {
+      "semilla": 51926,
+      "replica": 3,
+      "ruta": "51926-3",
+      "errores": [],
+      "inicio": {
+        "cohorteFundadoraHomogenea": true,
+        "demografia": {
+          "poblacion": 14,
+          "nacimientos": 0,
+          "muertes": 0,
+          "causas": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 0,
+            "senescence": 0
+          }
+        }
+      },
+      "cierre": {
+        "codigo": 0,
+        "estado": "completo",
+        "tick": 72000
+      },
+      "diasLeidos": 30,
+      "M1": {
+        "estado": "cumple",
+        "informativo": true,
+        "diaExtincion": null
+      },
+      "M2": {
+        "estado": "cumple",
+        "mortalD30": 363,
+        "minimoD20aD30": 155
+      },
+      "M3": {
+        "estado": "cumple",
+        "C2": {
+          "estado": "cumple",
+          "nacimientosD21aD30": 285,
+          "fundadoresMortalesD30": 0
+        },
+        "C6": {
+          "estado": "cumple",
+          "balanceExacto": true,
+          "residuos": [],
+          "causasVentana": {
+            "starvation": 2,
+            "dehydration": 0,
+            "exposure": 23,
+            "senescence": 109
+          },
+          "causasDistintas": 3,
+          "causasDesconocidas": []
+        }
+      },
+      "M4": {
+        "estado": "cumple",
+        "mortalD15": 99,
+        "mortalD30": 363,
+        "log2": 1.874469117916141
+      },
+      "M5": {
+        "duras": 0,
+        "blandas": 0,
+        "durasAnotadas": 0,
+        "comprobacionesRegiones": 54339,
+        "tasaBlandas": 0,
+        "balanceMaterial": "cumple",
+        "balancesMateriales": 30,
+        "fallosMateriales": []
+      },
+      "M6": {
+        "estado": "cumple",
+        "pasosMedidos": 72000,
+        "pasoMaximoMs": 3026.6268689999997,
+        "pasosSobre30s": 0,
+        "rssPicoKiB": 1433364,
+        "rssPorcentaje": 3.518192215444638
+      }
+    },
+    {
+      "semilla": 19104,
+      "replica": 3,
+      "ruta": "19104-3",
+      "errores": [],
+      "inicio": {
+        "cohorteFundadoraHomogenea": true,
+        "demografia": {
+          "poblacion": 14,
+          "nacimientos": 0,
+          "muertes": 0,
+          "causas": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 0,
+            "senescence": 0
+          }
+        }
+      },
+      "cierre": {
+        "codigo": 0,
+        "estado": "completo",
+        "tick": 72000
+      },
+      "diasLeidos": 30,
+      "M1": {
+        "estado": "cumple",
+        "informativo": true,
+        "diaExtincion": null
+      },
+      "M2": {
+        "estado": "cumple",
+        "mortalD30": 496,
+        "minimoD20aD30": 200
+      },
+      "M3": {
+        "estado": "cumple",
+        "C2": {
+          "estado": "cumple",
+          "nacimientosD21aD30": 403,
+          "fundadoresMortalesD30": 0
+        },
+        "C6": {
+          "estado": "cumple",
+          "balanceExacto": true,
+          "residuos": [],
+          "causasVentana": {
+            "starvation": 0,
+            "dehydration": 0,
+            "exposure": 25,
+            "senescence": 138
+          },
+          "causasDistintas": 2,
+          "causasDesconocidas": []
+        }
+      },
+      "M4": {
+        "estado": "cumple",
+        "mortalD15": 138,
+        "mortalD30": 496,
+        "log2": 1.8456718536087062
+      },
+      "M5": {
+        "duras": 0,
+        "blandas": 0,
+        "durasAnotadas": 0,
+        "comprobacionesRegiones": 65077,
+        "tasaBlandas": 0,
+        "balanceMaterial": "cumple",
+        "balancesMateriales": 30,
+        "fallosMateriales": []
+      },
+      "M6": {
+        "estado": "cumple",
+        "pasosMedidos": 72000,
+        "pasoMaximoMs": 3356.874141,
+        "pasosSobre30s": 0,
+        "rssPicoKiB": 1416788,
+        "rssPorcentaje": 3.477506420236156
+      }
+    }
+  ],
+  "veredicto": "cumple",
+  "aprobado": true,
+  "instrumentacion": "completa",
+  "errores": [],
+  "metricas": {
+    "M1": {
+      "estado": "cumple",
+      "estadoExigible": "cumple",
+      "extincionesAntesD30": 0,
+      "informativas": 12
+    },
+    "M2": {
+      "estado": "cumple",
+      "cumplen": 12,
+      "desconocidos": 0,
+      "minimo": 10
+    },
+    "M3": {
+      "estado": "cumple",
+      "criterio": "C2 y C6 por réplica, sin cuórum definido en VALIDACION.md"
+    },
+    "M4": {
+      "estado": "cumple",
+      "cumplen": 12,
+      "desconocidos": 0,
+      "minimo": 11,
+      "requiereRevisionHumana": false
+    },
+    "M5": {
+      "estado": "cumple",
+      "blandas": 0,
+      "comprobacionesRegiones": 777331,
+      "tasaBlandas": 0
+    },
+    "M6": {
+      "estado": "cumple"
+    }
+  },
+  "codigoSalida": 0
+}

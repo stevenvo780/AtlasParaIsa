@@ -1,0 +1,285 @@
+{
+  "base": "/run/media/stev/datos/v36-maduro-v30c/data/world.sqlite",
+  "tick": 62405,
+  "diaSimulado": 26,
+  "versionReglas": 14,
+  "demografia": {
+    "poblacion": 362,
+    "poblacionMortal": 360,
+    "nacimientos": 440,
+    "muertes": 94,
+    "muertesPorCausa": {
+      "starvation": 0,
+      "dehydration": 0,
+      "exposure": 10,
+      "senescence": 84,
+      "otras": 0
+    },
+    "comunidades": 13
+  },
+  "acciones": {
+    "actual": {
+      "total": 362,
+      "porAccion": {
+        "drink": 63,
+        "craft": 7,
+        "rest": 78,
+        "eat": 164,
+        "approach": 9,
+        "forage": 3,
+        "hunt": 16,
+        "gather": 3,
+        "research": 2,
+        "cooperate": 12,
+        "explore": 4,
+        "farm": 1
+      },
+      "basicasEatDrinkRest": {
+        "n": 305,
+        "porcentaje": 84.25
+      },
+      "obraOficio": {
+        "n": 32,
+        "porcentaje": 8.84
+      },
+      "cooperacion": {
+        "n": 21,
+        "porcentaje": 5.8
+      },
+      "exploracion": {
+        "n": 4,
+        "porcentaje": 1.1
+      },
+      "otras": {
+        "n": 0,
+        "porcentaje": 0
+      }
+    },
+    "acumulada": {
+      "total": 132499,
+      "porAccion": {
+        "eat": 95608,
+        "drink": 22270,
+        "explore": 6588,
+        "gather": 845,
+        "cooperate": 1736,
+        "build": 210,
+        "repair": 1102,
+        "craft": 1259,
+        "forage": 2333,
+        "hunt": 185,
+        "farm": 340,
+        "research": 23
+      },
+      "basicasEatDrinkRest": {
+        "n": 117878,
+        "porcentaje": 88.97
+      },
+      "obraOficio": {
+        "n": 6297,
+        "porcentaje": 4.75
+      },
+      "cooperacion": {
+        "n": 1736,
+        "porcentaje": 1.31
+      },
+      "exploracion": {
+        "n": 6588,
+        "porcentaje": 4.97
+      },
+      "otras": {
+        "n": 0,
+        "porcentaje": 0
+      }
+    }
+  },
+  "obras": {
+    "total": 331,
+    "vacia": 0,
+    "parcial": 26,
+    "terminada": 161,
+    "terminadaConCobijo": 161,
+    "terminadaSinCobijo": 0,
+    "ruina": 61,
+    "ruinaConPiezas": 83,
+    "sinObraMaterial": 0,
+    "tamanoMaxCeldas": 1,
+    "conCobijoFuente": "faseObra.cobijo|condition>0",
+    "almacenamientoEscalarDisponible": false,
+    "conAguaAlmacenada": null,
+    "aguaAlmacenadaTotal": null,
+    "conComidaAlmacenada": null,
+    "comidaAlmacenadaTotal": null,
+    "planos": {
+      "total": 5,
+      "areaMaxima": 2,
+      "usosMaximo": 0,
+      "generacionMaxima": 1
+    }
+  },
+  "economiaCultura": {
+    "trade": 569,
+    "constructionHelp": 10,
+    "teaching": 2870,
+    "cooperation": 3573,
+    "conflicts": 915,
+    "roadsPaved": {
+      "contador": 277,
+      "teselasPavimentadas": 0
+    },
+    "repairs": 2966,
+    "ruins": 413,
+    "recetasPerdidas": 31,
+    "recetasRedescubiertas": 15,
+    "inventionDynamics": {
+      "attempts": 4,
+      "accepted": 4,
+      "repairs": 2966,
+      "waterCollected": 522.330278804862,
+      "foodStored": 2036.0933528160342,
+      "foodTaken": 1468.8095742955547,
+      "ruins": 413
+    }
+  },
+  "fauna": {
+    "total": 2345,
+    "porEspecie": {
+      "deer": 805,
+      "fox": 105,
+      "boar": 554,
+      "wolf": 205,
+      "hare": 662,
+      "fish": 14
+    },
+    "births": 1014,
+    "deaths": 581,
+    "razonNacimientosMuertes": 1.7453,
+    "predations": 290,
+    "humanHunts": 198
+  },
+  "territorio": {
+    "chunksActivos": 137,
+    "chunksArchivados": 181,
+    "chunksSolapeActivosArchivados": 111,
+    "chunksUnion": 207,
+    "chunksRetiradosEnMemoria": 0,
+    "chunksDescubiertos": 148,
+    "teselas": 35072,
+    "boundingBox": {
+      "minX": -224,
+      "maxX": 143,
+      "minY": -128,
+      "maxY": 111,
+      "ancho": 368,
+      "alto": 240
+    },
+    "compacidadPorcentaje": 39.71,
+    "cruz": {
+      "centroReferencia": {
+        "cx": 0,
+        "cy": 0,
+        "origen": "fijo (0,0)"
+      },
+      "medianaNucleoActivo": {
+        "cx": -1,
+        "cy": 0
+      },
+      "avanceMinimo": 20,
+      "umbralBrazo": 10,
+      "brazosBanda2": {
+        "norte": 0,
+        "sur": 0,
+        "este": 0,
+        "oeste": 0
+      },
+      "brazosBanda4": {
+        "norte": 0,
+        "sur": 0,
+        "este": 0,
+        "oeste": 0
+      },
+      "sensibilidad": "consistente",
+      "formaCruz": false
+    },
+    "snapshotBytes": 11736135,
+    "tamanos": {
+      "snapshot_parts": {
+        "filas": 44,
+        "bytes": 32574120
+      },
+      "snapshot_matter_parts": {
+        "filas": 41,
+        "bytes": 21099690
+      },
+      "ficheroBytes": 86630400
+    }
+  },
+  "comunidadesDetalle": {
+    "total": 13,
+    "afiliados": {
+      "mortalesAfiliados": 143,
+      "porcentajeMortalesAfiliados": 39.72
+    },
+    "tamano": {
+      "min": 3,
+      "mediana": 6,
+      "max": 36
+    },
+    "culturaRango": {
+      "sharing": {
+        "min": 0.0547,
+        "max": 0.4044
+      },
+      "stewardship": {
+        "min": 0.2392,
+        "max": 0.5882
+      },
+      "openness": {
+        "min": 0.3687,
+        "max": 0.8854
+      }
+    },
+    "acuerdosVigentes": 2
+  },
+  "evolucion": {
+    "generacion": {
+      "min": 1,
+      "mediana": 3,
+      "max": 5
+    },
+    "mutacionesMedia": 1.275,
+    "rasgosMedios": {
+      "resilience": 0.6424,
+      "curiosity": 0.5012,
+      "sociability": 0.3781,
+      "care": 0.7826,
+      "industriousness": 0.3475,
+      "cooperation": 0.568,
+      "learningRate": 0.1096
+    }
+  },
+  "tecnica": {
+    "personasConRecetasV23": {
+      "n": 223,
+      "porcentaje": 61.94
+    },
+    "maxRecetasPorPersona": 13,
+    "generacionMaxRecetaV23": 3,
+    "procesosEnCurso": 8,
+    "especialistas": {
+      "n": 298,
+      "porcentaje": 82.78
+    },
+    "denominador": "mortales"
+  },
+  "ecologiaNucleo": {
+    "radio": 120,
+    "teselasTierra": 32805,
+    "comidaMedia": 0.2934,
+    "vegetacionMedia": 0.564,
+    "porcentajeConComida": 80.51,
+    "cultivadas": 376,
+    "senderos": 1507,
+    "pavimentadas": 0
+  }
+}

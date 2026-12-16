@@ -1,0 +1,2619 @@
+#!/usr/bin/env node
+/**
+ * Auditor de calidad del árbol `src/`: fronteras de capas, ciclos de importación
+ * (Tarjan, valor frente a tipo), exportaciones muertas, cobertura JSDoc de la API
+ * pública y puntos calientes de tamaño y anidación.
+ *
+ * No modifica el repositorio. Se puede importar desde tests: el informe solo se
+ * imprime cuando el archivo es el punto de entrada (`import.meta.url` comparado
+ * con `realpathSync` de `process.argv[1]`).
+ *
+ * Salida:
+ * - sin `--json`: resumen legible por stdout;
+ * - `--json`: el informe completo en JSON por stdout;
+ * - `--salida <archivo>`: el mismo JSON en disco (crea los directorios padres).
+ *
+ * Códigos de salida:
+ * - 0 con `--help` / `-h`;
+ * - 1 si la raíz no existe, no es un directorio, no contiene `src/`, o el flag
+ *   es desconocido o le falta el argumento;
+ * - 1 si hay violaciones de capas (`capas.violaciones`);
+ * - con `--estricto`, también 1 si hay ciclos de valor (`ciclos.valor`) o
+ *   exportaciones muertas (`exportsMuertos.items`). Los ciclos que solo cierran
+ *   por aristas de tipo se informan en `ciclos.tipo` y no cambian el código.
+ */
+import { mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { LanguageVariant, SyntaxKind } from 'typescript/unstable/ast';
+import { createScanner, type Scanner } from 'typescript/unstable/ast/scanner';
+
+/** Violación de una frontera entre subsistemas de `src/`. */
+export interface ViolacionCapa {
+  origen: string;
+  destino: string;
+  capaOrigen: string;
+  capaDestino: string;
+  linea: number;
+  esTipo: boolean;
+  especificador: string;
+}
+
+/** Componente fuerte: módulos miembros y un camino que cierra el ciclo. */
+export interface CicloImportacion {
+  miembros: string[];
+  camino: string[];
+}
+
+/** Símbolo exportado de `src/` que ningún otro archivo importa ni reexporta en uso. */
+export interface ExportMuerto {
+  archivo: string;
+  nombre: string;
+  clase: string;
+  linea: number;
+}
+
+/** Cobertura de JSDoc inmediato sobre declaraciones exportadas. */
+export interface CoberturaJsDoc {
+  total: number;
+  documentados: number;
+  porcentaje: number;
+}
+
+/** Archivo de `src/` ordenado por líneas de código efectivas. */
+export interface ArchivoGrande {
+  archivo: string;
+  lineasEfectivas: number;
+  lineasTotales: number;
+}
+
+/** Función o método de `src/` medido por longitud y anidación. */
+export interface FuncionCompleja {
+  archivo: string;
+  nombre: string;
+  linea: number;
+  lineas: number;
+  anidacionMaxima: number;
+}
+
+/** Cobertura JSDoc por subsistema, más los archivos sueltos de `src/` y el total. */
+export interface CoberturaSubsistemas {
+  shared: CoberturaJsDoc;
+  world: CoberturaJsDoc;
+  server: CoberturaJsDoc;
+  client: CoberturaJsDoc;
+  otros: CoberturaJsDoc;
+  total: CoberturaJsDoc;
+}
+
+/** Informe estable de las cinco auditorías. */
+export interface InformeCalidad {
+  ok: boolean;
+  estricto: boolean;
+  raiz: string;
+  resumen: {
+    archivosSrc: number;
+    archivosScripts: number;
+    archivosTests: number;
+    violaciones: number;
+    ciclosValor: number;
+    ciclosTipo: number;
+    exportsMuertos: number;
+  };
+  capas: { violaciones: ViolacionCapa[] };
+  ciclos: { valor: CicloImportacion[]; tipo: CicloImportacion[] };
+  exportsMuertos: { items: ExportMuerto[] };
+  jsdocExports: CoberturaSubsistemas;
+  hotspots: {
+    archivosMasGrandes: ArchivoGrande[];
+    funcionesMasComplejas: FuncionCompleja[];
+  };
+}
+
+/** Opciones de {@link auditarCalidad}. La raíz ya debe ser un directorio con `src/`. */
+export interface OpcionesAuditar {
+  /** Si es true, `ok` también es false cuando hay ciclos de valor o exportaciones muertas. */
+  estricto?: boolean;
+}
+
+/**
+ * La raíz pedida no existe, no es un directorio o no contiene `src/` como directorio.
+ * El CLI la traduce a un mensaje en stderr (o a JSON si se pasó `--json`) y sale con 1.
+ */
+export class RaizInvalidaError extends Error {
+  constructor(mensaje: string) {
+    super(mensaje);
+    this.name = 'RaizInvalidaError';
+  }
+}
+
+type Capa = 'shared' | 'world' | 'server' | 'client' | 'otros';
+type ClaseApi = 'funcion' | 'clase' | 'interfaz';
+
+interface Tok {
+  kind: SyntaxKind;
+  pos: number;
+  end: number;
+  valor: string;
+  linea: number;
+  bloque: boolean;
+  cuerpoClase: boolean;
+  jsdoc: boolean;
+}
+
+interface Previo {
+  kind: SyntaxKind;
+  valor: string;
+  pos: number;
+  bloque: boolean;
+}
+
+interface MarcoLlave {
+  clase: 'raiz' | 'bloque' | 'objeto' | 'grupo' | 'indice';
+  ternarios: number;
+  casePendiente: boolean;
+  esSwitch: boolean;
+  miembros: boolean;
+}
+
+interface CabeceraDecl {
+  tipo: 'clase' | 'interfaz' | 'enum' | 'espacio';
+  paren: number;
+  corchete: number;
+}
+
+interface Spec {
+  origen: string;
+  expuesto: string;
+  esTipo: boolean;
+}
+
+interface Clausula {
+  linea: number;
+  spec: string;
+  esValor: boolean;
+  esTipo: boolean;
+}
+
+interface Vinculo {
+  local: string;
+  spec: string;
+  importado: string;
+  esNs: boolean;
+}
+
+interface ReexportPend {
+  exportado: string;
+  spec: string;
+  nombreOrigen: string;
+}
+
+interface EstrellaPend {
+  spec: string;
+}
+
+interface NsPend {
+  exportado: string;
+  spec: string;
+}
+
+interface UsoLocal {
+  total: boolean;
+  cadenas: string[][];
+}
+
+interface Propio {
+  clase: string;
+  linea: number;
+  local?: string;
+}
+
+interface Analisis {
+  rel: string;
+  propios: Map<string, Propio>;
+  reexports: { exportado: string; origen: string; nombreOrigen: string }[];
+  estrellas: string[];
+  nsEstrella: { exportado: string; origen: string }[];
+  heredados: Map<string, string>;
+  locales: { local: string; modulo: string; importado: string; esNs: boolean }[];
+  usos: Map<string, UsoLocal>;
+  extras: { modulo: string; nombre: string }[];
+  totales: string[];
+  cadenasDyn: { modulo: string; cadena: string[] }[];
+  enlaces: { destino: string; esValor: boolean; esTipo: boolean }[];
+  violaciones: ViolacionCapa[];
+  api: { clase: ClaseApi; documentado: boolean }[];
+  funciones: FuncionCompleja[];
+  lineasEfectivas: number;
+  lineasTotales: number;
+}
+
+interface Resuelto {
+  rel?: string;
+  abs?: string;
+}
+
+const RAIZ_SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const EXT_SRC = new Set(['.ts', '.mts', '.tsx']);
+const EXT_REF = new Set(['.ts', '.mts', '.tsx', '.js', '.mjs']);
+const IGNORAR_DIR = new Set(['node_modules', 'dist']);
+const CONTROLES = new Set<SyntaxKind>([
+  SyntaxKind.IfKeyword,
+  SyntaxKind.ElseKeyword,
+  SyntaxKind.ForKeyword,
+  SyntaxKind.WhileKeyword,
+  SyntaxKind.DoKeyword,
+  SyntaxKind.SwitchKeyword,
+  SyntaxKind.TryKeyword,
+  SyntaxKind.CatchKeyword,
+]);
+
+/**
+ * Declaraciones que, a profundidad 0 tras los parámetros, significan que el
+ * cuerpo ya no está en este token: no se puede seguir buscando el `{` de la
+ * función sin invadir otra declaración.
+ */
+const CORTE_DECL = new Set<SyntaxKind>([
+  SyntaxKind.ClassKeyword,
+  SyntaxKind.InterfaceKeyword,
+  SyntaxKind.EnumKeyword,
+  SyntaxKind.FunctionKeyword,
+  SyntaxKind.ExportKeyword,
+  SyntaxKind.ImportKeyword,
+  SyntaxKind.DeclareKeyword,
+]);
+const MOD_MIEMBRO = new Set<SyntaxKind>([
+  SyntaxKind.PublicKeyword,
+  SyntaxKind.PrivateKeyword,
+  SyntaxKind.ProtectedKeyword,
+  SyntaxKind.ReadonlyKeyword,
+  SyntaxKind.StaticKeyword,
+  SyntaxKind.AsyncKeyword,
+  SyntaxKind.AbstractKeyword,
+  SyntaxKind.OverrideKeyword,
+  SyntaxKind.DeclareKeyword,
+  SyntaxKind.AccessorKeyword,
+]);
+
+/** Tokens tras los cuales `/` abre una expresión regular. `}` de bloque se decide aparte. */
+const PREVIO_DE_REGEX = new Set<number>([
+  SyntaxKind.Unknown,
+  SyntaxKind.OpenParenToken,
+  SyntaxKind.OpenBracketToken,
+  SyntaxKind.OpenBraceToken,
+  SyntaxKind.SemicolonToken,
+  SyntaxKind.CommaToken,
+  SyntaxKind.ColonToken,
+  SyntaxKind.QuestionToken,
+  SyntaxKind.QuestionQuestionToken,
+  SyntaxKind.TildeToken,
+  SyntaxKind.ExclamationToken,
+  SyntaxKind.PlusToken,
+  SyntaxKind.MinusToken,
+  SyntaxKind.AsteriskToken,
+  SyntaxKind.AsteriskAsteriskToken,
+  SyntaxKind.PercentToken,
+  SyntaxKind.AmpersandToken,
+  SyntaxKind.BarToken,
+  SyntaxKind.CaretToken,
+  SyntaxKind.AmpersandAmpersandToken,
+  SyntaxKind.BarBarToken,
+  SyntaxKind.EqualsToken,
+  SyntaxKind.EqualsGreaterThanToken,
+  SyntaxKind.PlusEqualsToken,
+  SyntaxKind.MinusEqualsToken,
+  SyntaxKind.AsteriskEqualsToken,
+  SyntaxKind.AsteriskAsteriskEqualsToken,
+  SyntaxKind.PercentEqualsToken,
+  SyntaxKind.AmpersandEqualsToken,
+  SyntaxKind.BarEqualsToken,
+  SyntaxKind.BarBarEqualsToken,
+  SyntaxKind.AmpersandAmpersandEqualsToken,
+  SyntaxKind.QuestionQuestionEqualsToken,
+  SyntaxKind.CaretEqualsToken,
+  SyntaxKind.LessThanLessThanEqualsToken,
+  SyntaxKind.GreaterThanGreaterThanEqualsToken,
+  SyntaxKind.GreaterThanGreaterThanGreaterThanEqualsToken,
+  SyntaxKind.LessThanToken,
+  SyntaxKind.GreaterThanToken,
+  SyntaxKind.LessThanEqualsToken,
+  SyntaxKind.GreaterThanEqualsToken,
+  SyntaxKind.EqualsEqualsToken,
+  SyntaxKind.ExclamationEqualsToken,
+  SyntaxKind.EqualsEqualsEqualsToken,
+  SyntaxKind.ExclamationEqualsEqualsToken,
+  SyntaxKind.LessThanLessThanToken,
+  SyntaxKind.GreaterThanGreaterThanToken,
+  SyntaxKind.GreaterThanGreaterThanGreaterThanToken,
+  SyntaxKind.DotDotDotToken,
+  SyntaxKind.AtToken,
+  SyntaxKind.ReturnKeyword,
+  SyntaxKind.ThrowKeyword,
+  SyntaxKind.CaseKeyword,
+  SyntaxKind.ElseKeyword,
+  SyntaxKind.VoidKeyword,
+  SyntaxKind.TypeOfKeyword,
+  SyntaxKind.DeleteKeyword,
+  SyntaxKind.AwaitKeyword,
+  SyntaxKind.YieldKeyword,
+  SyntaxKind.NewKeyword,
+  SyntaxKind.InKeyword,
+  SyntaxKind.InstanceOfKeyword,
+  SyntaxKind.OfKeyword,
+  SyntaxKind.ExtendsKeyword,
+  SyntaxKind.DefaultKeyword,
+  SyntaxKind.TemplateHead,
+  SyntaxKind.TemplateMiddle,
+]);
+
+const cacheArchivo = new Map<string, boolean>();
+const cacheResolucion = new Map<string, Resuelto>();
+
+function esTrivia(kind: SyntaxKind): boolean {
+  return kind === SyntaxKind.WhitespaceTrivia || kind === SyntaxKind.NewLineTrivia;
+}
+
+function esComentario(kind: SyntaxKind): boolean {
+  return kind === SyntaxKind.SingleLineCommentTrivia || kind === SyntaxKind.MultiLineCommentTrivia;
+}
+
+function esNombre(kind: SyntaxKind): boolean {
+  return kind === SyntaxKind.Identifier
+    || kind === SyntaxKind.PrivateIdentifier
+    || (kind >= SyntaxKind.BreakKeyword && kind <= SyntaxKind.DeferKeyword);
+}
+
+function esNombreSpec(kind: SyntaxKind): boolean {
+  return kind === SyntaxKind.StringLiteral || esNombre(kind);
+}
+
+function esJsdoc(texto: string): boolean {
+  return texto.startsWith('/**') && texto[3] !== '/';
+}
+
+function porcentaje(documentados: number, total: number): number {
+  if (total === 0) return 100;
+  return Math.round((documentados * 1000) / total) / 10;
+}
+
+function coberturaVacia(): CoberturaJsDoc {
+  return { total: 0, documentados: 0, porcentaje: 100 };
+}
+
+function relPosix(raiz: string, abs: string): string | undefined {
+  const rel = relative(raiz, abs).split(sep).join('/');
+  if (rel === '' || rel.startsWith('..') || rel.startsWith('/')) return undefined;
+  return rel;
+}
+
+function capaDe(rel: string): Capa | undefined {
+  if (rel.startsWith('src/shared/')) return 'shared';
+  if (rel.startsWith('src/world/')) return 'world';
+  if (rel.startsWith('src/server/')) return 'server';
+  if (rel.startsWith('src/client/')) return 'client';
+  if (rel.startsWith('src/')) return 'otros';
+  return undefined;
+}
+
+function prohibido(origen: Capa, destino: Capa): boolean {
+  if (origen === 'shared') return destino === 'world' || destino === 'server' || destino === 'client';
+  if (origen === 'world') return destino === 'server' || destino === 'client';
+  if (origen === 'client') return destino === 'server';
+  if (origen === 'server') return destino === 'client';
+  return false;
+}
+
+function clave(a: string, b: string): string {
+  return `${a}\0${b}`;
+}
+
+function esArchivo(ruta: string): boolean {
+  const previo = cacheArchivo.get(ruta);
+  if (previo !== undefined) return previo;
+  let ok = false;
+  try {
+    ok = statSync(ruta).isFile();
+  } catch {
+    // El candidato de resolución no está en disco; se prueba otra extensión.
+    ok = false;
+  }
+  cacheArchivo.set(ruta, ok);
+  return ok;
+}
+
+function esRelativo(spec: string): boolean {
+  return spec.startsWith('./') || spec.startsWith('../') || spec === '.' || spec === '..';
+}
+
+function candidatosDe(desdeAbs: string, spec: string): string[] {
+  const limpio = spec.split('?')[0]?.split('#')[0] ?? spec;
+  if (!esRelativo(limpio)) return [];
+  const base = resolve(dirname(desdeAbs), limpio);
+  const ext = extname(base);
+  const out: string[] = [];
+  const indices = (dir: string): void => {
+    out.push(join(dir, 'index.ts'), join(dir, 'index.mts'), join(dir, 'index.tsx'), join(dir, 'index.cts'));
+  };
+  if (ext === '.js' || ext === '.jsx') {
+    const stem = base.slice(0, -ext.length);
+    if (ext === '.jsx') out.push(`${stem}.tsx`, `${stem}.ts`);
+    else out.push(`${stem}.ts`, `${stem}.tsx`, `${stem}.mts`, `${stem}.cts`);
+    out.push(base);
+    indices(stem);
+  } else if (ext === '.mjs') {
+    out.push(`${base.slice(0, -4)}.mts`, base);
+  } else if (ext === '.cjs') {
+    out.push(`${base.slice(0, -4)}.cts`, base);
+  } else if (ext === '.ts' || ext === '.tsx' || ext === '.mts' || ext === '.cts') {
+    out.push(base);
+  } else if (ext === '.json' || ext === '.css' || ext === '.node' || ext === '.wasm') {
+    return [];
+  } else if (ext === '') {
+    out.push(`${base}.ts`, `${base}.mts`, `${base}.tsx`, `${base}.cts`);
+    indices(base);
+  } else {
+    return [];
+  }
+  return out;
+}
+
+function resolverSpec(desdeAbs: string, spec: string, raiz: string): Resuelto {
+  const memoria = `${desdeAbs}\0${spec}`;
+  const guardado = cacheResolucion.get(memoria);
+  if (guardado) return guardado;
+  const lista = candidatosDe(desdeAbs, spec);
+  const vacio: Resuelto = {};
+  if (lista.length === 0) {
+    cacheResolucion.set(memoria, vacio);
+    return vacio;
+  }
+  for (const candidato of lista) {
+    if (!esArchivo(candidato)) continue;
+    const rel = relPosix(raiz, candidato);
+    const hallado = { abs: candidato, rel };
+    cacheResolucion.set(memoria, hallado);
+    return hallado;
+  }
+  const logico = relPosix(raiz, lista[0] ?? '');
+  const hallado = { rel: logico };
+  cacheResolucion.set(memoria, hallado);
+  return hallado;
+}
+
+function recoger(dir: string, exts: Set<string>, acc: string[]): void {
+  let entradas;
+  try {
+    entradas = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    // Un directorio ilegible no aporta módulos; la auditoría sigue con el resto.
+    return;
+  }
+  for (const entrada of entradas) {
+    if (IGNORAR_DIR.has(entrada.name)) continue;
+    const ruta = join(dir, entrada.name);
+    if (entrada.isDirectory()) {
+      recoger(ruta, exts, acc);
+      continue;
+    }
+    if (!entrada.isFile()) continue;
+    if (entrada.name.endsWith('.d.ts')) continue;
+    if (exts.has(extname(entrada.name))) acc.push(ruta);
+  }
+}
+
+function indicesDeLinea(texto: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < texto.length; i += 1) {
+    if (texto.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+function buscarLinea(starts: readonly number[], pos: number): number {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if ((starts[mid] ?? 0) <= pos) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo + 1;
+}
+
+function contarLineas(texto: string, starts: readonly number[]): number {
+  if (texto.length === 0) return 0;
+  if (texto.charCodeAt(texto.length - 1) === 10) return Math.max(1, starts.length - 1);
+  return starts.length;
+}
+
+function marcarRango(starts: readonly number[], efectivas: Set<number>, ini: number, fin: number): void {
+  const hasta = Math.max(ini, fin - 1);
+  const a = buscarLinea(starts, ini);
+  const b = buscarLinea(starts, hasta);
+  for (let linea = a; linea <= b; linea += 1) efectivas.add(linea);
+}
+
+function marcoVacio(clase: MarcoLlave['clase']): MarcoLlave {
+  return { clase, ternarios: 0, casePendiente: false, esSwitch: false, miembros: false };
+}
+
+function llaveDeExpresion(kind: SyntaxKind): boolean {
+  if (
+    kind === SyntaxKind.Unknown
+    || kind === SyntaxKind.OpenBraceToken
+    || kind === SyntaxKind.SemicolonToken
+    || kind === SyntaxKind.ColonToken
+    || kind === SyntaxKind.EqualsGreaterThanToken
+    || kind === SyntaxKind.ElseKeyword
+    || kind === SyntaxKind.GreaterThanToken
+  ) {
+    return false;
+  }
+  if (PREVIO_DE_REGEX.has(kind)) return true;
+  switch (kind) {
+    case SyntaxKind.IsKeyword:
+    case SyntaxKind.AsKeyword:
+    case SyntaxKind.SatisfiesKeyword:
+    case SyntaxKind.KeyOfKeyword:
+    case SyntaxKind.ReadonlyKeyword:
+    case SyntaxKind.UniqueKeyword:
+    case SyntaxKind.InferKeyword:
+    case SyntaxKind.AssertsKeyword:
+    case SyntaxKind.ConstKeyword:
+    case SyntaxKind.LetKeyword:
+    case SyntaxKind.VarKeyword:
+      return true;
+    default:
+      return false;
+  }
+}
+
+function cabeceraEnCurso(pila: readonly CabeceraDecl[], paren: number, corchete: number): boolean {
+  const top = pila[pila.length - 1];
+  return top !== undefined && top.paren === paren && top.corchete === corchete;
+}
+
+function llaveEsBloque(prev: Previo, pilaCab: readonly CabeceraDecl[], paren: number, corchete: number): boolean {
+  const k = prev.kind;
+  if (k === SyntaxKind.ColonToken) return prev.bloque;
+  if (k === SyntaxKind.GreaterThanToken) return cabeceraEnCurso(pilaCab, paren, corchete);
+  if (k === SyntaxKind.OpenBraceToken) return prev.bloque;
+  if (k === SyntaxKind.CloseBraceToken || k === SyntaxKind.CloseParenToken) return true;
+  if (
+    k === SyntaxKind.Unknown
+    || k === SyntaxKind.SemicolonToken
+    || k === SyntaxKind.ElseKeyword
+    || k === SyntaxKind.DoKeyword
+    || k === SyntaxKind.TryKeyword
+    || k === SyntaxKind.FinallyKeyword
+    || k === SyntaxKind.CatchKeyword
+    || k === SyntaxKind.EqualsGreaterThanToken
+    || k === SyntaxKind.StaticKeyword
+    || k === SyntaxKind.ClassKeyword
+    || k === SyntaxKind.InterfaceKeyword
+    || k === SyntaxKind.EnumKeyword
+    || k === SyntaxKind.NamespaceKeyword
+    || k === SyntaxKind.ModuleKeyword
+    || k === SyntaxKind.FunctionKeyword
+    || k === SyntaxKind.ImportKeyword
+    || k === SyntaxKind.ExportKeyword
+    || k === SyntaxKind.Identifier
+    || k === SyntaxKind.ImplementsKeyword
+  ) {
+    return true;
+  }
+  if (llaveDeExpresion(k)) return false;
+  return true;
+}
+
+function previaDeSentencia(prev: Previo): boolean {
+  if (prev.kind === SyntaxKind.Unknown || prev.kind === SyntaxKind.SemicolonToken || prev.kind === SyntaxKind.ElseKeyword || prev.kind === SyntaxKind.DoKeyword) {
+    return true;
+  }
+  if (prev.kind === SyntaxKind.OpenBraceToken && prev.bloque) return true;
+  if (prev.kind === SyntaxKind.CloseBraceToken) return true;
+  if (prev.kind === SyntaxKind.ColonToken && prev.bloque) return true;
+  return false;
+}
+
+function colonAbreBloque(prev: Previo, antes: Previo, marco: MarcoLlave): boolean {
+  if (marco.ternarios > 0) {
+    marco.ternarios -= 1;
+    return false;
+  }
+  if (marco.casePendiente) {
+    marco.casePendiente = false;
+    return true;
+  }
+  if (!marco.miembros && (marco.clase === 'bloque' || marco.clase === 'raiz')) {
+    if (prev.kind === SyntaxKind.Identifier && previaDeSentencia(antes)) return true;
+  }
+  return false;
+}
+
+function siguienteSignificativo(scanner: Scanner): SyntaxKind {
+  let k = scanner.scan();
+  while (k !== SyntaxKind.EndOfFile && (esTrivia(k) || esComentario(k))) k = scanner.scan();
+  return k;
+}
+
+function esInterrogacionOpcional(scanner: Scanner): boolean {
+  return scanner.lookAhead(() => {
+    const n = siguienteSignificativo(scanner);
+    return n === SyntaxKind.ColonToken
+      || n === SyntaxKind.CommaToken
+      || n === SyntaxKind.CloseParenToken
+      || n === SyntaxKind.CloseBraceToken
+      || n === SyntaxKind.CloseBracketToken;
+  });
+}
+
+function tokenTraeValor(kind: SyntaxKind): boolean {
+  return kind === SyntaxKind.StringLiteral
+    || kind === SyntaxKind.NoSubstitutionTemplateLiteral
+    || kind === SyntaxKind.TemplateHead
+    || kind === SyntaxKind.TemplateMiddle
+    || kind === SyntaxKind.TemplateTail
+    || kind === SyntaxKind.NumericLiteral
+    || kind === SyntaxKind.BigIntLiteral
+    || kind === SyntaxKind.RegularExpressionLiteral
+    || kind === SyntaxKind.Identifier
+    || kind === SyntaxKind.PrivateIdentifier
+    || (kind >= SyntaxKind.FirstKeyword && kind <= SyntaxKind.LastKeyword);
+}
+
+function valorDe(scanner: Scanner, kind: SyntaxKind): string {
+  if (tokenTraeValor(kind)) {
+    const valor = scanner.getTokenValue();
+    if (typeof valor === 'string' && valor.length > 0) return valor;
+  }
+  return scanner.getTokenText();
+}
+
+interface FirmaCuerpo {
+  fase: 'paren' | 'tipo';
+  pa: number;
+  ll: number;
+  co: number;
+  an: number;
+  atomo: boolean;
+  /** Hubo un `(` a profundidad 0: un `=>` posterior sigue siendo parte del tipo. */
+  parenEnTipo: boolean;
+}
+
+function firmaNueva(): FirmaCuerpo {
+  return { fase: 'paren', pa: 0, ll: 0, co: 0, an: 0, atomo: false, parenEnTipo: false };
+}
+
+function firmaEnCero(f: FirmaCuerpo): boolean {
+  return f.pa === 0 && f.ll === 0 && f.co === 0 && f.an === 0;
+}
+
+function esPrefijoTipo(kind: SyntaxKind): boolean {
+  return kind === SyntaxKind.KeyOfKeyword
+    || kind === SyntaxKind.TypeOfKeyword
+    || kind === SyntaxKind.ReadonlyKeyword
+    || kind === SyntaxKind.UniqueKeyword
+    || kind === SyntaxKind.InferKeyword
+    || kind === SyntaxKind.AbstractKeyword
+    || kind === SyntaxKind.AssertsKeyword
+    || kind === SyntaxKind.NewKeyword;
+}
+
+function esAtomoTipo(kind: SyntaxKind): boolean {
+  if (kind === SyntaxKind.Identifier || kind === SyntaxKind.PrivateIdentifier) return true;
+  switch (kind) {
+    case SyntaxKind.VoidKeyword:
+    case SyntaxKind.NullKeyword:
+    case SyntaxKind.UndefinedKeyword:
+    case SyntaxKind.NeverKeyword:
+    case SyntaxKind.AnyKeyword:
+    case SyntaxKind.UnknownKeyword:
+    case SyntaxKind.NumberKeyword:
+    case SyntaxKind.StringKeyword:
+    case SyntaxKind.BooleanKeyword:
+    case SyntaxKind.ObjectKeyword:
+    case SyntaxKind.SymbolKeyword:
+    case SyntaxKind.BigIntKeyword:
+    case SyntaxKind.ThisKeyword:
+    case SyntaxKind.TrueKeyword:
+    case SyntaxKind.FalseKeyword:
+    case SyntaxKind.StringLiteral:
+    case SyntaxKind.NumericLiteral:
+    case SyntaxKind.BigIntLiteral:
+    case SyntaxKind.NoSubstitutionTemplateLiteral:
+      return true;
+    default:
+      return false;
+  }
+}
+
+function cancelarFirma(estado: { actual: FirmaCuerpo | null }, kind: SyntaxKind): boolean {
+  estado.actual = null;
+  if (kind === SyntaxKind.CloseParenToken) estado.actual = firmaNueva();
+  return false;
+}
+
+/**
+ * Tras el `)` de unos parámetros, el `{` del cuerpo puede ir detrás de un tipo
+ * (`: void`, `: null`, `: Promise<T>`, `: { a: number }`, …). `llaveEsBloque` no
+ * siempre lo marca: `void` está en `PREVIO_DE_REGEX` y `>` cierra un genérico sin
+ * cabecera de clase. Devuelve true solo para forzar `bloque` en ese `{`.
+ */
+function tomarFirma(estado: { actual: FirmaCuerpo | null }, kind: SyntaxKind): boolean {
+  const f = estado.actual;
+  if (!f) {
+    if (kind === SyntaxKind.CloseParenToken) estado.actual = firmaNueva();
+    return false;
+  }
+  if (f.fase === 'paren') {
+    if (kind === SyntaxKind.ColonToken) {
+      f.fase = 'tipo';
+      f.pa = 0;
+      f.ll = 0;
+      f.co = 0;
+      f.an = 0;
+      f.atomo = false;
+      f.parenEnTipo = false;
+      return false;
+    }
+    if (kind === SyntaxKind.OpenBraceToken) {
+      estado.actual = null;
+      return true;
+    }
+    if (kind === SyntaxKind.SemicolonToken || kind === SyntaxKind.EqualsGreaterThanToken || kind === SyntaxKind.CommaToken) {
+      estado.actual = null;
+      return false;
+    }
+    return cancelarFirma(estado, kind);
+  }
+  if (!firmaEnCero(f)) {
+    const sig = ajustarProfundidad(kind, f.pa, f.ll, f.co, f.an);
+    const cerro = sig.pa < f.pa || sig.ll < f.ll || sig.co < f.co || sig.an < f.an;
+    f.pa = sig.pa;
+    f.ll = sig.ll;
+    f.co = sig.co;
+    f.an = sig.an;
+    if (cerro && firmaEnCero(f)) f.atomo = true;
+    return false;
+  }
+  if (kind === SyntaxKind.OpenBraceToken) {
+    if (f.atomo) {
+      estado.actual = null;
+      return true;
+    }
+    f.ll = 1;
+    f.atomo = false;
+    return false;
+  }
+  if (kind === SyntaxKind.SemicolonToken || kind === SyntaxKind.CommaToken) {
+    estado.actual = null;
+    return false;
+  }
+  if (kind === SyntaxKind.EqualsGreaterThanToken) {
+    if (f.parenEnTipo) {
+      f.atomo = false;
+      return false;
+    }
+    estado.actual = null;
+    return false;
+  }
+  if (CORTE_DECL.has(kind)) return cancelarFirma(estado, kind);
+  if (esPrefijoTipo(kind) || kind === SyntaxKind.IsKeyword || kind === SyntaxKind.ExtendsKeyword) {
+    f.atomo = false;
+    return false;
+  }
+  if (kind === SyntaxKind.BarToken || kind === SyntaxKind.AmpersandToken) {
+    f.atomo = false;
+    return false;
+  }
+  if (
+    kind === SyntaxKind.QuestionToken
+    || kind === SyntaxKind.ColonToken
+    || kind === SyntaxKind.DotToken
+    || kind === SyntaxKind.QuestionDotToken
+  ) {
+    f.atomo = false;
+    return false;
+  }
+  if (kind === SyntaxKind.OpenParenToken) {
+    f.pa = 1;
+    f.parenEnTipo = true;
+    f.atomo = false;
+    return false;
+  }
+  if (kind === SyntaxKind.OpenBracketToken) {
+    f.co = 1;
+    f.atomo = false;
+    return false;
+  }
+  if (kind === SyntaxKind.LessThanToken) {
+    if (!f.atomo) return cancelarFirma(estado, kind);
+    f.an = 1;
+    return false;
+  }
+  if (esAtomoTipo(kind)) {
+    f.atomo = true;
+    return false;
+  }
+  return cancelarFirma(estado, kind);
+}
+
+function tokenizar(texto: string): { toks: Tok[]; efectivas: number; totales: number } {
+  const starts = indicesDeLinea(texto);
+  const efectivas = new Set<number>();
+  const scanner = createScanner(false, LanguageVariant.Standard, texto);
+  const toks: Tok[] = [];
+  let prevEnd = 0;
+  let prev1: Previo = { kind: SyntaxKind.Unknown, valor: '', pos: 0, bloque: false };
+  let prev2: Previo = { kind: SyntaxKind.Unknown, valor: '', pos: 0, bloque: false };
+  const interpolaciones: number[] = [];
+  let profundidadLlave = 0;
+  let profundidadParen = 0;
+  let profundidadCorchete = 0;
+  const pilaLlaves: boolean[] = [];
+  const marcos: MarcoLlave[] = [marcoVacio('raiz')];
+  const pilaCab: CabeceraDecl[] = [];
+  let parenSwitchListo = false;
+  let jsdocPendiente = false;
+  const firmaEstado: { actual: FirmaCuerpo | null } = { actual: null };
+
+  while (true) {
+    let kind = scanner.scan();
+    if (kind === SyntaxKind.EndOfFile) break;
+    const cierreDeBloque = prev1.kind === SyntaxKind.CloseBraceToken && prev1.bloque;
+    if ((kind === SyntaxKind.SlashToken || kind === SyntaxKind.SlashEqualsToken) && (PREVIO_DE_REGEX.has(prev1.kind) || cierreDeBloque)) {
+      kind = scanner.reScanSlashToken();
+    }
+    const copiaInterp = interpolaciones.slice();
+    if (kind === SyntaxKind.CloseBraceToken && interpolaciones.length > 0) {
+      const cima = interpolaciones.length - 1;
+      if (interpolaciones[cima] === 0) {
+        interpolaciones.pop();
+        kind = scanner.reScanTemplateToken(false);
+      } else {
+        interpolaciones[cima] = (interpolaciones[cima] ?? 0) - 1;
+      }
+    }
+    if (kind === SyntaxKind.TemplateHead || kind === SyntaxKind.TemplateMiddle) interpolaciones.push(0);
+    else if (kind === SyntaxKind.OpenBraceToken && interpolaciones.length > 0) {
+      const cima = interpolaciones.length - 1;
+      interpolaciones[cima] = (interpolaciones[cima] ?? 0) + 1;
+    }
+    const end = scanner.getTokenEnd();
+    if (end <= prevEnd) {
+      interpolaciones.length = 0;
+      interpolaciones.push(...copiaInterp);
+      if (prevEnd + 1 >= texto.length) break;
+      scanner.resetTokenState(prevEnd + 1);
+      prevEnd += 1;
+      continue;
+    }
+    prevEnd = end;
+    const pos = scanner.getTokenStart();
+    let tokenBloque = false;
+    let cuerpoClase = false;
+    const significativo = !esTrivia(kind) && !esComentario(kind);
+    const forzarCuerpo = significativo && tomarFirma(firmaEstado, kind);
+    if (kind === SyntaxKind.OpenBraceToken) {
+      profundidadLlave += 1;
+      tokenBloque = llaveEsBloque(prev1, pilaCab, profundidadParen, profundidadCorchete);
+      if (forzarCuerpo) tokenBloque = true;
+      pilaLlaves.push(tokenBloque);
+      const tipoCab = tokenBloque ? consumirCabecera(pilaCab, profundidadParen, profundidadCorchete) : undefined;
+      cuerpoClase = tipoCab === 'clase';
+      marcos.push({
+        clase: tokenBloque ? 'bloque' : 'objeto',
+        ternarios: 0,
+        casePendiente: false,
+        esSwitch: tokenBloque && parenSwitchListo && prev1.kind === SyntaxKind.CloseParenToken,
+        miembros: tipoCab === 'clase' || tipoCab === 'interfaz' || tipoCab === 'enum',
+      });
+      parenSwitchListo = false;
+    } else if (kind === SyntaxKind.CloseBraceToken) {
+      profundidadLlave -= 1;
+      tokenBloque = pilaLlaves.pop() ?? false;
+      sacarMarco(marcos, 'bloque', 'objeto');
+      parenSwitchListo = false;
+    } else if (kind === SyntaxKind.OpenParenToken) {
+      profundidadParen += 1;
+      marcos.push({
+        clase: 'grupo',
+        ternarios: 0,
+        casePendiente: false,
+        esSwitch: prev1.kind === SyntaxKind.SwitchKeyword,
+        miembros: false,
+      });
+      parenSwitchListo = false;
+    } else if (kind === SyntaxKind.CloseParenToken) {
+      profundidadParen -= 1;
+      const cerrado = sacarMarco(marcos, 'grupo');
+      parenSwitchListo = cerrado?.esSwitch === true;
+    } else if (kind === SyntaxKind.OpenBracketToken) {
+      profundidadCorchete += 1;
+      marcos.push(marcoVacio('indice'));
+      parenSwitchListo = false;
+    } else if (kind === SyntaxKind.CloseBracketToken) {
+      profundidadCorchete -= 1;
+      sacarMarco(marcos, 'indice');
+      parenSwitchListo = false;
+    } else if (significativo) {
+      parenSwitchListo = false;
+    }
+    const marco = marcos[marcos.length - 1] ?? marcos[0];
+    if (marco) {
+      if (kind === SyntaxKind.ColonToken) tokenBloque = colonAbreBloque(prev1, prev2, marco);
+      else if (kind === SyntaxKind.CaseKeyword) marco.casePendiente = true;
+      else if (kind === SyntaxKind.DefaultKeyword && marco.esSwitch) marco.casePendiente = true;
+      else if (kind === SyntaxKind.QuestionToken && !esInterrogacionOpcional(scanner)) marco.ternarios += 1;
+      else if (kind === SyntaxKind.ClassKeyword) pilaCab.push({ tipo: 'clase', paren: profundidadParen, corchete: profundidadCorchete });
+      else if (kind === SyntaxKind.InterfaceKeyword) pilaCab.push({ tipo: 'interfaz', paren: profundidadParen, corchete: profundidadCorchete });
+      else if (kind === SyntaxKind.EnumKeyword) pilaCab.push({ tipo: 'enum', paren: profundidadParen, corchete: profundidadCorchete });
+      else if (kind === SyntaxKind.NamespaceKeyword || kind === SyntaxKind.ModuleKeyword) {
+        pilaCab.push({ tipo: 'espacio', paren: profundidadParen, corchete: profundidadCorchete });
+      } else if (kind === SyntaxKind.SemicolonToken && cabeceraEnCurso(pilaCab, profundidadParen, profundidadCorchete)) {
+        pilaCab.pop();
+      }
+    }
+    if (esComentario(kind)) {
+      jsdocPendiente = kind === SyntaxKind.MultiLineCommentTrivia && esJsdoc(scanner.getTokenText());
+    } else if (!esTrivia(kind)) {
+      const linea = buscarLinea(starts, pos);
+      toks.push({
+        kind,
+        pos,
+        end,
+        valor: valorDe(scanner, kind),
+        linea,
+        bloque: tokenBloque,
+        cuerpoClase,
+        jsdoc: jsdocPendiente,
+      });
+      marcarRango(starts, efectivas, pos, end);
+      jsdocPendiente = false;
+      prev2 = prev1;
+      prev1 = { kind, valor: toks[toks.length - 1]?.valor ?? '', pos, bloque: tokenBloque };
+    }
+  }
+  return { toks, efectivas: efectivas.size, totales: contarLineas(texto, starts) };
+}
+
+function consumirCabecera(pila: CabeceraDecl[], paren: number, corchete: number): CabeceraDecl['tipo'] | undefined {
+  if (!cabeceraEnCurso(pila, paren, corchete)) return undefined;
+  return pila.pop()?.tipo;
+}
+
+function sacarMarco(marcos: MarcoLlave[], clase: MarcoLlave['clase'], clase2?: MarcoLlave['clase']): MarcoLlave | undefined {
+  const top = marcos[marcos.length - 1];
+  if (marcos.length <= 1 || top === undefined) return undefined;
+  if (top.clase !== clase && top.clase !== clase2) return undefined;
+  return marcos.pop();
+}
+
+function saltarAngulos(toks: readonly Tok[], i: number): number | undefined {
+  if (toks[i]?.kind !== SyntaxKind.LessThanToken) return undefined;
+  let n = 0;
+  const limite = Math.min(toks.length, i + 5000);
+  for (let j = i; j < limite; j += 1) {
+    const k = toks[j]?.kind;
+    if (k === SyntaxKind.LessThanToken) n += 1;
+    else if (k === SyntaxKind.GreaterThanToken) {
+      n -= 1;
+      if (n <= 0) return j + 1;
+    } else if (k === SyntaxKind.GreaterThanGreaterThanToken) {
+      n -= 2;
+      if (n <= 0) return j + 1;
+    } else if (k === SyntaxKind.GreaterThanGreaterThanGreaterThanToken) {
+      n -= 3;
+      if (n <= 0) return j + 1;
+    }
+  }
+  return undefined;
+}
+
+function saltarDelimitador(toks: readonly Tok[], i: number, abre: SyntaxKind, cierra: SyntaxKind): number | undefined {
+  if (toks[i]?.kind !== abre) return undefined;
+  let n = 0;
+  const limite = Math.min(toks.length, i + 8000);
+  for (let j = i; j < limite; j += 1) {
+    const k = toks[j]?.kind;
+    if (k === abre) n += 1;
+    else if (k === cierra) {
+      n -= 1;
+      if (n === 0) return j + 1;
+    }
+  }
+  return undefined;
+}
+
+function ajustarProfundidad(kind: SyntaxKind | undefined, pa: number, ll: number, co: number, an: number): { pa: number; ll: number; co: number; an: number } {
+  if (kind === SyntaxKind.LessThanToken) return { pa, ll, co, an: an + 1 };
+  if (kind === SyntaxKind.GreaterThanToken) return { pa, ll, co, an: Math.max(0, an - 1) };
+  if (kind === SyntaxKind.GreaterThanGreaterThanToken) return { pa, ll, co, an: Math.max(0, an - 2) };
+  if (kind === SyntaxKind.GreaterThanGreaterThanGreaterThanToken) return { pa, ll, co, an: Math.max(0, an - 3) };
+  if (kind === SyntaxKind.OpenParenToken) return { pa: pa + 1, ll, co, an };
+  if (kind === SyntaxKind.CloseParenToken) return { pa: Math.max(0, pa - 1), ll, co, an };
+  if (kind === SyntaxKind.OpenBraceToken) return { pa, ll: ll + 1, co, an };
+  if (kind === SyntaxKind.CloseBraceToken) return { pa, ll: Math.max(0, ll - 1), co, an };
+  if (kind === SyntaxKind.OpenBracketToken) return { pa, ll, co: co + 1, an };
+  if (kind === SyntaxKind.CloseBracketToken) return { pa, ll, co: Math.max(0, co - 1), an };
+  return { pa, ll, co, an };
+}
+
+function saltarExpr(toks: readonly Tok[], j: number): number {
+  let pa = 0;
+  let ll = 0;
+  let co = 0;
+  let an = 0;
+  while (j < toks.length) {
+    const k = toks[j]?.kind;
+    if (pa === 0 && ll === 0 && co === 0 && an === 0 && (k === SyntaxKind.CommaToken || k === SyntaxKind.SemicolonToken)) return j;
+    const sig = ajustarProfundidad(k, pa, ll, co, an);
+    pa = sig.pa;
+    ll = sig.ll;
+    co = sig.co;
+    an = sig.an;
+    j += 1;
+  }
+  return j;
+}
+
+function saltarTipo(toks: readonly Tok[], j: number): number {
+  let pa = 0;
+  let ll = 0;
+  let co = 0;
+  let an = 0;
+  while (j < toks.length) {
+    const k = toks[j]?.kind;
+    if (pa === 0 && ll === 0 && co === 0 && an === 0 && (k === SyntaxKind.EqualsToken || k === SyntaxKind.CommaToken || k === SyntaxKind.SemicolonToken)) {
+      return j;
+    }
+    const sig = ajustarProfundidad(k, pa, ll, co, an);
+    pa = sig.pa;
+    ll = sig.ll;
+    co = sig.co;
+    an = sig.an;
+    j += 1;
+  }
+  return j;
+}
+
+function leerEspecs(toks: readonly Tok[], i: number): { specs: Spec[]; next: number } {
+  const specs: Spec[] = [];
+  let j = i + 1;
+  while (j < toks.length && toks[j]?.kind !== SyntaxKind.CloseBraceToken) {
+    if (toks[j]?.kind === SyntaxKind.CommaToken) {
+      j += 1;
+      continue;
+    }
+    let esTipo = false;
+    const siguiente = toks[j + 1]?.kind ?? SyntaxKind.Unknown;
+    if (toks[j]?.kind === SyntaxKind.TypeKeyword && esNombreSpec(siguiente) && siguiente !== SyntaxKind.AsKeyword) {
+      esTipo = true;
+      j += 1;
+    }
+    const nom = toks[j];
+    if (!nom || !esNombreSpec(nom.kind)) {
+      j += 1;
+      continue;
+    }
+    const origen = nom.valor;
+    j += 1;
+    let expuesto = origen;
+    if (toks[j]?.kind === SyntaxKind.AsKeyword && toks[j + 1] && esNombreSpec(toks[j + 1].kind)) {
+      expuesto = toks[j + 1]?.valor ?? expuesto;
+      j += 2;
+    }
+    specs.push({ origen, expuesto, esTipo });
+  }
+  if (toks[j]?.kind === SyntaxKind.CloseBraceToken) j += 1;
+  return { specs, next: j };
+}
+
+function leerFrom(toks: readonly Tok[], j: number): { spec: string; next: number } | undefined {
+  if (toks[j]?.kind !== SyntaxKind.FromKeyword || toks[j + 1]?.kind !== SyntaxKind.StringLiteral) return undefined;
+  return { spec: toks[j + 1]?.valor ?? '', next: j + 2 };
+}
+
+function anadirPropio(map: Map<string, Propio>, locales: Map<string, string>, nombre: string, clase: string, linea: number, local?: string): void {
+  if (nombre.length === 0 || nombre === '...') return;
+  locales.set(local ?? nombre, clase);
+  if (!map.has(nombre)) map.set(nombre, { clase, linea, local });
+}
+
+function leerPatron(toks: readonly Tok[], j: number, clase: string, linea: number, propios: Map<string, Propio>, locales: Map<string, string>): number {
+  const t = toks[j];
+  if (!t) return j + 1;
+  if (t.kind === SyntaxKind.OpenBraceToken || t.kind === SyntaxKind.OpenBracketToken) {
+    const cierra = t.kind === SyntaxKind.OpenBraceToken ? SyntaxKind.CloseBraceToken : SyntaxKind.CloseBracketToken;
+    const fin = saltarDelimitador(toks, j, t.kind, cierra);
+    const limite = fin === undefined ? Math.min(toks.length, j + 1) : fin - 1;
+    let k = j + 1;
+    while (k < limite) {
+      if (toks[k]?.kind === SyntaxKind.CommaToken) {
+        k += 1;
+        continue;
+      }
+      if (toks[k]?.kind === SyntaxKind.DotDotDotToken) {
+        const nom = toks[k + 1];
+        if (nom && esNombre(nom.kind)) anadirPropio(propios, locales, nom.valor, clase, nom.linea);
+        k += 2;
+        continue;
+      }
+      if (toks[k] && esNombre(toks[k].kind) && toks[k + 1]?.kind === SyntaxKind.ColonToken) {
+        k = leerPatron(toks, k + 2, clase, linea, propios, locales);
+        continue;
+      }
+      if (toks[k] && esNombre(toks[k].kind)) {
+        anadirPropio(propios, locales, toks[k].valor, clase, toks[k].linea);
+        k += 1;
+        continue;
+      }
+      k += 1;
+    }
+    return fin ?? k;
+  }
+  if (esNombre(t.kind)) {
+    anadirPropio(propios, locales, t.valor, clase, t.linea);
+    return j + 1;
+  }
+  return j + 1;
+}
+
+function nombreTrasFuncion(toks: readonly Tok[], j: number): { nombre: string; linea: number; next: number } {
+  let k = j + 1;
+  if (toks[k]?.kind === SyntaxKind.AsteriskToken) k += 1;
+  const nom = toks[k];
+  if (nom && esNombre(nom.kind) && nom.kind !== SyntaxKind.OpenParenToken) {
+    return { nombre: nom.valor, linea: nom.linea, next: k + 1 };
+  }
+  return { nombre: 'default', linea: toks[j]?.linea ?? 1, next: k };
+}
+
+interface Acumulado {
+  propios: Map<string, Propio>;
+  localesDecl: Map<string, string>;
+  clausulas: Clausula[];
+  vinculos: Vinculo[];
+  reexports: ReexportPend[];
+  estrellas: EstrellaPend[];
+  nsEstrella: NsPend[];
+  api: { clase: ClaseApi; documentado: boolean }[];
+  apiVistas: Set<string>;
+  extras: { spec: string; nombre: string }[];
+  totales: string[];
+  cadenasDyn: { spec: string; cadena: string[] }[];
+  conApi: boolean;
+}
+
+function crearAcumulado(conApi: boolean): Acumulado {
+  return {
+    propios: new Map(),
+    localesDecl: new Map(),
+    clausulas: [],
+    vinculos: [],
+    reexports: [],
+    estrellas: [],
+    nsEstrella: [],
+    api: [],
+    apiVistas: new Set(),
+    extras: [],
+    totales: [],
+    cadenasDyn: [],
+    conApi,
+  };
+}
+
+function anotarApi(ctx: Acumulado, clase: ClaseApi, nombre: string, documentado: boolean): void {
+  if (!ctx.conApi) return;
+  const id = `${clase}:${nombre}`;
+  if (ctx.apiVistas.has(id)) return;
+  ctx.apiVistas.add(id);
+  ctx.api.push({ clase, documentado });
+}
+
+function flagsDeSpecs(specs: readonly Spec[], tipoSolo: boolean): { esValor: boolean; esTipo: boolean } {
+  const algunoValor = specs.some((s) => !s.esTipo);
+  const algunoTipo = specs.some((s) => s.esTipo);
+  if (tipoSolo) return { esValor: false, esTipo: true };
+  if (specs.length === 0) return { esValor: true, esTipo: false };
+  return { esValor: algunoValor, esTipo: algunoTipo && !algunoValor ? true : algunoTipo };
+}
+
+function clausulaNamed(ctx: Acumulado, linea: number, spec: string, specs: readonly Spec[], tipoSolo: boolean, reexport: boolean): void {
+  const flags = flagsDeSpecs(specs.map((s) => ({ ...s, esTipo: tipoSolo || s.esTipo })), tipoSolo);
+  const esValor = tipoSolo ? false : flags.esValor;
+  const esTipo = tipoSolo || flags.esTipo;
+  ctx.clausulas.push({ linea, spec, esValor, esTipo });
+  for (const specNom of specs) {
+    const esTipoNom = tipoSolo || specNom.esTipo;
+    if (reexport) {
+      ctx.reexports.push({ exportado: specNom.expuesto, spec, nombreOrigen: specNom.origen });
+      continue;
+    }
+    if (esTipoNom && tipoSolo) {
+      ctx.vinculos.push({ local: specNom.expuesto, spec, importado: specNom.origen, esNs: false });
+      continue;
+    }
+    ctx.vinculos.push({ local: specNom.expuesto, spec, importado: specNom.origen, esNs: false });
+  }
+}
+
+function esModificadorImportType(toks: readonly Tok[], j: number): boolean {
+  const n = toks[j + 1];
+  if (!n) return false;
+  if (n.kind === SyntaxKind.AsteriskToken || n.kind === SyntaxKind.OpenBraceToken) return true;
+  if (!esNombre(n.kind)) return false;
+  const n2 = toks[j + 2]?.kind;
+  return n2 === SyntaxKind.FromKeyword || n2 === SyntaxKind.EqualsToken || n2 === SyntaxKind.CommaToken;
+}
+
+function mirarImport(toks: readonly Tok[], i: number, ctx: Acumulado): void {
+  const linea = toks[i]?.linea ?? 1;
+  let j = i + 1;
+  let tipoSolo = false;
+  if (toks[j]?.kind === SyntaxKind.TypeKeyword && esModificadorImportType(toks, j)) {
+    tipoSolo = true;
+    j += 1;
+  }
+  const t = toks[j];
+  if (!t) return;
+  if (t.kind === SyntaxKind.StringLiteral) {
+    ctx.clausulas.push({ linea, spec: t.valor, esValor: !tipoSolo, esTipo: tipoSolo });
+    return;
+  }
+  if (t.kind === SyntaxKind.AsteriskToken && toks[j + 1]?.kind === SyntaxKind.AsKeyword && toks[j + 2] && esNombre(toks[j + 2].kind)) {
+    const desde = leerFrom(toks, j + 3);
+    if (!desde) return;
+    ctx.clausulas.push({ linea, spec: desde.spec, esValor: !tipoSolo, esTipo: tipoSolo });
+    ctx.vinculos.push({ local: toks[j + 2].valor, spec: desde.spec, importado: '*', esNs: true });
+    return;
+  }
+  if (t.kind === SyntaxKind.OpenBraceToken) {
+    const leido = leerEspecs(toks, j);
+    const desde = leerFrom(toks, leido.next);
+    if (!desde) return;
+    clausulaNamed(ctx, linea, desde.spec, leido.specs, tipoSolo, false);
+    return;
+  }
+  if (!esNombre(t.kind)) return;
+  if (toks[j + 1]?.kind === SyntaxKind.EqualsToken && toks[j + 2]?.kind === SyntaxKind.RequireKeyword && toks[j + 3]?.kind === SyntaxKind.OpenParenToken && toks[j + 4]?.kind === SyntaxKind.StringLiteral) {
+    const spec = toks[j + 4]?.valor ?? '';
+    ctx.clausulas.push({ linea, spec, esValor: true, esTipo: false });
+    ctx.vinculos.push({ local: t.valor, spec, importado: '*', esNs: true });
+    return;
+  }
+  const local = t.valor;
+  let k = j + 1;
+  if (toks[k]?.kind === SyntaxKind.CommaToken) k += 1;
+  if (toks[k]?.kind === SyntaxKind.AsteriskToken && toks[k + 1]?.kind === SyntaxKind.AsKeyword && toks[k + 2] && esNombre(toks[k + 2].kind)) {
+    const desde = leerFrom(toks, k + 3);
+    if (!desde) return;
+    ctx.clausulas.push({ linea, spec: desde.spec, esValor: !tipoSolo, esTipo: tipoSolo });
+    ctx.vinculos.push({ local, spec: desde.spec, importado: 'default', esNs: false });
+    ctx.vinculos.push({ local: toks[k + 2].valor, spec: desde.spec, importado: '*', esNs: true });
+    return;
+  }
+  if (toks[k]?.kind === SyntaxKind.OpenBraceToken) {
+    const leido = leerEspecs(toks, k);
+    const desde = leerFrom(toks, leido.next);
+    if (!desde) return;
+    ctx.clausulas.push({ linea, spec: desde.spec, esValor: !tipoSolo, esTipo: tipoSolo || leido.specs.every((s) => s.esTipo) });
+    ctx.vinculos.push({ local, spec: desde.spec, importado: 'default', esNs: false });
+    for (const specNom of leido.specs) {
+      ctx.vinculos.push({ local: specNom.expuesto, spec: desde.spec, importado: specNom.origen, esNs: false });
+    }
+    return;
+  }
+  const desde = leerFrom(toks, j + 1);
+  if (!desde) return;
+  ctx.clausulas.push({ linea, spec: desde.spec, esValor: !tipoSolo, esTipo: tipoSolo });
+  ctx.vinculos.push({ local, spec: desde.spec, importado: 'default', esNs: false });
+}
+
+function registrarListaConst(toks: readonly Tok[], j: number, clase: string, linea: number, ctx: Acumulado): void {
+  let k = j;
+  while (k < toks.length) {
+    const antes = k;
+    k = leerPatron(toks, k, clase, linea, ctx.propios, ctx.localesDecl);
+    if (toks[k]?.kind === SyntaxKind.ColonToken) k = saltarTipo(toks, k + 1);
+    if (toks[k]?.kind === SyntaxKind.EqualsToken) k = saltarExpr(toks, k + 1);
+    if (toks[k]?.kind === SyntaxKind.CommaToken) {
+      k += 1;
+      continue;
+    }
+    if (k === antes) k += 1;
+    break;
+  }
+}
+
+function mirarExport(toks: readonly Tok[], i: number, ctx: Acumulado): void {
+  const base = toks[i];
+  if (!base) return;
+  const linea = base.linea;
+  const jsdoc = base.jsdoc;
+  let j = i + 1;
+  let tipoSolo = false;
+  if (toks[j]?.kind === SyntaxKind.TypeKeyword && (toks[j + 1]?.kind === SyntaxKind.OpenBraceToken || toks[j + 1]?.kind === SyntaxKind.AsteriskToken)) {
+    tipoSolo = true;
+    j += 1;
+  }
+  if (toks[j]?.kind === SyntaxKind.AsteriskToken) {
+    let k = j + 1;
+    let como: string | undefined;
+    if (toks[k]?.kind === SyntaxKind.AsKeyword && toks[k + 1] && esNombre(toks[k + 1].kind)) {
+      como = toks[k + 1]?.valor;
+      k += 2;
+    }
+    const desde = leerFrom(toks, k);
+    if (!desde) return;
+    ctx.clausulas.push({ linea, spec: desde.spec, esValor: !tipoSolo, esTipo: tipoSolo });
+    if (como) {
+      ctx.nsEstrella.push({ exportado: como, spec: desde.spec });
+      anadirPropio(ctx.propios, ctx.localesDecl, como, 'namespace', linea);
+    } else ctx.estrellas.push({ spec: desde.spec });
+    return;
+  }
+  if (toks[j]?.kind === SyntaxKind.OpenBraceToken) {
+    const leido = leerEspecs(toks, j);
+    const desde = leerFrom(toks, leido.next);
+    if (desde) {
+      clausulaNamed(ctx, linea, desde.spec, leido.specs, tipoSolo, true);
+      return;
+    }
+    for (const specNom of leido.specs) {
+      anadirPropio(ctx.propios, ctx.localesDecl, specNom.expuesto, 'alias', toks[leido.next - 1]?.linea ?? linea, specNom.origen);
+    }
+    return;
+  }
+  if (toks[j]?.kind === SyntaxKind.DefaultKeyword) {
+    j += 1;
+    while (toks[j]?.kind === SyntaxKind.DeclareKeyword || toks[j]?.kind === SyntaxKind.AbstractKeyword || toks[j]?.kind === SyntaxKind.AsyncKeyword) j += 1;
+    if (toks[j]?.kind === SyntaxKind.FunctionKeyword) {
+      anadirPropio(ctx.propios, ctx.localesDecl, 'default', 'funcion', linea);
+      anotarApi(ctx, 'funcion', 'default', jsdoc);
+      return;
+    }
+    if (toks[j]?.kind === SyntaxKind.ClassKeyword) {
+      anadirPropio(ctx.propios, ctx.localesDecl, 'default', 'clase', linea);
+      anotarApi(ctx, 'clase', 'default', jsdoc);
+      return;
+    }
+    anadirPropio(ctx.propios, ctx.localesDecl, 'default', 'default', linea);
+    return;
+  }
+  while (toks[j]?.kind === SyntaxKind.DeclareKeyword || toks[j]?.kind === SyntaxKind.AbstractKeyword || toks[j]?.kind === SyntaxKind.AsyncKeyword) j += 1;
+  const k = toks[j]?.kind;
+  if (k === SyntaxKind.FunctionKeyword) {
+    const nom = nombreTrasFuncion(toks, j);
+    anadirPropio(ctx.propios, ctx.localesDecl, nom.nombre, 'funcion', nom.linea);
+    anotarApi(ctx, 'funcion', nom.nombre, jsdoc);
+    return;
+  }
+  if (k === SyntaxKind.ClassKeyword) {
+    const nom = toks[j + 1];
+    if (nom && esNombre(nom.kind)) {
+      anadirPropio(ctx.propios, ctx.localesDecl, nom.valor, 'clase', nom.linea);
+      anotarApi(ctx, 'clase', nom.valor, jsdoc);
+    }
+    return;
+  }
+  if (k === SyntaxKind.InterfaceKeyword) {
+    const nom = toks[j + 1];
+    if (nom && esNombre(nom.kind)) {
+      anadirPropio(ctx.propios, ctx.localesDecl, nom.valor, 'interfaz', nom.linea);
+      anotarApi(ctx, 'interfaz', nom.valor, jsdoc);
+    }
+    return;
+  }
+  if (k === SyntaxKind.TypeKeyword) {
+    const nom = toks[j + 1];
+    if (nom && esNombre(nom.kind)) anadirPropio(ctx.propios, ctx.localesDecl, nom.valor, 'tipo', nom.linea);
+    return;
+  }
+  if (k === SyntaxKind.EnumKeyword) {
+    const nom = toks[j + 1];
+    if (nom && esNombre(nom.kind)) anadirPropio(ctx.propios, ctx.localesDecl, nom.valor, 'enum', nom.linea);
+    return;
+  }
+  if (k === SyntaxKind.ConstKeyword && toks[j + 1]?.kind === SyntaxKind.EnumKeyword) {
+    const nom = toks[j + 2];
+    if (nom && esNombre(nom.kind)) anadirPropio(ctx.propios, ctx.localesDecl, nom.valor, 'enum', nom.linea);
+    return;
+  }
+  if (k === SyntaxKind.ConstKeyword || k === SyntaxKind.LetKeyword) {
+    registrarListaConst(toks, j + 1, k === SyntaxKind.LetKeyword ? 'let' : 'const', linea, ctx);
+  }
+}
+
+function emparejar(toks: readonly Tok[], iCierre: number, abre: SyntaxKind, cierra: SyntaxKind): number | undefined {
+  let d = 0;
+  for (let j = iCierre; j >= 0; j -= 1) {
+    const k = toks[j]?.kind;
+    if (k === cierra) d += 1;
+    else if (k === abre) {
+      d -= 1;
+      if (d === 0) return j;
+    }
+  }
+  return undefined;
+}
+
+function saltarSubPatron(toks: readonly Tok[], j: number, fin: number): number {
+  let ll = 0;
+  let co = 0;
+  let pa = 0;
+  while (j < fin) {
+    const k = toks[j]?.kind;
+    if (ll === 0 && co === 0 && pa === 0 && k === SyntaxKind.CommaToken) return j;
+    if (k === SyntaxKind.OpenBraceToken) ll += 1;
+    else if (k === SyntaxKind.CloseBraceToken) ll -= 1;
+    else if (k === SyntaxKind.OpenBracketToken) co += 1;
+    else if (k === SyntaxKind.CloseBracketToken) co -= 1;
+    else if (k === SyntaxKind.OpenParenToken) pa += 1;
+    else if (k === SyntaxKind.CloseParenToken) pa -= 1;
+    j += 1;
+  }
+  return j;
+}
+
+function bindingsObjeto(toks: readonly Tok[], ini: number, fin: number): string[] {
+  const nombres: string[] = [];
+  let j = ini + 1;
+  while (j < fin) {
+    const t = toks[j];
+    if (!t || t.kind === SyntaxKind.CommaToken) {
+      j += 1;
+      continue;
+    }
+    if (t.kind === SyntaxKind.DotDotDotToken) return ['*'];
+    if (esNombreSpec(t.kind)) {
+      if (toks[j + 1]?.kind === SyntaxKind.ColonToken) {
+        nombres.push(t.valor);
+        j = saltarSubPatron(toks, j + 2, fin);
+        continue;
+      }
+      nombres.push(t.valor);
+      j += 1;
+      continue;
+    }
+    j += 1;
+  }
+  return nombres;
+}
+
+function asignacionDinamica(toks: readonly Tok[], iImport: number): { tipo: 'ns'; local: string } | { tipo: 'nombres'; nombres: string[] } | { tipo: 'expr' } {
+  let j = iImport - 1;
+  if (toks[j]?.kind === SyntaxKind.AwaitKeyword) j -= 1;
+  if (toks[j]?.kind !== SyntaxKind.EqualsToken) return { tipo: 'expr' };
+  j -= 1;
+  if (toks[j]?.kind === SyntaxKind.CloseBraceToken) {
+    const ini = emparejar(toks, j, SyntaxKind.OpenBraceToken, SyntaxKind.CloseBraceToken);
+    if (ini === undefined) return { tipo: 'expr' };
+    return { tipo: 'nombres', nombres: bindingsObjeto(toks, ini, j) };
+  }
+  if (toks[j] && esNombre(toks[j].kind)) return { tipo: 'ns', local: toks[j].valor };
+  return { tipo: 'expr' };
+}
+
+function leerCadena(toks: readonly Tok[], i: number): string[] | 'total' {
+  const cadena: string[] = [];
+  let k = i;
+  while (k + 1 < toks.length) {
+    const n = toks[k + 1]?.kind;
+    if (n === SyntaxKind.DotToken || n === SyntaxKind.QuestionDotToken) {
+      const prop = toks[k + 2];
+      if (!prop || !esNombre(prop.kind)) return 'total';
+      cadena.push(prop.valor);
+      k += 2;
+      continue;
+    }
+    if (n === SyntaxKind.OpenBracketToken) {
+      const prop = toks[k + 2];
+      if (prop?.kind === SyntaxKind.StringLiteral && toks[k + 3]?.kind === SyntaxKind.CloseBracketToken) {
+        cadena.push(prop.valor);
+        k += 3;
+        continue;
+      }
+      return 'total';
+    }
+    break;
+  }
+  return cadena;
+}
+
+function mirarDinamico(toks: readonly Tok[], i: number, ctx: Acumulado): void {
+  if (toks[i + 1]?.kind !== SyntaxKind.OpenParenToken || toks[i + 2]?.kind !== SyntaxKind.StringLiteral || toks[i + 3]?.kind !== SyntaxKind.CloseParenToken) return;
+  const spec = toks[i + 2]?.valor ?? '';
+  const linea = toks[i]?.linea ?? 1;
+  const conAwait = toks[i - 1]?.kind === SyntaxKind.AwaitKeyword;
+  const cadena = leerCadena(toks, i + 3);
+  const puntoTipo = !conAwait && Array.isArray(cadena) && cadena.length > 0 && cadena[0] !== undefined;
+  if (puntoTipo && toks[i + 4]?.kind === SyntaxKind.DotToken) {
+    ctx.clausulas.push({ linea, spec, esValor: false, esTipo: true });
+    ctx.extras.push({ spec, nombre: cadena[0] ?? '' });
+    return;
+  }
+  ctx.clausulas.push({ linea, spec, esValor: true, esTipo: false });
+  const asignacion = asignacionDinamica(toks, i);
+  if (asignacion.tipo === 'nombres') {
+    if (asignacion.nombres.includes('*')) ctx.totales.push(spec);
+    else for (const nombre of asignacion.nombres) ctx.extras.push({ spec, nombre });
+    return;
+  }
+  if (asignacion.tipo === 'ns') {
+    ctx.vinculos.push({ local: asignacion.local, spec, importado: '*', esNs: true });
+    return;
+  }
+  if (cadena === 'total' || cadena.length === 0) ctx.totales.push(spec);
+  else ctx.cadenasDyn.push({ spec, cadena });
+}
+
+function llaveDeClausula(toks: readonly Tok[], i: number): boolean {
+  let d = 0;
+  for (let j = i; j >= 0; j -= 1) {
+    const k = toks[j]?.kind;
+    if (k === SyntaxKind.CloseBraceToken) d += 1;
+    else if (k === SyntaxKind.OpenBraceToken) {
+      if (d === 0) {
+        const ante = toks[j - 1]?.kind;
+        return ante === SyntaxKind.ImportKeyword || ante === SyntaxKind.ExportKeyword || ante === SyntaxKind.TypeKeyword;
+      }
+      d -= 1;
+    }
+  }
+  return false;
+}
+
+function registrarUsos(toks: readonly Tok[], locales: Set<string>, usos: Map<string, UsoLocal>): void {
+  for (let i = 0; i < toks.length; i += 1) {
+    const t = toks[i];
+    if (!t || !esNombre(t.kind) || !locales.has(t.valor)) continue;
+    const prev = toks[i - 1]?.kind;
+    const next = toks[i + 1]?.kind;
+    if (prev === SyntaxKind.DotToken || prev === SyntaxKind.QuestionDotToken) continue;
+    if (prev === SyntaxKind.AsKeyword) continue;
+    if (prev === SyntaxKind.ImportKeyword && (next === SyntaxKind.FromKeyword || next === SyntaxKind.CommaToken || next === SyntaxKind.EqualsToken)) continue;
+    if ((prev === SyntaxKind.ConstKeyword || prev === SyntaxKind.LetKeyword || prev === SyntaxKind.VarKeyword) && (next === SyntaxKind.EqualsToken || next === SyntaxKind.ColonToken)) {
+      continue;
+    }
+    if (prev === SyntaxKind.TypeKeyword && (next === SyntaxKind.CloseBraceToken || next === SyntaxKind.CommaToken || next === SyntaxKind.AsKeyword || next === SyntaxKind.EqualsToken)) {
+      continue;
+    }
+    if ((prev === SyntaxKind.OpenBraceToken || prev === SyntaxKind.CommaToken)
+      && (next === SyntaxKind.CloseBraceToken || next === SyntaxKind.CommaToken || next === SyntaxKind.AsKeyword)
+      && llaveDeClausula(toks, i)) {
+      continue;
+    }
+    let uso = usos.get(t.valor);
+    if (!uso) {
+      uso = { total: false, cadenas: [] };
+      usos.set(t.valor, uso);
+    }
+    const cadena = leerCadena(toks, i);
+    if (cadena === 'total' || cadena.length === 0) uso.total = true;
+    else uso.cadenas.push(cadena);
+  }
+}
+
+function analizarSintaxis(toks: readonly Tok[], conApi: boolean): Acumulado {
+  const ctx = crearAcumulado(conApi);
+  let ll = 0;
+  let pa = 0;
+  let co = 0;
+  for (let i = 0; i < toks.length; i += 1) {
+    const t = toks[i];
+    if (!t) continue;
+    const tope = ll === 0 && pa === 0 && co === 0;
+    const prev = toks[i - 1]?.kind;
+    if (t.kind === SyntaxKind.ImportKeyword && prev !== SyntaxKind.DotToken && prev !== SyntaxKind.QuestionDotToken) {
+      if (toks[i + 1]?.kind === SyntaxKind.OpenParenToken) mirarDinamico(toks, i, ctx);
+      else if (tope) mirarImport(toks, i, ctx);
+    } else if (tope && t.kind === SyntaxKind.ExportKeyword && prev !== SyntaxKind.DotToken && prev !== SyntaxKind.QuestionDotToken) {
+      mirarExport(toks, i, ctx);
+    }
+    if (t.kind === SyntaxKind.OpenBraceToken) ll += 1;
+    else if (t.kind === SyntaxKind.CloseBraceToken) ll -= 1;
+    else if (t.kind === SyntaxKind.OpenParenToken) pa += 1;
+    else if (t.kind === SyntaxKind.CloseParenToken) pa -= 1;
+    else if (t.kind === SyntaxKind.OpenBracketToken) co += 1;
+    else if (t.kind === SyntaxKind.CloseBracketToken) co -= 1;
+  }
+  for (const propio of ctx.propios.values()) {
+    if (propio.clase !== 'alias' || !propio.local) continue;
+    const clase = ctx.localesDecl.get(propio.local);
+    if (clase && clase !== 'alias') propio.clase = clase;
+  }
+  return ctx;
+}
+
+function indiceCuerpoTrasParams(toks: readonly Tok[], j: number): number | undefined {
+  let pa = 0;
+  let ll = 0;
+  let co = 0;
+  let an = 0;
+  const limite = Math.min(toks.length, j + 5000);
+  while (j < limite) {
+    const t = toks[j];
+    if (!t) return undefined;
+    if (pa === 0 && ll === 0 && co === 0 && an === 0) {
+      if (CORTE_DECL.has(t.kind)) return undefined;
+      if (t.kind === SyntaxKind.OpenBraceToken && t.bloque) return j;
+      if (t.kind === SyntaxKind.SemicolonToken || t.kind === SyntaxKind.EqualsToken || t.kind === SyntaxKind.CommaToken || t.kind === SyntaxKind.EqualsGreaterThanToken) {
+        return undefined;
+      }
+    }
+    const sig = ajustarProfundidad(t.kind, pa, ll, co, an);
+    pa = sig.pa;
+    ll = sig.ll;
+    co = sig.co;
+    an = sig.an;
+    j += 1;
+  }
+  return undefined;
+}
+
+function indiceCuerpoDesdeNombre(toks: readonly Tok[], i: number): number | undefined {
+  let j = i + 1;
+  if (toks[j]?.kind === SyntaxKind.QuestionToken) j += 1;
+  if (toks[j]?.kind === SyntaxKind.LessThanToken) {
+    const despues = saltarAngulos(toks, j);
+    if (despues === undefined) return undefined;
+    j = despues;
+  }
+  if (toks[j]?.kind !== SyntaxKind.OpenParenToken) return undefined;
+  const tras = saltarDelimitador(toks, j, SyntaxKind.OpenParenToken, SyntaxKind.CloseParenToken);
+  if (tras === undefined) return undefined;
+  return indiceCuerpoTrasParams(toks, tras);
+}
+
+function finExpresion(toks: readonly Tok[], i: number): number {
+  let pa = 0;
+  let ll = 0;
+  let co = 0;
+  let j = i + 1;
+  let fin = toks[i]?.linea ?? 1;
+  while (j < toks.length) {
+    const t = toks[j];
+    if (!t) break;
+    // `<` en una expresión puede ser menor-que, no un genérico: no se cuenta `an`.
+    if (pa === 0 && ll === 0 && co === 0 && (t.kind === SyntaxKind.CommaToken || t.kind === SyntaxKind.SemicolonToken || t.kind === SyntaxKind.CloseParenToken || t.kind === SyntaxKind.CloseBraceToken || t.kind === SyntaxKind.CloseBracketToken)) {
+      return toks[j - 1]?.linea ?? fin;
+    }
+    const sig = ajustarProfundidad(t.kind, pa, ll, co, 0);
+    pa = sig.pa;
+    ll = sig.ll;
+    co = sig.co;
+    fin = t.linea;
+    j += 1;
+  }
+  return fin;
+}
+
+/**
+ * Si entre `)` y `=>` hay un tipo de retorno (`: number`, `: Promise<T>`, …),
+ * devuelve el índice del `)` de los parámetros. Si no, `undefined`.
+ */
+function indiceParenAntesTipoRetorno(toks: readonly Tok[], desde: number): number | undefined {
+  let pa = 0;
+  let ll = 0;
+  let co = 0;
+  let an = 0;
+  for (let j = desde; j >= 0; j -= 1) {
+    const k = toks[j]?.kind;
+    if (k === undefined) return undefined;
+    if (pa === 0 && ll === 0 && co === 0 && an === 0) {
+      if (k === SyntaxKind.ColonToken && toks[j - 1]?.kind === SyntaxKind.CloseParenToken) return j - 1;
+      if (
+        k === SyntaxKind.EqualsToken
+        || k === SyntaxKind.CommaToken
+        || k === SyntaxKind.SemicolonToken
+        || k === SyntaxKind.EqualsGreaterThanToken
+        || k === SyntaxKind.OpenBraceToken
+      ) {
+        return undefined;
+      }
+    }
+    if (k === SyntaxKind.CloseParenToken) pa += 1;
+    else if (k === SyntaxKind.OpenParenToken) pa -= 1;
+    else if (k === SyntaxKind.CloseBraceToken) ll += 1;
+    else if (k === SyntaxKind.OpenBraceToken) ll -= 1;
+    else if (k === SyntaxKind.CloseBracketToken) co += 1;
+    else if (k === SyntaxKind.OpenBracketToken) co -= 1;
+    else if (k === SyntaxKind.GreaterThanToken) an += 1;
+    else if (k === SyntaxKind.GreaterThanGreaterThanToken) an += 2;
+    else if (k === SyntaxKind.GreaterThanGreaterThanGreaterThanToken) an += 3;
+    else if (k === SyntaxKind.LessThanToken) an -= 1;
+    if (pa < 0 || ll < 0 || co < 0 || an < 0) return undefined;
+  }
+  return undefined;
+}
+
+function nombreFlecha(toks: readonly Tok[], idx: number): { nombre: string; linea: number } {
+  let j = idx - 1;
+  if (toks[j]?.kind !== SyntaxKind.CloseParenToken) {
+    const paren = indiceParenAntesTipoRetorno(toks, j);
+    if (paren !== undefined) j = paren;
+  }
+  if (toks[j]?.kind === SyntaxKind.CloseParenToken) {
+    const abre = emparejar(toks, j, SyntaxKind.OpenParenToken, SyntaxKind.CloseParenToken);
+    j = abre === undefined ? j - 1 : abre - 1;
+    if (toks[j]?.kind === SyntaxKind.AsyncKeyword) j -= 1;
+  } else if (toks[j] && esNombre(toks[j].kind)) {
+    j -= 1;
+    if (toks[j]?.kind === SyntaxKind.AsyncKeyword) j -= 1;
+  }
+  const sep = toks[j];
+  if (sep && (sep.kind === SyntaxKind.EqualsToken || sep.kind === SyntaxKind.ColonToken)) {
+    const nom = toks[j - 1];
+    if (nom && esNombre(nom.kind)) return { nombre: nom.valor, linea: nom.linea };
+  }
+  return { nombre: '(anonima)', linea: toks[idx]?.linea ?? 1 };
+}
+
+function esLimiteElemento(kind: SyntaxKind | undefined): boolean {
+  return kind === SyntaxKind.OpenBraceToken || kind === SyntaxKind.SemicolonToken || kind === SyntaxKind.CommaToken || kind === SyntaxKind.CloseBraceToken;
+}
+
+interface MetaCuerpo {
+  nombre: string;
+  linea: number;
+}
+
+function registrarCuerpos(toks: readonly Tok[]): { cuerpos: Map<number, MetaCuerpo>; sueltas: FuncionCompleja[] } {
+  const cuerpos = new Map<number, MetaCuerpo>();
+  const sueltas: FuncionCompleja[] = [];
+  const llaves: { clase: boolean; objeto: boolean }[] = [];
+  let pa = 0;
+  let co = 0;
+  const anotar = (idx: number | undefined, nombre: string, linea: number): void => {
+    if (idx === undefined || cuerpos.has(idx)) return;
+    cuerpos.set(idx, { nombre, linea });
+  };
+  for (let i = 0; i < toks.length; i += 1) {
+    const t = toks[i];
+    if (!t) continue;
+    if (t.kind === SyntaxKind.FunctionKeyword && pa >= 0) {
+      let k = i + 1;
+      if (toks[k]?.kind === SyntaxKind.AsteriskToken) k += 1;
+      let nombre = '(anonima)';
+      let linea = t.linea;
+      if (toks[k] && esNombre(toks[k].kind)) {
+        nombre = toks[k].valor;
+        linea = toks[k].linea;
+        k += 1;
+      } else {
+        const izq = nombreFlecha(toks, i);
+        if (izq.nombre !== '(anonima)') {
+          nombre = izq.nombre;
+          linea = izq.linea;
+        }
+      }
+      if (toks[k]?.kind === SyntaxKind.LessThanToken) {
+        const despues = saltarAngulos(toks, k);
+        if (despues !== undefined) k = despues;
+      }
+      if (toks[k]?.kind === SyntaxKind.OpenParenToken) {
+        const tras = saltarDelimitador(toks, k, SyntaxKind.OpenParenToken, SyntaxKind.CloseParenToken);
+        if (tras !== undefined) anotar(indiceCuerpoTrasParams(toks, tras), nombre, linea);
+      }
+    }
+    if (t.kind === SyntaxKind.EqualsGreaterThanToken) {
+      const meta = nombreFlecha(toks, i);
+      const sig = toks[i + 1];
+      if (sig?.kind === SyntaxKind.OpenBraceToken && sig.bloque) anotar(i + 1, meta.nombre, meta.linea);
+      else {
+        const fin = finExpresion(toks, i);
+        sueltas.push({
+          archivo: '',
+          nombre: meta.nombre,
+          linea: meta.linea,
+          lineas: Math.max(1, fin - meta.linea + 1),
+          anidacionMaxima: 0,
+        });
+      }
+    }
+    const cima = llaves[llaves.length - 1];
+    if (pa === 0 && co === 0 && cima && (cima.clase || cima.objeto) && esLimiteElemento(toks[i - 1]?.kind)) {
+      let j = i;
+      while (toks[j]?.kind === SyntaxKind.AtToken) {
+        j += 1;
+        if (toks[j] && esNombre(toks[j].kind)) j += 1;
+        if (toks[j]?.kind === SyntaxKind.OpenParenToken) {
+          const tras = saltarDelimitador(toks, j, SyntaxKind.OpenParenToken, SyntaxKind.CloseParenToken);
+          if (tras === undefined) break;
+          j = tras;
+        }
+      }
+      if (toks[j]?.kind === SyntaxKind.AsteriskToken) j += 1;
+      while (toks[j] && MOD_MIEMBRO.has(toks[j].kind)) j += 1;
+      if (toks[j]?.kind === SyntaxKind.AsteriskToken) j += 1;
+      let idxNombre = j;
+      let nombre = '';
+      const kind = toks[j]?.kind;
+      if ((kind === SyntaxKind.GetKeyword || kind === SyntaxKind.SetKeyword) && toks[j + 1] && esNombre(toks[j + 1].kind) && toks[j + 1]?.kind !== SyntaxKind.OpenParenToken) {
+        idxNombre = j + 1;
+        nombre = toks[idxNombre]?.valor ?? '';
+      } else if (kind === SyntaxKind.ConstructorKeyword) {
+        nombre = 'constructor';
+      } else if (kind === SyntaxKind.OpenBracketToken) {
+        nombre = '(computado)';
+        const tras = saltarDelimitador(toks, j, SyntaxKind.OpenBracketToken, SyntaxKind.CloseBracketToken);
+        if (tras !== undefined) {
+          const cuerpo = indiceCuerpoTrasParams(toks, tras);
+          anotar(cuerpo, nombre, toks[j]?.linea ?? t.linea);
+        }
+        idxNombre = -1;
+      } else if (kind !== undefined && (kind === SyntaxKind.PrivateIdentifier || kind === SyntaxKind.StringLiteral || esNombre(kind))) {
+        nombre = toks[j]?.valor ?? '';
+      } else idxNombre = -1;
+      if (idxNombre >= 0 && nombre.length > 0 && kind !== SyntaxKind.FunctionKeyword) {
+        anotar(indiceCuerpoDesdeNombre(toks, idxNombre), nombre, toks[idxNombre]?.linea ?? t.linea);
+      }
+    }
+    if (t.kind === SyntaxKind.OpenBraceToken) llaves.push({ clase: t.cuerpoClase, objeto: !t.bloque && !t.cuerpoClase });
+    else if (t.kind === SyntaxKind.CloseBraceToken) llaves.pop();
+    else if (t.kind === SyntaxKind.OpenParenToken) pa += 1;
+    else if (t.kind === SyntaxKind.CloseParenToken) pa -= 1;
+    else if (t.kind === SyntaxKind.OpenBracketToken) co += 1;
+    else if (t.kind === SyntaxKind.CloseBracketToken) co -= 1;
+  }
+  return { cuerpos, sueltas };
+}
+
+function medirFunciones(toks: readonly Tok[], rel: string, cuerpos: Map<number, MetaCuerpo>, sueltas: FuncionCompleja[]): FuncionCompleja[] {
+  interface Abierta { nombre: string; linea: number; nivel: number; max: number }
+  const abiertas: Abierta[] = [];
+  const funcs: FuncionCompleja[] = [];
+  let blockDepth = 0;
+  for (let i = 0; i < toks.length; i += 1) {
+    const t = toks[i];
+    if (!t) continue;
+    if (t.kind === SyntaxKind.OpenBraceToken && t.bloque) {
+      blockDepth += 1;
+      const meta = cuerpos.get(i);
+      if (meta) abiertas.push({ nombre: meta.nombre, linea: meta.linea, nivel: blockDepth, max: 0 });
+      else {
+        for (const f of abiertas) f.max = Math.max(f.max, blockDepth - f.nivel);
+      }
+    } else if (t.kind === SyntaxKind.CloseBraceToken && t.bloque) {
+      while (abiertas.length > 0) {
+        const top = abiertas[abiertas.length - 1];
+        if (!top || top.nivel !== blockDepth) break;
+        abiertas.pop();
+        funcs.push({
+          archivo: rel,
+          nombre: top.nombre,
+          linea: top.linea,
+          lineas: Math.max(1, t.linea - top.linea + 1),
+          anidacionMaxima: top.max,
+        });
+      }
+      blockDepth = Math.max(0, blockDepth - 1);
+    } else if (CONTROLES.has(t.kind)) {
+      for (const f of abiertas) f.max = Math.max(f.max, blockDepth - f.nivel + 1);
+    }
+  }
+  for (const suelta of sueltas) funcs.push({ ...suelta, archivo: rel });
+  return funcs;
+}
+
+function analizarArchivo(rel: string, abs: string, raiz: string, esSrc: boolean): Analisis {
+  let texto = '';
+  try {
+    texto = readFileSync(abs, 'utf8');
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    throw new Error(`No se pudo leer ${rel}: ${msg}`);
+  }
+  const tok = tokenizar(texto);
+  const ctx = analizarSintaxis(tok.toks, esSrc);
+  const localesNombre = new Set(ctx.vinculos.map((v) => v.local));
+  const usos = new Map<string, UsoLocal>();
+  registrarUsos(tok.toks, localesNombre, usos);
+  const analisis: Analisis = {
+    rel,
+    propios: ctx.propios,
+    reexports: [],
+    estrellas: [],
+    nsEstrella: [],
+    heredados: new Map(),
+    locales: [],
+    usos,
+    extras: [],
+    totales: [],
+    cadenasDyn: [],
+    enlaces: [],
+    violaciones: [],
+    api: ctx.api,
+    funciones: [],
+    lineasEfectivas: tok.efectivas,
+    lineasTotales: tok.totales,
+  };
+  if (esSrc) {
+    const registrado = registrarCuerpos(tok.toks);
+    analisis.funciones = medirFunciones(tok.toks, rel, registrado.cuerpos, registrado.sueltas);
+  }
+  const origenCapa = capaDe(rel);
+  const aplicar = (spec: string, linea: number, esValor: boolean, esTipo: boolean): string | undefined => {
+    const res = resolverSpec(abs, spec, raiz);
+    const destino = res.rel;
+    const destCapa = destino ? capaDe(destino) : undefined;
+    if (esSrc && origenCapa && destCapa && destino && prohibido(origenCapa, destCapa)) {
+      analisis.violaciones.push({
+        origen: rel,
+        destino,
+        capaOrigen: origenCapa,
+        capaDestino: destCapa,
+        linea,
+        esTipo: !esValor,
+        especificador: spec,
+      });
+    }
+    if (destino && destino.startsWith('src/') && res.abs && esArchivo(res.abs) && (esValor || esTipo)) {
+      analisis.enlaces.push({ destino, esValor, esTipo });
+    }
+    return destino && destino.startsWith('src/') && res.abs && esArchivo(res.abs) ? destino : undefined;
+  };
+  for (const clausula of ctx.clausulas) {
+    const destino = aplicar(clausula.spec, clausula.linea, clausula.esValor, clausula.esTipo);
+    if (!destino) continue;
+    for (const vinculo of ctx.vinculos) {
+      if (vinculo.spec !== clausula.spec) continue;
+      analisis.locales.push({ local: vinculo.local, modulo: destino, importado: vinculo.importado, esNs: vinculo.esNs });
+    }
+    for (const extra of ctx.extras) {
+      if (extra.spec === clausula.spec) analisis.extras.push({ modulo: destino, nombre: extra.nombre });
+    }
+    for (const total of ctx.totales) {
+      if (total === clausula.spec) analisis.totales.push(destino);
+    }
+    for (const cadena of ctx.cadenasDyn) {
+      if (cadena.spec === clausula.spec) analisis.cadenasDyn.push({ modulo: destino, cadena: cadena.cadena });
+    }
+    for (const re of ctx.reexports) {
+      if (re.spec === clausula.spec) analisis.reexports.push({ exportado: re.exportado, origen: destino, nombreOrigen: re.nombreOrigen });
+    }
+    for (const estrella of ctx.estrellas) {
+      if (estrella.spec === clausula.spec) analisis.estrellas.push(destino);
+    }
+    for (const ns of ctx.nsEstrella) {
+      if (ns.spec === clausula.spec) analisis.nsEstrella.push({ exportado: ns.exportado, origen: destino });
+    }
+  }
+  const vistosLocal = new Set<string>();
+  analisis.locales = analisis.locales.filter((v) => {
+    const id = `${v.local}\0${v.modulo}\0${v.importado}`;
+    if (vistosLocal.has(id)) return false;
+    vistosLocal.add(id);
+    return true;
+  });
+  return analisis;
+}
+
+function nombresExplicitos(mod: Analisis): Set<string> {
+  const nombres = new Set<string>();
+  for (const nombre of mod.propios.keys()) nombres.add(nombre);
+  for (const re of mod.reexports) nombres.add(re.exportado);
+  for (const ns of mod.nsEstrella) nombres.add(ns.exportado);
+  return nombres;
+}
+
+function calcularHeredados(modulos: Map<string, Analisis>): void {
+  const explicitos = new Map<string, Set<string>>();
+  for (const [rel, mod] of modulos) explicitos.set(rel, nombresExplicitos(mod));
+  let guard = 0;
+  let cambio = true;
+  while (cambio && guard < 10000) {
+    guard += 1;
+    cambio = false;
+    for (const [rel, mod] of modulos) {
+      const exp = explicitos.get(rel) ?? new Set<string>();
+      const proveedores = new Map<string, string>();
+      const ambiguos = new Set<string>();
+      for (const origen of mod.estrellas) {
+        const fuente = modulos.get(origen);
+        if (!fuente) continue;
+        const nombres = new Set<string>(explicitos.get(origen) ?? []);
+        for (const nombre of fuente.heredados.keys()) nombres.add(nombre);
+        for (const nombre of nombres) {
+          if (nombre === 'default' || exp.has(nombre) || ambiguos.has(nombre)) continue;
+          const previo = proveedores.get(nombre);
+          if (previo === undefined) proveedores.set(nombre, origen);
+          else if (previo !== origen) {
+            proveedores.delete(nombre);
+            ambiguos.add(nombre);
+          }
+        }
+      }
+      if (proveedores.size !== mod.heredados.size) cambio = true;
+      else {
+        for (const [nombre, origen] of proveedores) {
+          if (mod.heredados.get(nombre) !== origen) cambio = true;
+        }
+      }
+      mod.heredados = proveedores;
+    }
+  }
+}
+
+function todosLosNombres(mod: Analisis): string[] {
+  const nombres = new Set<string>(nombresExplicitos(mod));
+  for (const nombre of mod.heredados.keys()) nombres.add(nombre);
+  return [...nombres];
+}
+
+function resolverNs(archivo: string, nombre: string, modulos: Map<string, Analisis>, visto: Set<string>): string | undefined {
+  const id = clave(archivo, nombre);
+  if (visto.has(id)) return undefined;
+  visto.add(id);
+  const mod = modulos.get(archivo);
+  if (!mod) return undefined;
+  for (const ns of mod.nsEstrella) {
+    if (ns.exportado === nombre) return ns.origen;
+  }
+  for (const re of mod.reexports) {
+    if (re.exportado === nombre) return resolverNs(re.origen, re.nombreOrigen, modulos, visto);
+  }
+  return undefined;
+}
+
+function aplicarCadena(modulo: string, cadena: readonly string[], modulos: Map<string, Analisis>, vivo: Set<string>): void {
+  if (cadena.length === 0) {
+    const mod = modulos.get(modulo);
+    if (!mod) return;
+    for (const nombre of todosLosNombres(mod)) vivo.add(clave(modulo, nombre));
+    return;
+  }
+  const [primero, ...resto] = cadena;
+  if (!primero) return;
+  vivo.add(clave(modulo, primero));
+  if (resto.length === 0) return;
+  const ns = resolverNs(modulo, primero, modulos, new Set());
+  if (ns) aplicarCadena(ns, resto, modulos, vivo);
+}
+
+function marcarTodos(modulo: string, modulos: Map<string, Analisis>, vivo: Set<string>): void {
+  const mod = modulos.get(modulo);
+  if (!mod) return;
+  for (const nombre of todosLosNombres(mod)) vivo.add(clave(modulo, nombre));
+}
+
+function sembrarVivos(modulos: Map<string, Analisis>): Set<string> {
+  const vivo = new Set<string>();
+  for (const mod of modulos.values()) {
+    for (const imp of mod.locales) {
+      if (!modulos.has(imp.modulo) || imp.modulo === mod.rel) continue;
+      const uso = mod.usos.get(imp.local);
+      if (imp.esNs && imp.importado === '*') {
+        if (!uso) continue;
+        if (uso.total) marcarTodos(imp.modulo, modulos, vivo);
+        else for (const cadena of uso.cadenas) aplicarCadena(imp.modulo, cadena, modulos, vivo);
+        continue;
+      }
+      vivo.add(clave(imp.modulo, imp.importado));
+      const ns = resolverNs(imp.modulo, imp.importado, modulos, new Set());
+      if (!ns || !uso) continue;
+      if (uso.total) marcarTodos(ns, modulos, vivo);
+      else for (const cadena of uso.cadenas) aplicarCadena(ns, cadena, modulos, vivo);
+    }
+    for (const extra of mod.extras) {
+      if (modulos.has(extra.modulo)) vivo.add(clave(extra.modulo, extra.nombre));
+    }
+    for (const total of mod.totales) marcarTodos(total, modulos, vivo);
+    for (const cadena of mod.cadenasDyn) aplicarCadena(cadena.modulo, cadena.cadena, modulos, vivo);
+  }
+  let guard = 0;
+  let cambio = true;
+  while (cambio && guard < 100000) {
+    guard += 1;
+    cambio = false;
+    for (const mod of modulos.values()) {
+      for (const re of mod.reexports) {
+        if (!vivo.has(clave(mod.rel, re.exportado)) || !modulos.has(re.origen)) continue;
+        const id = clave(re.origen, re.nombreOrigen);
+        if (!vivo.has(id)) {
+          vivo.add(id);
+          cambio = true;
+        }
+      }
+      for (const [nombre, origen] of mod.heredados) {
+        if (!vivo.has(clave(mod.rel, nombre)) || !modulos.has(origen)) continue;
+        const id = clave(origen, nombre);
+        if (!vivo.has(id)) {
+          vivo.add(id);
+          cambio = true;
+        }
+      }
+    }
+  }
+  return vivo;
+}
+
+function construirAdyacencia(modulos: Map<string, Analisis>, soloValor: boolean): Map<string, string[]> {
+  const aristas = new Map<string, { esValor: boolean; esTipo: boolean }>();
+  for (const mod of modulos.values()) {
+    if (!mod.rel.startsWith('src/')) continue;
+    for (const enlace of mod.enlaces) {
+      if (!enlace.destino.startsWith('src/')) continue;
+      const id = clave(mod.rel, enlace.destino);
+      const previo = aristas.get(id);
+      if (!previo) aristas.set(id, { esValor: enlace.esValor, esTipo: enlace.esTipo });
+      else {
+        previo.esValor = previo.esValor || enlace.esValor;
+        previo.esTipo = previo.esTipo || enlace.esTipo;
+      }
+    }
+  }
+  const adj = new Map<string, string[]>();
+  for (const [id, flags] of aristas) {
+    if (soloValor && !flags.esValor) continue;
+    const sep = id.indexOf('\0');
+    const desde = id.slice(0, sep);
+    const hasta = id.slice(sep + 1);
+    const lista = adj.get(desde);
+    if (lista) lista.push(hasta);
+    else adj.set(desde, [hasta]);
+  }
+  for (const lista of adj.values()) lista.sort();
+  return adj;
+}
+
+function aristaEsTipo(modulos: Map<string, Analisis>, desde: string, hasta: string): boolean {
+  const mod = modulos.get(desde);
+  if (!mod) return false;
+  let valor = false;
+  let tipo = false;
+  for (const enlace of mod.enlaces) {
+    if (enlace.destino !== hasta) continue;
+    valor = valor || enlace.esValor;
+    tipo = tipo || enlace.esTipo;
+  }
+  return tipo && !valor;
+}
+
+function tarjan(adj: Map<string, string[]>): string[][] {
+  let index = 0;
+  const indices = new Map<string, number>();
+  const low = new Map<string, number>();
+  const enPila = new Set<string>();
+  const pila: string[] = [];
+  const comps: string[][] = [];
+  const nodos = new Set<string>();
+  for (const [desde, vecinos] of adj) {
+    nodos.add(desde);
+    for (const vecino of vecinos) nodos.add(vecino);
+  }
+  const fuerte = (v: string): void => {
+    indices.set(v, index);
+    low.set(v, index);
+    index += 1;
+    pila.push(v);
+    enPila.add(v);
+    for (const w of adj.get(v) ?? []) {
+      if (!indices.has(w)) {
+        fuerte(w);
+        low.set(v, Math.min(low.get(v) ?? 0, low.get(w) ?? 0));
+      } else if (enPila.has(w)) {
+        low.set(v, Math.min(low.get(v) ?? 0, indices.get(w) ?? 0));
+      }
+    }
+    if ((low.get(v) ?? 0) === (indices.get(v) ?? 0)) {
+      const comp: string[] = [];
+      let w = '';
+      do {
+        w = pila.pop() ?? '';
+        enPila.delete(w);
+        comp.push(w);
+      } while (w !== v && pila.length > 0);
+      comps.push(comp);
+    }
+  };
+  for (const nodo of [...nodos].sort()) {
+    if (!indices.has(nodo)) fuerte(nodo);
+  }
+  return comps;
+}
+
+function autoCiclo(adj: Map<string, string[]>, nodo: string): boolean {
+  return (adj.get(nodo) ?? []).includes(nodo);
+}
+
+function extraerCiclo(comp: readonly string[], adj: Map<string, string[]>): string[] {
+  const set = new Set(comp);
+  if (comp.length === 1) return [comp[0] ?? '', comp[0] ?? ''];
+  const orden = [...comp].sort();
+  const visitado = new Set<string>();
+  let hallado: string[] | undefined;
+  const dfs = (v: string, pila: string[], enPila: Set<string>): boolean => {
+    enPila.add(v);
+    pila.push(v);
+    for (const w of (adj.get(v) ?? []).filter((n) => set.has(n))) {
+      if (enPila.has(w)) {
+        const corte = pila.indexOf(w);
+        hallado = [...pila.slice(corte), w];
+        return true;
+      }
+      if (!visitado.has(w) && dfs(w, pila, enPila)) return true;
+    }
+    pila.pop();
+    enPila.delete(v);
+    visitado.add(v);
+    return false;
+  };
+  for (const inicio of orden) {
+    if (visitado.has(inicio)) continue;
+    if (dfs(inicio, [], new Set())) break;
+  }
+  return hallado ?? [orden[0] ?? '', orden[0] ?? ''];
+}
+
+function caminoCorto(adj: Map<string, string[]>, set: Set<string>, desde: string, hasta: string): string[] | undefined {
+  if (desde === hasta) return [desde];
+  const cola = [desde];
+  const prev = new Map<string, string>();
+  const visto = new Set([desde]);
+  while (cola.length > 0) {
+    const n = cola.shift();
+    if (n === undefined) break;
+    for (const w of (adj.get(n) ?? []).filter((x) => set.has(x))) {
+      if (visto.has(w)) continue;
+      visto.add(w);
+      prev.set(w, n);
+      if (w === hasta) {
+        const cam = [w];
+        let cursor = w;
+        while (cursor !== desde) {
+          cursor = prev.get(cursor) ?? desde;
+          cam.push(cursor);
+          if (cam.length > set.size + 1) return undefined;
+        }
+        cam.reverse();
+        return cam;
+      }
+      cola.push(w);
+    }
+  }
+  return undefined;
+}
+
+function cicloConTipo(comp: readonly string[], adj: Map<string, string[]>, modulos: Map<string, Analisis>): string[] | undefined {
+  const set = new Set(comp);
+  const candidatos: { u: string; v: string }[] = [];
+  for (const u of [...set].sort()) {
+    for (const v of (adj.get(u) ?? []).filter((w) => set.has(w))) {
+      if (aristaEsTipo(modulos, u, v)) candidatos.push({ u, v });
+    }
+  }
+  candidatos.sort((a, b) => a.u.localeCompare(b.u) || a.v.localeCompare(b.v));
+  for (const { u, v } of candidatos) {
+    if (u === v) return [u, u];
+    const vuelta = caminoCorto(adj, set, v, u);
+    if (vuelta) return [u, ...vuelta];
+  }
+  return undefined;
+}
+
+function ciclosDe(adj: Map<string, string[]>, tipo: boolean, modulos: Map<string, Analisis>): CicloImportacion[] {
+  const salida: CicloImportacion[] = [];
+  for (const comp of tarjan(adj)) {
+    const real = comp.filter((n) => n.length > 0);
+    if (real.length === 0) continue;
+    if (real.length < 2 && !(real.length === 1 && real[0] && autoCiclo(adj, real[0]))) continue;
+    const camino = tipo ? cicloConTipo(real, adj, modulos) : extraerCiclo(real, adj);
+    if (!camino) continue;
+    salida.push({ miembros: [...real].sort(), camino });
+  }
+  salida.sort((a, b) => a.camino.join('\0').localeCompare(b.camino.join('\0')));
+  return salida;
+}
+
+function sumarCobertura(destino: CoberturaJsDoc, documentado: boolean): void {
+  destino.total += 1;
+  if (documentado) destino.documentados += 1;
+}
+
+function cerrarCobertura(cobertura: CoberturaJsDoc): void {
+  cobertura.porcentaje = porcentaje(cobertura.documentados, cobertura.total);
+}
+
+/**
+ * Audita `raiz` (un checkout con `src/`) y devuelve el informe de capas, ciclos,
+ * exportaciones muertas, JSDoc y hotspots. No escribe archivos ni cambia el proceso.
+ * @throws {RaizInvalidaError} si `raiz` no es un directorio que contenga `src/`.
+ */
+export function auditarCalidad(raizEntrada: string, opciones?: OpcionesAuditar): InformeCalidad {
+  const raiz = resolve(raizEntrada);
+  let st;
+  try {
+    st = statSync(raiz);
+  } catch {
+    throw new RaizInvalidaError(`La raíz ${raiz} no existe`);
+  }
+  if (!st.isDirectory()) throw new RaizInvalidaError(`La raíz ${raiz} no es un directorio`);
+  const srcDir = join(raiz, 'src');
+  let stSrc;
+  try {
+    stSrc = statSync(srcDir);
+  } catch {
+    throw new RaizInvalidaError(`La raíz ${raiz} no contiene un directorio src/`);
+  }
+  if (!stSrc.isDirectory()) throw new RaizInvalidaError(`La raíz ${raiz} no contiene un directorio src/ válido`);
+
+  const srcAbs: string[] = [];
+  const scriptsAbs: string[] = [];
+  const testsAbs: string[] = [];
+  recoger(srcDir, EXT_SRC, srcAbs);
+  const scriptsDir = join(raiz, 'scripts');
+  const testsDir = join(raiz, 'tests');
+  if (esArchivo(scriptsDir) === false) {
+    try {
+      if (statSync(scriptsDir).isDirectory()) recoger(scriptsDir, EXT_REF, scriptsAbs);
+    } catch {
+      // `scripts/` es opcional: sin ese directorio no hay referencias externas que contar.
+    }
+  }
+  try {
+    if (statSync(testsDir).isDirectory()) recoger(testsDir, EXT_REF, testsAbs);
+  } catch {
+    // `tests/` es opcional: sin ese directorio las exportaciones solo se contrastan con `src/` y `scripts/`.
+  }
+
+  const modulos = new Map<string, Analisis>();
+  const cargar = (abs: string, esSrc: boolean): void => {
+    const rel = relPosix(raiz, abs);
+    if (!rel) return;
+    modulos.set(rel, analizarArchivo(rel, abs, raiz, esSrc));
+  };
+  for (const abs of srcAbs) cargar(abs, true);
+  for (const abs of scriptsAbs) cargar(abs, false);
+  for (const abs of testsAbs) cargar(abs, false);
+  calcularHeredados(modulos);
+
+  const estricto = opciones?.estricto === true;
+  const violaciones: ViolacionCapa[] = [];
+  const funciones: FuncionCompleja[] = [];
+  const archivos: ArchivoGrande[] = [];
+  const cobertura: CoberturaSubsistemas = {
+    shared: coberturaVacia(),
+    world: coberturaVacia(),
+    server: coberturaVacia(),
+    client: coberturaVacia(),
+    otros: coberturaVacia(),
+    total: coberturaVacia(),
+  };
+  for (const mod of modulos.values()) {
+    if (!mod.rel.startsWith('src/')) continue;
+    violaciones.push(...mod.violaciones);
+    funciones.push(...mod.funciones);
+    archivos.push({ archivo: mod.rel, lineasEfectivas: mod.lineasEfectivas, lineasTotales: mod.lineasTotales });
+    const capa = capaDe(mod.rel) ?? 'otros';
+    for (const api of mod.api) {
+      sumarCobertura(cobertura[capa], api.documentado);
+      sumarCobertura(cobertura.total, api.documentado);
+    }
+  }
+  for (const cubo of [cobertura.shared, cobertura.world, cobertura.server, cobertura.client, cobertura.otros, cobertura.total]) {
+    cerrarCobertura(cubo);
+  }
+  violaciones.sort((a, b) => a.origen.localeCompare(b.origen) || a.linea - b.linea || a.especificador.localeCompare(b.especificador));
+  const vivos = sembrarVivos(modulos);
+  const muertos: ExportMuerto[] = [];
+  for (const mod of modulos.values()) {
+    if (!mod.rel.startsWith('src/')) continue;
+    for (const [nombre, propio] of mod.propios) {
+      if (vivos.has(clave(mod.rel, nombre))) continue;
+      muertos.push({ archivo: mod.rel, nombre, clase: propio.clase, linea: propio.linea });
+    }
+  }
+  muertos.sort((a, b) => a.archivo.localeCompare(b.archivo) || a.linea - b.linea || a.nombre.localeCompare(b.nombre));
+  const adjValor = construirAdyacencia(modulos, true);
+  const adjTodos = construirAdyacencia(modulos, false);
+  const ciclosValor = ciclosDe(adjValor, false, modulos);
+  const ciclosTipo = ciclosDe(adjTodos, true, modulos);
+  archivos.sort((a, b) => b.lineasEfectivas - a.lineasEfectivas || b.lineasTotales - a.lineasTotales || a.archivo.localeCompare(b.archivo));
+  funciones.sort((a, b) => b.lineas - a.lineas || b.anidacionMaxima - a.anidacionMaxima || a.archivo.localeCompare(b.archivo) || a.linea - b.linea || a.nombre.localeCompare(b.nombre));
+  const falloCapas = violaciones.length > 0;
+  const falloEstricto = estricto && (ciclosValor.length > 0 || muertos.length > 0);
+  return {
+    ok: !falloCapas && !falloEstricto,
+    estricto,
+    raiz,
+    resumen: {
+      archivosSrc: srcAbs.length,
+      archivosScripts: scriptsAbs.length,
+      archivosTests: testsAbs.length,
+      violaciones: violaciones.length,
+      ciclosValor: ciclosValor.length,
+      ciclosTipo: ciclosTipo.length,
+      exportsMuertos: muertos.length,
+    },
+    capas: { violaciones },
+    ciclos: { valor: ciclosValor, tipo: ciclosTipo },
+    exportsMuertos: { items: muertos },
+    jsdocExports: cobertura,
+    hotspots: {
+      archivosMasGrandes: archivos.slice(0, 20),
+      funcionesMasComplejas: funciones.slice(0, 20),
+    },
+  };
+}
+
+function textoAyuda(): string {
+  return [
+    'Uso: node --import tsx scripts/ops/auditar-calidad.mts [opciones]',
+    '',
+    'Audita fronteras de capas, ciclos de importación, exportaciones muertas,',
+    'cobertura JSDoc de la API pública y puntos calientes de src/.',
+    '',
+    'Opciones:',
+    '  --json              Imprime el informe completo en JSON por stdout.',
+    '  --salida <archivo>  Escribe el informe JSON en <archivo> (crea directorios).',
+    '  --estricto          Exit 1 también si hay ciclos de valor o exportaciones muertas.',
+    '                      Los ciclos solo de tipo se informan y no fallan el proceso.',
+    '  --raiz <dir>        Directorio del repo (por defecto, la raíz inferida del script).',
+    '                      Debe existir, ser un directorio y contener src/.',
+    '  --help, -h          Muestra esta ayuda y sale con código 0.',
+    '',
+    'Códigos: 0 si la raíz es válida y no hay violaciones de capas',
+    '(y, con --estricto, tampoco ciclos de valor ni exportaciones muertas); 1 en caso contrario.',
+    '',
+  ].join('\n');
+}
+
+interface OpcionesCli {
+  json: boolean;
+  salida?: string;
+  estricto: boolean;
+  raiz: string;
+  ayuda: boolean;
+}
+
+function parsearOpciones(argv: readonly string[]): OpcionesCli | { error: string } {
+  let json = false;
+  let estricto = false;
+  let ayuda = false;
+  let salida: string | undefined;
+  let raiz = RAIZ_SCRIPT;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === undefined) continue;
+    if (arg === '--help' || arg === '-h') {
+      ayuda = true;
+      continue;
+    }
+    if (arg === '--json') {
+      json = true;
+      continue;
+    }
+    if (arg === '--estricto') {
+      estricto = true;
+      continue;
+    }
+    if (arg === '--salida' || arg === '--raiz') {
+      const valor = argv[i + 1];
+      if (valor === undefined || valor.startsWith('-')) return { error: `Falta el argumento de ${arg}` };
+      i += 1;
+      if (arg === '--salida') salida = valor;
+      else raiz = valor;
+      continue;
+    }
+    if (arg.startsWith('-')) return { error: `Flag desconocido: ${arg}` };
+    return { error: `Argumento inesperado: ${arg}` };
+  }
+  return { json, estricto, ayuda, salida, raiz };
+}
+
+function emitirError(json: boolean, mensaje: string): never {
+  if (json) process.stdout.write(`${JSON.stringify({ ok: false, error: mensaje })}\n`);
+  else process.stderr.write(`auditar-calidad: ${mensaje}\n`);
+  process.exit(1);
+}
+
+function formatearLista(lineas: readonly string[], limite: number): string[] {
+  if (lineas.length <= limite) return [...lineas];
+  return [...lineas.slice(0, limite), `… y ${lineas.length - limite} más`];
+}
+
+function formatearInforme(informe: InformeCalidad): string {
+  const lineas: string[] = [];
+  lineas.push('Auditoría de calidad');
+  lineas.push(`Raíz: ${informe.raiz}`);
+  lineas.push(`Archivos: src=${informe.resumen.archivosSrc} scripts=${informe.resumen.archivosScripts} tests=${informe.resumen.archivosTests}`);
+  lineas.push('');
+  lineas.push(`## Fronteras de capas (${informe.capas.violaciones.length})`);
+  if (informe.capas.violaciones.length === 0) lineas.push('Sin violaciones.');
+  else {
+    const detalle = informe.capas.violaciones.map((v) => `${v.origen}:${v.linea} [${v.capaOrigen} → ${v.capaDestino}] ${v.esTipo ? 'tipo ' : ''}${v.especificador} → ${v.destino}`);
+    lineas.push(...formatearLista(detalle, 40));
+  }
+  lineas.push('');
+  lineas.push(`## Ciclos de importación (valor=${informe.ciclos.valor.length}, tipo=${informe.ciclos.tipo.length})`);
+  const pintar = (titulo: string, ciclos: readonly CicloImportacion[]): void => {
+    lineas.push(titulo);
+    if (ciclos.length === 0) lineas.push('  ninguno');
+    else {
+      const detalle = ciclos.map((c) => `  ${c.camino.join(' → ')} (${c.miembros.length} módulos)`);
+      lineas.push(...formatearLista(detalle, 20));
+    }
+  };
+  pintar('Valor:', informe.ciclos.valor);
+  pintar('Tipo (no son ciclos puros de valor):', informe.ciclos.tipo);
+  lineas.push('');
+  lineas.push(`## Exportaciones muertas (${informe.exportsMuertos.items.length})`);
+  if (informe.exportsMuertos.items.length === 0) lineas.push('Ninguna.');
+  else {
+    const detalle = informe.exportsMuertos.items.map((e) => `${e.archivo}:${e.linea} ${e.clase} ${e.nombre}`);
+    lineas.push(...formatearLista(detalle, 40));
+  }
+  lineas.push('');
+  lineas.push('## JSDoc de API pública (function / class / interface)');
+  const cubos: [string, CoberturaJsDoc][] = [
+    ['shared', informe.jsdocExports.shared],
+    ['world', informe.jsdocExports.world],
+    ['server', informe.jsdocExports.server],
+    ['client', informe.jsdocExports.client],
+    ['otros', informe.jsdocExports.otros],
+    ['total', informe.jsdocExports.total],
+  ];
+  for (const [nombre, cubo] of cubos) {
+    lineas.push(`  ${nombre}: ${cubo.documentados}/${cubo.total} (${cubo.porcentaje}%)`);
+  }
+  lineas.push('');
+  lineas.push('## Puntos calientes');
+  lineas.push('Archivos más grandes:');
+  informe.hotspots.archivosMasGrandes.forEach((a, i) => {
+    lineas.push(`  ${i + 1}. ${a.archivo}  efectivas=${a.lineasEfectivas} totales=${a.lineasTotales}`);
+  });
+  lineas.push('Funciones más complejas:');
+  informe.hotspots.funcionesMasComplejas.forEach((f, i) => {
+    lineas.push(`  ${i + 1}. ${f.archivo}:${f.linea} ${f.nombre}  lineas=${f.lineas} anidacion=${f.anidacionMaxima}`);
+  });
+  lineas.push('');
+  lineas.push(informe.ok ? 'Resultado: ok' : `Resultado: fallo (capas=${informe.resumen.violaciones}, ciclosValor=${informe.resumen.ciclosValor}, exportsMuertos=${informe.resumen.exportsMuertos}${informe.estricto ? ', estricto' : ''})`);
+  return lineas.join('\n');
+}
+
+function escribirSalida(ruta: string, cuerpo: string, json: boolean): void {
+  const destino = resolve(ruta);
+  try {
+    mkdirSync(dirname(destino), { recursive: true });
+    writeFileSync(destino, cuerpo, 'utf8');
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    emitirError(json, `No se pudo escribir ${destino}: ${msg}`);
+  }
+}
+
+function main(argv: readonly string[]): number {
+  const opciones = parsearOpciones(argv);
+  if ('error' in opciones) emitirError(false, opciones.error);
+  if (opciones.ayuda) {
+    process.stdout.write(textoAyuda());
+    return 0;
+  }
+  let informe: InformeCalidad;
+  try {
+    informe = auditarCalidad(opciones.raiz, { estricto: opciones.estricto });
+  } catch (error) {
+    if (error instanceof RaizInvalidaError) emitirError(opciones.json, error.message);
+    throw error;
+  }
+  const json = `${JSON.stringify(informe, null, 2)}\n`;
+  if (opciones.salida) escribirSalida(opciones.salida, json, opciones.json);
+  process.stdout.write(opciones.json ? json : `${formatearInforme(informe)}\n`);
+  return informe.ok ? 0 : 1;
+}
+
+function invocadoDirectamente(): boolean {
+  const arg = process.argv[1];
+  if (arg === undefined || arg.length === 0) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(arg)).href;
+  } catch {
+    // argv[1] no es una ruta real cuando el módulo se importa desde un banco de tests.
+    return false;
+  }
+}
+
+if (invocadoDirectamente()) process.exit(main(process.argv.slice(2)));

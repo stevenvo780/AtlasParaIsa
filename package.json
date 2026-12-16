@@ -28,7 +28,8 @@
     "lab:replica": "tsx scripts/lab/replica.ts",
     "lab:resumen": "tsx scripts/lab/resumen.ts",
     "banco:red": "tsx scripts/banco-red.mts",
-    "check": "npm run typecheck && npm test && npm run build"
+    "check": "npm run typecheck && npm test && npm run build",
+    "audit:calidad": "node --import tsx scripts/ops/auditar-calidad.mts"
   },
   "dependencies": {
     "ws": "8.21.3"

@@ -1,0 +1,566 @@
+/**
+ * Pruebas del auditor de calidad (`scripts/ops/auditar-calidad.mts`):
+ * fronteras de capas, ciclos de importación, exportaciones muertas,
+ * cobertura JSDoc y puntos calientes. Cada fixture vive en un directorio
+ * temporal y se borra al terminar.
+ */
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  auditarCalidad,
+  type CoberturaJsDoc,
+  type FuncionCompleja,
+  type InformeCalidad,
+  type ViolacionCapa,
+} from '../scripts/ops/auditar-calidad.mjs';
+
+const RAIZ = resolve(fileURLToPath(new URL('..', import.meta.url)));
+
+interface SalidaCli {
+  codigo: number;
+  stdout: string;
+  stderr: string;
+}
+
+function escribir(dir: string, archivos: Record<string, string>): void {
+  for (const [relativo, contenido] of Object.entries(archivos)) {
+    const destino = join(dir, relativo);
+    mkdirSync(join(destino, '..'), { recursive: true });
+    writeFileSync(destino, contenido);
+  }
+}
+
+function conFixture(archivos: Record<string, string>, fn: (dir: string) => void): void {
+  const dir = mkdtempSync(join(tmpdir(), 'auditar-calidad-'));
+  try {
+    escribir(dir, archivos);
+    fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function correr(args: readonly string[]): SalidaCli {
+  const res = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/ops/auditar-calidad.mts', ...args], {
+    cwd: RAIZ,
+    encoding: 'utf8',
+  });
+  if (res.error) throw res.error;
+  const stdout = typeof res.stdout === 'string' ? res.stdout : '';
+  const stderr = typeof res.stderr === 'string' ? res.stderr : '';
+  return { codigo: res.status ?? 1, stdout, stderr };
+}
+
+function lineaDe(src: string, aguja: string): number {
+  const idx = src.indexOf(aguja);
+  assert.ok(idx >= 0, aguja);
+  let n = 1;
+  for (let i = 0; i < idx; i += 1) if (src.charCodeAt(i) === 10) n += 1;
+  return n;
+}
+
+function buscarFuncion(informe: InformeCalidad, archivo: string, nombre: string): FuncionCompleja {
+  const hallada = informe.hotspots.funcionesMasComplejas.find((f) => f.archivo === archivo && f.nombre === nombre);
+  assert.ok(hallada, `falta ${archivo} ${nombre}`);
+  return hallada;
+}
+
+function porcentaje(documentados: number, total: number): number {
+  if (total === 0) return 100;
+  return Math.round((documentados * 1000) / total) / 10;
+}
+
+function exigirCubo(cubo: CoberturaJsDoc, documentados: number, total: number): void {
+  assert.equal(cubo.documentados, documentados);
+  assert.equal(cubo.total, total);
+  assert.equal(cubo.porcentaje, porcentaje(documentados, total));
+}
+
+const CAPAS_LIMPIAS: Record<string, string> = {
+  'src/shared/base.ts': 'export const base = 1;\n',
+  'src/world/medio.ts': "import { base } from '../shared/base.js';\nexport const medio = base;\n",
+  'src/server/api.ts': "import { medio } from '../world/medio.js';\nexport const api = medio;\n",
+  'src/client/ui.ts': "import { base } from '../shared/base.js';\nexport const ui = base;\n",
+};
+
+const CAPAS_ROTAS: Record<string, string> = {
+  'src/shared/base.ts': 'export const base = 1;\n',
+  'src/shared/cruza.ts': "import type { Mundo } from '../world/mundo.js';\nexport interface Eco { m: Mundo }\n",
+  'src/world/mundo.ts': 'export interface Mundo { n: number }\nexport const mundo = 1;\n',
+  'src/world/baja.ts': "import { srv } from '../server/srv.js';\nimport { base } from '../shared/base.js';\nexport const bajo = srv + base;\n",
+  'src/server/srv.ts': "export const srv = 1;\nvoid import('../client/ui.js');\n",
+  'src/server/legal.ts': "import { mundo } from '../world/mundo.js';\nexport const desdeMundo = mundo;\n",
+  'src/client/ui.ts': "import { srv } from '../server/srv.js';\nexport const ui = srv;\n",
+  'src/client/legal.ts': "import { mundo } from '../world/mundo.js';\nexport const legal = mundo;\n",
+};
+
+const CICLO_VALOR: Record<string, string> = {
+  'src/world/a.ts': "import { b } from './b.js';\nexport const a = b + 1;\n",
+  'src/world/b.ts': "import { a } from './a.js';\nexport const b = a + 1;\n",
+};
+
+const CICLO_TIPO: Record<string, string> = {
+  'src/world/t1.ts': "import { type Marca } from './t2.js';\nexport interface Lado { m: Marca }\nexport const ancla = 1;\n",
+  'src/world/t2.ts': [
+    "import { ancla, type Lado } from './t1.js';",
+    'export interface Marca { n: number }',
+    'function usa(x: Lado): number { return ancla + x.m.n; }',
+    'void usa;',
+    '',
+  ].join('\n'),
+};
+
+const EXPORTS: Record<string, string> = {
+  'src/world/a.ts': 'export function desdeEstrella(): number { return 1; }\nexport function muertoEstrella(): number { return 2; }\n',
+  'src/world/b.ts': 'export function b(): number { return 3; }\nexport function muertoNombrado(): number { return 4; }\n',
+  'src/world/c.ts': 'export function nunca(): number { return 5; }\nexport function directo(): number { return 6; }\n',
+  'src/world/index.ts': "export * from './a.js';\nexport { b, muertoNombrado } from './b.js';\n",
+  'src/world/desde-test.ts': 'export function desdeTest(): number { return 7; }\n',
+  'src/world/desde-script.ts': 'export function desdeScript(): number { return 8; }\n',
+  'src/client/usa.ts': [
+    "import { b, desdeEstrella } from '../world/index.js';",
+    "import { directo } from '../world/c.js';",
+    'void desdeEstrella();',
+    'void b();',
+    'void directo();',
+    '',
+  ].join('\n'),
+  'tests/consumo.ts': "import { desdeTest } from '../src/world/desde-test.js';\nvoid desdeTest();\n",
+  'scripts/consumo.ts': "import { desdeScript } from '../src/world/desde-script.js';\nvoid desdeScript();\n",
+};
+
+const JSDOC: Record<string, string> = {
+  'src/shared/api.ts': [
+    '/** Documentada. */',
+    'export function docShared(): void {',
+    '  return;',
+    '}',
+    '',
+    '// esto no es JSDoc',
+    'export function sinShared(): void {',
+    '  return;',
+    '}',
+    '',
+    '/** Clase con contrato. */',
+    'export class CajaShared {}',
+    '',
+    'export interface InterShared {',
+    '  x: number;',
+    '}',
+    '',
+    'export type Alias = number;',
+    '',
+    'function local(): void {',
+    '  return;',
+    '}',
+    'void local();',
+    '',
+  ].join('\n'),
+  'src/world/api.ts': ['/**', ' * Mundo.', ' */', 'export function docWorld(): void {', '  return;', '}', ''].join('\n'),
+  'src/server/api.ts': 'export class Srv {}\n',
+  'src/client/api.ts': [
+    '/** Cliente. */',
+    'export function docClient(): void {',
+    '  return;',
+    '}',
+    '',
+    '/** Interfaz de cliente. */',
+    'export interface Cli {',
+    '  n: number;',
+    '}',
+    '',
+    'export function sinClient(): void {',
+    '  return;',
+    '}',
+    '',
+  ].join('\n'),
+  'src/suelto.ts': ['/** Suelto. */', 'export function docOtro(): void {', '  return;', '}', ''].join('\n'),
+};
+
+const MEDIDAS = [
+  '// comentario de linea',
+  '',
+  '/*',
+  '  bloque',
+  '  que ocupa',
+  '  varias lineas',
+  '*/',
+  '',
+  'export function conVoid(): void {',
+  '  if (true) {',
+  '    return;',
+  '  }',
+  '}',
+  '',
+  'export function conPromesa(): Promise<number> {',
+  '  if (true) {',
+  '    if (false) {',
+  '      return 1;',
+  '    }',
+  '    return 2;',
+  '  }',
+  '  return 0;',
+  '}',
+  '',
+  'export const cociente = (a: number, b: number): number => (a + b < 2 ? 1 : 2);',
+  '',
+  'export const promesa = (n: number): Promise<number> => (n < 0 ? Promise.resolve(0) : Promise.resolve(n));',
+  '',
+  'export class Caja {',
+  '  metodo(): void {',
+  '    return;',
+  '  }',
+  '',
+  '  carga(): Promise<string> {',
+  '    return \'ok\';',
+  '  }',
+  '}',
+  '',
+  'export function conTipoObjeto(): { a: number } {',
+  '  return { a: 1 };',
+  '}',
+  '',
+  'export function conNull(): null { return null; }',
+  'export function conUndefined(): undefined { return undefined; }',
+  'export function conNever(): never { throw new Error(\'x\'); }',
+  '',
+  'export function antesDelFinal(): void {',
+  '  return;',
+  '}',
+  '',
+  'export class Despues {',
+  '  campo = 1;',
+  '}',
+  '',
+].join('\n');
+
+const VIOLACIONES_REPO: ViolacionCapa[] = [
+  {
+    origen: 'src/shared/types.ts',
+    destino: 'src/world/motor/contratos.ts',
+    capaOrigen: 'shared',
+    capaDestino: 'world',
+    linea: 9,
+    esTipo: true,
+    especificador: '../world/motor/contratos.js',
+  },
+  {
+    origen: 'src/world/motor/base-pesos-corte.ts',
+    destino: 'src/server/snapshot-packed-people.ts',
+    capaOrigen: 'world',
+    capaDestino: 'server',
+    linea: 7,
+    esTipo: false,
+    especificador: '../../server/snapshot-packed-people.js',
+  },
+  {
+    origen: 'src/world/motor/base-pesos-corte.ts',
+    destino: 'src/server/snapshot-policy-pages.ts',
+    capaOrigen: 'world',
+    capaDestino: 'server',
+    linea: 8,
+    esTipo: false,
+    especificador: '../../server/snapshot-policy-pages.js',
+  },
+  {
+    origen: 'src/world/motor/personas-corte.ts',
+    destino: 'src/server/snapshot-packed-people.ts',
+    capaOrigen: 'world',
+    capaDestino: 'server',
+    linea: 6,
+    esTipo: false,
+    especificador: '../../server/snapshot-packed-people.js',
+  },
+  {
+    origen: 'src/world/mundo/validar.ts',
+    destino: 'src/server/snapshot-packed-people.ts',
+    capaOrigen: 'world',
+    capaDestino: 'server',
+    linea: 21,
+    esTipo: false,
+    especificador: '../../server/snapshot-packed-people.js',
+  },
+];
+
+describe('fronteras de capas', () => {
+  it('acepta dependencias legales y sale con código 0', () => {
+    conFixture(CAPAS_LIMPIAS, (dir) => {
+      const informe = auditarCalidad(dir);
+      assert.equal(informe.capas.violaciones.length, 0);
+      assert.equal(informe.ok, true);
+      const cli = correr(['--raiz', dir]);
+      assert.equal(cli.codigo, 0);
+    });
+  });
+
+  it('detecta cada violación de frontera, incluido import type e import()', () => {
+    conFixture(CAPAS_ROTAS, (dir) => {
+      const informe = auditarCalidad(dir);
+      const esperadas: ViolacionCapa[] = [
+        {
+          origen: 'src/client/ui.ts',
+          destino: 'src/server/srv.ts',
+          capaOrigen: 'client',
+          capaDestino: 'server',
+          linea: 1,
+          esTipo: false,
+          especificador: '../server/srv.js',
+        },
+        {
+          origen: 'src/server/srv.ts',
+          destino: 'src/client/ui.ts',
+          capaOrigen: 'server',
+          capaDestino: 'client',
+          linea: 2,
+          esTipo: false,
+          especificador: '../client/ui.js',
+        },
+        {
+          origen: 'src/shared/cruza.ts',
+          destino: 'src/world/mundo.ts',
+          capaOrigen: 'shared',
+          capaDestino: 'world',
+          linea: 1,
+          esTipo: true,
+          especificador: '../world/mundo.js',
+        },
+        {
+          origen: 'src/world/baja.ts',
+          destino: 'src/server/srv.ts',
+          capaOrigen: 'world',
+          capaDestino: 'server',
+          linea: 1,
+          esTipo: false,
+          especificador: '../server/srv.js',
+        },
+      ];
+      assert.deepEqual(informe.capas.violaciones, esperadas);
+      assert.equal(informe.ok, false);
+      const cli = correr(['--raiz', dir]);
+      assert.equal(cli.codigo, 1);
+    });
+  });
+});
+
+describe('ciclos de importación', () => {
+  it('reporta el ciclo de valor con el camino exacto y --estricto sale 1', () => {
+    conFixture(CICLO_VALOR, (dir) => {
+      const informe = auditarCalidad(dir);
+      assert.deepEqual(informe.ciclos.valor, [
+        {
+          miembros: ['src/world/a.ts', 'src/world/b.ts'],
+          camino: ['src/world/a.ts', 'src/world/b.ts', 'src/world/a.ts'],
+        },
+      ]);
+      assert.equal(informe.ciclos.tipo.length, 0);
+      assert.equal(correr(['--raiz', dir]).codigo, 0);
+      const estricto = correr(['--raiz', dir, '--estricto']);
+      assert.equal(estricto.codigo, 1);
+      assert.equal(auditarCalidad(dir, { estricto: true }).ok, false);
+    });
+  });
+
+  it('un ciclo que solo cierra por tipo no es de valor y no falla ni en --estricto', () => {
+    conFixture(CICLO_TIPO, (dir) => {
+      const informe = auditarCalidad(dir);
+      assert.equal(informe.ciclos.valor.length, 0);
+      assert.deepEqual(informe.ciclos.tipo, [
+        {
+          miembros: ['src/world/t1.ts', 'src/world/t2.ts'],
+          camino: ['src/world/t1.ts', 'src/world/t2.ts', 'src/world/t1.ts'],
+        },
+      ]);
+      assert.equal(correr(['--raiz', dir]).codigo, 0);
+      assert.equal(correr(['--raiz', dir, '--estricto']).codigo, 0);
+      assert.equal(auditarCalidad(dir, { estricto: true }).ok, true);
+    });
+  });
+});
+
+describe('exportaciones muertas', () => {
+  it('conserva usos directos y transitivos, y marca el resto', () => {
+    conFixture(EXPORTS, (dir) => {
+      const informe = auditarCalidad(dir);
+      const muertos = informe.exportsMuertos.items.map((e) => `${e.archivo} ${e.clase} ${e.nombre}`);
+      assert.deepEqual(muertos, [
+        'src/world/a.ts funcion muertoEstrella',
+        'src/world/b.ts funcion muertoNombrado',
+        'src/world/c.ts funcion nunca',
+      ]);
+      for (const item of informe.exportsMuertos.items) assert.ok(item.linea >= 1);
+      for (const nombre of ['desdeEstrella', 'b', 'directo', 'desdeTest', 'desdeScript']) {
+        assert.equal(informe.exportsMuertos.items.some((e) => e.nombre === nombre), false);
+      }
+      assert.equal(correr(['--raiz', dir]).codigo, 0);
+      assert.equal(correr(['--raiz', dir, '--estricto']).codigo, 1);
+      assert.equal(auditarCalidad(dir, { estricto: true }).ok, false);
+    });
+  });
+});
+
+describe('cobertura JSDoc', () => {
+  it('cuenta el bloque /** */ inmediato y no un comentario //', () => {
+    conFixture(JSDOC, (dir) => {
+      const cubos = auditarCalidad(dir).jsdocExports;
+      exigirCubo(cubos.shared, 2, 4);
+      exigirCubo(cubos.world, 1, 1);
+      exigirCubo(cubos.server, 0, 1);
+      exigirCubo(cubos.client, 2, 3);
+      exigirCubo(cubos.otros, 1, 1);
+      exigirCubo(cubos.total, 6, 10);
+      assert.equal(cubos.shared.porcentaje, 50);
+      assert.equal(cubos.server.porcentaje, 0);
+      assert.equal(cubos.client.porcentaje, 66.7);
+      assert.equal(cubos.total.porcentaje, 60);
+    });
+  });
+});
+
+describe('puntos calientes', () => {
+  it('ignora comentarios y blancos, y no desborda funciones con tipo de retorno', () => {
+    conFixture({ 'src/client/medidas.ts': MEDIDAS }, (dir) => {
+      const informe = auditarCalidad(dir);
+      const archivo = informe.hotspots.archivosMasGrandes[0];
+      assert.ok(archivo);
+      assert.equal(archivo.archivo, 'src/client/medidas.ts');
+      assert.equal(archivo.lineasTotales, 53);
+      assert.equal(archivo.lineasEfectivas, 36);
+      assert.ok(archivo.lineasEfectivas < archivo.lineasTotales);
+
+      const rel = 'src/client/medidas.ts';
+      const casos: { nombre: string; aguja: string; lineas: number; anidacion: number }[] = [
+        { nombre: 'conVoid', aguja: 'export function conVoid', lineas: 5, anidacion: 1 },
+        { nombre: 'conPromesa', aguja: 'export function conPromesa', lineas: 9, anidacion: 2 },
+        { nombre: 'cociente', aguja: 'export const cociente', lineas: 1, anidacion: 0 },
+        { nombre: 'promesa', aguja: 'export const promesa', lineas: 1, anidacion: 0 },
+        { nombre: 'metodo', aguja: 'metodo(): void', lineas: 3, anidacion: 0 },
+        { nombre: 'carga', aguja: 'carga(): Promise<string>', lineas: 3, anidacion: 0 },
+        { nombre: 'conTipoObjeto', aguja: 'export function conTipoObjeto', lineas: 3, anidacion: 0 },
+        { nombre: 'conNull', aguja: 'export function conNull', lineas: 1, anidacion: 0 },
+        { nombre: 'conUndefined', aguja: 'export function conUndefined', lineas: 1, anidacion: 0 },
+        { nombre: 'conNever', aguja: 'export function conNever', lineas: 1, anidacion: 0 },
+        { nombre: 'antesDelFinal', aguja: 'export function antesDelFinal', lineas: 3, anidacion: 0 },
+      ];
+      for (const caso of casos) {
+        const fn = buscarFuncion(informe, rel, caso.nombre);
+        assert.equal(fn.linea, lineaDe(MEDIDAS, caso.aguja), caso.nombre);
+        assert.equal(fn.lineas, caso.lineas, caso.nombre);
+        assert.equal(fn.anidacionMaxima, caso.anidacion, caso.nombre);
+        assert.notEqual(fn.nombre, '(anonima)');
+      }
+      assert.equal(informe.hotspots.funcionesMasComplejas.some((f) => f.nombre === '(anonima)'), false);
+    });
+  });
+});
+
+describe('opciones CLI', () => {
+  it('--json emite JSON válido y --salida crea los directorios padres', () => {
+    conFixture(CAPAS_LIMPIAS, (dir) => {
+      const json = correr(['--raiz', dir, '--json']);
+      assert.equal(json.codigo, 0);
+      const informe = JSON.parse(json.stdout) as InformeCalidad;
+      assert.equal(informe.ok, true);
+      assert.equal(informe.capas.violaciones.length, 0);
+      assert.ok(informe.hotspots);
+      assert.ok(informe.jsdocExports);
+
+      const destino = join(dir, 'anidado', 'salida', 'informe.json');
+      const escrito = correr(['--raiz', dir, '--salida', destino]);
+      assert.equal(escrito.codigo, 0);
+      const enDisco = JSON.parse(readFileSync(destino, 'utf8')) as InformeCalidad;
+      assert.equal(enDisco.ok, true);
+      assert.equal(enDisco.resumen.violaciones, 0);
+    });
+  });
+
+  it('--raiz inexistente sale 1 y --help sale 0', () => {
+    conFixture({}, (dir) => {
+      const malo = correr(['--raiz', join(dir, 'no-existe')]);
+      assert.equal(malo.codigo, 1);
+      assert.match(malo.stderr, /no existe/);
+      const ayuda = correr(['--help']);
+      assert.equal(ayuda.codigo, 0);
+      assert.match(ayuda.stdout, /Uso:/);
+      assert.match(ayuda.stdout, /--json/);
+    });
+  });
+});
+
+describe('repositorio real', () => {
+  it('mide el árbol publicado sin desbordar funciones ni ocultar las 5 violaciones previas', { timeout: 120_000 }, () => {
+    const informe = auditarCalidad(RAIZ);
+    assert.equal(informe.estricto, false);
+    assert.equal(informe.raiz, RAIZ);
+    assert.equal(informe.ok, false);
+    assert.equal(informe.resumen.violaciones, informe.capas.violaciones.length);
+    assert.equal(informe.resumen.ciclosValor, informe.ciclos.valor.length);
+    assert.equal(informe.resumen.ciclosTipo, informe.ciclos.tipo.length);
+    assert.equal(informe.resumen.exportsMuertos, informe.exportsMuertos.items.length);
+    assert.ok(informe.resumen.archivosSrc > 0);
+    assert.deepEqual(informe.capas.violaciones, VIOLACIONES_REPO);
+
+    const prohibidas: [string, string][] = [
+      ['client', 'server'],
+      ['server', 'client'],
+      ['shared', 'server'],
+      ['shared', 'client'],
+      ['world', 'client'],
+    ];
+    for (const [origen, destino] of prohibidas) {
+      const n = informe.capas.violaciones.filter((v) => v.capaOrigen === origen && v.capaDestino === destino).length;
+      assert.equal(n, 0, `${origen} → ${destino}`);
+    }
+
+    const cubos = [informe.jsdocExports.shared, informe.jsdocExports.world, informe.jsdocExports.server, informe.jsdocExports.client, informe.jsdocExports.otros];
+    let documentados = 0;
+    let total = 0;
+    for (const cubo of cubos) {
+      assert.ok(cubo.documentados >= 0 && cubo.documentados <= cubo.total);
+      assert.equal(cubo.porcentaje, porcentaje(cubo.documentados, cubo.total));
+      documentados += cubo.documentados;
+      total += cubo.total;
+    }
+    exigirCubo(informe.jsdocExports.total, documentados, total);
+
+    assert.ok(informe.hotspots.archivosMasGrandes.length > 0);
+    assert.ok(informe.hotspots.archivosMasGrandes.length <= 20);
+    assert.ok(informe.hotspots.funcionesMasComplejas.length > 0);
+    assert.ok(informe.hotspots.funcionesMasComplejas.length <= 20);
+    for (let i = 1; i < informe.hotspots.archivosMasGrandes.length; i += 1) {
+      const prev = informe.hotspots.archivosMasGrandes[i - 1];
+      const act = informe.hotspots.archivosMasGrandes[i];
+      assert.ok(prev && act && prev.lineasEfectivas >= act.lineasEfectivas);
+      assert.ok(prev.lineasEfectivas <= prev.lineasTotales);
+    }
+
+    for (const fn of informe.hotspots.funcionesMasComplejas) {
+      const totales = lineasArchivo(join(RAIZ, fn.archivo));
+      assert.ok(fn.linea >= 1, fn.nombre);
+      assert.ok(fn.lineas >= 1, fn.nombre);
+      assert.ok(fn.anidacionMaxima >= 0, fn.nombre);
+      assert.ok(fn.linea + fn.lineas - 1 <= totales, `${fn.archivo}:${fn.linea} ${fn.nombre} lineas=${fn.lineas} archivo=${totales}`);
+      if (fn.archivo === 'src/client/landscape.ts' && fn.nombre === 'pintarCalor') {
+        assert.ok(fn.lineas <= 10, `pintarCalor midió ${fn.lineas}`);
+      }
+      if (fn.archivo === 'src/server/store.ts' && fn.nombre === 'validateStoreOptions') {
+        assert.ok(fn.lineas <= 30, `validateStoreOptions midió ${fn.lineas}`);
+      }
+      if (fn.archivo === 'src/world/materia/arena.ts' && fn.nombre === '(anonima)') {
+        assert.fail(`arena.ts reporta (anonima) con ${fn.lineas} líneas`);
+      }
+    }
+  });
+});
+
+function lineasArchivo(abs: string): number {
+  const texto = readFileSync(abs, 'utf8');
+  if (texto.length === 0) return 0;
+  const trozos = texto.split('\n');
+  if (texto.endsWith('\n')) return trozos.length - 1;
+  return trozos.length;
+}

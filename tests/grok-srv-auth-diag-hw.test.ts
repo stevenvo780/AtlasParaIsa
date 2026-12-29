@@ -10,7 +10,7 @@
  */
 import assert from 'node:assert/strict';
 import { constants as bufferConstants } from 'node:buffer';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -185,17 +185,18 @@ test('passwordRecord rechaza el largo ilegal y el verificador compara en tiempo 
   assert.equal(passwordVerifier({ password: 'á'.repeat(12) })('á'.repeat(12)), true);
   assert.throws(() => passwordVerifier({}), /Falta configurar/);
   assert.throws(() => passwordVerifier({ password: '', credentialPath: '' }), /Falta configurar/);
-  assert.throws(() => passwordVerifier({ password: 'muy-corta' }), /12 y 256/);
+  assert.throws(() => passwordVerifier({ password: 'x'.repeat(9) }), /12 y 256/);
 });
 
 test('la credencial en fichero se recorta, y un formato inválido o un directorio no autentican', () => {
   conTemporal(dir => {
-    const clave = 'credencial-valida';
+    // Generated per run so no literal password lives in the repo.
+    const clave = `prueba-${randomBytes(12).toString('hex')}`;
     const registro = passwordRecord(clave);
     const ruta = join(dir, 'acceso.scrypt');
     writeFileSync(ruta, `\n${registro}\r\n`);
     assert.equal(passwordVerifier({ credentialPath: ruta })(clave), true);
-    assert.equal(passwordVerifier({ credentialPath: ruta })('otra-clave-distinta'), false);
+    assert.equal(passwordVerifier({ credentialPath: ruta })(`${clave}-distinta`), false);
     assert.equal(passwordVerifier({ password: clave, credentialPath: join(dir, 'no-esta') })(clave), true);
     writeFileSync(join(dir, 'bom.scrypt'), `\uFEFF${registro}`);
     assert.equal(passwordVerifier({ credentialPath: join(dir, 'bom.scrypt') })(clave), true);
